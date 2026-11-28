@@ -1718,6 +1718,13 @@ static void Nav_TagDoorAreas( const char *mapname )
         const dtQueryFilter *filter = GetFilter();
         nav.query->queryPolygons( centre, half, filter, refs, &numFound, kMaxPolyResult );
 
+        /* One line per door: which crossings the open/close contract covers.  A door
+         * with no polys here is invisible to the planner (it reads as open floor). */
+        Com_Log( SEV_INFO, LOG_CH(ch_nav),
+            "[NAV] door '%s' box=(%.0f %.0f %.0f)-(%.0f %.0f %.0f) polys=%d\n",
+            boxes[b].targetname[0] ? boxes[b].targetname : "(unnamed)",
+            mins[0], mins[1], mins[2], maxs[0], maxs[1], maxs[2], numFound );
+
         if ( numFound >= kMaxPolyResult ) {
             /* Saturated: polys past the cap are NOT tagged and NOT gated by this
              * door's open/close contract, so a closed door can wall a route off with

@@ -299,7 +299,13 @@ int Nav_Get_DoorBoxes( const char *mapname, navDoorBox_t **outBoxes )
         }
         if ( *es == '}' ) es++;
 
-        if ( DoorEnt_ClassnameIs( classname, "func_door" ) && modelIdx > 0
+        /* func_door_secret is a door too: closed, it stands across the crossing
+         * like a func_door leaf, and its state changes already reach
+         * SetPolyFlagsForDoor (Q3_SetMoverState).  Without an entry here that call
+         * did nothing, and e1m1's secret door *23 (t8) read as open floor to the
+         * planner: every run ended pushing into it. */
+        if ( ( DoorEnt_ClassnameIs( classname, "func_door" ) ||
+               DoorEnt_ClassnameIs( classname, "func_door_secret" ) ) && modelIdx > 0
              && modelIdx < bsp->numSubModels
              && numDoors < MAX_DOOR_MODEL_IDX ) {
             doorRecords[numDoors].modelIdx = modelIdx;
