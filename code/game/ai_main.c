@@ -1900,8 +1900,17 @@ int BotAIStartFrame(int time) {
 	if (elapsed_time > bot_thinktime.integer) thinktime = elapsed_time;
 	else thinktime = bot_thinktime.integer;
 
-	// update the bot library
-	floattime = (float)trap_Milliseconds() * 0.001f;
+	// The bot clock is the server's game time (sv.time, the frame time passed in),
+	// as in Q3, where floattime came from trap_AAS_Time() and so from this same
+	// argument.  The Recast integration (4e042e185) replaced it with the wall clock
+	// (trap_Milliseconds), so every bot timer -- reaction, goal re-evaluation,
+	// nearby-goal checks, fire throttle -- ran on real seconds: a run's decisions
+	// depended on how busy the machine was (two quiet single-bot runs of one build
+	// diverged 15 s in; the nav trace changed its probe count run to run), and at
+	// any game/wall ratio other than 1 the timers ran fast or slow against the
+	// game.  The game module and sv.time both restart with each map, so file-scope
+	// stamps stay consistent, as with the level.time stamps already in use.
+	floattime = (float)time * 0.001f;
 
 	// execute scheduled bot AI
 	for( i = 0; i < MAX_CLIENTS; i++ ) {
