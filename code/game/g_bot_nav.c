@@ -2210,19 +2210,29 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                     if ( DotProduct( toNext, t ) < 0.0f ) pref = -1.0f;
                 }
                 qboolean found = qfalse;
+                /* The side probes run at the raised height first (the face was met
+                 * there).  If no offset clears, they run again at origin height: a
+                 * doorway whose lintel sits below the raised box top blocks every
+                 * raised forward probe although a standing box walks through.
+                 * Measured on arena1 (296.9,812.9) heading north: raised face
+                 * n=(0,-1,0) ahead, side wall n=(-1,0,0) at origin height, no raised
+                 * offset cleared, and the bot pushed into the corner for 12 s. */
+                for ( int lvl = 0; lvl < 2 && !found; lvl++ ) {
+                const float *base = ( lvl == 0 ) ? start : bs->origin;
+                const float  drop = ( lvl == 0 ) ? 2.0f * step : step;
                 for ( int k = 4; k <= 24 && !found; k += 4 ) {
                     for ( int si = 0; si < 2 && !found; si++ ) {
                         const float side = ( si == 0 ) ? pref : -pref;
                         vec3_t p, pf, pd;
                         trace_t ls, fw, dn;
-                        VectorMA( start, side * (float)k, t, p );
-                        trap_Trace( &ls, start, self->r.mins, self->r.maxs, p, bs->client, MASK_PLAYERSOLID );
+                        VectorMA( base, side * (float)k, t, p );
+                        trap_Trace( &ls, base, self->r.mins, self->r.maxs, p, bs->client, MASK_PLAYERSOLID );
                         if ( ls.startsolid || ls.fraction < 1.0f ) continue;
                         VectorMA( p, 16.0f, d, pf );
                         trap_Trace( &fw, p, self->r.mins, self->r.maxs, pf, bs->client, MASK_PLAYERSOLID );
                         if ( fw.startsolid || fw.fraction < 1.0f ) continue;
                         VectorCopy( p, pd );
-                        pd[2] -= 2.0f * step;   /* back to origin height, then one step lower */
+                        pd[2] -= drop;   /* one step below origin height */
                         trap_Trace( &dn, p, self->r.mins, self->r.maxs, pd, bs->client, MASK_PLAYERSOLID );
                         if ( dn.startsolid || dn.fraction >= 1.0f ) continue;   /* no floor: ledge */
                         VectorScale( t, side, applyDir );
@@ -2234,12 +2244,14 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                             if ( level.time - s_unwedgeLog[bs->client] >= 1000 ) {
                                 s_unwedgeLog[bs->client] = level.time;
                                 BotAI_Print( PRT_MESSAGE,
-                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d\n",
+                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s\n",
                                     bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
-                                    tr.plane.normal[0], tr.plane.normal[1], side, k );
+                                    tr.plane.normal[0], tr.plane.normal[1], side, k,
+                                    lvl == 0 ? "raised" : "origin" );
                             }
                         }
                     }
+                }
                 }
             }
         }
