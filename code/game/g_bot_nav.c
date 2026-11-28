@@ -940,7 +940,7 @@ static qboolean BotNav_NeedsRepath( botNavState_t *bn, const vec3_t goal )
     if ( bn->path.count == 0 ) return qtrue;
 
     /* Time-based repath interval. */
-    float now = (float)trap_Milliseconds() * 0.001f;
+    float now = (float)level.time * 0.001f;   /* game time, like every bot timer (ai_main.c floattime) */
     if ( now >= bn->repathTime ) return qtrue;
 
     /* Goal has moved significantly. */
@@ -1017,7 +1017,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
     }
 
     /* ── Stuck detection (repath) ───────────────────────────────────────── */
-    float now = (float)trap_Milliseconds() * 0.001f;
+    float now = (float)level.time * 0.001f;   /* game time, like every bot timer (ai_main.c floattime) */
     /* SAME CLASS as the cursor-advance guard below: this is FREE-WALK progress
      * bookkeeping, and it cannot measure a traversal that takes time.  During an
      * off-mesh transit the agent is under the LINK's physics, not its own steering
@@ -1108,7 +1108,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
         if ( bn->path.count == 0 ) {
             reason = "new";
         } else {
-            float nowDbg = (float)trap_Milliseconds() * 0.001f;
+            float nowDbg = (float)level.time * 0.001f;
             if ( nowDbg >= bn->repathTime ) {
                 reason = "timer";
             } else {
