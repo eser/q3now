@@ -1246,23 +1246,15 @@ void ClientThink( int clientNum ) {
 
 	ent = g_entities + clientNum;
 
-	// AUTOPILOT — do not "fix" this back to an unconditional read.
-	//
-	// ClientThink and G_RunClient are a strict PARTITION, not two options: their
-	// guards (!SVF_BOT && !g_synchronousClients) and (SVF_BOT || g_synchronousClients)
-	// are exact complements, so every client reaches ClientThink_real through
-	// exactly one of them, and a human always arrives here.
-	//
-	// The bot brain injects its usercmd via trap_BotUserCommand -> BOTLIB_USER_COMMAND
-	// -> SV_ClientThink -> GAME_CLIENT_THINK, which re-enters THIS function. That
-	// injection point is upstream of both paths, so autopilot needs no new call
-	// site — but the read below would immediately overwrite the injected command
-	// with the human's own input, and the human would win every frame. Skipping the
-	// read is what lets the injected command survive into ClientThink_real:
-	// SV_ClientThink already stored it in pers.cmd, which is persistent by design
-	// ("we would lose angles if not persistant").
-	//
-	// Inert while autopilot is off, which is every client until the command sets it.
+	// AUTOPILOT: the bot brain writes its usercmd straight into pers.cmd
+	// (BotSubmitUserCommand, ai_main.c) and the move runs from G_RunClient once
+	// per server frame, exactly as for a bot.  The human's own packets still
+	// arrive here (they keep lastCmdTime fresh) but neither replace pers.cmd nor
+	// run a move.  The earlier version skipped only the read and relied on
+	// trap_BotUserCommand having stored the bot's command in pers.cmd; it stores
+	// it in the engine's lastUsercmd, which only trap_GetUsercmd copies over, so
+	// pers.cmd stayed frozen and the player never moved, while every human packet
+	// overwrote lastUsercmd as well.
 	if ( !ent->client->pers.autopilot ) {
 		trap_GetUsercmd( clientNum, &ent->client->pers.cmd );
 	}
@@ -1271,14 +1263,14 @@ void ClientThink( int clientNum ) {
 	// phone jack if they don't get any for a while
 	ent->client->lastCmdTime = level.time;
 
-	if ( !(ent->r.svFlags & SVF_BOT) && !g_synchronousClients.integer ) {
+	if ( !(ent->r.svFlags & SVF_BOT) && !ent->client->pers.autopilot && !g_synchronousClients.integer ) {
 		ClientThink_real( ent );
 	}
 }
 
 
 void G_RunClient( gentity_t *ent ) {
-	if ( !(ent->r.svFlags & SVF_BOT) && !g_synchronousClients.integer ) {
+	if ( !(ent->r.svFlags & SVF_BOT) && !ent->client->pers.autopilot && !g_synchronousClients.integer ) {
 		return;
 	}
 	ent->client->pers.cmd.serverTime = level.time;
@@ -1368,6 +1360,16 @@ void ClientEndFrame( gentity_t *ent ) {
 	if ( ent->client->sess.sessionTeam == TEAM_SPECTATOR ) {
 		SpectatorClientEndFrame( ent );
 		return;
+	}
+
+	// The bot brain drives an autopiloted player: tell its cgame not to predict
+	// the move from the human's idle input (it would snap back on every
+	// snapshot) but to interpolate the server's state, as when following.  Set
+	// every frame, since a respawn rebuilds the playerState.
+	if ( ent->client->pers.autopilot ) {
+		ent->client->ps.pm_flags |= PMF_AUTOPILOT;
+	} else {
+		ent->client->ps.pm_flags &= ~PMF_AUTOPILOT;
 	}
 
 	// turn off any expired powerups

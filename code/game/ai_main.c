@@ -1794,6 +1794,27 @@ int BotAILoadMap( int restart ) {
 
 /*
 ==================
+BotSubmitUserCommand
+
+A bot's usercmd goes through the engine (trap_BotUserCommand -> SV_ClientThink),
+which stores it as the client's last command for ClientThink to read.  An
+autopiloted human cannot take that route: its own network packets write the
+same slot, so the read would mix the two.  Its command goes straight into
+pers.cmd, and G_RunClient runs the move once per server frame (g_active.c).
+==================
+*/
+static void BotSubmitUserCommand( int client, usercmd_t *ucmd ) {
+	gclient_t *cl = g_entities[client].client;
+
+	if ( cl && cl->pers.autopilot ) {
+		cl->pers.cmd = *ucmd;
+		return;
+	}
+	trap_BotUserCommand( client, ucmd );
+}
+
+/*
+==================
 BotAIStartFrame
 ==================
 */
@@ -1841,7 +1862,7 @@ int BotAIStartFrame(int time) {
 			botstates[i]->lastucmd.upmove = 0;
 			botstates[i]->lastucmd.buttons = 0;
 			botstates[i]->lastucmd.serverTime = time;
-			trap_BotUserCommand(botstates[i]->client, &botstates[i]->lastucmd);
+			BotSubmitUserCommand(botstates[i]->client, &botstates[i]->lastucmd);
 		}
 		return qtrue;
 	}
@@ -1915,7 +1936,7 @@ int BotAIStartFrame(int time) {
 		}
 
 		BotUpdateInput(botstates[i], time, elapsed_time);
-		trap_BotUserCommand(botstates[i]->client, &botstates[i]->lastucmd);
+		BotSubmitUserCommand(botstates[i]->client, &botstates[i]->lastucmd);
 	}
 
 	return qtrue;
