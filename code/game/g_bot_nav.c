@@ -2217,6 +2217,11 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                  * Measured on arena1 (296.9,812.9) heading north: raised face
                  * n=(0,-1,0) ahead, side wall n=(-1,0,0) at origin height, no raised
                  * offset cleared, and the bot pushed into the corner for 12 s. */
+                /* Probe verdicts for the no-candidate log: per level, per offset, per
+                 * side one letter -- L lateral blocked, F forward blocked, D no floor. */
+                char verdicts[2][32];
+                int  nv[2] = { 0, 0 };
+                int  firstLatEnt = -1, firstLatSolid = 0;
                 for ( int lvl = 0; lvl < 2 && !found; lvl++ ) {
                 const float *base = ( lvl == 0 ) ? start : bs->origin;
                 const float  drop = ( lvl == 0 ) ? 2.0f * step : step;
@@ -2227,14 +2232,18 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                         trace_t ls, fw, dn;
                         VectorMA( base, side * (float)k, t, p );
                         trap_Trace( &ls, base, self->r.mins, self->r.maxs, p, bs->client, MASK_PLAYERSOLID );
-                        if ( ls.startsolid || ls.fraction < 1.0f ) continue;
+                        if ( ls.startsolid || ls.fraction < 1.0f ) {
+                            if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'L';
+                            if ( firstLatEnt < 0 ) { firstLatEnt = ls.entityNum; firstLatSolid = ls.startsolid ? 1 : 0; }
+                            continue;
+                        }
                         VectorMA( p, 16.0f, d, pf );
                         trap_Trace( &fw, p, self->r.mins, self->r.maxs, pf, bs->client, MASK_PLAYERSOLID );
-                        if ( fw.startsolid || fw.fraction < 1.0f ) continue;
+                        if ( fw.startsolid || fw.fraction < 1.0f ) { if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'F'; continue; }
                         VectorCopy( p, pd );
                         pd[2] -= drop;   /* one step below origin height */
                         trap_Trace( &dn, p, self->r.mins, self->r.maxs, pd, bs->client, MASK_PLAYERSOLID );
-                        if ( dn.startsolid || dn.fraction >= 1.0f ) continue;   /* no floor: ledge */
+                        if ( dn.startsolid || dn.fraction >= 1.0f ) { if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'D'; continue; }   /* no floor: ledge */
                         VectorScale( t, side, applyDir );
                         VectorMA( applyDir, 0.2f, d, applyDir );
                         VectorNormalize( applyDir );
@@ -2244,14 +2253,31 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                             if ( level.time - s_unwedgeLog[bs->client] >= 1000 ) {
                                 s_unwedgeLog[bs->client] = level.time;
                                 BotAI_Print( PRT_MESSAGE,
-                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s\n",
+                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s ent=%d\n",
                                     bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
                                     tr.plane.normal[0], tr.plane.normal[1], side, k,
-                                    lvl == 0 ? "raised" : "origin" );
+                                    lvl == 0 ? "raised" : "origin", tr.entityNum );
                             }
                         }
                     }
                 }
+                }
+                if ( !found && nav_botdebug.integer ) {
+                    /* Offsets 4..24 step 4, preferred side first: "LFLF..." reads pairs. */
+                    static int s_noUnwedgeLog[MAX_CLIENTS];
+                    if ( level.time - s_noUnwedgeLog[bs->client] >= 1000 ) {
+                        s_noUnwedgeLog[bs->client] = level.time;
+                        verdicts[0][nv[0]] = '\0';
+                        verdicts[1][nv[1]] = '\0';
+                        BotAI_Print( PRT_MESSAGE,
+                            "[BOTNAV] cl=%d UNWEDGE-NONE at (%.0f %.0f %.0f) face n=(%.2f %.2f) ent=%d pref=%+.0f raised=%s origin=%s latEnt=%d (%s) latStartSolid=%d\n",
+                            bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
+                            tr.plane.normal[0], tr.plane.normal[1], tr.entityNum, pref,
+                            verdicts[0], verdicts[1], firstLatEnt,
+                            ( firstLatEnt >= 0 && firstLatEnt < MAX_GENTITIES && g_entities[firstLatEnt].classname )
+                                ? g_entities[firstLatEnt].classname : "-",
+                            firstLatSolid );
+                    }
                 }
             }
         }

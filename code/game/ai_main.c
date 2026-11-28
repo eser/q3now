@@ -1142,12 +1142,16 @@ static void BotInputAudit( bot_state_t *bs, const bot_input_t *bi, const vec3_t 
 				s_blkEnt[bs->client]  = btr.entityNum;
 				s_blkTime[bs->client] = level.time;
 				Com_Log( SEV_INFO, LOG_CH(ch_botai),
-					"[INAUDIT-BLOCK] cl=%d t=%d org=(%.0f %.0f %.0f) dir=(%.2f %.2f) frac=%.2f ent=%d cls=%s tname=%s normal=(%.2f %.2f %.2f) startsolid=%d spawnflags=%d takedamage=%d\n",
+					"[INAUDIT-BLOCK] cl=%d t=%d org=(%.0f %.0f %.0f) dir=(%.2f %.2f) frac=%.2f ent=%d cls=%s tname=%s normal=(%.2f %.2f %.2f) startsolid=%d spawnflags=%d takedamage=%d"
+					" moverState=%d entOrg=(%.0f %.0f %.0f)\n",
 					bs->client, level.time, org[0], org[1], org[2], cmdFlat[0], cmdFlat[1], btr.fraction,
 					btr.entityNum, ( be && be->classname ) ? be->classname : "?",
 					( be && be->targetname ) ? be->targetname : "-",
 					btr.plane.normal[0], btr.plane.normal[1], btr.plane.normal[2], btr.startsolid ? 1 : 0,
-					be ? be->spawnflags : -1, be ? (int)be->takedamage : -1 );
+					be ? be->spawnflags : -1, be ? (int)be->takedamage : -1,
+					( be && be->s.eType == ET_MOVER ) ? (int)be->moverState : -1,
+					be ? be->r.currentOrigin[0] : 0.0f, be ? be->r.currentOrigin[1] : 0.0f,
+					be ? be->r.currentOrigin[2] : 0.0f );
 				/* Who can open it: every entity whose target names this blocker. */
 				if ( be && be->targetname && be->targetname[0] && btr.entityNum != ENTITYNUM_WORLD ) {
 					int k;
