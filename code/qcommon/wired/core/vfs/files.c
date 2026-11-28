@@ -3172,6 +3172,8 @@ static void FS_UpdatePakPureChecksum( pack_t *pak, int checksumFeed ) {
 	pak->checksumFeed = checksumFeed;
 }
 
+static void FS_LoadedPakPureChecksums( void );
+
 void FS_SetPureChecksumFeed( int checksumFeed ) {
 	searchpath_t *search;
 	if ( fs_checksumFeed == checksumFeed ) return;
@@ -3179,6 +3181,13 @@ void FS_SetPureChecksumFeed( int checksumFeed ) {
 	for ( search = fs_searchpaths; search; search = search->next ) {
 		FS_UpdatePakPureChecksum( search->pack, checksumFeed );
 	}
+	/* The pure set holds the salted checksums too.  It used to be rebuilt by
+	 * the FS_Restart that every map load ran; since this function replaced that
+	 * restart, the set kept the previous feed's values while the paks moved to
+	 * the new one.  SV_VerifyPaks then found none of a client's referenced
+	 * checksums in it and dropped every client of a pure server ("Unpure
+	 * client detected"), a listen server's own client included. */
+	FS_LoadedPakPureChecksums();
 }
 
 
