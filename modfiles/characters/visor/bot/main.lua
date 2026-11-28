@@ -9,7 +9,8 @@ return {
     traits = {
         attack_skill     = { 0.75, 0.75 },
         view_factor      = { 1.00, 1.00 },
-        view_maxchange   = { 120, 120 },
+        -- Q3 visor_c.c 120, which Q3's view code raised to 240 (see _base).
+        view_maxchange   = { 240, 240 },
         reaction_time    = { 3.00, 1.00 },
         grapple_user     = { 0.20, 0.45 },
         aggression       = { 0.95, 0.95 },

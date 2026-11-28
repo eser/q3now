@@ -22,7 +22,11 @@ return {
   traits = {
     attack_skill     = {0.50, 0.80},
     view_factor      = {0.70, 1.00},
-    view_maxchange   = {120, 240},
+    -- deg/s cap on view turning, in AND out of combat.  Q3 default_c.c gave
+    -- 120..240 but its BotChangeViewAngles raised any value under 240 to 240 (and
+    -- used 360 out of combat); the Wired view model applies this number as is, so
+    -- it states the effective Q3 rate.  At 120 a bot needed 1.5 s for a 180 turn.
+    view_maxchange   = {240, 240},
     reaction_time    = {2.50, 0.80},
     grapple_user     = {0.20, 0.50},
     aggression       = {0.40, 0.80},
