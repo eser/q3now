@@ -463,7 +463,7 @@ void G_Nav_ReconcileDoors( void ) {
 	for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
 		gentity_t *ent = &g_entities[i];
 		if ( !ent->inuse || !ent->classname ) continue;
-		if ( !G_ClassnameIs( ent, "func_door" ) ) continue;
+		if ( !G_ClassnameIs( ent, "func_door" ) && !G_ClassnameIs( ent, "func_door_secret" ) ) continue;
 		G_Nav_ApplyDoorFlags( ent, ent->moverState );
 	}
 }
