@@ -16,6 +16,8 @@
 [BOTNAV] FindPath engine: 31 polys -> 4 pts
 [BOTNAV] FindPath engine: 30 polys -> 4 pts
 [BOTNAV] FindPath engine: 28 polys -> 4 pts
+[BOTNAV] FindPath engine: 37 polys -> 10 pts
+[BOTNAV] FindPath engine: 30 polys -> 4 pts
 [BOTNAV] FindPath engine: 28 polys -> 3 pts
 client 1 repath (reason: new) O=(1052,1432,24) -> G=(668,2096,15): 3 pts
 wp 0: (1052,1432,24) flags=0x01
@@ -28,6 +30,9 @@ wp 0: (988,1574,24) flags=0x01
 wp 1: (918,1734,27) flags=0x00
 wp 2: (668,2096,15) flags=0x02
 client 1 wp 0 reached (flags=0x01)
+[BOTNAV] FindPath engine: 27 polys -> 9 pts
+[BOTNAV] FindPath engine: 20 polys -> 3 pts
+[BOTNAV] FindPath engine: 7 polys -> 3 pts
 [BOTNAV] FindPath engine: 12 polys -> 3 pts
 client 1 repath (reason: timer) O=(924,1720,24) -> G=(668,2096,15): 3 pts
 wp 0: (924,1720,24) flags=0x01
@@ -35,6 +40,12 @@ wp 1: (918,1734,27) flags=0x00
 wp 2: (668,2096,15) flags=0x02
 client 1 wp 0 reached (flags=0x01)
 client 1 wp 1 reached (flags=0x00)
+[BOTNAV] FindPath engine: 33 polys -> 13 pts
+[BOTNAV] FindPath engine: 10 polys -> 2 pts
+[BOTNAV] FindPath engine: 1 polys -> 2 pts
+[BOTNAV] FindPath engine: 13 polys -> 2 pts
+[BOTNAV] FindPath engine: 12 polys -> 2 pts
+[BOTNAV] FindPath engine: 10 polys -> 2 pts
 [BOTNAV] FindPath engine: 8 polys -> 2 pts
 client 1 repath (reason: timer) O=(853,1861,24) -> G=(668,2096,15): 2 pts
 wp 0: (853,1861,24) flags=0x01
