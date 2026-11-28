@@ -213,7 +213,6 @@ static cvar_t	*net_ip;
 static cvar_t	*net_port;
 #if FEAT_IPV6
 static cvar_t	*net_ip6;
-static cvar_t	*net_port6;
 static cvar_t	*net_mcast6addr;
 static cvar_t	*net_mcast6iface;
 #endif
@@ -1773,56 +1772,114 @@ NET_OpenIP
 static void NET_OpenIP( void ) {
 	int		err;
 
-	int port = net_port->integer;
+	const int	port = net_port->integer;
+	qboolean	v4 = ( net_enabled->integer & NET_ENABLEV4 ) ? qtrue : qfalse;
 #if FEAT_IPV6
-	int port6 = net_port6->integer;
+	qboolean	v6 = ( net_enabled->integer & NET_ENABLEV6 ) ? qtrue : qfalse;
 #endif
 
 	NET_GetLocalAddress();
 
-	// automatically scan for a valid port, so multiple
-	// dedicated servers can be started without requiring
-	// a different net_port for each one
+	// One port for both address families (net_port; there is no separate IPv6
+	// port).  Scan upward for a port both enabled families can bind, so multiple
+	// dedicated servers can start without a net_port each, and so a family never
+	// ends up on a different port from the other: with a separate net_port6 that
+	// nobody set, every test server bound IPv6 27960 and a local game started
+	// meanwhile lost its IPv6 socket to it.  The IPv6 socket is IPV6_V6ONLY, so
+	// the two can share the number.  A family the OS does not support
+	// (EAFNOSUPPORT) is dropped instead of blocking the scan.
+	for ( int i = 0 ; i < 10 ; i++ ) {
+		SOCKET		s4 = INVALID_SOCKET;
 #if FEAT_IPV6
-	if ( net_enabled->integer & NET_ENABLEV6 )
-	{
-		for( int i = 0 ; i < 10 ; i++ )
-		{
-			ip6_socket = NET_IP6Socket(net_ip6->string, port6 + i, &boundto, &err);
-			if (ip6_socket != INVALID_SOCKET)
-			{
-				Cvar_SetIntegerValue( "net_port6", port6 + i );
-				break;
-			}
-
-			if ( err == EAFNOSUPPORT )
-				break;
-		}
-		if(ip6_socket == INVALID_SOCKET)
-			Com_Log( SEV_INFO, LOG_CH(ch_network), "WARNING: Couldn't bind to a v6 ip address.\n");
-	}
+		SOCKET		s6 = INVALID_SOCKET;
 #endif
+		qboolean	ok = qtrue;
 
-	if(net_enabled->integer & NET_ENABLEV4)
-	{
-		for( int i = 0 ; i < 10 ; i++ ) {
-			ip_socket = NET_IPSocket( net_ip->string, port + i, &err );
-			if (ip_socket != INVALID_SOCKET) {
-				Cvar_SetIntegerValue( "net_port", port + i );
-
-				if (net_socksEnabled->integer)
-					NET_OpenSocks( port + i );
-
-				break;
+#if FEAT_IPV6
+		if ( v6 ) {
+			s6 = NET_IP6Socket( net_ip6->string, port + i, &boundto, &err );
+			if ( s6 == INVALID_SOCKET ) {
+				if ( err == EAFNOSUPPORT ) {
+					v6 = qfalse;
+				} else {
+					ok = qfalse;
+				}
 			}
-
-			if ( err == EAFNOSUPPORT )
-				break;
+		}
+#endif
+		if ( ok && v4 ) {
+			s4 = NET_IPSocket( net_ip->string, port + i, &err );
+			if ( s4 == INVALID_SOCKET ) {
+				if ( err == EAFNOSUPPORT ) {
+					v4 = qfalse;
+				} else {
+					ok = qfalse;
+				}
+			}
 		}
 
-		if(ip_socket == INVALID_SOCKET)
-			Com_Log( SEV_INFO, LOG_CH(ch_network), "WARNING: Couldn't bind to a v4 ip address.\n");
+		if ( ok ) {
+			ip_socket = s4;
+#if FEAT_IPV6
+			ip6_socket = s6;
+#endif
+			Cvar_SetIntegerValue( "net_port", port + i );
+			if ( ip_socket != INVALID_SOCKET && net_socksEnabled->integer )
+				NET_OpenSocks( port + i );
+			break;
+		}
+
+		// This port is taken for one family: release what bound and try the next.
+		if ( s4 != INVALID_SOCKET )
+			closesocket( s4 );
+#if FEAT_IPV6
+		if ( s6 != INVALID_SOCKET )
+			closesocket( s6 );
+#endif
 	}
+
+	// No port in range suits both families: rather than leave the host without
+	// a socket, let each family take its own first free port, and say so.
+	if ( ip_socket == INVALID_SOCKET
+#if FEAT_IPV6
+	     && ip6_socket == INVALID_SOCKET
+#endif
+	   ) {
+		int p4 = -1;
+#if FEAT_IPV6
+		int p6 = -1;
+		for ( int i = 0 ; v6 && i < 10 ; i++ ) {
+			ip6_socket = NET_IP6Socket( net_ip6->string, port + i, &boundto, &err );
+			if ( ip6_socket != INVALID_SOCKET ) { p6 = port + i; break; }
+			if ( err == EAFNOSUPPORT ) break;
+		}
+#endif
+		for ( int i = 0 ; v4 && i < 10 ; i++ ) {
+			ip_socket = NET_IPSocket( net_ip->string, port + i, &err );
+			if ( ip_socket != INVALID_SOCKET ) { p4 = port + i; break; }
+			if ( err == EAFNOSUPPORT ) break;
+		}
+		if ( p4 >= 0 ) {
+			Cvar_SetIntegerValue( "net_port", p4 );
+			if ( net_socksEnabled->integer )
+				NET_OpenSocks( p4 );
+		}
+#if FEAT_IPV6
+		else if ( p6 >= 0 ) {
+			Cvar_SetIntegerValue( "net_port", p6 );
+		}
+		if ( p4 >= 0 && p6 >= 0 && p4 != p6 )
+			Com_Log( SEV_WARN, LOG_CH(ch_network), "WARNING: no common free port in %d..%d: IPv4 on %d, IPv6 on %d\n",
+				port, port + 9, p4, p6 );
+#endif
+	}
+
+#if FEAT_IPV6
+	if ( ( net_enabled->integer & NET_ENABLEV6 ) && ip6_socket == INVALID_SOCKET )
+		Com_Log( SEV_INFO, LOG_CH(ch_network), "WARNING: Couldn't bind to a v6 ip address.\n");
+#endif
+	if ( ( net_enabled->integer & NET_ENABLEV4 ) && ip_socket == INVALID_SOCKET )
+		Com_Log( SEV_INFO, LOG_CH(ch_network), "WARNING: Couldn't bind to a v4 ip address.\n");
 }
 
 
@@ -1865,7 +1922,7 @@ static qboolean NET_GetCvars( void ) {
 	{
 		static const cvarDesc_t d = CVAR_INT( "net_port", XSTRING(PORT_SERVER),
 			CVAR_LATCH | CVAR_NORESTART,
-			"The network port to use (IPv4).",
+			"The network port to use, for IPv4 and IPv6 alike.",
 			0, 65535 );
 		net_port = Cvar_Register( &d );
 	}
@@ -1875,14 +1932,6 @@ static qboolean NET_GetCvars( void ) {
 		static const cvarDesc_t d = CVAR_STRING( "net_ip6", "::", CVAR_LATCH,
 			"Specifies network interface address client should use for outgoing UDP connections using IPv6." );
 		net_ip6 = Cvar_Register( &d );
-	}
-
-	{
-		static const cvarDesc_t d = CVAR_INT( "net_port6", XSTRING(PORT_SERVER),
-			CVAR_LATCH | CVAR_NORESTART,
-			"The network port to use (IPv6).",
-			0, 65535 );
-		net_port6 = Cvar_Register( &d );
 	}
 
 	// Some cvars for configuring multicast options which facilitates scanning for servers on local subnets.
@@ -1959,7 +2008,6 @@ static qboolean NET_GetCvars( void ) {
 		        + net_socksPassword->modificationCount;
 #if FEAT_IPV6
 		sum += net_ip6->modificationCount
-		     + net_port6->modificationCount
 		     + net_mcast6addr->modificationCount
 		     + net_mcast6iface->modificationCount;
 #endif
