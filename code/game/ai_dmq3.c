@@ -4068,7 +4068,7 @@ void BotCheckAttack(bot_state_t *bs) {
 	// movement barriers must not gate firing; they are not real walls.
 	BotAI_Trace(&bsptrace, bs->eye, NULL, NULL, bs->aimtarget, bs->client, MASK_OPAQUE);
 	if (bsptrace.fraction < 1 && bsptrace.ent != attackentity) {
-		if ( bs->wiredIntelActive && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 2 ) {
+		if ( bs->wiredIntelActive && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
 			static int s_fgLog[MAX_CLIENTS];
 			if ( ++s_fgLog[bs->client] % 30 == 0 ) {
 				Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d FIREGATE_BLOCKED "
@@ -4101,8 +4101,11 @@ void BotCheckAttack(bot_state_t *bs) {
 	if (trace.ent >= 0 && trace.ent < MAX_CLIENTS) {
 		if (trace.ent != attackentity) {
 			//if a teammate is hit
-			if (BotSameTeam(bs, trace.ent))
+			if (BotSameTeam(bs, trace.ent)) {
+				if ( bs->wiredIntelActive && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 )
+					Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d BLOCKED:teammate ent=%d\n", bs->client, trace.ent );
 				return;
+			}
 		}
 	}
 	//if won't hit the enemy or not attacking a player (obelisk)
@@ -4112,6 +4115,13 @@ void BotCheckAttack(bot_state_t *bs) {
 			if (trace.fraction * 1000 < wi.proj.radius) {
 				points = (wi.proj.damage - 0.5 * trace.fraction * 1000) * 0.5;
 				if (points > 0) {
+					if ( bs->wiredIntelActive && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
+						static int s_splashLog[MAX_CLIENTS];
+						if ( ++s_splashLog[bs->client] % 10 == 1 )
+							Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d BLOCKED:selfsplash wpn=%d impact=%.0f radius=%.0f hit=%d enemy=%d pitch=%.1f\n",
+								bs->client, bs->weaponnum, trace.fraction * 1000, wi.proj.radius,
+								trace.ent, attackentity, bs->viewangles[PITCH] );
+					}
 					return;
 				}
 			}
