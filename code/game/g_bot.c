@@ -678,10 +678,20 @@ qboolean G_SetAutopilot( gentity_t *ent, qboolean enable ) {
 					sizeof( settings.characterfile ) );
 		settings.skill = atof( Info_ValueForKey( userinfo, "skill" ) );
 		if ( !settings.characterfile[0] ) {
-			/* A human has no characterfile in its userinfo. Empty selects the
-			   WiredIntel brain (BotAISetupClient sets wiredIntelActive when the
-			   character handle is negative), which is the brain this engine
-			   actually drives bots with. */
+			/* A human has no characterfile in its userinfo.  The brain is loaded
+			   from a Lua character profile ("characters/<name>/main.lua", the
+			   only form trap_BotLoadCharacter accepts; an empty name failed with
+			   "Unsupported legacy bot character file" and "couldn't load skill"),
+			   so take the profile of the character the player is playing, or the
+			   default model's.  Top skill: the player asked for the brain. */
+			const g_characterInfo_t *ci = G_Character_GetByName( Info_ValueForKey( userinfo, "char" ) );
+			if ( !ci ) {
+				ci = G_Character_GetByName( DEFAULT_MODEL );
+			}
+			if ( !ci ) {
+				return qfalse;
+			}
+			Q_strncpyz( settings.characterfile, ci->profilePath, sizeof( settings.characterfile ) );
 			settings.skill = 5.0f;
 		}
 

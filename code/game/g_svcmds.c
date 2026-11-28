@@ -691,21 +691,27 @@ qboolean	ConsoleCommand( void ) {
 	// Hand a client's entity to the bot brain, or take it back. Same name lookup
 	// as bot_order (cleaned netname, case-insensitive prefix match), but it scans
 	// CLIENTS rather than botstates[] because the whole point is to address a
-	// human — a client that has no bot_state_t until autopilot gives it one.
-	if ( Q_stricmp( cmd, "autopilot" ) == 0 ) {
+	// human — a client that has no bot_state_t until autonomy gives it one.
+	// "autonomy <playername> [1|0]": without the value it toggles. Named apart
+	// from the cheat-gated client command "autopilot" (g_cmds.c), which a player
+	// uses on itself: on a listen server a console line is tried as a server
+	// game command before it is forwarded as a client command, so one shared
+	// name would always land here.
+	if ( Q_stricmp( cmd, "autonomy" ) == 0 ) {
 		char     who[MAX_NETNAME];
 		char     arg[MAX_TOKEN_CHARS];
 		char     clean[MAX_NETNAME];
-		qboolean enable;
 		int      i;
 
-		if ( trap_Argc() < 3 ) {
-			Com_Log( SEV_INFO, LOG_CH(ch_game), "Usage: autopilot <playername> <on|off>\n" );
+		if ( trap_Argc() < 2 ) {
+			Com_Log( SEV_INFO, LOG_CH(ch_game), "Usage: autonomy <playername> [1|0]  (no value: toggle)\n" );
 			return qtrue;
 		}
 		trap_Argv( 1, who, sizeof( who ) );
-		trap_Argv( 2, arg, sizeof( arg ) );
-		enable = ( Q_stricmp( arg, "on" ) == 0 || atoi( arg ) != 0 ) ? qtrue : qfalse;
+		arg[0] = '\0';
+		if ( trap_Argc() >= 3 ) {
+			trap_Argv( 2, arg, sizeof( arg ) );
+		}
 
 		for ( i = 0; i < level.maxclients; i++ ) {
 			if ( level.clients[i].pers.connected != CON_CONNECTED ) {
@@ -714,19 +720,20 @@ qboolean	ConsoleCommand( void ) {
 			Q_strncpyz( clean, level.clients[i].pers.netname, sizeof( clean ) );
 			Q_CleanStr( clean );
 			if ( Q_stricmpn( clean, who, strlen( who ) ) == 0 ) {
+				const qboolean enable = arg[0] ? ( atoi( arg ) != 0 ) : !level.clients[i].pers.autopilot;
 				if ( G_SetAutopilot( &g_entities[i], enable ) ) {
-					Com_Log( SEV_INFO, LOG_CH(ch_game), "autopilot %s for %s\n",
+					Com_Log( SEV_INFO, LOG_CH(ch_game), "autonomy %s for %s\n",
 								enable ? "ENABLED" : "disabled",
 								level.clients[i].pers.netname );
 				} else {
 					Com_Log( SEV_INFO, LOG_CH(ch_game),
-								"autopilot: no change for %s (already %s, or no brain available)\n",
-								level.clients[i].pers.netname, enable ? "on" : "off" );
+								"autonomy: no change for %s (already %d, or no brain available)\n",
+								level.clients[i].pers.netname, enable ? 1 : 0 );
 				}
 				return qtrue;
 			}
 		}
-		Com_Log( SEV_INFO, LOG_CH(ch_game), "autopilot: no connected player named '%s'\n", who );
+		Com_Log( SEV_INFO, LOG_CH(ch_game), "autonomy: no connected player named '%s'\n", who );
 		return qtrue;
 	}
 

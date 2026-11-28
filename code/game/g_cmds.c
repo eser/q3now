@@ -104,6 +104,46 @@ void Cmd_Score_f( gentity_t *ent )
 
 /*
 ==================
+Cmd_Autopilot_f
+
+"autopilot [1|0]": the issuing player hands its own entity to the bot brain
+(Wired Intel, the same brain and nav follower the bots run) or takes it back;
+without a value it toggles, so it can sit on one key ("bind F9 autopilot").
+Cheat-gated on g_cheats only, not CheatsOk: a player whose autopiloted body
+just died must still be able to take the controls back.  The console and bind
+lines travel as client commands, so they still arrive while the brain owns the
+usercmd.  The server console version, which addresses any player by name, is
+"autonomy" (g_svcmds.c).
+==================
+*/
+static void Cmd_Autopilot_f( gentity_t *ent )
+{
+	char     arg[MAX_TOKEN_CHARS];
+	qboolean enable;
+
+	if ( !g_cheats.integer ) {
+		trap_SendServerCommand( ent - g_entities, "print \"Cheats are not enabled on this server.\n\"" );
+		return;
+	}
+	arg[0] = '\0';
+	if ( trap_Argc() >= 2 ) {
+		trap_Argv( 1, arg, sizeof( arg ) );
+	}
+	enable = arg[0] ? ( atoi( arg ) != 0 ) : !ent->client->pers.autopilot;
+
+	if ( G_SetAutopilot( ent, enable ) ) {
+		trap_SendServerCommand( ent - g_entities,
+			va( "print \"autopilot %d\n\"", enable ? 1 : 0 ) );
+	} else {
+		trap_SendServerCommand( ent - g_entities,
+			va( "print \"autopilot: no change (already %d, or no brain available)\n\"",
+				ent->client->pers.autopilot ? 1 : 0 ) );
+	}
+}
+
+
+/*
+==================
 CheatsOk
 ==================
 */
@@ -2650,6 +2690,8 @@ void ClientCommand( int clientNum )
 		Cmd_Notarget_f( ent );
 	else if ( Q_stricmp( cmd, "noclip" ) == 0 )
 		Cmd_Noclip_f( ent );
+	else if ( Q_stricmp( cmd, "autopilot" ) == 0 )
+		Cmd_Autopilot_f( ent );
 	else if ( Q_stricmp( cmd, "kill" ) == 0 )
 		Cmd_Kill_f( ent );
 	else if ( Q_stricmp( cmd, "teamtask" ) == 0 )
