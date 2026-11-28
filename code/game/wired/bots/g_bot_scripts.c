@@ -1329,6 +1329,44 @@ static int WiredIntel_SelectBestItemGoal( bot_state_t *bs, int tfl, const bot_go
 					continue;
 				}
 			}
+
+			/* NEARBY GOAL RANGE AND DETOUR (maxTravelTime > 0: the NBG path).
+			   The range is a travel time, so it is measured along the corridor
+			   this probe already returned, not in a straight line: an item behind
+			   a wall is as far as the way round it.  With an LTG the item must lie
+			   on the way, as in Q3's nearby-goal rule: going through it may add at
+			   most the range to the trip, bot->item (corridor) + item->LTG against
+			   bot->LTG.  A partial corridor does not reach the item: skipped. */
+			if ( maxTravelTime > 0.0f ) {
+				const int count = NAV_FINDPATH_COUNT( n );
+				float     len   = 0.0f;
+				int       k, pathTime;
+				if ( count <= 0 || ( n & NAV_FINDPATH_PARTIAL ) ) {
+					dbgSkipNoPath++;
+					continue;
+				}
+				len = Distance( bs->origin, s_reachProbe.positions[0] );
+				for ( k = 1; k < count; k++ ) {
+					len += Distance( s_reachProbe.positions[k - 1], s_reachProbe.positions[k] );
+				}
+				pathTime = (int)( len * 1000.0f / 300.0f ) + 1;
+				if ( pathTime > maxTravelTime ) {
+					dbgSkipTooFar++;
+					continue;
+				}
+				if ( ltg ) {
+					const int onwardTime = (int)( Distance( node->goal.origin, ltg->origin ) * 1000.0f / 300.0f ) + 1;
+					if ( pathTime + onwardTime > directLtgTime + maxTravelTime ) {
+						dbgSkipDetour++;
+						continue;
+					}
+				}
+				/* Waiting for a respawn is for when there is nothing else to do
+				   (owner rule); a nearby goal is taken on the way to something. */
+				if ( !WiredIntel_ItemPresent( gent ) ) {
+					continue;
+				}
+			}
 		}
 
 		/* CANDIDATE GRABBABILITY (see the block comment above the probe). */
@@ -1645,7 +1683,12 @@ int WiredIntel_ChooseNBGItem( bot_state_t *bs, int tfl, bot_goal_t *ltg, float r
 		range = 150.0f;
 	}
 
-	if ( !WiredIntel_SelectBestItemGoal( bs, tfl, ltg, range, &goal ) ) {
+	/* The callers pass the range in AAS travel-time units (1/100 s: 150 = 1.5 s,
+	   the nbg_time they set is 0.1 * range + 1 s), while the selector measures
+	   travel in ms.  Passed unscaled, 150 meant 150 ms, about 45u at 300 u/s,
+	   instead of 1.5 s, about 450u: nearby goals were almost never found
+	   (arena1: nbg ok 0-8 per run against fail 99-123). */
+	if ( !WiredIntel_SelectBestItemGoal( bs, tfl, ltg, range * 10.0f, &goal ) ) {
 		WiredIntel_ActSelReport( bs );
 		return qfalse;
 	}
