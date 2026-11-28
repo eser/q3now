@@ -826,7 +826,12 @@ void BotChangeViewAngles(bot_state_t *bs, float thinktime) {
 	// IS the steering input, and a scan turns the forward press sideways.
 	float yawScan = 0.0f;
 	if ( bs->wiredIntelActive && bs->enemy < 0 && !bs->strafejump_active ) {
-		float sc = ( FloatTime() + bs->client * 1.3f ) * 0.25f;
+		/* Game time, not FloatTime(): the wall clock made the view (and through
+		   it the strafe-jump take-off) depend on how busy the machine was.  The
+		   same build gave the arena1 nav trace 172 lines on a quiet machine and
+		   200 under load, and an unrelated change that only added CPU work moved
+		   the first turn by 0.1 deg and dropped the run's hops. */
+		float sc = ( (float)level.time * 0.001f + bs->client * 1.3f ) * 0.25f;
 		sc -= (int)sc;  // fractional part [0, 1)
 		float scanOfs = ( sc < 0.5f ) ? ( sc * 4.0f - 1.0f ) : ( 3.0f - sc * 4.0f );
 		yawScan = scanOfs * 45.0f;
