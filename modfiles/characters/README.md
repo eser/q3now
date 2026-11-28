@@ -101,9 +101,11 @@ return {
 | `0.75` | Constant — same at all skill levels |
 | `{0.2, 0.8}` | Skill-lerped: `0.2` at skill 0, `0.8` at skill 5 |
 
-All values are `[0, 1]` unless stated otherwise in the schema. Values outside `[0, 1]`
-are treated as raw engineering values and clamped to the botlib's `[min, max]` range
-for that characteristic (e.g. `reaction_time` is `[0, 5]` seconds).
+All values are `[0, 1]` unless stated otherwise in the schema. The game clamps a
+value to the range its code reads, after the skill lerp: `reaction_time` is `[0, 1]`
+seconds (BotCheckAttack and the early-aim gate), and `view_maxchange` is a deg/s
+cap applied as written, in and out of combat. A value outside the range does
+nothing beyond the bound, so state the value the game actually uses.
 
 ---
 

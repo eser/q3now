@@ -27,7 +27,10 @@ return {
     -- used 360 out of combat); the Wired view model applies this number as is, so
     -- it states the effective Q3 rate.  At 120 a bot needed 1.5 s for a 180 turn.
     view_maxchange   = {240, 240},
-    reaction_time    = {2.50, 0.80},
+    -- seconds from first sight to first shot, [0, 1].  Q3 default_c.c gave 2.5..0.8,
+    -- but BotCheckAttack reads the characteristic with BFloat(0, 1), and so does the
+    -- Wired path (ai_dmq3.c): anything over 1 s acted as 1 s.  Stated in range.
+    reaction_time    = {1.00, 0.80},
     grapple_user     = {0.20, 0.50},
     aggression       = {0.40, 0.80},
     selfpreservation = {0.60, 0.45},
