@@ -2304,11 +2304,19 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
     /* the applied direction is what the yaw + result should reflect */
     VectorCopy( applyDir, steer.movedir );
 
-    /* Update ideal yaw toward waypoint. */
-    vec3_t wpAngles;
-    vectoangles( steer.movedir, wpAngles );
-    bs->ideal_viewangles[YAW]   = wpAngles[YAW];
-    bs->ideal_viewangles[PITCH] = wpAngles[PITCH];
+    /* Update ideal yaw toward waypoint -- unless the bot is fighting and the combat
+     * code already claimed the view this think (BFL_IDEALVIEWSET).  A directive-
+     * locked bot aims in WiredIntel_DefensiveCombat BEFORE AINode_Seek_LTG's movement
+     * call, and this write then turned the aim back to the waypoint on every think:
+     * e1m1 at doors *5 and *6, ~540 FOV misses with 433 fire windows unused while two
+     * monsters were held, atk 0 for the rest of the run.  Out of combat the flag is
+     * also set by the sound cue; that view is left to this write as before. */
+    if ( !( bs->enemy >= 0 && ( bs->flags & BFL_IDEALVIEWSET ) ) ) {
+        vec3_t wpAngles;
+        vectoangles( steer.movedir, wpAngles );
+        bs->ideal_viewangles[YAW]   = wpAngles[YAW];
+        bs->ideal_viewangles[PITCH] = wpAngles[PITCH];
+    }
     if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 2 )
         BotAI_Print( PRT_MESSAGE, "[AimSet/nav-wp] client %d pitch=%.1f yaw=%.1f\n",
                      bs->client, bs->ideal_viewangles[PITCH], bs->ideal_viewangles[YAW] );
