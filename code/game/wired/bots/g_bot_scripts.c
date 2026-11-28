@@ -1175,6 +1175,7 @@ static int WiredIntel_SelectBestItemGoal( bot_state_t *bs, int tfl, const bot_go
 	   refused by the pickup rule, present but unwanted, absent with no timer
 	   inside the wait window, absent inside it.  Counted only, logged below. */
 	int dbgGrab = 0, dbgWant0 = 0, dbgAbsOut = 0, dbgAbsIn = 0;
+	int dbgDropUnreached = 0;   /* dropped items the corridor does not reach */
 
 	if ( !bs || !bestGoal ) {
 		return qfalse;
@@ -1300,6 +1301,34 @@ static int WiredIntel_SelectBestItemGoal( bot_state_t *bs, int tfl, const bot_go
 				dbgSkipNoPath++;
 				continue;
 			}
+
+			/* A DROPPED item must be reached by the corridor.  The partial-path
+			   leniency above exists for map items behind a door that opens; a
+			   weapon thrown by a dying player can land where the navmesh does not
+			   go, and then the corridor stops short of it.  arena1 (build 2530): a
+			   bot held a dropped item 100u past its corridor's end for 8 s,
+			   running back and forth at the end.  Dropped items carry
+			   s.modelindex2 = 1 (LaunchItem). */
+			if ( gent->s.modelindex2 ) {
+				const int count = NAV_FINDPATH_COUNT( n );
+				float     ex = 0.0f, ey = 0.0f;
+				if ( count > 0 ) {
+					ex = s_reachProbe.positions[count - 1][0] - node->goal.origin[0];
+					ey = s_reachProbe.positions[count - 1][1] - node->goal.origin[1];
+				}
+				if ( count <= 0 || ( n & NAV_FINDPATH_PARTIAL ) || ex * ex + ey * ey > 64.0f * 64.0f ) {
+					static int s_dropLogEnt[MAX_CLIENTS];
+					dbgDropUnreached++;
+					if ( s_dropLogEnt[bs->client] != node->goal.entitynum &&
+					     trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
+						s_dropLogEnt[bs->client] = node->goal.entitynum;
+						Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d DROP_UNREACHED ent=%d end_off=%.0f partial=%d\n",
+							bs->client, node->goal.entitynum, sqrtf( ex * ex + ey * ey ),
+							( n & NAV_FINDPATH_PARTIAL ) ? 1 : 0 );
+					}
+					continue;
+				}
+			}
 		}
 
 		/* CANDIDATE GRABBABILITY (see the block comment above the probe). */
@@ -1350,10 +1379,10 @@ static int WiredIntel_SelectBestItemGoal( bot_state_t *bs, int tfl, const bot_go
 					bs->client, bestGoal->number, bestScore, bestGoal->areanum );
 			} else {
 				Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d NONE area=%d maxTT=%.0f skip:"
-					" nopath=%d toofar=%d detour=%d grab=%d want0=%d absOut=%d absIn=%d\n",
+					" nopath=%d toofar=%d detour=%d grab=%d want0=%d absOut=%d absIn=%d dropUnreached=%d\n",
 					bs->client, bs->areanum, maxTravelTime,
 					dbgSkipNoPath, dbgSkipTooFar, dbgSkipDetour,
-					dbgGrab, dbgWant0, dbgAbsOut, dbgAbsIn );
+					dbgGrab, dbgWant0, dbgAbsOut, dbgAbsIn, dbgDropUnreached );
 			}
 		}
 	}
