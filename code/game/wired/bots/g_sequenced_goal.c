@@ -37,6 +37,8 @@ Game-VM-internal: no syscall, no enum on the wire, no savegame field.
 /* Same channel name the other bot-AI translation units log on, so it interns to
    the one "botlib.ai" channel (LOG_DECLARE_CHANNEL statics are file-local). */
 LOG_DECLARE_CHANNEL( ch_botai, "botlib.ai" );
+/* Sequence watchdog detail; `log botlib.ai.seq debug` turns it on. */
+LOG_DECLARE_CHANNEL( ch_botai_seq, "botlib.ai.seq" );
 
 /* =========================================================================
    LIFECYCLE
@@ -585,6 +587,12 @@ static qboolean SeqRunStep( bot_state_t *bs, botSequencedGoal_t *sg, seqStep_t *
    CORRIDOR PROGRESS — the metric the follower actually moves in.
    ========================================================================= */
 
+/* How far the follower's planned goal may lie from a step's point and still count
+   as planned for that step: the step projections hand the follower the step point
+   itself (SeqProjectGetItemGoal) or an origin goal whose defend-away back-off
+   moves it within the goal range (WI_RIDE_GOTO_RANGE 64). */
+#define SEQ_CORRIDOR_GOAL_TOL 64.0f
+
 /*
 ==================
 SeqCorridorRemaining
@@ -622,7 +630,7 @@ forth along a corridor cannot farm the leash — only net headway counts, becaus
 only a new minimum re-stamps.
 ==================
 */
-static qboolean SeqCorridorRemaining( const bot_state_t *bs, float *outRemaining ) {
+static qboolean SeqCorridorRemaining( const bot_state_t *bs, const vec3_t target, float *outRemaining ) {
 #if FEAT_RECAST_NAVMESH
     const botNavState_t *bn;
     vec3_t  d;
@@ -636,6 +644,20 @@ static qboolean SeqCorridorRemaining( const bot_state_t *bs, float *outRemaining
         return qfalse;                       /* no corridor to measure */
     if ( bn->pathIdx < 0 || bn->pathIdx >= bn->path.count )
         return qfalse;                       /* cursor out of the corridor */
+    /* Only a corridor planned FOR this step measures it.  The driver runs before
+       BotAI, so on the tick a step is entered the follower still holds the
+       previous goal's corridor.  Measured on e1m1: a jump-touch installed with the
+       bot at the *23 ledge took its baseline from the exit route's 2-point partial
+       corridor (22u) and aborted 4 s later on the 700u route to its launch point
+       while the bot was still walking it (every jump-touch and ride abort landed
+       one window after install).  Planned for the step = the follower's last path
+       request lies within SEQ_CORRIDOR_GOAL_TOL of the step point horizontally. */
+    {
+        const float dx = bn->lastGoal[0] - target[0];
+        const float dy = bn->lastGoal[1] - target[1];
+        if ( dx * dx + dy * dy > SEQ_CORRIDOR_GOAL_TOL * SEQ_CORRIDOR_GOAL_TOL )
+            return qfalse;                   /* corridor of another goal: unmeasured */
+    }
 
     /* Leg the bot is currently walking: its live origin to the steered waypoint. */
     VectorSubtract( bn->path.positions[bn->pathIdx], bs->origin, d );
@@ -733,7 +755,7 @@ void WiredIntel_StepSequencedGoal( bot_state_t *bs ) {
            stall-inference leashes it). */
         if ( step->type == SEQ_STEP_GOTO || step->type == SEQ_STEP_JUMP_TOUCH ) {
             float remaining;
-            const qboolean measured = SeqCorridorRemaining( bs, &remaining );
+            const qboolean measured = SeqCorridorRemaining( bs, step->point, &remaining );
             /* First observation on a freshly-entered step (wdSinceTime predates the
                cursor's changeTime, incl. the zeroed 0) → baseline the leash. */
             const qboolean fresh = ( sg->wdSinceTime < sg->changeTime );
@@ -742,6 +764,12 @@ void WiredIntel_StepSequencedGoal( bot_state_t *bs ) {
                 sg->wdBestRemaining = measured ? remaining : 0.0f;
                 sg->wdSinceTime     = level.time;
                 sg->wdHaveRemaining = measured;
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_seq),
+                    "cl=%d seq=%d step[%d] WATCHDOG baseline %s remaining=%.0f to (%.0f %.0f %.0f)\n",
+                    bs->client, sg->sequenceId, sg->cursor,
+                    measured ? "measured" : "unmeasured (corridor of another goal)",
+                    measured ? remaining : -1.0f,
+                    step->point[0], step->point[1], step->point[2] );
             } else if ( measured &&
                         ( !sg->wdHaveRemaining ||
                           remaining < sg->wdBestRemaining - SEQ_PROGRESS_WD_EPS ) ) {
