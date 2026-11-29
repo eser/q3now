@@ -2347,6 +2347,17 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                     if ( DotProduct( toNext, t ) < 0.0f ) pref = -1.0f;
                 }
                 qboolean found = qfalse;
+                /* The floor a side step may land on is bounded by the route, not only by
+                 * a step: when the waypoint being steered to lies below the bot, a floor
+                 * down to that height is where the route goes anyway.  Measured on
+                 * e1m1: perched 1u over a 24u curb at (839,1998,-128), the route's next
+                 * point 22u below, every offset toward that floor read 'D' (no floor
+                 * within 18u) and the bot pushed the button panel for the rest of the run. */
+                float routeDrop = 0.0f;
+                if ( bn->pathIdx >= 0 && bn->pathIdx < bn->path.count ) {
+                    routeDrop = bs->origin[2] - bn->path.positions[bn->pathIdx][2];
+                    if ( routeDrop < 0.0f ) routeDrop = 0.0f;
+                }
                 /* The side probes run at the raised height first (the face was met
                  * there).  If no offset clears, they run again at origin height: a
                  * doorway whose lintel sits below the raised box top blocks every
@@ -2361,7 +2372,7 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                 int  firstLatEnt = -1, firstLatSolid = 0;
                 for ( int lvl = 0; lvl < 2 && !found; lvl++ ) {
                 const float *base = ( lvl == 0 ) ? start : bs->origin;
-                const float  drop = ( lvl == 0 ) ? 2.0f * step : step;
+                const float  drop = ( ( lvl == 0 ) ? 2.0f * step : step ) + routeDrop;
                 for ( int k = 4; k <= 24 && !found; k += 4 ) {
                     for ( int si = 0; si < 2 && !found; si++ ) {
                         const float side = ( si == 0 ) ? pref : -pref;
@@ -2390,10 +2401,11 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                             if ( level.time - s_unwedgeLog[bs->client] >= 1000 ) {
                                 s_unwedgeLog[bs->client] = level.time;
                                 BotAI_Print( PRT_MESSAGE,
-                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s ent=%d\n",
+                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s ent=%d down=%.0f routeDrop=%.0f\n",
                                     bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
                                     tr.plane.normal[0], tr.plane.normal[1], side, k,
-                                    lvl == 0 ? "raised" : "origin", tr.entityNum );
+                                    lvl == 0 ? "raised" : "origin", tr.entityNum,
+                                    dn.fraction * drop - ( lvl == 0 ? step : 0.0f ), routeDrop );
                             }
                         }
                     }
