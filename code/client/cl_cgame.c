@@ -17,6 +17,11 @@
 #include "../botlib/botlib.h"
 #include "../qcommon/vm_typed_syscall.h"   /* typed VM-IPC: hot-subset cgame syscalls */
 LOG_DECLARE_CHANNEL( ch_cgame, "cgame" );
+/* Per-entity TAA ingress receipts (one line per slot generation change: every
+   spawn, respawn and teleport).  DEBUG on its own channel so the console stays
+   quiet; `log client.temporal debug` turns it on.  Not under "cgame":
+   a `log cgame <sev>` override would be inherited and hide it. */
+LOG_DECLARE_CHANNEL( ch_client_temporal, "client.temporal" );
 LOG_DECLARE_CHANNEL( ch_client, "client" );
 
 extern	botlib_export_t	*botlib_export;
@@ -1871,7 +1876,7 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 							!= motion->generation ) {
 					s_temporalIngressReceipts.slotGeneration[motion->ownerId][motion->role]
 						= motion->generation;
-					Com_Log( SEV_INFO, LOG_CH(ch_cgame),
+					Com_Log( SEV_DEBUG, LOG_CH(ch_client_temporal),
 						"temporal-entity-slot glconfig-generation=%u trap=232 owner=%u entity-generation=%u role=%u accepted=1 export=1\n",
 						s_temporalIngressReceipts.glconfigGeneration,
 						motion->ownerId, motion->generation, motion->role );

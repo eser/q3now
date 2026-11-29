@@ -10,7 +10,10 @@
 #include <stdio.h>
 #include <string.h>
 
-LOG_DECLARE_CHANNEL( ch_client, "client" );
+/* Display catalog / presentation receipts fire on every catalog refresh (about
+   1900 lines each in one session); DEBUG on their own channel, turned on with
+   `log client.display debug`. */
+LOG_DECLARE_CHANNEL( ch_client_display, "client.display" );
 
 static wiredDisplayReconciler_t s_reconciler = { GLIMP_DISPLAY_DIRTY_TOPOLOGY };
 
@@ -256,7 +259,7 @@ static void NotifyPresentationChanged( uint32_t dirty,
 	change.renderHeight = resolution.extents.renderHeight;
 	change.uiWidth = resolution.extents.uiWidth;
 	change.uiHeight = resolution.extents.uiHeight;
-	Com_Log( SEV_INFO, LOG_CH(ch_client),
+	Com_Log( SEV_DEBUG, LOG_CH(ch_client_display),
 		"presentation-resolution schema=%u generation=%llu catalog=%llu flags=0x%x logical=%ux%u presentation=%ux%u render=%ux%u ui=%ux%u\n",
 		resolution.schemaVersion,
 		(unsigned long long)resolution.surfaceGeneration,
@@ -302,7 +305,7 @@ void GLimp_DisplayCatalogReconcile( void ) {
 				break;
 			}
 		}
-		Com_Log( SEV_INFO, LOG_CH(ch_client),
+		Com_Log( SEV_DEBUG, LOG_CH(ch_client_display),
 			"display-catalog schema=%u generation=%llu provider=%u displays=%u modes=%u fallback=%u dirty=0x%x\n",
 			catalog->schemaVersion, (unsigned long long)catalog->generation,
 			(unsigned)catalog->providerKind, catalog->displayCount,
