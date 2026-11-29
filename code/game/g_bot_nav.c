@@ -2271,6 +2271,32 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
             start[2] += step;
             VectorMA( start, 4.0f, d, end );
             trap_Trace( &tr, start, self->r.mins, self->r.maxs, end, bs->client, MASK_PLAYERSOLID );
+            /* SLIDE RETRACE.  A box flush on a face parallel to the move meets that
+             * face first (facing ~0), which hides what actually stops it: Pmove
+             * slides along the face, so the obstacle is the one in the slide
+             * direction.  Measured on e1m1 at doors *5 and *6: flush on the east wall
+             * at (176.9,1759.9,-183.9), heading (0.02,1.00), the trace met the wall
+             * n=(-1,0,0) every tick for 66 s, while the open leaf ent 146 that stops
+             * +y was never seen (from x 172 it was, and the side step cleared it).
+             * Once: drop the normal part of the move and trace that slide instead;
+             * if it hits, that face and the slide direction drive the branches below. */
+            int      slideFromEnt = -1;
+            if ( !tr.startsolid && tr.fraction < 1.0f && fabsf( tr.plane.normal[2] ) < 0.3f &&
+                 fabsf( DotProduct( tr.plane.normal, d ) ) < 0.15f ) {
+                vec3_t  sd, send;
+                trace_t st;
+                VectorMA( d, -DotProduct( d, tr.plane.normal ), tr.plane.normal, sd );
+                sd[2] = 0.0f;
+                if ( VectorNormalize( sd ) > 0.5f ) {
+                    VectorMA( start, 4.0f, sd, send );
+                    trap_Trace( &st, start, self->r.mins, self->r.maxs, send, bs->client, MASK_PLAYERSOLID );
+                    if ( !st.startsolid && st.fraction < 1.0f ) {
+                        slideFromEnt = tr.entityNum;
+                        tr = st;
+                        VectorCopy( sd, d );
+                    }
+                }
+            }
             /* STALL INSTRUMENT (measurement only).  A commanded, grounded bot whose
              * origin has not moved for 10 ticks: log both the raised trace above and
              * the same trace at origin height, so a stall the two branches below miss
@@ -2294,10 +2320,14 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                     BotAI_Print( PRT_MESSAGE,
                         "[BOTNAV] cl=%d STALL at (%.1f %.1f %.1f) d=(%.2f %.2f) vh=%.0f ticks=%d"
                         " raised frac=%.2f n=(%.3f %.3f %.2f) ent=%d ss=%d"
-                        " low frac=%.2f n=(%.3f %.3f %.2f) ent=%d ss=%d\n",
+                        " low frac=%.2f n=(%.3f %.3f %.2f) ent=%d ss=%d slidFrom=%d moverState=%d\n",
                         c, bs->origin[0], bs->origin[1], bs->origin[2], d[0], d[1], vh, s_stallTicks[c],
                         tr.fraction, tr.plane.normal[0], tr.plane.normal[1], tr.plane.normal[2], tr.entityNum, tr.startsolid,
-                        lo.fraction, lo.plane.normal[0], lo.plane.normal[1], lo.plane.normal[2], lo.entityNum, lo.startsolid );
+                        lo.fraction, lo.plane.normal[0], lo.plane.normal[1], lo.plane.normal[2], lo.entityNum, lo.startsolid,
+                        slideFromEnt,
+                        ( tr.entityNum >= 0 && tr.entityNum < ENTITYNUM_WORLD &&
+                          g_entities[tr.entityNum].s.eType == ET_MOVER )
+                            ? (int)g_entities[tr.entityNum].moverState : -1 );
                 }
             }
             /* OBLIQUE variant: the face is not head-on (the move has a tangential part
@@ -2429,11 +2459,12 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                             if ( level.time - s_unwedgeLog[bs->client] >= 1000 ) {
                                 s_unwedgeLog[bs->client] = level.time;
                                 BotAI_Print( PRT_MESSAGE,
-                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s ent=%d moverState=%d down=%.0f routeDrop=%.0f\n",
+                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s ent=%d moverState=%d slidFrom=%d down=%.0f routeDrop=%.0f\n",
                                     bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
                                     tr.plane.normal[0], tr.plane.normal[1], side, k,
                                     lvl == 0 ? "raised" : "origin", tr.entityNum,
                                     faceIsRestMover ? (int)g_entities[tr.entityNum].moverState : -1,
+                                    slideFromEnt,
                                     dn.fraction * drop - ( lvl == 0 ? step : 0.0f ), routeDrop );
                             }
                         }
