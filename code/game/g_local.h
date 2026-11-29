@@ -805,6 +805,10 @@ void	G_TeamCommand( team_t team, const char *cmd );
 void	G_KillBox (gentity_t *ent);
 gentity_t *G_Find (gentity_t *from, int fieldofs, const char *match);
 qboolean	G_ClassnameIs( const gentity_t *ent, const char *bareName );
+/* Quake 1 skill (0 easy, 1 normal, 2 hard, 3 nightmare) from the one skill cvar
+ * g_skill (1-5): 1-2 easy, 3 normal (the default), 4 hard, 5 nightmare. */
+int		G_Q1Skill( void );
+void	G_SetQ1Skill( int q1Skill );
 gentity_t *G_PickTarget (char *targetname);
 void	G_UseTargets (gentity_t *ent, gentity_t *activator);
 void	G_SetMovedir ( vec3_t angles, vec3_t movedir);
