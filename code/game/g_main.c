@@ -187,6 +187,10 @@ static cvarTable_t		gameCvarTable[] = {
 	// latched vars
 	{ &g_gametype, "g_gametype", "0", CVAR_SERVERINFO | CVAR_USERINFO | CVAR_LATCH, 0, qfalse  },
 	{ &g_gameflags, "g_gameflags", "0", CVAR_SERVERINFO | CVAR_USERINFO | CVAR_LATCH, 0, qfalse },
+	// The one skill cvar (1-5).  Bot setup (ai_dmq3.c) registers it too, but only
+	// after the entity lump spawned: a fresh process then read 0 at spawn, so every
+	// map-placed monster got difficultySkill 1.  Same name, default and flags.
+	{ NULL, "g_skill", "3", 0, 0, qfalse },
 
 	{ &g_maxclients, "sv_maxclients", "8", CVAR_SERVERINFO | CVAR_LATCH | CVAR_ARCHIVE, 0, qfalse  },
 	{ &g_maxGameClients, "g_maxGameClients", "0", CVAR_SERVERINFO | CVAR_LATCH | CVAR_ARCHIVE, 0, qfalse  },
