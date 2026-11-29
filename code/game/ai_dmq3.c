@@ -5130,6 +5130,53 @@ static qboolean BotStrafeJumpViewAligned( const bot_state_t *bs, const vec3_t an
 	return DotProduct( fa, fb ) >= 0.85f;
 }
 
+/* A strafe-jump is a ballistic flight: once launched, the ground track is the
+   velocity heading for one hop (air control turns it only slowly), about
+   speed * 2 * JUMP_VELOCITY / gravity, ~210u at 310 u/s.  The route-straightness
+   test compares the steer with the velocity on this frame only, so it launches
+   just before a bend.  Measured on e1m1: launched 33u before a 73 deg bend at
+   308 u/s, landed 60u off the walkway and walked off its edge onto the floor
+   below.  Launch (or hold jump for the next hop) only while that ground track
+   stays over walkable floor: every 32u along it there must be a mesh poly within
+   24u across and 64u up or down.  The mesh is eroded by the agent radius and the
+   bot runs inside that margin along walls, so a mesh raycast from the origin
+   refuses at distance 0 (measured: 24 launches -> 1 on the same run); a poly
+   search with an across tolerance above the 15u erosion does not.  The landing
+   60u off the walkway, or a track over the void, finds no poly within 64u.
+   No mesh (nav not ready) -> no opinion. */
+static qboolean BotStrafeJumpTrackOnMesh( const bot_state_t *bs, const vec3_t flatvel, float speed )
+{
+	vec3_t dir, pt;
+	vec3_t ext  = { 24.0f, 24.0f, 64.0f };
+	float  grav = bs->cur_ps.gravity > 0 ? (float)bs->cur_ps.gravity : 800.0f;
+	float  hop  = speed * ( 2.0f * JUMP_VELOCITY / grav );
+	float  d;
+	if ( speed <= 0.0f || !trap_Nav_IsReady() )
+		return qtrue;
+	VectorScale( flatvel, 1.0f / speed, dir );
+	dir[2] = 0.0f;
+	for ( d = 32.0f; ; d += 32.0f ) {
+		if ( d > hop ) d = hop;
+		VectorMA( bs->origin, d, dir, pt );
+		if ( trap_Nav_FindNearestPoly( pt, ext ) == 0 ) {
+			if ( nav_botdebug.integer ) {
+				static int s_sjRefuseLog[MAX_CLIENTS];
+				if ( bs->client >= 0 && bs->client < MAX_CLIENTS &&
+				     level.time - s_sjRefuseLog[bs->client] >= 500 ) {
+					s_sjRefuseLog[bs->client] = level.time;
+					BotAI_Print( PRT_MESSAGE,
+						"[BOTNAV] cl=%d SJ-REFUSE at (%.0f %.0f %.0f) v=%.0f hop=%.0f no floor at (%.0f %.0f) after %.0f\n",
+						bs->client, bs->origin[0], bs->origin[1], bs->origin[2], speed, hop,
+						pt[0], pt[1], d );
+				}
+			}
+			return qfalse;
+		}
+		if ( d >= hop ) break;
+	}
+	return qtrue;
+}
+
 void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
 {
 	float skill, speed, angle;
@@ -5164,8 +5211,12 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
 			VectorSet( sa, 0.0f, bs->strafejump_angles[YAW], 0.0f );
 			AngleVectors( sa, sf, NULL, NULL );
 			VectorSet( rd, moveresult->movedir[0], moveresult->movedir[1], 0.0f );
+			/* The held jump relaunches at touchdown, before a think sees the ground,
+			   so the next hop's track is checked here: near touchdown, one hop from
+			   the current origin is that hop. */
 			if ( hspeed < 200.0f ||
-			     ( VectorNormalize( rd ) > 0.1f && DotProduct( rd, sf ) < 0.5f ) ) {
+			     ( VectorNormalize( rd ) > 0.1f && DotProduct( rd, sf ) < 0.5f ) ||
+			     !BotStrafeJumpTrackOnMesh( bs, hv, hspeed ) ) {
 				bs->strafejump_side   = 0;
 				bs->strafejump_active = qfalse;
 				return;
@@ -5187,7 +5238,7 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
 	flatvel[2] = 0;
 	speed = VectorLength( flatvel );
 
-	if ( speed < 200.0f ) {
+	if ( speed < 200.0f || !BotStrafeJumpTrackOnMesh( bs, flatvel, speed ) ) {
 		bs->strafejump_side = 0;
 		return;
 	}
