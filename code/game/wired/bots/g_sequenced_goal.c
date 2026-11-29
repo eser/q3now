@@ -674,6 +674,20 @@ Inert when idle: a brain with no active sequence early-returns on the first
 branch — ZERO behavior change for a normal bot.
 ==================
 */
+/* A sequence borrows the directive lock while it runs (SeqProjectOriginGoal /
+   SeqProjectGetItemGoal set it) and hands it back when it ends: locked again if
+   the bot holds a directive, which arms the lock on every type but DIR_NONE and
+   DIR_ROAM (BotReceiveDirective), free otherwise.  Clearing it outright dropped a
+   human or autonomous exit order's lock after the first sequence: measured on
+   e1m1 (exit ordered), the jump-touch that opened lift *3 ended on the press,
+   the lock went with it, and 0.5 s later, on the descending lift, the bot took
+   a nearby item at the pit (480,576,15), rode the lift back up and stayed above
+   for the rest of the run. */
+static void SeqReleaseLock( bot_state_t *bs ) {
+    const int type = (int)bs->directives.tactical.type;
+    bs->directives.directiveLocked = ( type != DIR_NONE && type != DIR_ROAM ) ? qtrue : qfalse;
+}
+
 void WiredIntel_StepSequencedGoal( bot_state_t *bs ) {
     botSequencedGoal_t *sg;
 
@@ -748,7 +762,7 @@ void WiredIntel_StepSequencedGoal( bot_state_t *bs ) {
                 }
                 sg->active                     = qfalse;
                 sg->sequenceId                 = 0;
-                bs->directives.directiveLocked = qfalse;
+                SeqReleaseLock( bs );
                 return;
             }
         }
@@ -770,7 +784,7 @@ void WiredIntel_StepSequencedGoal( bot_state_t *bs ) {
                    AI resumes owning the goal. */
                 sg->active                     = qfalse;
                 sg->sequenceId                 = 0;
-                bs->directives.directiveLocked = qfalse;
+                SeqReleaseLock( bs );
                 return;
             }
             /* not done — suspend at this cursor, re-enter next frame (yield). */
@@ -796,7 +810,7 @@ void WiredIntel_StepSequencedGoal( bot_state_t *bs ) {
        AI (the last GoTo's hold is not kept pinned once the sequence is done). */
     sg->active                     = qfalse;
     sg->sequenceId                 = 0;
-    bs->directives.directiveLocked = qfalse;
+    SeqReleaseLock( bs );
 }
 
 /* =========================================================================
