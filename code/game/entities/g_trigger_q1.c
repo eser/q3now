@@ -618,15 +618,15 @@ void SP_q1_trigger_teleport( gentity_t *ent ) {
 ===================
 SP_q1_trigger_setskill
 
-Sets the game skill cvar when touched (rerelease start-map difficulty selector).
-Reads the `message` field for the skill value (e.g., "0", "1", "2").
+Sets the game skill when touched (start-map difficulty selector).  `message`
+holds the Q1 skill ("0".."3"); g_skill is on the 1-5 scale (G_SetQ1Skill).
 One-shot; removes self after first touch.
 ===================
 */
 static void q1_trigger_setskill_touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
 	if ( !other->client ) return;
 	if ( self->message ) {
-		trap_Cvar_Set( "g_skill", self->message );
+		G_SetQ1Skill( atoi( self->message ) );
 	}
 	self->touch     = NULL;
 	self->nextthink = level.time + FRAMETIME;

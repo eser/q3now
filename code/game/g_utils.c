@@ -91,6 +91,25 @@ int G_FindConfigstringIndex( char *name, int start, int max, qboolean create ) {
 }
 
 
+/*
+================
+G_Q1Skill / G_SetQ1Skill
+
+g_skill is the one skill cvar, on the Q3 1-5 scale; Quake 1 content speaks 0-3.
+The default g_skill 3 ("Hurt Me Plenty") is Q1 normal.
+================
+*/
+int G_Q1Skill( void ) {
+	int s = trap_Cvar_VariableIntegerValue( "g_skill" ) - 2;
+	return s < 0 ? 0 : ( s > 3 ? 3 : s );
+}
+
+void G_SetQ1Skill( int q1Skill ) {
+	if ( q1Skill < 0 ) q1Skill = 0;
+	if ( q1Skill > 3 ) q1Skill = 3;
+	trap_Cvar_Set( "g_skill", va( "%d", q1Skill + 2 ) );
+}
+
 int G_ModelIndex( char *name ) {
 	return G_FindConfigstringIndex (name, CS_MODELS, MAX_MODELS, qtrue);
 }
