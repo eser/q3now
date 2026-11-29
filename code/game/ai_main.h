@@ -23,6 +23,9 @@
 
 #define MAX_ITEMS					256
 //bot flags
+//goal flag for an air goal (BotGetAirGoal), see ../botlib/be_ai_goal.h for the other GFL_*
+#define GFL_AIR			128
+
 #define BFL_STRAFERIGHT				1	//strafe to the right
 #define BFL_ATTACKED				2	//bot has attacked last ai frame
 #define BFL_ATTACKJUMPED			4	//bot jumped during attack last frame

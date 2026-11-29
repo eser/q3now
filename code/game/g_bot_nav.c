@@ -26,6 +26,8 @@ Threading: called synchronously from BotAI think tick (single-threaded).
 #include "ai_main.h"
 #include "../qcommon/nav/nav_types.h"
 #include "g_bot_nav.h"
+/* Swim actuation detail; `log botlib.nav.swim debug` (or `log botlib debug`) turns it on. */
+LOG_DECLARE_CHANNEL( ch_botnav_swim, "botlib.nav.swim" );
 
 /* One nav state per client slot. */
 botNavState_t botNavStates[MAX_CLIENTS];
@@ -2506,6 +2508,40 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
     /* CLIMB one-shot launch (real-client-gated inside the switch above). */
     if ( requestJump ) {
         trap_EA_Jump( bs->client );
+    }
+
+    /* SWIM UP.  The steer is horizontal; under water a point above the bot is
+     * reached only with upmove.  Measured on e1m1: walking the pool floor at
+     * (840,826,-344) toward the CLIMB link out of it ((890,872,-309), 35u up),
+     * and later under BotGoForAir's air goal 48u straight overhead, the bot never
+     * rose, ran out of air and drowned (MOD_WATER) at 36 s.  While submerged to the
+     * waist or deeper, swim up when the point being moved to lies above: the
+     * transit dest during an off-mesh transit, an air goal itself, else the
+     * waypoint being steered to. */
+    if ( realClient && g_entities[bs->client].waterlevel >= 2 ) {
+        float targetZ = -99999.0f;
+        if ( steer.omcTransit ) {
+            targetZ = steer.omcDest[2];
+        } else if ( bn->pathIdx >= 0 && bn->pathIdx < bn->path.count ) {
+            targetZ = bn->path.positions[bn->pathIdx][2];
+        }
+        if ( goal && ( goal->flags & GFL_AIR ) && goal->origin[2] > targetZ ) {
+            targetZ = goal->origin[2];
+        }
+        if ( targetZ > bs->origin[2] + 8.0f ) {
+            trap_EA_MoveUp( bs->client );
+            {
+                static int s_swimLog[MAX_CLIENTS];
+                if ( level.time - s_swimLog[bs->client] >= 1000 ) {
+                    s_swimLog[bs->client] = level.time;
+                    Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_swim),
+                        "cl=%d SWIM-UP at (%.0f %.0f %.0f) waterlevel=%d target z=%.0f%s\n",
+                        bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
+                        g_entities[bs->client].waterlevel, targetZ,
+                        ( goal && ( goal->flags & GFL_AIR ) ) ? " (air goal)" : "" );
+                }
+            }
+        }
     }
 
     /* Crouch command when in low-ceiling passages. */

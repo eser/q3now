@@ -1045,6 +1045,10 @@ void BotInputToUserCommand(bot_input_t *bi, usercmd_t *ucmd, int delta_angles[3]
 	if (bi->actionflags & ACTION_MOVEBACK) ucmd->forwardmove = -127;
 	if (bi->actionflags & ACTION_MOVELEFT) ucmd->rightmove = -127;
 	if (bi->actionflags & ACTION_MOVERIGHT) ucmd->rightmove = 127;
+	//moveup/movedown (swim up/down, climb ladders): EA_MoveUp/EA_MoveDown set these,
+	//but nothing turned them into upmove, so the actions were dead
+	if (bi->actionflags & ACTION_MOVEUP) ucmd->upmove = 127;
+	if (bi->actionflags & ACTION_MOVEDOWN) ucmd->upmove = -127;
 	//jump/moveup
 	if (bi->actionflags & ACTION_JUMP) ucmd->upmove = 127;
 	//crouch/movedown
