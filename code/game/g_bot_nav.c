@@ -163,6 +163,12 @@ static void Nav_LinkMemOutcome( navPolyRef_t ref, qboolean completed, float minD
     navLinkMem_t *m = NULL, *freeSlot = NULL;
     int i;
     if ( !ref ) return;
+    /* Only a client's transit is evidence about a link.  The steer core also runs
+     * the monster nav follower (Nav_SteerEntity, cn = entity number) and the reach
+     * simulation (cn = -1).  The follower moves by kinematic legs and abandons
+     * links a player box crosses (measured on e1m1: 11 of 13 LINK-BLOCK lines
+     * came from monsters, among them a pit link the bot uses, 6777). */
+    if ( cn < 0 || cn >= MAX_CLIENTS || !g_entities[cn].client ) return;
     for ( i = 0; i < NAV_LINKMEM_MAX; i++ ) {
         if ( navLinkMem[i].ref == ref ) { m = &navLinkMem[i]; break; }
         if ( !navLinkMem[i].ref && !freeSlot ) freeSlot = &navLinkMem[i];
