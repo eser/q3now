@@ -90,8 +90,7 @@ static qboolean BotNavItemGoalGone( int viewer, const vec3_t eye, const bot_goal
 LOG_DECLARE_CHANNEL( ch_botlib, "botlib" );
 LOG_DECLARE_CHANNEL( ch_botai, "botlib.ai" );
 
-//goal flag, see ../botlib/be_ai_goal.h for the other GFL_*
-#define GFL_AIR			128
+//goal flag GFL_AIR: see ai_main.h (shared with the nav follower)
 
 int numnodeswitches;
 char nodeswitch[MAX_NODESWITCHES+1][144];
