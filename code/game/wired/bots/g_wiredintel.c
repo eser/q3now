@@ -32,6 +32,8 @@ legacy AINode_Seek_LTG navigation code keeps driving movement unchanged.
 #include "g_sequenced_goal.h"
 LOG_DECLARE_CHANNEL( ch_game, "game" );
 LOG_DECLARE_CHANNEL( ch_botai, "botlib.ai" );
+/* Gate-chain detail; `log botlib.ai.gate debug` (or `log botlib debug`) turns it on. */
+LOG_DECLARE_CHANNEL( ch_botai_gate, "botlib.ai.gate" );
 
 /* ── botstates array (defined in ai_main.c) ─────────────────────────── */
 extern bot_state_t *botstates[MAX_CLIENTS];
@@ -2263,6 +2265,37 @@ static qboolean WiredIntel_PathReachesThroughGate( const gentity_t *door,
 
     trap_Nav_SetPolyFlagsForDoor( door->targetname, 0, NAVPOLY_OPENABLE_CLOSED );
     reaches = WiredIntel_PathReaches( from, to );
+    /* A corridor that crosses ANOTHER closed target-opened door is not a way to this
+       button: the query plans through closed doors at a cost (OPENABLE_CLOSED), so
+       the plain answer is "reachable once that other gate is open" -- a different
+       gate, with its own button, first.  Measured on e1m1: with lift links in the
+       mesh the bot committed at 14.7 s to trigger *39 behind exit-room door *38 and
+       chased it for 26 s through lift *3's closed door, and the *3 press that the
+       route really needed came only at 41.5 s.  Asked on the same neutralised mesh,
+       before the restore, so the corridor is the one the verdict above read. */
+#if FEAT_RECAST_NAVMESH
+    if ( reaches ) {
+        static navPath_t s_gateRoute;   /* ~7 KB -- file-static, single-threaded think */
+        const int n     = trap_Nav_FindPath( (vec_t *)from, (vec_t *)to, WI_NAV_AGENT_PLAYER, &s_gateRoute );
+        const int count = ( n > 0 ) ? NAV_FINDPATH_COUNT( n ) : 0;
+        int e, i;
+        for ( e = MAX_CLIENTS; e < level.num_entities && reaches; e++ ) {
+            const gentity_t *other = &g_entities[e];
+            if ( other == door || !WiredIntel_DoorIsClosedGate( other ) ) continue;
+            for ( i = 0; i + 1 < count; i++ ) {
+                if ( WiredIntel_SweptSegmentHitsBox( s_gateRoute.positions[i], s_gateRoute.positions[i + 1],
+                                                     other->r.absmin, other->r.absmax ) ) {
+                    Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                        "gate door=%d button at (%.0f %.0f %.0f): route crosses closed gate %d (%s) -> not reachable\n",
+                        (int)( door - g_entities ), to[0], to[1], to[2], e,
+                        other->targetname ? other->targetname : "-" );
+                    reaches = qfalse;
+                    break;
+                }
+            }
+        }
+    }
+#endif
     /* Restore unconditionally, before the single return: single-threaded think, so no
        consumer observes the transient. */
     trap_Nav_SetPolyFlagsForDoor( door->targetname, NAVPOLY_OPENABLE_CLOSED, 0 );
