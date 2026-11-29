@@ -44,26 +44,43 @@ static void Q1_Door_Use( gentity_t *ent, gentity_t *other, gentity_t *activator 
 =================
 Q1_Blocked_Door
 
-Q1-specific door blocked handler.
-When DOOR_CRUSHER (64) is set, deal damage and do NOT reverse.
-Otherwise, deal damage and reverse direction.
+Q1-specific door blocked handler, as doors.qc door_blocked (quake-rerelease-qc
+@634eefa quakec_mg3/doors.qc:55): damage whatever blocks the door, then reverse
+unless it is a crusher or never returns (wait < 0, which would otherwise squash
+"real fast").  Nothing is removed: the Q3 handler this replaced freed any non-client
+blocker, so a monster caught by a door vanished.
 =================
 */
 static void Q1_Blocked_Door( gentity_t *ent, gentity_t *other ) {
-	if ( !other->client ) {
-		G_FreeEntity( other );
-		return;
-	}
-
-	if ( ent->damage ) {
+	if ( ent->damage && other->takedamage ) {
 		G_Damage( other, ent, ent, NULL, NULL, ent->damage, 0, MOD_CRUSH );
 	}
 
 	if ( ent->spawnflags & DOOR_CRUSHER ) {
 		return;   /* crusher: do not reverse */
 	}
+	if ( ent->wait < 0 ) {
+		return;   /* never returns: keep pushing */
+	}
 
 	/* reverse direction */
+	Q3_Use_BinaryMover( ent, ent, other );
+}
+
+/*
+=================
+Q1_Plat_Blocked
+
+plats.qc plat_crush (quake-rerelease-qc @634eefa quakec_mg3/plats.qc:129):
+T_Damage( other, self, self, 1 ), then reverse (going up -> down, going down ->
+up).  The Q3 door handler Q1 plats used before dealt the "dmg" key (2), and freed
+any non-client blocker, so a monster on or under a plat disappeared.
+=================
+*/
+static void Q1_Plat_Blocked( gentity_t *ent, gentity_t *other ) {
+	if ( other->takedamage ) {
+		G_Damage( other, ent, ent, NULL, NULL, 1, 0, MOD_CRUSH );
+	}
 	Q3_Use_BinaryMover( ent, ent, other );
 }
 
@@ -776,7 +793,7 @@ void SP_q1_func_plat( gentity_t *ent ) {
 	VectorCopy( ent->pos2,     ent->pos1 );
 	ent->pos1[2] -= height;                   /* pos1 = bottom */
 
-	ent->blocked = Q3_Blocked_Door;
+	ent->blocked = Q1_Plat_Blocked;
 	ent->touch   = Q3_Touch_Plat;
 	ent->parent  = ent;
 
