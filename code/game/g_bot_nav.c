@@ -2254,7 +2254,8 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
      * the nearest offset (4..24u) where the box clears the face, the forward line
      * from there is open, and there is floor within a step below (the ledge probes
      * are not trusted).  Side preference: toward the next waypoint.  Entities
-     * (doors, plats, buttons) are never treated this way. */
+     * are treated this way only as a mover at rest (an open door leaf, see the
+     * head-on branch); a moving mover never is. */
     if ( realClient && !applySuppress && !steer.omcTransit &&
          bs->cur_ps.groundEntityNum != ENTITYNUM_NONE ) {
         const float vh = sqrtf( bs->cur_ps.velocity[0] * bs->cur_ps.velocity[0] +
@@ -2342,10 +2343,29 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                     }
                 }
             }
-            if ( !tr.startsolid && tr.fraction < 1.0f && tr.entityNum == ENTITYNUM_WORLD &&
+            /* A mover at rest is as static as the world for a side step: an open
+             * door leaf parked in a doorway.  Measured on e1m1 at doors *5 and *6:
+             * heading (0.02,1.00) at (176.9,1759.9,-183.9) the raised and origin
+             * traces both met ent 146 head-on, n=(0,-1,0), for the rest of the run;
+             * a run heading (-0.43,0.90) slid west to x 164 and passed.  The mesh
+             * still routes through the leaf's rest volume; this is the steering
+             * side.  A moving mover is left alone, and a closed door spanning its
+             * opening offers no offset whose line ahead is open. */
+            const qboolean faceIsRestMover =
+                tr.entityNum >= 0 && tr.entityNum < ENTITYNUM_WORLD &&
+                g_entities[tr.entityNum].s.eType == ET_MOVER &&
+                ( g_entities[tr.entityNum].moverState == MOVER_POS1 ||
+                  g_entities[tr.entityNum].moverState == MOVER_POS2 );
+            if ( !tr.startsolid && tr.fraction < 1.0f &&
+                 ( tr.entityNum == ENTITYNUM_WORLD || faceIsRestMover ) &&
                  fabsf( tr.plane.normal[2] ) < 0.3f && DotProduct( tr.plane.normal, d ) < -0.85f ) {
-                vec3_t t = { -d[1], d[0], 0.0f };
+                /* The side axis runs along the face, not across the commanded move:
+                 * with the move 1 deg off the face normal, a step across the move
+                 * carries 0.02u per unit into the face the box rests on, and the
+                 * lateral trace from rest on that face reads blocked at every offset. */
+                vec3_t t = { -tr.plane.normal[1], tr.plane.normal[0], 0.0f };
                 float  pref = 1.0f;
+                VectorNormalize( t );
                 int    nextIdx = ( bn->pathIdx + 1 < bn->path.count ) ? bn->pathIdx + 1 : bn->pathIdx;
                 if ( nextIdx >= 0 && nextIdx < bn->path.count ) {
                     vec3_t toNext;
@@ -2376,6 +2396,7 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                 char verdicts[2][32];
                 int  nv[2] = { 0, 0 };
                 int  firstLatEnt = -1, firstLatSolid = 0;
+                int  latEnt[2] = { -1, -1 };   /* first lateral blocker per side (preferred, other) */
                 for ( int lvl = 0; lvl < 2 && !found; lvl++ ) {
                 const float *base = ( lvl == 0 ) ? start : bs->origin;
                 const float  drop = ( ( lvl == 0 ) ? 2.0f * step : step ) + routeDrop;
@@ -2389,6 +2410,7 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                         if ( ls.startsolid || ls.fraction < 1.0f ) {
                             if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'L';
                             if ( firstLatEnt < 0 ) { firstLatEnt = ls.entityNum; firstLatSolid = ls.startsolid ? 1 : 0; }
+                            if ( latEnt[si] < 0 ) latEnt[si] = ls.entityNum;
                             continue;
                         }
                         VectorMA( p, 16.0f, d, pf );
@@ -2407,10 +2429,11 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                             if ( level.time - s_unwedgeLog[bs->client] >= 1000 ) {
                                 s_unwedgeLog[bs->client] = level.time;
                                 BotAI_Print( PRT_MESSAGE,
-                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s ent=%d down=%.0f routeDrop=%.0f\n",
+                                    "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s ent=%d moverState=%d down=%.0f routeDrop=%.0f\n",
                                     bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
                                     tr.plane.normal[0], tr.plane.normal[1], side, k,
                                     lvl == 0 ? "raised" : "origin", tr.entityNum,
+                                    faceIsRestMover ? (int)g_entities[tr.entityNum].moverState : -1,
                                     dn.fraction * drop - ( lvl == 0 ? step : 0.0f ), routeDrop );
                             }
                         }
@@ -2425,9 +2448,11 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                         verdicts[0][nv[0]] = '\0';
                         verdicts[1][nv[1]] = '\0';
                         BotAI_Print( PRT_MESSAGE,
-                            "[BOTNAV] cl=%d UNWEDGE-NONE at (%.0f %.0f %.0f) face n=(%.2f %.2f) ent=%d pref=%+.0f raised=%s origin=%s latEnt=%d (%s) latStartSolid=%d\n",
+                            "[BOTNAV] cl=%d UNWEDGE-NONE at (%.0f %.0f %.0f) face n=(%.2f %.2f) ent=%d moverState=%d pref=%+.0f latPref=%d latOther=%d raised=%s origin=%s latEnt=%d (%s) latStartSolid=%d\n",
                             bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
-                            tr.plane.normal[0], tr.plane.normal[1], tr.entityNum, pref,
+                            tr.plane.normal[0], tr.plane.normal[1], tr.entityNum,
+                            faceIsRestMover ? (int)g_entities[tr.entityNum].moverState : -1,
+                            pref, latEnt[0], latEnt[1],
                             verdicts[0], verdicts[1], firstLatEnt,
                             ( firstLatEnt >= 0 && firstLatEnt < MAX_GENTITIES && g_entities[firstLatEnt].classname )
                                 ? g_entities[firstLatEnt].classname : "-",
