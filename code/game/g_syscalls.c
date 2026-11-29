@@ -1078,6 +1078,9 @@ void trap_Nav_UpdateCrowd( float deltaTime ) {
 qboolean trap_Nav_IsReady( void ) {
 	return (qboolean)syscall( G_NAV_IS_READY );
 }
+qboolean trap_Nav_SetLinkBlocked( navPolyRef_t linkRef, int blocked ) {
+	return (qboolean)syscall( G_NAV_SET_LINK_BLOCKED, linkRef, blocked );
+}
 qboolean trap_Nav_IsBaking( void ) {
 	return (qboolean)syscall( G_NAV_IS_BAKING );
 }
