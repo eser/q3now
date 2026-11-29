@@ -397,6 +397,17 @@ fi
 if [ -n "${NAV_SV_FPS:-}" ] && [ "$NAV_MODE" != "nav" ]; then
   EXTRA_SET="$EXTRA_SET +set sv_fps $NAV_SV_FPS"
 fi
+# A playthrough of a Quake 1 episode map (eNmM) is a single-player level: the game
+# reads Q1 deathmatch as "not a campaign" (GF_CAMPAIGN), and a deathmatch e1m1 has
+# its single-player doors removed and its exit walled off. g_gameflags is latched,
+# so it is set before +map. Arena and other maps keep the default.
+case "$NAV_MAP" in
+  e[1-4]m[0-9]*)
+    if [ "$NAV_MODE" = "playthrough" ]; then
+      EXTRA_SET="$EXTRA_SET +set g_gameflags 1"
+    fi
+    ;;
+esac
 
 # Graceful skip: same convention as smoke.sh — no paks means an asset-free
 # environment that cannot run a real bot-nav pass. CONTENT_BASE was resolved above

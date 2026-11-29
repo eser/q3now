@@ -569,12 +569,18 @@ void G_SpawnGEntityFromSpawnVars( void ) {
 	// (fteqw engine/server/pr_cmds.c: outside deathmatch, skill < 0.5 removes
 	// SPAWNFLAG_NOT_EASY 256, skill > 1.5 removes SPAWNFLAG_NOT_HARD 1024, else
 	// SPAWNFLAG_NOT_MEDIUM 512; in deathmatch only SPAWNFLAG_NOT_DEATHMATCH 2048).
-	// Q1 maps arrive with "q1_"-prefixed classnames.  Interim rule: Q1 maps are
-	// played as single player, so only the skill bits apply; 2048 waits for the
-	// owner's definition of deathmatch here.  Skill comes from g_skill (G_Q1Skill).
+	// Q1 maps arrive with "q1_"-prefixed classnames.  Deathmatch here (owner,
+	// 2026-11-29) is any game that is not a campaign (GF_CAMPAIGN unset): then
+	// only SPAWNFLAG_NOT_DEATHMATCH applies; a campaign applies the skill bit for
+	// g_skill (G_Q1Skill).
 	if ( ent->classname && !Q_stricmpn( ent->classname, "q1_", 3 ) ) {
-		const int q1Skill = G_Q1Skill();
-		const int notBit  = ( q1Skill == 0 ) ? 256 : ( q1Skill >= 2 ? 1024 : 512 );
+		int notBit;
+		if ( !( g_gameflags.integer & GF_CAMPAIGN ) ) {
+			notBit = 2048;   /* SPAWNFLAG_NOT_DEATHMATCH */
+		} else {
+			const int q1Skill = G_Q1Skill();
+			notBit = ( q1Skill == 0 ) ? 256 : ( q1Skill >= 2 ? 1024 : 512 );
+		}
 		if ( ent->spawnflags & notBit ) {
 			ADJUST_AREAPORTAL();
 			G_FreeEntity( ent );
