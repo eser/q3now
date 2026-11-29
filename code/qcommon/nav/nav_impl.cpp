@@ -1419,6 +1419,57 @@ qboolean Nav_Raycast( const float *qStart, const float *qEnd, float *qHitPos )
     return qfalse;
 }
 
+/* Off-mesh connections the game has blocked, so ref 0 can undo exactly those
+ * and nothing the bake or the doors set.  Bound to the mesh they were set on: a
+ * new mesh invalidates the refs. */
+#define NAV_MAX_GAME_LINK_BLOCKS 64
+static dtPolyRef        s_gameLinkBlocks[NAV_MAX_GAME_LINK_BLOCKS];
+static int              s_numGameLinkBlocks;
+static const dtNavMesh *s_gameLinkBlocksMesh;
+
+qboolean Nav_SetLinkBlocked( navPolyRef_t linkRef, int blocked )
+{
+    if ( !nav.ready || !nav.mesh ) return qfalse;
+    if ( s_gameLinkBlocksMesh != nav.mesh ) {
+        s_numGameLinkBlocks  = 0;
+        s_gameLinkBlocksMesh = nav.mesh;
+    }
+    if ( linkRef == 0 ) {
+        if ( blocked ) return qfalse;
+        for ( int i = 0; i < s_numGameLinkBlocks; i++ ) {
+            unsigned short f = 0;
+            if ( dtStatusSucceed( nav.mesh->getPolyFlags( s_gameLinkBlocks[i], &f ) ) )
+                nav.mesh->setPolyFlags( s_gameLinkBlocks[i], (unsigned short)( f & ~(unsigned short)NAVPOLY_BLOCKED ) );
+        }
+        s_numGameLinkBlocks = 0;
+        return qtrue;
+    }
+    const dtMeshTile *tile = NULL;
+    const dtPoly     *poly = NULL;
+    dtPolyRef ref = (dtPolyRef)linkRef;
+    if ( dtStatusFailed( nav.mesh->getTileAndPolyByRef( ref, &tile, &poly ) ) || !poly ||
+         poly->getType() != DT_POLYTYPE_OFFMESH_CONNECTION )
+        return qfalse;
+    int idx = -1;
+    for ( int i = 0; i < s_numGameLinkBlocks; i++ )
+        if ( s_gameLinkBlocks[i] == ref ) { idx = i; break; }
+    unsigned short flags = 0;
+    nav.mesh->getPolyFlags( ref, &flags );
+    if ( blocked ) {
+        if ( idx < 0 ) {
+            if ( s_numGameLinkBlocks >= NAV_MAX_GAME_LINK_BLOCKS ) return qfalse;
+            if ( flags & (unsigned short)NAVPOLY_BLOCKED ) return qtrue;   /* the bake's own block: not ours to undo */
+            s_gameLinkBlocks[s_numGameLinkBlocks++] = ref;
+        }
+        nav.mesh->setPolyFlags( ref, (unsigned short)( flags | (unsigned short)NAVPOLY_BLOCKED ) );
+    } else {
+        if ( idx < 0 ) return qtrue;   /* never blocked by the game: leave it */
+        s_gameLinkBlocks[idx] = s_gameLinkBlocks[--s_numGameLinkBlocks];
+        nav.mesh->setPolyFlags( ref, (unsigned short)( flags & ~(unsigned short)NAVPOLY_BLOCKED ) );
+    }
+    return qtrue;
+}
+
 navPolyRef_t Nav_FindNearestPoly( const float *qOrigin, const float *qExtents )
 {
     if ( !nav.ready ) return 0;

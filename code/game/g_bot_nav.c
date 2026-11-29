@@ -111,6 +111,90 @@ typedef struct {
 } navWorldChange_t;
 
 static navWorldChange_t navWorldChanges[NAV_WORLDCHANGE_RING];
+
+/* ── Failed-link memory ───────────────────────────────────────────────────
+ * An off-mesh link the bake emitted can be physically impossible (e1m1's
+ * (762,1996,-148) -> (748,1996,-405): every transit ABANDONED at minDist 255,
+ * three in a row, while a walking route down the ramp exists).  The planner
+ * keeps choosing it because it is the cheapest.  A link whose transit is
+ * ABANDONED twice in a row without the closest approach improving by the
+ * arrival tolerance is blocked for path queries (mesh-wide: monsters too) for
+ * NAV_LINKMEM_BLOCK_MS of game time, or until the world changes over its lip.
+ * A completed transit clears its record.  All blocks are dropped at level start
+ * (the cached mesh keeps poly flags across map restarts). */
+#define NAV_LINKMEM_MAX        32
+#define NAV_LINKMEM_FAILS      2
+#define NAV_LINKMEM_BLOCK_MS   30000
+typedef struct {
+    navPolyRef_t ref;
+    int          fails;
+    float        bestMin;
+    int          blockedUntil;   /* level.time; 0 = not blocked */
+    vec3_t       lip;
+} navLinkMem_t;
+static navLinkMem_t navLinkMem[NAV_LINKMEM_MAX];
+static qboolean     navLinkMemCleared;
+
+static void Nav_LinkMemUnblock( navLinkMem_t *m, const char *why )
+{
+    trap_Nav_SetLinkBlocked( m->ref, 0 );
+    if ( nav_botdebug.integer )
+        BotAI_Print( PRT_MESSAGE, "[BOTNAV] LINK-UNBLOCK ref=%u lip=(%.0f %.0f %.0f) %s\n",
+                     (unsigned)m->ref, m->lip[0], m->lip[1], m->lip[2], why );
+    memset( m, 0, sizeof( *m ) );
+}
+
+/* Expire blocks on game time; drop the previous level's blocks once the mesh is up. */
+static void Nav_LinkMemThink( void )
+{
+    int i;
+    if ( !navLinkMemCleared && trap_Nav_IsReady() ) {
+        trap_Nav_SetLinkBlocked( 0, 0 );
+        navLinkMemCleared = qtrue;
+    }
+    for ( i = 0; i < NAV_LINKMEM_MAX; i++ )
+        if ( navLinkMem[i].blockedUntil && level.time >= navLinkMem[i].blockedUntil )
+            Nav_LinkMemUnblock( &navLinkMem[i], "expired" );
+}
+
+static void Nav_LinkMemOutcome( navPolyRef_t ref, qboolean completed, float minDist,
+                                const vec3_t lip, int cn )
+{
+    navLinkMem_t *m = NULL, *freeSlot = NULL;
+    int i;
+    if ( !ref ) return;
+    for ( i = 0; i < NAV_LINKMEM_MAX; i++ ) {
+        if ( navLinkMem[i].ref == ref ) { m = &navLinkMem[i]; break; }
+        if ( !navLinkMem[i].ref && !freeSlot ) freeSlot = &navLinkMem[i];
+    }
+    if ( completed ) {
+        if ( m && !m->blockedUntil ) memset( m, 0, sizeof( *m ) );
+        return;
+    }
+    if ( !m ) {
+        if ( !freeSlot ) return;
+        m = freeSlot;
+        m->ref = ref; m->fails = 1; m->bestMin = minDist; VectorCopy( lip, m->lip );
+        return;
+    }
+    if ( m->blockedUntil ) return;
+    if ( minDist < m->bestMin - BOT_NAV_OMC_ARRIVE_EPS ) {
+        m->fails = 1;                 /* got closer: still a live attempt */
+        m->bestMin = minDist;
+        return;
+    }
+    if ( ++m->fails < NAV_LINKMEM_FAILS ) return;
+    if ( trap_Nav_SetLinkBlocked( ref, 1 ) ) {
+        m->blockedUntil = level.time + NAV_LINKMEM_BLOCK_MS;
+        if ( nav_botdebug.integer )
+            BotAI_Print( PRT_MESSAGE,
+                "[BOTNAV] cl=%d LINK-BLOCK ref=%u lip=(%.0f %.0f %.0f) after %d abandoned transits, best minDist=%.0f\n",
+                cn, (unsigned)ref, lip[0], lip[1], lip[2], m->fails, m->bestMin );
+        Nav_WorldChanged( m->lip, m->lip );   /* corridors through the lip re-plan */
+    } else {
+        memset( m, 0, sizeof( *m ) );
+    }
+}
 static int              navWorldChangeHead;   /* next slot to write */
 
 /*
@@ -124,8 +208,19 @@ invalidation: an agent re-plans only if its held corridor crosses one of these.
 void Nav_WorldChanged( const vec3_t absmin, const vec3_t absmax )
 {
     navWorldChange_t *wc;
+    int               li;
 
     navWorldGen++;
+
+    /* A mover changed over a blocked link's lip: the obstacle may be gone. */
+    for ( li = 0; li < NAV_LINKMEM_MAX; li++ ) {
+        navLinkMem_t *m = &navLinkMem[li];
+        if ( !m->blockedUntil || ( absmin == m->lip && absmax == m->lip ) ) continue;
+        if ( m->lip[0] >= absmin[0] - 64.0f && m->lip[0] <= absmax[0] + 64.0f &&
+             m->lip[1] >= absmin[1] - 64.0f && m->lip[1] <= absmax[1] + 64.0f &&
+             m->lip[2] >= absmin[2] - 64.0f && m->lip[2] <= absmax[2] + 64.0f )
+            Nav_LinkMemUnblock( m, "world changed" );
+    }
 
     wc = &navWorldChanges[ navWorldChangeHead ];
     wc->gen = navWorldGen;
@@ -294,6 +389,8 @@ void Nav_ResetEntityPool( void )
      * level does not re-plan corridors against stale boxes. navWorldGen stays monotonic. */
     memset( navWorldChanges, 0, sizeof( navWorldChanges ) );
     navWorldChangeHead = 0;
+    memset( navLinkMem, 0, sizeof( navLinkMem ) );
+    navLinkMemCleared = qfalse;
 }
 
 /*
@@ -1433,6 +1530,8 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                     bn->omcMinDist + bn->omcMinPast, (int)bn->omcTransitMode,
                     (float)BOT_NAV_OMC_ARRIVE_EPS );
             }
+            Nav_LinkMemOutcome( bn->omcTransitRef, omcArrived, bn->omcMinDist,
+                                bn->omcTransitLip, cn );
             bn->steeringState = NAV_STEER_WALK;
             bn->path.count = 0;   /* repath from new position */
             out->holdFrame = qtrue; /* no move this frame; repath happens next */
@@ -1466,6 +1565,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                 bn->omcMinPast     = 0.0f;
                 bn->omcMinLatSq    = 0.0f;
                 VectorCopy( bn->path.positions[curIdx], bn->omcTransitLip );
+                bn->omcTransitRef = bn->path.polyrefs[curIdx];
                 /* FALL phase-A progress watermark, seeded at the entry HORIZONTAL
                  * distance to the lip.  The phase-A cap measures progress toward the
                  * lip (the objective), so it must start from wherever the transit
@@ -1615,6 +1715,8 @@ result through the bot's EA usercmd pipeline (the only client-keyed part).
 void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                          bot_moveresult_t *result )
 {
+    Nav_LinkMemThink();
+
     botNavSteerResult_t steer;
 
     memset( result, 0, sizeof(*result) );

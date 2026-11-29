@@ -110,6 +110,7 @@ typedef struct botNavState_s {
     vec3_t      omcTransitStartPos; /* origin when OMC_TRANSIT was entered        */
     vec3_t      omcTransitDest;     /* link DESTINATION endpoint (arrival target) */
     vec3_t      omcTransitLip;      /* link SOURCE endpoint (FALL: the edge)      */
+    navPolyRef_t omcTransitRef;     /* the off-mesh connection in transit (link memory) */
     unsigned char omcTransitMode;   /* navTraversalMode_t of the link in transit  */
     qboolean    omcFallPhaseB;      /* FALL: airborne (past the lip) — latched     */
     qboolean    omcJumpFired;       /* CLIMB: one-shot jump latch (cleared @ entry) */

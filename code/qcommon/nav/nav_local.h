@@ -631,6 +631,13 @@ qboolean     Nav_GetRandomPoint( int areaFilter, float *qPosOut );
  * qfalse if the mesh is not ready or has no reachable ground polys. */
 qboolean     Nav_GetWalkableCenter( float *qPosOut );
 
+/* Block or unblock one off-mesh connection for path queries (NAVPOLY_BLOCKED).
+ * Game code calls it when a link keeps failing physically.  Only refs that are
+ * off-mesh connections are accepted (qfalse otherwise).  ref 0 with blocked 0
+ * clears every block the game set on the current mesh (level start: the baked
+ * mesh is cached across map restarts, so its flags would carry over). */
+qboolean     Nav_SetLinkBlocked( navPolyRef_t linkRef, int blocked );
+
 /* Set or clear poly flags for all polys belonging to the named door entity.
  * Called from g_mover.c via trap at each door state transition.
  * Returns silently if targetname is NULL or not found in doorEntries. */
