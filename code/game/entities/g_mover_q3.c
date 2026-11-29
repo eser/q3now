@@ -6,6 +6,8 @@
 #include "g_local.h"
 #include "g_mover_train.h"
 LOG_DECLARE_CHANNEL( ch_game, "game" );
+/* Push failures (who blocked a pushed rider, and how); `log game debug` turns it on. */
+LOG_DECLARE_CHANNEL( ch_game_mover, "game.mover" );
 
 
 
@@ -152,6 +154,19 @@ qboolean	G_TryPushingEntity( gentity_t *check, gentity_t *pusher, vec3_t move, v
 	}
 
 	block = G_TestEntityPosition( check );
+	if ( block ) {
+		/* Diagnostic: the rider/pushed entity is in solid at the pushed position. */
+		const float *o = check->client ? check->client->ps.origin : check->s.pos.trBase;
+		Com_Log( SEV_DEBUG, LOG_CH(ch_game_mover),
+			"push-fail pusher=%d (%s) moverState=%d ent=%d blockedBy=%d (%s) move=(%.1f %.1f %.1f)"
+			" pushedOrg=(%.1f %.1f %.1f) feetToPusherTop=%.1f ground=%d pusherAbs=(%.0f %.0f %.0f)-(%.0f %.0f %.0f)\n",
+			pusher->s.number, pusher->classname ? pusher->classname : "-", (int)pusher->moverState,
+			check->s.number, block->s.number, block->classname ? block->classname : "-",
+			move[0], move[1], move[2], o[0], o[1], o[2],
+			( o[2] + check->r.mins[2] ) - pusher->r.absmax[2], check->s.groundEntityNum,
+			pusher->r.absmin[0], pusher->r.absmin[1], pusher->r.absmin[2],
+			pusher->r.absmax[0], pusher->r.absmax[1], pusher->r.absmax[2] );
+	}
 	if (!block) {
 		// pushed ok
 		if ( check->client ) {
@@ -177,6 +192,9 @@ qboolean	G_TryPushingEntity( gentity_t *check, gentity_t *pusher, vec3_t move, v
 		pushed_p--;
 		return qtrue;
 	}
+	Com_Log( SEV_DEBUG, LOG_CH(ch_game_mover),
+		"push-fail pusher=%d ent=%d old position also blocked by %d (%s)\n",
+		pusher->s.number, check->s.number, block->s.number, block->classname ? block->classname : "-" );
 
 	// blocked
 	return qfalse;
