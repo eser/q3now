@@ -1951,7 +1951,32 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
              *       The watermark is monotone non-increasing, so the wedge terminates
              *       in finite time regardless of entry distance; the 3.0s transit
              *       leash remains the outer backstop, untouched. */
-            if ( bn->omcFallPhaseB || !onGround ) {
+            /* Airborne is not past the edge: a step-up or a bump near the lip leaves the
+             * ground on this pmove too.  Measured on e1m1: every FALL transit at the
+             * pit (lip z 56) and at (762,1996) (lip z -148) latched while rising above
+             * the lip (z 79/94, -133, -109), suppressed the move and stood still until
+             * ABANDONED.  Path waypoint z is the standing origin z (arena lip 48, bot
+             * grounded at 48.1), so "dropped" is measured from the lip itself: latch
+             * once airborne 12u below it, less than the shortest link drop seen (29u
+             * at the e1m1 pit, 31u on arena1).
+             * Phase B suppresses only while airborne.  A link down steps lands on an
+             * intermediate step short of the dest; there the bot walks on toward the
+             * dest (never back to the lip, which is behind it).
+             * pastLip (the lip->dest side, defined only when that step is at least the
+             * agent's diameter; 14u at (762,1996) gives none) picks the grounded drive
+             * below: past the lip, drive to the dest. */
+            qboolean fallStarted = ( !onGround && bs->origin[2] < steer.omcLip[2] - 12.0f );
+            qboolean pastLip     = qfalse;
+            {
+                vec3_t lipToDest, lipToBot;
+                float  stepLen;
+                VectorSubtract( steer.omcDest, steer.omcLip, lipToDest );
+                VectorSubtract( bs->origin, steer.omcLip, lipToBot );
+                lipToDest[2] = lipToBot[2] = 0.0f;
+                stepLen = VectorNormalize( lipToDest );
+                pastLip = ( stepLen >= 30.0f && DotProduct( lipToBot, lipToDest ) > 0.0f );
+            }
+            if ( bn->omcFallPhaseB || fallStarted ) {
                 /* Latch cause witness, emitted ONCE per transit on the transition
                  * into phase B.  "clearance" = the feet genuinely left the ground
                  * (the intended handoff); the cap causes below name themselves.
@@ -1961,8 +1986,13 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                         "[BOTNAV] cl=%d FALL phaseB cause=clearance at (%.0f %.0f %.0f)\n",
                         bs->client, bs->origin[0], bs->origin[1], bs->origin[2] );
                 }
-                bn->omcFallPhaseB = qtrue;   /* latch: never walk again this transit */
-                applySuppress = qtrue;
+                bn->omcFallPhaseB = qtrue;   /* latch: never drive back to the lip this transit */
+                if ( onGround ) {
+                    applySuppress = qfalse;  /* landed on a step short of the dest */
+                    if ( haveDir ) VectorCopy( toDest, applyDir );
+                } else {
+                    applySuppress = qtrue;   /* airborne: gravity carries */
+                }
             } else {
                 /* Horizontal distance to the lip — the objective.  Horizontal because
                  * the lip is an EDGE the bot walks off: the z difference between the
@@ -1976,7 +2006,12 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                 /* (1) arrived at the lip while grounded, or (2) no progress toward it */
                 qboolean atLip     = ( toLipDist <= 15.0f /* agent radius — the bot's center cannot reach the lip point itself */ );
                 qboolean noProgress= ( toLipDist >= bn->omcFallBestToLip + BOT_NAV_OMC_ARRIVE_EPS );
-                if ( atLip || noProgress ) {
+                /* (3) past the lip on the ground (a short drop down steps or a slope):
+                 * the lip is behind, so driving to it turns the bot round.  Measured on
+                 * arena1 (636,248,48)->(643,328,17): 28u past the lip at z 36 the bot
+                 * was sent back to the lip, at the lip forward again, reversing every
+                 * think for 11 s (100 reversals), every transit ABANDONED. */
+                if ( atLip || noProgress || pastLip ) {
                     /* STILL GROUNDED: step OFF the edge, do not hand to gravity yet.
                      * Gravity only carries a bot that has left the floor — a bot
                      * standing at the lip with its move suppressed stays on the lip.
