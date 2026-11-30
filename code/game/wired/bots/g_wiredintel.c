@@ -3058,6 +3058,17 @@ static qboolean WiredIntel_TryInstallJumpTouch( bot_state_t *bs, gentity_t *butt
 
     if ( !button || !door ) return qfalse;
 
+    /* A jump touches; a trigger with health is shot, not touched (no touch function,
+       takedamage).  Measured on e1m1 after 0ee33ec15: gate t4 fell back to a
+       jump-touch on shootable trigger *16, installed it 9-11 times per run and every
+       plan died, and the bot ended beside *16 (both orders). */
+    if ( !button->touch && button->takedamage ) {
+        Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+            "gate door=%d actuator ent=%d is shot, not touched -> no jump-touch\n",
+            (int)( door - g_entities ), (int)( button - g_entities ) );
+        return qfalse;
+    }
+
     /* Launch foot = the nearest REACHABLE, STANDABLE floor in FRONT of the button
        face from which a run-jump arc overlaps the brush.  The pressable side is the
        button's face — a Q1 button moves along 'movedir' when pushed, so its face
