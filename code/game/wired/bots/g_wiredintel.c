@@ -2331,6 +2331,61 @@ static qboolean WiredIntel_PathReachesThroughGate( const gentity_t *door,
 
 /*
 ==================
+WiredIntel_TouchActuatorUsable
+
+Can the agent fire this TOUCH actuator (a trigger volume) of 'door' by walking into
+it from 'from'?  Two things the through-gate reach answer does not settle:
+
+- A trigger with health is shot, not touched: Q1 trigger_once/trigger_multiple with
+  "health" get takedamage and no touch function.  Measured on e1m1: gate t4 (lift
+  *15) queued shootable trigger *16 as its only actuator and the bot stood under it
+  for the rest of the run (order 0, from 62 s).
+- A trigger behind the very door it opens is not reachable from this side: the
+  path query plans through closed doors at a cost, so the corridor to it crosses the
+  door.  Measured on e1m1: door *17's only opener, trigger *18, is on its far side;
+  the bot was routed into the closed door (order 1, from 55 s).  The door's box is
+  tested where it stands and at its open stop.
+==================
+*/
+static qboolean WiredIntel_TouchActuatorUsable( const gentity_t *door, const gentity_t *act,
+                                                const vec3_t from, const vec3_t to ) {
+    if ( act && !act->touch && act->takedamage ) {
+        Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+            "gate door=%d actuator ent=%d is shot, not touched -> not walk-usable\n",
+            (int)( door - g_entities ), (int)( act - g_entities ) );
+        return qfalse;
+    }
+    if ( !WiredIntel_PathReachesThroughGate( door, from, to ) ) {
+        return qfalse;
+    }
+#if FEAT_RECAST_NAVMESH
+    {
+        static navPath_t s_own;   /* ~7 KB -- file-static, single-threaded think */
+        const int n     = trap_Nav_FindPath( (vec_t *)from, (vec_t *)to, WI_NAV_AGENT_PLAYER, &s_own );
+        const int count = ( n > 0 ) ? NAV_FINDPATH_COUNT( n ) : 0;
+        vec3_t d, omin, omax;
+        int i;
+        VectorSubtract( door->pos2, door->r.currentOrigin, d );
+        VectorAdd( door->r.absmin, d, omin );
+        VectorAdd( door->r.absmax, d, omax );
+        for ( i = 0; i + 1 < count; i++ ) {
+            if ( WiredIntel_SweptSegmentHitsBox( s_own.positions[i], s_own.positions[i + 1],
+                                                 door->r.absmin, door->r.absmax ) ||
+                 WiredIntel_SweptSegmentHitsBox( s_own.positions[i], s_own.positions[i + 1],
+                                                 omin, omax ) ) {
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                    "gate door=%d actuator at (%.0f %.0f %.0f) lies behind the door -> not reachable from here\n",
+                    (int)( door - g_entities ), to[0], to[1], to[2] );
+                return qfalse;
+            }
+        }
+    }
+#endif
+    return qtrue;
+}
+
+/*
+==================
 WiredIntel_DoorCrossingAlreadyTraversable
 
 The gate-divert test (activation-goal 2a): does this door genuinely NOT OBSTRUCT the
@@ -3433,7 +3488,7 @@ static qboolean WiredIntel_FindBlockingGateButtons( bot_state_t *bs, const vec3_
                            leaf it opens, which is a button-placement hazard. Both would
                            reject a trigger volume for failing to be a button. */
                         if ( ir->kind == BELIEF_ACT_TOUCH ) {
-                            if ( WiredIntel_PathReachesThroughGate( door, bs->origin, ir->origin ) ) {
+                            if ( WiredIntel_TouchActuatorUsable( door, btn, bs->origin, ir->origin ) ) {
                                 walkIdx = bi;
                                 break;
                             }
@@ -3460,7 +3515,7 @@ static qboolean WiredIntel_FindBlockingGateButtons( bot_state_t *bs, const vec3_
                                     cand[0] = btn->r.absmin[0] + sx[si] * ( btn->r.absmax[0] - btn->r.absmin[0] );
                                     cand[1] = btn->r.absmin[1] + sy[si] * ( btn->r.absmax[1] - btn->r.absmin[1] );
                                     cand[2] = 0.5f * ( btn->r.absmin[2] + btn->r.absmax[2] );
-                                    if ( WiredIntel_PathReachesThroughGate( door, bs->origin, cand ) ) {
+                                    if ( WiredIntel_TouchActuatorUsable( door, btn, bs->origin, cand ) ) {
                                         Belief_InteractableSetOrigin( bs, bi, cand );
                                         walkIdx = bi;
                                         break;
