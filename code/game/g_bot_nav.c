@@ -30,6 +30,8 @@ Threading: called synchronously from BotAI think tick (single-threaded).
 LOG_DECLARE_CHANNEL( ch_botnav_swim, "botlib.nav.swim" );
 /* Closed-bridge holds; `log botlib.nav.bridge debug` turns it on. */
 LOG_DECLARE_CHANNEL( ch_botnav_bridge, "botlib.nav.bridge" );
+/* Monster/nav follower detail; `log botlib.nav.follower debug` turns it on. */
+LOG_DECLARE_CHANNEL( ch_botnav_follower, "botlib.nav.follower" );
 
 /* One nav state per client slot. */
 botNavState_t botNavStates[MAX_CLIENTS];
@@ -723,6 +725,27 @@ only, see Nav_OmcArrived) — otherwise arrival is sampled only on the leg latti
 and an entity can pass clean through the arrival radius mid-leg untested.
 =================
 */
+/* Index of a live client whose box overlaps 'ent' placed at 'org' (1u margin, so
+ * a box resting flush against a player also counts: Pmove reads that contact as
+ * startsolid), or -1.  An AABB test against the few client slots, no trace. */
+static int Nav_FollowerClientOverlap( const gentity_t *ent, const vec3_t org )
+{
+    int c;
+    for ( c = 0; c < level.maxclients; c++ ) {
+        const gentity_t *cl = &g_entities[c];
+        int k;
+        qboolean overlap = qtrue;
+        if ( !cl->inuse || !cl->client || !( cl->r.contents & CONTENTS_BODY ) ) continue;
+        for ( k = 0; k < 3 && overlap; k++ ) {
+            if ( org[k] + ent->r.mins[k] >= cl->r.absmax[k] + 1.0f ||
+                 org[k] + ent->r.maxs[k] <= cl->r.absmin[k] - 1.0f )
+                overlap = qfalse;
+        }
+        if ( overlap ) return c;
+    }
+    return -1;
+}
+
 void G_RunNavFollower( gentity_t *ent )
 {
     botNavSteerResult_t out;
@@ -731,7 +754,33 @@ void G_RunNavFollower( gentity_t *ent )
     if ( !ent->navFollower ) { G_RunThink( ent ); return; }
 
     /* ── ride the current leg (per-frame: eval + link, no trace) ─────────── */
-    BG_EvaluateTrajectory( &ent->s.pos, level.time, ent->r.currentOrigin );
+    /* A follower never moves INTO a client.  It rides kinematic legs with no
+     * per-frame collision, so it walked through players and, stopping overlapped,
+     * left them startsolid: measured on e1m1 (order 0), monster 226 swept back and
+     * forth through the bot at (1183..1212, 2374..2399) and the bot hung in the air,
+     * startsolid in it, for the last 122 s.  A position whose box newly overlaps a
+     * client is refused: the follower holds its last origin and the leg ends on
+     * schedule (the re-steer keeps the leg cadence).  A follower already overlapping
+     * a client may still move, so the two can separate. */
+    {
+        vec3_t prevOrigin, next;
+        VectorCopy( ent->r.currentOrigin, prevOrigin );
+        BG_EvaluateTrajectory( &ent->s.pos, level.time, next );
+        if ( !VectorCompare( next, prevOrigin ) &&
+             Nav_FollowerClientOverlap( ent, next ) >= 0 &&
+             Nav_FollowerClientOverlap( ent, prevOrigin ) < 0 ) {
+            VectorCopy( prevOrigin, ent->s.pos.trBase );
+            VectorClear( ent->s.pos.trDelta );
+            ent->s.pos.trType = TR_STATIONARY;
+            ent->s.pos.trTime = level.time;
+            Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_follower),
+                "follower %d held at (%.0f %.0f %.0f): next position overlaps client %d\n",
+                ent->s.number, prevOrigin[0], prevOrigin[1], prevOrigin[2],
+                Nav_FollowerClientOverlap( ent, next ) );
+        } else {
+            VectorCopy( next, ent->r.currentOrigin );
+        }
+    }
     trap_LinkEntity( ent );
 
     /* Arrived? (cheap distance test, no trace) */
