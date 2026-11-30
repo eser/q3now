@@ -2234,6 +2234,39 @@ Usage: spawnmonster [name] [count] [startHealth]
   startHealth   starting health (default 100; low → immediate take-cover)
 =================
 */
+#if FEAT_MONSTER_AI
+/*
+=================
+G_KillMonsters
+
+Kill every behavior monster (aiThink) in the level through the ordinary damage
+path, so each one dies, animates and is removed exactly as in play.  Not credited
+to anyone (world attacker).  Returns how many were killed.  Callers gate it on
+cheats: the `killmonsters` client command and the server console command (used by
+tests to walk a level without its combat).
+=================
+*/
+int G_KillMonsters( void ) {
+	int i, killed = 0;
+	for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
+		gentity_t *m = &g_entities[i];
+		if ( !m->inuse || !m->aiThink || !m->takedamage || m->health <= 0 ) continue;
+		G_Damage( m, NULL, NULL, NULL, NULL, m->health + 1000, DAMAGE_NO_PROTECTION, MOD_TELEFRAG );
+		killed++;
+	}
+	return killed;
+}
+
+static void Cmd_KillMonsters_f( gentity_t *ent )
+{
+	if ( !g_cheats.integer ) {
+		trap_SendServerCommand( ent - g_entities, "print \"Cheats are not enabled on this server.\n\"" );
+		return;
+	}
+	trap_SendServerCommand( ent - g_entities, va( "print \"killmonsters: %d killed\n\"", G_KillMonsters() ) );
+}
+#endif
+
 static void Cmd_SpawnMonster_f( gentity_t *ent )
 {
 	vec3_t fwd, base, origin;
@@ -2729,6 +2762,8 @@ void ClientCommand( int clientNum )
 #if FEAT_MONSTER_AI
 	else if ( Q_stricmp( cmd, "spawnmonster" ) == 0 )
 		Cmd_SpawnMonster_f( ent );
+	else if ( Q_stricmp( cmd, "killmonsters" ) == 0 )
+		Cmd_KillMonsters_f( ent );
 	else if ( Q_stricmp( cmd, "spawnscript" ) == 0 )
 		Cmd_SpawnScript_f( ent );
 #endif

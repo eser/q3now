@@ -972,6 +972,9 @@ qboolean G_SetLightstyle( int style, const char *pattern );
 // g_svcmds.c
 //
 qboolean	ConsoleCommand( void );
+#if FEAT_MONSTER_AI
+int			G_KillMonsters( void );	// g_cmds.c: kill every behavior monster (cheat commands)
+#endif
 void G_ProcessIPBans(void);
 qboolean G_FilterPacket (const char *from);
 
