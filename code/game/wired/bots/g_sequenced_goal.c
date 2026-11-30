@@ -457,6 +457,28 @@ static qboolean SeqBotOnGround( const bot_state_t *bs ) {
      phase 1 — airborne: keep driving toward the target; if the door moved, done;
                if the air window elapses (landed without firing), count the
                attempt and return to phase 0 (or abandon when attempts run out). */
+/* Face a jump-touch target (yaw toward the button brush centre, level pitch; the
+   jump adds the loft) for the launch frame and the flight, so the run-jump and the
+   view agree.  Only then: the approach is driven by the directive projection and the
+   launch and in-flight moves are world-direction EA_Move records, which need no
+   view.  Facing the button for the whole approach took the view from the aim: on
+   e1m1 (order 0, seed 1337) the plan toward counter button 191 held the view on it
+   for 16 s and then 11 s, and 25 machinegun rounds at monster 251, 47u away behind
+   the bot, went toward the button instead. */
+static void SeqJumpTouchFace( bot_state_t *bs, const seqStep_t *step ) {
+    vec3_t dir, ang;
+    VectorSubtract( step->target, bs->origin, dir );
+    if ( VectorNormalize( dir ) > 0.0f ) {
+        vectoangles( dir, ang );
+        bs->ideal_viewangles[YAW]   = ang[YAW];
+        bs->ideal_viewangles[PITCH] = 0.0f;
+        /* Recorded, not actuated here: a direct trap_EA_View would be wiped by
+           trap_EA_ResetInput at the top of BotAI (see the deferred-actuation
+           section). The record is applied at the pre-GetInput seam. */
+        WiredIntel_SeqWantView( bs, bs->ideal_viewangles );
+    }
+}
+
 static qboolean SeqStep_JumpTouch( bot_state_t *bs, seqStep_t *step, qboolean *abandon ) {
     const gentity_t *door;
     int              dnum = step->moverEntitynum;
@@ -470,23 +492,6 @@ static qboolean SeqStep_JumpTouch( bot_state_t *bs, seqStep_t *step, qboolean *a
     /* Done the instant the door leaves its closed rest state — the touch fired. */
     if ( (int)door->moverState != step->doorClosedState ) {
         return qtrue;
-    }
-
-    /* Face the target every frame (yaw+pitch toward the button brush centre) so
-       the run-jump and the view agree — the follower steers by the move dir, but a
-       consistent facing keeps the arc aimed. */
-    {
-        vec3_t dir, ang;
-        VectorSubtract( step->target, bs->origin, dir );
-        if ( VectorNormalize( dir ) > 0.0f ) {
-            vectoangles( dir, ang );
-            bs->ideal_viewangles[YAW]   = ang[YAW];
-            bs->ideal_viewangles[PITCH] = 0.0f;   /* level pitch; the jump adds the loft */
-            /* Recorded, not actuated here: a direct trap_EA_View would be wiped by
-               trap_EA_ResetInput at the top of BotAI (see the deferred-actuation
-               section). The record is applied at the pre-GetInput seam. */
-            WiredIntel_SeqWantView( bs, bs->ideal_viewangles );
-        }
     }
 
     if ( step->jumpPhase == 0 ) {
@@ -513,6 +518,7 @@ static qboolean SeqStep_JumpTouch( bot_state_t *bs, seqStep_t *step, qboolean *a
                                               step->buttonMaxs, &solvedSpeed );
             if ( arcOk ) {
                 vec3_t mdir;
+                SeqJumpTouchFace( bs, step );
                 VectorSubtract( step->target, bs->origin, mdir );
                 mdir[2] = 0.0f;
                 /* Record the launch actuation; it is applied after BotAI's reset
@@ -539,6 +545,7 @@ static qboolean SeqStep_JumpTouch( bot_state_t *bs, seqStep_t *step, qboolean *a
         vec3_t mdir;
         float  airSpeed = step->firedSpeed > 0.0f ? step->firedSpeed
                         : ( step->jumpSpeed > 0.0f ? step->jumpSpeed : 320.0f );
+        SeqJumpTouchFace( bs, step );
         VectorSubtract( step->target, bs->origin, mdir );
         mdir[2] = 0.0f;
         /* Same deferral as the launch: recorded now, applied at the pre-GetInput
