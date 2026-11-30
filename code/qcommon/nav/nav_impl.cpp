@@ -37,6 +37,8 @@ extern "C" {
 #include "../qcommon.h"
 /* Phase 5: log channels */
 LOG_DECLARE_CHANNEL( ch_nav, "nav" );
+/* Per-poly validator detail (one line per buried reachable poly); `log nav debug` turns it on. */
+LOG_DECLARE_CHANNEL( ch_nav_validate, "nav.validate" );
 }
 
 #if FEAT_RECAST_NAVMESH
@@ -328,8 +330,10 @@ static dtNavMesh *Nav_Build_Internal( const navGeom_t *geom, const navOmcInput_t
     }
 
 
-    /* Ceiling-less-column guard: drop a column's TOPMOST walkable span when the
-     * player footprint at that span is entirely inside solid.
+    /* Solid-footprint guard: drop a walkable span when the player footprint at
+     * that span is entirely inside solid.  First written for a column's TOPMOST
+     * span (the ceiling-less case below); it now runs on every walkable span (see
+     * the loop), which also catches floors under blocks taller than the agent.
      *
      * WHY THIS EXISTS.  A sealed map has something above every floor, so a column
      * whose highest walkable span sits inside solid is a defect -- the surface
@@ -358,32 +362,40 @@ static dtNavMesh *Nav_Build_Internal( const navGeom_t *geom, const navOmcInput_t
             const rcCompactCell &cc = chf->cells[ci];
             const unsigned se = cc.index + (unsigned)cc.count;
             if ( cc.count == 0 ) continue;
-            unsigned top = se;
-            for ( unsigned si = cc.index; si < se; si++ )
-                if ( chf->areas[si] != RC_NULL_AREA ) top = si;
-            if ( top == se ) continue;   /* no walkable span in this column */
-
             const int cx = ci % chf->width, cy = ci / chf->width;
-            const float rp[3] = { chf->bmin[0] + ( (float)cx + 0.5f ) * chf->cs,
-                                  chf->bmin[1] + ( (float)chf->spans[top].y + 0.5f ) * chf->ch,
-                                  chf->bmin[2] + ( (float)cy + 0.5f ) * chf->cs };
-            float q[3];
-            Nav_RecastToQuake( rp, q );
 
-            /* Player footprint: centre + the four half-width corners. */
-            static const float kFoot[5][2] = {
-                { 0.0f, 0.0f },
-                { -NAV_WALKABLE_RADIUS, -NAV_WALKABLE_RADIUS },
-                {  NAV_WALKABLE_RADIUS, -NAV_WALKABLE_RADIUS },
-                { -NAV_WALKABLE_RADIUS,  NAV_WALKABLE_RADIUS },
-                {  NAV_WALKABLE_RADIUS,  NAV_WALKABLE_RADIUS },
-            };
-            bool allSolid = true;
-            for ( int fi = 0; fi < 5 && allSolid; fi++ ) {
-                const vec3_t fp = { q[0] + kFoot[fi][0], q[1] + kFoot[fi][1], q[2] };
-                if ( !CM_NavPointSolidPublic( fp ) ) allSolid = false;
+            /* Every walkable span in the column, not only the topmost.  A floor
+             * under a solid block taller than the agent is the same defect one
+             * level down: the soup carries the floor face and the block's top,
+             * Recast rasterises surfaces (not volumes), so the gap between them
+             * reads as clearance and the floor stays walkable.  Measured on e1m1
+             * after the topmost-only guard: all 323 reachable polys NAVVAL calls
+             * buried were solid in Q1's own hull-0 and hull-1, each under a block
+             * at least 60u thick (median 236u); among them the strip under the
+             * raised floor at (341..573, 2196..2219, -165) the bot routed into. */
+            for ( unsigned si = cc.index; si < se; si++ ) {
+                if ( chf->areas[si] == RC_NULL_AREA ) continue;
+                const float rp[3] = { chf->bmin[0] + ( (float)cx + 0.5f ) * chf->cs,
+                                      chf->bmin[1] + ( (float)chf->spans[si].y + 0.5f ) * chf->ch,
+                                      chf->bmin[2] + ( (float)cy + 0.5f ) * chf->cs };
+                float q[3];
+                Nav_RecastToQuake( rp, q );
+
+                /* Player footprint: centre + the four half-width corners. */
+                static const float kFoot[5][2] = {
+                    { 0.0f, 0.0f },
+                    { -NAV_WALKABLE_RADIUS, -NAV_WALKABLE_RADIUS },
+                    {  NAV_WALKABLE_RADIUS, -NAV_WALKABLE_RADIUS },
+                    { -NAV_WALKABLE_RADIUS,  NAV_WALKABLE_RADIUS },
+                    {  NAV_WALKABLE_RADIUS,  NAV_WALKABLE_RADIUS },
+                };
+                bool allSolid = true;
+                for ( int fi = 0; fi < 5 && allSolid; fi++ ) {
+                    const vec3_t fp = { q[0] + kFoot[fi][0], q[1] + kFoot[fi][1], q[2] };
+                    if ( !CM_NavPointSolidPublic( fp ) ) allSolid = false;
+                }
+                if ( allSolid ) chf->areas[si] = RC_NULL_AREA;
             }
-            if ( allSolid ) chf->areas[top] = RC_NULL_AREA;
         }
     }
 
@@ -4704,6 +4716,12 @@ static void Nav_ValidateCmd( void )
                  * which MASK_PLAYERSOLID can never rest a box on), and reading the
                  * merged number as a measurement gap has already cost a diagnosis. */
                 const int noFloorContents = CM_PointContents( qc, 0 );
+                if ( inReach && ( noFloorContents & ( CONTENTS_SOLID | CONTENTS_PLAYERCLIP ) ) ) {
+                    Com_Log( SEV_DEBUG, LOG_CH(ch_nav_validate),
+                        "[NAVVAL] buried poly ref=%u at (%.1f %.1f %.1f) contents=0x%x lowCeil=%d\n",
+                        (unsigned)((const dtNavMesh *)nav.mesh)->encodePolyId( t->salt, ti, pi ),
+                        qc[0], qc[1], qc[2], noFloorContents, polyLowCeil ? 1 : 0 );
+                }
                 for ( int s = ( inReach ? 0 : 1 ); s < 2; s++ ) {
                     sc[s].polysNoFloor++;
                     if ( noFloorContents & ( CONTENTS_SOLID | CONTENTS_PLAYERCLIP ) )
