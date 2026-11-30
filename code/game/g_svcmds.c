@@ -737,6 +737,19 @@ qboolean	ConsoleCommand( void ) {
 		return qtrue;
 	}
 
+#if FEAT_MONSTER_AI
+	// Kill every monster in the level (cheat-gated).  Lets a test walk a level's
+	// campaign layout without its combat, e.g. after a bot_teleport.
+	if ( Q_stricmp( cmd, "killmonsters" ) == 0 ) {
+		if ( !g_cheats.integer ) {
+			Com_Log( SEV_INFO, LOG_CH(ch_game), "killmonsters is cheat-protected (sv_cheats 1)\n" );
+			return qtrue;
+		}
+		Com_Log( SEV_INFO, LOG_CH(ch_game), "killmonsters: %d killed\n", G_KillMonsters() );
+		return qtrue;
+	}
+#endif
+
 	// Deterministic placement of a named bot at a world origin. Cheat-gated —
 	// used by the playthrough harness to start the bot on a known real,
 	// nav-connected spawn instead of the seeded settle point (which can land on
