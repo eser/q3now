@@ -1297,7 +1297,13 @@ static int WiredIntel_SelectBestItemGoal( bot_state_t *bs, int tfl, const bot_go
 			static navPath_t s_reachProbe;
 			int n = trap_Nav_FindPath( bs->origin, node->goal.origin,
 			                           NAV_AGENT_PLAYER, &s_reachProbe );
-			if ( NAV_FINDPATH_COUNT( n ) <= 2 && ( n & NAV_FINDPATH_PARTIAL ) ) {
+			/* Any partial corridor, not only a 2-point stub: closed doors are planned
+			   through at a cost (OPENABLE_CLOSED), so a corridor that still stops short
+			   of the item means no door the bot can open leads there.  Measured on e1m1
+			   (order 0, from spawn): the item at (112,2352,31) had a 9-point partial
+			   corridor and held the bot for 44 s in every build; the exit chain and the
+			   lift *3 press only started after it. */
+			if ( NAV_FINDPATH_COUNT( n ) <= 0 || ( n & NAV_FINDPATH_PARTIAL ) ) {
 				dbgSkipNoPath++;
 				continue;
 			}
