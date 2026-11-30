@@ -4513,6 +4513,14 @@ void WiredIntel_DefensiveCombat( bot_state_t *bs ) {
        the condition is a property of WHERE THE AGENT STANDS — the predicate is
        target-independent, so this consumer and the activation guard cannot drift
        apart — and it clears the instant the agent stands somewhere routable. */
+    /* Choose the weapon for this fight, as the battle nodes do (AINode_Battle_Fight /
+       _Chase / _Retreat call BotChooseWeapon every think).  The directive-locked path
+       never did, so the bot kept its spawn weapon: measured on e1m1 (seed 1337, both
+       orders), the machinegun ran dry at 81 s / 101.6 s and the bot fought on with
+       wpn 2 and 0 ammo to the end, never switching to the gauntlet or a weapon it
+       had picked up. */
+    BotChooseWeapon( bs );
+
     {
         qboolean held = qfalse;
         if ( bs->ltgtype ) {
