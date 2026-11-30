@@ -28,6 +28,8 @@ Threading: called synchronously from BotAI think tick (single-threaded).
 #include "g_bot_nav.h"
 /* Swim actuation detail; `log botlib.nav.swim debug` (or `log botlib debug`) turns it on. */
 LOG_DECLARE_CHANNEL( ch_botnav_swim, "botlib.nav.swim" );
+/* Closed-bridge holds; `log botlib.nav.bridge debug` turns it on. */
+LOG_DECLARE_CHANNEL( ch_botnav_bridge, "botlib.nav.bridge" );
 
 /* One nav state per client slot. */
 botNavState_t botNavStates[MAX_CLIENTS];
@@ -1556,6 +1558,22 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
             vec3_t toWp;
             VectorSubtract( bn->path.positions[curIdx], origin, toWp );
             float distToOmc = VectorLength( toWp );
+            /* A bridge crossing (NAVPOLY_BRIDGE) whose door is closed is planned
+             * through like any closed door, so the gate chain sees it and presses
+             * its button, but it is never ENTERED while closed: the floor it
+             * stands for is not there.  Measured on e1m1: walking the t2 bridge
+             * link with the bridge retracted, the bot fell into the slime pool and
+             * died.  Hold at the lip; the door layer clears OPENABLE_CLOSED when
+             * the bridge extends and the transit starts on a later frame. */
+            const int linkFlags = ( distToOmc <= BOT_NAV_OMC_APPROACH_DIST )
+                ? trap_Nav_GetPolyAreaFlags( bn->path.polyrefs[curIdx] ) : 0;
+            if ( ( linkFlags & NAVPOLY_BRIDGE ) && ( linkFlags & NAVPOLY_OPENABLE_CLOSED ) ) {
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_bridge),
+                    "cl=%d BRIDGE-HOLD at (%.0f %.0f %.0f): bridge link %u closed\n",
+                    cn, origin[0], origin[1], origin[2], (unsigned)bn->path.polyrefs[curIdx] );
+                out->holdFrame = qtrue;
+                return;
+            }
             if ( distToOmc <= BOT_NAV_OMC_APPROACH_DIST ) {
                 bn->steeringState = NAV_STEER_OMC_TRANSIT;
                 VectorCopy( origin, bn->omcTransitStartPos );

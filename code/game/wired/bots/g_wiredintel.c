@@ -1964,6 +1964,24 @@ static qboolean WiredIntel_RouteCrossesDoor( const gentity_t *door, const vec3_t
             crosses = qtrue;
         }
     }
+    /* A door that provides its crossing at its OTHER stop: the box where it will
+       stand once opened.  For an ordinary sliding door that is the wall pocket, which
+       no route enters; for a bridge it is the span over the gap.  Measured on e1m1:
+       bridge t2 rests retracted inside the wall (y 2395..2641) while the route the
+       bot held at the west bank ran over the pool at y ~2750, so the live box never
+       met the route, t2 was never a gate, and button *9 was never queued. */
+    if ( !crosses ) {
+        vec3_t d, omin, omax;
+        VectorSubtract( door->pos2, door->r.currentOrigin, d );
+        VectorAdd( door->r.absmin, d, omin );
+        VectorAdd( door->r.absmax, d, omax );
+        for ( i = 0; i + 1 < count && !crosses; i++ ) {
+            if ( WiredIntel_SweptSegmentHitsBox( s_route.positions[i], s_route.positions[i + 1],
+                                                 omin, omax ) ) {
+                crosses = qtrue;
+            }
+        }
+    }
     /* A single-waypoint corridor has no leg; test the point itself. */
     if ( !crosses && count == 1 &&
          WiredIntel_SweptSegmentHitsBox( s_route.positions[0], s_route.positions[0],
@@ -2282,9 +2300,17 @@ static qboolean WiredIntel_PathReachesThroughGate( const gentity_t *door,
         for ( e = MAX_CLIENTS; e < level.num_entities && reaches; e++ ) {
             const gentity_t *other = &g_entities[e];
             if ( other == door || !WiredIntel_DoorIsClosedGate( other ) ) continue;
+            /* The other gate's box at its open stop too: a retracted bridge stands
+               in the wall, and the corridor crosses where it will span the gap. */
+            vec3_t od, omin2, omax2;
+            VectorSubtract( other->pos2, other->r.currentOrigin, od );
+            VectorAdd( other->r.absmin, od, omin2 );
+            VectorAdd( other->r.absmax, od, omax2 );
             for ( i = 0; i + 1 < count; i++ ) {
                 if ( WiredIntel_SweptSegmentHitsBox( s_gateRoute.positions[i], s_gateRoute.positions[i + 1],
-                                                     other->r.absmin, other->r.absmax ) ) {
+                                                     other->r.absmin, other->r.absmax ) ||
+                     WiredIntel_SweptSegmentHitsBox( s_gateRoute.positions[i], s_gateRoute.positions[i + 1],
+                                                     omin2, omax2 ) ) {
                     Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
                         "gate door=%d button at (%.0f %.0f %.0f): route crosses closed gate %d (%s) -> not reachable\n",
                         (int)( door - g_entities ), to[0], to[1], to[2], e,

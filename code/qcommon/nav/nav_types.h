@@ -182,6 +182,7 @@ typedef enum {
 	NAVPOLY_PATROL          = (1 << 7),  /* patrol waypoint (monster AI) */
 	NAVPOLY_LOW_CEILING     = (1 << 8),  /* crouch required */
 	NAVPOLY_OPENABLE_CLOSED = (1 << 9),  /* closed door the bot can open: plan through at high cost */
+	NAVPOLY_BRIDGE          = (1 << 10), /* a crossing the door itself provides (a bridge): never entered while its door is closed */
 } navPolyFlags_t;
 
 #endif /* NAV_TYPES_H */
