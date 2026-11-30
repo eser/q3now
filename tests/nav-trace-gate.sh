@@ -48,6 +48,11 @@
 #                     (e.g. "grunt visor"), for client-vs-client aim. Report only.
 #   NAV_SV_FPS        gameplay modes: server tick rate (bot frame = 1000/N ms).
 #   NAV_PLAY_SKILL    playthrough: skill (1-5) of every added bot (default 5).
+#   NAV_G_SKILL       gameplay modes: game skill g_skill (1-5) set before the map
+#                     (Q1 skill = g_skill - 2: entity set and monster difficulty).
+#   NAV_NO_MONSTERS   playthrough: 1 = a Q1 map runs as deathmatch (no monsters,
+#                     deathmatch layout); for the campaign layout without combat
+#                     use NAV_PLAY_CMDS="killmonsters;..." instead.
 #   NAV_WARM_WAIT     frames the discarded warm pass waits for the cold bake
 #   NAV_WARM_TIMEOUT  and its wall-clock limit (raise both for e1m2/e1m3).
 #   NAV_PLAY_CMDS     playthrough: extra console lines appended to the run's
@@ -373,19 +378,15 @@ fi
 WARM_WAIT="${NAV_WARM_WAIT:-$WARM_WAIT}"
 WARM_TIMEOUT="${NAV_WARM_TIMEOUT:-$WARM_TIMEOUT}"
 
-# activation mode is playthrough with the map's monster gauntlet suppressed, so
-# the button-press / door-open interaction is isolated from combat. The extra
-# server cvar (default off) is passed only in this mode; every other mode runs
-# with the full monster set.
+# Monsters: a Quake 1 map spawns its monsters only in a campaign (single player,
+# g_gameflags 1); any other game is Q1 deathmatch, which removes every monster and
+# uses the map's deathmatch layout (spawnflag 2048 entities gone, deathmatch-only
+# ones present). activation mode is never a campaign, so its button-press /
+# door-open interaction runs without combat. NAV_NO_MONSTERS=1 makes a playthrough
+# a deathmatch game too (no monsters, deathmatch layout). To walk the CAMPAIGN
+# layout without combat, use the killmonsters cheat in NAV_PLAY_CMDS instead
+# (e.g. NAV_PLAY_CMDS="killmonsters;bot_teleport visor x y z yaw").
 EXTRA_SET=""
-if [ "$NAV_MODE" = "activation" ]; then
-  EXTRA_SET="+set g_suppressMonsters 1"
-fi
-# NAV_NO_MONSTERS=1 (gameplay modes) suppresses the monster set in a playthrough too,
-# so a route can be walked without combat (e.g. with a NAV_PLAY_CMDS bot_teleport).
-if [ "${NAV_NO_MONSTERS:-0}" = "1" ] && [ "$NAV_MODE" != "nav" ] && [ "$NAV_MODE" != "activation" ]; then
-  EXTRA_SET="$EXTRA_SET +set g_suppressMonsters 1"
-fi
 # NAV_INPUT_AUDIT=1 (gameplay modes) adds the per-frame [INAUDIT] usercmd audit
 # (ai_main.c BotInputAudit): report only, it changes no bot decision.
 if [ "${NAV_INPUT_AUDIT:-0}" = "1" ] && [ "$NAV_MODE" != "nav" ]; then
@@ -403,11 +404,18 @@ fi
 # so it is set before +map. Arena and other maps keep the default.
 case "$NAV_MAP" in
   e[1-4]m[0-9]*)
-    if [ "$NAV_MODE" = "playthrough" ]; then
+    if [ "$NAV_MODE" = "playthrough" ] && [ "${NAV_NO_MONSTERS:-0}" != "1" ]; then
       EXTRA_SET="$EXTRA_SET +set g_gameflags 1"
     fi
     ;;
 esac
+# NAV_G_SKILL=N (gameplay modes, 1-5) sets the game skill g_skill before the map
+# loads, so a Q1 campaign map spawns its skill's entity set (g_skill 3 = Q1 normal,
+# the default; 1-2 easy, 4 hard, 5 nightmare) and monsters fight at that skill.
+# Unset passes nothing (the game default). Not the bots' own skill (NAV_PLAY_SKILL).
+if [ -n "${NAV_G_SKILL:-}" ] && [ "$NAV_MODE" != "nav" ]; then
+  EXTRA_SET="$EXTRA_SET +set g_skill $NAV_G_SKILL"
+fi
 
 # Graceful skip: same convention as smoke.sh — no paks means an asset-free
 # environment that cannot run a real bot-nav pass. CONTENT_BASE was resolved above
@@ -672,7 +680,7 @@ fi
 # lines exist for monsters too; the distance gate keys on the BOT's own client
 # number (derived from its exit-goal line) so monster movement is not counted.
 # ══ activation mode: gate-opening interaction chain ══════════════════════════
-# With the map's monster gauntlet suppressed (g_suppressMonsters 1), this isolates
+# With the map's monster gauntlet absent (activation is never a campaign: Q1 deathmatch removes monsters), this isolates
 # the detect → walk-onto-button → press → door-open chain from combat, and proves
 # the bot got onto the far side of the formerly-blocked door. The gate asserts the
 # state-verified interaction telemetry:
