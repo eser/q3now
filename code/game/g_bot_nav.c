@@ -725,23 +725,37 @@ only, see Nav_OmcArrived) — otherwise arrival is sampled only on the leg latti
 and an entity can pass clean through the arrival radius mid-leg untested.
 =================
 */
-/* Index of a live client whose box overlaps 'ent' placed at 'org' (1u margin, so
- * a box resting flush against a player also counts: Pmove reads that contact as
- * startsolid), or -1.  An AABB test against the few client slots, no trace. */
-static int Nav_FollowerClientOverlap( const gentity_t *ent, const vec3_t org )
+/* Contact depth of 'ent' placed at 'org' against client 'cl': the smallest per-axis
+ * overlap of the two boxes (how far they would have to separate), 0 when they do not
+ * touch.  1u margin, so a box resting flush against a player also counts: Pmove reads
+ * that contact as startsolid.  Arithmetic on the AABBs, no trace. */
+static float Nav_FollowerClientDepth( const gentity_t *ent, const vec3_t org, const gentity_t *cl )
+{
+    float depth = 1e9f;
+    int   k;
+    for ( k = 0; k < 3; k++ ) {
+        float hi = org[k] + ent->r.maxs[k];
+        float lo = org[k] + ent->r.mins[k];
+        if ( hi > cl->r.absmax[k] + 1.0f ) hi = cl->r.absmax[k] + 1.0f;
+        if ( lo < cl->r.absmin[k] - 1.0f ) lo = cl->r.absmin[k] - 1.0f;
+        if ( hi - lo <= 0.0f ) return 0.0f;
+        if ( hi - lo < depth ) depth = hi - lo;
+    }
+    return depth;
+}
+
+/* Index of a live client that 'ent' would press further into by moving from 'from'
+ * to 'to' (its contact depth grows), or -1.  A move that keeps or reduces a contact
+ * is free, so a follower touching a client can slide along it or back off, but never
+ * pass through it. */
+static int Nav_FollowerClientPressed( const gentity_t *ent, const vec3_t from, const vec3_t to )
 {
     int c;
     for ( c = 0; c < level.maxclients; c++ ) {
         const gentity_t *cl = &g_entities[c];
-        int k;
-        qboolean overlap = qtrue;
         if ( !cl->inuse || !cl->client || !( cl->r.contents & CONTENTS_BODY ) ) continue;
-        for ( k = 0; k < 3 && overlap; k++ ) {
-            if ( org[k] + ent->r.mins[k] >= cl->r.absmax[k] + 1.0f ||
-                 org[k] + ent->r.maxs[k] <= cl->r.absmin[k] - 1.0f )
-                overlap = qfalse;
-        }
-        if ( overlap ) return c;
+        if ( Nav_FollowerClientDepth( ent, to, cl ) > Nav_FollowerClientDepth( ent, from, cl ) + 0.01f )
+            return c;
     }
     return -1;
 }
@@ -758,25 +772,28 @@ void G_RunNavFollower( gentity_t *ent )
      * per-frame collision, so it walked through players and, stopping overlapped,
      * left them startsolid: measured on e1m1 (order 0), monster 226 swept back and
      * forth through the bot at (1183..1212, 2374..2399) and the bot hung in the air,
-     * startsolid in it, for the last 122 s.  A position whose box newly overlaps a
-     * client is refused: the follower holds its last origin and the leg ends on
-     * schedule (the re-steer keeps the leg cadence).  A follower already overlapping
-     * a client may still move, so the two can separate. */
+     * startsolid in it, for the last 122 s.  A position that presses further into a
+     * client (its contact depth grows) is refused: the follower holds its last origin
+     * and the leg ends on schedule (the re-steer keeps the leg cadence).  A move that
+     * keeps or reduces a contact is free, so the two can slide apart.  Allowing ANY
+     * move once in contact was a hole: on e1m1 (order 1, seed 1337) monster 251 sat
+     * 0.1u from the bot at one end of a failed FALL link and swept back and forth
+     * through it, and the bot stood startsolid at (-89 2049 -168) through every pass. */
     {
         vec3_t prevOrigin, next;
+        int    pressedCl;
         VectorCopy( ent->r.currentOrigin, prevOrigin );
         BG_EvaluateTrajectory( &ent->s.pos, level.time, next );
-        if ( !VectorCompare( next, prevOrigin ) &&
-             Nav_FollowerClientOverlap( ent, next ) >= 0 &&
-             Nav_FollowerClientOverlap( ent, prevOrigin ) < 0 ) {
+        pressedCl = VectorCompare( next, prevOrigin ) ? -1
+                  : Nav_FollowerClientPressed( ent, prevOrigin, next );
+        if ( pressedCl >= 0 ) {
             VectorCopy( prevOrigin, ent->s.pos.trBase );
             VectorClear( ent->s.pos.trDelta );
             ent->s.pos.trType = TR_STATIONARY;
             ent->s.pos.trTime = level.time;
             Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_follower),
-                "follower %d held at (%.0f %.0f %.0f): next position overlaps client %d\n",
-                ent->s.number, prevOrigin[0], prevOrigin[1], prevOrigin[2],
-                Nav_FollowerClientOverlap( ent, next ) );
+                "follower %d held at (%.0f %.0f %.0f): next position presses into client %d\n",
+                ent->s.number, prevOrigin[0], prevOrigin[1], prevOrigin[2], pressedCl );
         } else {
             VectorCopy( next, ent->r.currentOrigin );
         }
