@@ -723,11 +723,11 @@ void SP_q1_monster( gentity_t *ent ) {
 		return;
 	}
 
-	/* Test lever: when set, map-placed monsters are not spawned, so a level can be
-	 * exercised without its combat gauntlet (e.g. to isolate nav/interaction from
-	 * fighting). Off by default → production spawns every monster as before. Read
-	 * directly (no registration) like the other diagnostic cvars. */
-	if ( trap_Cvar_VariableIntegerValue( "g_suppressMonsters" ) ) {
+	/* Quake 1 removes every monster in deathmatch (quake-rerelease-qc @634eefa
+	 * quakec_mg3/monsters.qc InitMonster: "if (deathmatch) { remove(self); return; }").
+	 * Deathmatch on a Q1 map is any game that is not a campaign (owner, 2026-11-29;
+	 * the same rule the spawnflag filter in G_SpawnGEntityFromSpawnVars uses). */
+	if ( !( g_gameflags.integer & GF_CAMPAIGN ) ) {
 		G_FreeEntity( ent );
 		return;
 	}
