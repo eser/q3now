@@ -495,29 +495,48 @@ static void buildDoorGapOmcs( const entDef_t *defs, int numDefs,
         const float spanX = dmxx - dmnx;
         const float spanY = dmxy - dmny;
 
-        /* Passage axis = the door's thin horizontal axis (a bot walks THROUGH
-         * the doorway across the thin slab; the long axis runs along the wall).
-         * axis 0 = X is the passage direction; axis 1 = Y is the passage. */
+        /* Passage axis, first try = the door's thin horizontal axis (a bot walks
+         * THROUGH the doorway across the thin slab; the long axis runs along the
+         * wall).  axis 0 = X is the passage direction; axis 1 = Y is the passage.
+         *
+         * Second try = the LONG axis, for a door that is itself the floor over a
+         * gap: a bridge.  Measured on e1m1: func_door *8 (t2, START_OPEN, 318x246x14)
+         * slides out over a slime pool (open to z -140, slime -140..-180) between a
+         * west bank and an east bank that lead to trigger *18; its thin axis is Y,
+         * the crossing is along X, and the pool (~330u) is wider than
+         * NAV_DOORGAP_MAX_WIDTH, so no link was emitted and the only route to *18's
+         * side went through polys under a solid block.  On the long axis a gap is
+         * accepted when the door spans it (gap <= door length + one player
+         * diameter): the door is not fronting a chasm, it is the floor across it. */
         int passAxis = ( spanX <= spanY ) ? 0 : 1;
+        int attempt;
+        float nearEdge = 0.0f, farEdge = 0.0f, nearZ = 0.0f, farZ = 0.0f;
+        qboolean gapFound = qfalse, bridgeLink = qfalse;
+        float crossCentre = 0.0f, zLo = 0.0f, zHi = 0.0f;
+        for ( attempt = 0; attempt < 2 && !gapFound; attempt++ ) {
+        const qboolean bridgeAxis = ( attempt == 1 );
+        if ( bridgeAxis ) passAxis = 1 - passAxis;
+        const float axisSpan = ( passAxis == 0 ) ? spanX : spanY;
+        const float maxGap = bridgeAxis ? ( axisSpan + NAV_DOORGAP_BRIDGE_SLACK )
+                                        : NAV_DOORGAP_MAX_WIDTH;
 
         /* Sweep along the passage axis across the door footprint (grown a little
          * so the endpoints land just past the gap lip on real floor), sampling
          * the floor at the door's cross-axis centre.  Build a present/absent
          * floor profile and its z either side of the first real gap. */
-        const float crossCentre = ( passAxis == 0 )
+        crossCentre = ( passAxis == 0 )
             ? 0.5f*(dmny + dmxy)   /* Y centre when passage is X */
             : 0.5f*(dmnx + dmxx);  /* X centre when passage is Y */
         const float grow = NAV_DOORGAP_MAX_WIDTH;   /* reach onto solid floor either side */
         const float lo = ( passAxis == 0 ) ? (dmnx - grow) : (dmny - grow);
         const float hi = ( passAxis == 0 ) ? (dmxx + grow) : (dmxy + grow);
-        const float zLo = dbaseZ - NAV_DOORGAP_Z_WINDOW;
-        const float zHi = dbaseZ + NAV_DOORGAP_Z_WINDOW;
+        zLo = dbaseZ - NAV_DOORGAP_Z_WINDOW;
+        zHi = dbaseZ + NAV_DOORGAP_Z_WINDOW;
 
         /* Walk the profile: find the last solid sample before the gap (near
          * side) and the first solid sample after it (far side). */
         float p = lo;
-        float nearEdge = 0.0f, farEdge = 0.0f, nearZ = 0.0f, farZ = 0.0f;
-        qboolean haveNear = qfalse, inGap = qfalse, gapFound = qfalse;
+        qboolean haveNear = qfalse, inGap = qfalse;
         float gapStart = 0.0f;
 
         for ( ; p <= hi + 0.5f; p += NAV_DOORGAP_SAMPLE_STEP ) {
@@ -530,7 +549,7 @@ static void buildDoorGapOmcs( const entDef_t *defs, int numDefs,
                 if ( inGap ) {
                     /* We just crossed the gap: measure it. */
                     float gapW = p - gapStart;
-                    if ( gapW >= NAV_DOORGAP_MIN_WIDTH && gapW <= NAV_DOORGAP_MAX_WIDTH ) {
+                    if ( gapW >= NAV_DOORGAP_MIN_WIDTH && gapW <= maxGap ) {
                         farEdge = p; farZ = fz; gapFound = qtrue;
                         break;   /* first real gap under the door is enough */
                     }
@@ -541,6 +560,13 @@ static void buildDoorGapOmcs( const entDef_t *defs, int numDefs,
                 if ( haveNear && !inGap ) { inGap = qtrue; gapStart = p; }
             }
         }
+
+        if ( gapFound && bridgeAxis ) bridgeLink = qtrue;
+        if ( gapFound && bridgeAxis )
+            Com_Log( SEV_DEBUG, LOG_CH(ch_nav_build),
+                "door-gap: door model=*%d spans a %.0fu gap along its long axis %d -> bridge link\n",
+                idx, farEdge - nearEdge, passAxis );
+        }   /* attempts */
 
         if ( !gapFound ) {
             Com_Log( SEV_DEBUG, LOG_CH(ch_nav_build),
@@ -592,7 +618,8 @@ static void buildDoorGapOmcs( const entDef_t *defs, int numDefs,
         omc->end[0]   = eQx; omc->end[1]   = eQy; omc->end[2]   = eZ;
         omc->radius = 32.0f;
         omc->area   = (unsigned char)NAVAREA_JUMP_LINK;
-        omc->flags  = (unsigned short)(NAVPOLY_WALKABLE | NAVPOLY_OFFMESH);
+        omc->flags  = (unsigned short)(NAVPOLY_WALKABLE | NAVPOLY_OFFMESH |
+                                        ( bridgeLink ? NAVPOLY_BRIDGE : 0 ));
         omc->bidir  = 1;   /* a door is crossed both ways */
         omc->traversalMode = (unsigned char)NAV_TM_WALK;   /* door gap: a level crossing, walked */
         out->count++;

@@ -238,6 +238,7 @@ typedef struct {
  * doorway hole (~32u no-floor) with headroom for wider-slab doors. */
 #define NAV_DOORGAP_MIN_WIDTH   20.0f   /* > NAV_WALKABLE_CLIMB (18u): a real hole, not a step */
 #define NAV_DOORGAP_MAX_WIDTH   96.0f   /* beyond this the door fronts a chasm, skip */
+#define NAV_DOORGAP_BRIDGE_SLACK 30.0f  /* a bridge door may span its gap plus one player diameter (2 x 15u walkable radius) */
 
 /* Floor sampling: step size along the passage axis and the vertical window a
  * sample searches for a walkable floor triangle around the door's base z. */
