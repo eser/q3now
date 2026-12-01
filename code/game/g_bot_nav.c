@@ -1153,6 +1153,49 @@ static qboolean BotNav_NeedsRepath( botNavState_t *bn, const vec3_t goal )
 
 /*
 =================
+Nav_BridgeFloorUnready
+
+Why a bridge link (NAVPOLY_BRIDGE) may not be entered yet, or NULL when its floor
+is in place.  A bridge link stands for the top of a door that spans a gap, and
+OPENABLE_CLOSED is cleared as soon as that door starts to open (MOVER_1TO2 in
+G_Nav_ApplyDoorFlags), while the floor is not walkable until the door stops.
+Measured on e1m1 (order 0, seed 1337): the t2 bridge (*8, a Q1 START_OPEN door,
+angle 270, speed 600) slides 238u along +y in 0.4 s; the bot entered the link as
+the slide began, stood on the moving door, was carried north past its edge at
+y 2879 and died in the slime.  The floor is sampled at a quarter, a half and three
+quarters of the span with a CONTENTS_SOLID trace: world and movers only, so a body
+on the span neither counts as floor nor hides the mover under it.  A sample that
+starts in solid says nothing and is skipped.  'where' gets the failing sample.
+=================
+*/
+static const char *Nav_BridgeFloorUnready( const vec3_t lip, const vec3_t dest, vec3_t where )
+{
+    int i;
+    for ( i = 1; i <= 3; i++ ) {
+        vec3_t  p, start, end;
+        trace_t tr;
+        VectorSubtract( dest, lip, p );
+        VectorMA( lip, 0.25f * i, p, p );
+        VectorCopy( p, start ); start[2] += 32.0f;
+        VectorCopy( p, end );   end[2]   -= 64.0f;
+        trap_Trace( &tr, start, NULL, NULL, end, ENTITYNUM_NONE, MASK_PLAYERSOLID & ~CONTENTS_BODY );
+        if ( tr.startsolid )
+            continue;
+        VectorCopy( p, where );
+        if ( tr.fraction >= 1.0f )
+            return "no floor under the span";
+        if ( tr.entityNum != ENTITYNUM_WORLD ) {
+            const gentity_t *floor = &g_entities[tr.entityNum];
+            if ( floor->s.eType == ET_MOVER &&
+                 ( floor->moverState == MOVER_1TO2 || floor->moverState == MOVER_2TO1 ) )
+                return "floor still moving";
+        }
+    }
+    return NULL;
+}
+
+/*
+=================
 BotNav_Steer — client-agnostic steering core (see g_bot_nav.h)
 
 Advances 'bn' from 'origin'/'velocity' toward 'goalOrigin' and writes the move
@@ -1639,6 +1682,21 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                     cn, origin[0], origin[1], origin[2], (unsigned)bn->path.polyrefs[curIdx] );
                 out->holdFrame = qtrue;
                 return;
+            }
+            /* Open is not enough: the door must have stopped with its top under
+             * the span (Nav_BridgeFloorUnready). */
+            if ( ( linkFlags & NAVPOLY_BRIDGE ) && curIdx + 1 < bn->path.count ) {
+                vec3_t where;
+                const char *why = Nav_BridgeFloorUnready( bn->path.positions[curIdx],
+                                                          bn->path.positions[curIdx + 1], where );
+                if ( why ) {
+                    Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_bridge),
+                        "cl=%d BRIDGE-HOLD at (%.0f %.0f %.0f): bridge link %u not ready, %s at (%.0f %.0f %.0f)\n",
+                        cn, origin[0], origin[1], origin[2], (unsigned)bn->path.polyrefs[curIdx],
+                        why, where[0], where[1], where[2] );
+                    out->holdFrame = qtrue;
+                    return;
+                }
             }
             if ( distToOmc <= BOT_NAV_OMC_APPROACH_DIST ) {
                 bn->steeringState = NAV_STEER_OMC_TRANSIT;
