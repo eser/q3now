@@ -3125,6 +3125,17 @@ static qboolean WiredIntel_TryInstallJumpTouch( bot_state_t *bs, gentity_t *butt
             /* Validate the ballistic arc from the NAV-reachable launch to the brush. */
             if ( !WiredIntel_JumpTouchArcHits( navLaunch, button->r.absmin, button->r.absmax, &speed ) )
                 continue;
+            /* The launch foot is reached on foot, so it answers the walk-press reach
+               question: reachable once THIS door is open, and not across another
+               closed gate.  PathFrontier plans through closed doors at a cost, so its
+               frontier can lie behind one.  Measured on e1m1 (order 0, seed 1337): at
+               45.5 s the walk-press to t10's button was refused because its route
+               crosses the closed t2 bridge, the jump-touch was installed anyway with
+               its launch past that bridge, and the bot held at the bridge lip for 4 s
+               (the gate chain does not run under a jump-touch) until the watchdog
+               ended the plan; t2, t11 and then a walk-press of t10 followed. */
+            if ( !WiredIntel_PathReachesThroughGate( door, bs->origin, navLaunch ) )
+                continue;
             VectorCopy( navLaunch, launch );
             found = qtrue;
         }
