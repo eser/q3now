@@ -2288,6 +2288,8 @@ leaf is served by the same code.
 /* Unguarded, matching WiredIntel_PathReaches: its three call sites in the activation
    scan are not inside a FEAT_RECAST_NAVMESH block either, and trap_Nav_SetPolyFlagsForDoor
    is a no-op when the nav layer is absent. */
+static int WiredIntel_CorridorShutDoorExcept( const vec3_t from, const vec3_t *points, int count,
+                                              const gentity_t *except );
 static qboolean WiredIntel_PathReachesThroughGate( const gentity_t *door,
                                                    const vec3_t from, const vec3_t to ) {
     qboolean reaches;
@@ -2334,6 +2336,24 @@ static qboolean WiredIntel_PathReachesThroughGate( const gentity_t *door,
                     reaches = qfalse;
                     break;
                 }
+            }
+        }
+        /* Nor a corridor across a shut door that no walker opens and that is not a
+           gate the chain works (a func_door_secret with a targetname: e1m1's t8,
+           which opens only for a rider coming up lift *22).  Measured on e1m1 (order
+           1, seed 1337, HEAD): the t15 jump-touch launch at 14.7 s was "reachable"
+           down *22 through t8 and the bot rammed t8 until the watchdog; with item
+           goals behind shut doors refused, both orders armed that plan at 8.1 s and
+           re-armed it until 32-39 s. */
+        if ( reaches ) {
+            const int shut = WiredIntel_CorridorShutDoorExcept( from,
+                                 (const vec3_t *)s_gateRoute.positions, count, door );
+            if ( shut >= 0 ) {
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                    "gate door=%d target at (%.0f %.0f %.0f): route crosses shut door %d (%s) -> not reachable\n",
+                    (int)( door - g_entities ), to[0], to[1], to[2], shut,
+                    g_entities[shut].targetname ? g_entities[shut].targetname : "-" );
+                reaches = qfalse;
             }
         }
     }
@@ -6164,4 +6184,56 @@ void WiredIntel_ColorizeMentions( const char *input, char *output, int outputSiz
     }
 
     output[o] = '\0';
+}
+
+/*
+==================
+WiredIntel_CorridorShutDoor
+
+A corridor through a closed door is a route only for an agent that opens doors:
+the planner keeps closed doors in the graph at a cost (OPENABLE_CLOSED) so the gate
+chain can plan to open them.  An item goal runs no gate chain, so for it a corridor
+across a shut door that a walker cannot open is not a route.  Measured on e1m1
+(order 0, seed 1337, HEAD): item 161 at (112 2352 31) was chosen at 8.1 s down
+lift *22 through secret door t8, which opens only for a rider coming up; the bot
+rammed t8 for 3 s and lost ~20 s to the plan.  With the nav stack the same held
+for item 236 behind secret door t18 (opened by shooting trigger *40 or from its
+far side), 18 s at (-288 2912).
+
+A walker opens a door only when it has neither a targetname (a gate, or a secret
+door whose touch handler then refuses) nor health (shot open).  Closed is the
+mover at or returning to its rest stop, as WiredIntel_DoorIsClosedGate reads it,
+for func_door and func_door_secret alike.  Crossing is the swept leaf test the
+jump-touch far side uses, at the leaf's live box and at its open stop (a bridge
+crossed where it will stand).
+==================
+*/
+static int WiredIntel_CorridorShutDoorExcept( const vec3_t from, const vec3_t *points, int count,
+                                              const gentity_t *except ) {
+    int e;
+    if ( count <= 0 ) return -1;
+    for ( e = MAX_CLIENTS; e < level.num_entities; e++ ) {
+        const gentity_t *door = &g_entities[e];
+        vec3_t d, omin, omax;
+        int    i;
+        if ( door == except || !door->inuse || !door->classname ) continue;
+        if ( !G_ClassnameIs( door, "func_door" ) && !G_ClassnameIs( door, "func_door_secret" ) ) continue;
+        if ( !( door->targetname && door->targetname[0] ) && !door->health ) continue;
+        if ( door->moverState != MOVER_POS1 && door->moverState != MOVER_2TO1 ) continue;
+        VectorSubtract( door->pos2, door->r.currentOrigin, d );
+        VectorAdd( door->r.absmin, d, omin );
+        VectorAdd( door->r.absmax, d, omax );
+        for ( i = 0; i < count; i++ ) {
+            const float *p0 = ( i == 0 ) ? from : points[i - 1];
+            if ( WiredIntel_SweptSegmentHitsBox( p0, points[i], door->r.absmin, door->r.absmax ) ||
+                 WiredIntel_SweptSegmentHitsBox( p0, points[i], omin, omax ) ) {
+                return e;
+            }
+        }
+    }
+    return -1;
+}
+
+int WiredIntel_CorridorShutDoor( const vec3_t from, const vec3_t *points, int count ) {
+    return WiredIntel_CorridorShutDoorExcept( from, points, count, NULL );
 }
