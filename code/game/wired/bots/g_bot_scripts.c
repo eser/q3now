@@ -1308,6 +1308,31 @@ static int WiredIntel_SelectBestItemGoal( bot_state_t *bs, int tfl, const bot_go
 				continue;
 			}
 
+			/* A whole corridor is still no route when it crosses a shut door a walker
+			   cannot open: item pursuit runs no gate chain (see
+			   WiredIntel_CorridorShutDoor). */
+			{
+				const int shut = WiredIntel_CorridorShutDoor( bs->origin,
+				                     (const vec3_t *)s_reachProbe.positions, NAV_FINDPATH_COUNT( n ) );
+				if ( shut >= 0 ) {
+					static int s_shutLogEnt[MAX_CLIENTS], s_shutLogDoor[MAX_CLIENTS];
+					dbgSkipNoPath++;
+					if ( ( s_shutLogEnt[bs->client] != node->goal.entitynum ||
+					       s_shutLogDoor[bs->client] != shut ) &&
+					     trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
+						s_shutLogEnt[bs->client]  = node->goal.entitynum;
+						s_shutLogDoor[bs->client] = shut;
+						Com_Log( SEV_INFO, LOG_CH(ch_botai),
+							"cl=%d ITEM_BEHIND_SHUT_DOOR ent=%d at (%.0f %.0f %.0f) door=%d cls=%s tn=%s\n",
+							bs->client, node->goal.entitynum,
+							node->goal.origin[0], node->goal.origin[1], node->goal.origin[2], shut,
+							g_entities[shut].classname ? g_entities[shut].classname : "?",
+							g_entities[shut].targetname ? g_entities[shut].targetname : "-" );
+					}
+					continue;
+				}
+			}
+
 			/* A DROPPED item must be reached by the corridor.  The partial-path
 			   leniency above exists for map items behind a door that opens; a
 			   weapon thrown by a dying player can land where the navmesh does not

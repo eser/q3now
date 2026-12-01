@@ -251,6 +251,11 @@ float       WiredIntel_ExitCandidateScore( const struct bot_state_s *bs );
 qboolean    WiredIntel_TrySetActivationGoal( struct bot_state_s *bs,
                                             const vec3_t goalOrigin );
 
+/* For a consumer that opens nothing (item goals): the entity number of the first
+   shut door whose leaf the corridor from 'from' through 'points[0..count-1]'
+   crosses and that a walker cannot open (it has a targetname or health), or -1. */
+int         WiredIntel_CorridorShutDoor( const vec3_t from, const vec3_t *points, int count );
+
 /* Ballistic run-jump arc validator. Given a launch foot and a target brush AABB,
    sweep run speeds x flight times for a player-box arc that overlaps the brush;
    returns qtrue and writes the working run speed to *speedOut if one exists. Used
