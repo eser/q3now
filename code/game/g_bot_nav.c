@@ -140,6 +140,7 @@ typedef struct {
 } navLinkMem_t;
 static navLinkMem_t navLinkMem[NAV_LINKMEM_MAX];
 static qboolean     navLinkMemCleared;
+static void Nav_WorldChangedAnnounce( const vec3_t absmin, const vec3_t absmax );
 
 static void Nav_LinkMemUnblock( navLinkMem_t *m, const char *why )
 {
@@ -202,7 +203,12 @@ static void Nav_LinkMemOutcome( navPolyRef_t ref, qboolean completed, float minD
             BotAI_Print( PRT_MESSAGE,
                 "[BOTNAV] cl=%d LINK-BLOCK ref=%u lip=(%.0f %.0f %.0f) after %d abandoned transits, best minDist=%.0f\n",
                 cn, (unsigned)ref, lip[0], lip[1], lip[2], m->fails, m->bestMin );
-        Nav_WorldChanged( m->lip, m->lip );   /* corridors through the lip re-plan */
+        /* Corridors through the lip re-plan.  Announce only: a link block is not a
+         * mover change, so it must not run Nav_WorldChanged's unblock of blocks
+         * whose lip is near.  Measured on e1m1 (order 1, seed 1337, door t15): the
+         * two crossings of one closed door, lips 10u apart, unblocked each other on
+         * every block, and the bot rammed the door from 33 s to the end. */
+        Nav_WorldChangedAnnounce( m->lip, m->lip );
     } else {
         memset( m, 0, sizeof( *m ) );
     }
@@ -219,20 +225,27 @@ invalidation: an agent re-plans only if its held corridor crosses one of these.
 */
 void Nav_WorldChanged( const vec3_t absmin, const vec3_t absmax )
 {
-    navWorldChange_t *wc;
-    int               li;
-
-    navWorldGen++;
+    int li;
 
     /* A mover changed over a blocked link's lip: the obstacle may be gone. */
     for ( li = 0; li < NAV_LINKMEM_MAX; li++ ) {
         navLinkMem_t *m = &navLinkMem[li];
-        if ( !m->blockedUntil || ( absmin == m->lip && absmax == m->lip ) ) continue;
+        if ( !m->blockedUntil ) continue;
         if ( m->lip[0] >= absmin[0] - 64.0f && m->lip[0] <= absmax[0] + 64.0f &&
              m->lip[1] >= absmin[1] - 64.0f && m->lip[1] <= absmax[1] + 64.0f &&
              m->lip[2] >= absmin[2] - 64.0f && m->lip[2] <= absmax[2] + 64.0f )
             Nav_LinkMemUnblock( m, "world changed" );
     }
+    Nav_WorldChangedAnnounce( absmin, absmax );
+}
+
+/* Bump the world generation and record the changed bounds, so held corridors that
+ * cross them re-plan.  No link-memory side effects (see Nav_WorldChanged). */
+static void Nav_WorldChangedAnnounce( const vec3_t absmin, const vec3_t absmax )
+{
+    navWorldChange_t *wc;
+
+    navWorldGen++;
 
     wc = &navWorldChanges[ navWorldChangeHead ];
     wc->gen = navWorldGen;
