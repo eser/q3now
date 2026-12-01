@@ -1104,6 +1104,62 @@ static int BotSwimInDirection(bot_movestate_t *ms, vec3_t dir, float speed, int 
 	EA_Move(ms->client, normdir, speed);
 	return qtrue;
 } //end of the function BotSwimInDirection
+#if FEAT_RECAST_NAVMESH
+LOG_DECLARE_CHANNEL( ch_botlib_move_hazard, "botlib.move.hazard" );
+
+/* Does a direct move along 'hordir' put the bot over slime or lava?
+ *
+ * The AAS body below refuses such a move through AAS_PredictClientMovement
+ * (SE_ENTERSLIME / SE_ENTERLAVA).  Under Recast that whole body is skipped, so a
+ * direct move (combat strafe, dodge, retreat) had no hazard test at all; the
+ * navmesh protects only corridor-following.  Measured on e1m1 (order 0, seed
+ * 1337, with an uncommitted nav stack): two runs where Battle_Fight strafed the
+ * bot off the west lip of the retracted t2 bridge into the slime (MOD_SLIME at
+ * 34.8 and 35.1 s).
+ *
+ * Only liquid hazards: a drop is still taken (the AAS gap and fall-damage tests
+ * stay out of scope).  Samples every 32u out to one walk step pair (64u) or one
+ * jump hop at running speed (2 * JUMP_VELOCITY / gravity * 320 = 216u); each
+ * sample traces down to the floor with the mask this file uses for player
+ * movement (it hits Q1 submodels) and reads the contents just above it, as the
+ * roam goal picker does.  A bot already in the hazard is never held: it must be
+ * able to walk out. */
+static qboolean BotRecastMoveOverLiquidHazard(bot_movestate_t *ms, const vec3_t hordir, int type)
+{
+	const int   hazard = CONTENTS_SLIME | CONTENTS_LAVA;
+	const float reach  = (type & MOVE_JUMP) ? 216.0f : 64.0f;
+	vec3_t      feet, p, down;
+	bsp_trace_t tr;
+	float       d;
+
+	VectorCopy(ms->origin, feet);
+	feet[2] -= 23.0f;
+	if (AAS_PointContents(feet) & hazard) return qfalse;
+	for (d = 32.0f; ; d += 32.0f)
+	{
+		if (d > reach) d = reach;
+		VectorMA(ms->origin, d, hordir, p);
+		VectorCopy(p, down);
+		down[2] -= 512.0f;
+		tr = AAS_Trace(p, NULL, NULL, down, ms->entitynum, CONTENTS_SOLID|CONTENTS_PLAYERCLIP);
+		if (!tr.startsolid && tr.fraction < 1.0f)
+		{
+			tr.endpos[2] += 1.0f;
+			if (AAS_PointContents(tr.endpos) & hazard)
+			{
+				Com_Log(SEV_DEBUG, LOG_CH(ch_botlib_move_hazard),
+					"client %d: direct move refused at (%.0f %.0f %.0f): %s under (%.0f %.0f), %.0fu ahead%s\n",
+					ms->client, ms->origin[0], ms->origin[1], ms->origin[2],
+					(AAS_PointContents(tr.endpos) & CONTENTS_LAVA) ? "lava" : "slime",
+					p[0], p[1], d, (type & MOVE_JUMP) ? " (jump)" : "");
+				return qtrue;
+			}
+		}
+		if (d >= reach) break;
+	}
+	return qfalse;
+}
+#endif
 //===========================================================================
 //
 // Parameter:			-
@@ -1116,10 +1172,12 @@ static int BotWalkInDirection(bot_movestate_t *ms, vec3_t dir, float speed, int 
 	/* Under Recast the navmesh guarantees gap/barrier safety via Detour path planning
 	 * and the OMC transit state in BotNav_MoveToGoal. AAS_OnGround, BotGapDistance,
 	 * AAS_PredictClientMovement, and BotCheckBarrierJump all require aasworld.initialized
-	 * which is false under Recast — skip the entire AAS-dependent body. */
+	 * which is false under Recast — skip the entire AAS-dependent body.  The one
+	 * check kept is its liquid-hazard refusal (BotRecastMoveOverLiquidHazard). */
 	vec3_t hordir;
 	hordir[0] = dir[0]; hordir[1] = dir[1]; hordir[2] = 0;
 	VectorNormalize(hordir);
+	if (BotRecastMoveOverLiquidHazard(ms, hordir, type)) return qfalse;
 	if (type & MOVE_JUMP)   EA_Jump(ms->client);
 	if (type & MOVE_CROUCH) EA_Crouch(ms->client);
 	EA_Move(ms->client, hordir, speed);
