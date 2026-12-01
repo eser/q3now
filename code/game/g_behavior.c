@@ -971,6 +971,16 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 	self->takedamage = qfalse;
 	Behavior_StopNav( self );
 
+	/* The corpse is not solid (Q1: the dog sets SOLID_NOT on death, the grunt on its
+	 * third death frame, id quake-rerelease-qc monsters/rottweiler.qc, grunt.qc).  It
+	 * stayed CONTENTS_BODY for the 2 s until the free below and blocked players:
+	 * measured on e1m1 (order 0, seed 1337), dog 251 killed on the climb link at
+	 * (-126 2086 -136) held the bot at the link's foot for 1.5 s, the CLIMB run-jump
+	 * never fired and the link was blocked.  Contents 0, not CONTENTS_CORPSE:
+	 * MASK_SHOT includes the corpse bit, and a Q1 corpse does not stop bullets. */
+	self->r.contents = 0;
+	trap_LinkEntity( self );
+
 	/* Play the death animation, then free the corpse after it has had time to run.
 	 * s.legsAnim = MANIM_DEATH is a code the client resolves to the death frame
 	 * range (which plays ONCE — loopFrames 0 — and holds the last frame). The
