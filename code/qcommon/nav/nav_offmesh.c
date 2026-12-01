@@ -1247,6 +1247,18 @@ static void buildHatchDescentOmcs( const entDef_t *defs, int numDefs,
         float lipX=0, lipY=0, lipZ=0, endX=0, endY=0, landZ=0, drop=0;
         int   chosen = -1;
         for ( int s = 0; s < 4; s++ ) {
+            /* The shaft is the doorway, so the footprint ACROSS the approach must admit
+             * the agent: the Y extent for a ±X lip, the X extent for a ±Y lip.  A thin
+             * leaf (14u) is still fine along the approach.  Measured on e1m1: the four
+             * 12x12x22 indicator blocks under lights t11..t14 (*34..*37) yielded drops
+             * from (762 1996) and (794 2500) that no bot or monster ever completed
+             * (0 of 43-102 entries on the *34 link per playthrough); the block and a
+             * wall button pin the agent short of the lip and one run wedged there. */
+            {
+                static const navAgentParams_t agent = NAV_DEFAULT_AGENT;
+                const float across = ( s < 2 ) ? ( dmxy - dmny ) : ( dmxx - dmnx );
+                if ( across < 2.0f * agent.radius ) continue;
+            }
             /* Lip: the geom marks WHERE an upper floor is; the collision column scan
              * gives the standable FOOT there (same authority as the landing, so lip
              * and landing z are in one coordinate system — the resting foot).  Search
