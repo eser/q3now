@@ -2169,12 +2169,12 @@ restore the flag before returning on EVERY path. The NAVPOLY_DOOR tag is
 permanent and survives the toggle, so the door waypoint is still identifiable on
 the returned corridor.
 
-The waypoint carrying NAVPOLY_DOOR that resolves to THIS door is the crossing;
-the waypoint immediately AFTER it is on the far side by construction, and is
-already proven walkable because the corridor contains it. Nothing is authored:
-no coordinate, no offset, no axis assumption, no map value — the point comes from
-the mesh's own route. Door waypoints are matched to the door entity with the same
-expanded-bbox technique the gate finder uses, not a second matcher.
+The first corridor leg that sweeps THIS door's leaf is the crossing; the first
+waypoint after it that is clear of the leaf is on the far side, and is already
+proven walkable because the corridor contains it. Nothing is authored: no
+coordinate, no offset, no axis assumption, no map value — the point comes from
+the mesh's own route, tested with the same swept-box predicate RouteCrossesDoor
+uses.
 
 Returns qtrue and fills 'farOut' when such a waypoint exists; qfalse otherwise,
 in which case the caller installs no traverse steps and behaves as before.
@@ -2198,26 +2198,42 @@ static qboolean WiredIntel_DeriveGateFarSide( const gentity_t *door, const vec3_
     n     = trap_Nav_FindPath( (vec_t *)from, (vec_t *)goalOrigin, WI_NAV_AGENT_PLAYER, &s_far );
     count = ( n > 0 ) ? NAV_FINDPATH_COUNT( n ) : 0;
 
-    /* First NAVPOLY_DOOR waypoint that resolves to THIS door; the NEXT waypoint is
-       past the leaf.  A door waypoint in the last slot has no following waypoint,
-       so there is no far side to name and the derivation fails. */
-    for ( i = 0; i + 1 < count && !found; i++ ) {
-        vec3_t nearest, delta;
-        int    a;
-        if ( !( trap_Nav_GetPolyAreaFlags( s_far.polyrefs[i] ) & NAVPOLY_DOOR ) ) {
-            continue;
-        }
-        for ( a = 0; a < 3; a++ ) {
-            nearest[a] = s_far.positions[i][a];
-            if ( nearest[a] < door->r.absmin[a] - WI_NAV_DEADEND_NEAR )
-                nearest[a] = door->r.absmin[a] - WI_NAV_DEADEND_NEAR;
-            if ( nearest[a] > door->r.absmax[a] + WI_NAV_DEADEND_NEAR )
-                nearest[a] = door->r.absmax[a] + WI_NAV_DEADEND_NEAR;
-        }
-        VectorSubtract( s_far.positions[i], nearest, delta );
-        if ( VectorLengthSquared( delta ) <= WI_NAV_DEADEND_NEAR * WI_NAV_DEADEND_NEAR ) {
-            VectorCopy( s_far.positions[i + 1], farOut );
-            found = qtrue;
+    /* The first corridor leg that sweeps the leaf (at rest, or at its open stop for
+       a door that provides its crossing there, as RouteCrossesDoor tests) is the
+       crossing; the first waypoint after it that is clear of the leaf is past it.
+       Only a corridor that reaches the goal names a far side: a partial one stops
+       short of the crossing it would name.
+       Not the first NAVPOLY_DOOR waypoint within WI_NAV_DEADEND_NEAR of the box:
+       door tags reach beyond the leaf, so on a route that never crosses the door
+       that test named a near-side point.  Measured on e1m1 (order 0, seed 1337):
+       t1's far side came out (364 564 27), upstairs beside the launch, and after
+       the drop through the hatch the traverse step chased it for 12 s; t15's came
+       out (1104 1034 -246), the lip the bot was ramming. */
+    if ( count > 1 && !( n & NAV_FINDPATH_PARTIAL ) ) {
+        vec3_t d, omin, omax;
+        VectorSubtract( door->pos2, door->r.currentOrigin, d );
+        VectorAdd( door->r.absmin, d, omin );
+        VectorAdd( door->r.absmax, d, omax );
+        for ( i = 0; i + 1 < count && !found; i++ ) {
+            int k;
+            if ( !WiredIntel_SweptSegmentHitsBox( s_far.positions[i], s_far.positions[i + 1],
+                                                  door->r.absmin, door->r.absmax ) &&
+                 !WiredIntel_SweptSegmentHitsBox( s_far.positions[i], s_far.positions[i + 1],
+                                                  omin, omax ) ) {
+                continue;
+            }
+            for ( k = i + 1; k < count; k++ ) {
+                if ( WiredIntel_SweptSegmentHitsBox( s_far.positions[k], s_far.positions[k],
+                                                     door->r.absmin, door->r.absmax ) ||
+                     WiredIntel_SweptSegmentHitsBox( s_far.positions[k], s_far.positions[k],
+                                                     omin, omax ) ) {
+                    continue;   /* still on the leaf */
+                }
+                VectorCopy( s_far.positions[k], farOut );
+                found = qtrue;
+                break;
+            }
+            break;   /* only the first crossing names the far side */
         }
     }
 
@@ -3051,7 +3067,8 @@ a feasible jump-touch was installed (the gate is then committed by the caller).
 ==================
 */
 static qboolean WiredIntel_TryInstallJumpTouch( bot_state_t *bs, gentity_t *button,
-                                                gentity_t *door, const vec3_t buttonApproach ) {
+                                                gentity_t *door, const vec3_t buttonApproach,
+                                                const vec3_t routeGoal ) {
     vec3_t launch, bcen, speedDir;
     float  speed = 0.0f;
     (void)buttonApproach;
@@ -3182,12 +3199,17 @@ static qboolean WiredIntel_TryInstallJumpTouch( bot_state_t *bs, gentity_t *butt
            behaves exactly as it did before. */
 #if FEAT_RECAST_NAVMESH
         {
-            /* Asked against the goal the bot is actually pursuing — the same goal
-               the satisfied-memory's own route test uses, so "past the gate" means
-               past it with respect to the route that made it a gate. */
+            /* Asked against the goal of the route that made this door a gate — the
+               same goal the satisfied-memory's route test uses (GateMemoryFrame gets
+               the detector's goalOrigin), so "past the gate" means past it on that
+               route.  Not bs->teamgoal: that is whatever goal is stamped now, which can
+               be this gate's previous jump-touch launch.  Measured on e1m1 (order 0,
+               seed 1337): t1's jump-touch re-armed after the harness placement took
+               the old launch (80 576 27) as its far side, a point above the hatch;
+               after the drop the step waited on it for 12 s until the watchdog. */
             vec3_t farSide;
             if ( WiredIntel_DeriveGateFarSide( door, bs->origin,
-                                               bs->teamgoal.origin, farSide ) ) {
+                                               routeGoal, farSide ) ) {
                 sg->steps[1].type           = SEQ_STEP_WAIT_MOVERSTATE;
                 sg->steps[1].moverEntitynum = (int)( door - g_entities );
                 sg->steps[2].type           = SEQ_STEP_GOTO;
@@ -3214,9 +3236,13 @@ static qboolean WiredIntel_TryInstallJumpTouch( bot_state_t *bs, gentity_t *butt
 
     if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
         Com_Log( SEV_INFO, LOG_CH(ch_botai),
-            "cl=%d jump-touch INSTALLED: launch=(%.0f %.0f %.0f) speed=%.0f button=%d door=%d\n",
+            "cl=%d jump-touch INSTALLED: launch=(%.0f %.0f %.0f) speed=%.0f button=%d door=%d steps=%d far=(%.0f %.0f %.0f)\n",
             bs->client, launch[0], launch[1], launch[2], speed,
-            (int)( button - g_entities ), (int)( door - g_entities ) );
+            (int)( button - g_entities ), (int)( door - g_entities ),
+            bs->sequencedGoal.stepCount,
+            bs->sequencedGoal.stepCount > 2 ? bs->sequencedGoal.steps[2].point[0] : 0.0f,
+            bs->sequencedGoal.stepCount > 2 ? bs->sequencedGoal.steps[2].point[1] : 0.0f,
+            bs->sequencedGoal.stepCount > 2 ? bs->sequencedGoal.steps[2].point[2] : 0.0f );
     }
     return qtrue;
 }
@@ -3611,7 +3637,7 @@ static qboolean WiredIntel_FindBlockingGateButtons( bot_state_t *bs, const vec3_
                             gentity_t *btn = ( ir && ir->entitynum >= 0 && ir->entitynum < level.num_entities )
                                            ? &g_entities[ir->entitynum] : NULL;
                             if ( !jumpTouchArmed && ir && btn
-                                 && WiredIntel_TryInstallJumpTouch( bs, btn, door, ir->origin ) ) {
+                                 && WiredIntel_TryInstallJumpTouch( bs, btn, door, ir->origin, goalOrigin ) ) {
                                 jumpTouchArmed = qtrue;
                                 /* This gate's actuation plan is the SEQ, not a walk.  If the
                                    SEQ later dies, the queue must retire with it. */
