@@ -3591,7 +3591,16 @@ static void Nav_GeneratePhysicsLinks( rcPolyMesh *pmesh, const float bmin[3],
         omcArrs->rads[idx]  = NAVGEN_LINK_RADIUS;
         omcArrs->flags[idx] = (unsigned short)( NAVPOLY_WALKABLE | NAVPOLY_OFFMESH );
         omcArrs->areas[idx] = (unsigned char)NAVAREA_JUMP_LINK;
-        omcArrs->dirs[idx]  = L->dir;
+        /* Bidirectional at the Detour level, whatever L->dir says.  L->dir=0 means
+         * only the reverse trajectory failed validation, which is not yet a claim
+         * that the reverse is not traversable: Detour now honours one-way links, and
+         * removing these reverses on e1m1 cut the spawn region off from (80 576 27),
+         * the launch for t1's jump-touch, which the bot reaches today across a
+         * generator link walked end to start.  Before the Detour direction fix every
+         * one-way link was plannable backwards anyway, so this keeps the physics
+         * links as they were until the per-class decision (drop reverse = climb,
+         * step-up reverse = drop). */
+        omcArrs->dirs[idx]  = 1;
         /* Physics userId range (>= NAV_MAX_OMC) so the surviving trajectory finalize +
          * linkaudit classify it as a physics link and keep validating it. */
         omcArrs->userIds[idx] = (unsigned int)( NAV_MAX_OMC + ( idx - numExtOmcs ) );
@@ -4941,6 +4950,34 @@ static void Nav_ValidateCmd( void )
    census (and shows which are already [blocked]).  Read-only -- no mesh mutation.
    ------------------------------------------------------------------------- */
 
+/* Direction as the planner sees it.  Detour encodes an off-mesh connection's
+ * direction structurally: A* enters a connection only from a ground poly that links
+ * to it, so a one-way connection must have no link from its END land poly back to
+ * it.  Counts those end-side reciprocals (an END land poly that is also a START
+ * land poly is skipped: that link is the start's).  Non-zero on a one-way
+ * connection means the planner can take it backwards. */
+static int OmcEndReciprocals( const dtNavMesh *mesh, const dtMeshTile *t,
+                              const dtOffMeshConnection *con )
+{
+    const dtPoly   *poly   = &t->polys[ con->poly ];
+    const dtPolyRef omcRef = mesh->getPolyRefBase( t ) | (dtPolyRef)con->poly;
+    int found = 0;
+    for ( unsigned int lk = poly->firstLink; lk != DT_NULL_LINK; lk = t->links[lk].next ) {
+        const dtPolyRef land = t->links[lk].ref;
+        if ( t->links[lk].edge != 1 || !land ) continue;
+        bool startLand = false;
+        for ( unsigned int sk = poly->firstLink; sk != DT_NULL_LINK; sk = t->links[sk].next )
+            if ( t->links[sk].edge == 0 && t->links[sk].ref == land ) { startLand = true; break; }
+        if ( startLand ) continue;
+        const dtMeshTile *lt = NULL; const dtPoly *lp = NULL;
+        mesh->getTileAndPolyByRefUnsafe( land, &lt, &lp );
+        if ( !lt || !lp ) continue;
+        for ( unsigned int m = lp->firstLink; m != DT_NULL_LINK; m = lt->links[m].next )
+            if ( lt->links[m].ref == omcRef ) found++;
+    }
+    return found;
+}
+
 static void Nav_LinkAuditCmd( void )
 {
     if ( !nav.ready || !nav.mesh ) {
@@ -4980,6 +5017,12 @@ static void Nav_LinkAuditCmd( void )
             const bool isBlocked = ( flags & (unsigned short)NAVPOLY_BLOCKED ) != 0;
             if ( isBlocked ) disabled++;
 
+            /* dir=1 bidirectional, dir=0 one-way; rev = end-side reciprocals. */
+            char dirTag[32];
+            Com_sprintf( dirTag, sizeof(dirTag), " dir=%d rev=%d",
+                         ( con->flags & DT_OFFMESH_CON_BIDIR ) ? 1 : 0,
+                         OmcEndReciprocals( mesh, t, con ) );
+
             /* Classify by userId range, refined by area for external links (shared
              * with the trajectory finalize). */
             omcClass_t cls = OmcClassify( con->userId, area );
@@ -4998,10 +5041,10 @@ static void Nav_LinkAuditCmd( void )
                 bool land = NavVal_EndpointStandable( qEnd, &endOriginZ );
                 nExempt[cls]++;
                 Com_Log( SEV_INFO, LOG_CH(ch_nav),
-                    "[LINKAUDIT] id=%u | %-12s | (%.0f %.0f %.0f)->(%.0f %.0f %.0f) | EXEMPT-BY-MECHANISM | landStandable=%d%s\n",
+                    "[LINKAUDIT] id=%u | %-12s | (%.0f %.0f %.0f)->(%.0f %.0f %.0f) | EXEMPT-BY-MECHANISM | landStandable=%d%s%s\n",
                     con->userId, OmcClassStr( cls ),
                     qStart[0],qStart[1],qStart[2], qEnd[0],qEnd[1],qEnd[2],
-                    (int)land, isBlocked ? " [blocked]" : "" );
+                    (int)land, dirTag, isBlocked ? " [blocked]" : "" );
                 continue;
             }
 
@@ -5022,13 +5065,13 @@ static void Nav_LinkAuditCmd( void )
 
             if ( r == NAVTRAJ_PASS ) nPass[cls]++; else nFail[cls]++;
             Com_Log( SEV_INFO, LOG_CH(ch_nav),
-                "[LINKAUDIT] id=%u | %-12s | (%.0f %.0f %.0f)->(%.0f %.0f %.0f) | %-26s | reqRise=%.1f gap=%.1f | speed=%.0f apex=%.1f t=%.2fs reachXY=%.1f%s\n",
+                "[LINKAUDIT] id=%u | %-12s | (%.0f %.0f %.0f)->(%.0f %.0f %.0f) | %-26s | reqRise=%.1f gap=%.1f | speed=%.0f apex=%.1f t=%.2fs reachXY=%.1f%s%s\n",
                 con->userId, OmcClassStr( cls ),
                 qStart[0],qStart[1],qStart[2], qEnd[0],qEnd[1],qEnd[2],
                 NavTraj_ResultStr( r ),
                 ev.reqRise, ev.horizGap, ev.launchSpeed, ev.apex, ev.flightTime,
                 ( ev.bestReachXY < 1e29f ) ? ev.bestReachXY : -1.0f,
-                isBlocked ? " [blocked]" : "" );
+                dirTag, isBlocked ? " [blocked]" : "" );
         }
     }
 
