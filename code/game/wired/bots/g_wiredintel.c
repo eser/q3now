@@ -6240,13 +6240,28 @@ static int WiredIntel_CorridorShutDoorExcept( const vec3_t from, const vec3_t *p
         if ( !G_ClassnameIs( door, "func_door" ) && !G_ClassnameIs( door, "func_door_secret" ) ) continue;
         if ( !( door->targetname && door->targetname[0] ) && !door->health ) continue;
         if ( door->moverState != MOVER_POS1 && door->moverState != MOVER_2TO1 ) continue;
+        /* The open stop counts only where the leaf, once open, carries the route (a
+           bridge spanning a gap).  A func_door_secret slides sideways and then back
+           into a pocket; the passage it reveals is where it stood, so its open stop
+           is never a crossing, and while it stays shut that pocket is open floor.
+           Measured on e1m1 s1341: t8's pocket lies across the walk from the lift *22
+           top westward, and every route from there to t1's launch was refused as
+           "crosses shut door t8" while t8 stayed shut. */
+        const qboolean openStopCrossing = !G_ClassnameIs( door, "func_door_secret" );
         VectorSubtract( door->pos2, door->r.currentOrigin, d );
         VectorAdd( door->r.absmin, d, omin );
         VectorAdd( door->r.absmax, d, omax );
         for ( i = 0; i < count; i++ ) {
             const float *p0 = ( i == 0 ) ? from : points[i - 1];
-            if ( WiredIntel_SweptSegmentHitsBox( p0, points[i], door->r.absmin, door->r.absmax ) ||
-                 WiredIntel_SweptSegmentHitsBox( p0, points[i], omin, omax ) ) {
+            const qboolean live = WiredIntel_SweptSegmentHitsBox( p0, points[i], door->r.absmin, door->r.absmax );
+            if ( live || ( openStopCrossing && WiredIntel_SweptSegmentHitsBox( p0, points[i], omin, omax ) ) ) {
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                    "shut door %d hit on leg %d (%.0f %.0f %.0f)->(%.0f %.0f %.0f) at its %s box (%.0f %.0f %.0f)-(%.0f %.0f %.0f)\n",
+                    e, i, p0[0], p0[1], p0[2], points[i][0], points[i][1], points[i][2],
+                    live ? "live" : "open-stop",
+                    live ? door->r.absmin[0] : omin[0], live ? door->r.absmin[1] : omin[1],
+                    live ? door->r.absmin[2] : omin[2], live ? door->r.absmax[0] : omax[0],
+                    live ? door->r.absmax[1] : omax[1], live ? door->r.absmax[2] : omax[2] );
                 return e;
             }
         }
