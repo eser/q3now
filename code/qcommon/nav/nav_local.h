@@ -161,7 +161,7 @@ typedef struct {
 
 /* Increment when serialisation format or area-type enum changes.
  * STANDALONE value in cache file header — NOT folded into paramHash. */
-#define NAV_CACHE_VERSION     2
+#define NAV_CACHE_VERSION     3
 
 /* --------------------------------------------------------------------------
    Off-mesh-connection endpoint reconnect + target-poly preference.
