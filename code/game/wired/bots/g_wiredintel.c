@@ -1400,31 +1400,47 @@ static void WiredIntel_GateMemoryFrame( bot_state_t *bs, const vec3_t goalOrigin
         if ( ent->moverState == MOVER_1TO2 || ent->moverState == MOVER_POS2 ) {
             /* Instrument only: count the 0->1 EDGE, so a held-open door is counted
              * once rather than once per think.  Reads state already computed here. */
-            if ( !s_gateSatisfied[i] ) WiredIntel_ExitChainCount( 2 );
+            if ( !s_gateSatisfied[i] ) {
+                WiredIntel_ExitChainCount( 2 );
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                    "gate door=%d satisfied bit set (moverState=%d)\n", i, ent->moverState );
+            }
             s_gateSatisfied[i] = 1;
             continue;
         }
 
-        /* RETIRE: fully shut again (POS1) AND still cutting the route to the goal.
+        /* RETIRE: fully shut again (POS1) AND not shown to be behind the bot.
            A door mid-close (2TO1) is not yet retired — the opening it bought may
            still be passable, and retiring there would re-arm the gate while the bot
            is in the act of using it. */
         if ( s_gateSatisfied[i] && ent->moverState == MOVER_POS1 ) {
 #if FEAT_RECAST_NAVMESH
+            /* Kept only on positive evidence: the corridor reaches the goal without
+               crossing the door.  A shut gate the route crosses, or one behind a goal
+               the bot cannot reach at all, goes back to detection, which decides
+               relevance itself (the same three-way split as
+               WiredIntel_DoorCrossingAlreadyTraversable).  "Crosses" alone missed a
+               gate with no nav crossing: e1m1 lift t1 (*3) has no link, so shut it
+               disconnects the spawn side and no corridor ever runs through it.
+               Measured on s1341: t1 opened at 9 s, the bot died below it and respawned
+               above it, the bit never retired (no run printed the line), and t1 was
+               skipped 49 times while the bot idled at the lift *22 top to the end.
+               The bit is per gate while "got through" is per agent; a single-agent
+               level is what this was built and measured on. */
             qboolean reaches = qfalse;
-            if ( WiredIntel_RouteCrossesDoor( ent, bs->origin, goalOrigin, &reaches ) ) {
-                /* Shut, and the corridor to the goal runs through it again: the bot
-                   did NOT get through. The gate is blocking once more — give it back
-                   to detection. This is the branch that makes the bit un-latchable. */
+            const qboolean crosses = WiredIntel_RouteCrossesDoor( ent, bs->origin, goalOrigin, &reaches );
+            if ( crosses || !reaches ) {
+                /* Shut, and no evidence the bot is past it: give it back to
+                   detection. This is the branch that makes the bit un-latchable. */
                 s_gateSatisfied[i] = 0;
                 if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
                     Com_Log( SEV_INFO, LOG_CH(ch_botai),
-                        "cl=%d gate door=%d re-cuts route while shut — satisfied bit retired\n",
-                        bs->client, i );
+                        "cl=%d gate door=%d shut, %s — satisfied bit retired\n",
+                        bs->client, i, crosses ? "route crosses it" : "goal not reachable" );
                 }
             }
-            /* Shut but NOT on the route: the bot is through (or routed elsewhere).
-               Keep the bit so the cleared gate is not re-detected behind it. */
+            /* Shut and the goal reached without it: the bot is through (or routed
+               elsewhere).  Keep the bit so the cleared gate is not re-detected. */
 #else
             /* No navmesh: no route test is available, so the bit cannot be justified
                past the close. Retire on the close alone — the conservative side, and
@@ -3305,7 +3321,11 @@ static qboolean WiredIntel_FindBlockingGateButtons( bot_state_t *bs, const vec3_
            re-detecting it here is exactly how the bot spends its open-window walking
            back to a button it already pressed. The bit is retired the moment the gate
            genuinely blocks again (WiredIntel_GateMemoryFrame). */
-        if ( s_gateSatisfied[i] ) continue;
+        if ( s_gateSatisfied[i] ) {
+            Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                "cl=%d gate door=%d skipped: satisfied bit set\n", bs->client, i );
+            continue;
+        }
         VectorAdd( ent->r.absmin, ent->r.absmax, doorCenter );
         VectorScale( doorCenter, 0.5f, doorCenter );
         VectorSubtract( doorCenter, bs->origin, toDoor );
