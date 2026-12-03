@@ -764,8 +764,22 @@ void WiredIntel_StepSequencedGoal( bot_state_t *bs ) {
             float remaining;
             const qboolean measured = SeqCorridorRemaining( bs, step->point, &remaining );
             /* First observation on a freshly-entered step (wdSinceTime predates the
-               cursor's changeTime, incl. the zeroed 0) → baseline the leash. */
-            const qboolean fresh = ( sg->wdSinceTime < sg->changeTime );
+               cursor's changeTime, incl. the zeroed 0) → baseline the leash.  A
+               teleport since the last stamp re-baselines too: the best remaining
+               was measured from where the bot no longer is, so no walk from the new
+               place can beat it.  Measured on e1m1 (seed 1338, the harness placement
+               at 13.05 s): a jump-touch for t1 armed at 9.7 s, 95u from its launch,
+               was walked back toward from (480 -296) along the corridor and aborted
+               at 17.1 s with 488u left ("no corridor progress", best 95), its queue
+               retired mid-route and t1 re-queued only at 19.1 s.  teleport_time is
+               the bot's own EF_TELEPORT_BIT edge (BotSetTeleportTime), stamped in
+               seconds of level time.  It is stamped in BotAI, which runs AFTER this
+               step, so on the teleport think this step still sees the old origin and
+               may re-stamp a new best at the same level.time: the test is >=, and
+               the re-baseline one think later moves wdSinceTime past the stamp. */
+            const int      teleportMs = (int)( bs->teleport_time * 1000.0f + 0.5f );
+            const qboolean fresh = ( sg->wdSinceTime < sg->changeTime ) ||
+                                   ( bs->teleport_time > 0.0f && teleportMs >= sg->wdSinceTime );
 
             if ( fresh ) {
                 sg->wdBestRemaining = measured ? remaining : 0.0f;
