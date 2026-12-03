@@ -629,6 +629,38 @@ static void Log_Cmd_f( void ) {
         }
     }
 
+    // A channel registers on its first LOG_CH() use, so a level set before
+    // that (a startup cfg, a "+log" argument, a command issued before a VM
+    // loads) used to find nothing and was lost: the channel later registered
+    // at the global floor. Measured in the e1m1 playthrough harness, where
+    // "log botlib.nav.follower debug" written before the bot was added
+    // answered "no channels match prefix" and no follower DEBUG line appeared
+    // for the whole run. (tests/visual-render-features.sh works around the same
+    // thing for "cgame".) So a set on a name no channel carries registers that
+    // name as a node: a channel that later registers under it is either that
+    // node or inherits from it through the dot hierarchy, the way it inherits
+    // from any registered ancestor. Names are lowercase by convention and the
+    // registry compares exactly, so the node is stored lowercase. "all" and
+    // clears never create a node.
+    if ( new_override >= 0 && Q_stricmp( prefix, "all" ) != 0 ) {
+        qboolean known = qfalse;
+        for ( i = 0; i < log_channelCount; i++ ) {
+            if ( Q_stricmp( log_channels[i].name, prefix ) == 0 ) {
+                known = qtrue;
+                break;
+            }
+        }
+        if ( !known ) {
+            char node[LOG_CHANNEL_NAME_MAX];
+            Q_strncpyz( node, prefix, sizeof( node ) );
+            Q_strlwr( node );
+            Log_GetChannel( node );
+            Com_Log( SEV_INFO, LOG_CH( ch_log ),
+                "log: '%s' has no channel yet; registered it so channels under it "
+                "take the level when they register\n", node );
+        }
+    }
+
     // Apply to every channel matching prefix. Writing overrideSev is an
     // aligned-int store; we don't take the registry mutex here. Resolve
     // happens below under the mutex.
