@@ -2580,11 +2580,27 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                  * offset cleared, and the bot pushed into the corner for 12 s. */
                 /* Probe verdicts for the no-candidate log: per level, per offset, per
                  * side one letter -- L lateral blocked, F forward blocked, D no floor. */
-                char verdicts[2][32];
-                int  nv[2] = { 0, 0 };
+                char verdicts[3][32];
+                int  nv[3] = { 0, 0, 0 };
                 int  firstLatEnt = -1, firstLatSolid = 0;
                 int  latEnt[2] = { -1, -1 };   /* first lateral blocker per side (preferred, other) */
-                for ( int lvl = 0; lvl < 2 && !found; lvl++ ) {
+                /* DROPPED level, tried only when the two levels above find nothing.
+                 * Both take the forward probe at the height the bot stands at now, so
+                 * a side step whose floor is LOWER is judged by a line the box will
+                 * never run along.  Measured on e1m1 (seed 1337, build 2639): the bot
+                 * landed a strafe-jump on the 24u strip beside the ramp at
+                 * (1039,2399,-283) (rest z -280 at y 2399 against -304 at y 2410, x
+                 * 1050), the strip ends in the wall over the ramp's arch, every offset
+                 * read 'F' at both heights, and the bot pushed that wall for 59 s while
+                 * the ramp it was routed down ran under the arch 12u to its side.  Here
+                 * the box drops first (within a step plus the route's own drop) and
+                 * the line ahead is taken from where it lands.  World faces only and
+                 * only off world ground: a shut door is the gate logic's, a lift ride
+                 * is not a wedge.  A landing in slime or lava is refused. */
+                const qboolean tryDropped = tr.entityNum == ENTITYNUM_WORLD &&
+                                            bs->cur_ps.groundEntityNum == ENTITYNUM_WORLD;
+                for ( int lvl = 0; lvl < 3 && !found; lvl++ ) {
+                if ( lvl == 2 && !tryDropped ) break;
                 const float *base = ( lvl == 0 ) ? start : bs->origin;
                 const float  drop = ( ( lvl == 0 ) ? 2.0f * step : step ) + routeDrop;
                 for ( int k = 4; k <= 24 && !found; k += 4 ) {
@@ -2600,6 +2616,22 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                             if ( latEnt[si] < 0 ) latEnt[si] = ls.entityNum;
                             continue;
                         }
+                        if ( lvl == 2 ) {
+                            vec3_t feet;
+                            VectorCopy( p, pd );
+                            pd[2] -= drop;
+                            trap_Trace( &dn, p, self->r.mins, self->r.maxs, pd, bs->client, MASK_PLAYERSOLID );
+                            if ( dn.startsolid || dn.fraction >= 1.0f ) { if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'D'; continue; }
+                            VectorCopy( dn.endpos, feet );
+                            feet[2] += self->r.mins[2] + 1.0f;
+                            if ( trap_PointContents( feet, bs->client ) & ( CONTENTS_SLIME | CONTENTS_LAVA ) ) {
+                                if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'H';
+                                continue;
+                            }
+                            VectorMA( dn.endpos, 16.0f, d, pf );
+                            trap_Trace( &fw, dn.endpos, self->r.mins, self->r.maxs, pf, bs->client, MASK_PLAYERSOLID );
+                            if ( fw.startsolid || fw.fraction < 1.0f ) { if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'F'; continue; }
+                        } else {
                         VectorMA( p, 16.0f, d, pf );
                         trap_Trace( &fw, p, self->r.mins, self->r.maxs, pf, bs->client, MASK_PLAYERSOLID );
                         if ( fw.startsolid || fw.fraction < 1.0f ) { if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'F'; continue; }
@@ -2607,6 +2639,7 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                         pd[2] -= drop;   /* one step below origin height */
                         trap_Trace( &dn, p, self->r.mins, self->r.maxs, pd, bs->client, MASK_PLAYERSOLID );
                         if ( dn.startsolid || dn.fraction >= 1.0f ) { if ( nv[lvl] < 30 ) verdicts[lvl][nv[lvl]++] = 'D'; continue; }   /* no floor: ledge */
+                        }
                         VectorScale( t, side, applyDir );
                         VectorMA( applyDir, 0.2f, d, applyDir );
                         VectorNormalize( applyDir );
@@ -2619,7 +2652,7 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                                     "[BOTNAV] cl=%d UNWEDGE at (%.0f %.0f %.0f) face n=(%.2f %.2f) side=%+.0f offset=%d level=%s ent=%d moverState=%d slidFrom=%d down=%.0f routeDrop=%.0f\n",
                                     bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
                                     tr.plane.normal[0], tr.plane.normal[1], side, k,
-                                    lvl == 0 ? "raised" : "origin", tr.entityNum,
+                                    lvl == 0 ? "raised" : lvl == 1 ? "origin" : "dropped", tr.entityNum,
                                     faceIsRestMover ? (int)g_entities[tr.entityNum].moverState : -1,
                                     slideFromEnt,
                                     dn.fraction * drop - ( lvl == 0 ? step : 0.0f ), routeDrop );
@@ -2635,13 +2668,14 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                         s_noUnwedgeLog[bs->client] = level.time;
                         verdicts[0][nv[0]] = '\0';
                         verdicts[1][nv[1]] = '\0';
+                        verdicts[2][nv[2]] = '\0';
                         BotAI_Print( PRT_MESSAGE,
-                            "[BOTNAV] cl=%d UNWEDGE-NONE at (%.0f %.0f %.0f) face n=(%.2f %.2f) ent=%d moverState=%d pref=%+.0f latPref=%d latOther=%d raised=%s origin=%s latEnt=%d (%s) latStartSolid=%d\n",
+                            "[BOTNAV] cl=%d UNWEDGE-NONE at (%.0f %.0f %.0f) face n=(%.2f %.2f) ent=%d moverState=%d pref=%+.0f latPref=%d latOther=%d raised=%s origin=%s dropped=%s latEnt=%d (%s) latStartSolid=%d\n",
                             bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
                             tr.plane.normal[0], tr.plane.normal[1], tr.entityNum,
                             faceIsRestMover ? (int)g_entities[tr.entityNum].moverState : -1,
                             pref, latEnt[0], latEnt[1],
-                            verdicts[0], verdicts[1], firstLatEnt,
+                            verdicts[0], verdicts[1], tryDropped ? verdicts[2] : "-", firstLatEnt,
                             ( firstLatEnt >= 0 && firstLatEnt < MAX_GENTITIES && g_entities[firstLatEnt].classname )
                                 ? g_entities[firstLatEnt].classname : "-",
                             firstLatSolid );
