@@ -213,6 +213,67 @@ static void Nav_LinkMemOutcome( navPolyRef_t ref, qboolean completed, float minD
         memset( m, 0, sizeof( *m ) );
     }
 }
+static qboolean Nav_SegmentHitsBounds( const vec3_t p0, const vec3_t p1,
+                                       const vec3_t bmin, const vec3_t bmax );
+
+/* Block a link at once, without two abandoned transits: the caller has proof the
+ * link cannot be entered now (see Nav_PathShutDoorLink).  Same record, duration
+ * and unblock rules (expiry, or a mover changing over its lip) as an earned block. */
+static qboolean Nav_LinkMemBlockNow( navPolyRef_t ref, const vec3_t lip )
+{
+    navLinkMem_t *m = NULL, *freeSlot = NULL;
+    int i;
+    if ( !ref ) return qfalse;
+    for ( i = 0; i < NAV_LINKMEM_MAX; i++ ) {
+        if ( navLinkMem[i].ref == ref ) { m = &navLinkMem[i]; break; }
+        if ( !navLinkMem[i].ref && !freeSlot ) freeSlot = &navLinkMem[i];
+    }
+    if ( m && m->blockedUntil ) return qfalse;   /* already blocked */
+    if ( !m ) m = freeSlot;
+    if ( !m || !trap_Nav_SetLinkBlocked( ref, 1 ) ) return qfalse;
+    m->ref = ref;
+    m->fails = NAV_LINKMEM_FAILS;
+    m->bestMin = 0.0f;
+    VectorCopy( lip, m->lip );
+    m->blockedUntil = level.time + NAV_LINKMEM_BLOCK_MS;
+    Nav_WorldChangedAnnounce( m->lip, m->lip );
+    return qtrue;
+}
+
+/* An off-mesh link whose ENTRY point lies inside a shut door a walker cannot open
+ * cannot be entered from this side while the door stays shut.  Measured on e1m1:
+ * lift *22's link (742,512,105)->(792,512,-321) starts inside secret door t8
+ * (*23, x 737..751, z 81..191), which seals the shaft's west mouth and opens only
+ * for a rider passing the trigger *24 in the shaft.  Every exit plan from the
+ * spawn side ran north over the pit, up to the alcove (720,514,104) and into t8;
+ * the link was blocked only after two abandoned transits (~21.7 s), and only then
+ * did the gate scan name t1 (25.1 s, against 17.7 s in the seeds whose plan was
+ * cut earlier).  The door rule is WiredIntel_CorridorShutDoorExcept's (func_door
+ * or func_door_secret, a targetname or health, at or returning to its rest stop),
+ * read from the live box, so an open door never blocks.  The entry point only:
+ * the same link entered from its other end is not refused.  Returns the path
+ * index of the first such link entry, or -1. */
+static int Nav_PathShutDoorLink( const botNavState_t *bn, int *doorOut )
+{
+    int i, e;
+    for ( i = 0; i + 1 < bn->path.count; i++ ) {
+        if ( !( bn->path.flags[i] & NAV_PATHFLAG_OFFMESH_CON ) ) continue;
+        for ( e = MAX_CLIENTS; e < level.num_entities; e++ ) {
+            const gentity_t *door = &g_entities[e];
+            if ( !door->inuse || !door->classname ) continue;
+            if ( !G_ClassnameIs( door, "func_door" ) && !G_ClassnameIs( door, "func_door_secret" ) ) continue;
+            if ( !( door->targetname && door->targetname[0] ) && !door->health ) continue;
+            if ( door->moverState != MOVER_POS1 && door->moverState != MOVER_2TO1 ) continue;
+            if ( Nav_SegmentHitsBounds( bn->path.positions[i], bn->path.positions[i],
+                                        door->r.absmin, door->r.absmax ) ) {
+                *doorOut = e;
+                return i;
+            }
+        }
+    }
+    return -1;
+}
+
 static int              navWorldChangeHead;   /* next slot to write */
 
 /*
@@ -1369,6 +1430,31 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
          * it off. bn->path.count already holds the plain count, so path-following is
          * unaffected — this keeps the debug trace and the dedup fingerprint clean. */
         n = NAV_FINDPATH_COUNT( n );
+
+        /* A plan that enters an off-mesh link from inside a shut door it cannot open
+         * (Nav_PathShutDoorLink) is no plan: block that link and plan again.  Clients
+         * only; the monster follower and the walk-test harness keep their paths. */
+        if ( cn >= 0 && cn < MAX_CLIENTS && g_entities[cn].client ) {
+            int tries;
+            for ( tries = 0; tries < 2; tries++ ) {
+                int door = -1;
+                const int at = Nav_PathShutDoorLink( bn, &door );
+                if ( at < 0 ) break;
+                if ( !Nav_LinkMemBlockNow( bn->path.polyrefs[at], bn->path.positions[at] ) ) break;
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_follower),
+                    "cl=%d LINK-BLOCK-SHUT ref=%u entry=(%.0f %.0f %.0f) inside shut door %d (%s); replanning\n",
+                    cn, (unsigned)bn->path.polyrefs[at], bn->path.positions[at][0],
+                    bn->path.positions[at][1], bn->path.positions[at][2], door,
+                    g_entities[door].targetname ? g_entities[door].targetname : "-" );
+                n = trap_Nav_FindPath( (vec_t *)origin, (vec_t *)goalOrigin, bn->agentType, &bn->path );
+                if ( n <= 0 ) {
+                    bn->path.count = 0;
+                    out->failure = qtrue;
+                    return;
+                }
+                n = NAV_FINDPATH_COUNT( n );
+            }
+        }
 
         if ( nav_botdebug.integer ) {
             /* FIX-8: for timer repaths, only log if path actually changed.
