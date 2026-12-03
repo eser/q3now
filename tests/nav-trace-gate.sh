@@ -58,6 +58,16 @@
 #   NAV_PLAY_CMDS     playthrough: extra console lines appended to the run's
 #                     playthrough.cfg (';'-separated), e.g. a diagnostic such as
 #                     "nav_thresholdprobe 590 650 4 710 726 8 80". Report only.
+#   NAV_PLAY_PRECMDS  playthrough: console lines (';'-separated) written BEFORE
+#                     the bots are added, e.g. "log botlib.ai.gate debug", so a
+#                     diagnostic covers the run from the bot's first frame
+#                     (NAV_PLAY_CMDS lands only after the 400-frame settle).
+#   NAV_PLAY_PLACE    playthrough on e1m1: 1 (default) places the bot on the
+#                     start floor at (480 -296) after the settle; 0 skips the
+#                     placement, so the run starts where the seeded spawn put the
+#                     bot and nothing moves it (the from-spawn lane). The settle,
+#                     and with NAV_PLAY_ORDER=1 the exit order after it, are
+#                     unchanged.
 #   NAV_GOLDEN_MODE   auto (default) | exact | semantic. auto is exact on
 #                     Windows and semantic elsewhere.
 #   NAV_KEEP_ARTIFACTS 1 = keep isolated home/stdout/fresh trace for diagnosis.
@@ -541,9 +551,20 @@ if [ "$NAV_MODE" = "playthrough" ] || [ "$NAV_MODE" = "activation" ]; then
   # map and no other mode (nav/arena1, activation) emits the line, so the golden
   # gate's path is untouched. bot_teleport is a cheat-gated placement (zero
   # velocity), and sv_cheats 1 is set in this invocation.
+  # NAV_PLAY_PLACE=0 skips this placement (the from-spawn lane). The bot plays the
+  # 400-frame settle from the seeded spawn either way (about 13 s of game time), so
+  # the default lane's first 13 s are a pre-roll that the placement then resets; the
+  # from-spawn lane is the only one that measures a run nothing interrupts.
   SPAWN_PLACE=""
-  if [ "$NAV_MODE" = "playthrough" ] && [ "$NAV_MAP" = "e1m1" ]; then
+  if [ "$NAV_MODE" = "playthrough" ] && [ "$NAV_MAP" = "e1m1" ] && [ "${NAV_PLAY_PLACE:-1}" != "0" ]; then
     SPAWN_PLACE=$'bot_teleport visor 480 -296 72 90\nwait 100\n'
+  fi
+  # NAV_PLAY_PRECMDS="cmd a; cmd b" (playthrough only) writes console lines before
+  # the bots are added, for diagnostics that must cover the run from its start.
+  # Unset (the default) leaves the cfg unchanged.
+  PLAY_PRECMDS=""
+  if [ "$NAV_MODE" = "playthrough" ] && [ -n "${NAV_PLAY_PRECMDS:-}" ]; then
+    PLAY_PRECMDS="$(printf '%s\n' "$NAV_PLAY_PRECMDS" | tr ';' '\n')"$'\n'
   fi
   # NAV_PLAY_ORDER=0 (playthrough only) drops the human exit order, so the run
   # measures the bot's own exit/activation choice — what an autopilot gets, since
@@ -572,7 +593,7 @@ if [ "$NAV_MODE" = "playthrough" ] || [ "$NAV_MODE" = "activation" ]; then
     PLAY_CMDS="$(printf '%s\n' "$NAV_PLAY_CMDS" | tr ';' '\n')"$'\n'
   fi
   cat > "$NAV_HOME/base/playthrough.cfg" <<EOF
-addbot visor $PLAY_SKILL
+${PLAY_PRECMDS}addbot visor $PLAY_SKILL
 ${PLAY_BOTS}wait 400
 ${SPAWN_PLACE}${PLAY_ORDER}${PLAY_CMDS}
 EOF
