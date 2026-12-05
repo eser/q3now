@@ -1057,6 +1057,21 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	if ( !cm_bsp->format || !cm_bsp->format->tracer ) {
 		Com_Terminate( TERM_CLIENT_DROP, "%s: map format declares no collision tracer", __func__ );
 	}
+
+	// Q1 collision source data lives on the map entry: install it on every load,
+	// fresh parse or cache hit (CM_ClearMap above wiped cm.q1).  Taking it from
+	// the parser's side effects instead lost it on a same-session restart of a Q1
+	// map: the canonical model was not built (no CMCANON lines), the nav finalize
+	// blocked different polys and a bot stood 0.1u lower at spawn than on a first
+	// load.  A Q1-tracer map without this data cannot build its collision model.
+	if ( cm_bsp->format->tracer == &cmTracer_q1canon ) {
+		if ( !cm_bsp->q1Clipnodes || !cm_bsp->q1Hull1Roots || !cm_bsp->q1Hull0Roots || !cm_bsp->q1LeafContents ) {
+			Com_Terminate( TERM_CLIENT_DROP, "%s: Q1 map %s carries no collision data", __func__, name );
+		}
+		CMQ1_StoreLeafContents( cm_bsp->q1LeafContents, cm_bsp->q1NumLeafContents );
+		CMQ1_StoreClipnodes( cm_bsp->q1Clipnodes, cm_bsp->q1NumClipnodes,
+		                     cm_bsp->q1Hull1Roots, cm_bsp->q1Hull0Roots, cm_bsp->q1NumSubmodelRoots );
+	}
 	cm.tracer = (const cmTracer_t *)cm_bsp->format->tracer;
 
 	if ( Map_AssetProfileForVersion( bspVersion ) == MAP_ASSET_PROFILE_LEGACY ) {
