@@ -87,7 +87,7 @@ void Q3_Use_Target_Delay( gentity_t *ent, gentity_t *other, gentity_t *activator
 		ent->nextthink = 0;
 		return;
 	}
-	ent->nextthink = level.time + ( ent->wait + ent->random * crandom() ) * 1000;
+	ent->nextthink = level.time + ( ent->wait + ent->random * wired_rng_crandom( G_RNG_WORLD ) ) * 1000;
 	ent->think = Q3_Think_Target_Delay;
 	ent->activator = activator;
 }

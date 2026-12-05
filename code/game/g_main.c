@@ -562,7 +562,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	trap_Cvar_Set( "sv_gamename",  GAMENAME_FOR_MASTER );
 	trap_Cvar_Set( "sv_heartbeat", HEARTBEAT_FOR_MASTER );
 
-	srand( randomSeed );
+	wired_rng_seed_libc( (unsigned)randomSeed );
 
 	G_RegisterCvars();
 
@@ -2201,7 +2201,7 @@ const char *G_PeekRotationMap( void ) {
 	}
 
 	if ( g_maprotationMode.integer == 1 ) {
-		i = rand() % numMaps;
+		i = wired_rng_int( G_RNG_WORLD ) % numMaps;
 	} else {
 		/* g_maprotationIndex holds the CURRENT map's index; +1 gives the NEXT map */
 		int idx = trap_Cvar_VariableIntegerValue( "g_maprotationIndex" );
@@ -2252,7 +2252,7 @@ void G_ShuffleTeams( void ) {
 
 	// Fisher-Yates shuffle
 	for ( i = count - 1; i > 0; i-- ) {
-		int j = rand() % ( i + 1 );
+		int j = wired_rng_int( G_RNG_WORLD ) % ( i + 1 );
 		int tmp = players[i];
 		players[i] = players[j];
 		players[j] = tmp;

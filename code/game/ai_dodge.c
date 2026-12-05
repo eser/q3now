@@ -252,7 +252,7 @@ void BotDodgeMovement( struct bot_state_s *bs )
 	}
 
 	// pick randomly from the best directions (human-like unpredictability)
-	chosen = bestIndices[ rand() % numBest ];
+	chosen = bestIndices[ wired_rng_int( G_RNG_BOT( bs ) ) % numBest ];
 
 	if ( chosen == 0 ) {
 		return; // "maintain heading" was chosen — no dodge

@@ -154,7 +154,7 @@ gentity_t *SelectRandomDeathmatchSpawnPoint(qboolean isbot) {
 		return G_Find( NULL, FOFS(classname), "info_player_deathmatch");
 	}
 
-	selection = rand() % count;
+	selection = wired_rng_int( G_RNG_WORLD ) % count;
 	return spots[ selection ];
 }
 
@@ -234,7 +234,7 @@ gentity_t *SelectRandomFurthestSpawnPoint ( vec3_t avoidPoint, vec3_t origin, ve
 	}
 
 	// select a random spot from the spawn points furthest away
-	rnd = random() * (numSpots / 2);
+	rnd = wired_rng_float01( G_RNG_WORLD ) * (numSpots / 2);
 
 	VectorCopy (list_spot[rnd]->s.origin, origin);
 	origin[2] += 9;
@@ -280,7 +280,7 @@ gentity_t *SelectRandomTelefragSpawnPoint( vec3_t origin, vec3_t angles, qboolea
 		return NULL;
 	}
 
-	selection = rand() % count;
+	selection = wired_rng_int( G_RNG_WORLD ) % count;
 	spot = spots[selection];
 
 	VectorCopy( spot->s.origin, origin );

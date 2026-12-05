@@ -232,7 +232,7 @@ void Attack_Shotgun_Primary (gentity_t *ent) {
 	// seed-driven pellet PATTERN (bg_shotgunPattern) is unchanged; only the scalar
 	// magnitude ramps (base 600 → ceiling 900). // this must match CG_ShotgunPattern
 	{
-		int seed  = rand() & 255;
+		int seed  = wired_rng_int( G_RNG_WORLD ) & 255;
 		int bloom = (int)BG_CalcWeaponSpread( &ent->client->ps, ATT_SHOTGUN_PRIMARY, level.time );
 		tent->s.eventParm = seed | ( ( bloom & 0xFFFF ) << 8 );
 	}
@@ -310,7 +310,7 @@ void Attack_Shotgun_DoubleBlast( gentity_t *ent ) {
 	tent = G_TempEntity( muzzle, EV_SHOTGUN_WIDE );
 	VectorScale( forward, 4096, tent->s.origin2 );
 	SnapVector( tent->s.origin2 );
-	tent->s.eventParm = rand() & 255;
+	tent->s.eventParm = wired_rng_int( G_RNG_WORLD ) & 255;
 	tent->s.otherEntityNum = ent->s.number;
 
 	ShotgunPatternSpread( tent->s.pos.trBase, tent->s.origin2, tent->s.eventParm, ent, DEFAULT_SHOTGUN_DOUBLE_BLAST_SPREAD, ATT_SHOTGUN_DOUBLE_BLAST, MOD_SHOTGUN_DOUBLE_BLAST );

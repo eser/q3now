@@ -196,7 +196,7 @@ char *BotRandomOpponentName(bot_state_t *bs) {
 		opponents[numopponents] = i;
 		numopponents++;
 	}
-	count = random() * numopponents;
+	count = wired_rng_float01( G_RNG_TEXT ) * numopponents;
 	for (i = 0; i < numopponents; i++) {
 		count--;
 		if (count <= 0) {
@@ -316,7 +316,7 @@ BotRandomWeaponName
 char *BotRandomWeaponName(void) {
 	int rnd;
 
-	rnd = random() * 8.9;
+	rnd = wired_rng_float01( G_RNG_TEXT ) * 8.9;
 
 	switch(rnd) {
 		case 0: return "Gauntlet";
@@ -427,7 +427,7 @@ int BotChat_EnterGame(bot_state_t *bs) {
 	if (gametype == GT_DUEL) return qfalse;
 	rnd = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_ENTEREXITGAME, 0, 1);
 	if (!bot_fastchat.integer) {
-		if (random() > rnd) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd) return qfalse;
 	}
 	if (BotNumActivePlayers() <= 1) return qfalse;
 	if (!BotValidChatPosition(bs)) return qfalse;
@@ -466,7 +466,7 @@ int BotChat_ExitGame(bot_state_t *bs) {
     if (gametype == GT_DUEL) return qfalse;
 	rnd = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_ENTEREXITGAME, 0, 1);
 	if (!bot_fastchat.integer) {
-		if (random() > rnd) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd) return qfalse;
 	}
 	if (BotNumActivePlayers() <= 1) return qfalse;
 	//
@@ -509,7 +509,7 @@ int BotChat_StartLevel(bot_state_t *bs) {
     if (gametype == GT_DUEL || gametype == GT_LASTMANSTANDING) return qfalse;
 	rnd = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_STARTENDLEVEL, 0, 1);
 	if (!bot_fastchat.integer) {
-		if (random() > rnd) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd) return qfalse;
 	}
 	if (BotNumActivePlayers() <= 1) return qfalse;
 	BotAI_BotInitialChat(bs, "level_start",
@@ -553,7 +553,7 @@ int BotChat_EndLevel(bot_state_t *bs) {
     if (gametype == GT_DUEL || gametype == GT_LASTMANSTANDING) return qfalse;
 	rnd = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_STARTENDLEVEL, 0, 1);
 	if (!bot_fastchat.integer) {
-		if (random() > rnd) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd) return qfalse;
 	}
 	if (BotNumActivePlayers() <= 1) return qfalse;
 	//
@@ -609,7 +609,7 @@ int BotChat_Death(bot_state_t *bs) {
 		if ( TeamPlayIsOn() ) WiredIntel_Announce( bs, WI_TAUNT_DEATH, NULL );
 		{
 			float insultRate = WiredIntel_ProfileFieldOr( bs, WI_PROFILE_CHAT_INSULT, 0.0f );
-			if ( insultRate > 0.0f && random() < insultRate ) {
+			if ( insultRate > 0.0f && wired_rng_float01( G_RNG_TEXT ) < insultRate ) {
 				if ( WiredIntel_Chat( bs, "death_insult", &ctx ) ) return qtrue;
 			}
 		}
@@ -623,7 +623,7 @@ int BotChat_Death(bot_state_t *bs) {
 	if (gametype == GT_DUEL) return qfalse;
 	//if fast chatting is off
 	if (!bot_fastchat.integer) {
-		if (random() > rnd) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd) return qfalse;
 	}
 	if (BotNumActivePlayers() <= 1) return qfalse;
 	//
@@ -665,7 +665,7 @@ int BotChat_Death(bot_state_t *bs) {
 			BotAI_BotInitialChat(bs, "death_kamikaze", name, NULL);
 		else {
 			if ((bs->botdeathtype == MOD_GAUNTLET || bs->botdeathtype == MOD_GAUNTLET_LUNGE ||
-				bs->botdeathtype == MOD_RAILGUN) && random() < 0.5) {
+				bs->botdeathtype == MOD_RAILGUN) && wired_rng_float01( G_RNG_TEXT ) < 0.5) {
 
 				if (bs->botdeathtype == MOD_GAUNTLET || bs->botdeathtype == MOD_GAUNTLET_LUNGE)
 					BotAI_BotInitialChat(bs, "death_gauntlet",
@@ -679,7 +679,7 @@ int BotChat_Death(bot_state_t *bs) {
 							NULL);
 			}
 			//choose between insult and praise
-			else if (random() < trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_INSULT, 0, 1)) {
+			else if (wired_rng_float01( G_RNG_TEXT ) < trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_INSULT, 0, 1)) {
 				BotAI_BotInitialChat(bs, "death_insult",
 							name,												// 0
 							BotWeaponNameForMeansOfDeath(bs->botdeathtype),		// 1
@@ -778,7 +778,7 @@ int BotChat_Kill(bot_state_t *bs) {
 
 		{
 			float insultRate = WiredIntel_ProfileFieldOr( bs, WI_PROFILE_CHAT_INSULT, 0.0f );
-			if ( insultRate > 0.0f && random() < insultRate ) {
+			if ( insultRate > 0.0f && wired_rng_float01( G_RNG_TEXT ) < insultRate ) {
 				if ( WiredIntel_Chat( bs, "kill_insult", &ctx ) ) return qtrue;
 			}
 		}
@@ -792,7 +792,7 @@ int BotChat_Kill(bot_state_t *bs) {
 	if (gametype == GT_DUEL) return qfalse;
 	//if fast chat is off
 	if (!bot_fastchat.integer) {
-		if (random() > rnd) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd) return qfalse;
 	}
 	if (bs->lastkilledplayer == bs->client) return qfalse;
 	if (BotNumActivePlayers() <= 1) return qfalse;
@@ -826,7 +826,7 @@ int BotChat_Kill(bot_state_t *bs) {
 		else if (bs->botdeathtype == MOD_KAMIKAZE && trap_BotNumInitialChats(bs->cs, "kill_kamikaze"))
 			BotAI_BotInitialChat(bs, "kill_kamikaze", name, NULL);
 		//choose between insult and praise
-		else if (random() < trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_INSULT, 0, 1)) {
+		else if (wired_rng_float01( G_RNG_TEXT ) < trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_INSULT, 0, 1)) {
 			BotAI_BotInitialChat(bs, "kill_insult", name, NULL);
 		}
 		else {
@@ -866,7 +866,7 @@ int BotChat_EnemySuicide(bot_state_t *bs) {
 	if (gametype == GT_DUEL) return qfalse;
 	//if fast chat is off
 	if (!bot_fastchat.integer) {
-		if (random() > rnd) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd) return qfalse;
 	}
 	if (!BotValidChatPosition(bs)) return qfalse;
 	//
@@ -912,7 +912,7 @@ int BotChat_HitTalking(bot_state_t *bs) {
 	if (gametype == GT_DUEL) return qfalse;
 	//if fast chat is off
 	if (!bot_fastchat.integer) {
-		if (random() > rnd * 0.5) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd * 0.5) return qfalse;
 	}
 	if (!BotValidChatPosition(bs)) return qfalse;
 	//
@@ -958,7 +958,7 @@ int BotChat_HitNoDeath(bot_state_t *bs) {
 	if (gametype == GT_DUEL) return qfalse;
 	//if fast chat is off
 	if (!bot_fastchat.integer) {
-		if (random() > rnd * 0.5) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd * 0.5) return qfalse;
 	}
 	if (!BotValidChatPosition(bs)) return qfalse;
 	//
@@ -1002,7 +1002,7 @@ int BotChat_HitNoKill(bot_state_t *bs) {
 	if (gametype == GT_DUEL) return qfalse;
 	//if fast chat is off
 	if (!bot_fastchat.integer) {
-		if (random() > rnd * 0.5) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd * 0.5) return qfalse;
 	}
 	if (!BotValidChatPosition(bs)) return qfalse;
 	//
@@ -1075,10 +1075,10 @@ int BotChat_Random(bot_state_t *bs) {
 		bs->ltgtype == LTG_RUSHBASE) return qfalse;
 	//
 	rnd = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_RANDOM, 0, 1);
-	if (random() > bs->thinktime * 0.1) return qfalse;
+	if (wired_rng_float01( G_RNG_TEXT ) > bs->thinktime * 0.1) return qfalse;
 	if (!bot_fastchat.integer) {
-		if (random() > rnd) return qfalse;
-		if (random() > 0.25) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > rnd) return qfalse;
+		if (wired_rng_float01( G_RNG_TEXT ) > 0.25) return qfalse;
 	}
 	if (BotNumActivePlayers() <= 1) return qfalse;
 	//
@@ -1096,7 +1096,7 @@ int BotChat_Random(bot_state_t *bs) {
 		return qfalse;			// don't wait
 	}
 	//
-	if (random() < trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_MISC, 0, 1)) {
+	if (wired_rng_float01( G_RNG_TEXT ) < trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_MISC, 0, 1)) {
 		BotAI_BotInitialChat(bs, "random_misc",
 					BotRandomOpponentName(bs),	// 0
 					name,						// 1

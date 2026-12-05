@@ -283,7 +283,7 @@ static int G_SelectRandomCharacterIndex( int team ) {
 	}
 
 	if ( num > 0 ) {
-		return selection[(int)( random() * num ) % num];
+		return selection[(int)( wired_rng_float01( G_RNG_WORLD ) * num ) % num];
 	}
 
 	return -1;

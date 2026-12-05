@@ -354,10 +354,10 @@ void Q3_Use_Shooter( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 	PerpendicularVector( up, dir );
 	CrossProduct( up, dir, right );
 
-	deg = crandom() * ent->random;
+	deg = wired_rng_crandom( G_RNG_WORLD ) * ent->random;
 	VectorMA( dir, deg, up, dir );
 
-	deg = crandom() * ent->random;
+	deg = wired_rng_crandom( G_RNG_WORLD ) * ent->random;
 	VectorMA( dir, deg, right, dir );
 
 	VectorNormalize( dir );

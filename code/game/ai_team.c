@@ -1950,10 +1950,10 @@ void BotTeamAI(bot_state_t *bs) {
 			//
 			if (!bs->askteamleader_time && !bs->becometeamleader_time) {
 				if (bs->entergame_time + 10 > FloatTime()) {
-					bs->askteamleader_time = FloatTime() + 5 + random() * 10;
+					bs->askteamleader_time = FloatTime() + 5 + wired_rng_float01( G_RNG_BOT( bs ) ) * 10;
 				}
 				else {
-					bs->becometeamleader_time = FloatTime() + 5 + random() * 10;
+					bs->becometeamleader_time = FloatTime() + 5 + wired_rng_float01( G_RNG_BOT( bs ) ) * 10;
 				}
 			}
 			if (bs->askteamleader_time && bs->askteamleader_time < FloatTime()) {
@@ -1961,7 +1961,7 @@ void BotTeamAI(bot_state_t *bs) {
 				BotAI_BotInitialChat(bs, "whoisteamleader", NULL);
 				trap_BotEnterChat(bs->cs, 0, CHAT_TEAM);
 				bs->askteamleader_time = 0;
-				bs->becometeamleader_time = FloatTime() + 8 + random() * 10;
+				bs->becometeamleader_time = FloatTime() + 8 + wired_rng_float01( G_RNG_BOT( bs ) ) * 10;
 			}
 			if (bs->becometeamleader_time && bs->becometeamleader_time < FloatTime()) {
 				BotAI_BotInitialChat(bs, "iamteamleader", NULL);
@@ -2013,7 +2013,7 @@ void BotTeamAI(bot_state_t *bs) {
 			if (bs->lastflagcapture_time < FloatTime() - 240) {
 				bs->lastflagcapture_time = FloatTime();
 				//randomly change the CTF strategy
-				if (random() < 0.4) {
+				if (wired_rng_float01( G_RNG_BOT( bs ) ) < 0.4) {
 					bs->ctfstrategy ^= CTFS_AGRESSIVE;
 					bs->teamgiveorders_time = FloatTime();
 				}
@@ -2038,7 +2038,7 @@ void BotTeamAI(bot_state_t *bs) {
 			if (bs->lastflagcapture_time < FloatTime() - 240) {
 				bs->lastflagcapture_time = FloatTime();
 				//randomly change the CTF strategy
-				if (random() < 0.4) {
+				if (wired_rng_float01( G_RNG_BOT( bs ) ) < 0.4) {
 					bs->ctfstrategy ^= CTFS_AGRESSIVE;
 					bs->teamgiveorders_time = FloatTime();
 				}

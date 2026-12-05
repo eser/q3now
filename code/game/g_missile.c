@@ -754,16 +754,16 @@ gentity_t *fire_plasma(gentity_t *self, vec3_t start, vec3_t forward, vec3_t rig
     bolt->s.pos.trTime = level.time;
 	VectorCopy( start, bolt->s.pos.trBase );
 
-    r = random() * M_PI * 2.0f;
-    u = sin(r) * crandom() * PLASMA_SPREAD * 16;
-    r = cos(r) * crandom() * PLASMA_SPREAD * 16;
+    r = wired_rng_float01( G_RNG_WORLD ) * M_PI * 2.0f;
+    u = sin(r) * wired_rng_crandom( G_RNG_WORLD ) * PLASMA_SPREAD * 16;
+    r = cos(r) * wired_rng_crandom( G_RNG_WORLD ) * PLASMA_SPREAD * 16;
     VectorMA(start, 8192 * 16, forward, end);
     VectorMA(end, r, right, end);
     VectorMA(end, u, up, end);
     VectorSubtract(end, start, dir);
     VectorNormalize(dir);
 
-    scale = baseSpeed + (random() * additionalSpeed);
+    scale = baseSpeed + (wired_rng_float01( G_RNG_WORLD ) * additionalSpeed);
     VectorScale(dir, scale, bolt->s.pos.trDelta);
 	SnapVector( bolt->s.pos.trDelta );			// save net bandwidth
 
@@ -816,11 +816,11 @@ gentity_t *fire_grenade (gentity_t *self, vec3_t start, vec3_t dir, int time, qb
 	// give grenades angular velocity so they tumble and rest at natural angles
 	bolt->s.apos.trType = TR_LINEAR;
 	bolt->s.apos.trTime = level.time;
-	bolt->s.angles[0] = rand() % 360;
-	bolt->s.angles[1] = rand() % 360;
+	bolt->s.angles[0] = wired_rng_int( G_RNG_WORLD ) % 360;
+	bolt->s.angles[1] = wired_rng_int( G_RNG_WORLD ) % 360;
 	VectorCopy( bolt->s.angles, bolt->s.apos.trBase );
-	bolt->s.apos.trDelta[0] = 300 + (rand() % 300);
-	bolt->s.apos.trDelta[1] = 300 + (rand() % 300);
+	bolt->s.apos.trDelta[0] = 300 + (wired_rng_int( G_RNG_WORLD ) % 300);
+	bolt->s.apos.trDelta[1] = 300 + (wired_rng_int( G_RNG_WORLD ) % 300);
 
 	bolt->s.eFlags = (bounce) ? EF_GRENADE_BOUNCE : 0;
 	bolt->r.ownerNum = self->s.number;
