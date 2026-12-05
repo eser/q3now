@@ -2910,6 +2910,9 @@ void G_RunFrame( int levelTime ) {
 		level.navWasReady = navReady;
 	}
 
+	// Bots carried over a map change get their brain once the mesh lands.
+	G_BotAttachPending();
+
 	// Same async-bake story for the 1FCTF centre-of-map fallback flag: G_InitGame
 	// could not place it while the mesh was baking. Self-latching, so this is a
 	// cheap predicate check on every frame after the question is settled.

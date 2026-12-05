@@ -729,6 +729,11 @@ typedef struct {
 	// no navmesh to derive a centre from. Keeps G_CheckFallbackNeutralFlag's
 	// per-frame retry from re-running after it has done its job.
 	qboolean	fallbackNeutralFlagDone;
+
+	// A bot carried over a map change reconnects before the new level's navmesh
+	// is ready: its brain is attached once the mesh lands (G_BotAttachPending).
+	qboolean	botAttachPending[MAX_CLIENTS];
+	qboolean	navSawBaking;		// the mesh was seen baking this level
 #endif
 } level_locals_t;
 
@@ -1089,6 +1094,9 @@ void UpdateTournamentInfo( void );
 void G_InitBots( qboolean restart );
 void G_CheckBotSpawn( void );
 void G_RemoveQueuedBotBegin( int clientNum );
+#if FEAT_RECAST_NAVMESH
+void G_BotAttachPending( void );
+#endif
 qboolean G_BotConnect( int clientNum, qboolean restart );
 // Hand a client's entity to the bot brain (enable) or return it to the human
 // (disable). Returns qtrue if the state changed. See g_bot.c for why disable

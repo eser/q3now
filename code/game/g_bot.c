@@ -601,6 +601,11 @@ doesn't happen on a freed index
 void G_RemoveQueuedBotBegin( int clientNum ) {
 	int		n;
 
+#if FEAT_RECAST_NAVMESH
+	if ( clientNum >= 0 && clientNum < MAX_CLIENTS ) {
+		level.botAttachPending[clientNum] = qfalse;
+	}
+#endif
 	for( n = 0; n < BOT_SPAWN_QUEUE_DEPTH; n++ ) {
 		if( botSpawnQueue[n].clientNum == clientNum ) {
 			botSpawnQueue[n].spawnTime = 0;
@@ -624,6 +629,21 @@ qboolean G_BotConnect( int clientNum, qboolean restart ) {
 	Q_strncpyz( settings.characterfile, Info_ValueForKey( userinfo, "characterfile" ), sizeof(settings.characterfile) );
 	settings.skill = atof( Info_ValueForKey( userinfo, "skill" ) );
 
+#if FEAT_RECAST_NAVMESH
+	/* A bot carried over a map change reconnects in the spawn's reconnect phase,
+	   before the new level's navmesh is ready: a headless server is still baking
+	   it, and an integrated game does not even start loading it until the local
+	   client has registered the map (SV_ClientMapLoadComplete).  BotAISetupClient
+	   refuses a brain without a mesh, which dropped every carried bot (measured:
+	   e1m1 -> e1m2, "Nav not ready").  Keep the client and attach the brain once
+	   the mesh lands; until then the body stands. */
+	if ( restart && !trap_Nav_IsReady() ) {
+		level.botAttachPending[clientNum] = qtrue;
+		Com_Log( SEV_DEBUG, LOG_CH(ch_game), "bot %d: brain deferred until the navmesh is ready\n", clientNum );
+		return qtrue;
+	}
+#endif
+
 	if (!BotAISetupClient( clientNum, &settings, restart )) {
 		trap_DropClient( clientNum, "BotAISetupClient failed" );
 		return qfalse;
@@ -631,6 +651,41 @@ qboolean G_BotConnect( int clientNum, qboolean restart ) {
 
 	return qtrue;
 }
+
+#if FEAT_RECAST_NAVMESH
+/*
+===============
+G_BotAttachPending
+
+Once per frame: attach the brain of every bot whose reconnect was deferred
+(G_BotConnect) as soon as the navmesh is ready.  A bake that was seen running
+and ended without a mesh will never give one: drop those bots, as the reconnect
+did before.
+===============
+*/
+void G_BotAttachPending( void ) {
+	qboolean ready = trap_Nav_IsReady();
+	qboolean baking = trap_Nav_IsBaking();
+	int      i;
+
+	if ( baking ) {
+		level.navSawBaking = qtrue;
+	}
+	for ( i = 0; i < MAX_CLIENTS; i++ ) {
+		if ( !level.botAttachPending[i] ) {
+			continue;
+		}
+		if ( ready ) {
+			level.botAttachPending[i] = qfalse;
+			Com_Log( SEV_DEBUG, LOG_CH(ch_game), "bot %d: navmesh ready, attaching its brain\n", i );
+			G_BotConnect( i, qtrue );
+		} else if ( !baking && level.navSawBaking ) {
+			level.botAttachPending[i] = qfalse;
+			trap_DropClient( i, "BotAISetupClient failed" );
+		}
+	}
+}
+#endif
 
 
 /*
