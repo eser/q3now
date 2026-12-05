@@ -120,6 +120,11 @@ int  Belief_InteractableCount( struct bot_state_s *bs );
 const beliefInteractable_t *Belief_Interactable( struct bot_state_s *bs, int index );
 /* Stamp the gate every currently-queued interactable is associated with. */
 void Belief_InteractablesSetDoor( struct bot_state_s *bs, int doorEntity );
+/* Reorder the n records from 'start': record start+i becomes the old record
+   start+order[i]. 'order' must be a permutation of 0..n-1; anything else is
+   ignored and the queue is left as it was. */
+void Belief_InteractablesPermute( struct bot_state_s *bs, int start,
+                                  const int *order, int n );
 /* Re-point one record's approach origin. For a TOUCH actuator the target is the
    trigger VOLUME, so the approach point is a representative of it rather than a
    fixed spot: when the first representative turns out to be unroutable, another
