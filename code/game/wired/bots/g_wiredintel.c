@@ -3283,6 +3283,189 @@ static qboolean WiredIntel_TryInstallJumpTouch( bot_state_t *bs, gentity_t *butt
     return qtrue;
 }
 
+/*
+==================
+WiredIntel_GateNeedsEveryActuator
+
+True when 'door' opens only after EVERY queued actuator from 'start' on has
+fired: the door is fed by exactly one trigger_counter, each of those actuators
+is a button targeting that counter, and the counter still needs at least that
+many presses.  This is e1m1's t10 ("You must press the three buttons"): three
+func_buttons -> trigger_counter count 3 -> door.  A door fed directly by its
+buttons opens on any one of them, and a counter_timed adds a time window, so
+neither qualifies.
+==================
+*/
+static qboolean WiredIntel_GateNeedsEveryActuator( bot_state_t *bs, const gentity_t *door, int start ) {
+    gentity_t *t = NULL, *counter = NULL;
+    const int  n = Belief_InteractableCount( bs );
+    int        i;
+
+    if ( !door->targetname || !door->targetname[0] || start < 0 || n - start < 2 ) {
+        return qfalse;
+    }
+    while ( ( t = G_Find( t, FOFS( target ), door->targetname ) ) != NULL ) {
+        if ( G_ClassnameIs( t, "trigger_counter" ) ) {
+            if ( counter ) return qfalse;   /* two counters: not one AND-gate */
+            counter = t;
+        }
+    }
+    if ( !counter || !counter->use || !counter->targetname || !counter->targetname[0] ||
+         counter->count < n - start ) {
+        return qfalse;
+    }
+    for ( i = start; i < n; i++ ) {
+        const beliefInteractable_t *ir = Belief_Interactable( bs, i );
+        const gentity_t *b = ( ir && ir->entitynum >= 0 && ir->entitynum < level.num_entities )
+                           ? &g_entities[ir->entitynum] : NULL;
+        if ( !ir || ir->kind != BELIEF_ACT_PRESS || !b || !b->target ||
+             Q_stricmp( b->target, counter->targetname ) != 0 ) {
+            return qfalse;
+        }
+    }
+    return qtrue;
+}
+
+/*
+==================
+WiredIntel_CorridorLength
+
+Length of the directed nav corridor from 'from' to 'to', or -1 when there is no
+usable corridor: none at all, one capped at NAV_MAX_PATH_POINTS, or (unless
+'toFrontier') one that does not reach 'to' by WiredIntel_PathReaches' rule.
+With 'toFrontier' a partial corridor is accepted and the straight remainder
+from its end to 'to' is added: the leg to a SHUT door ends at the near side of
+the door, which is where the bot goes once the door is open.
+==================
+*/
+static float WiredIntel_CorridorLength( const vec3_t from, const vec3_t to, qboolean toFrontier ) {
+    static navPath_t s_leg;   /* ~7 KB — file-static, single-threaded think */
+    int   n, count, i;
+    float len = 0.0f;
+
+    n = trap_Nav_FindPath( (vec_t *)from, (vec_t *)to, WI_NAV_AGENT_PLAYER, &s_leg );
+    count = ( n > 0 ) ? NAV_FINDPATH_COUNT( n ) : 0;
+    if ( count <= 0 || count >= NAV_MAX_PATH_POINTS ) {
+        return -1.0f;
+    }
+    if ( !toFrontier ) {
+        const float dx = s_leg.positions[count - 1][0] - to[0];
+        const float dy = s_leg.positions[count - 1][1] - to[1];
+        const float dz = s_leg.positions[count - 1][2] - to[2];
+        if ( ( n & NAV_FINDPATH_PARTIAL ) ||
+             dx * dx + dy * dy > WI_NAV_REACH_EPS * WI_NAV_REACH_EPS ||
+             dz < -WI_NAV_REACH_Z_SLACK || dz > WI_NAV_REACH_Z_SLACK ) {
+            return -1.0f;
+        }
+    }
+    len = Distance( from, s_leg.positions[0] );
+    for ( i = 1; i < count; i++ ) {
+        len += Distance( s_leg.positions[i - 1], s_leg.positions[i] );
+    }
+    if ( toFrontier ) {
+        len += Distance( s_leg.positions[count - 1], to );
+    }
+    return len;
+}
+
+/*
+==================
+WiredIntel_OrderEveryActuatorGate
+
+A gate that needs EVERY one of its buttons is a tour, and the queue's entity
+order is not one.  e1m1 t10: every seed in both harness lanes presses the
+buttons in entity order 191 (1279 2048) -> 192 (1232 2495) -> 193 (800 2001).
+Read on the s1337 from-spawn run: the bot passes below 193 at ~30.5 s on its
+way to 191, presses 191 and 192, walks back 2.6 s to 193, and after the door
+opens walks ~2 s back again to the ramp beside 192 that leads down to the door.
+
+Order the unfired part of the queue [start, n) by the shortest directed tour
+bot -> buttons -> door, using nav corridor lengths (drops are one-way, so legs
+are directed).  Every permutation is tried; the queue cap keeps that small and
+a queue longer than WI_TOUR_MAX_STOPS keeps its order.  Any leg without a
+usable corridor keeps the entity order: the ordering is only ever a choice
+between tours the mesh can actually route.
+==================
+*/
+#define WI_TOUR_MAX_STOPS 5
+static void WiredIntel_OrderEveryActuatorGate( bot_state_t *bs, const gentity_t *door, int start ) {
+    const int n = Belief_InteractableCount( bs ) - start;
+    float     fromBot[WI_TOUR_MAX_STOPS], toDoor[WI_TOUR_MAX_STOPS];
+    float     leg[WI_TOUR_MAX_STOPS][WI_TOUR_MAX_STOPS];
+    int       perm[WI_TOUR_MAX_STOPS], best[WI_TOUR_MAX_STOPS];
+    float     bestLen = -1.0f, entityLen = 0.0f;
+    vec3_t    doorCen;
+    int       i, j;
+
+    if ( n < 2 || n > WI_TOUR_MAX_STOPS ) {
+        return;
+    }
+    VectorAdd( door->r.absmin, door->r.absmax, doorCen );
+    VectorScale( doorCen, 0.5f, doorCen );
+    for ( i = 0; i < n; i++ ) {
+        const float *oi = Belief_Interactable( bs, start + i )->origin;
+        const int    ei = Belief_Interactable( bs, start + i )->entitynum;
+        fromBot[i] = WiredIntel_CorridorLength( bs->origin, oi, qfalse );
+        toDoor[i]  = WiredIntel_CorridorLength( oi, doorCen, qtrue );
+        if ( fromBot[i] < 0.0f || toDoor[i] < 0.0f ) {
+            Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                "cl=%d gate door=%d needs all %d buttons: no corridor %s button %d, entity order kept\n",
+                bs->client, (int)( door - g_entities ), n,
+                fromBot[i] < 0.0f ? "bot ->" : "door <-", ei );
+            return;
+        }
+        for ( j = 0; j < n; j++ ) {
+            if ( i == j ) { leg[i][j] = 0.0f; continue; }
+            leg[i][j] = WiredIntel_CorridorLength( oi, Belief_Interactable( bs, start + j )->origin, qfalse );
+            if ( leg[i][j] < 0.0f ) {
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                    "cl=%d gate door=%d needs all %d buttons: no corridor button %d -> %d, entity order kept\n",
+                    bs->client, (int)( door - g_entities ), n, ei,
+                    Belief_Interactable( bs, start + j )->entitynum );
+                return;
+            }
+        }
+    }
+
+    /* Every permutation, in lexicographic order (identity first, so a tie keeps
+       the entity order). */
+    for ( i = 0; i < n; i++ ) perm[i] = i;
+    for ( ;; ) {
+        float len = fromBot[perm[0]] + toDoor[perm[n - 1]];
+        for ( i = 1; i < n; i++ ) len += leg[perm[i - 1]][perm[i]];
+        if ( bestLen < 0.0f ) entityLen = len;
+        if ( bestLen < 0.0f || len < bestLen ) {
+            bestLen = len;
+            for ( i = 0; i < n; i++ ) best[i] = perm[i];
+        }
+        /* next permutation */
+        for ( i = n - 2; i >= 0 && perm[i] > perm[i + 1]; i-- ) {}
+        if ( i < 0 ) break;
+        for ( j = n - 1; perm[j] < perm[i]; j-- ) {}
+        { int s = perm[i]; perm[i] = perm[j]; perm[j] = s; }
+        for ( j = n - 1, i++; i < j; i++, j-- ) { int s = perm[i]; perm[i] = perm[j]; perm[j] = s; }
+    }
+
+    {
+        char order[64] = "", doorLegs[96] = "";
+        int  used = 0, usedD = 0;
+        for ( i = 0; i < n && used < (int)sizeof( order ); i++ ) {
+            Com_sprintf( order + used, sizeof( order ) - used, " %d",
+                         Belief_Interactable( bs, start + best[i] )->entitynum );
+            used = (int)strlen( order );
+        }
+        for ( i = 0; i < n && usedD < (int)sizeof( doorLegs ); i++ ) {
+            Com_sprintf( doorLegs + usedD, sizeof( doorLegs ) - usedD, " %d:%.0f",
+                         Belief_Interactable( bs, start + i )->entitynum, toDoor[i] );
+            usedD = (int)strlen( doorLegs );
+        }
+        Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+            "cl=%d gate door=%d needs all %d buttons: tour %.0f (entity order %.0f), order%s; to door%s\n",
+            bs->client, (int)( door - g_entities ), n, bestLen, entityLen, order, doorLegs );
+    }
+    Belief_InteractablesPermute( bs, start, best, n );
+}
+
 #define WI_MAX_GATE_CANDIDATES 64
 static qboolean WiredIntel_FindBlockingGateButtons( bot_state_t *bs, const vec3_t goalOrigin ) {
     botDirectiveState_t *ds = &bs->directives;
@@ -3719,6 +3902,12 @@ static qboolean WiredIntel_FindBlockingGateButtons( bot_state_t *bs, const vec3_
                    knows which door it opens. */
                 ds->activateDoor = (int)( door - g_entities );
                 Belief_InteractablesSetDoor( bs, ds->activateDoor );
+                /* A walk-pressed gate that needs every button: press them as a tour.
+                   A jump-touch plan indexes its own button and keeps the order. */
+                if ( !ds->activateByJumpTouch &&
+                     WiredIntel_GateNeedsEveryActuator( bs, door, ds->activateIndex ) ) {
+                    WiredIntel_OrderEveryActuatorGate( bs, door, ds->activateIndex );
+                }
                 return qtrue;
             }
         }

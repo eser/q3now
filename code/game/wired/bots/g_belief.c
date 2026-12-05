@@ -87,6 +87,23 @@ void Belief_InteractablesSetDoor( bot_state_t *bs, int doorEntity ) {
     }
 }
 
+void Belief_InteractablesPermute( bot_state_t *bs, int start, const int *order, int n ) {
+    beliefInteractable_t tmp[BELIEF_MAX_INTERACTABLES];
+    qboolean             seen[BELIEF_MAX_INTERACTABLES];
+    int i;
+    if ( !bs || !order || start < 0 || n <= 0 ||
+         start + n > bs->beliefStore.interactableCount ) return;
+    memset( seen, 0, sizeof( seen ) );
+    for ( i = 0; i < n; i++ ) {
+        if ( order[i] < 0 || order[i] >= n || seen[order[i]] ) return;
+        seen[order[i]] = qtrue;
+        tmp[i] = bs->beliefStore.interactables[start + order[i]];
+    }
+    for ( i = 0; i < n; i++ ) {
+        bs->beliefStore.interactables[start + i] = tmp[i];
+    }
+}
+
 void Belief_InteractableSetOrigin( bot_state_t *bs, int index, const vec3_t origin ) {
     if ( !bs || index < 0 || index >= bs->beliefStore.interactableCount ) return;
     VectorCopy( origin, bs->beliefStore.interactables[index].origin );
