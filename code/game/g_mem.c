@@ -32,6 +32,15 @@ void *G_Alloc( int size ) {
 
 	allocPoint += ( size + 31 ) & ~31;
 
+	/* Hand out zeroed memory.  Quake 3 reloaded the game VM on every map change, so
+	   the pool was always fresh (static, zero) and callers rely on that; here the VM
+	   is reused and G_InitMemory only rewinds allocPoint, so a block holds whatever
+	   the previous level left at the same offset.  Measured on a map change
+	   (e1m1 -> e1m1 with a bot): BotAISetupClient's new bot_state_t landed on the
+	   old one, read inuse=1, refused ("client 1 already setup") and the bot was
+	   dropped, then its disconnect freed stale botlib handles. */
+	memset( p, 0, size );
+
 	return p;
 }
 
