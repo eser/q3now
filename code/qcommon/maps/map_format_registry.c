@@ -333,6 +333,18 @@ void Map_Free( mapFile_t *bspFile ) {
 	if ( bspFile->drawVertLightstyles ) {
 		Z_Free( bspFile->drawVertLightstyles );
 	}
+	if ( bspFile->q1Clipnodes ) {
+		Z_Free( bspFile->q1Clipnodes );
+	}
+	if ( bspFile->q1Hull1Roots ) {
+		Z_Free( bspFile->q1Hull1Roots );
+	}
+	if ( bspFile->q1Hull0Roots ) {
+		Z_Free( bspFile->q1Hull0Roots );
+	}
+	if ( bspFile->q1LeafContents ) {
+		Z_Free( bspFile->q1LeafContents );
+	}
 
 	Z_Free( bspFile );
 }

@@ -144,6 +144,22 @@ typedef struct mapFile_s {
 	// Index values 0..63 reference global lightstyle table; 255 = unused slot.
 	byte		*drawVertLightstyles;
 
+	// Q1 collision source data (BSP29 clipnodes, per-submodel hull-1/hull-0 roots,
+	// Q3-translated per-leaf contents; NULL/0 for Q3 and for RENDER_ONLY parses).
+	// Owned by this entry, so every collision load installs it from here
+	// (CM_LoadMap -> CMQ1_StoreClipnodes / CMQ1_StoreLeafContents) whether the
+	// entry was just parsed or served from the cache.  The parser used to write it
+	// straight into the live cm.q1 as a side effect, which a cache hit skipped:
+	// restarting a Q1 map in the same session cleared cm.q1 and got the cached
+	// entry back, so the canonical collision model was never built.
+	int				q1NumClipnodes;
+	q1_dclipnode_t	*q1Clipnodes;
+	int				q1NumSubmodelRoots;
+	int				*q1Hull1Roots;
+	int				*q1Hull0Roots;
+	int				q1NumLeafContents;
+	int				*q1LeafContents;
+
 } mapFile_t;
 
 // Flags for Map_Load.

@@ -20,7 +20,6 @@
 #include "map_format_registry.h"
 #include "../surfaceflags.h"
 #include "../cm_public.h"   /* extern cmTracer_q1canon for the format's tracer slot */
-#include "../cm_local.h"   /* for cm.q1.leafContents in post-dup extension */
 LOG_DECLARE_CHANNEL( ch_loading,    "loading" );
 LOG_DECLARE_CHANNEL( ch_loading_q1, "loading.q1" );
 
@@ -2995,14 +2994,13 @@ static qboolean BSP_Q1_Load( const mapFormat_t *format, const char *name,
 			out->numLeafBrushes   = 0;
 		}
 
-		// Store Q3-translated leaf contents for native Q1 PointContents queries.
-		// Skipped for render-only loads (prop BSPs) to protect the live world collision tree.
+		// Q3-translated leaf contents for native Q1 PointContents queries, kept on
+		// the entry (CM_LoadMap installs them).  Skipped for render-only loads.
 		if ( !(flags & MAP_LOAD_FLAG_RENDER_ONLY) ) {
-			int *leafQ3Contents = (int *)Z_Malloc( bsp->numLeafs * sizeof( int ) );
+			bsp->q1LeafContents = (int *)Z_Malloc( bsp->numLeafs * sizeof( int ) );
 			for ( i = 0; i < bsp->numLeafs; i++ )
-				leafQ3Contents[i] = BSP_Q1_ContentsToQ3( LittleLong( rawLeafs[i].contents ) );
-			CMQ1_StoreLeafContents( leafQ3Contents, bsp->numLeafs );
-			Z_Free( leafQ3Contents );
+				bsp->q1LeafContents[i] = BSP_Q1_ContentsToQ3( LittleLong( rawLeafs[i].contents ) );
+			bsp->q1NumLeafContents = bsp->numLeafs;
 		}
 
 		// Decompress Q1 per-leaf PVS into a flat cluster × clusterBytes table.
@@ -3289,14 +3287,15 @@ static qboolean BSP_Q1_Load( const mapFormat_t *format, const char *name,
 				int newCount = bsp->numLeafs;
 				int *ext     = (int *)Z_Malloc( newCount * sizeof( int ) );
 				int  extIdx;
-				memcpy( ext, cm.q1.leafContents, oldNumLeafs * sizeof( int ) );
+				memcpy( ext, bsp->q1LeafContents, oldNumLeafs * sizeof( int ) );
 				for ( extIdx = oldNumLeafs; extIdx < newCount; extIdx++ ) {
 					int cluster = bsp->leafs[extIdx].cluster;
 					int origIdx = ( cluster < 0 ) ? 0 : ( cluster + 1 );
 					ext[extIdx] = ( origIdx < oldNumLeafs ) ? ext[origIdx] : 0;
 				}
-				CMQ1_StoreLeafContents( ext, newCount );
-				Z_Free( ext );
+				Z_Free( bsp->q1LeafContents );
+				bsp->q1LeafContents    = ext;
+				bsp->q1NumLeafContents = newCount;
 			}
 		}
 		Z_Free( leafRefCount );
@@ -3466,14 +3465,19 @@ static qboolean BSP_Q1_Load( const mapFormat_t *format, const char *name,
 				}
 			}
 
-			// Store clipnodes + per-submodel hull roots for native Q1 tracing.
-			// Skipped for render-only loads; Z_Free runs unconditionally to avoid leaks.
-			if ( !(flags & MAP_LOAD_FLAG_RENDER_ONLY) )
-				CMQ1_StoreClipnodes( cn, numClipnodes, hull1Root, hull0Root, bsp->numSubModels );
-
-			Z_Free( hull0Root );
-			Z_Free( hull1Root );
-			Z_Free( cn );
+			// Clipnodes + per-submodel hull roots for native Q1 tracing: the entry
+			// takes ownership (CM_LoadMap installs them).  Render-only loads drop them.
+			if ( !(flags & MAP_LOAD_FLAG_RENDER_ONLY) ) {
+				bsp->q1Clipnodes        = cn;
+				bsp->q1NumClipnodes     = numClipnodes;
+				bsp->q1Hull1Roots       = hull1Root;
+				bsp->q1Hull0Roots       = hull0Root;
+				bsp->q1NumSubmodelRoots = bsp->numSubModels;
+			} else {
+				Z_Free( hull0Root );
+				Z_Free( hull1Root );
+				Z_Free( cn );
+			}
 
 			// --- Step 8: Brush dedup ---
 			// Collapse geometrically identical brushes by sorting each brush's
