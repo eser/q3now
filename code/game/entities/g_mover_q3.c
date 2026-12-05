@@ -1504,8 +1504,14 @@ qboolean G_TrainLinkCorners( gentity_t *ent ) {
 		return qfalse;
 	}
 
+	/* Stop at a corner that is already linked, not only at the first one: a Quake 1
+	   path may loop back to a middle corner (e1m2 t62 -> t63 -> t64 -> t66 -> t64,
+	   e1m3 t72 -> t73 -> t77 -> t73), and waiting for the first corner there never
+	   ends - the game module spun inside this loop on the trains' setup think and
+	   e1m2/e1m3 never finished loading.  Each pass links one more corner, so the
+	   walk ends; a path that returns to its first corner stops there as before. */
 	start = NULL;
-	for ( path = ent->nextTrain ; path != start ; path = next ) {
+	for ( path = ent->nextTrain ; path != start && !path->nextTrain ; path = next ) {
 		if ( !start ) {
 			start = path;
 		}
