@@ -120,7 +120,7 @@ int G_Character_GetRandomIndex( void ) {
 	if ( s_numCharacters == 1 ) {
 		return 0;
 	}
-	return (int)( random() * s_numCharacters ) % s_numCharacters;
+	return (int)( wired_rng_float01( G_RNG_WORLD ) * s_numCharacters ) % s_numCharacters;
 }
 
 const g_characterInfo_t *G_Characters_GetAll( void ) {

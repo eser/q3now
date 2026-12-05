@@ -8,6 +8,7 @@
 #include "bg_public.h"
 #include "g_public.h"
 #include "../qcommon/wired/bot_scripts_shared.h"
+#include "../qcommon/wired/math/wired_rng.h"
 
 //==================================================================
 
@@ -717,6 +718,12 @@ typedef struct {
 	int			numObjectives;
 	qboolean	objectivesComplete;	// in-session gate: all required objectives done (latched once)
 
+	// Random streams of this level (wired_rng.h): world simulation (entities,
+	// items, weapons, combat) and text/voice selection.  A bot brain draws from
+	// its own stream (bot_state_t.rng).  Zeroed with the level.
+	wired_rng_t	rngWorld;
+	wired_rng_t	rngText;
+
 #if FEAT_RECAST_NAVMESH
 	// Async navmesh bake: on a cold cache the mesh lands a few seconds into the
 	// level. Door blocked-flags applied at spawn (while the mesh was baking) were
@@ -1129,6 +1136,11 @@ void BotTestAAS(vec3_t origin);
 
 extern	level_locals_t	level;
 extern	gentity_t		g_entities[MAX_GENTITIES];
+
+// The streams every game-module draw names (wired_rng.h).
+#define G_RNG_WORLD		( &level.rngWorld )
+#define G_RNG_TEXT		( &level.rngText )
+#define G_RNG_BOT( bs )	( &( bs )->rng )
 
 #define	FOFS(x) ((size_t)&(((gentity_t *)0)->x))
 
@@ -1654,3 +1666,13 @@ void BotCTFChatEvent( int clientNum, const char *eventName );
 void BotCTFChatBroadcast( int excludeClient, int teamNum, const char *eventName );
 
 qboolean trap_GetValue( char *value, int valueSize, const char *key );
+
+// Every game-module draw names its stream (wired_rng.h): the C library generator
+// and the Quake 3 global-state macros must not be called directly any more.
+// random/crandom stay usable as names (gentity_t.random); only a call fails to
+// compile (sizeof of an incomplete type).
+#undef random
+#undef crandom
+#define random()	( sizeof( struct wired_rng_call_a_stream_not_random ) )
+#define crandom()	( sizeof( struct wired_rng_call_a_stream_not_crandom ) )
+#pragma GCC poison rand srand

@@ -279,7 +279,7 @@ void RespawnItem( gentity_t *ent ) {
 		for (count = 0, ent = master; ent; ent = ent->teamchain, count++)
 			;
 
-		choice = rand() % count;
+		choice = wired_rng_int( G_RNG_WORLD ) % count;
 
 		for (count = 0, ent = master; ent && count < choice; ent = ent->teamchain, count++)
 			;
@@ -473,7 +473,7 @@ void Touch_Item (gentity_t *ent, gentity_t *other, trace_t *trace) {
 
 	// random can be used to vary the respawn time
 	if ( ent->random ) {
-		respawn += crandom() * ent->random;
+		respawn += wired_rng_crandom( G_RNG_WORLD ) * ent->random;
 		if ( respawn < 1 ) {
 			respawn = 1;
 		}
@@ -580,7 +580,7 @@ gentity_t *Drop_Item( gentity_t *ent, gitem_t *item, float angle ) {
 
 	AngleVectors( angles, velocity, NULL, NULL );
 	VectorScale( velocity, 150, velocity );
-	velocity[2] += 200 + crandom() * 50;
+	velocity[2] += 200 + wired_rng_crandom( G_RNG_WORLD ) * 50;
 
 	return LaunchItem( item, ent->s.pos.trBase, velocity );
 }

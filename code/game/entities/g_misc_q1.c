@@ -654,11 +654,18 @@ Q1 ref: rerelease misc.qc:186–236 (fire_fly); FTEQW misc.qc:166–195.
 static void q1_misc_fireball_think( gentity_t *self ) {
 	vec3_t dir;
 	float  jitter_x, jitter_y, vz, magnitude;
+	double cr;   /* wired_rng_crandom( G_RNG_WORLD ) is a double; keep the arithmetic in double */
+	float  r;
 
-	/* Q1 fire_fly XY jitter and upward Z velocity */
-	jitter_x = ( crandom() * 10.0f ) + ( ( random() * 2.0f - 1.0f ) * 50.0f );
-	jitter_y = ( crandom() * 10.0f ) + ( ( random() * 2.0f - 1.0f ) * 50.0f );
-	vz       = self->speed + random() * 200.0f;
+	/* Q1 fire_fly XY jitter and upward Z velocity.  Two draws in one expression
+	   have no specified order; they are sequenced here, wired_rng_crandom( G_RNG_WORLD ) first. */
+	cr = wired_rng_crandom( G_RNG_WORLD );
+	r  = wired_rng_float01( G_RNG_WORLD );
+	jitter_x = ( cr * 10.0f ) + ( ( r * 2.0f - 1.0f ) * 50.0f );
+	cr = wired_rng_crandom( G_RNG_WORLD );
+	r  = wired_rng_float01( G_RNG_WORLD );
+	jitter_y = ( cr * 10.0f ) + ( ( r * 2.0f - 1.0f ) * 50.0f );
+	vz       = self->speed + wired_rng_float01( G_RNG_WORLD ) * 200.0f;
 
 	dir[0] = jitter_x;
 	dir[1] = jitter_y;
@@ -671,7 +678,7 @@ static void q1_misc_fireball_think( gentity_t *self ) {
 	}
 
 	/* re-arm: 3–8 seconds between shots (Q1: random()*5 + 3) */
-	self->nextthink = level.time + (int)( ( random() * 5.0f + 3.0f ) * 1000.0f );
+	self->nextthink = level.time + (int)( ( wired_rng_float01( G_RNG_WORLD ) * 5.0f + 3.0f ) * 1000.0f );
 }
 
 void SP_q1_misc_fireball( gentity_t *ent ) {
@@ -679,7 +686,7 @@ void SP_q1_misc_fireball( gentity_t *ent ) {
 
 	ent->think     = q1_misc_fireball_think;
 	/* stagger first shot 0–5 s so simultaneous emitters don't fire in sync */
-	ent->nextthink = level.time + (int)( random() * 5000.0f );
+	ent->nextthink = level.time + (int)( wired_rng_float01( G_RNG_WORLD ) * 5000.0f );
 }
 
 /*

@@ -215,6 +215,7 @@ typedef struct bot_state_s
 	int botthink_residual;							//residual for the bot thinks
 	int client;										//client number of the bot
 	int entitynum;									//entity number of the bot
+	wired_rng_t rng;								//this brain's random stream (wired_rng.h)
 	playerState_t cur_ps;							//current player state
 	int last_eFlags;								//last ps flags
 	usercmd_t lastucmd;								//usercmd from last frame

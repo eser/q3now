@@ -411,7 +411,7 @@ int BotAddressedToBot(bot_state_t *bs, bot_match_t *match) {
 	if (!trap_BotFindMatch(match->string, &tellmatch, MTCONTEXT_REPLYCHAT) ||
 			tellmatch.type != MSG_CHATTELL) {
 		//make sure not everyone reacts to this message
-		if (random() > (float ) 1.0 / (NumPlayersOnSameTeam(bs)-1)) return qfalse;
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) > (float ) 1.0 / (NumPlayersOnSameTeam(bs)-1)) return qfalse;
 	}
 	return qtrue;
 }
@@ -554,7 +554,7 @@ void BotMatch_HelpAccompany(bot_state_t *bs, bot_match_t *match) {
 	//last time the team mate was assumed visible
 	bs->teammatevisible_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//get the team goal time
 	bs->teamgoal_time = BotGetTime(match);
 	//set the ltg type
@@ -621,7 +621,7 @@ void BotMatch_DefendKeyArea(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_DEFENDKEYAREA;
 	//get the team goal time
@@ -668,7 +668,7 @@ void BotMatch_GetItem(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_GETITEM;
 	//set the team goal time
@@ -755,7 +755,7 @@ void BotMatch_Camp(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_CAMPORDER;
 	//get the team goal time
@@ -797,7 +797,7 @@ void BotMatch_Patrol(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_PATROL;
 	//get the team goal time
@@ -845,7 +845,7 @@ void BotMatch_GetFlag(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_GETFLAG;
 	//set the team goal time
@@ -897,7 +897,7 @@ void BotMatch_AttackEnemyBase(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_ATTACKENEMYBASE;
 	//set the team goal time
@@ -941,7 +941,7 @@ void BotMatch_Harvest(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_HARVEST;
 	//set the team goal time
@@ -989,7 +989,7 @@ void BotMatch_RushBase(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_RUSHBASE;
 	//set the team goal time
@@ -1074,7 +1074,7 @@ void BotMatch_ReturnFlag(bot_state_t *bs, bot_match_t *match) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_RETURNFLAG;
 	//set the team goal time
@@ -1651,7 +1651,7 @@ void BotMatch_LeadTheWay(bot_state_t *bs, bot_match_t *match) {
 	bs->lead_teammate = client;
 	bs->lead_time = FloatTime() + TEAM_LEAD_TIME;
 	bs->leadvisible_time = 0;
-	bs->leadmessage_time = -(FloatTime() + 2 * random());
+	bs->leadmessage_time = -(FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) ));
 }
 
 /*
@@ -1680,7 +1680,7 @@ void BotMatch_Kill(bot_state_t *bs, bot_match_t *match) {
 	}
 	bs->teamgoal.entitynum = client;
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//set the ltg type
 	bs->ltgtype = LTG_KILL;
 	//set the team goal time

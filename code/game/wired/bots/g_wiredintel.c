@@ -4591,8 +4591,8 @@ void BotDirective_FrameUpdate( bot_state_t *bs ) {
                         WiredIntel_DefensiveCombat( bs );
                         if ( level.time > bs->directives.nextPatrolTime ) {
                             vec3_t patrolPoint, pdir;
-                            patrolPoint[0] = bs->teamgoal.origin[0] + crandom() * 150.0f;
-                            patrolPoint[1] = bs->teamgoal.origin[1] + crandom() * 150.0f;
+                            patrolPoint[0] = bs->teamgoal.origin[0] + wired_rng_crandom( G_RNG_BOT( bs ) ) * 150.0f;
+                            patrolPoint[1] = bs->teamgoal.origin[1] + wired_rng_crandom( G_RNG_BOT( bs ) ) * 150.0f;
                             patrolPoint[2] = bs->teamgoal.origin[2];
                             VectorSubtract( patrolPoint, bs->origin, pdir );
                             pdir[2] = 0.0f;
@@ -4607,7 +4607,7 @@ void BotDirective_FrameUpdate( bot_state_t *bs ) {
                                 trap_EA_Move( bs->client, pdir, 200 );
                             }
                             bs->directives.nextPatrolTime =
-                                level.time + 1500 + ( rand() % 2000 );
+                                level.time + 1500 + ( wired_rng_int( G_RNG_BOT( bs ) ) % 2000 );
                         }
                         /* Not stuck — reset baseline so check restarts when item appears */
                         bs->directives.lastProgressCheck = 0;
@@ -5579,7 +5579,7 @@ static qboolean WiredIntel_ShouldAnnounce( wbAnnounceType_t type ) {
         return qtrue;
     }
     /* Taunts are flavor — fire ~50 % of the time to avoid repetition. */
-    return ( random() < 0.5f ) ? qtrue : qfalse;
+    return ( wired_rng_float01( G_RNG_TEXT ) < 0.5f ) ? qtrue : qfalse;
 }
 
 /*
@@ -5973,7 +5973,7 @@ static int *WiredIntel_ResolveMention( const char *mention, int senderClient, in
         numCandidates = 0;
         WI_TEAM_BOT_ITER( candidates[numCandidates++] = i; )
         if ( numCandidates > 0 ) {
-            results[(*count)++] = candidates[ (int)( random() * numCandidates ) % numCandidates ];
+            results[(*count)++] = candidates[ (int)( wired_rng_float01( G_RNG_TEXT ) * numCandidates ) % numCandidates ];
         }
         return results;
     }

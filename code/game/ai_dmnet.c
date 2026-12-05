@@ -1190,7 +1190,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 					} else {
 						croucher = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CROUCHER, 0, 1);
 					}
-					if (random() < bs->thinktime * croucher) {
+					if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * croucher) {
 						bs->attackcrouch_time = FloatTime() + 5 + croucher * 15;
 					}
 				}
@@ -1210,7 +1210,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 						trap_EA_Crouch(bs->client);
 					}
 					//else do some model taunts
-					else if (random() < bs->thinktime * 0.05) {
+					else if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * 0.05) {
 						//do a gesture :)
 						trap_EA_Gesture(bs->client);
 					}
@@ -1223,7 +1223,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 					bs->ideal_viewangles[2] *= 0.5;
 				}
 				//else look strategically around for enemies
-				else if (random() < bs->thinktime * 0.8) {
+				else if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * 0.8) {
 					BotRoamGoal(bs, target);
 					VectorSubtract(target, bs->origin, dir);
 					dir[2] = 0;
@@ -1303,7 +1303,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 		VectorSubtract(goal->origin, bs->origin, dir);
 		if (VectorLengthSquared(dir) < Square(70)) {
 			trap_BotResetAvoidReach(bs->ms);
-			bs->defendaway_time = FloatTime() + 3 + 3 * random();
+			bs->defendaway_time = FloatTime() + 3 + 3 * wired_rng_float01( G_RNG_BOT( bs ) );
 			if (BotHasPersistantPowerupAndWeapon(bs)) {
 				bs->defendaway_range = 100;
 			}
@@ -1404,7 +1404,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 				bs->arrive_time = FloatTime();
 			}
 			//look strategically around for enemies
-			if (random() < bs->thinktime * 0.8) {
+			if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * 0.8) {
 				BotRoamGoal(bs, target);
 				VectorSubtract(target, bs->origin, dir);
 				dir[2] = 0;
@@ -1419,7 +1419,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 				} else {
 					croucher = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CROUCHER, 0, 1);
 				}
-				if (random() < bs->thinktime * croucher) {
+				if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * croucher) {
 					bs->attackcrouch_time = FloatTime() + 5 + croucher * 15;
 				}
 			}
@@ -1552,7 +1552,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 				//base flag is gone, now just walk near the base a bit
 				if (BotCTFCarryingFlag(bs)) {
 					trap_BotResetAvoidReach(bs->ms);
-					bs->rushbaseaway_time = FloatTime() + 5 + 10 * random();
+					bs->rushbaseaway_time = FloatTime() + 5 + 10 * wired_rng_float01( G_RNG_BOT( bs ) );
 					//FIXME: add chat to tell the others to get back the flag
 				}
 				else {
@@ -1650,7 +1650,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 			}
 			//if touching the base flag the bot should loose the enemy flag
 			if (trap_BotTouchingGoal(bs->origin, goal)) {
-				bs->attackaway_time = FloatTime() + 2 + 5 * random();
+				bs->attackaway_time = FloatTime() + 2 + 5 * wired_rng_float01( G_RNG_BOT( bs ) );
 			}
 			return qtrue;
 		}
@@ -1694,12 +1694,12 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 			}
 			//if touching the obelisk
 			if (trap_BotTouchingGoal(bs->origin, goal)) {
-				bs->attackaway_time = FloatTime() + 3 + 5 * random();
+				bs->attackaway_time = FloatTime() + 3 + 5 * wired_rng_float01( G_RNG_BOT( bs ) );
 			}
 			// or very close to the obelisk
 			VectorSubtract(bs->origin, goal->origin, dir);
 			if (VectorLengthSquared(dir) < Square(60)) {
-				bs->attackaway_time = FloatTime() + 3 + 5 * random();
+				bs->attackaway_time = FloatTime() + 3 + 5 * wired_rng_float01( G_RNG_BOT( bs ) );
 			}
 			//quit rushing after 2 minutes
 			if (bs->teamgoal_time < FloatTime()) {
@@ -1759,7 +1759,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 			}
 			//if touching the base flag the bot should loose the enemy flag
 			if (trap_BotTouchingGoal(bs->origin, goal)) {
-				bs->attackaway_time = FloatTime() + 2 + 5 * random();
+				bs->attackaway_time = FloatTime() + 2 + 5 * wired_rng_float01( G_RNG_BOT( bs ) );
 			}
 			return qtrue;
 		}
@@ -1780,7 +1780,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 			}
 			//
 			if (trap_BotTouchingGoal(bs->origin, goal)) {
-				bs->harvestaway_time = FloatTime() + 4 + 3 * random();
+				bs->harvestaway_time = FloatTime() + 4 + 3 * wired_rng_float01( G_RNG_BOT( bs ) );
 			}
 			return qtrue;
 		}
@@ -2036,7 +2036,7 @@ void AIEnter_Respawn(bot_state_t *bs, char *s) {
 		}
 	}
 	else {
-		bs->respawn_time = FloatTime() + 1 + random();
+		bs->respawn_time = FloatTime() + 1 + wired_rng_float01( G_RNG_BOT( bs ) );
 		bs->respawnchat_time = 0;
 	}
 	//set respawn state
@@ -2270,7 +2270,7 @@ int AINode_Seek_NBG(bot_state_t *bs) {
 		}
 		//if waiting for something
 		else if (moveresult.flags & MOVERESULT_WAITING) {
-			if (random() < bs->thinktime * 0.8) {
+			if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * 0.8) {
 				BotRoamGoal(bs, target);
 				VectorSubtract(target, bs->origin, dir);
 				dir[2] = 0;
@@ -2399,7 +2399,7 @@ int AINode_Seek_LTG(bot_state_t *bs)
 	}
 	//
 	if (bs->killedenemy_time > FloatTime() - 2) {
-		if (random() < bs->thinktime * 1) {
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * 1) {
 			trap_EA_Gesture(bs->client);
 		}
 	}
@@ -2529,7 +2529,7 @@ int AINode_Seek_LTG(bot_state_t *bs)
 		}
 		//if waiting for something
 		else if (moveresult.flags & MOVERESULT_WAITING) {
-			if (random() < bs->thinktime * 0.8) {
+			if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * 0.8) {
 				BotRoamGoal(bs, target);
 				VectorSubtract(target, bs->origin, dir);
 				dir[2] = 0;
@@ -2547,7 +2547,7 @@ int AINode_Seek_LTG(bot_state_t *bs)
 			else if (VectorLengthSquared(moveresult.movedir)) {
 				vectoangles(moveresult.movedir, bs->ideal_viewangles);
 			}
-			else if (random() < bs->thinktime * 0.8) {
+			else if (wired_rng_float01( G_RNG_BOT( bs ) ) < bs->thinktime * 0.8) {
 				BotRoamGoal(bs, target);
 				VectorSubtract(target, bs->origin, dir);
 				dir[2] = 0;
@@ -2653,7 +2653,7 @@ int AINode_Battle_Fight(bot_state_t *bs) {
 	}
 	//if the enemy is invisible and not shooting the bot looses track easily
 	if (EntityIsInvisible(&entinfo) && !EntityIsShooting(&entinfo)) {
-		if (random() < 0.2) {
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) < 0.2) {
 			AIEnter_Seek_LTG(bs, "battle fight: invisible");
 			return qfalse;
 		}

@@ -69,7 +69,7 @@ void BotVoiceChat_GetFlag(bot_state_t *bs, int client, int mode) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_TEXT );
 	//set the ltg type
 	bs->ltgtype = LTG_GETFLAG;
 	//set the team goal time
@@ -105,7 +105,7 @@ void BotVoiceChat_Offense(bot_state_t *bs, int client, int mode) {
 		bs->ordered = qtrue;
 		bs->order_time = FloatTime();
 		//set the time to send a message to the team mates
-		bs->teammessage_time = FloatTime() + 2 * random();
+		bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_TEXT );
 		//set the ltg type
 		bs->ltgtype = LTG_HARVEST;
 		//set the team goal time
@@ -124,7 +124,7 @@ void BotVoiceChat_Offense(bot_state_t *bs, int client, int mode) {
 		bs->ordered = qtrue;
 		bs->order_time = FloatTime();
 		//set the time to send a message to the team mates
-		bs->teammessage_time = FloatTime() + 2 * random();
+		bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_TEXT );
 		//set the ltg type
 		bs->ltgtype = LTG_ATTACKENEMYBASE;
 		//set the team goal time
@@ -173,7 +173,7 @@ void BotVoiceChat_Defend(bot_state_t *bs, int client, int mode) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_TEXT );
 	//set the ltg type
 	bs->ltgtype = LTG_DEFENDKEYAREA;
 	//get the team goal time
@@ -259,7 +259,7 @@ void BotVoiceChat_Camp(bot_state_t *bs, int client, int mode) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_TEXT );
 	//set the ltg type
 	bs->ltgtype = LTG_CAMPORDER;
 	//get the team goal time
@@ -315,7 +315,7 @@ void BotVoiceChat_FollowMe(bot_state_t *bs, int client, int mode) {
 	//last time the team mate was assumed visible
 	bs->teammatevisible_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_TEXT );
 	//get the team goal time
 	bs->teamgoal_time = FloatTime() + TEAM_ACCOMPANY_TIME;
 	//set the ltg type
@@ -363,7 +363,7 @@ void BotVoiceChat_ReturnFlag(bot_state_t *bs, int client, int mode) {
 	bs->ordered = qtrue;
 	bs->order_time = FloatTime();
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_TEXT );
 	//set the ltg type
 	bs->ltgtype = LTG_RETURNFLAG;
 	//set the team goal time

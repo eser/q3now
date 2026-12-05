@@ -614,7 +614,7 @@ void BotCTFSeekGoals(bot_state_t *bs) {
 				bs->decisionmaker = bs->client;
 				bs->ordered		  = qfalse;
 				//
-				if ( random() < 0.5 ) {
+				if ( wired_rng_float01( G_RNG_BOT( bs ) ) < 0.5 ) {
 					//go for the enemy flag
 					bs->ltgtype = LTG_GETFLAG;
 				} else {
@@ -669,7 +669,7 @@ void BotCTFSeekGoals(bot_state_t *bs) {
 					bs->decisionmaker = bs->client;
 					bs->ordered		  = qfalse;
 					//get the enemy flag
-					bs->teammessage_time = FloatTime() + 2 * random();
+					bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 					//get the flag
 					bs->ltgtype = LTG_RETURNFLAG;
 					//set the time the bot will stop getting the flag
@@ -723,7 +723,7 @@ void BotCTFSeekGoals(bot_state_t *bs) {
 	if (BotAggression(bs) < 50)
 		return;
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//
 	if (bs->directives.preference & (TEAMTP_ATTACKER|TEAMTP_DEFENDER)) {
 		if (bs->directives.preference & TEAMTP_ATTACKER) {
@@ -739,7 +739,7 @@ void BotCTFSeekGoals(bot_state_t *bs) {
 		l2 = 0.7f;
 	}
 	//get the flag or defend the base
-	rnd = random();
+	rnd = wired_rng_float01( G_RNG_BOT( bs ) );
 	if (rnd < l1 && ctf_redflag.areanum && ctf_blueflag.areanum) {
 		bs->decisionmaker = bs->client;
 		bs->ordered = qfalse;
@@ -968,7 +968,7 @@ void Bot1FCTFSeekGoals(bot_state_t *bs) {
 	if (BotAggression(bs) < 50)
 		return;
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//
 	if (bs->directives.preference & (TEAMTP_ATTACKER|TEAMTP_DEFENDER)) {
 		if (bs->directives.preference & TEAMTP_ATTACKER) {
@@ -984,7 +984,7 @@ void Bot1FCTFSeekGoals(bot_state_t *bs) {
 		l2 = 0.7f;
 	}
 	//get the flag or defend the base
-	rnd = random();
+	rnd = wired_rng_float01( G_RNG_BOT( bs ) );
 	if (rnd < l1 && ctf_neutralflag.areanum) {
 		bs->decisionmaker = bs->client;
 		bs->ordered = qfalse;
@@ -1083,7 +1083,7 @@ void BotObeliskSeekGoals(bot_state_t *bs) {
 	if (BotAggression(bs) < 50)
 		return;
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//
 	if (bs->directives.preference & (TEAMTP_ATTACKER|TEAMTP_DEFENDER)) {
 		if (bs->directives.preference & TEAMTP_ATTACKER) {
@@ -1099,7 +1099,7 @@ void BotObeliskSeekGoals(bot_state_t *bs) {
 		l2 = 0.7f;
 	}
 	//get the flag or defend the base
-	rnd = random();
+	rnd = wired_rng_float01( G_RNG_BOT( bs ) );
 	if (rnd < l1 && redobelisk.areanum && blueobelisk.areanum) {
 		bs->decisionmaker = bs->client;
 		bs->ordered = qfalse;
@@ -1230,7 +1230,7 @@ void BotHarvesterSeekGoals(bot_state_t *bs) {
 	if (BotAggression(bs) < 50)
 		return;
 	//set the time to send a message to the team mates
-	bs->teammessage_time = FloatTime() + 2 * random();
+	bs->teammessage_time = FloatTime() + 2 * wired_rng_float01( G_RNG_BOT( bs ) );
 	//
 	c = BotEnemyCubeCarrierVisible(bs);
 	if (c >= 0) {
@@ -1276,7 +1276,7 @@ void BotHarvesterSeekGoals(bot_state_t *bs) {
 		l2 = 0.7f;
 	}
 	//
-	rnd = random();
+	rnd = wired_rng_float01( G_RNG_BOT( bs ) );
 	if (rnd < l1 && redobelisk.areanum && blueobelisk.areanum) {
 		bs->decisionmaker = bs->client;
 		bs->ordered = qfalse;
@@ -2416,7 +2416,7 @@ int BotCanAndWantsToRocketJump(bot_state_t *bs) {
 	{
 		float rjSkill = Com_Clamp(0.0f, 1.0f, WiredIntel_ProfileFieldOr(bs, WI_PROFILE_WEAPON_JUMPING, 0.5f));
 		if (rjSkill < 0.2f) return qfalse;
-		if (random() > (rjSkill - 0.2f) / 0.8f) return qfalse;
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) > (rjSkill - 0.2f) / 0.8f) return qfalse;
 	}
 	//if no rocket launcher
 	if (bs->inventory[INVENTORY_ROCKET_LAUNCHER] <= 0) return qfalse;
@@ -2490,7 +2490,7 @@ void BotGoCamp(bot_state_t *bs, bot_goal_t *goal) {
 		camper = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CAMPER, 0, 1);
 	}
 	if (camper > 0.99) bs->teamgoal_time = FloatTime() + 99999;
-	else bs->teamgoal_time = FloatTime() + 120 + 180 * camper + random() * 15;
+	else bs->teamgoal_time = FloatTime() + 120 + 180 * camper + wired_rng_float01( G_RNG_BOT( bs ) ) * 15;
 	//set the last time the bot started camping
 	bs->camp_time = FloatTime();
 	//the teammate that requested the camping
@@ -2529,7 +2529,7 @@ int BotWantsToCamp(bot_state_t *bs) {
 	//if camped recently
 	if (bs->camp_time > FloatTime() - 60 + 300 * (1-camper)) return qfalse;
 	//
-	if (random() > camper) {
+	if (wired_rng_float01( G_RNG_BOT( bs ) ) > camper) {
 		bs->camp_time = FloatTime();
 		return qfalse;
 	}
@@ -2606,19 +2606,19 @@ void BotRoamGoal(bot_state_t *bs, vec3_t goal) {
 	for (i = 0; i < 10; i++) {
 		//start at the bot origin
 		VectorCopy(bs->origin, bestorg);
-		rnd = random();
+		rnd = wired_rng_float01( G_RNG_BOT( bs ) );
 		if (rnd > 0.25) {
 			//add a random value to the x-coordinate
-			if (random() < 0.5) bestorg[0] -= 800 * random() + 100;
-			else bestorg[0] += 800 * random() + 100;
+			if (wired_rng_float01( G_RNG_BOT( bs ) ) < 0.5) bestorg[0] -= 800 * wired_rng_float01( G_RNG_BOT( bs ) ) + 100;
+			else bestorg[0] += 800 * wired_rng_float01( G_RNG_BOT( bs ) ) + 100;
 		}
 		if (rnd < 0.75) {
 			//add a random value to the y-coordinate
-			if (random() < 0.5) bestorg[1] -= 800 * random() + 100;
-			else bestorg[1] += 800 * random() + 100;
+			if (wired_rng_float01( G_RNG_BOT( bs ) ) < 0.5) bestorg[1] -= 800 * wired_rng_float01( G_RNG_BOT( bs ) ) + 100;
+			else bestorg[1] += 800 * wired_rng_float01( G_RNG_BOT( bs ) ) + 100;
 		}
 		//add a random value to the z-coordinate (NOTE: 48 = maxjump?)
-		bestorg[2] += 2 * 48 * crandom();
+		bestorg[2] += 2 * 48 * wired_rng_crandom( G_RNG_BOT( bs ) );
 		//trace a line from the origin to the roam target
 		BotAI_Trace(&trace, bs->origin, NULL, NULL, bestorg, bs->entitynum, MASK_SOLID);
 		//direction and length towards the roam target
@@ -2705,11 +2705,11 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 	movetype = MOVE_WALK;
 	//
 	if (bs->attackcrouch_time < FloatTime() - 1) {
-		if (random() < jumper) {
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) < jumper) {
 			movetype = MOVE_JUMP;
 		}
 		//wait at least one second before crouching again
-		else if (bs->attackcrouch_time < FloatTime() - 1 && random() < croucher) {
+		else if (bs->attackcrouch_time < FloatTime() - 1 && wired_rng_float01( G_RNG_BOT( bs ) ) < croucher) {
 			bs->attackcrouch_time = FloatTime() + croucher * 5;
 		}
 	}
@@ -2747,11 +2747,11 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 	bs->attackstrafe_time += bs->thinktime;
 	//get the strafe change time
 	strafechange_time = 0.4 + (1 - attack_skill) * 0.2;
-	if (attack_skill > 0.7) strafechange_time += crandom() * 0.2;
+	if (attack_skill > 0.7) strafechange_time += wired_rng_crandom( G_RNG_BOT( bs ) ) * 0.2;
 	//if the strafe direction should be changed
 	if (bs->attackstrafe_time > strafechange_time) {
 		//some magic number :)
-		if (random() > 0.935) {
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) > 0.935) {
 			//flip the strafe direction
 			bs->flags ^= BFL_STRAFERIGHT;
 			bs->attackstrafe_time = 0;
@@ -2768,7 +2768,7 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 		//reverse the vector depending on the strafe direction
 		if (bs->flags & BFL_STRAFERIGHT) VectorNegate(sideward, sideward);
 		//randomly go back a little
-		if (random() > 0.9) {
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) > 0.9) {
 			VectorAdd(sideward, backward, sideward);
 		}
 		else {
@@ -3706,7 +3706,7 @@ void BotAimAtEnemy(bot_state_t *bs) {
 	BotEntityInfo(bs->enemy, &entinfo);
 	//if the enemy is invisible then shoot crappy most of the time
 	if (EntityIsInvisible(&entinfo)) {
-		if (random() > 0.1) aim_accuracy *= 0.4f;
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) > 0.1) aim_accuracy *= 0.4f;
 	}
 	//
 	VectorSubtract(entinfo.origin, entinfo.lastvisorigin, enemyvelocity);
@@ -3819,9 +3819,9 @@ void BotAimAtEnemy(bot_state_t *bs) {
 				}
 			}
 		}
-		bestorigin[0] += 20 * crandom() * (1 - aim_accuracy);
-		bestorigin[1] += 20 * crandom() * (1 - aim_accuracy);
-		bestorigin[2] += 10 * crandom() * (1 - aim_accuracy);
+		bestorigin[0] += 20 * wired_rng_crandom( G_RNG_BOT( bs ) ) * (1 - aim_accuracy);
+		bestorigin[1] += 20 * wired_rng_crandom( G_RNG_BOT( bs ) ) * (1 - aim_accuracy);
+		bestorigin[2] += 10 * wired_rng_crandom( G_RNG_BOT( bs ) ) * (1 - aim_accuracy);
 	}
 	else {
 		//
@@ -3867,7 +3867,7 @@ void BotAimAtEnemy(bot_state_t *bs) {
 	//add some random stuff to the aim direction depending on the aim accuracy
 	if (aim_accuracy < 0.8) {
 		VectorNormalize(dir);
-		for (i = 0; i < 3; i++) dir[i] += 0.3 * crandom() * (1 - aim_accuracy);
+		for (i = 0; i < 3; i++) dir[i] += 0.3 * wired_rng_crandom( G_RNG_BOT( bs ) ) * (1 - aim_accuracy);
 	}
 	//set the ideal view angles
 	vectoangles(dir, bs->ideal_viewangles);
@@ -3897,9 +3897,9 @@ void BotAimAtEnemy(bot_state_t *bs) {
 	// formula would inject ±1700° of noise per frame. Direction-vector noise on the
 	// lines above already handles inaccuracy for Lua bots.
 	if ( !bs->wiredIntelActive ) {
-		bs->ideal_viewangles[PITCH] += 6 * wi.vspread * crandom() * (1 - aim_accuracy);
+		bs->ideal_viewangles[PITCH] += 6 * wi.vspread * wired_rng_crandom( G_RNG_BOT( bs ) ) * (1 - aim_accuracy);
 		bs->ideal_viewangles[PITCH] = AngleMod(bs->ideal_viewangles[PITCH]);
-		bs->ideal_viewangles[YAW] += 6 * wi.hspread * crandom() * (1 - aim_accuracy);
+		bs->ideal_viewangles[YAW] += 6 * wi.hspread * wired_rng_crandom( G_RNG_BOT( bs ) ) * (1 - aim_accuracy);
 		bs->ideal_viewangles[YAW] = AngleMod(bs->ideal_viewangles[YAW]);
 		if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 2 )
 			BotAI_Print( PRT_MESSAGE, "[AimSet/vspread] client %d pitch=%.1f yaw=%.1f\n",
@@ -4009,7 +4009,7 @@ void BotCheckAttack(bot_state_t *bs) {
 		firethrottle = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_FIRETHROTTLE, 0, 1);
 	}
 	if (bs->firethrottleshoot_time < FloatTime()) {
-		if (random() > firethrottle) {
+		if (wired_rng_float01( G_RNG_BOT( bs ) ) > firethrottle) {
 			bs->firethrottlewait_time = FloatTime() + firethrottle;
 			bs->firethrottleshoot_time = 0;
 			if ( bs->wiredIntelActive && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
@@ -4276,9 +4276,9 @@ void BotMapScripts(bot_state_t *bs) {
 			} else {
 				aim_accuracy = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_AIM_ACCURACY, 0, 1);
 			}
-			bs->ideal_viewangles[PITCH] += 8 * crandom() * (1 - aim_accuracy);
+			bs->ideal_viewangles[PITCH] += 8 * wired_rng_crandom( G_RNG_BOT( bs ) ) * (1 - aim_accuracy);
 			bs->ideal_viewangles[PITCH] = AngleMod(bs->ideal_viewangles[PITCH]);
-			bs->ideal_viewangles[YAW] += 8 * crandom() * (1 - aim_accuracy);
+			bs->ideal_viewangles[YAW] += 8 * wired_rng_crandom( G_RNG_BOT( bs ) ) * (1 - aim_accuracy);
 			bs->ideal_viewangles[YAW] = AngleMod(bs->ideal_viewangles[YAW]);
 			if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 2 )
 				BotAI_Print( PRT_MESSAGE, "[AimSet/splash] client %d pitch=%.1f yaw=%.1f\n",
@@ -4322,7 +4322,7 @@ void BotRandomMove(bot_state_t *bs, bot_moveresult_t *moveresult) {
 	vec3_t dir, angles;
 
 	angles[0] = 0;
-	angles[1] = random() * 360;
+	angles[1] = wired_rng_float01( G_RNG_BOT( bs ) ) * 360;
 	angles[2] = 0;
 	AngleVectors(angles, dir, NULL, NULL);
 
@@ -4376,7 +4376,7 @@ void BotAIBlocked(bot_state_t *bs, bot_moveresult_t *moveresult, int activate) {
 	hordir[2] = 0;
 	// if no direction just take a random direction
 	if (VectorNormalize(hordir) < 0.1) {
-		VectorSet(angles, 0, 360 * random(), 0);
+		VectorSet(angles, 0, 360 * wired_rng_float01( G_RNG_BOT( bs ) ), 0);
 		AngleVectors(angles, hordir, NULL, NULL);
 	}
 	//
@@ -4529,7 +4529,7 @@ void BotCheckConsoleMessages(bot_state_t *bs) {
 		//if the chat state is flooded with messages the bot will read them quickly
 		if (trap_BotNumConsoleMessages(bs->cs) < 10) {
 			//if it is a chat message the bot needs some time to read it
-			if (m.type == CMS_CHAT && m.time > FloatTime() - (1 + random())) break;
+			if (m.type == CMS_CHAT && m.time > FloatTime() - (1 + wired_rng_float01( G_RNG_TEXT ))) break;
 		}
 		//
 		ptr = m.message;
@@ -4598,7 +4598,7 @@ void BotCheckConsoleMessages(bot_state_t *bs) {
 				//if at a valid chat position and not chatting already and not in teamplay
 				else if (bs->ainode != AINode_Stand && BotValidChatPosition(bs) && !TeamPlayIsOn()) {
 					chat_reply = trap_Characteristic_BFloat(bs->character, CHARACTERISTIC_CHAT_REPLY, 0, 1);
-					if (random() < 1.5 / (NumBots()+1) && random() < chat_reply) {
+					if (wired_rng_float01( G_RNG_TEXT ) < 1.5 / (NumBots()+1) && wired_rng_float01( G_RNG_TEXT ) < chat_reply) {
 						//if bot replies with a chat message
 						if (trap_BotReplyChat(bs->cs, message, context, CONTEXT_REPLY,
 																NULL, NULL,
@@ -4983,7 +4983,7 @@ int BotGetAlternateRouteGoal(bot_state_t *bs, int base) {
 	}
 	if (!numaltroutegoals)
 		return qfalse;
-	rnd = (float) random() * numaltroutegoals;
+	rnd = (float) wired_rng_float01( G_RNG_BOT( bs ) ) * numaltroutegoals;
 	if (rnd >= numaltroutegoals)
 		rnd = numaltroutegoals-1;
 	goal = &bs->altroutegoal;

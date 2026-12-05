@@ -1200,7 +1200,7 @@ gentity_t *SelectRandomTeamSpawnPoint( int teamstate, team_t team ) {
 		return G_Find( NULL, FOFS(classname), classname);
 	}
 
-	selection = rand() % count;
+	selection = wired_rng_int( G_RNG_WORLD ) % count;
 	return spots[ selection ];
 }
 

@@ -531,8 +531,8 @@ static void KamikazeDamage( gentity_t *self ) {
 	self->nextthink = level.time + 100;
 
 	// add earth quake effect
-	newangles[0] = crandom() * 2;
-	newangles[1] = crandom() * 2;
+	newangles[0] = wired_rng_crandom( G_RNG_WORLD ) * 2;
+	newangles[1] = wired_rng_crandom( G_RNG_WORLD ) * 2;
 	newangles[2] = 0;
 	for (int i = 0; i < MAX_CLIENTS; i++)
 	{
@@ -543,9 +543,9 @@ static void KamikazeDamage( gentity_t *self ) {
 			continue;
 
 		if (ent->client->ps.groundEntityNum != ENTITYNUM_NONE) {
-			ent->client->ps.velocity[0] += crandom() * 120;
-			ent->client->ps.velocity[1] += crandom() * 120;
-			ent->client->ps.velocity[2] = 30 + random() * 25;
+			ent->client->ps.velocity[0] += wired_rng_crandom( G_RNG_WORLD ) * 120;
+			ent->client->ps.velocity[1] += wired_rng_crandom( G_RNG_WORLD ) * 120;
+			ent->client->ps.velocity[2] = 30 + wired_rng_float01( G_RNG_WORLD ) * 25;
 		}
 
 		ent->client->ps.delta_angles[0] += ANGLE2SHORT(newangles[0] - self->movedir[0]);

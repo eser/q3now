@@ -36,9 +36,9 @@ void Attack_Machinegun_Primary ( gentity_t *ent ) {
 	// shape (crandom * spread * 16) and the *16 fixed-point scale are unchanged.
 	{
 		float spread = BG_CalcWeaponSpread( &ent->client->ps, ATT_MACHINEGUN_PRIMARY, level.time );
-		r = random() * M_PI * 2.0f;
-		u = sin(r) * crandom() * spread * 16;
-		r = cos(r) * crandom() * spread * 16;
+		r = wired_rng_float01( G_RNG_WORLD ) * M_PI * 2.0f;
+		u = sin(r) * wired_rng_crandom( G_RNG_WORLD ) * spread * 16;
+		r = cos(r) * wired_rng_crandom( G_RNG_WORLD ) * spread * 16;
 	}
 	VectorMA (muzzle, 8192*16, forward, end);
 	VectorMA (end, r, right, end);
@@ -125,9 +125,9 @@ void Attack_Machinegun_Burst( gentity_t *ent ) {
 	// PM_MG_Burst_Start/Think. Shape + *16 scale unchanged.
 	{
 		float spread = BG_CalcWeaponSpread( &ent->client->ps, ATT_MACHINEGUN_BURST, level.time );
-		r = random() * M_PI * 2.0f;
-		u = sin(r) * crandom() * spread * 16;
-		r = cos(r) * crandom() * spread * 16;
+		r = wired_rng_float01( G_RNG_WORLD ) * M_PI * 2.0f;
+		u = sin(r) * wired_rng_crandom( G_RNG_WORLD ) * spread * 16;
+		r = cos(r) * wired_rng_crandom( G_RNG_WORLD ) * spread * 16;
 	}
 	VectorMA (muzzle, 8192*16, forward, end);
 	VectorMA (end, r, right, end);
