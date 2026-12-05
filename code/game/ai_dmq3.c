@@ -50,6 +50,7 @@
 #include "../qcommon/menudef.h"
 LOG_DECLARE_CHANNEL( ch_botlib, "botlib" );
 LOG_DECLARE_CHANNEL( ch_botai, "botlib.ai" );
+LOG_DECLARE_CHANNEL( ch_botnav_sj, "botlib.nav.sj" );
 
 // from aasfile.h
 #define AREACONTENTS_MOVER				1024
@@ -5173,6 +5174,49 @@ static qboolean BotStrafeJumpTrackOnMesh( const bot_state_t *bs, const vec3_t fl
 			return qfalse;
 		}
 		if ( d >= hop ) break;
+	}
+	/* The poly search above accepts a landing up to 24u off the mesh, so a hop
+	   aimed past a walkway edge passes when the edge is within reach: measured on
+	   e1m1 (tour-order tpW, 42.3 s) the bot launched at 320 u/s toward the slime
+	   below the lower walkway and touched down in it 108u down.  When a player
+	   hull at a step above the takeoff reaches the landing unobstructed, look
+	   straight down from there: slime or lava at that floor refuses the hop.
+	   A hull stopped short gives no opinion: the bot then lands on whatever it
+	   met (stair risers, a ledge it hops onto, a button), not at the nominal
+	   landing; measured, judging the floor in front of the obstruction refused a
+	   hop onto a 43u ledge across the slime on e1m1 and cost 0.65 s.  A shadow
+	   over 308 launches (20 e1m1 and arena runs) found 178 with the hull clear
+	   to the landing, and the fatal hop the only one of them over liquid.
+	   Ground branch only: in the air this function projects the next hop from
+	   the current origin, which is that hop only near touchdown; past the apex
+	   it judged a landing 100u short of the real one (the slime in front of the
+	   ledge above) and refused a hop the bot then made.  Not covered: a held-jump
+	   relaunch into liquid, and a hop longer than the reach to the far wall at
+	   the fatal site (222u, ~329 u/s; the walkway there tops out at 320). */
+	if ( bs->cur_ps.groundEntityNum != ENTITYNUM_NONE ) {
+		vec3_t  mins = { -15.0f, -15.0f, MINS_Z }, maxs = { 15.0f, 15.0f, 32.0f };
+		vec3_t  a, b, down;
+		trace_t tr;
+		VectorCopy( bs->origin, a );
+		a[2] += 18.0f;	/* one stair step (STEPSIZE in bg_local.h) */
+		VectorMA( a, hop, dir, b );
+		trap_Trace( &tr, a, mins, maxs, b, bs->entitynum, MASK_PLAYERSOLID );
+		if ( !tr.startsolid && tr.fraction >= 1.0f ) {
+			VectorCopy( b, down );
+			down[2] -= 512.0f;
+			trap_Trace( &tr, b, NULL, NULL, down, bs->entitynum, MASK_PLAYERSOLID );
+			if ( !tr.startsolid && tr.fraction < 1.0f ) {
+				tr.endpos[2] += 1.0f;
+				if ( trap_PointContents( tr.endpos, bs->entitynum ) & ( CONTENTS_SLIME | CONTENTS_LAVA ) ) {
+					Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
+						"cl=%d SJ-HAZARD %s at (%.0f %.0f %.0f) v=%.0f hop=%.0f liquid under the landing at (%.0f %.0f %.0f)\n",
+						bs->client, bs->cur_ps.groundEntityNum == ENTITYNUM_NONE ? "air" : "ground",
+						bs->origin[0], bs->origin[1], bs->origin[2], speed, hop,
+						tr.endpos[0], tr.endpos[1], tr.endpos[2] );
+					return qfalse;
+				}
+			}
+		}
 	}
 	return qtrue;
 }
