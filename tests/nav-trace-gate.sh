@@ -607,7 +607,7 @@ EOF
     +set bot_enable 1 \
     +set g_gametype 0 \
     +set sv_maxclients 8 \
-    +set g_warmup 0 +set g_doWarmup 0 \
+    +set g_minPlayers 1 \
     +set nav_botdebug 2 \
     +set bot_debug "${NAV_BOT_DEBUG:-1}" \
     $EXTRA_SET \
@@ -620,8 +620,8 @@ EOF
     > "$STDOUT" 2>&1 || true
 else
   # Headless bot-nav run. fixedtime pins the per-frame sim delta; sv_seed pins the
-  # spawn RNG; nav_botdebug emits the [BOTNAV] trace; g_warmup 0 starts play (and
-  # goal-seeking) immediately. +wait 100 lets the map/game come up before addbot;
+  # spawn RNG; nav_botdebug emits the [BOTNAV] trace; g_minPlayers 1 starts play (and
+  # goal-seeking) immediately: a lone player meets it, so no warmup (g_spawn.c). +wait 100 lets the map/game come up before addbot;
   # the long +wait lets the bot repath repeatedly for a substantive trace.
   #
   # nav_botdebug 2 (not 1) so the trace records the full waypoint XYZ of every
@@ -645,7 +645,7 @@ else
     +set bot_enable 1 \
     +set g_gametype 0 \
     +set sv_maxclients 8 \
-    +set g_warmup 0 +set g_doWarmup 0 \
+    +set g_minPlayers 1 \
     +set nav_botdebug 2 \
     +set log_severity DEBUG \
     +map "$NAV_MAP" \

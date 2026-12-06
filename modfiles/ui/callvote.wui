@@ -20,9 +20,10 @@
 // ListBox with a submit button following the same convention the existing
 // parameter-vote submit buttons use.
 //
-// SKIPPED (report): "Do Warmup" — TA fires `callvote g_doWarmup 1`, but
-// q3now's Cmd_CallVote_f has no g_doWarmup case (Invalid vote string).
-// No warmup vote exists in q3now's game code, so the button is omitted.
+// SKIPPED (report): "Do Warmup" — TA fires `callvote g_doWarmup 1`; q3now
+// has no g_doWarmup: the warmup follows g_minPlayers alone (none in a
+// campaign; outside it only while more than one player is required), so
+// the button is omitted.
 
 menuDef {
 	name "callvote"

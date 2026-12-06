@@ -501,7 +501,12 @@ void G_RegisterCvars( void ) {
 
 	g_gametypeIsTeamGame = BG_IsTeamGametype( g_gametype.integer );
 
-	level.minPlayersModificationCount = g_minPlayers.modificationCount;
+	/* g_minPlayers decides the warmup in SP_worldspawn, which runs while the
+	   map's entities spawn, so it must be registered before them.  It used to be
+	   registered later (G_InitBots): a first load read 0 (not yet registered) and
+	   started without a warmup, while a later load in the same session read the
+	   previous registration (the game module is reused) and started one. */
+	trap_Cvar_Register( &g_minPlayers, "g_minPlayers", "2", CVAR_SERVERINFO | CVAR_ARCHIVE );
 }
 
 /*
@@ -586,6 +591,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	memset( &level, 0, sizeof( level ) );
 	level.time = levelTime;
 	level.startTime = levelTime;
+	level.minPlayersModificationCount = g_minPlayers.modificationCount;
 
 	level.snd_fry = G_SoundIndex("characters/_archetypes/_base/sounds/fry1.opus");	// FIXME standing in lava / slime
 

@@ -426,7 +426,7 @@ HOLD_VIEWPOS="$(echo "$VIEWPOS" | awk '{printf "%s %s %d %s", $1, $2, $3 + 256, 
 {
     if [ "$GAMEPLAY_SECONDS" -gt 0 ]; then
         printf '%s\n' 'set sv_cheats 1' 'set sv_pure 0' 'set sv_floodProtect 0' 'set bot_enable 1' \
-            'set sv_maxclients 16' 'set g_gametype 0' 'set g_warmup 0' 'set g_doWarmup 0' \
+            'set sv_maxclients 16' 'set g_gametype 0' 'set g_minPlayers 1' \
             'set g_scorelimit 0' 'set g_timelimit 0' "set sv_seed $SEED" \
             'set fixedtime 0' 'set timescale 1' 'set com_maxfps 0' \
             'set com_maxfpsUnfocused 1000' 'set com_maxfpsMinimized 30' \
@@ -495,8 +495,7 @@ HOLD_VIEWPOS="$(echo "$VIEWPOS" | awk '{printf "%s %s %d %s", $1, $2, $3 + 256, 
         'set bot_enable 1' \
         'set g_gametype 0' \
         'set sv_maxclients 16' \
-        'set g_warmup 0' \
-        'set g_doWarmup 0' \
+        'set g_minPlayers 1' \
         "set sv_seed $SEED" \
         'set fixedtime 1' \
         'set com_maxfps 0' \
