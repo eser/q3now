@@ -1081,7 +1081,6 @@ void G_InitBots( qboolean restart ) {
 		trap_Cvar_Set( "sv_maplongname", longname[0] ? longname : mapname );
 	}
 
-	trap_Cvar_Register( &g_minPlayers, "g_minPlayers", "2", CVAR_SERVERINFO | CVAR_ARCHIVE );
 	trap_Cvar_Register( &g_autoBots, "g_autoBots", "0", CVAR_SERVERINFO | CVAR_ARCHIVE );
 
 	if( g_gameflags.integer & GF_CAMPAIGN ) {

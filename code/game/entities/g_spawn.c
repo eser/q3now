@@ -829,12 +829,14 @@ void SP_worldspawn( void ) {
 	g_entities[ENTITYNUM_NONE].r.ownerNum = ENTITYNUM_NONE;
 	g_entities[ENTITYNUM_NONE].classname = "nothing";
 
-	// see if we want a warmup time
+	// see if we want a warmup time: never in a campaign; otherwise only while
+	// the game needs more than one player (g_minPlayers 1 is met by a lone
+	// player, so it starts without one), the same on every load of a map.
 	trap_SetConfigstring( CS_WARMUP, "" );
 	if ( g_restarted.integer ) {
 		trap_Cvar_Set( "g_restarted", "0" );
 		level.warmupTime = 0;
-	} else if ( g_minPlayers.integer ) { // Turn it on
+	} else if ( !( g_gameflags.integer & GF_CAMPAIGN ) && g_minPlayers.integer > 1 ) { // Turn it on
 		level.warmupTime = -1;
 		trap_SetConfigstring( CS_WARMUP, va("%i", level.warmupTime) );
 		G_LogPrintf( "Warmup:\n" );

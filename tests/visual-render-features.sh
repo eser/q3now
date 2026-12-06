@@ -2271,7 +2271,7 @@ entitylight)
     # The settle is long (the first second after map load draws the view model with its
     # first-use fallback material) and the time pins are released for the same reason.
     EL_RATIO="${EL_RATIO:-1.5}"; EL_MARGIN="${EL_MARGIN:-3.0}"; EL_MIN="${EL_MIN:-6.0}"
-    EL_COMMON="+set r_pinFrameTime 0 +set r_pinShaderTime 0 +set g_warmup 0 +set g_doWarmup 0 +set cg_thirdPerson 0"
+    EL_COMMON="+set r_pinFrameTime 0 +set r_pinShaderTime 0 +set g_minPlayers 1 +set cg_thirdPerson 0"
     EL_POS="1052 1432 50 135"
     CAP_EXTRA_WAIT=300
     ew="$(capture_fixed_cam arena1 "$EL_POS" "el_warm" $EL_COMMON +set r_dlightShadowTest 0)" || FAIL=1
@@ -2351,7 +2351,7 @@ crowdwasm)
     # them back through the typed syscalls; the run must log the WASM load, at least one
     # promotion and no refusal.
     cwlog="$VRF_TMP/vrf-cw_wasm.log"
-    cws="$(capture_fixed_cam arena1 "1052 1432 50 135" "cw_wasm" +set vm_game 2 +set sv_pure 0 +set sv_crowdAuto 2500 +set sv_crowdMaxPromoted 8 +set g_crowdPromote 1 +set r_pinFrameTime 0 +set r_pinShaderTime 0 +set g_warmup 0 +set g_doWarmup 0)" || true
+    cws="$(capture_fixed_cam arena1 "1052 1432 50 135" "cw_wasm" +set vm_game 2 +set sv_pure 0 +set sv_crowdAuto 2500 +set sv_crowdMaxPromoted 8 +set g_crowdPromote 1 +set r_pinFrameTime 0 +set r_pinShaderTime 0 +set g_minPlayers 1)" || true
     wasm_loads="$(grep -c 'loaded as WASM' "$cwlog" || true)"
     promos="$(grep -c 'crowd visuals: first promotion' "$cwlog" || true)"
     refused="$(grep -c 'could not be handed back\|bad typed syscall' "$cwlog" || true)"
