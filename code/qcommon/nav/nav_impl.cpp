@@ -47,6 +47,13 @@ LOG_DECLARE_CHANNEL( ch_nav_validate, "nav.validate" );
 #include "nav_coord.h"
 #include "../wired/core/thread/thread.h"   /* Sys_CreateThread / Sys_JoinThread — background bake */
 
+/* Random-point sequence (Nav_GetRandomPoint: the RELAXED monster patrol goals).
+   Restarted on every map load, so a restarted map patrols exactly like its first
+   load; it used to be a function-static seeded once per process, and a restart
+   continued the previous level's sequence. */
+#define NAV_RANDOM_SEED_START 0x12345678u
+static unsigned int navRandomSeed = NAV_RANDOM_SEED_START;
+
 /* -------------------------------------------------------------------------
    Module globals
    navGlobals_t is intentionally NOT in any public header.  Only this file
@@ -837,6 +844,7 @@ void Nav_LoadMap( const char *mapname )
      * collision world; drop them so the next probe rebuilds against this map. */
     NavVal_ResetMoverCache();
     Q_strncpyz( nav.mapname, mapname, sizeof(nav.mapname) );
+    navRandomSeed = NAV_RANDOM_SEED_START;
 
     int tStart = Sys_Milliseconds();
 
@@ -1512,9 +1520,8 @@ qboolean Nav_GetRandomPoint( int areaFilter, float *qPosOut )
     filter.setExcludeFlags( (unsigned short)NAVPOLY_BLOCKED );
 
     auto frand = []() -> float {
-        static unsigned int seed = 0x12345678u;
-        seed = seed * 1664525u + 1013904223u;
-        return (float)(seed & 0x7FFFFFFFu) / (float)0x7FFFFFFFu;
+        navRandomSeed = navRandomSeed * 1664525u + 1013904223u;
+        return (float)(navRandomSeed & 0x7FFFFFFFu) / (float)0x7FFFFFFFu;
     };
 
     dtPolyRef randomRef = 0;
