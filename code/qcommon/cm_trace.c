@@ -246,8 +246,10 @@ static void CM_TestBoxInBrush( traceWork_t *tw, const cbrush_t *brush ) {
 		}
 	} else if ( tw->type == TT_CAPSULE ) {
 		// the first six planes are the axial planes, so we only
-		// need to test the remainder
-		for ( int i = 6 ; i < brush->numsides ; i++ ) {
+		// need to test the remainder - unless the bounds over-include
+		// the brush (Q1 hull-1 clip): then the axial test above is only
+		// a cull and sides 0..5 must be tested like the sweep does
+		for ( int i = brush->boundsConservative ? 0 : 6 ; i < brush->numsides ; i++ ) {
 			side = brush->sides + i;
 			plane = side->plane;
 
@@ -271,8 +273,10 @@ static void CM_TestBoxInBrush( traceWork_t *tw, const cbrush_t *brush ) {
 		}
 	} else {
 		// the first six planes are the axial planes, so we only
-		// need to test the remainder
-		for ( int i = 6 ; i < brush->numsides ; i++ ) {
+		// need to test the remainder - unless the bounds over-include
+		// the brush (Q1 hull-1 clip): then the axial test above is only
+		// a cull and sides 0..5 must be tested like the sweep does
+		for ( int i = brush->boundsConservative ? 0 : 6 ; i < brush->numsides ; i++ ) {
 			side = brush->sides + i;
 			plane = side->plane;
 

@@ -854,6 +854,7 @@ static int Canon_EmitClipBrushExplicit( canonBuild_t *b, const cplane_t *deflPla
 	cbrush_t *br = &b->brushes[brushIdx];
 	memset( br, 0, sizeof( *br ) );
 	br->contents = CONTENTS_PLAYERCLIP | CONTENTS_MONSTERCLIP;
+	br->boundsConservative = 1; // bounds = undeflated hull-1 AABB; the position test must use sides 0..5
 
 	int firstSide = b->numSides;
 	int numSides  = 0;
