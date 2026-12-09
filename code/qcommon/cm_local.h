@@ -145,6 +145,7 @@ typedef struct {
 	int			numsides;
 	cbrushside_t	*sides;
 	int			checkcount;		// to avoid repeated testings
+	int			boundsConservative;	// bounds over-include the brush (Q1 hull-1 clip): sides 0..5 are the real axial faces
 } cbrush_t;
 
 
