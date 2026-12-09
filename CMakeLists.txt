@@ -5460,6 +5460,25 @@ SET_TESTS_PROPERTIES(render_q1_miptex_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(render_q1_miptex_test
 	render_q1_miptex_contract)
 
+# Q1 canonical clip brushes carry padded bounds with the real faces in sides 0..5
+# (cbrush_t.boundsConservative): the position test must agree with the sweep.
+# Compiles the real cm_trace.c / cm_test.c against a hand-built one-brush world;
+# the test file stubs the clip map and the few cm symbols the world never reaches.
+ADD_EXECUTABLE(cm_clip_position_test
+	tests/cm_clip_position_test.c
+	code/qcommon/cm_trace.c
+	code/qcommon/cm_test.c
+	code/qcommon/q_math.c
+)
+TARGET_INCLUDE_DIRECTORIES(cm_clip_position_test PRIVATE code/qcommon)
+ADD_TEST(NAME cm_clip_position_contract
+	COMMAND cm_clip_position_test)
+SET_TESTS_PROPERTIES(cm_clip_position_contract PROPERTIES
+	LABELS "host-only;subsystem;owner.qcommon;failure.contract;feature.always"
+	TIMEOUT 30)
+WIRED_CONFIGURE_HOST_TEST(cm_clip_position_test
+	cm_clip_position_contract)
+
 ADD_EXECUTABLE(ral_temporal_entity_cache_test
 	tests/ral_temporal_entity_cache_test.c
 	code/render/frontend/render_temporal_entity.c
@@ -9094,6 +9113,7 @@ WIRED_LINK_MATH(
 	tr_temporal_motion_test
 	particle_curve_test
 	nav_coord_test
+	cm_clip_position_test
 	ral_display_visibility_test
 	ral_atmosphere_test
 	ral_atmosphere_frame_graph_test
