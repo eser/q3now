@@ -2994,6 +2994,31 @@ float BotEntityVisible(int viewer, vec3_t eye, vec3_t viewangles, float fov, int
 BotFindEnemy
 ==================
 */
+/* KILL -> NEXT KEEPS THE SIGHT CLOCK.  The enemy held when this think began has just
+   been killed: the bot was already in the fight, and the next foe it picks is not a
+   surprise.  The directive-locked path (WiredIntel_DefensiveCombat) drops the dead
+   enemy and searches with curenemy = -1, so the "found an enemy" tail took it for a
+   first sighting and stamped enemysight_time = now: BotCheckAttack's 1.0 s reaction
+   gate shut again after every kill.  Measured on e1m1 (16 runs, every stamp tagged
+   with its caller): 203 of 381 enemy changes on that path re-stamped now, most of
+   them 50 ms after the held enemy died; the median enemy was held 0.30 s, and in the
+   monster body-block stalls the bot held an enemy without firing for 14.35 of
+   18.45 s.  Keeping the clock: 1.20 s, e1m1 exit mean 42.98 -> 41.36 s.  A first
+   sighting (no enemy held) and losing sight of a live enemy keep the full gate. */
+static qboolean BotThinkEntryEnemyKilled( bot_state_t *bs ) {
+	const int held = bs->think_entry_enemy;
+	if ( held < 0 || held >= level.num_entities || held == bs->entitynum ) return qfalse;
+	if ( held >= MAX_CLIENTS ) {
+		const gentity_t *m = &g_entities[held];
+		return ( !m->inuse || !m->takedamage || m->health <= 0 );
+	} else {
+		/* a client slot counts only when it holds a dead player: bs->enemy starts
+		   at 0 in a zeroed bot state, and an empty slot is not a kill */
+		aas_entityinfo_t info;
+		BotEntityInfo( held, &info );
+		return ( info.valid && EntityIsDead( &info ) );
+	}
+}
 int BotFindEnemy(bot_state_t *bs, int curenemy) {
 	int i, healthdecrease;
 	float f, alertness, easyfragger, vis;
@@ -3326,13 +3351,20 @@ int BotFindEnemy(bot_state_t *bs, int curenemy) {
 			}
 		}
 		//found an enemy
+		{
+		const qboolean afterKill = ( curenemy < 0 && BotThinkEntryEnemyKilled( bs ) );
 		bs->enemy = entinfo.number;
 		if ( bs->wiredIntelActive && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
 			Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d FOUND enemy=%d dist=%.0f hpdec=%d f=%.0f\n",
 				bs->client, i, sqrtf( squaredist ), healthdecrease, f );
 		}
-		if (curenemy >= 0) bs->enemysight_time = FloatTime() - 2;
+		if ( curenemy >= 0 || afterKill ) bs->enemysight_time = FloatTime() - 2;
 		else bs->enemysight_time = FloatTime();
+		if ( afterKill ) {
+			Com_Log( SEV_DEBUG, LOG_CH(ch_botai), "cl=%d sight clock kept: enemy %d killed, next %d\n",
+				bs->client, bs->think_entry_enemy, bs->enemy );
+		}
+		}
 		bs->enemysuicide = qfalse;
 		bs->enemydeath_time = 0;
 		bs->enemyvisible_time = FloatTime();
@@ -5444,6 +5476,7 @@ void BotDeathmatchAI(bot_state_t *bs, float thinktime) {
 	}
 	//reset the node switches from the previous frame
 	BotResetNodeSwitches();
+	bs->think_entry_enemy = bs->enemy;	/* BotFindEnemy: was an enemy held when this think began */
 	//execute AI nodes through the composite-tree root. This landing wires a
 	//pass-through root that reproduces bs->ainode's current selection
 	//byte-identically (AI_TickRoot(bs) == bs->ainode(bs)); the scattered

@@ -276,6 +276,7 @@ typedef struct bot_state_s
 	float attackchase_time;							//time the bot chases during actual attack
 	float attackjump_time;							//time the bot jumped during attack
 	float enemysight_time;							//time before reacting to enemy
+	int think_entry_enemy;							//bs->enemy when this think began (BotFindEnemy: kill -> next)
 	float enemydeath_time;							//time the enemy died
 	float enemyposition_time;						//time the position and velocity of the enemy were stored
 	float defendaway_time;							//time away while defending
