@@ -1867,8 +1867,10 @@ correct reduction: mins_z is negative, maxs_z positive, so the z band is
 [bmin.z - MAXS_Z, bmax.z - MINS_Z] in origin space.
 ==================
 */
-static qboolean WiredIntel_SweptSegmentHitsBox( const vec3_t p0, const vec3_t p1,
-                                                const vec3_t bmin, const vec3_t bmax ) {
+/* Same test; on a hit, *entry is the fraction along p0->p1 where the agent first
+   overlaps the box (0 when it starts inside). */
+static qboolean WiredIntel_SweptSegmentEntry( const vec3_t p0, const vec3_t p1,
+                                              const vec3_t bmin, const vec3_t bmax, float *entry ) {
     vec3_t emin, emax, d;
     float  t0 = 0.0f, t1 = 1.0f;
     int    a;
@@ -1900,7 +1902,13 @@ static qboolean WiredIntel_SweptSegmentHitsBox( const vec3_t p0, const vec3_t p1
             }
         }
     }
+    if ( entry ) *entry = t0;
     return qtrue;
+}
+
+static qboolean WiredIntel_SweptSegmentHitsBox( const vec3_t p0, const vec3_t p1,
+                                                const vec3_t bmin, const vec3_t bmax ) {
+    return WiredIntel_SweptSegmentEntry( p0, p1, bmin, bmax, NULL );
 }
 
 /*
@@ -6417,6 +6425,46 @@ jump-touch far side uses, at the leaf's live box and at its open stop (a bridge
 crossed where it will stand).
 ==================
 */
+/* Does the corridor, on its legs up to and including 'upto', cross a touch trigger
+   that opens 'door'?  A walker passing it fires it, so the door is open by the time
+   the walker reaches it.  Measured on e1m1 (from spawn, seed 1352, RNG streams): the
+   bot fell into the lower level (977 545 -312), whose only way out is lift *22 up
+   through secret door t8 (*23), opened by trigger_multiple *24 inside the shaft; the
+   gate scan refused every route out 285 times as "crosses shut door 183 (t8)" and
+   the bot stayed there to the end of the run.  Touch triggers only: one with health
+   is shot (no touch function), and a fired trigger_once is freed.  On the door's own
+   leg the trigger must come first: the leg is cut where it first meets the door (a
+   trigger on the far side, like door *17's opener *18, does not count). */
+static qboolean WiredIntel_CorridorFiresDoorTrigger( const gentity_t *door, const vec3_t from,
+                                                     const vec3_t *points, int upto ) {
+    gentity_t *t = NULL;
+    vec3_t     cut;
+    float      doorAt = 1.0f;
+    if ( !door->targetname || !door->targetname[0] ) return qfalse;
+    {
+        const float *p0 = ( upto == 0 ) ? from : points[upto - 1];
+        WiredIntel_SweptSegmentEntry( p0, points[upto], door->r.absmin, door->r.absmax, &doorAt );
+        VectorSubtract( points[upto], p0, cut );
+        VectorMA( p0, doorAt, cut, cut );
+    }
+    while ( ( t = G_Find( t, FOFS( target ), door->targetname ) ) != NULL ) {
+        int j;
+        if ( !t->inuse || !t->touch ) continue;
+        if ( !G_ClassnameIs( t, "trigger_once" ) && !G_ClassnameIs( t, "trigger_multiple" ) ) continue;
+        for ( j = 0; j <= upto; j++ ) {
+            const float *p0 = ( j == 0 ) ? from : points[j - 1];
+            const float *p1 = ( j == upto ) ? cut : points[j];
+            if ( WiredIntel_SweptSegmentHitsBox( p0, p1, t->r.absmin, t->r.absmax ) ) {
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                    "shut door %d: corridor leg %d crosses its trigger %d first -> open on arrival\n",
+                    (int)( door - g_entities ), j, (int)( t - g_entities ) );
+                return qtrue;
+            }
+        }
+    }
+    return qfalse;
+}
+
 static int WiredIntel_CorridorShutDoorExcept( const vec3_t from, const vec3_t *points, int count,
                                               const gentity_t *except ) {
     int e;
@@ -6444,6 +6492,8 @@ static int WiredIntel_CorridorShutDoorExcept( const vec3_t from, const vec3_t *p
             const float *p0 = ( i == 0 ) ? from : points[i - 1];
             const qboolean live = WiredIntel_SweptSegmentHitsBox( p0, points[i], door->r.absmin, door->r.absmax );
             if ( live || ( openStopCrossing && WiredIntel_SweptSegmentHitsBox( p0, points[i], omin, omax ) ) ) {
+                if ( WiredIntel_CorridorFiresDoorTrigger( door, from, points, i ) )
+                    break;   /* opened on the way: not a barrier on this corridor */
                 Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
                     "shut door %d hit on leg %d (%.0f %.0f %.0f)->(%.0f %.0f %.0f) at its %s box (%.0f %.0f %.0f)-(%.0f %.0f %.0f)\n",
                     e, i, p0[0], p0[1], p0[2], points[i][0], points[i][1], points[i][2],
