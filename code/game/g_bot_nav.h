@@ -148,6 +148,14 @@ typedef struct botNavState_s {
      * the cheap pre-filter, the corridor-crossing test is the decision. See
      * BotNav_NeedsRepath and Nav_CorridorTouchesWorldChange. */
     unsigned int worldGen;
+    /* Corner hold, latched by BotNav_MoveToGoal when the bot stalls head-on with
+     * no side step and the waypoint just behind the cursor was retired by the
+     * advance radius alone.  While cornerHoldRadius > 0 the advance loop retires
+     * a waypoint only once the agent is within that radius of it (the hull's half
+     * width) or past the plane closing its incoming leg; it is released once the
+     * agent is farther than the advance radius from cornerHoldOrigin. */
+    vec3_t      cornerHoldOrigin;
+    float       cornerHoldRadius;
 } botNavState_t;
 
 /*

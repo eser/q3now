@@ -32,6 +32,8 @@ LOG_DECLARE_CHANNEL( ch_botnav_swim, "botlib.nav.swim" );
 LOG_DECLARE_CHANNEL( ch_botnav_bridge, "botlib.nav.bridge" );
 /* Monster/nav follower detail; `log botlib.nav.follower debug` turns it on. */
 LOG_DECLARE_CHANNEL( ch_botnav_follower, "botlib.nav.follower" );
+/* Corner-hold latch set/release; `log botlib.nav.corner debug` turns it on. */
+LOG_DECLARE_CHANNEL( ch_botnav_corner, "botlib.nav.corner" );
 
 /* One nav state per client slot. */
 botNavState_t botNavStates[MAX_CLIENTS];
@@ -1269,6 +1271,37 @@ static const char *Nav_BridgeFloorUnready( const vec3_t lip, const vec3_t dest, 
 }
 
 /*
+ * Nav_WaypointPassed — has the agent at 'origin' actually got past waypoint
+ * 'idx'?  True within 'radius' of it, or past the plane through it that closes
+ * its incoming leg (for the first waypoint, which has none, the plane opening
+ * its outgoing leg).  The advance radius alone does not answer this at a corner:
+ * a waypoint 29u away across a concave corner is inside the 32u radius while the
+ * straight line to the next one runs into the wall the corner turns around.
+ */
+static qboolean Nav_WaypointPassed( const botNavState_t *bn, int idx,
+                                    const vec3_t origin, float radius )
+{
+    vec3_t toAgent, leg;
+    VectorSubtract( origin, bn->path.positions[idx], toAgent );
+    if ( VectorLength( toAgent ) <= radius ) {
+        return qtrue;
+    }
+    if ( idx > 0 ) {
+        VectorSubtract( bn->path.positions[idx], bn->path.positions[idx - 1], leg );
+    } else if ( idx + 1 < bn->path.count ) {
+        VectorSubtract( bn->path.positions[idx + 1], bn->path.positions[idx], leg );
+    } else {
+        return qfalse;
+    }
+    leg[2] = 0.0f;
+    toAgent[2] = 0.0f;
+    if ( VectorLengthSquared( leg ) <= 0.0f ) {
+        return qfalse;
+    }
+    return DotProduct( toAgent, leg ) >= 0.0f ? qtrue : qfalse;
+}
+
+/*
 =================
 BotNav_Steer — client-agnostic steering core (see g_bot_nav.h)
 
@@ -1561,6 +1594,21 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
         float dynamic = speed * 0.15f;  /* 0.15s ≈ 1.5 × 100ms tick */
         if ( dynamic > advanceRadius ) advanceRadius = dynamic;
 
+        /* A corner hold (see botNavState_t) lasts while the agent is still at the
+         * corner it stalled on; once it is farther than the base radius from
+         * there, the corner is behind it or abandoned and the plain test returns. */
+        if ( bn->cornerHoldRadius > 0.0f ) {
+            vec3_t away;
+            VectorSubtract( origin, bn->cornerHoldOrigin, away );
+            if ( VectorLength( away ) > baseRadius ) {
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_corner),
+                         "client %d corner hold released at (%.0f %.0f %.0f), held from (%.0f %.0f %.0f)\n",
+                         cn, origin[0], origin[1], origin[2], bn->cornerHoldOrigin[0],
+                         bn->cornerHoldOrigin[1], bn->cornerHoldOrigin[2] );
+                bn->cornerHoldRadius = 0.0f;
+            }
+        }
+
         /* Walk forward through waypoints that are already "behind" us. */
         while ( bn->pathIdx < bn->path.count - 1 ) {
             vec3_t toWp;
@@ -1578,7 +1626,11 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                 break;
             }
             VectorSubtract( bn->path.positions[bn->pathIdx], origin, toWp );
-            if ( VectorLength( toWp ) <= advanceRadius ) {
+            /* Under a corner hold the radius only narrows the choice: a waypoint
+             * inside it is retired once the agent has also got past it. */
+            if ( VectorLength( toWp ) <= advanceRadius &&
+                 ( bn->cornerHoldRadius <= 0.0f ||
+                   Nav_WaypointPassed( bn, bn->pathIdx, origin, bn->cornerHoldRadius ) ) ) {
                 if ( nav_botdebug.integer ) {
                     qboolean isOmc = (bn->path.flags[bn->pathIdx] & NAV_PATHFLAG_OFFMESH_CON)
                                      ? qtrue : qfalse;
@@ -2746,6 +2798,36 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
                         }
                     }
                 }
+                }
+                /* CORNER HOLD.  No side step clears the face, and the waypoint just
+                 * behind the cursor was retired by the advance radius while the bot
+                 * never got past it: the straight line to the waypoint after it is
+                 * what ran into this face.  Measured on e1m1 (pit seed 1341): stepping
+                 * off the plat at (752,529,104), wp 0 (740,526) and wp 1 (724,536,
+                 * 29u away round the corner) were retired on the same tick, the bot
+                 * steered (-0.48,0.88) at wp 2 (656,706) into the wall and the open
+                 * t8 leaf, and a timer repath re-retired both every time.  Step the
+                 * cursor back to the waypoint not yet passed and hold that test until
+                 * the bot has left this spot, so repaths keep it too. */
+                if ( !found && bn->cornerHoldRadius <= 0.0f &&
+                     bn->pathIdx > 0 && bn->pathIdx < bn->path.count ) {
+                    int back = bn->pathIdx;
+                    while ( back > 0 &&
+                            !( bn->path.flags[back - 1] & NAV_PATHFLAG_OFFMESH_CON ) &&
+                            !Nav_WaypointPassed( bn, back - 1, bs->origin, self->r.maxs[0] ) ) {
+                        back--;
+                    }
+                    if ( back != bn->pathIdx ) {
+                        Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_corner),
+                                 "cl=%d corner hold at (%.0f %.0f %.0f): wp %d -> %d (%.0f %.0f %.0f), face n=(%.2f %.2f) ent=%d\n",
+                                 bs->client, bs->origin[0], bs->origin[1], bs->origin[2],
+                                 bn->pathIdx, back, bn->path.positions[back][0],
+                                 bn->path.positions[back][1], bn->path.positions[back][2],
+                                 tr.plane.normal[0], tr.plane.normal[1], tr.entityNum );
+                        VectorCopy( bs->origin, bn->cornerHoldOrigin );
+                        bn->cornerHoldRadius = self->r.maxs[0];
+                        bn->pathIdx = back;
+                    }
                 }
                 if ( !found && nav_botdebug.integer ) {
                     /* Offsets 4..24 step 4, preferred side first: "LFLF..." reads pairs. */
