@@ -5253,6 +5253,73 @@ static qboolean BotStrafeJumpTrackOnMesh( const bot_state_t *bs, const vec3_t fl
 	return qtrue;
 }
 
+/* Headroom at a ground launch: a hop whose rising body meets a wall face that a
+   walking body passes under stops dead against it.  Measured on e1m1 at the
+   doorway west of door 195 (lintel at x 1023): a launch at x 1079 struck the
+   lintel face and cost 1.65 s.  Sweep the player hull over the hop at ground
+   level (walk) and at one stair step up (step, as the hazard check above);
+   when the step hull stops more than 64u (two hull widths) short of the walk
+   hull, follow the jump arc in 8 legs and refuse unless its first contact is
+   a ceiling.  A shadow over 278 lane launches found three with the gap over
+   64u (160-196u) and the next largest at 30u, a hop that meets a wall near
+   its landing after the floor drops away; that hop pays, and refusing it lost
+   time.  Of the three, the launch at x 1053 met the lintel's underside: the
+   body passed under it with a ceiling bump at full speed, and refusing it cost
+   0.20-0.35 s further on.  Not covered: a launch at (-150, 2317) heading north
+   into an opening about one hull high struck its face (1.55 s), but swept
+   chords along the arc, 8 legs or 16 ms steps alike, meet that opening's
+   underside first and read a ceiling; the real body reached the face only by
+   sliding up along it.  A hull already inside the opening starts solid and
+   gives no opinion. */
+static qboolean BotStrafeJumpHeadroom( const bot_state_t *bs, const vec3_t flatvel, float speed )
+{
+	vec3_t  mins = { -15.0f, -15.0f, MINS_Z }, maxs = { 15.0f, 15.0f, 32.0f };
+	vec3_t  dir, a, b, p0, p1;
+	vec3_t  arcN = { 0.0f, 0.0f, 0.0f };
+	trace_t tr;
+	float   grav, hop, stepReach, walkReach, arcF = 1.0f, arcH = 0.0f;
+	int     k, arcK = 0;
+	qboolean stepSolid, refuse;
+	if ( speed <= 0.0f ) return qtrue;
+	grav = bs->cur_ps.gravity > 0 ? (float)bs->cur_ps.gravity : 800.0f;
+	hop  = speed * ( 2.0f * JUMP_VELOCITY / grav );
+	VectorScale( flatvel, 1.0f / speed, dir );
+	dir[2] = 0.0f;
+	VectorCopy( bs->origin, a ); a[2] += 18.0f;	/* STEPSIZE */
+	VectorMA( a, hop, dir, b );
+	trap_Trace( &tr, a, mins, maxs, b, bs->entitynum, MASK_PLAYERSOLID );
+	stepReach = tr.fraction * hop;
+	stepSolid = tr.startsolid ? qtrue : qfalse;
+	VectorCopy( bs->origin, a ); a[2] += 1.0f;
+	VectorMA( a, hop, dir, b );
+	trap_Trace( &tr, a, mins, maxs, b, bs->entitynum, MASK_PLAYERSOLID );
+	walkReach = tr.fraction * hop;
+	/* the jump arc in 8 legs; first contact: leg, fraction, height, normal */
+	VectorCopy( bs->origin, p0 ); p0[2] += 1.0f;
+	for ( k = 1; k <= 8; k++ ) {
+		float d = hop * (float)k / 8.0f, t = d / speed;
+		float h = JUMP_VELOCITY * t - 0.5f * grav * t * t;
+		VectorMA( bs->origin, d, dir, p1 );
+		p1[2] += 1.0f + h;
+		trap_Trace( &tr, p0, mins, maxs, p1, bs->entitynum, MASK_PLAYERSOLID );
+		if ( tr.startsolid || tr.fraction < 1.0f ) {
+			arcK = k; arcF = tr.fraction; arcH = tr.endpos[2] - bs->origin[2];
+			VectorCopy( tr.plane.normal, arcN );
+			break;
+		}
+		VectorCopy( p1, p0 );
+	}
+	refuse = ( !stepSolid && walkReach - stepReach > 64.0f &&
+	           arcK > 0 && arcN[2] > -0.7f ) ? qtrue : qfalse;
+	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
+		"cl=%d SJ-HEADROOM %s at (%.1f %.1f %.1f) v=%.0f hop=%.0f dir=(%.2f %.2f) step=%.1f%s walk=%.1f "
+		"arc=%d/8 f=%.2f h=%.1f n=(%.2f %.2f %.2f)\n",
+		bs->client, refuse ? "refuse" : "ok", bs->origin[0], bs->origin[1], bs->origin[2],
+		speed, hop, dir[0], dir[1], stepReach, stepSolid ? "S" : "", walkReach,
+		arcK, arcF, arcH, arcN[0], arcN[1], arcN[2] );
+	return refuse ? qfalse : qtrue;
+}
+
 void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
 {
 	float skill, speed, angle;
@@ -5365,6 +5432,10 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
 	if ( !BotStrafeJumpViewAligned( bs, sjAngles ) ) {
 		/* not facing the heading yet: the nav view target turns the bot toward
 		   the route (within a few degrees of sjAngles); its EA_Move stays. */
+		return;
+	}
+	if ( !BotStrafeJumpHeadroom( bs, flatvel, speed ) ) {
+		bs->strafejump_side = 0;
 		return;
 	}
 	VectorCopy( sjAngles, bs->ideal_viewangles );
