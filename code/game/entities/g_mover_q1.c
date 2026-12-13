@@ -811,9 +811,21 @@ void SP_q1_func_plat( gentity_t *ent ) {
 		ent->use          = Q1_Plat_TargetedUse;
 		trap_LinkEntity( ent );
 	} else {
-		/* Q3_SpawnPlatTrigger uses pos1 — always bottom after the swap above.
-		   PLAT_LOW_TRIGGER=1 is a legacy no-op (bottom IS the Q1 default). */
+		/* Q3_SpawnPlatTrigger uses pos1 — always bottom after the swap above. */
 		Q3_SpawnPlatTrigger( ent );
+	}
+	/* Q1 holds a plat at the top only through its inside trigger (plats.qc
+	   plat_center_touch: "self.nextthink = self.ltime + 1"); the plat body has no
+	   touch.  With PLAT_LOW_TRIGGER that trigger is the bottom 8 units only
+	   (plat_spawn_inside_trigger: tmax_z = tmin_z + 8), so a rider standing on top
+	   never touches it and the plat goes down 3 s after plat_hit_top.  The shared
+	   Q3_Touch_Plat (kept: bots read it as the rideable-plat marker) would hold it
+	   up for as long as someone stands on it.  Measured on e1m1 lift *22: a bot
+	   that reached the top with secret door t8 shut stood there to the end of the
+	   run.  Plats without the flag keep the rider hold, which stands in for Q1's
+	   full-travel inside trigger. */
+	if ( ent->spawnflags & PLAT_LOW_TRIGGER ) {
+		ent->flags |= FL_PLAT_NO_RIDER_HOLD;
 	}
 	/* DIAG Bug 3 — remove after fix */
 	Com_Log( SEV_TRACE, LOG_CH(ch_game),

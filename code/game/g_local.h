@@ -47,6 +47,7 @@
 #define FL_NO_BOTS				0x00001000	// spawn point not for bot use
 #define FL_NO_HUMANS			0x00002000	// spawn point just for bots
 #define FL_FORCE_GESTURE		0x00004000	// force gesture on client
+#define FL_PLAT_NO_RIDER_HOLD	0x00008000	// plat returns after its wait even with a rider (Q1 PLAT_LOW_TRIGGER)
 
 // movers are things like doors, plats, buttons, etc
 typedef enum {

@@ -1130,6 +1130,9 @@ void Q3_Touch_Plat( gentity_t *ent, gentity_t *other, trace_t *trace ) {
 	if ( !other->client || other->client->ps.stats[STAT_HEALTH] <= 0 ) {
 		return;
 	}
+	if ( ent->flags & FL_PLAT_NO_RIDER_HOLD ) {
+		return;
+	}
 
 	// delay return-to-pos1 by one second
 	if ( ent->moverState == MOVER_POS2 ) {
