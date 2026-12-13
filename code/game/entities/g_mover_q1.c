@@ -300,9 +300,15 @@ Permanent slot layout:
   pos2      = fully-open after phase 2 (sideways + forward)
 =================
 */
-static void Q1_SecretDoor_Move( gentity_t *ent, const vec3_t from, const vec3_t to ) {
-	vec3_t p1, p2, delta;
+static void Q1_SecretDoor_Move( gentity_t *ent, const vec3_t fromIn, const vec3_t toIn ) {
+	vec3_t p1, p2, from, to, delta;
 	float  len;
+	/* The callers pass ent->pos1 / ent->pos2 themselves as endpoints, and both are
+	   overwritten below: read the endpoints before anything is written. Without the
+	   copies the two closing legs computed a zero length, ran in 1 ms, and the last
+	   one relinked the door shut without pushing whoever stood in its slot. */
+	VectorCopy( fromIn, from );
+	VectorCopy( toIn, to );
 	VectorCopy( ent->pos1, p1 );
 	VectorCopy( ent->pos2, p2 );
 	VectorCopy( from, ent->pos1 );
