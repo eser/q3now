@@ -175,8 +175,23 @@ extern vmCvar_t bot_fastchat;
 extern vmCvar_t bot_nochat;
 extern vmCvar_t bot_testrchat;
 
-//check and apply strafejump during navigation
-void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult );
+//strafejump during navigation: Check decides and keeps the strafejump_* state,
+//Perform issues the decided input (view target, forward + jump)
+typedef enum {
+	SJ_NONE,     // no strafe-jump input this think
+	SJ_AIR,      // airborne: keep steering the current hop
+	SJ_BRIDGE,   // grounded with no nav direction: hold the last heading
+	SJ_LAUNCH    // grounded: launch a hop
+} bot_sjkind_t;
+
+typedef struct {
+	bot_sjkind_t kind;
+	vec3_t       angles;   // view target for the hop
+	float        speed;    // horizontal speed at the decision (SJ_LAUNCH)
+} bot_strafejump_t;
+
+void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult, bot_strafejump_t *sj );
+void BotStrafeJumpPerform( bot_state_t *bs, const bot_strafejump_t *sj );
 
 extern bot_goal_t ctf_redflag;
 extern bot_goal_t ctf_blueflag;

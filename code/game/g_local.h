@@ -1484,6 +1484,7 @@ void         trap_Nav_UpdateCrowd( float deltaTime );
 qboolean     trap_Nav_IsReady( void );
 qboolean     trap_Nav_IsBaking( void );
 qboolean     trap_Nav_SetLinkBlocked( navPolyRef_t linkRef, int blocked );
+int          trap_Nav_IslandSize( const vec3_t pos );
 
 /* Crowd promotion hand-off (GAME_API_VERSION 11). The engine says who is promotable and moves
  * agents in and out of its crowd; the game decides what a promoted agent is. */

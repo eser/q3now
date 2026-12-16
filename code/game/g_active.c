@@ -4,6 +4,7 @@
 //
 
 #include "g_local.h"
+#include "wired/bots/g_bot_motionsim.h"
 LOG_DECLARE_CHANNEL( ch_game, "game" );
 
 
@@ -1094,6 +1095,9 @@ void ClientThink_real( gentity_t *ent ) {
 			}
 			ent->client->ps.pm_type = PM_INTERMISSION;
 		}
+	}
+	if ( ent->r.svFlags & SVF_BOT ) {
+		G_BotMotionSim_Frame( ent, &pm );
 	}
 	Pmove (&pm);
 

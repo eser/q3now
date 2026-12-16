@@ -1653,7 +1653,7 @@ Callers must treat a degenerate origin as NO VERDICT — never as "reachable", w
 would resurrect the false-positive class the route-relevance pass exists to kill.
 ==================
 */
-static qboolean WiredIntel_OriginIsDegenerate( const vec3_t from, const vec3_t to ) {
+static qboolean WiredIntel_OriginIsDegenerateDraw( const vec3_t from, const vec3_t to ) {
     static navPath_t s_degen;   /* ~7 KB — file-static, single-threaded think */
     int  i;
 
@@ -1680,6 +1680,29 @@ static qboolean WiredIntel_OriginIsDegenerate( const vec3_t from, const vec3_t t
         }
     }
     return qtrue;   /* nothing on the mesh was reachable from here */
+}
+
+/* Walk-island size below which a pose counts as a severed fragment: the engine's
+   goal-floor preference calls a floor of fewer than 5 polys "small"
+   (NAV_PREF_ISLAND_SMALL); the same identity, not a tuned value. */
+#define WI_NAV_ISLAND_SMALL 5
+
+/* DEGEN staging: the random draws always run (the LCG stream they share with
+   monster patrol goals stays byte-identical), and the verdict comes from the
+   draw (byIsland = qfalse) or from the deterministic walk-island size of the
+   same pose (G_NAV_ISLAND_SIZE; -1 = no navmesh, never degenerate).  Both are
+   logged, unthrottled, per call site. */
+static qboolean WiredIntel_OriginIsDegenerate( const vec3_t from, const vec3_t to,
+                                               int client, const char *site,
+                                               qboolean byIsland ) {
+    const qboolean draw   = WiredIntel_OriginIsDegenerateDraw( from, to );
+    const int      island = trap_Nav_IslandSize( from );
+    const qboolean isSmall = ( island >= 0 && island < WI_NAV_ISLAND_SMALL );
+    Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+        "cl=%d DEGEN-SHADOW site=%s old=%d island=%d by=%s at (%.0f %.0f %.0f)\n",
+        client, site, draw ? 1 : 0, island, byIsland ? "island" : "draw",
+        from[0], from[1], from[2] );
+    return byIsland ? isSmall : draw;
 }
 
 static qboolean WiredIntel_PathReaches( const vec3_t from, const vec3_t to ) {
@@ -3738,7 +3761,7 @@ static qboolean WiredIntel_FindBlockingGateButtons( bot_state_t *bs, const vec3_
                     qboolean poseDegenerate = qfalse;
                     if ( nbtn > 0 ) {
                         const beliefInteractable_t *ir0 = Belief_Interactable( bs, 0 );
-                        if ( ir0 && WiredIntel_OriginIsDegenerate( bs->origin, ir0->origin ) ) {
+                        if ( ir0 && WiredIntel_OriginIsDegenerate( bs->origin, ir0->origin, bs->client, "gate", qtrue ) ) {
                             poseDegenerate = qtrue;
                             if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
                                 static float s_degenLog[MAX_CLIENTS];
@@ -3958,6 +3981,49 @@ qboolean WiredIntel_TrySetActivationGoal( bot_state_t *bs, const vec3_t goalOrig
        run-jump and confirms the press; do NOT also stamp an LTG_GETITEM walk-on
        goal that would fight it.  Report the gate as being handled. */
     if ( bs->sequencedGoal.active && bs->sequencedGoal.sequenceId == WI_JUMPTOUCH_SEQUENCE_ID ) {
+#if FEAT_RECAST_NAVMESH
+        /* ── HELD JUMP-TOUCH LAUNCH RE-VALIDATION ─────────────────────────────
+           CLASS RULE: a held plan is re-checked against the agent's CURRENT pose by
+           the same rule that admitted it, and dies when that rule fails for good.
+
+           The launch foot is, by construction, where the PLAIN corridor from the
+           installing pose ended (WiredIntel_PathFrontier), so from that pose the
+           corridor to it is complete.  If the bot is moved — a harness placement, a
+           fall into a pit, a knock-back — the held launch can stop being reachable
+           while the plan lives on: the follower walks a PARTIAL corridor toward the
+           nearest frontier, and only the SEQ watchdog ends it, after the bot has
+           stalled there for its full window.  Measured on e1m1 (SL build, plans
+           armed at 9.7-12.1 s, harness placement at 14.65 s): every one of the 8
+           plans that died that way read partial on every sample from 14.7 s until
+           the watchdog (tpW at 26.5 s, tp17 18.8 s, the 6 pit seeds 25.9-26.5 s),
+           and none of the 39 held jump-touches that went on to press ever read
+           partial.  The persistence window is the walk-on retire's (below), for the
+           same reason: one partial read can be a transient.  An install from the
+           new pose recomputes the launch as that pose's frontier, so the retire
+           cannot hand the detector back the same stale launch. */
+        {
+            botSequencedGoal_t *sg = &bs->sequencedGoal;
+            if ( sg->cursor == 0 && sg->steps[0].type == SEQ_STEP_JUMP_TOUCH ) {
+                static navPath_t s_launchProbe;   /* ~7 KB -- file-static, single-threaded think */
+                const int n = trap_Nav_FindPath( bs->origin, sg->steps[0].point,
+                                                 WI_NAV_AGENT_PLAYER, &s_launchProbe );
+                if ( n <= 0 || !( n & NAV_FINDPATH_PARTIAL ) ) {
+                    sg->heldStaleSince = 0;   /* reachable, or unknown: not evidence */
+                } else if ( !sg->heldStaleSince ) {
+                    sg->heldStaleSince = level.time;
+                } else if ( level.time - sg->heldStaleSince >= 2000 ) {
+                    Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                        "cl=%d gate door=%d jump-touch launch (%.0f %.0f %.0f) unreachable for %dms\n",
+                        bs->client, sg->steps[0].moverEntitynum, sg->steps[0].point[0],
+                        sg->steps[0].point[1], sg->steps[0].point[2],
+                        level.time - sg->heldStaleSince );
+                    /* The plan-died retire below drops the queue on this same think. */
+                    WiredIntel_SequencedGoalAbort( bs, "jump-touch launch unreachable from here" );
+                }
+            }
+        }
+        if ( bs->sequencedGoal.active && bs->sequencedGoal.sequenceId == WI_JUMPTOUCH_SEQUENCE_ID )
+#endif
         return qtrue;
     }
 
@@ -4803,7 +4869,7 @@ void WiredIntel_DefensiveCombat( bot_state_t *bs ) {
                unchanged.  The second argument is unused by the predicate (the verdict
                is a pose property); the goal is passed so the call site still reads as
                "can I get from here toward what I am doing". */
-            held = WiredIntel_OriginIsDegenerate( bs->origin, bs->teamgoal.origin );
+            held = WiredIntel_OriginIsDegenerate( bs->origin, bs->teamgoal.origin, bs->client, "aim", qfalse );
         }
         if ( !held ) {
             BotAimAtEnemy( bs );

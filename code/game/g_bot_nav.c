@@ -1181,6 +1181,38 @@ void BotNav_Shutdown( int clientNum )
 BotNav_NeedsRepath — decide whether to request a new path
 =================
 */
+/*
+=================
+Dry steering (motion-planner measurement)
+
+BotNav_SteerDry runs the steering core on a copy of a bot's nav state at a
+given game time, with no effect outside the copy: no prints, no link-memory
+writes, no navmesh queries.  A step that would repath, or end a transit (which
+reports to link memory), stops there and is marked truncated.
+=================
+*/
+int navFindPaths;   /* FindPath calls (measurement: cost per rollout) */
+static int navDry;
+static int navDryTime;
+static int navDryTruncated;
+
+static int Nav_Now( void ) {
+    return navDry ? navDryTime : level.time;
+}
+
+static void QDECL NavPrint( int type, char *fmt, ... ) FORMAT_PRINTF(2, 3);
+static void QDECL NavPrint( int type, char *fmt, ... ) {
+    char    str[2048];
+    va_list ap;
+    if ( navDry ) return;
+    va_start( ap, fmt );
+    vsnprintf( str, sizeof( str ), fmt, ap );
+    va_end( ap );
+    BotAI_Print( type, "%s", str );
+}
+
+#define NAV_LOG( sev, ch, ... ) do { if ( !navDry ) Com_Log( sev, ch, __VA_ARGS__ ); } while ( 0 )
+
 static qboolean BotNav_NeedsRepath( botNavState_t *bn, const vec3_t goal )
 {
     /* 'bn' is mutable because the world-gen test below RETIRES a mismatch it has
@@ -1189,7 +1221,7 @@ static qboolean BotNav_NeedsRepath( botNavState_t *bn, const vec3_t goal )
     if ( bn->path.count == 0 ) return qtrue;
 
     /* Time-based repath interval. */
-    float now = (float)level.time * 0.001f;   /* game time, like every bot timer (ai_main.c floattime) */
+    float now = (float)Nav_Now() * 0.001f;   /* game time, like every bot timer (ai_main.c floattime) */
     if ( now >= bn->repathTime ) return qtrue;
 
     /* Goal has moved significantly. */
@@ -1323,9 +1355,9 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
      * bot's world position on the same debug stream as the repath lines. Uses
      * level.time (the sim clock the harness pins via fixedtime) so the cadence
      * is deterministic. Reuses the existing nav_botdebug gate — no new cvar. */
-    if ( nav_botdebug.integer && level.time - bn->lastPosLogTime >= 1000 ) {
-        bn->lastPosLogTime = level.time;
-        BotAI_Print( PRT_MESSAGE,
+    if ( nav_botdebug.integer && Nav_Now() - bn->lastPosLogTime >= 1000 ) {
+        bn->lastPosLogTime = Nav_Now();
+        NavPrint( PRT_MESSAGE,
             "[BOTNAV] client %d pos (%.0f %.0f %.0f)\n",
             cn, origin[0], origin[1], origin[2] );
     }
@@ -1340,7 +1372,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
     }
 
     /* ── Stuck detection (repath) ───────────────────────────────────────── */
-    float now = (float)level.time * 0.001f;   /* game time, like every bot timer (ai_main.c floattime) */
+    float now = (float)Nav_Now() * 0.001f;   /* game time, like every bot timer (ai_main.c floattime) */
     /* SAME CLASS as the cursor-advance guard below: this is FREE-WALK progress
      * bookkeeping, and it cannot measure a traversal that takes time.  During an
      * off-mesh transit the agent is under the LINK's physics, not its own steering
@@ -1407,7 +1439,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
             } else if ( now >= bn->goalAbortDeadline ) {
                 /* Stuck too long — abort goal. */
                 if ( nav_botdebug.integer ) {
-                    BotAI_Print( PRT_MESSAGE,
+                    NavPrint( PRT_MESSAGE,
                         "[BOTNAV] client %d stuck, aborting goal\n", cn );
                 }
                 bn->path.count = 0;
@@ -1431,7 +1463,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
         if ( bn->path.count == 0 ) {
             reason = "new";
         } else {
-            float nowDbg = (float)level.time * 0.001f;
+            float nowDbg = (float)Nav_Now() * 0.001f;
             if ( nowDbg >= bn->repathTime ) {
                 reason = "timer";
             } else {
@@ -1451,7 +1483,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
 
         /* trap takes non-const vec3_t but only reads the query points; the
          * const cast keeps this core's inputs read-only without a copy. */
-        int n = trap_Nav_FindPath( (vec_t *)origin, (vec_t *)goalOrigin, bn->agentType, &bn->path );
+        int n = ( navFindPaths++, trap_Nav_FindPath( (vec_t *)origin, (vec_t *)goalOrigin, bn->agentType, &bn->path ) );
         if ( n <= 0 ) {
             /* Path query failed — signal failure. */
             bn->path.count = 0;
@@ -1473,13 +1505,17 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                 int door = -1;
                 const int at = Nav_PathShutDoorLink( bn, &door );
                 if ( at < 0 ) break;
+                if ( navDry ) {
+                    navDryTruncated = 1;   /* blocking the link writes link memory and the navmesh */
+                    return;
+                }
                 if ( !Nav_LinkMemBlockNow( bn->path.polyrefs[at], bn->path.positions[at] ) ) break;
-                Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_follower),
+                NAV_LOG( SEV_DEBUG, LOG_CH(ch_botnav_follower),
                     "cl=%d LINK-BLOCK-SHUT ref=%u entry=(%.0f %.0f %.0f) inside shut door %d (%s); replanning\n",
                     cn, (unsigned)bn->path.polyrefs[at], bn->path.positions[at][0],
                     bn->path.positions[at][1], bn->path.positions[at][2], door,
                     g_entities[door].targetname ? g_entities[door].targetname : "-" );
-                n = trap_Nav_FindPath( (vec_t *)origin, (vec_t *)goalOrigin, bn->agentType, &bn->path );
+                n = ( navFindPaths++, trap_Nav_FindPath( (vec_t *)origin, (vec_t *)goalOrigin, bn->agentType, &bn->path ) );
                 if ( n <= 0 ) {
                     bn->path.count = 0;
                     out->failure = qtrue;
@@ -1508,7 +1544,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                         break;
                     }
                 }
-                BotAI_Print( PRT_MESSAGE,
+                NavPrint( PRT_MESSAGE,
                     "[BOTNAV] client %d repath (reason: %s) "
                     "O=(%.0f,%.0f,%.0f) -> G=(%.0f,%.0f,%.0f): %d pts%s\n",
                     cn, reason,
@@ -1522,7 +1558,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
             if ( nav_botdebug.integer >= 2 ) {
                 int dbi;
                 for ( dbi = 0; dbi < bn->path.count; dbi++ ) {
-                    BotAI_Print( PRT_MESSAGE,
+                    NavPrint( PRT_MESSAGE,
                         "[BOTNAV]   wp %d: (%.0f,%.0f,%.0f) flags=0x%02x%s\n",
                         dbi,
                         bn->path.positions[dbi][0],
@@ -1601,7 +1637,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
             vec3_t away;
             VectorSubtract( origin, bn->cornerHoldOrigin, away );
             if ( VectorLength( away ) > baseRadius ) {
-                Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_corner),
+                NAV_LOG( SEV_DEBUG, LOG_CH(ch_botnav_corner),
                          "client %d corner hold released at (%.0f %.0f %.0f), held from (%.0f %.0f %.0f)\n",
                          cn, origin[0], origin[1], origin[2], bn->cornerHoldOrigin[0],
                          bn->cornerHoldOrigin[1], bn->cornerHoldOrigin[2] );
@@ -1634,7 +1670,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                 if ( nav_botdebug.integer ) {
                     qboolean isOmc = (bn->path.flags[bn->pathIdx] & NAV_PATHFLAG_OFFMESH_CON)
                                      ? qtrue : qfalse;
-                    BotAI_Print( PRT_MESSAGE,
+                    NavPrint( PRT_MESSAGE,
                         "[BOTNAV] client %d wp %d reached (flags=0x%02x%s)\n",
                         cn, bn->pathIdx,
                         (unsigned)bn->path.flags[bn->pathIdx],
@@ -1700,7 +1736,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
             static float transitLogTime[MAX_GENTITIES];
             if ( now >= transitLogTime[cn] ) {
                 transitLogTime[cn] = now + 0.5f;
-                BotAI_Print( PRT_MESSAGE,
+                NavPrint( PRT_MESSAGE,
                     "[BOTNAV] client %d OMC_TRANSIT: distToDest=%.0f pastPlane=%.0f (arrive eps=%.0f)\n",
                     cn, distToDest, pastPlane, (float)BOT_NAV_OMC_ARRIVE_EPS );
             }
@@ -1721,7 +1757,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
          * that is entered but never completed is exactly the failure this pass
          * targets.  Permanent, on the existing nav_botdebug stream — no new cvar. */
         if ( exitOmc && nav_botdebug.integer ) {
-            BotAI_Print( PRT_MESSAGE,
+            NavPrint( PRT_MESSAGE,
                 "[BOTNAV] client %d OMC_TRANSIT completed at (%.0f,%.0f,%.0f) dest=(%.0f,%.0f,%.0f) mode=%d\n",
                 cn, origin[0], origin[1], origin[2],
                 bn->omcTransitDest[0], bn->omcTransitDest[1], bn->omcTransitDest[2],
@@ -1761,6 +1797,26 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
          * doomed transit ends, never what happens after it, so a transit that would
          * have completed is unaffected and one that would have timed out simply stops
          * wasting the remaining leash. */
+        /* PHYSICALLY FALSIFIED WALK.  A WALK link is carried by the bot's own run
+         * across the floor it entered the link from.  When the bot has left that
+         * floor downward (grounded more than a step below the transit's start) and
+         * the dest sits more than a step above it, no walk can carry it there: the
+         * assertion is false NOW, not after the stall window below.  Same exit as
+         * the bailout (end the transit, repath from here).  A bot that ENTERS a
+         * rising WALK from the low floor keeps its start height, so the WALK-rise
+         * launch case is untouched. */
+        if ( !exitOmc && bn->omcTransitMode == NAV_TM_WALK && velocity && fabs( velocity[2] ) < 1.0f ) {
+            const navAgentParams_t ag = NAV_DEFAULT_AGENT;
+            if ( origin[2] < bn->omcTransitStartPos[2] - ag.maxClimb &&
+                 bn->omcTransitDest[2] - origin[2] > ag.maxClimb ) {
+                if ( nav_botdebug.integer ) {
+                    NavPrint( PRT_MESSAGE,
+                        "[BOTNAV] client %d OMC_TRANSIT WALK falsified: z=%.0f start=%.0f dest=%.0f  releasing\n",
+                        cn, origin[2], bn->omcTransitStartPos[2], bn->omcTransitDest[2] );
+                }
+                exitOmc = qtrue;
+            }
+        }
         if ( !exitOmc ) {
             if ( distToDest < bn->omcBestToDest - BOT_NAV_OMC_ARRIVE_EPS ) {
                 bn->omcBestToDest     = distToDest;
@@ -1768,7 +1824,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
             } else if ( now - bn->omcBestToDestTime >=
                         BOT_NAV_OMC_TRANSIT_TIMEOUT * 0.5f ) {
                 if ( nav_botdebug.integer ) {
-                    BotAI_Print( PRT_MESSAGE,
+                    NavPrint( PRT_MESSAGE,
                         "[BOTNAV] client %d OMC_TRANSIT not closing "
                         "(distToDest=%.0f best=%.0f mode=%d) — releasing\n",
                         cn, distToDest, bn->omcBestToDest,
@@ -1779,12 +1835,16 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
         }
         if ( now >= bn->omcTransitTimeout ) {
             if ( nav_botdebug.integer ) {
-                BotAI_Print( PRT_MESSAGE,
+                NavPrint( PRT_MESSAGE,
                     "[BOTNAV] client %d OMC_TRANSIT timeout, forcing repath\n", cn );
             }
             exitOmc = qtrue;
         }
         if ( exitOmc ) {
+            if ( navDry ) {
+                navDryTruncated = 2;   /* the transit outcome is written to link memory */
+                return;
+            }
             /* TRANSIT-END REPORT — the transit's TRUE closest approach, with the
              * geometry AT that minimum.  Every previous instrument in this arc could
              * only fire at a leg boundary, and in practice that meant entry: a run of
@@ -1792,7 +1852,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
              * sampled per frame, so `d+p` here is NOT forced to ~0 and a reader can
              * tell a genuine mid-transit minimum from an entry sample. */
             if ( nav_botdebug.integer ) {
-                BotAI_Print( PRT_MESSAGE,
+                NavPrint( PRT_MESSAGE,
                     "[BOTNAV] client %d OMC_TRANSIT end %s: minDist=%.0f "
                     "pastPlane=%.0f latSq=%.0f d+p=%.0f mode=%d (arrive eps=%.0f)\n",
                     cn, omcArrived ? "COMPLETED" : "ABANDONED",
@@ -1828,7 +1888,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
             const int linkFlags = ( distToOmc <= BOT_NAV_OMC_APPROACH_DIST )
                 ? trap_Nav_GetPolyAreaFlags( bn->path.polyrefs[curIdx] ) : 0;
             if ( ( linkFlags & NAVPOLY_BRIDGE ) && ( linkFlags & NAVPOLY_OPENABLE_CLOSED ) ) {
-                Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_bridge),
+                NAV_LOG( SEV_DEBUG, LOG_CH(ch_botnav_bridge),
                     "cl=%d BRIDGE-HOLD at (%.0f %.0f %.0f): bridge link %u closed\n",
                     cn, origin[0], origin[1], origin[2], (unsigned)bn->path.polyrefs[curIdx] );
                 out->holdFrame = qtrue;
@@ -1841,7 +1901,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                 const char *why = Nav_BridgeFloorUnready( bn->path.positions[curIdx],
                                                           bn->path.positions[curIdx + 1], where );
                 if ( why ) {
-                    Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_bridge),
+                    NAV_LOG( SEV_DEBUG, LOG_CH(ch_botnav_bridge),
                         "cl=%d BRIDGE-HOLD at (%.0f %.0f %.0f): bridge link %u not ready, %s at (%.0f %.0f %.0f)\n",
                         cn, origin[0], origin[1], origin[2], (unsigned)bn->path.polyrefs[curIdx],
                         why, where[0], where[1], where[2] );
@@ -1892,7 +1952,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                 bn->omcBestToDest     = Distance( origin, bn->omcTransitDest );
                 bn->omcBestToDestTime = now;
                 if ( nav_botdebug.integer ) {
-                    BotAI_Print( PRT_MESSAGE,
+                    NavPrint( PRT_MESSAGE,
                         "[BOTNAV] client %d OMC_TRANSIT entered at (%.0f,%.0f,%.0f) dest=(%.0f,%.0f,%.0f) mode=%d\n",
                         cn, origin[0], origin[1], origin[2],
                         bn->omcTransitDest[0], bn->omcTransitDest[1], bn->omcTransitDest[2],
@@ -1906,7 +1966,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
                 static float approachLogTime[MAX_GENTITIES];
                 if ( now >= approachLogTime[cn] ) {
                     approachLogTime[cn] = now + 0.5f;
-                    BotAI_Print( PRT_MESSAGE,
+                    NavPrint( PRT_MESSAGE,
                         "[BOTNAV] client %d OMC approach: dist=%.0f threshold=%.0f wp=(%.0f,%.0f,%.0f)\n",
                         cn, distToOmc, (float)BOT_NAV_OMC_APPROACH_DIST,
                         bn->path.positions[curIdx][0],
@@ -1992,7 +2052,7 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
         };
         int stIdx = (bn->steeringState >= 0 && bn->steeringState <= 4)
                     ? bn->steeringState : 0;
-        BotAI_Print( PRT_MESSAGE,
+        NavPrint( PRT_MESSAGE,
             "[BOTNAV] client %d frame state=%s wp=%d/(%.0f,%.0f,%.0f)\n",
             cn, steerNames[stIdx], bn->pathIdx,
             bn->path.positions[bn->pathIdx][0],
@@ -2002,6 +2062,207 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
 
     /* Fill the steer direction for the caller to apply. */
     VectorCopy( dir, out->movedir );
+}
+
+/*
+=================
+Dry-steer identity check (motion-planner measurement, see BotNav_SteerDry above)
+
+At a think the planner instrument predicts the bot's state at the next think and
+runs the steering core dry on a copy of the nav state for that state and time,
+with this think's goal.  At the next think the real call is compared with it.
+=================
+*/
+#define NAV_DRY_CLIENTS 8   /* measurement only: the first clients (bots in the lab runs) */
+static struct {
+    int                 valid, time, truncated;
+    vec3_t              goal, origin;
+    botNavSteerResult_t out;
+    botNavState_t       bn;
+} navDryPend[NAV_DRY_CLIENTS];
+
+static struct {
+    int    time, truncated, goalChanged, originSame, outSame, bnSame, bnMask;
+    float  dirDeg;
+} navDryRes[NAV_DRY_CLIENTS];
+
+static vec3_t navDryGoal[NAV_DRY_CLIENTS];
+static vec3_t navDryRealDir[NAV_DRY_CLIENTS];
+static int    navDryGoalTime[NAV_DRY_CLIENTS];
+static botNavState_t navRollBn;
+
+static void BotNav_SteerDryCompare( int cn, const botNavState_t *bn, const vec3_t origin,
+                                    const vec3_t goal, const botNavSteerResult_t *steer )
+{
+    if ( cn < 0 || cn >= NAV_DRY_CLIENTS ) return;
+    if ( navDryPend[cn].valid && navDryPend[cn].time == level.time ) {
+        float d = DotProduct( steer->movedir, navDryPend[cn].out.movedir );
+        if ( d > 1.0f ) d = 1.0f;
+        if ( d < -1.0f ) d = -1.0f;
+        navDryRes[cn].time        = level.time;
+        navDryRes[cn].truncated   = navDryPend[cn].truncated;
+        navDryRes[cn].goalChanged = VectorCompare( goal, navDryPend[cn].goal ) ? 0 : 1;
+        navDryRes[cn].originSame  = VectorCompare( origin, navDryPend[cn].origin );
+        navDryRes[cn].outSame     = memcmp( steer, &navDryPend[cn].out, sizeof( *steer ) ) == 0;
+        navDryRes[cn].bnSame      = memcmp( bn, &navDryPend[cn].bn, sizeof( *bn ) ) == 0;
+        navDryRes[cn].dirDeg      = RAD2DEG( acos( d ) );
+        {
+            const botNavState_t *a = bn, *b = &navDryPend[cn].bn;
+            int m = 0;
+#define NAV_DRYF( bit, f ) if ( memcmp( &a->f, &b->f, sizeof( a->f ) ) ) m |= ( 1 << ( bit ) )
+            NAV_DRYF( 0, path );           NAV_DRYF( 1, pathIdx );         NAV_DRYF( 2, repathTime );
+            NAV_DRYF( 3, lastGoal );       NAV_DRYF( 4, lastPos );         NAV_DRYF( 5, lastMoveTime );
+            NAV_DRYF( 6, goalAbortCheckPos ); NAV_DRYF( 7, goalAbortDeadline ); NAV_DRYF( 8, prevPathCount );
+            NAV_DRYF( 9, prevFirstWp );    NAV_DRYF( 10, steeringState );  NAV_DRYF( 11, omcTransitTimeout );
+            NAV_DRYF( 12, omcTransitRef ); NAV_DRYF( 13, omcFallPhaseB );  NAV_DRYF( 14, omcJumpFired );
+            NAV_DRYF( 15, omcBestToDest ); NAV_DRYF( 16, omcBestToDestTime ); NAV_DRYF( 17, omcMinDist );
+            NAV_DRYF( 18, currentArea );   NAV_DRYF( 19, nextArea );       NAV_DRYF( 20, lastPosLogTime );
+            NAV_DRYF( 21, worldGen );      NAV_DRYF( 22, cornerHoldOrigin ); NAV_DRYF( 23, cornerHoldRadius );
+            NAV_DRYF( 24, omcFallBestToLip ); NAV_DRYF( 25, omcTransitStartPos ); NAV_DRYF( 26, active );
+#undef NAV_DRYF
+            navDryRes[cn].bnMask = m;
+        }
+    }
+    navDryPend[cn].valid = 0;
+    VectorCopy( goal, navDryGoal[cn] );
+    VectorCopy( steer->movedir, navDryRealDir[cn] );
+    navDryGoalTime[cn] = level.time;
+}
+
+/* Route length from origin to goal on the navmesh (pure query).  status: 0 full
+   route, 1 partial (goal not reached), 2 no route, 3 origin not on the mesh
+   (the route's start point is not under the origin).  links[NAV_TM_*] counts the
+   route's off-mesh links by traversal mode (index 0: links without a mode). */
+static navPath_t navRoutePath;
+float BotNav_RouteRemaining( int cn, const vec3_t origin, const vec3_t goal, int *status, int links[6] )
+{
+    int   n, i;
+    float len;
+    for ( i = 0; i < 6; i++ ) links[i] = 0;
+    if ( cn < 0 || cn >= MAX_CLIENTS ) { *status = 2; return -1.0f; }
+    navFindPaths++;
+    n = trap_Nav_FindPath( (vec_t *)origin, (vec_t *)goal, botNavStates[cn].agentType, &navRoutePath );
+    if ( n <= 0 || navRoutePath.count <= 0 ) { *status = 2; return -1.0f; }
+    *status = ( n & NAV_FINDPATH_PARTIAL ) ? 1 : 0;
+    {
+        /* On the mesh: a walkable poly within a step of the feet (origin is 24u up). */
+        vec3_t feet, ext;
+        VectorSet( feet, origin[0], origin[1], origin[2] - 24.0f );
+        VectorSet( ext, 24.0f, 24.0f, 32.0f );
+        if ( !trap_Nav_FindNearestPoly( feet, ext ) ) {
+            *status = 3;                                  /* nothing walkable near the feet */
+        } else {
+            VectorSet( ext, 12.0f, 12.0f, 18.0f );
+            if ( !trap_Nav_FindNearestPoly( feet, ext ) && *status == 0 ) *status = 4;   /* near, not under */
+        }
+    }
+    len = Distance( origin, navRoutePath.positions[0] );
+    for ( i = 1; i < navRoutePath.count; i++ ) {
+        len += Distance( navRoutePath.positions[i - 1], navRoutePath.positions[i] );
+    }
+    for ( i = 0; i < navRoutePath.count; i++ ) {
+        if ( navRoutePath.flags[i] & NAV_PATHFLAG_OFFMESH_CON ) {
+            int m = navRoutePath.traversalMode[i];
+            links[( m >= 1 && m <= 5 ) ? m : 0]++;
+        }
+    }
+    return len;
+}
+
+/* Dump the route last scored by BotNav_RouteRemaining (measurement). */
+void BotNav_RouteDump( int cn, int timeMs, int cand )
+{
+    int i;
+    for ( i = 0; i < navRoutePath.count && i < 24; i++ ) {
+        NAV_LOG( SEV_DEBUG, LOG_CH(ch_botnav_follower),
+                 "cl=%d t=%d route c=%d wp %d (%.0f %.0f %.0f) flags=0x%02x mode=%d\n",
+                 cn, timeMs, cand, i, navRoutePath.positions[i][0], navRoutePath.positions[i][1],
+                 navRoutePath.positions[i][2], (unsigned)navRoutePath.flags[i],
+                 (int)navRoutePath.traversalMode[i] );
+    }
+}
+
+/* This think's steer goal, if the steering core ran this think. */
+qboolean BotNav_LastSteerGoal( int cn, vec3_t goal )
+{
+    if ( cn < 0 || cn >= NAV_DRY_CLIENTS || navDryGoalTime[cn] != level.time ) return qfalse;
+    VectorCopy( navDryGoal[cn], goal );
+    return qtrue;
+}
+
+unsigned int BotNav_WorldGenNow( void )
+{
+    return Nav_WorldGen();
+}
+
+int BotNav_PathIdx( int cn )
+{
+    if ( cn < 0 || cn >= MAX_CLIENTS ) return -1;
+    return botNavStates[cn].pathIdx;
+}
+
+/* This think's real steer direction, if the steering core ran this think. */
+qboolean BotNav_LastSteerDir( int cn, vec3_t dir )
+{
+    if ( cn < 0 || cn >= NAV_DRY_CLIENTS || navDryGoalTime[cn] != level.time ) return qfalse;
+    VectorCopy( navDryRealDir[cn], dir );
+    return qtrue;
+}
+
+/* Closed-loop rollout: a private copy of the nav state stepped dry, think by think. */
+void BotNav_RollBegin( int cn )
+{
+    if ( cn < 0 || cn >= MAX_CLIENTS ) return;
+    memcpy( &navRollBn, &botNavStates[cn], sizeof( navRollBn ) );
+}
+
+/* Returns 0 with the steer direction, or why the rollout must stop:
+   1 link block, 2 transit end, 3 no ground move (suppress/hold/transit/done/failure). */
+int BotNav_RollSteer( int cn, const vec3_t origin, const vec3_t velocity, int timeMs, vec3_t dirOut,
+                      int *pathIdxOut )
+{
+    botNavSteerResult_t out;
+    if ( cn < 0 || cn >= NAV_DRY_CLIENTS ) return 3;
+    navDry = 1;
+    navDryTime = timeMs;
+    navDryTruncated = 0;
+    BotNav_Steer( &navRollBn, origin, velocity, navDryGoal[cn], cn, &out );
+    navDry = 0;
+    if ( pathIdxOut ) *pathIdxOut = navRollBn.pathIdx;
+    if ( navDryTruncated ) return navDryTruncated;
+    if ( out.suppressMove || out.holdFrame || out.omcTransit || out.done || out.failure ) return 3;
+    VectorCopy( out.movedir, dirOut );
+    return 0;
+}
+
+void BotNav_SteerDryPredict( int cn, const vec3_t origin, const vec3_t velocity, int timeMs )
+{
+    if ( cn < 0 || cn >= NAV_DRY_CLIENTS || navDryGoalTime[cn] != level.time ) return;
+    memcpy( &navDryPend[cn].bn, &botNavStates[cn], sizeof( navDryPend[cn].bn ) );
+    navDry = 1;
+    navDryTime = timeMs;
+    navDryTruncated = 0;
+    BotNav_Steer( &navDryPend[cn].bn, origin, velocity, navDryGoal[cn], cn, &navDryPend[cn].out );
+    navDry = 0;
+    navDryPend[cn].truncated = navDryTruncated;
+    VectorCopy( navDryGoal[cn], navDryPend[cn].goal );
+    VectorCopy( origin, navDryPend[cn].origin );
+    navDryPend[cn].time  = timeMs;
+    navDryPend[cn].valid = 1;
+}
+
+qboolean BotNav_SteerDryResult( int cn, int timeMs, int *truncated, int *goalChanged,
+                                int *originSame, int *outSame, int *bnSame, float *dirDeg, int *bnMask )
+{
+    if ( cn < 0 || cn >= NAV_DRY_CLIENTS || navDryRes[cn].time != timeMs ) return qfalse;
+    *truncated   = navDryRes[cn].truncated;
+    *goalChanged = navDryRes[cn].goalChanged;
+    *originSame  = navDryRes[cn].originSame;
+    *outSame     = navDryRes[cn].outSame;
+    *bnSame      = navDryRes[cn].bnSame;
+    *dirDeg      = navDryRes[cn].dirDeg;
+    *bnMask      = navDryRes[cn].bnMask;
+    return qtrue;
 }
 
 /*
@@ -2152,6 +2413,7 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
         }
     }
     BotNav_Steer( bn, bs->origin, bs->velocity, steerGoal, cn, &steer );
+    BotNav_SteerDryCompare( cn, bn, bs->origin, steerGoal, &steer );
 
     if ( steer.failure ) {
         result->failure = qtrue;
@@ -2938,6 +3200,23 @@ qboolean BotNav_InOmcTransit( int clientNum )
 {
     if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) return qfalse;
     return ( botNavStates[clientNum].steeringState == NAV_STEER_OMC_TRANSIT ) ? qtrue : qfalse;
+}
+
+float BotNav_RouteDistToNextLink( int clientNum, const vec3_t origin )
+{
+    const botNavState_t *bn;
+    float d;
+    int   i;
+    if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) return -1.0f;
+    bn = &botNavStates[clientNum];
+    if ( bn->steeringState == NAV_STEER_OMC_TRANSIT ) return 0.0f;
+    if ( bn->pathIdx < 0 || bn->pathIdx >= bn->path.count ) return -1.0f;
+    d = Distance( origin, bn->path.positions[bn->pathIdx] );
+    for ( i = bn->pathIdx; ; i++ ) {
+        if ( bn->path.flags[i] & NAV_PATHFLAG_OFFMESH_CON ) return d;
+        if ( i + 1 >= bn->path.count ) return -1.0f;
+        d += Distance( bn->path.positions[i], bn->path.positions[i + 1] );
+    }
 }
 
 qboolean BotNav_MovementViewTarget( int clientNum, const bot_goal_t *goal,

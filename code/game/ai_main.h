@@ -502,6 +502,10 @@ int NumBots(void);
 //returns info about the entity
 void BotEntityInfo(int entnum, aas_entityinfo_t *info);
 float AngleDifference(float ang1, float ang2);
+//the view model without side effects outside the view fields of bs (see ai_main.c)
+void BotViewIntegrate(bot_state_t *bs, float thinktime, int timeMs);
+//converts a bot input to the usercmd the server runs
+void BotInputToUserCommand(bot_input_t *bi, usercmd_t *ucmd, int delta_angles[3], int time);
 
 extern float floattime;
 #define FloatTime() floattime

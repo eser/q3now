@@ -717,6 +717,23 @@ static void SeqReleaseLock( bot_state_t *bs ) {
     bs->directives.directiveLocked = ( type != DIR_NONE && type != DIR_ROAM ) ? qtrue : qfalse;
 }
 
+void WiredIntel_SequencedGoalAbort( bot_state_t *bs, const char *why ) {
+    botSequencedGoal_t *sg;
+
+    if ( !bs ) return;
+    sg = &bs->sequencedGoal;
+    if ( !sg->active || sg->sequenceId == 0 ) return;
+    if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
+        Com_Log( SEV_INFO, LOG_CH(ch_botai),
+            "cl=%d seq=%d step[%d] abort: %s (at %.0f %.0f %.0f)\n",
+            bs->client, sg->sequenceId, sg->cursor, why ? why : "-",
+            bs->origin[0], bs->origin[1], bs->origin[2] );
+    }
+    sg->active     = qfalse;
+    sg->sequenceId = 0;
+    SeqReleaseLock( bs );
+}
+
 void WiredIntel_StepSequencedGoal( bot_state_t *bs ) {
     botSequencedGoal_t *sg;
 

@@ -5132,16 +5132,16 @@ static void BotTeamCallout( bot_state_t *bs )
 ==================
 BotStrafeJumpCheck
 
-Check if the bot should strafejump during navigation. Requirements:
+Decide whether the bot strafe-jumps this think. Requirements:
   - On ground with forward momentum
   - Route ahead is straight (no tight turns)
   - Skill >= 3
   - Not in combat (bs->enemy == -1)
   - Not dodging missiles
 
-If eligible, overrides bs->ideal_viewangles with strafejump angles
-and issues jump commands. The Q3 air acceleration physics handle
-the speed gain automatically.
+Keeps the strafejump_* state and returns the decision in *sj;
+BotStrafeJumpPerform issues it. The Q3 air acceleration physics
+handle the speed gain automatically.
 ==================
 */
 /* A strafe-jump presses forward only: the cmd's movement then follows the
@@ -5186,6 +5186,32 @@ static qboolean BotStrafeJumpTrackOnMesh( const bot_state_t *bs, const vec3_t fl
 	float  d;
 	if ( speed <= 0.0f || !trap_Nav_IsReady() )
 		return qtrue;
+	/* An off-mesh link owns the move from its source on: no hop while one is in
+	   transit, and none that would carry the bot past the source of the next link
+	   on its corridor, where the route drops, climbs or turns.  Measured on e1m1
+	   (HEAD logs, 16 lane seeds + verify + pit): the FALL link down to
+	   (364 564 27) took 0.2-0.3 s with no hop near it (15 transits), 0.3-1.1 s
+	   after a hop launched within one hop of its source (8) and 1.3 s with a hop
+	   launched inside it (5): that hop clears the 30u drop and lands on the ledge
+	   beyond at z 72.  A hop launched 158u short of the FALL source at
+	   (594 652 42) with hop 216 carried the bot past it onto the z 81 level and
+	   cost ~2.4 s (GD2, seed 1348).  No hop near a link was faster than the
+	   links' own walk. */
+	{
+		const float toLink = BotNav_RouteDistToNextLink( bs->client, bs->origin );
+		if ( toLink >= 0.0f && toLink < hop ) {
+			static int s_sjLinkLog[MAX_CLIENTS];
+			if ( bs->client >= 0 && bs->client < MAX_CLIENTS &&
+			     level.time - s_sjLinkLog[bs->client] >= 500 ) {
+				s_sjLinkLog[bs->client] = level.time;
+				Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
+					"cl=%d SJ-LINK refuse at (%.0f %.0f %.0f) v=%.0f hop=%.0f link source %.0f ahead%s\n",
+					bs->client, bs->origin[0], bs->origin[1], bs->origin[2], speed, hop, toLink,
+					BotNav_InOmcTransit( bs->client ) ? " (in transit)" : "" );
+			}
+			return qfalse;
+		}
+	}
 	VectorScale( flatvel, 1.0f / speed, dir );
 	dir[2] = 0.0f;
 	for ( d = 32.0f; ; d += 32.0f ) {
@@ -5270,7 +5296,20 @@ static qboolean BotStrafeJumpTrackOnMesh( const bot_state_t *bs, const vec3_t fl
    chords along the arc, 8 legs or 16 ms steps alike, meet that opening's
    underside first and read a ceiling; the real body reached the face only by
    sliding up along it.  A hull already inside the opening starts solid and
-   gives no opinion. */
+   gives no opinion.
+   Riser: a hop whose rising half (arc legs 1-4, before the apex) first meets a
+   wall face head-on stops against it too, and Q3 movement never steps up
+   while the velocity points up, so the body hangs on the face with no
+   horizontal speed and re-accelerates in the air.  The walking hull steps up
+   the same risers at full speed.  Measured on e1m1 (2a and HEAD logs, 16 lane
+   seeds + 6 pit seeds, one row per real takeoff, progress = path length over
+   0.5 s against the launch speed): first contact a rising-half wall with
+   dir.n < -0.7: 23 launches, mean 0.67, 13 below 0.8, 3.9 s lost (HEAD: 36,
+   0.64, 20, 6.2 s); every other contact class 0-2 below 0.8 for <= 0.22 s.
+   The exit stair (x 1360, y 1100-1240): a launch at (1361 1182) stopped dead
+   on the riser and stayed airborne 0.55 s; on the verify seed a held jump
+   relaunched from the step after the stop and the stair cost 1.0 s.  Grazing
+   contacts (dir.n >= -0.7) slide along the face and pay. */
 static qboolean BotStrafeJumpHeadroom( const bot_state_t *bs, const vec3_t flatvel, float speed )
 {
 	vec3_t  mins = { -15.0f, -15.0f, MINS_Z }, maxs = { 15.0f, 15.0f, 32.0f };
@@ -5311,6 +5350,9 @@ static qboolean BotStrafeJumpHeadroom( const bot_state_t *bs, const vec3_t flatv
 	}
 	refuse = ( !stepSolid && walkReach - stepReach > 64.0f &&
 	           arcK > 0 && arcN[2] > -0.7f ) ? qtrue : qfalse;
+	if ( arcK >= 1 && arcK <= 4 && fabsf( arcN[2] ) < 0.7f &&
+	     dir[0] * arcN[0] + dir[1] * arcN[1] < -0.7f )
+		refuse = qtrue;	/* riser: rising-half wall met head-on */
 	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
 		"cl=%d SJ-HEADROOM %s at (%.1f %.1f %.1f) v=%.0f hop=%.0f dir=(%.2f %.2f) step=%.1f%s walk=%.1f "
 		"arc=%d/8 f=%.2f h=%.1f n=(%.2f %.2f %.2f)\n",
@@ -5320,12 +5362,15 @@ static qboolean BotStrafeJumpHeadroom( const bot_state_t *bs, const vec3_t flatv
 	return refuse ? qfalse : qtrue;
 }
 
-void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
+void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult, bot_strafejump_t *sj )
 {
 	float skill, speed, angle;
 	vec3_t flatvel, moveDir, forward;
 	vec3_t sjAngles;
 
+	sj->kind  = SJ_NONE;
+	sj->speed = 0.0f;
+	VectorClear( sj->angles );
 	bs->strafejump_active = qfalse;
 
 	// must have an enemy-free context and no active dodge
@@ -5368,9 +5413,8 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
 		if ( bs->strafejump_side != 0 && BotStrafeJumpViewAligned( bs, bs->strafejump_angles ) ) {
 			bs->strafejump_active = qtrue;
 			bs->strafejump_landed = qfalse;
-			VectorCopy( bs->strafejump_angles, bs->ideal_viewangles );
-			trap_EA_MoveForward( bs->client );
-			trap_EA_Jump( bs->client );
+			sj->kind = SJ_AIR;
+			VectorCopy( bs->strafejump_angles, sj->angles );
 		}
 		return;
 	}
@@ -5391,9 +5435,8 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
 	if ( VectorLength( moveresult->movedir ) < 0.1f ) {
 		if ( bs->strafejump_side != 0 && BotStrafeJumpViewAligned( bs, bs->strafejump_angles ) ) {
 			bs->strafejump_active = qtrue;
-			VectorCopy( bs->strafejump_angles, bs->ideal_viewangles );
-			trap_EA_MoveForward( bs->client );
-			trap_EA_Jump( bs->client );
+			sj->kind = SJ_BRIDGE;
+			VectorCopy( bs->strafejump_angles, sj->angles );
 		}
 		return;
 	}
@@ -5438,15 +5481,29 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult )
 		bs->strafejump_side = 0;
 		return;
 	}
-	VectorCopy( sjAngles, bs->ideal_viewangles );
 	bs->strafejump_active = qtrue;
+	sj->kind  = SJ_LAUNCH;
+	sj->speed = speed;
+	VectorCopy( sjAngles, sj->angles );
+}
 
-	// press forward — view angle offset handles the strafe component
+/*
+==================
+BotStrafeJumpPerform
+
+Issues the input BotStrafeJumpCheck decided: the hop's view target, and
+forward + jump (the view angle offset supplies the strafe component).
+==================
+*/
+void BotStrafeJumpPerform( bot_state_t *bs, const bot_strafejump_t *sj )
+{
+	if ( sj->kind == SJ_NONE ) return;
+	VectorCopy( sj->angles, bs->ideal_viewangles );
 	trap_EA_MoveForward( bs->client );
 	trap_EA_Jump( bs->client );
-
 #if FEAT_WIREDNET_OBSERVER
-	trap_WiredNet_EmitBotEvent( bs->entitynum, "strafejump", 1, (int)speed, bs->origin );
+	if ( sj->kind == SJ_LAUNCH )
+		trap_WiredNet_EmitBotEvent( bs->entitynum, "strafejump", 1, (int)sj->speed, bs->origin );
 #endif
 }
 

@@ -91,6 +91,7 @@ set(GAME_SOURCES
     ${SOURCE_DIR}/game/wired/bots/g_wiredintel.c
     ${SOURCE_DIR}/game/wired/bots/g_belief.c
     ${SOURCE_DIR}/game/wired/bots/g_sequenced_goal.c
+    ${SOURCE_DIR}/game/wired/bots/g_bot_motionsim.c
     ${SOURCE_DIR}/game/g_character.c
     ${SOURCE_DIR}/game/g_client.c
     ${SOURCE_DIR}/game/g_cmds.c

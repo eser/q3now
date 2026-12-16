@@ -159,6 +159,12 @@ typedef struct {
     float      wdBestRemaining;         /* best (min) remaining corridor length     */
     qboolean   wdHaveRemaining;         /* qtrue once a corridor has been measured  */
     int        wdSinceTime;             /* level.time wdBestRemaining last improved */
+    /* level.time since which the installing layer has found this sequence's target
+       no longer reachable from the bot's pose (0 = reachable / not yet tested).
+       Owned by the layer that installed the sequence; the driver never reads it.
+       Zeroed with the rest of the state on install, so it lives exactly as long as
+       the plan it judges. */
+    int        heldStaleSince;
 
     /* ── deferred actuation (the step's EA_* intent for THIS frame) ───────────
        A step runs BEFORE BotAI, and BotAI's first statement is trap_EA_ResetInput
@@ -209,6 +215,11 @@ qboolean WiredIntel_SequencedGoalHasMovementGoal( const struct bot_state_s *bs )
    re-entry guard. A cheap early-return when the brain has no active sequence —
    ZERO behavior change for a normal bot. */
 void WiredIntel_StepSequencedGoal( struct bot_state_s *bs );
+
+/* End the active sequence from outside the driver, exactly as the driver's own
+   abort paths do (idle + directive lock handed back), for a layer that has judged
+   the plan dead.  'why' is logged at bot_debug >= 1.  No-op when idle. */
+void WiredIntel_SequencedGoalAbort( struct bot_state_s *bs, const char *why );
 
 /* ── deferred actuation: record now, apply at the last seam ────────────────
    A sequenced step calls the Want* recorders INSTEAD of the raw trap_EA_* calls.

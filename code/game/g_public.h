@@ -464,6 +464,14 @@ typedef enum {
 	// ( 0, 0 ) clears every block the game set on the current mesh.
 	// Appended after the nav block (before the =1000 pin) so the ABI is unchanged.
 
+	G_NAV_ISLAND_SIZE,
+	// ( vec3_t pos ) -> int; size of the ground-poly island under the pose, snapped
+	// exactly as Nav_FindPath snaps its start (findNearestPoly, default extents,
+	// default filter), counted by a bounded flood over ground links that skips
+	// off-mesh connections and ignores poly flags, capped at NAV_PREF_ISLAND_CAP
+	// (24).  0 = no poly under the pose; -1 = no navmesh (unknown).
+	// Appended after the nav block (before the =1000 pin) so the ABI is unchanged.
+
 	// ── WiredCoreEvents generic emit ─────────────────────────────────────
 	// Single ABI entry point. Event type is encoded in the payload (arg 1).
 	// Adding new event types requires no ABI change — only an enum value and

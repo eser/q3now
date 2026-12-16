@@ -639,6 +639,11 @@ qboolean     Nav_GetWalkableCenter( float *qPosOut );
  * mesh is cached across map restarts, so its flags would carry over). */
 qboolean     Nav_SetLinkBlocked( navPolyRef_t linkRef, int blocked );
 
+/* Size of the ground-poly island under qPos (G_NAV_ISLAND_SIZE): the start snap
+ * of Nav_FindPath, then getReachablePolyCount( ref, NAV_PREF_ISLAND_CAP ).
+ * 0 = no poly under the pose, -1 = navmesh not ready. */
+int          Nav_IslandSize( const float *qPos );
+
 /* Set or clear poly flags for all polys belonging to the named door entity.
  * Called from g_mover.c via trap at each door state transition.
  * Returns silently if targetname is NULL or not found in doorEntries. */

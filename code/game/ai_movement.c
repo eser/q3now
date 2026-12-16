@@ -9,7 +9,7 @@ Five integrated components for bots operating under modern physics:
 
   1. BotPredictTrajectory  — forward Euler simulation of PM_AirMove
   2. BotAirSteer           — in-flight correction via air-control steering
-  3. (Strafe jump)         — delegated to BotStrafeJumpCheck in ai_dmq3.c
+  3. (Strafe jump)         — BotStrafeJumpCheck/Perform in ai_dmq3.c
   4. BotDoubleJumpThink    — coordinated two-jump sequence (pm_jump_z)
   5. BotWallJumpThink      — wall detection + jump-off (pm_walljumps)
 
@@ -537,7 +537,7 @@ movement goes through a single coordination point.
 Priority (highest first):
   1. Active wall jump: wantWallJump already set from last frame
   2. New wall jump opportunity: airborne + high target + wall nearby
-  3. Strafe jump: BotStrafeJumpCheck() (existing logic)
+  3. Strafe jump: BotStrafeJumpCheck() decides, BotStrafeJumpPerform() acts
   4. Double jump: target 100-200 units above + double-jump window
   5. Air steering: general in-flight trajectory correction
 ===================
@@ -684,7 +684,11 @@ void BotMovementThink( bot_state_t *bs, bot_moveresult_t *moveresult )
 
 	/* Priority 3: strafe jump — uses existing ai_dmq3.c implementation
 	   which already accounts for air control angle geometry.     */
-	BotStrafeJumpCheck( bs, moveresult );
+	{
+		bot_strafejump_t sj;
+		BotStrafeJumpCheck( bs, moveresult, &sj );
+		BotStrafeJumpPerform( bs, &sj );
+	}
 	if ( bs->strafejump_active ) {
 		/* Double jump can chain with the first landing of a strafe run */
 		if ( bs->doublejump.wantDoubleJump )

@@ -32,6 +32,7 @@
 #include "ai_dmnet.h"
 #include "ai_vcmd.h"
 #include "wired/bots/g_bot_scripts.h"
+#include "wired/bots/g_bot_motionsim.h"
 
 #include "../qcommon/q_feats.h"
 #if FEAT_RECAST_NAVMESH
@@ -809,7 +810,18 @@ float BotChangeViewAngle(float angle, float ideal_angle, float speed) {
 BotChangeViewAngles
 ==============
 */
-void BotChangeViewAngles(bot_state_t *bs, float thinktime) {
+/*
+==============
+BotViewIntegrate
+
+The bot's view model: moves bs->viewangles toward bs->ideal_viewangles over
+thinktime seconds of game time ending at timeMs.  Writes only the view fields
+of bs (viewangles, viewanglespeed, the pitch fold of ideal_viewangles), so a
+motion planner can run it on a copy of the bot state to predict the view of a
+later frame.  BotChangeViewAngles is this plus its logs and the EA view.
+==============
+*/
+void BotViewIntegrate(bot_state_t *bs, float thinktime, int timeMs) {
 	float diff;
 
 	if (bs->ideal_viewangles[PITCH] > 180) bs->ideal_viewangles[PITCH] -= 360;
@@ -831,32 +843,10 @@ void BotChangeViewAngles(bot_state_t *bs, float thinktime) {
 		   same build gave the arena1 nav trace 172 lines on a quiet machine and
 		   200 under load, and an unrelated change that only added CPU work moved
 		   the first turn by 0.1 deg and dropped the run's hops. */
-		float sc = ( (float)level.time * 0.001f + bs->client * 1.3f ) * 0.25f;
+		float sc = ( (float)timeMs * 0.001f + bs->client * 1.3f ) * 0.25f;
 		sc -= (int)sc;  // fractional part [0, 1)
 		float scanOfs = ( sc < 0.5f ) ? ( sc * 4.0f - 1.0f ) : ( 3.0f - sc * 4.0f );
 		yawScan = scanOfs * 45.0f;
-	}
-	if ( bs->wiredIntelActive && bs->enemy >= 0 && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 2 ) {
-		static int s_viewLogTick[MAX_CLIENTS];
-		if ( ++s_viewLogTick[bs->client] % 6 == 0 ) {
-			Com_Log( SEV_INFO, LOG_CH(ch_botai), "c=%d view=(%.1f %.1f) ideal=(%.1f %.1f) spd=(%.1f %.1f)\n",
-				bs->client,
-				bs->viewangles[PITCH], bs->viewangles[YAW],
-				bs->ideal_viewangles[PITCH], bs->ideal_viewangles[YAW],
-				bs->viewanglespeed[PITCH], bs->viewanglespeed[YAW] );
-		}
-	}
-
-	if ( bs->wiredIntelActive && bs->enemy >= 0 && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
-		static int s_viewChangeTick[MAX_CLIENTS];
-		if ( ++s_viewChangeTick[bs->client] % 6 == 0 ) {
-			float dbg_skill = Com_Clamp( 0.0f, 1.0f, WiredIntel_ProfileFieldOr( bs, WI_PROFILE_TRACKING, 0.5f ) );
-			Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d actual=(%.1f %.1f) ideal=(%.1f %.1f) skill=%.3f\n",
-				bs->client,
-				bs->viewangles[PITCH], bs->viewangles[YAW],
-				bs->ideal_viewangles[PITCH], bs->ideal_viewangles[YAW],
-				dbg_skill );
-		}
 	}
 
 	/* Unified aim model: skill-parameterized critically-damped approach.
@@ -914,7 +904,6 @@ void BotChangeViewAngles(bot_state_t *bs, float thinktime) {
 	 * usercmd carries the same view the previous frame ended with. */
 	if ( thinktime <= 0.0f ) {
 		if (bs->viewangles[PITCH] > 180) bs->viewangles[PITCH] -= 360;
-		trap_EA_View(bs->client, bs->viewangles);
 		return;
 	}
 
@@ -956,6 +945,38 @@ void BotChangeViewAngles(bot_state_t *bs, float thinktime) {
 
 	//bs->viewangles[PITCH] = 0;
 	if (bs->viewangles[PITCH] > 180) bs->viewangles[PITCH] -= 360;
+}
+
+/*
+==============
+BotChangeViewAngles
+==============
+*/
+void BotChangeViewAngles(bot_state_t *bs, float thinktime) {
+	if (bs->ideal_viewangles[PITCH] > 180) bs->ideal_viewangles[PITCH] -= 360;
+	if ( bs->wiredIntelActive && bs->enemy >= 0 && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 2 ) {
+		static int s_viewLogTick[MAX_CLIENTS];
+		if ( ++s_viewLogTick[bs->client] % 6 == 0 ) {
+			Com_Log( SEV_INFO, LOG_CH(ch_botai), "c=%d view=(%.1f %.1f) ideal=(%.1f %.1f) spd=(%.1f %.1f)\n",
+				bs->client,
+				bs->viewangles[PITCH], bs->viewangles[YAW],
+				bs->ideal_viewangles[PITCH], bs->ideal_viewangles[YAW],
+				bs->viewanglespeed[PITCH], bs->viewanglespeed[YAW] );
+		}
+	}
+
+	if ( bs->wiredIntelActive && bs->enemy >= 0 && trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
+		static int s_viewChangeTick[MAX_CLIENTS];
+		if ( ++s_viewChangeTick[bs->client] % 6 == 0 ) {
+			float dbg_skill = Com_Clamp( 0.0f, 1.0f, WiredIntel_ProfileFieldOr( bs, WI_PROFILE_TRACKING, 0.5f ) );
+			Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d actual=(%.1f %.1f) ideal=(%.1f %.1f) skill=%.3f\n",
+				bs->client,
+				bs->viewangles[PITCH], bs->viewangles[YAW],
+				bs->ideal_viewangles[PITCH], bs->ideal_viewangles[YAW],
+				dbg_skill );
+		}
+	}
+	BotViewIntegrate(bs, thinktime, level.time);
 	//elementary action: view
 	trap_EA_View(bs->client, bs->viewangles);
 }
@@ -1205,7 +1226,7 @@ static void BotInputAudit( bot_state_t *bs, const bot_input_t *bi, const vec3_t 
 }
 
 void BotUpdateInput(bot_state_t *bs, int time, int elapsed_time) {
-	bot_input_t bi;
+	bot_input_t bi, biRaw;
 	vec3_t idealIn;
 	int j;
 
@@ -1238,10 +1259,13 @@ void BotUpdateInput(bot_state_t *bs, int time, int elapsed_time) {
 			bi.actionflags &= ~(ACTION_RESPAWN|ACTION_ATTACK_PRI|ACTION_ATTACK_SEC|ACTION_USE);
 	}
 	//convert the bot input to a usercmd
+	biRaw = bi;
 	BotInputToUserCommand(&bi, &bs->lastucmd, bs->cur_ps.delta_angles, time);
 	if ( elapsed_time > 0 && trap_Cvar_VariableIntegerValue( "wi_inputaudit" ) ) {
 		BotInputAudit( bs, &bi, idealIn, elapsed_time );
 	}
+	G_BotMotionSim_Input( bs, &biRaw, time, elapsed_time );
+	G_BotMotionSim_Drive( bs, &biRaw, &bs->lastucmd, time, elapsed_time );
 
 	//subtract the delta angles
 	for (j = 0; j < 3; j++) {

@@ -2016,6 +2016,7 @@ static intptr_t SV_GameSystemCalls( intptr_t *args ) {
 	case G_NAV_IS_READY:
 	case G_NAV_IS_BAKING:
 	case G_NAV_SET_LINK_BLOCKED:
+	case G_NAV_ISLAND_SIZE:
 	case G_NAV_SET_POLY_FLAGS_FOR_DOOR:
 	case G_NAV_PREDICT_ENEMY_POSITION:
 		{
@@ -2044,6 +2045,8 @@ static intptr_t SV_GameSystemCalls( intptr_t *args ) {
 	case G_NAV_SET_POLY_FLAGS_FOR_DOOR:
 	case G_NAV_PREDICT_ENEMY_POSITION:
 		return 0;
+	case G_NAV_ISLAND_SIZE:
+		return -1;	// unknown, never "isolated"
 #endif /* FEAT_RECAST_NAVMESH */
 
 	default:

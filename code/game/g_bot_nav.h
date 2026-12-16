@@ -291,6 +291,27 @@ qboolean BotNav_MovementViewTarget( int clientNum, const bot_goal_t *goal,
  * instead of steering on their own idea of the target.
  */
 qboolean BotNav_InOmcTransit( int clientNum );
+/* Motion-planner measurement: dry steering on a copy of the nav state (g_bot_nav.c). */
+void     BotNav_SteerDryPredict( int cn, const vec3_t origin, const vec3_t velocity, int timeMs );
+qboolean BotNav_LastSteerDir( int cn, vec3_t dir );
+void     BotNav_RollBegin( int cn );
+int      BotNav_RollSteer( int cn, const vec3_t origin, const vec3_t velocity, int timeMs, vec3_t dirOut,
+                           int *pathIdxOut );
+qboolean BotNav_LastSteerGoal( int cn, vec3_t goal );
+float    BotNav_RouteRemaining( int cn, const vec3_t origin, const vec3_t goal, int *status, int links[6] );
+void     BotNav_RouteDump( int cn, int timeMs, int cand );
+extern int navFindPaths;
+unsigned int BotNav_WorldGenNow( void );
+int      BotNav_PathIdx( int cn );
+qboolean BotNav_SteerDryResult( int cn, int timeMs, int *truncated, int *goalChanged,
+                                int *originSame, int *outSame, int *bnSame, float *dirDeg, int *bnMask );
+
+/*
+ * BotNav_RouteDistToNextLink — distance along the client's corridor from
+ * 'origin' to the source of the next off-mesh link: 0 while a link is in
+ * transit, negative when no link lies ahead (or there is no corridor).
+ */
+float BotNav_RouteDistToNextLink( int clientNum, const vec3_t origin );
 
 /*
  * nav_botdebug — cvar declared in ai_main.c, readable throughout g_bot_nav.c.

@@ -1532,6 +1532,18 @@ qboolean Nav_GetRandomPoint( int areaFilter, float *qPosOut )
     return qtrue;
 }
 
+int Nav_IslandSize( const float *qPos )
+{
+    if ( !nav.ready || !nav.query || !nav.mesh || !qPos ) return -1;
+    float rP[3], pt[3];
+    Nav_QuakeToRecast( qPos, rP );
+    /* The start snap of Nav_FindPath, so the island judged is the poly a route
+     * query from this pose starts on. */
+    dtPolyRef ref = 0;
+    nav.query->findNearestPoly( rP, kDefaultExtents, GetFilter(), &ref, pt );
+    return ref ? nav.mesh->getReachablePolyCount( ref, NAV_PREF_ISLAND_CAP ) : 0;
+}
+
 /* -------------------------------------------------------------------------
    Nav_PredictEnemyPosition — Phase 5.5 Detour-based aim prediction
    Forward-simulate enemy trajectory on the navmesh surface using

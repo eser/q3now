@@ -1081,6 +1081,9 @@ qboolean trap_Nav_IsReady( void ) {
 qboolean trap_Nav_SetLinkBlocked( navPolyRef_t linkRef, int blocked ) {
 	return (qboolean)syscall( G_NAV_SET_LINK_BLOCKED, linkRef, blocked );
 }
+int trap_Nav_IslandSize( const vec3_t pos ) {
+	return (int)syscall( G_NAV_ISLAND_SIZE, pos );
+}
 qboolean trap_Nav_IsBaking( void ) {
 	return (qboolean)syscall( G_NAV_IS_BAKING );
 }

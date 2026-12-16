@@ -96,6 +96,10 @@ intptr_t Nav_HandleTrap( int trap, const intptr_t *args, byte *vmBase )
         /* args[1]=linkRef args[2]=blocked */
         return (intptr_t)Nav_SetLinkBlocked( (navPolyRef_t)args[1], (int)args[2] );
 
+    case G_NAV_ISLAND_SIZE:
+        /* args[1]=pos */
+        return (intptr_t)Nav_IslandSize( (const float *)Nav_VMA( args[1], vmBase ) );
+
     case G_NAV_GET_WALKABLE_CENTER:
         /* args[1]=posOut */
         return (intptr_t)Nav_GetWalkableCenter(
