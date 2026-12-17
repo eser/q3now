@@ -13,24 +13,44 @@
 	return 1; \
 } } while ( 0 )
 
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+#if defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+#define TEST_PRESENT_WORKER 1
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+typedef CRITICAL_SECTION probeLock_t;
+static void probe_lock_init( probeLock_t *l ) { InitializeCriticalSection( l ); }
+static void probe_lock( probeLock_t *l ) { EnterCriticalSection( l ); }
+static void probe_unlock( probeLock_t *l ) { LeaveCriticalSection( l ); }
+static void probe_lock_destroy( probeLock_t *l ) { DeleteCriticalSection( l ); }
+#else
 #include <pthread.h>
+typedef pthread_mutex_t probeLock_t;
+static void probe_lock_init( probeLock_t *l ) { pthread_mutex_init( l, NULL ); }
+static void probe_lock( probeLock_t *l ) { pthread_mutex_lock( l ); }
+static void probe_unlock( probeLock_t *l ) { pthread_mutex_unlock( l ); }
+static void probe_lock_destroy( probeLock_t *l ) { pthread_mutex_destroy( l ); }
+#endif
 
 typedef struct {
-	pthread_mutex_t lock;
+	probeLock_t lock;
 	uint32_t index;
 } presentProbe_t;
 
 static ralResult_t probe_present( ralBackend_t *backend, const ralPresentInfo_t *info ) {
 	presentProbe_t *probe = (presentProbe_t *)backend;
-	pthread_mutex_lock( &probe->lock );
+	probe_lock( &probe->lock );
 	probe->index = *info->imageIndices;
-	pthread_mutex_unlock( &probe->lock );
+	probe_unlock( &probe->lock );
 	return probe->index == 3 ? ralOutOfDate : ralSuccess;
 }
 
 static int test_present_worker( void ) {
-	presentProbe_t probe = { PTHREAD_MUTEX_INITIALIZER, 0 };
+	presentProbe_t probe;
+	probe.index = 0;
+	probe_lock_init( &probe.lock );
 	wired_ral_present_worker_t *w = wired_ral_present_start( (ralBackend_t *)&probe, probe_present );
 	ralSwapchain_t *chain = (ralSwapchain_t *)&probe;
 	ralSemaphore_t *sem = (ralSemaphore_t *)&probe;
@@ -38,12 +58,12 @@ static int test_present_worker( void ) {
 	ralPresentInfo_t info = { &chain, 1, &index, &sem, 1 };
 	ralResult_t result;
 	CHECK( w );
-	pthread_mutex_lock( &probe.lock );
+	probe_lock( &probe.lock );
 	CHECK( wired_ral_present_send( w, &info ) );
 	index = 2;
 	CHECK( !wired_ral_present_poll( w, qfalse, &result ) );
 	CHECK( !wired_ral_present_send( w, &info ) );
-	pthread_mutex_unlock( &probe.lock );
+	probe_unlock( &probe.lock );
 	CHECK( wired_ral_present_poll( w, qtrue, &result ) );
 	CHECK( result == ralSuccess && probe.index == 1 );
 	index = 3;
@@ -55,7 +75,7 @@ static int test_present_worker( void ) {
 	CHECK( wired_ral_present_send( w, &info ) );
 	wired_ral_present_stop( w );
 	CHECK( probe.index == 4 );
-	pthread_mutex_destroy( &probe.lock );
+	probe_lock_destroy( &probe.lock );
 	return 0;
 }
 #endif
@@ -211,7 +231,7 @@ int main( void ) {
 	CHECK( test_frame_timeline() == 0 );
 	CHECK( test_frame_lead() == 0 );
 	CHECK( test_frame_pressure() == 0 );
-#if defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+#ifdef TEST_PRESENT_WORKER
 	CHECK( test_present_worker() == 0 );
 #endif
 	CHECK( test_cadence() == 0 );
