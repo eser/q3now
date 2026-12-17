@@ -63,14 +63,16 @@ The image pins llvm-mingw (UCRT flavour) and wasi-sdk; submodule patches under `
 
 Use the **CLANG64** environment, not MINGW64 — the single-toolchain policy (2026-08-14) means every
 lane compiles with clang. The `clang64` repo carries the same library set under the
-`mingw-w64-clang-x86_64-*` prefix, and the environment provides `cc`/`gcc` shims that point at clang.
+`mingw-w64-clang-x86_64-*` prefix. Its `gcc-compat` package provides the `cc`/`gcc` shims that point at clang;
+LuaJIT's own Makefile calls `gcc`, so the build needs it.
 
 Install the build dependencies from an `MSYS2 MSYS` shell:
 
 * pacman -Syu
-* pacman -S mingw-w64-clang-x86_64-toolchain mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-sdl3 mingw-w64-clang-x86_64-openssl mingw-w64-clang-x86_64-opus mingw-w64-clang-x86_64-opusfile mingw-w64-clang-x86_64-pkg-config make git
+* pacman -S mingw-w64-clang-x86_64-toolchain mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-sdl3 mingw-w64-clang-x86_64-openssl mingw-w64-clang-x86_64-opus mingw-w64-clang-x86_64-opusfile mingw-w64-clang-x86_64-pkg-config mingw-w64-clang-x86_64-gcc-compat mingw-w64-clang-x86_64-ninja make git
 
-The set above mirrors what CI installs. A local engine build additionally needs `nasm`, and the
+CI installs only the `mingw-w64-clang-x86_64-*` libraries and toolchain from this list, without
+`gcc-compat` and `ninja`: its Windows job consumes the cross-built engine instead of compiling it. A local engine build additionally needs `nasm`, and the
 launcher needs `go` and `nodejs` — install those from the same `mingw-w64-clang-x86_64-*` prefix.
 
 Then build from the `MSYS2 CLANG64` shell and copy the resulting binaries from the created `build`

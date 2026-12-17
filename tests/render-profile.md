@@ -238,6 +238,13 @@ together. Use an isolated, populated home with a base directory and an install
 containing arena1. The benchmark changes archived settings. Run from the
 repository root in PowerShell with Windows Python 3.10+.
 
+The client loads `wired_<api>_x86_64.dll` from `fs_installpath`, not from its
+own directory. Copy the renderer DLLs into the install root and `build/base`
+(the `pax21` packs and `vm/`) into its `base`, next to `pax01.sw3z`. Refresh
+both after every rebuild. Outside the CLANG64 shell, copy `SDL3.dll`,
+`libcrypto-4-x64.dll` and `libiconv-2.dll` from `C:\msys64\clang64\bin` next
+to `build/wired.x64.exe`.
+
 ```powershell
 git switch main
 git pull --ff-only origin main
@@ -248,13 +255,20 @@ py -3 tests/shadow-cache-benchmark.py build/wired.x64.exe C:/Wired/test-home bui
 
 Use short local paths and an empty results directory. Warm the GPU first,
 stay on AC power and leave the borderless window focused for all four runs.
+Start the command from a focused PowerShell window: a background launch may
+not gain focus, and `com_maxfpsUnfocused` then caps the client at 60 FPS.
 Record the driver, GPU clocks, refresh rate, VRR and actual drawable size.
-Match the Mac's 3600 × 2260 output if supported, or document the difference.
+The Windows target is 250 FPS on a 1920 × 1080 non-Retina desktop.
+Document any other output size.
 The client requests 1280 × 720 before switching to borderless desktop output.
+A trial must sustain roughly 105 FPS to record 151000 frames inside the
+1500 s timeout. An Intel Iris Xe at 1920 × 1200 measured 80 FPS and cannot
+complete it.
 Each run uses arena1, four moving lights, a two-light shadow budget, a warm GPU light cache, a 250 FPS cap and swap interval zero.
 
 A1/A2 request synchronous presentation and B1/B2 request the asynchronous
-worker. Windows supports r_asyncPresent 0 and 1. The Mac experiment used
+worker. Windows supports r_asyncPresent 0 and 1; the worker uses native
+Win32 threads and needs no extra runtime DLL. The Mac experiment used
 2, which also changes the windowed drawable policy. Verify IMMEDIATE mode
 and the worker in the logs. Keep all four logs and JSON reports. The first
 600 seconds of validated client intervals give FPS and P95/P99/P99.9 in ms.
