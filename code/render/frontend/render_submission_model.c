@@ -64,8 +64,10 @@ static qboolean ModelFinite( const float *values, size_t count ) {
 	return qtrue;
 }
 
-static void FreeSnapshot( renderModelSnapshot_t *snapshot ) {
+void wired_model_free_snapshot( renderModelSnapshot_t *snapshot ) {
 	if ( !snapshot ) return;
+	free( (void *)snapshot->palette );
+	free( (void *)snapshot->influences );
 	free( (void *)snapshot->positions );
 	free( (void *)snapshot->normals );
 	free( (void *)snapshot->texCoords );
@@ -73,18 +75,25 @@ static void FreeSnapshot( renderModelSnapshot_t *snapshot ) {
 	free( (void *)snapshot->indices );
 	free( (void *)snapshot->batches );
 	free( (void *)snapshot->tags );
+	free( snapshot->animations );
 	memset( snapshot, 0, sizeof( *snapshot ) );
 }
 
+static size_t wired_model_stream_bytes( const renderModelSnapshot_t *s ) {
+	return (size_t)(s->palette ? 1 : s->frameCount) * s->vertexCount * sizeof(vec3_t);
+}
+
 static uint64_t SnapshotBytes( const renderModelSnapshot_t *snapshot ) {
-	return (uint64_t)snapshot->frameCount * snapshot->vertexCount * 3u * sizeof( float )
-		+ (uint64_t)snapshot->frameCount * snapshot->vertexCount * 3u * sizeof( float )
+	return 2ull * wired_model_stream_bytes( snapshot )
+		+ (snapshot->palette ? (uint64_t)snapshot->frameCount * snapshot->tagCount * sizeof(*snapshot->palette)
+			+ (uint64_t)snapshot->vertexCount * sizeof(*snapshot->influences) : 0)
 		+ (uint64_t)snapshot->vertexCount * 2u * sizeof( float )
 		+ ( snapshot->colors ? (uint64_t)snapshot->vertexCount * sizeof( color4ub_t ) : 0u )
 		+ (uint64_t)snapshot->indexCount * sizeof( uint32_t )
 		+ (uint64_t)snapshot->batchCount * sizeof( renderModelBatch_t )
 		+ (uint64_t)snapshot->frameCount * snapshot->tagCount
-			* sizeof( renderModelTag_t );
+			* sizeof( renderModelTag_t )
+		+ snapshot->animCount * sizeof( iqmAnimInfo_t );
 }
 
 static uint64_t SnapshotDigest( const char *name,
@@ -94,10 +103,16 @@ static uint64_t SnapshotDigest( const char *name,
 		snapshot->vertexCount, snapshot->indexCount, snapshot->batchCount,
 		snapshot->tagCount };
 	digest = ModelHash( digest, facts, sizeof( facts ) );
-	digest = ModelHash( digest, snapshot->positions,
-		(size_t)snapshot->frameCount * snapshot->vertexCount * 3u * sizeof( float ) );
-	digest = ModelHash( digest, snapshot->normals,
-		(size_t)snapshot->frameCount * snapshot->vertexCount * 3u * sizeof( float ) );
+	if ( snapshot->animCount ) digest = ModelHash( digest, snapshot->animations,
+		snapshot->animCount * sizeof( iqmAnimInfo_t ) );
+	digest = ModelHash( digest, snapshot->positions, wired_model_stream_bytes(snapshot) );
+	digest = ModelHash( digest, snapshot->normals, wired_model_stream_bytes(snapshot) );
+	if ( snapshot->palette ) {
+		digest = ModelHash( digest, snapshot->palette,
+			(size_t)snapshot->frameCount * snapshot->tagCount * sizeof(*snapshot->palette) );
+		digest = ModelHash( digest, snapshot->influences,
+			(size_t)snapshot->vertexCount * sizeof(*snapshot->influences) );
+	}
 	digest = ModelHash( digest, snapshot->texCoords,
 		(size_t)snapshot->vertexCount * 2u * sizeof( float ) );
 	if ( snapshot->colors ) digest = ModelHash( digest, snapshot->colors,
@@ -110,7 +125,7 @@ static uint64_t SnapshotDigest( const char *name,
 	for ( uint32_t i = 0u; i < snapshot->batchCount; ++i ) {
 		const renderModelBatch_t *batch = &snapshot->batches[i];
 		digest = ModelHash( digest, batch, offsetof( renderModelBatch_t, material ) );
-		digest = ModelHash( digest, &batch->material, sizeof( batch->material ) );
+		digest = ModelHash( digest, &batch->material, offsetof(renderModelBatch_t,surfaceName)-offsetof(renderModelBatch_t,material) );
 		digest = ModelHash( digest, batch->surfaceName,
 			strlen( batch->surfaceName ) + 1u );
 		digest = ModelHash( digest, batch->materialName,
@@ -141,8 +156,10 @@ static void CacheModelBounds( renderModelRecord_t *record ) {
 	 * index set identifies the brush; never include another brush's vertices. */
 	for ( uint32_t v = 0; s->positions && v < count; ++v ) {
 		uint32_t vertex = s->format == RENDER_MODEL_INLINE_BSP ? s->indices[v] : v;
+		vec3_t point;
+		wired_model_sample( s, 0, vertex, point, NULL );
 		for ( unsigned axis = 0; axis < 3u; ++axis ) {
-			float value = s->positions[(size_t)vertex * 3u + axis];
+			float value = point[axis];
 			if ( !v || value < record->bounds[0][axis] ) record->bounds[0][axis] = value;
 			if ( !v || value > record->bounds[1][axis] ) record->bounds[1][axis] = value;
 		}
@@ -395,13 +412,15 @@ static qboolean GenerateNormals( renderModelSnapshot_t *out ) {
 	return qtrue;
 }
 
+#include "render_iqm_pose.inc"
+
 static qboolean DecodeIqm( const void *fileBytes, uint32_t byteCount,
 		renderModelSnapshot_t *out ) {
 	static const char magic[16] = "INTERQUAKEMODEL";
 	const byte *bytes = (const byte *)fileBytes;
 	neutralIqmHeader_t header;
 	const float *positions = NULL, *normals = NULL, *texCoords = NULL;
-	const byte *colors = NULL;
+	const byte *colors = NULL, *ids = NULL, *weights = NULL;
 	if ( byteCount < sizeof( header ) ) return qfalse;
 	memcpy( &header, bytes, sizeof( header ) );
 	if ( memcmp( header.magic, magic, sizeof( magic ) ) ) return qfalse;
@@ -410,8 +429,7 @@ static qboolean DecodeIqm( const void *fileBytes, uint32_t byteCount,
 			/ sizeof( uint32_t ); ++i ) fields[i] = LittleLong( fields[i] );
 	if ( header.version != IQM_VERSION || header.filesize > byteCount
 			|| !header.numVertexes || header.numVertexes > RENDER_SUBMISSION_MAX_MODEL_VERTICES
-			|| !header.numTriangles || header.numTriangles * 3u
-				> RENDER_SUBMISSION_MAX_MODEL_INDICES
+			|| !header.numTriangles || header.numTriangles > RENDER_SUBMISSION_MAX_MODEL_INDICES / 3u
 			|| !header.numMeshes || header.numMeshes > RENDER_SUBMISSION_MAX_MODEL_BATCHES
 			|| !ModelRange( header.filesize, header.ofsVertexArrays,
 				header.numVertexArrays, sizeof( neutralIqmVertexArray_t ) )
@@ -427,6 +445,13 @@ static qboolean DecodeIqm( const void *fileBytes, uint32_t byteCount,
 			+ (size_t)i * sizeof( array ), sizeof( array ) );
 		array.type = LittleLong( array.type ); array.format = LittleLong( array.format );
 		array.size = LittleLong( array.size ); array.offset = LittleLong( array.offset );
+		if ( array.format == NEUTRAL_IQM_FLOAT && (array.offset & 3u) ) return qfalse;
+		if ( array.type == 4 || array.type == 5 ) {
+			if ( array.size != 4 || array.format != NEUTRAL_IQM_UBYTE
+					|| !ModelRange(header.filesize,array.offset,header.numVertexes,4) ) return qfalse;
+			if ( array.type == 4 ) ids = bytes + array.offset;
+			else weights = bytes + array.offset;
+		}
 		if ( array.type == NEUTRAL_IQM_COLOR ) {
 			if ( colors || array.format != NEUTRAL_IQM_UBYTE || array.size != 4u
 					|| !ModelRange( header.filesize, array.offset,
@@ -488,6 +513,8 @@ static qboolean DecodeIqm( const void *fileBytes, uint32_t byteCount,
 			(renderModelBatch_t *)&out->batches[i];
 		memcpy( &mesh, bytes + header.ofsMeshes + (size_t)i * sizeof( mesh ),
 			sizeof( mesh ) );
+		if ( !wired_iqm_name(bytes,&header,LittleLong(mesh.name),batch->surfaceName,
+				sizeof(batch->surfaceName)) ) return qfalse;
 		mesh.material = LittleLong( mesh.material );
 		mesh.firstVertex = LittleLong( mesh.firstVertex );
 		mesh.numVertexes = LittleLong( mesh.numVertexes );
@@ -510,6 +537,7 @@ static qboolean DecodeIqm( const void *fileBytes, uint32_t byteCount,
 			(void)snprintf( batch->materialName, sizeof( batch->materialName ), "*white" );
 	}
 	if ( !normals && !GenerateNormals( out ) ) return qfalse;
+	if ( !wired_iqm_frames(bytes,&header,ids,weights,out) ) return qfalse;
 	return ModelFinite( out->positions, (size_t)out->vertexCount * 3u )
 		&& ModelFinite( out->normals, (size_t)out->vertexCount * 3u )
 		&& ModelFinite( out->texCoords, (size_t)out->vertexCount * 2u );
@@ -529,17 +557,17 @@ qhandle_t RenderSubmission_RegisterModelData( renderSubmissionState_t *state,
 	if ( state->modelCount >= RENDER_SUBMISSION_MAX_MODELS ) return 0;
 	memset( &candidate, 0, sizeof( candidate ) );
 	if ( !DecodeMd3( bytes, byteCount, &candidate )
-			&& ( FreeSnapshot( &candidate ),
+			&& ( wired_model_free_snapshot( &candidate ),
 				memset( &candidate, 0, sizeof( candidate ) ),
 				!DecodeIqm( bytes, byteCount, &candidate ) ) ) {
-		FreeSnapshot( &candidate ); return 0;
+		wired_model_free_snapshot( &candidate ); return 0;
 	}
 	ownedBytes = SnapshotBytes( &candidate );
 	if ( ownedBytes > RENDER_SUBMISSION_MAX_MODEL_BYTES - state->modelBytes ) {
-		FreeSnapshot( &candidate ); return 0;
+		wired_model_free_snapshot( &candidate ); return 0;
 	}
 	handle = RegisterModelAsset( state, name );
-	if ( !handle ) { FreeSnapshot( &candidate ); return 0; }
+	if ( !handle ) { wired_model_free_snapshot( &candidate ); return 0; }
 	record = &state->models[state->modelCount++]; memset( record, 0, sizeof( *record ) );
 	(void)snprintf( record->name, sizeof( record->name ), "%s", name );
 	candidate.handle = handle; candidate.generation = state->nextModelGeneration++;
@@ -581,7 +609,13 @@ qhandle_t RenderSubmission_RegisterBspModel( renderSubmissionState_t *state,
 				&& record->worldIndex == state->activeWorldIndex
 				&& !strcmp( record->name, name ) ) return record->snapshot.handle;
 	}
-	if ( index ) {
+	/* Trigger volumes have bounds and brushes but no draw surfaces. Keep
+	 * their model handles for ModelBounds without publishing empty meshes. */
+	if ( index && !source->numSurfaces && ( source->numBrushes <= 0
+			|| source->firstBrush < 0 || source->numBrushes > slot->map->numBrushes
+			|| source->firstBrush > slot->map->numBrushes - source->numBrushes
+			|| source->firstSurface < 0 || source->firstSurface > slot->map->numSurfaces ) ) return 0;
+	if ( index && source->numSurfaces ) {
 		handle = RenderSubmission_RegisterInlineModel( state, name,
 			(uint32_t)source->firstSurface, (uint32_t)source->numSurfaces );
 		if ( !handle ) return 0;
@@ -600,7 +634,7 @@ qhandle_t RenderSubmission_RegisterBspModel( renderSubmissionState_t *state,
 		record->snapshot.handle = handle;
 		record->snapshot.format = RENDER_MODEL_INLINE_BSP;
 		record->snapshot.generation = state->nextModelGeneration++;
-		/* No renderable snapshot is published for the metadata-only world. */
+		/* No renderable snapshot is published for a bounds-only model. */
 		record->snapshot.digest = SnapshotDigest( name, &record->snapshot );
 		state->modelDigest = ModelHash( state->modelDigest,
 			&record->snapshot.digest, sizeof( uint64_t ) );
@@ -638,7 +672,7 @@ void RenderSubmission_ReleaseWorldModels( renderSubmissionState_t *state, int wo
 		renderModelRecord_t *record = &state->models[i];
 		if ( record->worldLifecycleGeneration && record->worldIndex == worldIndex ) {
 			state->modelBytes -= (uint32_t)SnapshotBytes( &record->snapshot );
-			FreeSnapshot( &record->snapshot );
+			wired_model_free_snapshot( &record->snapshot );
 		} else {
 			state->modelDigest = ModelHash( state->modelDigest,
 				&record->snapshot.digest, sizeof( uint64_t ) );
@@ -761,10 +795,10 @@ qhandle_t RenderSubmission_RegisterInlineModel( renderSubmissionState_t *state,
 	worldVertices = NULL; worldIndices = NULL; worldBatches = NULL; materials = NULL;
 	ownedBytes = SnapshotBytes( &candidate );
 	if ( ownedBytes > RENDER_SUBMISSION_MAX_MODEL_BYTES - state->modelBytes ) {
-		FreeSnapshot( &candidate ); return 0;
+		wired_model_free_snapshot( &candidate ); return 0;
 	}
 	handle = RegisterModelAsset( state, name );
-	if ( !handle ) { FreeSnapshot( &candidate ); return 0; }
+	if ( !handle ) { wired_model_free_snapshot( &candidate ); return 0; }
 	record = &state->models[state->modelCount++]; memset( record, 0, sizeof( *record ) );
 	(void)snprintf( record->name, sizeof( record->name ), "%s", name );
 	candidate.handle = handle; candidate.generation = state->nextModelGeneration++;
@@ -777,20 +811,28 @@ qhandle_t RenderSubmission_RegisterInlineModel( renderSubmissionState_t *state,
 		sizeof( candidate.digest ) );
 	return handle;
 reject:
-	FreeSnapshot( &candidate );
+	wired_model_free_snapshot( &candidate );
 	free( worldVertices ); free( worldIndices ); free( worldBatches ); free( materials );
 	return 0;
 }
 
 qboolean RenderSubmission_SetModelBatchMaterial( renderSubmissionState_t *state,
 		qhandle_t model, uint32_t batchIndex, qhandle_t material ) {
+	return wired_model_batch_maps(state,model,batchIndex,material,0,0);
+}
+
+qboolean wired_model_batch_maps( renderSubmissionState_t *state, qhandle_t model,
+		uint32_t batchIndex, qhandle_t material, qhandle_t normal, qhandle_t orm ) {
 	if ( !state || !state->initialized || model <= 0 || material <= 0
 			|| state->nextModelGeneration == UINT64_MAX ) return qfalse;
 	for ( uint32_t i = 0u; i < state->modelCount; ++i ) {
 		renderModelSnapshot_t *snapshot = &state->models[i].snapshot;
 		if ( snapshot->handle != model ) continue;
 		if ( batchIndex >= snapshot->batchCount ) return qfalse;
-		((renderModelBatch_t *)snapshot->batches)[batchIndex].material = material;
+		renderModelBatch_t *batch = (renderModelBatch_t *)&snapshot->batches[batchIndex];
+		batch->material = material;
+		batch->normalMap = normal;
+		batch->ormMap = orm;
 		snapshot->generation = state->nextModelGeneration++;
 		snapshot->digest = SnapshotDigest( state->models[i].name, snapshot );
 		state->modelDigest = MODEL_FNV_OFFSET;
@@ -824,7 +866,7 @@ int RenderSubmission_LerpTag( const renderSubmissionState_t *state,
 	}
 	if ( !tag || !name || !name[0] || !isfinite( fraction )
 			|| !RenderSubmission_ModelSnapshot( state, model, &snapshot )
-			|| snapshot.format != RENDER_MODEL_MD3 || !snapshot.tags
+			|| !snapshot.tags
 			|| !snapshot.tagCount || !snapshot.frameCount ) return 0;
 	if ( startFrame < 0 ) startFrame = 0;
 	if ( endFrame < 0 ) endFrame = 0;
@@ -895,3 +937,15 @@ qhandle_t RenderSubmission_EntityBatchMaterial(
 	}
 	return batch->material;
 }
+
+#if FEAT_IQM
+int wired_iqm_animations( const renderSubmissionState_t *state, qhandle_t model,
+		iqmAnimInfo_t *animations, int count ) {
+	renderModelSnapshot_t snapshot;
+	if ( !animations || count <= 0 || !RenderSubmission_ModelSnapshot(
+			state, model, &snapshot ) || !snapshot.animCount ) return 0;
+	if ( (uint32_t)count > snapshot.animCount ) count = (int)snapshot.animCount;
+	memcpy( animations, snapshot.animations, count * sizeof(*animations) );
+	return count;
+}
+#endif

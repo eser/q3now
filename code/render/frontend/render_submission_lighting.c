@@ -359,6 +359,43 @@ static void LegacyLightGridShiftRgb( const byte *sample, float outRgb[3] )
 	outRgb[2] = (float)rgb[2];
 }
 
+void wired_sample_model_lighting( renderSubmissionState_t *state, uint32_t entityIndex,
+		float ambientScale, float directedScale ) {
+	const ralLightVec3Q16_t normal = { 0, 0, RAL_LIGHT_Q16_ONE };
+	const int32_t fallback[3] = { RAL_LIGHT_Q16_ONE,
+		RAL_LIGHT_Q16_ONE, RAL_LIGHT_Q16_ONE };
+	if ( !state || entityIndex >= state->entityCount
+			|| state->entities[entityIndex].entity.reType != RT_MODEL
+			|| ( state->entities[entityIndex].entity.renderfx
+				& RF_THIRD_PERSON ) ) return;
+	if ( state->irradianceVolumeCount
+			&& RenderSubmission_AttachConfiguredEntityIrradiance(
+				state, entityIndex, &normal, fallback ) ) return;
+	(void)RenderSubmission_AttachLegacyLightGridEntityIrradiance(
+		state, entityIndex, ambientScale,
+		directedScale );
+}
+
+qboolean wired_light_grid_layout( const mapFile_t *world, float size[3], float origin[3], uint32_t bounds[3] )
+{
+	uint32_t axis;
+	uint64_t expectedPoints;
+	if ( !world || !world->lightGridData || world->numGridPoints <= 0
+			|| !world->subModels || world->numSubModels <= 0 ) return qfalse;
+	LegacyLightGridSize( world, size );
+	for ( axis = 0u; axis < 3u; ++axis ) {
+		float maximum;
+		origin[axis] = size[axis] * ceilf( world->subModels[0].mins[axis] / size[axis] );
+		maximum = size[axis] * floorf( world->subModels[0].maxs[axis] / size[axis] );
+		if ( !(maximum >= origin[axis]) || !((maximum-origin[axis])/size[axis] < world->numGridPoints) ) return qfalse;
+		bounds[axis] = (uint32_t)( ( maximum - origin[axis] ) / size[axis] ) + 1u;
+		if ( !bounds[axis] ) return qfalse;
+	}
+	expectedPoints = (uint64_t)bounds[0] * bounds[1] * bounds[2];
+	if ( expectedPoints != (uint32_t)world->numGridPoints ) return qfalse;
+	return qtrue;
+}
+
 qboolean RenderSubmission_AttachLegacyLightGridEntityIrradiance(
 	renderSubmissionState_t *state, uint32_t entityIndex,
 	float ambientScale, float directedScale )
@@ -370,26 +407,13 @@ qboolean RenderSubmission_AttachLegacyLightGridEntityIrradiance(
 	float directed[3] = { 0.0f, 0.0f, 0.0f };
 	float direction[3] = { 0.0f, 0.0f, 0.0f };
 	uint32_t bounds[3], position[3], steps[3], corner, axis;
-	uint64_t expectedPoints;
 	float total = 0.0f, directionLength;
 	ralIrradianceEntitySampleReceipt_t receipt;
 	if ( !state || !state->frameOpen || entityIndex >= state->entityCount
 			|| !isfinite( ambientScale ) || !isfinite( directedScale )
 			|| ambientScale < 0.0f || directedScale < 0.0f ) return qfalse;
 	world = state->worldMap;
-	if ( !world || !world->lightGridData || world->numGridPoints <= 0
-			|| !world->subModels || world->numSubModels <= 0 ) return qfalse;
-	LegacyLightGridSize( world, size );
-	for ( axis = 0u; axis < 3u; ++axis ) {
-		float maximum;
-		origin[axis] = size[axis] * ceilf( world->subModels[0].mins[axis] / size[axis] );
-		maximum = size[axis] * floorf( world->subModels[0].maxs[axis] / size[axis] );
-		if ( maximum < origin[axis] ) return qfalse;
-		bounds[axis] = (uint32_t)( ( maximum - origin[axis] ) / size[axis] ) + 1u;
-		if ( !bounds[axis] ) return qfalse;
-	}
-	expectedPoints = (uint64_t)bounds[0] * bounds[1] * bounds[2];
-	if ( expectedPoints != (uint32_t)world->numGridPoints ) return qfalse;
+	if ( !wired_light_grid_layout( world, size, origin, bounds ) ) return qfalse;
 	entity = &state->entities[entityIndex].entity;
 	for ( axis = 0u; axis < 3u; ++axis ) {
 		float coordinate = ( ( entity->renderfx & RF_LIGHTING_ORIGIN )
@@ -445,7 +469,7 @@ qboolean RenderSubmission_AttachLegacyLightGridEntityIrradiance(
 	receipt.queryGeneration = state->currentFrameGeneration;
 	receipt.entityId = (uint64_t)entityIndex + 1u;
 	receipt.volumeId = state->worldDigest ? state->worldDigest : 1u;
-	receipt.layoutHash = expectedPoints ^ ( (uint64_t)bounds[0] << 42u )
+	receipt.layoutHash = (uint64_t)world->numGridPoints ^ ( (uint64_t)bounds[0] << 42u )
 		^ ( (uint64_t)bounds[1] << 21u ) ^ bounds[2];
 	if ( !receipt.layoutHash ) receipt.layoutHash = 1u;
 	receipt.probes.schemaVersion = RAL_IRRADIANCE_RECEIPT_SCHEMA_VERSION;
@@ -997,3 +1021,5 @@ qboolean RenderSubmission_BuildLightingVisibility(
 	*outReceipt = receipt;
 	return qtrue;
 }
+
+#include "render_light_cache.inc"

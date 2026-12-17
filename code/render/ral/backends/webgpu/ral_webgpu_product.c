@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "render_iqm_portable.h"
 #include "ral_webgpu_product.h"
+#include "ral_webgpu_browser_bridge.h"
+#include "render_mipmap.h"
+#include "render_material_script.h"
 #include "ral_beam_geometry.h"
 #include "ral_sky_radiance.h"
 #include "ral_webgpu_sky_material.h"
@@ -24,7 +28,7 @@ typedef struct {
 	uint64_t generation;
 	uint64_t digest;
 	ralWebGpuResource_t *texture;
-	ralWebGpuResource_t *sampler;
+	/* Sampler resources are shared by all textures in the product. */
 	ralWebGpuResourceReceipt_t textureReceipt;
 	ralWebGpuResourceReceipt_t samplerReceipt;
 	ralTextureResourceReceipt_t resource;
@@ -40,7 +44,14 @@ typedef struct {
 	ralWebGpuResourceReceipt_t indexReceipt;
 } worldResourceSlot_t;
 
+typedef struct {
+	ralWebGpuResource_t *owner;
+	ralWebGpuResourceReceipt_t receipt;
+} wiredMaterialSampler_t;
+
 struct ralWebGpuProduct_s {
+	ralWebGpuSamplerDesc_t sampling;
+	wiredMaterialSampler_t samplers[4]; /* base-only / mipped x repeat / clamp */
 	ralWebGpuRuntime_t *runtime;
     ralWebGpuSkyMaterial_t *skyMaterial;
     ralWebGpuSkyMaterial_t *skyCaptureMaterial;
@@ -56,6 +67,8 @@ struct ralWebGpuProduct_s {
     uint64_t skyVertexGenerations[MAX_RENDER_WORLDS];
     uintptr_t physicalSkyTexture, physicalSkySampler;
     float physicalSkyBlend;
+    int pinnedShaderMs;
+    ralWebGpuBrowserBridge_t *shadowBridge;
     ralWebGpuExposure_t *exposure;
     /* TAA (r_aa 1): the temporal plan, the camera of the last completed frame, and the plan/camera of the frame in flight. */
     ralWebGpuTaa_t *taa;
@@ -82,10 +95,12 @@ struct ralWebGpuProduct_s {
     qboolean entityBlendPipelinesReady;
     ralExposureSettings_t exposureSettings;
     ralDisplayVisibilityPlan_t exposureVisibility;
-	ralWebGpuPipelineReceipt_t worldPipeline;
-	ralWebGpuPipelineReceipt_t entityPipeline;
+	ralWebGpuPipelineReceipt_t worldPipeline, worldVariants[7];
+	qboolean worldVariantsReady;
+	ralWebGpuPipelineReceipt_t entityPipeline, previewPipeline;
 	ralWebGpuPipelineReceipt_t effectPipelines[RAL_WEBGPU_EFFECT_PIPELINE_COUNT];
 	ralWebGpuPipelineReceipt_t uiPipeline;
+	ralWebGpuPipelineReceipt_t menuPipeline;
 	ralWebGpuPipelineReceipt_t msdfPipeline;
 	uint64_t generation;
 	uint64_t planGeneration;
@@ -149,15 +164,56 @@ struct ralWebGpuProduct_s {
 		RAL_SKY_DISTANT_MAX_CANDIDATES];
 };
 
+// The existing storage buffers hold the draw data, one jitter vector and
+// light table, then one vec4 of absolute record offsets per lit draw.
+#define WIRED_LIGHT_TABLE_BYTES (WIRED_SHADOW_BYTES + 4u * sizeof(float) + RENDER_SUBMISSION_MAX_LIGHTS * sizeof(wiredSurfaceLight_t))
+static size_t wired_light_tail_capacity( uint32_t batches, const renderSubmissionState_t *frontend ) {
+	uint32_t lights = frontend->lightCount;
+	return lights || frontend->pointShadows.params.config[2] ? 56u + 12u * lights + 4u * batches : 0;
+}
+
+static size_t wired_light_table( float *data, size_t *cursor, const float jitter[2],
+		const renderSubmissionState_t *frontend, uint64_t tableBytes ) {
+	size_t start = *cursor / 4u;
+	if (!frontend->lightCount && !frontend->pointShadows.params.config[2]) return start;
+	memcpy( data + *cursor, jitter, 2u * sizeof(float) );
+	data[*cursor+2] = (float)((tableBytes - WIRED_SHADOW_BYTES + sizeof(wiredShadowParams_t)) / 16u);
+	memcpy(data+*cursor+4,&frontend->pointShadows.params,sizeof(wiredShadowParams_t));
+	*cursor += 52u;
+	*cursor += 4u;
+	for ( uint32_t i = 0; i < frontend->lightCount; ++i ) {
+		const renderLightCommand_t *light = &frontend->lights[i];
+		if ( light->intensity > 0 && (light->sourceFlags & RAL_LIGHT_CONTRIBUTE_DIRECT) ) {
+			wiredSurfaceLight_t record;
+			wired_pack_light( light, &record );
+			memcpy( data + *cursor, &record, sizeof(record) );
+		}
+		*cursor += 12u;
+	}
+	return start;
+}
+
+static void wired_append_lights( float *data, size_t *cursor, float *table, float *list,
+		size_t start, const renderSubmissionState_t *frontend, const wiredSurfaceSelection_t *selection, uint32_t count ) {
+	if (!count && !frontend->pointShadows.params.config[2]) return;
+	*table = (float)start;
+	*list = (float)(*cursor / 4u);
+	for ( uint32_t i = 0; i < count; ++i ) {
+		size_t index = (size_t)(selection->lights[i] - frontend->lights);
+		data[*cursor + i] = (float)(start + 14u + 3u * index);
+	}
+	*cursor += 4u;
+}
+
 #define RAL_WEBGPU_ENTITY_LIGHTING_CAPACITY \
 	( RENDER_SUBMISSION_MAX_ENTITIES * RENDER_SUBMISSION_MAX_MODEL_BATCHES )
 #define RAL_WEBGPU_ENTITY_LIGHTING_BYTES \
-	( (uint64_t)RAL_WEBGPU_ENTITY_LIGHTING_CAPACITY * 16u * sizeof( float ) )
+	( (uint64_t)RAL_WEBGPU_ENTITY_LIGHTING_CAPACITY * 20u * sizeof( float ) + WIRED_LIGHT_TABLE_BYTES )
 /* Per world batch: emission+sky, baseColor, factors, extras (lightmap flag). */
 #define RAL_WEBGPU_WORLD_MATERIAL_FLOATS 16u
 #define RAL_WEBGPU_WORLD_MATERIAL_BYTES \
 	( (uint64_t)( RENDER_SUBMISSION_MAX_WORLD_BATCHES \
-		+ RAL_SKY_DISTANT_MAX_VISIBLE_DRAWS ) * RAL_WEBGPU_WORLD_MATERIAL_FLOATS * sizeof( float ) )
+		+ RAL_SKY_DISTANT_MAX_VISIBLE_DRAWS ) * ( RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 4u ) * sizeof( float ) + WIRED_LIGHT_TABLE_BYTES )
 
 static uint32_t s_productFailureStage;
 uint32_t RalWebGpu_ProductLastFailureStage( void ) {
@@ -209,7 +265,6 @@ static qboolean ReceiptValid( const ralWebGpuProductFrameReceipt_t *receipt ) {
 			&& RalWebGpu_WriteReceiptExact( &receipt->entityLightingWrite,
 				&receipt->entityLightingWrite );
 	miscResourcesValid = receipt->plan.polygonBatchCount == 0u
-			&& receipt->plan.lightCount == 0u
 			&& receipt->plan.effectBatchCount == 0u
 			&& receipt->plan.uiPrimitiveCount == 0u
 		? qtrue
@@ -266,7 +321,7 @@ static qboolean ReceiptValid( const ralWebGpuProductFrameReceipt_t *receipt ) {
 		&& ( !receipt->localIrradianceEntityCount
 			|| receipt->localIrradianceDrawCount )
 		&& receipt->polygonDrawCount == receipt->plan.polygonBatchCount
-		&& receipt->lightDrawCount == receipt->plan.lightCount
+		&& receipt->lightDrawCount == 0u
 		&& receipt->effectSpriteDrawCount == receipt->plan.effectSpriteCount
 		&& receipt->effectDecalDrawCount == receipt->plan.effectDecalCount
 		&& receipt->effectDecalPool.schemaVersion
@@ -335,6 +390,19 @@ static materialEntry_t *FindMaterial( ralWebGpuProduct_t *product,
 	return NULL;
 }
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+EM_JS( double, wired_web_shadow_timing, (int sample), {
+	return globalThis.wiredRalWebGpuDispatch?.shadowTiming?.(sample) || 0;
+} );
+#endif
+
+uint32_t wired_web_page_texture( ralWebGpuProduct_t *product, qhandle_t handle )
+{
+	materialEntry_t *entry = product ? FindMaterial( product, handle ) : NULL;
+	return entry ? (uint32_t)entry->textureReceipt.resourceIdentity : 0;
+}
+
 static qboolean EffectPipelinesOwned( const ralWebGpuProduct_t *product,
 		const ralWebGpuRuntimeReceipt_t *runtimeReceipt ) {
 	if ( !product || !runtimeReceipt || !product->effectPipelinesReady )
@@ -348,8 +416,6 @@ static qboolean EffectPipelinesOwned( const ralWebGpuProduct_t *product,
 static void DestroyMaterial( ralWebGpuResourceLayer_t *resources,
 		materialEntry_t *entry ) {
 	if ( !resources || !entry ) return;
-	if ( entry->sampler ) RalWebGpu_DestroyResource( resources, entry->sampler,
-		&entry->samplerReceipt );
 	if ( entry->texture ) RalWebGpu_DestroyResource( resources, entry->texture,
 		&entry->textureReceipt );
 	memset( entry, 0, sizeof( *entry ) );
@@ -381,30 +447,56 @@ static qboolean UploadMaterialMip( ralWebGpuResourceLayer_t *resources,
 }
 
 static byte *BuildNextMaterialMip( const byte *source, uint32_t width,
-		uint32_t height ) {
+		uint32_t height, qboolean srgb ) {
 	uint32_t nextWidth = width > 1u ? width >> 1u : 1u;
 	uint32_t nextHeight = height > 1u ? height >> 1u : 1u;
 	byte *next = (byte *)malloc( (size_t)nextWidth * nextHeight * 4u );
 	if ( !next ) return NULL;
-	for ( uint32_t y = 0u; y < nextHeight; ++y ) {
-		for ( uint32_t x = 0u; x < nextWidth; ++x ) {
-			uint32_t sx[2] = { x * 2u, MIN( x * 2u + 1u, width - 1u ) };
-			uint32_t sy[2] = { y * 2u, MIN( y * 2u + 1u, height - 1u ) };
-			for ( uint32_t channel = 0u; channel < 4u; ++channel ) {
-				uint32_t sum = 0u;
-				for ( uint32_t oy = 0u; oy < 2u; ++oy )
-					for ( uint32_t ox = 0u; ox < 2u; ++ox )
-						sum += source[( (size_t)sy[oy] * width + sx[ox] ) * 4u
-							+ channel];
-				next[( (size_t)y * nextWidth + x ) * 4u + channel] =
-					(byte)( ( sum + 2u ) >> 2u );
-			}
-		}
-	}
+	wired_mipmap_box( next, source, (int)width, (int)height, srgb );
 	return next;
 }
 
-static qboolean UploadMaterial( ralWebGpuResourceLayer_t *resources,
+static unsigned wired_sampler_slot( uint32_t levels, qboolean clamp ) {
+	return ( levels > 1u ? 2u : 0u ) + ( clamp ? 1u : 0u );
+}
+
+qboolean wired_webgpu_set_sampling( ralWebGpuProduct_t *product,
+		const ralWebGpuRuntimeReceipt_t *runtime, const ralSamplerCreateInfo_t *policy ) {
+	ralWebGpuSamplerDesc_t desc = {0};
+	wiredMaterialSampler_t staged[2] = {0};
+	if ( !product || !runtime || !policy || product->inFlight ) return qfalse;
+	desc.linearMinification = policy->minFilter == RAL_FILTER_LINEAR;
+	desc.linearMagnification = policy->magFilter == RAL_FILTER_LINEAR;
+	desc.linearMipmapping = policy->mipmapMode == RAL_MIPMAP_LINEAR;
+	desc.maxAnisotropy = (uint32_t)MIN( policy->maxAnisotropy, 16.0f );
+	desc.baseLevelOnly = policy->maxLod > 0;
+	if ( !memcmp( &product->sampling, &desc, sizeof( desc ) ) ) return qtrue;
+	ralWebGpuResourceLayer_t *resources = RalWebGpu_RuntimeResources( product->runtime, runtime );
+	if ( !resources ) return qfalse;
+	/* Replace only live mip samplers. Texture uploads survive a mode change. */
+	for ( unsigned i = 0; i < 2; ++i ) {
+		if ( !product->samplers[2+i].owner ) continue;
+		desc.clampToEdge = i ? qtrue : qfalse;
+		if ( !RalWebGpu_CreateSampler( resources, &desc, &staged[i].owner, &staged[i].receipt ) ) {
+			if ( staged[0].owner ) RalWebGpu_DestroyResource( resources, staged[0].owner, &staged[0].receipt );
+			return qfalse;
+		}
+	}
+	desc.clampToEdge = qfalse;
+	product->sampling = desc;
+	for ( unsigned i = 0; i < 2; ++i ) {
+		wiredMaterialSampler_t *old = &product->samplers[2+i];
+		if ( old->owner ) RalWebGpu_DestroyResource( resources, old->owner, &old->receipt );
+		*old = staged[i];
+	}
+	for ( unsigned i = 0; i < product->materialCount; ++i ) {
+		materialEntry_t *entry = &product->materials[i];
+		entry->samplerReceipt = product->samplers[wired_sampler_slot( entry->resource.mipLevels, entry->clampToEdge )].receipt;
+	}
+	return qtrue;
+}
+
+static qboolean UploadMaterial( ralWebGpuProduct_t *product, ralWebGpuResourceLayer_t *resources,
 		const renderTextureSnapshot_t *material, materialEntry_t *out ) {
 	ralWebGpuTextureDesc_t textureDesc;
 	ralWebGpuSamplerDesc_t samplerDesc;
@@ -430,7 +522,7 @@ static qboolean UploadMaterial( ralWebGpuResourceLayer_t *resources,
 	memset( &samplerDesc, 0, sizeof( samplerDesc ) );
 	samplerDesc.linearMinification = qtrue;
 	samplerDesc.linearMagnification = qtrue;
-	samplerDesc.linearMipmapping = mipLevels > 1u ? qtrue : qfalse;
+	if ( mipLevels > 1u ) samplerDesc = product->sampling;
 	samplerDesc.clampToEdge = material->clampToEdge;
 	if ( !RalWebGpu_CreateTexture( resources, &textureDesc, &out->texture,
 			&out->textureReceipt ) ) return qfalse;
@@ -441,7 +533,7 @@ static qboolean UploadMaterial( ralWebGpuResourceLayer_t *resources,
 			free( ownedLevel ); DestroyMaterial( resources, out ); return qfalse;
 		}
 		if ( level + 1u < mipLevels ) {
-			byte *next = BuildNextMaterialMip( levelPixels, width, height );
+			byte *next = BuildNextMaterialMip( levelPixels, width, height, material->srgb );
 			if ( !next ) {
 				free( ownedLevel ); DestroyMaterial( resources, out ); return qfalse;
 			}
@@ -451,10 +543,12 @@ static qboolean UploadMaterial( ralWebGpuResourceLayer_t *resources,
 		}
 	}
 	free( ownedLevel );
-	if ( !RalWebGpu_CreateSampler( resources, &samplerDesc, &out->sampler,
-			&out->samplerReceipt ) ) {
+	wiredMaterialSampler_t *sampler = &product->samplers[wired_sampler_slot( mipLevels, material->clampToEdge )];
+	if ( !sampler->owner && !RalWebGpu_CreateSampler( resources, &samplerDesc,
+			&sampler->owner, &sampler->receipt ) ) {
 		DestroyMaterial( resources, out ); return qfalse;
 	}
+	out->samplerReceipt = sampler->receipt;
 	out->handle = material->handle;
 	out->clampToEdge = material->clampToEdge;
 	out->generation = material->generation; out->digest = material->digest;
@@ -519,7 +613,7 @@ qboolean RalWebGpu_ProductPrepareMaterialResources(
 		}
 		if ( !cached && product->materialCount + ++newCount
 				> RENDER_SUBMISSION_MAX_TEXTURE_RESOURCES ) goto done;
-		if ( !UploadMaterial( resources, &material, &staged[stagedCount] ) )
+		if ( !UploadMaterial( product, resources, &material, &staged[stagedCount] ) )
 			goto done;
 		stagedCount++;
 	}
@@ -591,8 +685,10 @@ typedef struct {
 	uint32_t firstIndex;
 	uint32_t indexCount;
 	qhandle_t material;
+	qhandle_t baseImage, reflectionImage;
 	uint64_t contentDigest;
 	float localSh[4][4];
+	qboolean modelSurface, paintMask;
 	qboolean motion;       /* writes its object velocity into the TAA effect mask (its entity has a committed previous pose) */
 	uint32_t motionFirstIndex;   /* the batch's indices into the motion copy of the entity vertices */
 } entityDrawPlan_t;
@@ -631,7 +727,8 @@ static qboolean EntityLighting( const renderEntityCommand_t *command,
 		for ( uint32_t channel = 0u; channel < 3u; ++channel )
 			out[coefficient][channel] = (float)command->localIrradiance
 				.blendedCoefficientsQ16[coefficient][channel] / 65536.0f;
-	out[0][3] = 1.0f;
+	out[0][3] = command->legacyLightGrid ? 5.0f
+		: ( command->entity.renderfx & RF_MINLIGHT ) ? 3.0f : 1.0f;
 	return qtrue;
 }
 
@@ -729,6 +826,48 @@ static qboolean ProjectVertices( const renderWorldSnapshot_t *world,
 	return qtrue;
 }
 
+/* The vertex stream already reserves a second UV for BSP lightmaps.
+ * Reuse it on models for Quake's model-space tcGen environment. */
+static void wired_environment_uv( renderWorldVertex_t *v, const refEntity_t *entity,
+		const float eye[3] ) {
+	float viewer[3], reflected[3];
+	VectorSubtract( eye, v->position, viewer );
+	const float length = sqrtf( DotProduct( viewer, viewer ) );
+	const float scale = length > 1e-6f ? 0.5f / length : 0.0f;
+	const float twiceDot = 2.0f * DotProduct( v->normal, viewer );
+	for ( unsigned i = 0; i < 3; ++i )
+		reflected[i] = twiceDot * v->normal[i] - viewer[i];
+	v->lightmapCoord[0] = 0.5f + scale * DotProduct( reflected, entity->axis[1] );
+	v->lightmapCoord[1] = 0.5f - scale * DotProduct( reflected, entity->axis[2] );
+}
+
+/* Lower a static reflection or a reflection under an alpha-blended skin.
+ * Keep the authored material as the depth/blend authority and bind the actual
+ * stage images separately. Other stage programs keep the normal material path. */
+static unsigned wired_environment_program( const renderMaterialSnapshot_t *mat, qboolean world ) {
+	if ( !mat || !mat->stageCount ) return 0;
+	if ( world ) {
+		if ( mat->stageCount != 3u ) return 0;
+		const renderMaterialStageSnapshot_t *lm = &mat->stages[2];
+		if ( lm->imageSource != RENDER_MATERIAL_STAGE_LIGHTMAP
+				|| lm->sourceBlend != RENDER_MATERIAL_BLEND_DST_COLOR
+				|| ( lm->destinationBlend != RENDER_MATERIAL_BLEND_ZERO
+					&& lm->destinationBlend != RENDER_MATERIAL_BLEND_ONE_MINUS_DST_ALPHA ) ) return 0;
+	} else if ( mat->stageCount > 2u ) return 0;
+	const renderMaterialStageSnapshot_t *env = &mat->stages[0];
+	if ( env->tcGen != RAL_MATERIAL_TCGEN_ENVIRONMENT || env->material <= 0
+			|| env->tcModCount || env->animationFrameCount ) return 0;
+	if ( mat->stageCount == 1u ) return 1;
+	const renderMaterialStageSnapshot_t *skin = &mat->stages[1];
+	if ( mat->alphaMode != RENDER_ALPHA_OPAQUE || skin->material <= 0
+			|| skin->tcGen != RAL_MATERIAL_TCGEN_TEXTURE || skin->tcModCount
+			|| skin->animationFrameCount || skin->sourceBlend != RENDER_MATERIAL_BLEND_SRC_ALPHA
+			|| skin->destinationBlend != RENDER_MATERIAL_BLEND_ONE_MINUS_SRC_ALPHA
+			|| ( env->rgbGen != RAL_MATERIAL_COLOR_IDENTITY
+				&& env->rgbGen != RAL_MATERIAL_COLOR_IDENTITY_LIGHTING ) ) return 0;
+	return world && mat->stages[2].destinationBlend == RENDER_MATERIAL_BLEND_ONE_MINUS_DST_ALPHA ? 3u : 2u;
+}
+
 static qboolean BuildEntityGeometry( const renderSubmissionState_t *frontend,
 		const ralWebGpuFrontendPlanReceipt_t *plan,
 		const renderWorldSnapshot_t *view,
@@ -808,37 +947,19 @@ static qboolean BuildEntityGeometry( const renderSubmissionState_t *frontend,
 			}
 			for ( uint32_t vertex = 0u; vertex < model.vertexCount; ++vertex ) {
 				if ( previousPose ) {
-					const float *frameNow = &model.positions[
-						( (uint32_t)previousPose->frame * model.vertexCount + vertex ) * 3u];
-					const float *frameOld = &model.positions[
-						( (uint32_t)previousPose->oldframe * model.vertexCount + vertex ) * 3u];
 					float *previous = motion->previous[vertexCount];
 					float local[3];
-					for ( uint32_t component = 0u; component < 3u; ++component )
-						local[component] = frameNow[component] * ( 1.0f - previousPose->backlerp )
-							+ frameOld[component] * previousPose->backlerp;
+					wired_model_lerp( &model, previousPose->frame, previousPose->oldframe,
+						previousPose->backlerp, vertex, local, NULL );
 					for ( uint32_t component = 0u; component < 3u; ++component )
 						previous[component] = previousPose->origin[component]
 							+ previousPose->axis[0u * 3u + component] * local[0]
 							+ previousPose->axis[1u * 3u + component] * local[1]
 							+ previousPose->axis[2u * 3u + component] * local[2];
 				}
-				const float *current = &model.positions[
-					( (uint32_t)entity->frame * model.vertexCount + vertex ) * 3u];
-				const float *old = &model.positions[
-					( (uint32_t)entity->oldframe * model.vertexCount + vertex ) * 3u];
-				const float *currentNormal = &model.normals[
-					( (uint32_t)entity->frame * model.vertexCount + vertex ) * 3u];
-				const float *oldNormal = &model.normals[
-					( (uint32_t)entity->oldframe * model.vertexCount + vertex ) * 3u];
 				float local[3], localNormal[3], world[3], worldNormal[3];
-				for ( uint32_t component = 0u; component < 3u; ++component )
-					local[component] = current[component] * ( 1.0f - entity->backlerp )
-						+ old[component] * entity->backlerp;
-				for ( uint32_t component = 0u; component < 3u; ++component )
-					localNormal[component] = currentNormal[component]
-						* ( 1.0f - entity->backlerp )
-						+ oldNormal[component] * entity->backlerp;
+				wired_model_lerp( &model, entity->frame, entity->oldframe, entity->backlerp,
+					vertex, local, localNormal );
 				for ( uint32_t component = 0u; component < 3u; ++component )
 					world[component] = entity->origin[component]
 						+ entity->axis[0][component] * local[0]
@@ -848,9 +969,10 @@ static qboolean BuildEntityGeometry( const renderSubmissionState_t *frontend,
 					worldNormal[component] = entity->axis[0][component] * localNormal[0]
 						+ entity->axis[1][component] * localNormal[1]
 						+ entity->axis[2][component] * localNormal[2];
+				const color4ub_t color = wired_model_vertex_color( &model, vertex );
 				SetEntityVertex( &vertices[vertexCount++], world[0], world[1],
 					world[2], model.texCoords[vertex * 2u],
-					model.texCoords[vertex * 2u + 1u], entity->shader.rgba );
+					model.texCoords[vertex * 2u + 1u], color.rgba );
 				{
 					renderWorldVertex_t *written = &vertices[vertexCount - 1u];
 					float length = sqrtf( worldNormal[0] * worldNormal[0]
@@ -863,6 +985,7 @@ static qboolean BuildEntityGeometry( const renderSubmissionState_t *frontend,
 			}
 			for ( uint32_t batchIndex = 0u; batchIndex < model.batchCount;
 					++batchIndex ) {
+				if ( !wired_model_surface_selected( &model, entity, batchIndex ) ) continue;
 				const renderModelBatch_t *batch = &model.batches[batchIndex];
 				entityDrawPlan_t *draw;
 				if ( drawCount >= plan->entityBatchCount
@@ -871,6 +994,7 @@ static qboolean BuildEntityGeometry( const renderSubmissionState_t *frontend,
 						|| indexCount > plan->entityIndexCount - batch->indexCount )
 					goto fail;
 				draw = &draws[drawCount++]; draw->firstIndex = indexCount;
+				draw->modelSurface = qtrue;
 				draw->indexCount = batch->indexCount;
 				draw->material = RenderSubmission_EntityBatchMaterial(
 					frontend, &entities[i], batch );
@@ -879,6 +1003,42 @@ static qboolean BuildEntityGeometry( const renderSubmissionState_t *frontend,
 				draw->contentDigest = HashU64( model.digest,
 					( (uint64_t)i << 32u ) | batchIndex );
 				memcpy( draw->localSh, localSh, sizeof( draw->localSh ) );
+				/* Reuse the two free SH lanes. Each packed value is an exact
+				 * integer in f32, including fully opaque white. */
+				const renderMaterialSnapshot_t *mat = RenderSubmission_MaterialSnapshotView( frontend, draw->material );
+				const unsigned flags = wired_iqm_portable_light( frontend, &entities[i], &model, batch,
+					draw->material, ( view->rdflags & RDF_NOWORLDMODEL ) ? qtrue : qfalse, draw->localSh );
+				if ( flags ) {
+					if ( flags & WIRED_IQM_PAINT ) {
+						const byte *rgb = entity->shader.rgba;
+						draw->paintMask = qtrue;
+						draw->localSh[3][3] = (float)( rgb[0] | ( rgb[1] << 8 ) | ( rgb[2] << 16 ) );
+					}
+					if ( flags & WIRED_IQM_PBR ) draw->reflectionImage = batch->normalMap;
+				} else if ( mat && mat->stageCount ) {
+					const unsigned program = wired_environment_program( mat, qfalse );
+					const renderMaterialStageSnapshot_t *stage = &mat->stages[program == 2u ? 1 : 0];
+					if ( program ) {
+						if ( batch->firstVertex > model.vertexCount
+								|| batch->vertexCount > model.vertexCount - batch->firstVertex ) goto fail;
+						for ( uint32_t j = 0; j < batch->vertexCount; ++j )
+							wired_environment_uv( &vertices[baseVertex + batch->firstVertex + j], entity, view->viewOrigin );
+						draw->baseImage = stage->material;
+						if ( program == 2u ) draw->reflectionImage = mat->stages[0].material;
+						/* bits 14..15 follow the eight alpha bits at offset 6 */
+						draw->localSh[0][3] += (float)( program << 14 );
+					}
+					const byte *tint = entity->shader.rgba;
+					if ( stage->rgbGen == RAL_MATERIAL_COLOR_ENTITY || stage->rgbGen == RAL_MATERIAL_COLOR_ONE_MINUS_ENTITY ) {
+						uint32_t rgb = tint[0] | ( tint[1] << 8 ) | ( tint[2] << 16 );
+						draw->localSh[3][3] = (float)( stage->rgbGen == RAL_MATERIAL_COLOR_ENTITY ? rgb : rgb ^ 0xffffffu );
+						draw->localSh[0][3] += 8.0f;
+					} else if ( stage->rgbGen == RAL_MATERIAL_COLOR_IDENTITY || stage->rgbGen == RAL_MATERIAL_COLOR_IDENTITY_LIGHTING ) {
+						draw->localSh[0][3] += 16.0f;
+					}
+					if ( stage->alphaGen == RAL_MATERIAL_ALPHA_ENTITY || stage->alphaGen == RAL_MATERIAL_ALPHA_ONE_MINUS_ENTITY )
+						draw->localSh[0][3] += 32.0f + 64.0f * ( stage->alphaGen == RAL_MATERIAL_ALPHA_ENTITY ? tint[3] : 255 - tint[3] );
+				}
 				for ( uint32_t index = 0u; index < batch->indexCount; ++index ) {
 					uint32_t source = model.indices[batch->firstIndex + index];
 					if ( source >= model.vertexCount ) goto fail;
@@ -975,7 +1135,6 @@ typedef struct {
 enum {
 	MISC_EFFECT_FAMILY_NONE,
 	MISC_EFFECT_FAMILY_POLYGON,
-	MISC_EFFECT_FAMILY_LIGHT,
 	MISC_EFFECT_FAMILY_SPRITE,
 	MISC_EFFECT_FAMILY_DECAL,
 	MISC_EFFECT_FAMILY_RIBBON,
@@ -1038,7 +1197,7 @@ static void RotateEffectBeamAxis( const float vector[3], const float axis[3],
 			+ axis[component] * dot * ( 1.0f - cosine );
 }
 
-static qboolean BuildMiscGeometry( const renderSubmissionState_t *frontend,
+static qboolean BuildMiscGeometry( const renderSubmissionState_t *frontend, int pinnedShaderMs,
 		const ralWebGpuFrontendPlanReceipt_t *plan,
 		const renderEffectDecalPool_t *effectDecalPool,
 		const renderEffectDecalPoolReceipt_t *effectDecalPoolReceipt,
@@ -1134,17 +1293,17 @@ static qboolean BuildMiscGeometry( const renderSubmissionState_t *frontend,
 		if ( !AddCapacity( &vertexCapacity,
 				(uint64_t)(uint32_t)slot->beam.axialCopies * 4u ) ) return qfalse;
 	}
-	if ( !AddCapacity( &vertexCapacity, (uint64_t)( lightCount + uiCount ) * 4u )
+	if ( !AddCapacity( &vertexCapacity, (uint64_t)uiCount * 4u )
 			|| !AddCapacity( &indexCapacity,
-				(uint64_t)( lightCount + uiCount ) * 6u )
+				(uint64_t)uiCount * 6u )
 			|| !AddCapacity( &vertexCapacity,
 				(uint64_t)effectPrimitives.spriteCount * 4u
 					+ (uint64_t)effectPrimitives.ribbonPointCount * 2u )
 			|| !AddCapacity( &indexCapacity, plan->effectIndexCount )
 			|| !AddCapacity( &drawCapacity,
-				(uint64_t)polygonCommandCount + lightCount
+				(uint64_t)polygonCommandCount
 					+ plan->effectBatchCount + uiCount + extraBeamDraws )
-			|| drawCapacity != plan->polygonBatchCount + plan->lightCount
+			|| drawCapacity != plan->polygonBatchCount
 				+ plan->effectBatchCount + plan->uiPrimitiveCount + extraBeamDraws
 			|| !vertexCapacity || !indexCapacity || !drawCapacity
 			|| (uint64_t)vertexCapacity * sizeof( *vertices )
@@ -1184,30 +1343,6 @@ static qboolean BuildMiscGeometry( const renderSubmissionState_t *frontend,
 		draw->indexCount = indexCount - draw->firstIndex;
 		draw->contentDigest = HashU64( plan->loweringDigest,
 			( (uint64_t)RAL_WEBGPU_DRAW_EFFECT << 56u ) | commandIndex + 1u );
-	}
-	for ( uint32_t i = 0u; i < lightCount; ++i ) {
-		byte color[4] = { ColorByte( lights[i].color[0] ),
-			ColorByte( lights[i].color[1] ), ColorByte( lights[i].color[2] ), 255u };
-		float radius = lights[i].intensity < 4096.0f ? lights[i].intensity : 4096.0f;
-		uint32_t baseVertex = vertexCount;
-		miscDrawPlan_t *draw = &draws[drawCount++];
-		SetEntityVertex( &vertices[vertexCount++], lights[i].origin[0] - radius,
-			lights[i].origin[1] - radius, lights[i].origin[2], 0.0f, 0.0f, color );
-		SetEntityVertex( &vertices[vertexCount++], lights[i].origin[0] + radius,
-			lights[i].origin[1] - radius, lights[i].origin[2], 1.0f, 0.0f, color );
-		SetEntityVertex( &vertices[vertexCount++], lights[i].origin[0] + radius,
-			lights[i].origin[1] + radius, lights[i].origin[2], 1.0f, 1.0f, color );
-		SetEntityVertex( &vertices[vertexCount++], lights[i].origin[0] - radius,
-			lights[i].origin[1] + radius, lights[i].origin[2], 0.0f, 1.0f, color );
-		for ( uint32_t index = 0u; index < 6u; ++index )
-			indices[indexCount++] = baseVertex + quad[index];
-		draw->kind = RAL_WEBGPU_DRAW_EFFECT; draw->firstIndex = indexCount - 6u;
-		draw->effectFamily = MISC_EFFECT_FAMILY_LIGHT;
-		draw->effectPipeline = RAL_WEBGPU_EFFECT_PIPELINE_LEGACY;
-		draw->indexCount = 6u; draw->textured = qfalse;
-		draw->contentDigest = HashU64( plan->loweringDigest,
-			( (uint64_t)RAL_WEBGPU_DRAW_EFFECT << 56u )
-				| ( (uint64_t)1u << 48u ) | i + 1u );
 	}
 	for ( uint32_t i = 0u; i < effectPrimitives.spriteCount; ++i ) {
 		static const float uv[4][2] = {
@@ -1469,14 +1604,8 @@ static qboolean BuildMiscGeometry( const renderSubmissionState_t *frontend,
 				/* Primitive stages use their image and scale/scroll, not the
 				 * world surface lighting/rgbGen program (canonical beam.vert). */
 				if (stage->imageSource != 0u || stage->material <= 0) goto fail;
-				draw->material = stage->material;
-				if (stage->animationFrameCount && stage->animationFrequency > 0.0f) {
-					double frame = fmax(floor((double)effectView.timeMs * 0.001 * stage->animationFrequency), 0.0);
-					frame = stage->animationLooping ? fmod(frame, stage->animationFrameCount)
-						: fmin(frame, stage->animationFrameCount - 1u);
-					draw->material = stage->animationMaterials[(uint32_t)frame];
-					if (draw->material <= 0) goto fail;
-				}
+				draw->material = wired_stage_image(stage, (double)(pinnedShaderMs ? pinnedShaderMs : effectView.timeMs) * 0.001);
+				if (draw->material <= 0) goto fail;
 				for (uint32_t axisIndex = 0u; axisIndex < 2u; ++axisIndex) {
 					draw->effectParams.scaleOffset[axisIndex] = stage->scaleScroll[axisIndex];
 					draw->effectParams.scaleOffset[2u + axisIndex] += stage->scaleScroll[2u + axisIndex] * scrollTime;
@@ -1492,12 +1621,13 @@ static qboolean BuildMiscGeometry( const renderSubmissionState_t *frontend,
 		float texCoords[4][2];
 		uint32_t baseVertex = vertexCount;
 		miscDrawPlan_t *draw = &draws[drawCount++];
-		if ( !RenderSubmission_MaterialSnapshot( frontend, primitive->material,
-				&material ) || !material.ready ) goto fail;
+		const qboolean backdrop = primitive->material == WIRED_UI_BACKDROP_MATERIAL;
+		if ( !backdrop && ( !RenderSubmission_MaterialSnapshot( frontend, primitive->material,
+				&material ) || !material.ready ) ) goto fail;
 		for ( uint32_t component = 0u; component < 4u; ++component )
 			color[component] = ColorByte( primitive->color[component] );
 		memcpy( positions, primitive->positions, sizeof( positions ) );
-		if ( primitive->kind == RENDER_UI_LINE ) {
+		if ( backdrop || primitive->kind == RENDER_UI_LINE ) {
 			texCoords[0][0] = 0.0f; texCoords[0][1] = 0.0f;
 			texCoords[1][0] = 1.0f; texCoords[1][1] = 0.0f;
 			texCoords[2][0] = 1.0f; texCoords[2][1] = 1.0f;
@@ -1513,20 +1643,24 @@ static qboolean BuildMiscGeometry( const renderSubmissionState_t *frontend,
 				/ (float)viewportWidth * 2.0f - 1.0f;
 			positions[corner][1] = 1.0f - positions[corner][1]
 				/ (float)viewportHeight * 2.0f;
+			renderWorldVertex_t *v = &vertices[vertexCount++];
+			SetEntityVertex( v, positions[corner][0], positions[corner][1],
+				0.0f, texCoords[corner][0], texCoords[corner][1], color );
+			if ( backdrop ) {
+				/* Flat per-quad inputs to s_menuVertexWgsl. */
+				v->position[2] = primitive->s1;
+				v->normal[0] = primitive->t1;
+				v->normal[1] = primitive->s2;
+				v->normal[2] = primitive->t2;
+				v->lightmapCoord[0] = (float)viewportWidth;
+				v->lightmapCoord[1] = (float)viewportHeight;
+			}
 		}
-		SetEntityVertex( &vertices[vertexCount++], positions[0][0], positions[0][1],
-			0.0f, texCoords[0][0], texCoords[0][1], color );
-		SetEntityVertex( &vertices[vertexCount++], positions[1][0], positions[1][1],
-			0.0f, texCoords[1][0], texCoords[1][1], color );
-		SetEntityVertex( &vertices[vertexCount++], positions[2][0], positions[2][1],
-			0.0f, texCoords[2][0], texCoords[2][1], color );
-		SetEntityVertex( &vertices[vertexCount++], positions[3][0], positions[3][1],
-			0.0f, texCoords[3][0], texCoords[3][1], color );
 		for ( uint32_t index = 0u; index < 6u; ++index )
 			indices[indexCount++] = baseVertex + quad[index];
 		draw->kind = RAL_WEBGPU_DRAW_UI; draw->firstIndex = indexCount - 6u;
 		draw->indexCount = 6u; draw->material = primitive->material;
-		draw->textured = qtrue; draw->msdf = material.msdf;
+		draw->textured = !backdrop; draw->msdf = !backdrop && material.msdf;
 		draw->contentDigest = HashU64( plan->loweringDigest,
 			( (uint64_t)RAL_WEBGPU_DRAW_UI << 56u ) | i + 1u );
 	}
@@ -1556,6 +1690,7 @@ qboolean RalWebGpu_ProductCreate( ralWebGpuRuntime_t *runtime,
 	product->runtime = runtime; product->worldPipeline = *worldPipeline;
 	product->generation = generation; product->planGeneration = generation;
 	product->lightmapBoost = 4.6f;
+	product->sampling.linearMinification = product->sampling.linearMagnification = product->sampling.linearMipmapping = qtrue;
 	EntityMotionReset( product );
 	RenderEffectDecalPool_Reset( &product->effectDecalPool );
 	RenderEffectDecalPool_Reset( &product->pendingEffectDecalPool );
@@ -1638,6 +1773,15 @@ qboolean RalWebGpu_ProductSetWorldMaterialBindGroup(
 	return qtrue;
 }
 
+qboolean wired_webgpu_preview_pipeline( ralWebGpuProduct_t *product,
+		const ralWebGpuRuntimeReceipt_t *runtimeReceipt, const ralWebGpuPipelineReceipt_t *pipeline ) {
+	if ( !product || !runtimeReceipt || !pipeline || product->inFlight
+			|| pipeline->kind != RAL_SHADER_PIPELINE_GRAPHICS
+			|| !RalWebGpu_RuntimeOwnsPipeline( product->runtime, runtimeReceipt, pipeline ) ) return qfalse;
+	product->previewPipeline = *pipeline;
+	return qtrue;
+}
+
 qboolean RalWebGpu_ProductSetEntityPipeline( ralWebGpuProduct_t *product,
 		const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 		const ralWebGpuPipelineReceipt_t *entityPipeline ) {
@@ -1669,6 +1813,18 @@ qboolean RalWebGpu_ProductSetTaaMaskPipeline( ralWebGpuProduct_t *product,
 	product->taaMotionPipelineReady = qtrue; return qtrue;
 }
 
+qboolean wired_webgpu_world_variants( ralWebGpuProduct_t *product,
+		const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
+		const ralWebGpuPipelineReceipt_t variants[7] ) {
+	if ( !product || !runtimeReceipt || !variants || product->inFlight ) return qfalse;
+	for ( unsigned i=0; i<7; ++i )
+		if ( variants[i].kind != RAL_SHADER_PIPELINE_GRAPHICS ||
+			 !RalWebGpu_RuntimeOwnsPipeline(product->runtime, runtimeReceipt, &variants[i]) ) return qfalse;
+	memcpy(product->worldVariants, variants, sizeof(product->worldVariants));
+	product->worldVariantsReady = qtrue;
+	return qtrue;
+}
+
 qboolean RalWebGpu_ProductSetEntityBlendPipelines( ralWebGpuProduct_t *product,
 		const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 		const ralWebGpuPipelineReceipt_t entityBlend[3], const ralWebGpuPipelineReceipt_t taaTrust[3] ) {
@@ -1684,15 +1840,18 @@ qboolean RalWebGpu_ProductSetEntityBlendPipelines( ralWebGpuProduct_t *product,
 }
 
 /* 0 for depth-writing entity batches, 1..3 (blend, alpha-additive, additive) for translucent ones, from the batch material. */
-static uint32_t EntityBlendIndex( const renderSubmissionState_t *frontend, qhandle_t material ) {
-	renderMaterialSnapshot_t snapshot;
-	if ( material <= 0 || !RenderSubmission_MaterialSnapshot( frontend, material, &snapshot ) ) return 0u;
-	switch ( snapshot.alphaMode ) {
+static uint32_t wired_blend_index( renderAlphaMode_t mode ) {
+	switch ( mode ) {
 	case RENDER_ALPHA_BLEND: return 1u;
 	case RENDER_ALPHA_ALPHA_ADDITIVE: return 2u;
 	case RENDER_ALPHA_ADDITIVE: return 3u;
 	default: return 0u;
 	}
+}
+
+static uint32_t EntityBlendIndex( const renderSubmissionState_t *frontend, qhandle_t material ) {
+	const renderMaterialSnapshot_t *snapshot = RenderSubmission_MaterialSnapshotView( frontend, material );
+	return snapshot ? wired_blend_index(snapshot->alphaMode) : 0u;
 }
 
 qboolean RalWebGpu_ProductGetEntityLightingBuffer(
@@ -1742,15 +1901,19 @@ qboolean RalWebGpu_ProductSetEffectPipelines( ralWebGpuProduct_t *product,
 qboolean RalWebGpu_ProductSetUiPipelines( ralWebGpuProduct_t *product,
 		const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 		const ralWebGpuPipelineReceipt_t *uiPipeline,
+		const ralWebGpuPipelineReceipt_t *menuPipeline,
 		const ralWebGpuPipelineReceipt_t *msdfPipeline ) {
-	if ( !product || !runtimeReceipt || !uiPipeline || !msdfPipeline
+	if ( !product || !runtimeReceipt || !uiPipeline || !menuPipeline || !msdfPipeline
 			|| product->inFlight
+			|| menuPipeline->kind != RAL_SHADER_PIPELINE_GRAPHICS
+			|| !RalWebGpu_RuntimeOwnsPipeline( product->runtime, runtimeReceipt, menuPipeline )
 			|| uiPipeline->kind != RAL_SHADER_PIPELINE_GRAPHICS
 			|| msdfPipeline->kind != RAL_SHADER_PIPELINE_GRAPHICS
 			|| !RalWebGpu_RuntimeOwnsPipeline( product->runtime, runtimeReceipt,
 				uiPipeline )
 			|| !RalWebGpu_RuntimeOwnsPipeline( product->runtime, runtimeReceipt,
 				msdfPipeline ) ) return qfalse;
+	product->menuPipeline = *menuPipeline;
 	product->uiPipeline = *uiPipeline; product->msdfPipeline = *msdfPipeline;
 	product->uiPipelinesReady = qtrue; return qtrue;
 }
@@ -2030,6 +2193,7 @@ qboolean RalWebGpu_ProductPublishSkyRadiance(
 qboolean RalWebGpu_ProductEnableExposure( ralWebGpuProduct_t *product,
         ralWebGpuRuntimeReceipt_t *rr, ralWebGpuBrowserBridge_t *bridge, uint64_t generation ) {
     if (!product || product->inFlight || product->exposure) return qfalse;
+    product->shadowBridge = bridge;
     return RalWebGpu_ExposureCreate(product->runtime,rr,bridge,generation,&product->exposure);
 }
 qboolean RalWebGpu_ProductEnableTaa( ralWebGpuProduct_t *product,
@@ -2061,6 +2225,10 @@ qboolean RalWebGpu_ProductEnableSkyMaterial(ralWebGpuProduct_t *product,
     if(!product||product->inFlight||product->skyMaterial) return qfalse;
     return RalWebGpu_SkyMaterialCreate(product->runtime,rr,bridge,generation,qtrue,&product->skyMaterial)
         && RalWebGpu_SkyMaterialCreate(product->runtime,rr,bridge,generation,qfalse,&product->skyCaptureMaterial);
+}
+void RalWebGpu_ProductSetShaderTime( ralWebGpuProduct_t *product, float seconds ) {
+	if ( product && !product->inFlight )
+		product->pinnedShaderMs = seconds > 0 && seconds <= 86400 ? (int)lround(seconds * 1000.0) : 0;
 }
 qboolean RalWebGpu_ProductSetPhysicalSky(ralWebGpuProduct_t *product,
         uintptr_t texture,uintptr_t sampler,float blend) {
@@ -2123,7 +2291,7 @@ qboolean RalWebGpu_ProductSkyCaptureBegin(ralWebGpuProduct_t *p,
     if(!p||!rr||!frontend||!material||p->inFlight||p->skyCaptureActive
         ||!p->skyCaptureMaterial||!p->skyResourcesReady||!mask||(mask&~63u)
         ||!physicalTexture||!physicalSampler||!isfinite(blend)||blend<0||blend>1
-        ||!wired_sky_material_pack(material,0,timeMs,&params,handles)) return qfalse;
+        ||!wired_sky_material_pack(material,0,p->pinnedShaderMs ? p->pinnedShaderMs : timeMs,&params,handles)) return qfalse;
     // The caller prepared resident material resources before admission. No
     // alternate shader or base-texture substitution for missing stage data.
     for(unsigned i=0;i<9;++i) {
@@ -2177,11 +2345,11 @@ static void DestroySkyVertices(ralWebGpuProduct_t *product,ralWebGpuResourceLaye
     memset(&product->skyVertexReceipts[index],0,sizeof(product->skyVertexReceipts[index]));
 }
 qboolean RalWebGpu_ProductSetExposure( ralWebGpuProduct_t *product,
-        const ralExposureSettings_t *s, const ralDisplayVisibilityPlan_t *v,
+        const ralExposureSettings_t *s, const ralDisplayVisibilityPlan_t *v, const ralOptics_t *optics,
         int toneMode, float toneExposure ) {
     if (!product || product->inFlight || !product->exposure
         || !Ral_ExposureSettingsValid(s) || !Ral_DisplayVisibilityPlanValid(v)) return qfalse;
-    if (!RalWebGpu_ExposureSetToneMap(product->exposure,toneMode,toneExposure)) return qfalse;
+    if (!RalWebGpu_ExposureSetToneMap(product->exposure,toneMode,toneExposure,optics)) return qfalse;
     product->exposureSettings=*s; product->exposureVisibility=*v; return qtrue;
 }
 void RalWebGpu_ProductDestroy( ralWebGpuProduct_t *product,
@@ -2213,6 +2381,10 @@ void RalWebGpu_ProductDestroy( ralWebGpuProduct_t *product,
 			DestroyWorldResources( product, resources, i );
 		for ( uint32_t i = 0u; i < product->materialCount; ++i )
 			DestroyMaterial( resources, &product->materials[i] );
+		for ( unsigned i = 0; i < 4; ++i ) {
+			wiredMaterialSampler_t *s = &product->samplers[i];
+			if ( s->owner ) RalWebGpu_DestroyResource( resources, s->owner, &s->receipt );
+		}
 		if ( product->entityLighting )
 			RalWebGpu_DestroyResource( resources, product->entityLighting,
 				&product->entityLightingReceipt );
@@ -2412,6 +2584,53 @@ qboolean RalWebGpu_ProductPlan( ralWebGpuProduct_t *product,
 	product->planGeneration = generation; return qtrue;
 }
 
+/* The resolved table follows the two append-only frontend catalogs. */
+static materialEntry_t *wired_resolved_texture( const renderSubmissionState_t *frontend,
+		materialEntry_t *const *resolved, uint32_t count, qhandle_t handle ) {
+	uint32_t index;
+	if ( handle <= 0 ) return NULL;
+	if ( !RenderSubmission_MaterialIndex( frontend, handle, &index ) ) {
+		if ( !wired_stage_texture_index( frontend, handle, &index ) ) return NULL;
+		index += frontend->materialCount;
+	}
+	return index < count ? resolved[index] : NULL;
+}
+
+/* Three texture slots are available on a non-lightmapped world draw.
+ * Only fuse ONE/ONE stages with matching UVs and supported generators. */
+static qboolean wired_additive_layers( const renderWorldBatch_t *batch,
+		const renderMaterialSnapshot_t *material ) {
+	if ( batch->alphaMode != RENDER_ALPHA_ADDITIVE || batch->lightmapMaterial > 0
+			|| batch->sky || material->stageCount < 2 || material->stageCount > 3
+			|| !material->stageDepth.singleDraw ) return qfalse;
+	for ( unsigned i=0; i<material->stageCount; ++i ) {
+		const renderMaterialStageSnapshot_t *s = &material->stages[i];
+		if ( s->sourceBlend != RENDER_MATERIAL_BLEND_ONE || s->destinationBlend != RENDER_MATERIAL_BLEND_ONE
+				|| s->imageSource || s->tcGen || s->tcModCount || s->alphaTest ) return qfalse;
+		if ( s->rgbGen == RAL_MATERIAL_COLOR_WAVE ) {
+			if ( s->rgbWave.function != RAL_MATERIAL_WAVE_SIN
+					&& s->rgbWave.function != RAL_MATERIAL_WAVE_SAWTOOTH
+					&& s->rgbWave.function != RAL_MATERIAL_WAVE_INVERSE_SAWTOOTH ) return qfalse;
+		} else if ( s->rgbGen > RAL_MATERIAL_COLOR_IDENTITY ) return qfalse;
+	}
+	return qtrue;
+}
+
+/* Match ral_material_stage.glsl table truncation and byte quantization.
+ * Evaluate once per layer, not per fragment. */
+static float wired_layer_gain( const renderMaterialStageSnapshot_t *s, float seconds ) {
+	if ( s->rgbGen != RAL_MATERIAL_COLOR_WAVE ) return 1.0f;
+	const ralMaterialSourceWave_t *wave = &s->rgbWave;
+	float phase = wave->phase + seconds * wave->frequency;
+	if ( !isfinite(phase) ) return 0.0f;
+	unsigned index = (int)(fmodf(phase, 1.0f) * 1024.0f) & 1023u;
+	float value = index ? index / 1024.0f : 0.000001f;
+	if ( wave->function == RAL_MATERIAL_WAVE_INVERSE_SAWTOOTH ) value = 1.0f - value;
+	if ( wave->function == RAL_MATERIAL_WAVE_SIN )
+		value = sinf(index * (6.28318530718f / 1024.0f) + 0.0001f);
+	return floorf(fminf(1.0f, fmaxf(0.0f, wave->base + wave->amplitude * value)) * 255.0f) / 255.0f;
+}
+
 static qboolean RecordWorldBatch( ralWebGpuProduct_t *product,
 		const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 		ralWebGpuCommand_t *command, const renderSubmissionState_t *frontend,
@@ -2422,27 +2641,24 @@ static qboolean RecordWorldBatch( ralWebGpuProduct_t *product,
 		uint32_t firstInstance, uint64_t loweringDigest,
 		const ralWebGpuCommandReceipt_t *recording,
 		ralWebGpuCommandReceipt_t *updated ) {
-	materialEntry_t *base = NULL, *lightmap = NULL;
+	materialEntry_t *base = NULL, *lightmap = NULL, *layer = NULL;
 	uintptr_t cookedBaseIdentity = 0u;
 	ralWebGpuIndexedDraw_t draw;
 	if ( !product || !command || !frontend || !resolved || !world || !batch
 			|| !vertexReceipt || !indexReceipt || !recording || !updated )
 		return qfalse;
-	for ( uint32_t materialIndex = 0u;
-			materialIndex < materialCount; ++materialIndex ) {
-		if ( frontend->materials[materialIndex].snapshot.handle
-				== batch->baseMaterial ) {
-			base = resolved[materialIndex];
-			if ( product->cookedMaterialReady[materialIndex] )
-				cookedBaseIdentity =
-					product->cookedMaterialTextureIdentities[materialIndex];
-		}
-		if ( batch->lightmapMaterial > 0
-				&& frontend->materials[materialIndex].snapshot.handle
-					== batch->lightmapMaterial )
-			lightmap = resolved[materialIndex];
-	}
-	if ( !base || ( product->cookedMaterialRuntimeGeneration
+	uint32_t baseIndex;
+	if ( !RenderSubmission_MaterialIndex( frontend, batch->baseMaterial, &baseIndex )
+			|| baseIndex >= materialCount ) return qfalse;
+	const renderMaterialSnapshot_t *mat = &frontend->materials[baseIndex].snapshot;
+	const qhandle_t layerHandle = !batch->sky && batch->lightmapMaterial > 0
+		&& wired_environment_program( mat, qtrue ) ? mat->stages[1].material : 0;
+	base = resolved[baseIndex];
+	if ( product->cookedMaterialReady[baseIndex] )
+		cookedBaseIdentity = product->cookedMaterialTextureIdentities[baseIndex];
+	layer = wired_resolved_texture( frontend, resolved, materialCount, layerHandle );
+	lightmap = wired_resolved_texture( frontend, resolved, materialCount, batch->lightmapMaterial );
+	if ( !base || ( layerHandle && !layer ) || ( product->cookedMaterialRuntimeGeneration
 			&& !cookedBaseIdentity )
 			|| ( batch->lightmapMaterial > 0 && !lightmap )
 			|| batch->firstIndex > world->indexCount
@@ -2450,11 +2666,30 @@ static qboolean RecordWorldBatch( ralWebGpuProduct_t *product,
 		return qfalse;
 	memset( &draw, 0, sizeof( draw ) );
 	draw.kind = RAL_WEBGPU_DRAW_WORLD;
-	draw.pipelineIdentity = product->worldPipeline.pipelineIdentity;
+	const unsigned variant = batch->sky || !product->worldVariantsReady ? 0u :
+		wired_blend_index(batch->alphaMode) | (batch->depthWrite ? 0u : 4u);
+	draw.pipelineIdentity = variant ? product->worldVariants[variant-1].pipelineIdentity :
+		product->worldPipeline.pipelineIdentity;
 	draw.vertexBufferIdentity = vertexReceipt->resourceIdentity;
 	draw.indexBufferIdentity = indexReceipt->resourceIdentity;
 	draw.textureIdentity = cookedBaseIdentity ? cookedBaseIdentity
 		: base->textureReceipt.resourceIdentity;
+	const int shaderMs = product->pinnedShaderMs ? product->pinnedShaderMs : world->timeMs;
+	const qboolean layered = wired_additive_layers(batch, mat);
+	if (layered) {
+		float seconds = (float)shaderMs * 0.001f;
+		lightmap = wired_resolved_texture(frontend, resolved, materialCount, wired_stage_image(&mat->stages[1], seconds));
+		if (mat->stageCount == 3)
+			layer = wired_resolved_texture(frontend, resolved, materialCount, wired_stage_image(&mat->stages[2], seconds));
+		if (!lightmap || (mat->stageCount == 3 && !layer)) return qfalse;
+	}
+	if (layered || (!batch->sky && mat->stageCount && mat->stages[0].animationFrameCount)) {
+		qhandle_t image = wired_stage_image(&mat->stages[0], (float)shaderMs * 0.001f);
+		base = wired_resolved_texture(frontend, resolved, materialCount, image);
+		if (!base) return qfalse;
+		draw.textureIdentity = base->textureReceipt.resourceIdentity;
+	}
+	draw.layerTextureIdentity = layer ? layer->textureReceipt.resourceIdentity : draw.textureIdentity;
 	draw.secondaryTextureIdentity = lightmap
 		? lightmap->textureReceipt.resourceIdentity : (uintptr_t)0;
 	draw.samplerIdentity = base->samplerReceipt.resourceIdentity;
@@ -2483,12 +2718,9 @@ static qboolean RecordWorldBatch( ralWebGpuProduct_t *product,
         const int wi=frontend->activeWorldIndex;
         if(!product->skyMaterial||wi<0||wi>=MAX_RENDER_WORLDS||!product->skyVertices[wi]
             ||!RenderSubmission_MaterialSnapshot(frontend,batch->baseMaterial,&material)
-            ||!wired_sky_material_pack(&material,batch->lightmapMaterial,world->timeMs,&params,handles)) return qfalse;
+            ||!wired_sky_material_pack(&material,batch->lightmapMaterial,shaderMs,&params,handles)) return qfalse;
         for(unsigned stage=0;stage<8;++stage) {
-            materialEntry_t *image=NULL;
-            for(uint32_t i=0;i<materialCount;++i) if(resolved[i]&&resolved[i]->handle==handles[stage]) {
-                image=resolved[i]; break;
-            }
+            materialEntry_t *image = wired_resolved_texture( frontend, resolved, materialCount, handles[stage] );
             if(!image) return qfalse;
             textures[stage]=image->textureReceipt.resourceIdentity;
             samplers[stage]=image->samplerReceipt.resourceIdentity;
@@ -2501,7 +2733,9 @@ static qboolean RecordWorldBatch( ralWebGpuProduct_t *product,
         memcpy(view.atmosphereEyeDensity,world->viewOrigin,3*sizeof(float));
         memcpy(view.viewForward,world->viewAxis[0],3*sizeof(float));
         memcpy(view.viewLeft,world->viewAxis[1],3*sizeof(float));
-        memcpy(view.viewUp,world->viewAxis[2],3*sizeof(float));
+        /* The portable vertex shader flips clip Y. Compensate for the
+         * visible world only. Cube captures have their own face basis. */
+        for (int axis=0; axis<3; ++axis) view.viewUp[axis]=-world->viewAxis[2][axis];
         view.projectionLightmap[0]=1.0f/tanf(world->fovX*.00872664625997164788f);
         view.projectionLightmap[1]=1.0f/tanf(world->fovY*.00872664625997164788f);
         view.projectionLightmap[2]=4;
@@ -2604,6 +2838,33 @@ static void TaaFinish( ralWebGpuProduct_t *product, qboolean success ) {
 	}
 }
 
+static qboolean wired_webgpu_draw_preview( ralWebGpuCommand_t *command,
+		ralWebGpuCommandReceipt_t *recording, uintptr_t target,
+		const ralWebGpuIndexedDraw_t *draws, uint32_t count, ralWebGpuProductFrameReceipt_t *frame ) {
+	ralWebGpuPassDesc_t pass = { 0 };
+	ralWebGpuCommandReceipt_t next;
+	pass.kind = RAL_WEBGPU_PASS_RENDER;
+	pass.targetIdentity = target;
+	pass.colorLoadOp = RAL_WEBGPU_LOAD_PRESERVE;
+	pass.depthEnabled = qtrue;
+	pass.depthLoadOp = RAL_WEBGPU_LOAD_CLEAR;
+	pass.clearDepth = 1.0f;
+	if ( !RalWebGpu_CommandNextPass( command, recording, &pass, &next ) ) return qfalse;
+	*recording = next;
+	for ( uint32_t i = 0; i < count; ++i ) {
+		if ( !RalWebGpu_CommandRecordIndexedDraw( command, recording, &draws[i], &next ) ) return qfalse;
+		*recording = next;
+		frame->entityDrawCount++;
+		frame->atmosphereBoundDrawCount++;
+	}
+	pass.depthEnabled = qfalse;
+	pass.depthLoadOp = 0;
+	pass.clearDepth = 0.0f;
+	if ( !RalWebGpu_CommandNextPass( command, recording, &pass, &next ) ) return qfalse;
+	*recording = next;
+	return qtrue;
+}
+
 qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 		renderSubmissionState_t *frontend,
@@ -2652,7 +2913,8 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
     uintptr_t sceneTarget=targetIdentity;
 	ralTemporalFramePlan_t taaPlan;
 	ralWebGpuTaaFrame_t taaFrame;
-	ralWebGpuIndexedDraw_t *taaMaskDraws = NULL;
+	ralWebGpuIndexedDraw_t *taaMaskDraws = NULL, *previewDraws = NULL;
+	uint32_t previewCount = 0u;
 	entityMotionFrame_t entityMotion;
 	qboolean entityMotionActive = qfalse;
 	uint32_t taaMaskDrawCount = 0u;
@@ -2725,6 +2987,9 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	/* Retain world residency and view parameters, not its BSP draw request. */
 	if ( world.rdflags & RDF_NOWORLDMODEL )
 		world.vertexCount = world.indexCount = world.batchCount = world.patchBatchCount = 0u;
+	worldIndex = frontend->activeWorldIndex;
+	if ( submission->sceneRendered && !( world.rdflags & RDF_NOWORLDMODEL )
+			&& ( worldIndex < 0 || worldIndex >= MAX_RENDER_WORLDS ) ) return qfalse;
 	if ( plan->worldVertexCount != world.vertexCount || plan->worldIndexCount != world.indexCount
 			|| plan->worldBatchCount != world.batchCount ) return qfalse;
 	frameExposure = product->exposureSettings;
@@ -2780,6 +3045,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 			taaFrame.current.zNear = taaProjection[2];
 			taaFrame.current.zFar = taaProjection[2] * taaProjection[3] / ( taaProjection[3] - 1.0f );   /* f/(f-n) -> f */
 			taaFrame.previous = product->taaPreviousCamera;
+			taaFrame.flashMask = wired_flash_temporal_mask( &frontend->flashBloom );
 			taaFrame.width = product->viewportWidth; taaFrame.height = product->viewportHeight;
 			taaFrame.jitterNdc[0] = taaJitterNdc[0]; taaFrame.jitterNdc[1] = taaJitterNdc[1];
 			taaFrame.currentJitterUv[0] = taaPlan.sceneJitterPixels[0] / (float)product->viewportWidth;
@@ -2790,8 +3056,6 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 			taaFrame.readIndex = taaPlan.historyReadIndex; taaFrame.writeIndex = taaPlan.historyWriteIndex;
 		}
 	}
-	worldIndex = frontend->activeWorldIndex;
-	if ( submission->sceneRendered && ( worldIndex < 0 || worldIndex >= MAX_RENDER_WORLDS ) ) return qfalse;
 	memset( &distantWorld, 0, sizeof( distantWorld ) );
 	if ( submission->sceneRendered && skyEnvironment && skyEnvironment->distantSceneActive
 			&& !( world.rdflags & RDF_NOWORLDMODEL ) ) {
@@ -2826,19 +3090,24 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		? distantWorld.drawPlan.admittedCount : 0u );
 	if ( worldMaterialEntryCount > RENDER_SUBMISSION_MAX_WORLD_BATCHES
 			+ RAL_SKY_DISTANT_MAX_VISIBLE_DRAWS ) goto fail;
+	// Keep the material stride. Extra.zw stores the table and list offsets.
+	size_t worldTable = 0;
+	size_t materialFloats = (size_t)worldMaterialEntryCount * RAL_WEBGPU_WORLD_MATERIAL_FLOATS;
 	if ( worldMaterialEntryCount ) {
-		worldMaterialData = (float *)calloc( (size_t)worldMaterialEntryCount * RAL_WEBGPU_WORLD_MATERIAL_FLOATS,
+		size_t lightCapacity = wired_light_tail_capacity( world.batchCount, frontend );
+		worldMaterialData = (float *)calloc( materialFloats + lightCapacity,
 			sizeof( worldMaterialData[0] ) );
 		if ( !worldMaterialData ) goto fail;
+		worldTable = wired_light_table( worldMaterialData, &materialFloats, taaJitterNdc, frontend,
+			product->worldMaterialReceipt.byteSize );
 	}
 	for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
-		renderMaterialSnapshot_t material;
-		if ( world.batches[i].baseMaterial <= 0
-				|| !RenderSubmission_MaterialSnapshot( frontend,
-					world.batches[i].baseMaterial, &material ) ) goto fail;
+		const renderMaterialSnapshot_t *material = RenderSubmission_MaterialSnapshotView(
+			frontend, world.batches[i].baseMaterial );
+		if ( !material ) goto fail;
 		for ( uint32_t channel = 0u; channel < 3u; ++channel )
 			worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + channel] =
-				(float)material.lighting.emissionRadianceQ16[channel]
+				(float)material->lighting.emissionRadianceQ16[channel]
 					/ (float)RENDER_MATERIAL_LIGHTING_Q16_ONE;
 		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 3u] = world.batches[i].sky ? 1.0f : 0.0f;
 		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 4u] = 1.0f;
@@ -2852,25 +3121,56 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		/* extras: x = lightmap present (the shader samples the secondary texture only then) */
 		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 12u] =
 			world.batches[i].lightmapMaterial > 0 ? 1.0f : 0.0f;
+		if ( !world.batches[i].sky && world.batches[i].lightmapMaterial > 0 ) {
+			unsigned program = wired_environment_program( material, qtrue );
+			if ( program ) worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 12u] = (float)program;
+		}
 		/* extras: y = legacy lightmap overbright (hue-preserving, see gen_frag.tmpl) */
 		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 13u] =
 			product->lightmapBoost;
-		if ( frontend->pbrEnabled && material.factors.ready == qtrue
-				&& material.factors.schemaVersion
+		if ( !world.batches[i].sky && (frontend->lightCount || frontend->pointShadows.params.config[2]) ) {
+			wiredSurfaceSelection_t direct;
+			uint32_t count = wired_surface_lights( frontend, world.batches[i].boundsCenter,
+				world.batches[i].boundsRadius, &direct );
+			float *extra = worldMaterialData + i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 14u;
+			wired_append_lights( worldMaterialData, &materialFloats, extra, extra + 1,
+				worldTable, frontend, &direct, count );
+		}
+		if ( frontend->pbrEnabled && material->factors.ready == qtrue
+				&& material->factors.schemaVersion
 					== RENDER_MATERIAL_FACTORS_SCHEMA_VERSION ) {
 			memcpy( &worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 4u],
-				material.factors.factors.baseColor, 4u * sizeof( float ) );
+				material->factors.factors.baseColor, 4u * sizeof( float ) );
 			worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 8u] =
-				material.factors.factors.metallic;
+				material->factors.factors.metallic;
 			worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 9u] =
-				material.factors.factors.roughness;
+				material->factors.factors.roughness;
 			worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 10u] =
-				material.factors.factors.occlusionStrength;
+				material->factors.factors.occlusionStrength;
 			worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 11u] = 1.0f;
 		}
-		if ( material.lighting.emissionRadianceQ16[0]
-				|| material.lighting.emissionRadianceQ16[1]
-				|| material.lighting.emissionRadianceQ16[2] )
+		if ( wired_additive_layers(&world.batches[i], material) ) {
+			float seconds = (product->pinnedShaderMs ? product->pinnedShaderMs : world.timeMs) * 0.001f;
+			float *params = worldMaterialData + i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS;
+			params[8] = -1.0f; /* Disable PBR, reuse roughness, occlusion and boost for layer gains. */
+			params[9] = wired_layer_gain(&material->stages[0], seconds);
+			params[10] = wired_layer_gain(&material->stages[1], seconds);
+			params[12] = -1.0f;
+			params[13] = material->stageCount == 3 ? wired_layer_gain(&material->stages[2], seconds) : 0.0f;
+		}
+		/* factors.w: 0/1 ordinary, negative GE, 2..3 LT, 4 nonzero, 5 additive. */
+		float *coverage = &worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 11u];
+		if ( world.batches[i].alphaMode == RENDER_ALPHA_MASK ) {
+			float cutoff = world.batches[i].alphaCutoff;
+			unsigned test = material->stageCount ? material->stages[0].alphaTest : 0;
+			*coverage = test == RAL_MATERIAL_ALPHA_TEST_KEEP_NOT_EQUAL ? 4.0f :
+				test == RAL_MATERIAL_ALPHA_TEST_KEEP_LESS ? 2.0f + cutoff : -1.0f - cutoff;
+		} else if ( wired_blend_index(world.batches[i].alphaMode) >= 2u ) {
+			*coverage = 5.0f;
+		}
+		if ( material->lighting.emissionRadianceQ16[0]
+				|| material->lighting.emissionRadianceQ16[1]
+				|| material->lighting.emissionRadianceQ16[2] )
 			candidate.worldEmissiveDrawCount++;
 	}
 	if ( distantWorldReady ) {
@@ -2912,7 +3212,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	if ( worldMaterialEntryCount ) {
 		if ( !RalWebGpu_WriteBuffer( resources, product->worldMaterials,
 				&product->worldMaterialReceipt, 0u, worldMaterialData,
-				(uint64_t)worldMaterialEntryCount * RAL_WEBGPU_WORLD_MATERIAL_FLOATS * sizeof( float ),
+				materialFloats * sizeof( float ),
 				&candidate.worldMaterialWrite ) ) goto fail;
 		candidate.worldMaterialBuffer = product->worldMaterialReceipt;
 	}
@@ -2940,6 +3240,25 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 						* sizeof( projectedEntities[0] ) ) )
 				|| !ProjectVertices( &world, entityVertices, projectedEntities,
 					entityVertexCount, taaJitterNdc ) ) ) goto fail;
+	// Preserve the UI insertion point. The canvas pass uses a fresh depth
+	// attachment and the same entity shader, without metering the menu.
+	if ( entityDrawCount && ( world.rdflags & RDF_NOWORLDMODEL ) && plan->uiPrimitiveCount
+			&& world.uiPrimitiveInsertionIndex <= plan->uiPrimitiveCount
+			&& world.viewportWidth && world.viewportHeight && product->previewPipeline.pipelineIdentity ) {
+		if ( !product->viewportWidth || !product->viewportHeight
+				|| !RalWebGpu_RuntimeOwnsPipeline( product->runtime, runtimeReceipt, &product->previewPipeline ) ) goto fail;
+		previewDraws = calloc( entityDrawCount, sizeof( *previewDraws ) );
+		if ( !previewDraws ) goto fail;
+		const float sx = (float)world.viewportWidth / product->viewportWidth;
+		const float sy = (float)world.viewportHeight / product->viewportHeight;
+		const float cx = 2.0f * world.viewportX / product->viewportWidth + sx - 1.0f;
+		const float cy = 1.0f - 2.0f * world.viewportY / product->viewportHeight - sy;
+		for ( uint32_t i = 0; i < entityVertexCount; ++i ) {
+			float *pos = projectedEntities[i].authored.position;
+			pos[0] = pos[0]*sx + projectedEntities[i].clipW*cx;
+			pos[1] = pos[1]*sy + projectedEntities[i].clipW*cy;
+		}
+	}
 	/* Object motion: the entity vertex buffer gains a motion copy of every entity vertex (unjittered current clip x/y in the UV, the
 	 * previous-frame clip x/y/w through the previous camera in the normal) and the index buffer the motion draws' indices into it.
 	 * Without history (bootstrap) the previous camera is meaningless and nothing writes motion. */
@@ -3009,13 +3328,24 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	}
 	if ( entityDrawCount ) {
 		if ( entityDrawCount > RAL_WEBGPU_ENTITY_LIGHTING_CAPACITY ) goto fail;
-		entityLightingData = calloc( (size_t)entityDrawCount * 16u,
+		size_t entityFloats = (size_t)entityDrawCount * 16u;
+		entityLightingData = calloc( entityFloats + wired_light_tail_capacity( entityDrawCount, frontend ),
 			sizeof( entityLightingData[0] ) );
 		if ( !entityLightingData ) goto fail;
+		size_t entityTable = wired_light_table( entityLightingData, &entityFloats, taaJitterNdc, frontend,
+			product->entityLightingReceipt.byteSize );
 		for ( uint32_t i = 0u; i < entityDrawCount; ++i ) {
 			memcpy( &entityLightingData[i * 16u], entityDraws[i].localSh,
 				16u * sizeof( float ) );
-			if ( entityDraws[i].localSh[0][3] > 0.5f )
+			if ( entityDraws[i].modelSurface && frontend->lightCount ) {
+				wiredSurfaceSelection_t direct;
+				uint32_t count = wired_model_lights( frontend, entityVertices,
+					entityIndices + entityDraws[i].firstIndex, entityDraws[i].indexCount, &direct );
+				float *sh = entityLightingData + i * 16u;
+				wired_append_lights( entityLightingData, &entityFloats, sh + 7, sh + 11,
+					entityTable, frontend, &direct, count );
+			}
+			if ( (uint32_t)entityDraws[i].localSh[0][3] & 1u )
 				candidate.localIrradianceDrawCount++;
 		}
 		candidate.localIrradianceEntityCount =
@@ -3023,13 +3353,13 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		candidate.entityLightingBuffer = product->entityLightingReceipt;
 		if ( !RalWebGpu_WriteBuffer( resources, product->entityLighting,
 				&product->entityLightingReceipt, 0u, entityLightingData,
-				(uint64_t)entityDrawCount * 16u * sizeof( float ),
+				entityFloats * sizeof( float ),
 				&candidate.entityLightingWrite ) ) goto fail;
 	}
-	if ( candidate.plan.polygonBatchCount || candidate.plan.lightCount
+	if ( candidate.plan.polygonBatchCount
 			|| candidate.plan.effectBatchCount
 			|| candidate.plan.uiPrimitiveCount ) {
-		if ( ( ( candidate.plan.polygonBatchCount || candidate.plan.lightCount
+		if ( ( ( candidate.plan.polygonBatchCount
 					|| candidate.plan.effectBatchCount )
 					&& !EffectPipelinesOwned( product, runtimeReceipt ) )
 				|| ( candidate.plan.uiPrimitiveCount
@@ -3037,8 +3367,10 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 						|| !RalWebGpu_RuntimeOwnsPipeline( product->runtime,
 							runtimeReceipt, &product->uiPipeline )
 						|| !RalWebGpu_RuntimeOwnsPipeline( product->runtime,
+							runtimeReceipt, &product->menuPipeline )
+						|| !RalWebGpu_RuntimeOwnsPipeline( product->runtime,
 							runtimeReceipt, &product->msdfPipeline ) ) )
-				|| !BuildMiscGeometry( frontend, &candidate.plan,
+				|| !BuildMiscGeometry( frontend, product->pinnedShaderMs, &candidate.plan,
 					&product->pendingEffectDecalPool,
 					&product->pendingEffectDecalPoolReceipt,
 					&product->pendingEffectBeamPool,
@@ -3092,7 +3424,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		if ( !cached && product->materialCount + ++newMaterialCount
 				> RENDER_SUBMISSION_MAX_TEXTURE_RESOURCES ) goto fail;
 		if ( stagedCount >= RENDER_SUBMISSION_MAX_TEXTURE_RESOURCES
-				|| !UploadMaterial( resources, &texture, &staged[stagedCount] ) )
+				|| !UploadMaterial( product, resources, &texture, &staged[stagedCount] ) )
 			goto fail;
 		resolved[i] = &staged[stagedCount];
 		stagedMaterial[i] = qtrue;
@@ -3223,11 +3555,30 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 					&candidate.miscIndexWrite ) ) goto fail;
 	}
 	s_productFailureStage = 7u;
+	const wiredPointShadows_t *shadows = &frontend->pointShadows;
+	_Static_assert(sizeof(wiredShadowFace_t) == 100 && WIRED_SHADOW_EDGE == 256 &&
+		WIRED_SHADOW_TILES == 54 && sizeof(wiredShadowParams_t) == 208, "Browser point depth layout");
+	if (submission->sceneRendered && (shadows->count || shadows->params.config[2])) {
+#ifdef __EMSCRIPTEN__
+		double ns = wired_web_shadow_timing( wired_profile_shadow(frontend) );
+		if ( ns ) wired_gpu_pass( frontend, "shadow", "depth", "stages", ns > 0 ? (uint64_t)ns : 0 );
+#endif
+		wiredShadowFace_t packet[WIRED_SHADOW_TILES] = {0};
+		for (unsigned i=0; i<WIRED_SHADOW_TILES; ++i)
+			if (wired_shadow_active(shadows,i)) packet[i] = shadows->faces[i];
+		if (!RalWebGpu_BrowserBridgePointDepth(product->shadowBridge,
+			product->worldMaterialReceipt.resourceIdentity, product->entityLightingReceipt.resourceIdentity,
+			shadows->world, shadows->vertices, shadows->vertexCount, shadows->indices,
+			shadows->indexCount, packet, WIRED_SHADOW_TILES, shadows->edge,
+			shadows->posed, shadows->modelVertices, shadows->elements, shadows->modelIndices)) goto fail;
+	}
     if (submission->sceneRendered && product->exposure && !RalWebGpu_ExposurePrepare(product->exposure,
             runtimeReceipt,product->viewportWidth,product->viewportHeight,
-            frontend->worlds[worldIndex].lifecycleGeneration,world.timeMs,
+            (world.rdflags & RDF_NOWORLDMODEL) ? frontend->ownerGeneration :
+                frontend->worlds[worldIndex].lifecycleGeneration,world.timeMs,
             (world.rdflags & (RDF_CAMERA_CUT | RDF_HYPERSPACE)) ? qtrue : qfalse,
-            &frameExposure,&product->exposureVisibility,&sceneTarget)) goto fail;
+            &frameExposure,&product->exposureVisibility,frontend->flashBloom.centerScale,
+            frontend->flashBloom.tintPower,&sceneTarget)) goto fail;
 	if ( submission->sceneRendered ) {
 		if ( !RalWebGpu_CommandBegin( command, RAL_WEBGPU_PASS_RENDER,
 				sceneTarget, &recording ) ) goto fail;
@@ -3243,7 +3594,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	s_productFailureStage = 8u;
 	for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
 		const renderWorldBatch_t *batch = &world.batches[i];
-		if ( distantWorldReady && !batch->sky ) continue;
+		if ( !batch->sky && (distantWorldReady || wired_blend_index(batch->alphaMode)) ) continue;
 		s_productFailureStage = 84u;
 		if ( !RecordWorldBatch( product, runtimeReceipt, command, frontend, materialCount,
 				resolved, &world, batch, &vertexReceipt, &indexReceipt, i,
@@ -3290,7 +3641,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		candidate.distantWorldDepthReset = qtrue;
 		for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
 			const renderWorldBatch_t *batch = &world.batches[i];
-			if ( batch->sky ) continue;
+			if ( batch->sky || wired_blend_index(batch->alphaMode) ) continue;
 			if ( !RecordWorldBatch( product, runtimeReceipt, command, frontend, materialCount,
 					resolved, &world, batch, &vertexReceipt, &indexReceipt, i,
 					candidate.plan.loweringDigest, &recording, &updated ) ) goto fail;
@@ -3303,52 +3654,73 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		taaMaskDraws = calloc( entityDrawCount, sizeof( *taaMaskDraws ) );
 		if ( !taaMaskDraws ) goto fail;
 	}
-	/* Two phases, as the effect primitives follow the depth-writing geometry: depth-writing entity batches first, then the
-	 * translucent ones with their material's blend (no depth write). Frames without translucent entities record exactly as before. */
-	for ( uint32_t phase = 0u; phase < 2u; ++phase ) for ( uint32_t i = 0u; i < entityDrawCount; ++i ) {
-		materialEntry_t *material = NULL;
-		ralWebGpuIndexedDraw_t draw;
-		const uint32_t blendIndex = product->entityBlendPipelinesReady
-			? EntityBlendIndex( frontend, entityDraws[i].material ) : 0u;
-		if ( ( blendIndex ? 1u : 0u ) != phase ) continue;
-		for ( uint32_t m = 0u; m < materialCount; ++m )
-			if (resolved[m] && resolved[m]->handle == entityDraws[i].material)
-				material = resolved[m];
-		if ( !material ) goto fail;
-		memset( &draw, 0, sizeof( draw ) ); draw.kind = RAL_WEBGPU_DRAW_ENTITY;
-		draw.pipelineIdentity = blendIndex ? product->entityBlendPipelines[blendIndex - 1u].pipelineIdentity
-			: product->entityPipeline.pipelineIdentity;
-		draw.vertexBufferIdentity = entityVertexReceipt.resourceIdentity;
-		draw.indexBufferIdentity = entityIndexReceipt.resourceIdentity;
-		draw.textureIdentity = material->textureReceipt.resourceIdentity;
-		draw.samplerIdentity = material->samplerReceipt.resourceIdentity;
-		draw.textured = qtrue;
-		/* Group 2 of the entity pipeline: base texture + sampler. */
-		draw.textureBindGroupSlot = 3u;
-		draw.firstIndex = entityDraws[i].firstIndex;
-		draw.indexCount = entityDraws[i].indexCount;
-		draw.instanceCount = 1u; draw.contentDigest = entityDraws[i].contentDigest;
-		draw.firstInstance = i;
-		draw.bindGroupCount = 2u;
-		draw.bindGroupIdentities[0] = product->atmosphereBindGroups[1];
-		draw.bindGroupIdentities[1] = product->entityLightingBindGroup;
-		if ( !RalWebGpu_CommandRecordIndexedDraw( command, &recording, &draw,
-				&updated ) ) goto fail;
-		recording = updated; candidate.entityDrawCount++;
-		if ( taaMaskDraws ) {
-			/* Opaque batches mark their geometry in the effect mask; translucent ones add their visible contribution. */
-			draw.pipelineIdentity = blendIndex
-				? product->taaTrustPipelines[blendIndex - 1u].pipelineIdentity
-				: product->taaMaskPipeline.pipelineIdentity;
-			/* An opaque rigid / IQM batch with a previous pose writes its object velocity instead (motion copy of its vertices). */
-			if ( entityDraws[i].motion && !blendIndex ) {
-				draw.pipelineIdentity = product->taaMotionPipeline.pipelineIdentity;
-				draw.firstIndex = entityDraws[i].motionFirstIndex;
-				draw.contentDigest = HashU64( draw.contentDigest, 0x6d6f74696f6eull );
+	/* Draw translucent world surfaces after opaque entities, preserving BSP order. */
+	for ( uint32_t phase=0; phase<2; ++phase ) {
+		if ( phase ) {
+			for ( uint32_t i=0; i<world.batchCount; ++i ) {
+				const renderWorldBatch_t *batch = &world.batches[i];
+				if ( batch->sky || !wired_blend_index(batch->alphaMode) ) continue;
+				if ( !RecordWorldBatch( product, runtimeReceipt, command, frontend, materialCount,
+						resolved, &world, batch, &vertexReceipt, &indexReceipt, i,
+						candidate.plan.loweringDigest, &recording, &updated ) ) goto fail;
+				recording = updated;
+				candidate.worldDrawCount++;
+				candidate.atmosphereBoundDrawCount++;
 			}
-			taaMaskDraws[taaMaskDrawCount++] = draw;
 		}
-		candidate.atmosphereBoundDrawCount++;
+		for ( uint32_t i = 0u; i < entityDrawCount; ++i ) {
+			materialEntry_t *material = NULL;
+			ralWebGpuIndexedDraw_t draw;
+			const uint32_t blendIndex = product->entityBlendPipelinesReady && !entityDraws[i].paintMask
+				? EntityBlendIndex( frontend, entityDraws[i].material ) : 0u;
+			if ( ( blendIndex ? 1u : 0u ) != phase ) continue;
+			const qhandle_t image = entityDraws[i].baseImage ? entityDraws[i].baseImage : entityDraws[i].material;
+			const qhandle_t reflection = entityDraws[i].reflectionImage;
+			material = wired_resolved_texture( frontend, resolved, materialCount, image );
+			materialEntry_t *secondary = wired_resolved_texture( frontend, resolved, materialCount, reflection );
+			if ( !material || ( reflection && !secondary ) ) goto fail;
+			memset( &draw, 0, sizeof( draw ) ); draw.kind = RAL_WEBGPU_DRAW_ENTITY;
+			draw.pipelineIdentity = blendIndex ? product->entityBlendPipelines[blendIndex - 1u].pipelineIdentity
+				: product->entityPipeline.pipelineIdentity;
+			draw.vertexBufferIdentity = entityVertexReceipt.resourceIdentity;
+			draw.indexBufferIdentity = entityIndexReceipt.resourceIdentity;
+			draw.textureIdentity = material->textureReceipt.resourceIdentity;
+			draw.samplerIdentity = material->samplerReceipt.resourceIdentity;
+			draw.textured = qtrue;
+			if ( !blendIndex ) draw.secondaryTextureIdentity = secondary
+				? secondary->textureReceipt.resourceIdentity : draw.textureIdentity;
+			draw.textureBindGroupSlot = 3u;
+			draw.firstIndex = entityDraws[i].firstIndex;
+			draw.indexCount = entityDraws[i].indexCount;
+			draw.instanceCount = 1u; draw.contentDigest = entityDraws[i].contentDigest;
+			draw.firstInstance = i;
+			draw.bindGroupCount = 2u;
+			draw.bindGroupIdentities[0] = product->atmosphereBindGroups[1];
+			draw.bindGroupIdentities[1] = product->entityLightingBindGroup;
+			if ( previewDraws && !blendIndex ) {
+				draw.pipelineIdentity = product->previewPipeline.pipelineIdentity;
+				previewDraws[previewCount++] = draw;
+				continue;
+			}
+			if ( !RalWebGpu_CommandRecordIndexedDraw( command, &recording, &draw,
+					&updated ) ) goto fail;
+			recording = updated; candidate.entityDrawCount++;
+			if ( taaMaskDraws ) {
+				draw.secondaryTextureIdentity = 0;
+				/* Opaque batches mark their geometry in the effect mask; translucent ones add their visible contribution. */
+				draw.pipelineIdentity = blendIndex
+					? product->taaTrustPipelines[blendIndex - 1u].pipelineIdentity
+					: product->taaMaskPipeline.pipelineIdentity;
+				/* An opaque rigid / IQM batch with a previous pose writes its object velocity instead (motion copy of its vertices). */
+				if ( entityDraws[i].motion && !blendIndex ) {
+					draw.pipelineIdentity = product->taaMotionPipeline.pipelineIdentity;
+					draw.firstIndex = entityDraws[i].motionFirstIndex;
+					draw.contentDigest = HashU64( draw.contentDigest, 0x6d6f74696f6eull );
+				}
+				taaMaskDraws[taaMaskDrawCount++] = draw;
+			}
+			candidate.atmosphereBoundDrawCount++;
+		}
 	}
 	if ( !candidate.weather.zeroWork ) {
 		ralWebGpuIndexedDraw_t draw;
@@ -3395,9 +3767,13 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 			if ( !RalWebGpu_CommandNextPass( command, &recording, &uiPass, &updated ) ) goto fail;
 			recording = updated;
 		} else if ( miscDraws[i].kind != RAL_WEBGPU_DRAW_UI && candidate.uiDrawCount ) goto fail;
+		if ( previewCount && miscDraws[i].kind == RAL_WEBGPU_DRAW_UI
+				&& candidate.uiDrawCount == world.uiPrimitiveInsertionIndex ) {
+			if ( !wired_webgpu_draw_preview( command, &recording, targetIdentity, previewDraws, previewCount, &candidate ) ) goto fail;
+			previewCount = 0;
+		}
 		if ( miscDraws[i].textured ) {
-			for ( uint32_t m = 0u; m < materialCount; ++m )
-				if (resolved[m] && resolved[m]->handle == miscDraws[i].material) material = resolved[m];
+			material = wired_resolved_texture( frontend, resolved, materialCount, miscDraws[i].material );
 			if ( !material ) goto fail;
 		}
 		memset( &draw, 0, sizeof( draw ) ); draw.kind = miscDraws[i].kind;
@@ -3405,14 +3781,15 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 				&& miscDraws[i].effectPipeline
 					>= RAL_WEBGPU_EFFECT_PIPELINE_COUNT ) goto fail;
 		draw.pipelineIdentity = miscDraws[i].kind == RAL_WEBGPU_DRAW_UI
-			? ( miscDraws[i].msdf ? product->msdfPipeline.pipelineIdentity
+			? ( !miscDraws[i].textured ? product->menuPipeline.pipelineIdentity
+				: miscDraws[i].msdf ? product->msdfPipeline.pipelineIdentity
 				: product->uiPipeline.pipelineIdentity )
 			: product->effectPipelines[
 				miscDraws[i].effectPipeline].pipelineIdentity;
 		draw.vertexBufferIdentity = miscVertexReceipt.resourceIdentity;
 		draw.indexBufferIdentity = miscIndexReceipt.resourceIdentity;
 		draw.textured = miscDraws[i].textured;
-		if ( miscDraws[i].kind == RAL_WEBGPU_DRAW_UI )
+		if ( miscDraws[i].kind == RAL_WEBGPU_DRAW_UI && draw.textured )
 			draw.textureBindGroupSlot = 1u;
 		else if ( miscDraws[i].kind == RAL_WEBGPU_DRAW_EFFECT
 				&& miscDraws[i].effectPipeline
@@ -3437,8 +3814,6 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		if ( miscDraws[i].effectFamily == MISC_EFFECT_FAMILY_POLYGON ) {
 			candidate.polygonDrawCount++; candidate.atmosphereBoundDrawCount++;
 		}
-		else if ( miscDraws[i].effectFamily == MISC_EFFECT_FAMILY_LIGHT )
-			{ candidate.lightDrawCount++; candidate.atmosphereBoundDrawCount++; }
 		else if ( miscDraws[i].effectFamily == MISC_EFFECT_FAMILY_SPRITE ) {
 			candidate.effectSpriteDrawCount++; candidate.atmosphereBoundDrawCount++;
 		}
@@ -3456,6 +3831,8 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 			candidate.uiDrawCount++;
 		else goto fail;
 	}
+	if ( previewCount && !wired_webgpu_draw_preview( command, &recording, targetIdentity,
+			previewDraws, previewCount, &candidate ) ) goto fail;
 	s_productFailureStage = 11u;
     if (submission->sceneRendered && product->exposure && !candidate.toneMapDrawCount) {
         if (!RecordToneMap(product,runtimeReceipt,command,&recording,targetIdentity,sceneTarget,
@@ -3535,7 +3912,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	candidate.ready = qtrue;
 	s_productFailureStage = 13u;
 	if ( !ReceiptValid( &candidate ) ) goto fail_committed;
-	free( entityVertices ); free( entityIndices ); free( entityDraws ); free( taaMaskDraws );
+	free( entityVertices ); free( entityIndices ); free( entityDraws ); free( taaMaskDraws ); free( previewDraws );
 	free( entityMotion.previous );
 	free( entityLightingData );
 	free( effectParameterData );
@@ -3551,7 +3928,7 @@ fail:
 	if ( commandActive ) RalWebGpu_CommandCancel( command, &recording );
     RalWebGpu_ExposureComplete(product->exposure,qfalse);
 	TaaFinish( product, qfalse );
-	free( entityVertices ); free( entityIndices ); free( entityDraws ); free( taaMaskDraws );
+	free( entityVertices ); free( entityIndices ); free( entityDraws ); free( taaMaskDraws ); free( previewDraws );
 	free( entityMotion.previous );
 	free( entityLightingData );
 	free( effectParameterData );
@@ -3578,7 +3955,7 @@ fail:
 		miscVertexResource, &miscVertexReceipt );
 	return qfalse;
 fail_committed:
-	free( entityVertices ); free( entityIndices ); free( entityDraws ); free( taaMaskDraws );
+	free( entityVertices ); free( entityIndices ); free( entityDraws ); free( taaMaskDraws ); free( previewDraws );
 	free( entityMotion.previous );
 	free( entityLightingData );
 	free( effectParameterData );

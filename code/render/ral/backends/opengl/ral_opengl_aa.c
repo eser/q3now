@@ -456,7 +456,7 @@ qboolean RalOpenGl_AaTaa( ralOpenGlAa_t *aa, uint32_t sceneColor, uint32_t scene
 		r.previousJitterUv[0] = frame->previousJitterUv[0]; r.previousJitterUv[1] = frame->previousJitterUv[1];
 		r.zNear = RAL_OPENGL_AA_NEAR; r.zFar = WIRED_TAA_FAR;
 		r.depthAbsolute = WIRED_TAA_DEPTH_ABSOLUTE; r.depthRelative = WIRED_TAA_DEPTH_RELATIVE;
-		r.historyWeight = WIRED_TAA_HISTORY_WEIGHT; r.historyReadIndex = read; r.qualityFlags = WIRED_TAA_QUALITY_FLAGS;
+		r.historyWeight = WIRED_TAA_HISTORY_WEIGHT; r.historyReadIndex = read; r.qualityFlags = WIRED_TAA_QUALITY_FLAGS | frame->flashMask;
 		gl->NamedBufferSubData( aa->buffers[UBO_RESOLVE], 0, (aaSizePtr_t)sizeof( r ), &r );
 		gl->UseProgram( aa->programs[PROGRAM_RESOLVE] );
 		gl->BindBufferBase( AA_GL_UNIFORM_BUFFER, 10u, aa->buffers[UBO_RESOLVE] );

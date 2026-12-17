@@ -4,6 +4,7 @@
 #ifndef WIRED_RENDER_FRONTEND_SUBMISSION_UI_H
 #define WIRED_RENDER_FRONTEND_SUBMISSION_UI_H
 
+#include <limits.h>
 #include "q_shared.h"
 #include "tr_public.h"
 
@@ -15,6 +16,9 @@ extern "C" {
  * panel/HUD decoration. Keep the portable frame bounded, but leave enough
  * headroom that a full scrollback page cannot exhaust the RAL submission and
  * recursively generate "rejected ui-quad" console diagnostics. */
+/* Procedural quad with time, pointer and transition in its UV fields. */
+#define WIRED_UI_BACKDROP_MATERIAL INT_MAX
+
 #define RENDER_SUBMISSION_MAX_UI_PRIMITIVES 8192u
 
 typedef enum {

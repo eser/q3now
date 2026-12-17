@@ -1217,6 +1217,7 @@ void SV_Shutdown( const char *finalmsg ) {
 	sv.time = 0;
 
 	Cvar_Set( "sv_running", "0" );
+	wired_server_restore_overrides();
 
 	// allow setting timescale 0 for demo playback
 	Cvar_CheckRange( com_timescale, "0", NULL, CV_FLOAT );

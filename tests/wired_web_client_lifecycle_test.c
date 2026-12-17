@@ -13,6 +13,8 @@
 
 static int initCalls, frameCalls, shutdownCalls;
 static qboolean rendererReady, lastNoDelay;
+static int limit;
+int wired_client_frame_limit( void ) { return limit; }
 static char initCommand[512];
 static clientApp_t browserApp;
 static wiredDisplayCatalog_t activeCatalog;
@@ -125,9 +127,27 @@ int main( void ) {
 	CHECK( WiredWeb_ClientFrame( 10.0 ) == 1 );
 	CHECK( WiredWeb_ClientFrame( 9.0 ) == 0 );
 	CHECK( WiredWeb_ClientFrame( 11.0 ) == 1 );
-	CHECK( frameCalls == 2 && lastNoDelay == qfalse );
+	CHECK( frameCalls == 2 && lastNoDelay == qtrue );
 	CHECK( WiredWeb_ClientReceipt( &receipt ) == 1 );
 	CHECK( receipt.frameCount == 2u && receipt.lastFrameTimeMs == 11.0 );
+	limit = 60;
+	for ( int i = 0; i < 120; ++i ) {
+		double jitter = ( i % 4 == 2 ) ? -0.8 : 0.0;
+		CHECK( WiredWeb_ClientFrame( 20.0 + ( i * 10000 / 120 ) * 0.1 + jitter ) == 1 );
+		CHECK( frameCalls == 3 + i / 2 );
+	}
+	CHECK( frameCalls == 62 );
+	CHECK( WiredWeb_ClientFrame( 5000.0 ) == 1 && frameCalls == 63 );
+	CHECK( WiredWeb_ClientFrame( 5001.0 ) == 1 && frameCalls == 63 );
+	limit = 120;
+	CHECK( WiredWeb_ClientFrame( 5002.0 ) == 1 && frameCalls == 64 );
+	limit = 0;
+	CHECK( WiredWeb_ClientFrame( 5003.0 ) == 1 && frameCalls == 65 );
+	limit = 250;
+	CHECK( WiredWeb_ClientFrameQueued( 5010.0, 0 ) == 1 && frameCalls == 66 );
+	CHECK( WiredWeb_ClientFrameQueued( 5013.8, 1 ) == 1 && frameCalls == 66 );
+	CHECK( WiredWeb_ClientFrameQueued( 5014.0, 1 ) == 1 && frameCalls == 67 );
+	CHECK( WiredWeb_ClientFrameQueued( 5017.8, 0 ) == 1 && frameCalls == 68 );
 	CHECK( WiredWeb_ContentProbe() == ( WIRED_WEB_GAMECL_MODULE_READY
 		| WIRED_WEB_GAMESV_MODULE_READY | WIRED_WEB_ARENA17_CONTENT_READY ) );
 	CHECK( WiredWeb_AuthoredReceiptProbe() == 31u );

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "../../core/ral_optics.h"
+#include "../../core/ral_ui_policy.h"
 #include "ral_webgpu_renderer_module.h"
 #include "render_pbr_control.h"
 #include "render_dynamic_light_control.h"
@@ -11,6 +13,7 @@
 #include "render_lighting_project_cook.h"
 #include "render_lighting_sidecar.h"
 #include "render_image_decode.h"
+#include "render_iqm_atlas.h"
 #include "render_q1_miptex.h"
 #include "render_sky_atlas.h"
 #include "render_material_script.h"
@@ -33,6 +36,7 @@ enum {
 	WEBGPU_PIPELINE_EFFECT_ALPHA_NO_DEPTH,
 	WEBGPU_PIPELINE_EFFECT_ADDITIVE_NO_DEPTH,
 	WEBGPU_PIPELINE_UI,
+	WEBGPU_PIPELINE_MENU_BG,
 	WEBGPU_PIPELINE_MSDF,
 	WEBGPU_PIPELINE_TAA_MASK,   /* entity geometry into the TAA effect mask (RGBA16F, depth test only) */
 	/* Translucent model entities, by their material's alpha mode (depth test, no depth write), and the matching TAA mask pipelines
@@ -45,7 +49,9 @@ enum {
 	WEBGPU_PIPELINE_TAA_MASK_ADDITIVE,
 	/* Rigid (mover) and IQM entities with a committed previous pose: their object velocity into the TAA effect mask. */
 	WEBGPU_PIPELINE_TAA_MOTION,
-	WEBGPU_PIPELINE_COUNT
+	WEBGPU_PIPELINE_PREVIEW,
+	WEBGPU_PIPELINE_WORLD_VARIANTS,
+	WEBGPU_PIPELINE_COUNT = WEBGPU_PIPELINE_WORLD_VARIANTS + 7
 };
 
 typedef struct {
@@ -88,8 +94,8 @@ typedef struct {
 	ralWebGpuSky_t                         *sky;
 	ralWebGpuWeather_t					 *weather;
 	ralWebGpuProduct_t					 *product;
-    cvar_t *exposureControls[10];
-    cvar_t exposureDefaults[10];
+    cvar_t *exposureControls[WIRED_OPTICAL_CONTROL_COUNT];
+    cvar_t exposureDefaults[WIRED_OPTICAL_CONTROL_COUNT];
 	ralSkyEnvironmentRuntimeState_t skyRuntime;
 	uint64_t skyWorldLifecycleGeneration;
     uint64_t lensScope, lensPublishedFrame;
@@ -134,6 +140,8 @@ typedef struct {
 	int									  failureStage;
 	int									  logChannel;
 	cvar_t								 *brightness;
+	cvar_t *ambientScale, *directedScale;
+	cvar_t *textureMode, *anisotropic, *maxAnisotropy;
 	cvar_t *pbr;
 	cvar_t pbrDefault;
 	cvar_t *dynamicLight;
@@ -143,10 +151,12 @@ typedef struct {
 	cvar_t aerialHazeFallback;
 	cvar_t *lightmapBoost;
 	cvar_t lightmapBoostFallback;
-	cvar_t *skyPhysicalBlend;
+	cvar_t *skyPhysicalBlend, *shaderTimeOverride;
 	cvar_t skyPhysicalBlendFallback;
 	cvar_t *lens;
 	cvar_t lensFallback;
+	uint64_t timelineId;
+	int canvasBacklog;
 } wiredWebGpuModuleState_t;
 
 static wiredWebGpuModuleState_t s_module;
@@ -266,27 +276,39 @@ static const char s_entityVertexWgsl[] =
 	" c/12.92,c<=vec3<f32>(0.04045)); }"
 	"struct VertexOut { @builtin(position) position: vec4<f32>,"
 	" @location(0) color: vec4<f32>, @location(1) fogCoord: vec2<f32>,"
-	" @location(2) uv: vec2<f32> };"
+	" @location(2) uv: vec2<f32>, @location(3) normal:vec3<f32>,"
+	" @location(4) @interpolate(flat) lights:vec2<f32>, @location(5) env:vec3<f32>, @location(6) @interpolate(flat) shIndex:u32 };"
 	"struct EntityLighting { values: array<vec4<f32>> };"
 	"@group(1) @binding(0) var<storage, read> entityLighting: EntityLighting;"
 	"@vertex fn main(@location(0) p: vec3<f32>, @location(1) clipW: f32,"
 	" @location(2) color: vec4<f32>, @location(3) fogCoord: vec2<f32>,"
 	" @location(4) normal: vec3<f32>, @location(5) uv: vec2<f32>,"
-	" @builtin(instance_index) lightingIndex: u32) -> VertexOut {"
+	" @location(6) reflectionUv:vec2<f32>, @builtin(instance_index) lightingIndex: u32) -> VertexOut {"
 	" let base = lightingIndex * 4u;"
 	" let c0 = entityLighting.values[base];"
-	" let irradiance = select(vec3<f32>(1.0), max(c0.rgb"
-	" + entityLighting.values[base+1u].rgb*normal.x"
+	" let flags=u32(c0.w); let directed=entityLighting.values[base+1u].rgb*normal.x"
 	" + entityLighting.values[base+2u].rgb*normal.y"
-	" + entityLighting.values[base+3u].rgb*normal.z, vec3<f32>(0.0)),"
-	" c0.w > 0.5);"
+	" + entityLighting.values[base+3u].rgb*normal.z;"
+	" var rgb=wired_srgb_to_linear(color.rgb);"
+	" if ((flags&8u)!=0u){rgb=unpack4x8unorm(u32(entityLighting.values[base+3u].w)).rgb;}"
+	" else if ((flags&16u)!=0u){rgb=vec3<f32>(1.0);}"
+	" else if ((flags&4u)!=0u){let grid=floor(clamp(c0.rgb+max(directed,vec3<f32>(0)),vec3<f32>(0),vec3<f32>(1))*255.0)/255.0;"
+	" rgb=wired_srgb_to_linear(grid);}"
+	" else if ((flags&1u)!=0u){rgb*=max(c0.rgb+directed,vec3<f32>(select(0.0,0.25,(flags&2u)!=0u)));}"
+	" let alpha=select(color.a,f32((flags>>6u)&255u)/255.0,(flags&32u)!=0u);"
 	" var out: VertexOut; out.position = vec4<f32>(p, clipW);"
-	" out.color = vec4<f32>(wired_srgb_to_linear(color.rgb) * irradiance, color.a);"
-	" out.fogCoord = fogCoord; out.uv = uv; return out; }\n";
+	" out.color = vec4<f32>(rgb, alpha);"
+	" out.normal=normal; out.lights=vec2<f32>(entityLighting.values[base+1u].w,entityLighting.values[base+2u].w);"
+	" out.fogCoord = fogCoord; out.uv = select(uv,reflectionUv,(flags&16384u)!=0u); out.env=vec3<f32>(reflectionUv,f32((flags>>15u)&1u)); out.shIndex=base; return out; }\n";
+#define WIRED_SURFACE_BINDING_WGSL \
+	"struct SurfaceData { values: array<vec4<f32>> };" \
+	"@group(1) @binding(0) var<storage, read> surfaceData: SurfaceData;"
+
 /* TAA effect mask: entity coverage. Same vertex stage and bind groups as the entity pipeline (identical positions). The fragment
  * declares the entity fragment's bindings (the manifest requires every fragment-visible binding to be declared; the layouts must stay
  * identical so the entity bind groups bind here) but reads none of them. */
 static const char s_taaMaskFragmentWgsl[] =
+	WIRED_SURFACE_BINDING_WGSL
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>,"
 	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32> };"
 	"struct Froxels { values: array<vec4<f32>> };"
@@ -311,6 +333,7 @@ static const char s_taaMotionVertexWgsl[] =
 	" var out: MotionOut; out.position = vec4<f32>(p, clipW);"
 	" out.current = vec3<f32>(uv, clipW); out.previous = normal; return out; }\n";
 static const char s_taaMotionFragmentWgsl[] =
+	WIRED_SURFACE_BINDING_WGSL
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>,"
 	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32> };"
 	"struct Froxels { values: array<vec4<f32>> };"
@@ -324,9 +347,34 @@ static const char s_taaMotionFragmentWgsl[] =
 	" return vec4<f32>(0.0, ( c.x - q.x ) * 0.5, ( q.y - c.y ) * 0.5, 0.0); }\n";
 /* Shared by the translucent entity fragment and its TAA mask fragment: the bindings of the entity fragment and the entity colour
  * (vertex colour = the entity's shaderRGBA with its lighting, times the base texture). */
+#include "ral_surface_light_wgsl.inc"
+// Undo projection jitter and recover world position from reciprocal clip W.
+#define WIRED_DIRECT_WGSL WIRED_SURFACE_LIGHT_WGSL WIRED_SURFACE_BINDING_WGSL \
+	"fn wired_direct(pixel:vec4<f32>, normal:vec3<f32>, base:vec3<f32>, lights:vec2<f32>, materialOrm:vec3<f32>)->vec3<f32>{" \
+	" if(lights.y==0.0){return vec3<f32>(0.0);}" \
+	" let start=u32(lights.x);" \
+	" let ndc=vec2<f32>(pixel.x*atmosphere.skyControl.y*2.0-1.0,1.0-pixel.y*atmosphere.skyControl.z*2.0)" \
+	" -surfaceData.values[start].xy;" \
+	" let ray=atmosphere.viewForward.xyz-atmosphere.viewLeft.xyz*(ndc.x*atmosphere.skyControl.w)" \
+	" +atmosphere.viewUp.xyz*(ndc.y*atmosphere.viewUp.w);" \
+	" var pos=atmosphere.eyeDensity.xyz+ray/pixel.w;" \
+	" var n=normalize(normal); var v=normalize(-ray); var albedo=base; var surfaceOrm=materialOrm;" \
+	" var direct=vec3<f32>(0.0);" \
+	" let refs=surfaceData.values[u32(lights.y)]; for(var i=0u;i<4u;i++){" \
+	" let offset=u32(refs[i]); if(offset==0u){break;}" \
+	" var src=surfaceData.values[offset]; var rgb=surfaceData.values[offset+1u];" \
+	" var end=surfaceData.values[offset+2u];" \
+	" if(end.w==0.0 && end.x>0.0){var delta=pos-src.xyz;var slot=end.x-1.0;" \
+	" var edge=surfaceData.values[start+1u].x;" \
+	" let q=wired_shadow_lookup(&delta,&slot,&edge);let ix=u32(q.x);" \
+	" let addr=u32(surfaceData.values[start].z)+ix/4u;" \
+	" if(surfaceData.values[addr][ix%4u]<q.y ||" \
+	"   (surfaceData.values[start+1u].y>0.0 && surfaceData.values[addr+393216u][ix%4u]<q.y)){continue;}}" \
+	" direct+=wired_surface_light(&src,&rgb,&end,&pos,&n,&v,&albedo,&surfaceOrm); }" \
+	" return direct; }"
 #define WIRED_ENTITY_BLEND_HEAD_WGSL \
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>," \
-	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32> };" \
+	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32>, viewForward: vec4<f32>, viewLeft: vec4<f32>, viewUp: vec4<f32>, skyControl: vec4<f32> };" \
 	"struct Froxels { values: array<vec4<f32>> };" \
 	"@group(0) @binding(0) var<uniform> atmosphere: Atmosphere;" \
 	"@group(0) @binding(1) var<storage, read> froxels: Froxels;" \
@@ -339,6 +387,7 @@ static const char s_taaMotionFragmentWgsl[] =
 /* Translucent entity fragment: the entity fragment's composition, except that the additive modes only attenuate through the medium
  * (no inscatter added per layer), as the effect fragment and the GL / Metal entity paths do. */
 static const char s_entityBlendFragmentWgsl[] =
+	WIRED_DIRECT_WGSL
 	WIRED_ENTITY_BLEND_HEAD_WGSL
 	"fn wired_display_visibility(c: vec3<f32>) -> vec3<f32> {"
 	" var exposed=max(c,vec3<f32>(0.0))*atmosphere.displayVisibility.x;"
@@ -348,9 +397,12 @@ static const char s_entityBlendFragmentWgsl[] =
 	" *atmosphere.displayVisibility.z; exposed*=curved/l; } return exposed; }"
 	"@fragment fn main(@location(0) vertexColor: vec4<f32>,"
 	" @location(1) fogCoord: vec2<f32>, @location(2) uv: vec2<f32>,"
+	" @location(3) normal:vec3<f32>, @location(4) @interpolate(flat) lights:vec2<f32>,"
 	" @builtin(position) pixel: vec4<f32>)"
 	" -> @location(0) vec4<f32> {"
-	" let color=wired_entity_color(vertexColor,uv);"
+	" let tex=textureSample(baseTexture,baseSampler,uv);"
+	" let direct=wired_direct(pixel,normal,tex.rgb,lights,vec3<f32>(-1.0));"
+	" let color=vec4<f32>(vertexColor.rgb*tex.rgb+direct,vertexColor.a*tex.a);"
 	" let additive=wired_entity_mode>=2u;"
 	" if (atmosphere.froxelGrid.z > 0u) {"
 	" let x=min(u32(pixel.x)/16u,atmosphere.froxelGrid.x-1u);"
@@ -375,6 +427,7 @@ static const char s_entityBlendFragmentWgsl[] =
  * history under it; the multiplicative form of the rule Vulkan, Metal and OpenGL apply with REVERSE_SUBTRACT on a target cleared to
  * 1 (the browser command ABI clears colour to 0). */
 static const char s_taaTrustFragmentWgsl[] =
+	WIRED_SURFACE_BINDING_WGSL
 	WIRED_ENTITY_BLEND_HEAD_WGSL
 	"@fragment fn main(@location(0) vertexColor: vec4<f32>,"
 	" @location(1) fogCoord: vec2<f32>, @location(2) uv: vec2<f32>) -> @location(0) vec4<f32> {"
@@ -385,13 +438,15 @@ static const char s_taaTrustFragmentWgsl[] =
 	" return vec4<f32>(1.0, 0.0, 0.0, c); }\n";
 /* Entity fragment: the misc fragment plus the material base texture (group 2). */
 static const char s_entityFragmentWgsl[] =
+	WIRED_DIRECT_WGSL
+	WIRED_IQM_LIGHT_WGSL
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>,"
-	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32> };"
+	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32>, viewForward: vec4<f32>, viewLeft: vec4<f32>, viewUp: vec4<f32>, skyControl: vec4<f32> };"
 	"struct Froxels { values: array<vec4<f32>> };"
 	"@group(0) @binding(0) var<uniform> atmosphere: Atmosphere;"
 	"@group(0) @binding(1) var<storage, read> froxels: Froxels;"
 	"@group(2) @binding(0) var baseTexture: texture_2d<f32>;"
-	"@group(2) @binding(1) var baseSampler: sampler;"
+	"@group(2) @binding(1) var baseSampler: sampler; @group(2) @binding(2) var reflectionTexture:texture_2d<f32>;"
 	"fn wired_display_visibility(c: vec3<f32>) -> vec3<f32> {"
 	" var exposed=max(c,vec3<f32>(0.0))*atmosphere.displayVisibility.x;"
 	" let l=dot(exposed,vec3<f32>(0.2126,0.7152,0.0722));"
@@ -400,10 +455,32 @@ static const char s_entityFragmentWgsl[] =
 	" *atmosphere.displayVisibility.z; exposed*=curved/l; } return exposed; }"
 	"@fragment fn main(@location(0) vertexColor: vec4<f32>,"
 	" @location(1) fogCoord: vec2<f32>, @location(2) uv: vec2<f32>,"
-	" @builtin(position) pixel: vec4<f32>)"
+	" @location(3) normal:vec3<f32>, @location(4) @interpolate(flat) lights:vec2<f32>,"
+	" @location(5) env:vec3<f32>, @location(6) @interpolate(flat) shIndex:u32, @builtin(position) pixel: vec4<f32>)"
 	" -> @location(0) vec4<f32> {"
 	" let tex=textureSample(baseTexture,baseSampler,uv);"
-	" let color=vec4<f32>(vertexColor.rgb*tex.rgb,vertexColor.a*tex.a);"
+	" var flags=u32(surfaceData.values[shIndex].w);"
+	" let ndc=vec2<f32>(pixel.x*atmosphere.skyControl.y*2.0-1.0,1.0-pixel.y*atmosphere.skyControl.z*2.0);"
+	" let ray=atmosphere.viewForward.xyz-atmosphere.viewLeft.xyz*(ndc.x*atmosphere.skyControl.w)"
+	" +atmosphere.viewUp.xyz*(ndc.y*atmosphere.viewUp.w);"
+	" var px=dpdx(ray/pixel.w); var py=dpdy(ray/pixel.w); var du=dpdx(uv); var dv=dpdy(uv);"
+	" var orm=vec3<f32>(-1.0); var albedo=tex.rgb; var n=normal; var color=vertexColor*tex;"
+	" if((flags&262144u)!=0u){"
+	" if((flags&65536u)!=0u){var tint=unpack4x8unorm(u32(surfaceData.values[shIndex+3u].w)).rgb;"
+	" var sampleColor=tex; albedo=wired_iqm_paint(&sampleColor,&tint); color.a=1.0;}"
+	" var geom=normalize(n); n=geom;"
+	" if((flags&131072u)!=0u){"
+	" let scale=vec2<f32>(0.5,1.0); let st=fract(uv)*scale;"
+	" var mapped=textureSampleGrad(reflectionTexture,baseSampler,st,du*scale,dv*scale).rgb*2.0-1.0;"
+	" orm=textureSampleGrad(reflectionTexture,baseSampler,st+vec2<f32>(0.5,0.0),du*scale,dv*scale).rgb;"
+	" n=wired_iqm_normal(&geom,&mapped,&px,&py,&du,&dv);}"
+	" var view=normalize(-ray); var grid=surfaceData.values[shIndex].rgb;"
+	" var x=surfaceData.values[shIndex+1u].rgb; var y=surfaceData.values[shIndex+2u].rgb;"
+	" var z=surfaceData.values[shIndex+3u].rgb;"
+	" color=vec4<f32>(wired_iqm_light(&albedo,&flags,&n,&view,&orm,&grid,&x,&y,&z),color.a);}"
+	" color=vec4<f32>(color.rgb+wired_direct(pixel,n,albedo,lights,orm),color.a);"	" let dx=dpdx(env.xy); let dy=dpdy(env.xy);"
+	" if(env.z>0.5){let reflection=textureSampleGrad(reflectionTexture,baseSampler,env.xy,dx,dy);"
+	" color=vec4<f32>(mix(reflection.rgb,color.rgb,color.a),1.0);}"
 	" if (atmosphere.froxelGrid.z > 0u) {"
 	" let x=min(u32(pixel.x)/16u,atmosphere.froxelGrid.x-1u);"
 	" let y=min(u32(pixel.y)/16u,atmosphere.froxelGrid.y-1u);"
@@ -454,6 +531,7 @@ static const char s_fragmentWgsl[] =
 	" lit = mix(atmosphere.colorVisibility.rgb, lit, clamp(transmittance, 0.0, 1.0)); }"
 	" return vec4<f32>(wired_display_visibility(lit), color.a); }\n";
 static const char s_worldFragmentWgsl[] =
+	WIRED_DIRECT_WGSL
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>,"
 	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32>,"
 	" viewForward: vec4<f32>, viewLeft: vec4<f32>, viewUp: vec4<f32>, skyControl: vec4<f32>,"
@@ -472,6 +550,7 @@ static const char s_worldFragmentWgsl[] =
 	"@group(2) @binding(0) var baseTexture: texture_2d<f32>;"
 	"@group(2) @binding(1) var baseSampler: sampler;"
 	"@group(2) @binding(2) var lightmapTexture: texture_2d<f32>;"
+	"@group(2) @binding(3) var layerTexture: texture_2d<f32>;"
 	"fn sky_coord(direction: vec3<f32>) -> vec3<f32> {"
 	" let a=abs(direction); var face=0i; var st=vec2<f32>(0.0);"
 	" if(a.x>=a.y&&a.x>=a.z){if(direction.x>=0.0){face=0;st=vec2<f32>(-direction.y,direction.z)/a.x;}"
@@ -528,16 +607,37 @@ static const char s_worldFragmentWgsl[] =
 	/* Authored surface: vertex colour x material base colour x base texture,
 	 * modulated by the lightmap when the batch carries one. */
 	" let tex=textureSample(baseTexture,baseSampler,uv);"
-	" let lmTex=textureSample(lightmapTexture,baseSampler,lightmapUv).rgb;"
+	" let layered=materialExtra.x<0.0; let lmTex=textureSample(lightmapTexture,baseSampler,select(lightmapUv,uv,layered)).rgb;"
 	" let lightmapped=materialExtra.x>0.5;"
 	/* Legacy lightmaps carry the overbright lighting; the BSP vertex colour
 	 * is the lighting source only for vertex-lit surfaces (Metal/Vulkan). */
 	" let lm=select(vec3<f32>(1.0),wired_boost_legacy_lightmap(lmTex,materialExtra.y),lightmapped);"
 	" let vertexColor=select(color.rgb,vec3<f32>(1.0),lightmapped);"
-	" let authored=vertexColor*baseColor.rgb*tex.rgb*lm;"
+	" var authored=vertexColor*baseColor.rgb*tex.rgb*lm;"
+	/* A reflected base, an alpha-composited coating and a lightmap.
+	 * materialExtra.x selects DST_COLOR with ZERO (2) or ONE_MINUS_DST_ALPHA (3). */
+	" let layerDx=dpdx(uv); let layerDy=dpdy(uv);"
+	/* Additive layers share the base UV and sampler. The second and third
+	 * textures reuse the lightmap and coating slots on unlit materials. */
+	" if(layered){"
+	" let third=textureSampleGrad(layerTexture,baseSampler,uv,layerDx,layerDy).rgb;"
+	" authored=tex.rgb*materialFactors.y+lmTex*materialFactors.z+third*materialExtra.y; }"
+	" if(materialExtra.x>1.5){"
+	" let ndc=vec2<f32>(pixel.x*atmosphere.skyControl.y*2.0-1.0,1.0-pixel.y*atmosphere.skyControl.z*2.0);"
+	" let ray=normalize(atmosphere.viewForward.xyz-atmosphere.viewLeft.xyz*ndc.x*atmosphere.skyControl.w"
+	" +atmosphere.viewUp.xyz*ndc.y*atmosphere.viewUp.w);"
+	" let r=reflect(ray,normalize(normalInput));"
+	" let env=textureSampleLevel(baseTexture,baseSampler,vec2<f32>(0.5+0.5*r.y,0.5-0.5*r.z),0.0);"
+	" let coat=textureSampleGrad(layerTexture,baseSampler,uv,layerDx,layerDy);"
+	" let dst=mix(env,coat,coat.a);"
+	" authored=dst.rgb*(lm+vec3<f32>(select(0.0,1.0-dst.a,materialExtra.x>2.5))); }"
 	" var surface=vec4<f32>(authored+authored*emission,color.a*baseColor.a*tex.a);"
 	/* Visible sky preserves the authored stage result.  The radiance cohort is
 	 * sampled by the IBL branch below, where it is complete and exact. */
+	" let coverage=materialFactors.w; let additive=coverage==5.0;"
+	" if ((coverage<0.0 && surface.a < -1.0-coverage) ||"
+	" (coverage>=2.0 && coverage<=3.0 && surface.a>=coverage-2.0) ||"
+	" (coverage==4.0 && surface.a==0.0)) { discard; }"
 	" if (skySurface > 0.5 && atmosphere.skyControl.x > 0.0) {"
 	" let ndc = vec2<f32>(pixel.x * atmosphere.skyControl.y * 2.0 - 1.0,"
 	" 1.0 - pixel.y * atmosphere.skyControl.z * 2.0);"
@@ -575,6 +675,27 @@ static const char s_worldFragmentWgsl[] =
 	" let diffuse=mix(previousDiffuse,currentDiffuse,blend)*surface.rgb*(1.0-metallic);"
 	" let specular=mix(previousSpecular,currentSpecular,blend)*fresnel;"
 	" surface=vec4<f32>(surface.rgb+(diffuse+specular)*clamp(materialFactors.z,0.0,1.0),surface.a); }"
+	" if (materialExtra.w > 0.0 && skySurface < 0.5) {"
+	" let start=u32(materialExtra.z);" \
+	" let cfg=surfaceData.values[start+1u];" \
+	" if(cfg.z>0.0){" \
+	"  let ndc=vec2<f32>(pixel.x*atmosphere.skyControl.y*2.0-1.0,1.0-pixel.y*atmosphere.skyControl.z*2.0)-surfaceData.values[start].xy;" \
+	"  let ray=atmosphere.viewForward.xyz-atmosphere.viewLeft.xyz*(ndc.x*atmosphere.skyControl.w)+atmosphere.viewUp.xyz*(ndc.y*atmosphere.viewUp.w);" \
+	"  let pos=atmosphere.eyeDensity.xyz+ray/pixel.w;" \
+	"  for(var c=0u;c<3u;c++){" \
+	"   let a=start+2u+c*4u;" \
+	"   let p=mat4x4f(surfaceData.values[a],surfaceData.values[a+1u],surfaceData.values[a+2u],surfaceData.values[a+3u])*vec4f(pos,1.0);" \
+	"   if(max(abs(p.x),abs(p.y))>=0.99 || p.z<=0.0 || p.z>=1.0){continue;}" \
+	"   let xy=vec2u(vec2f(p.x,-p.y)*128.0+128.0);" \
+	"   let ix=u32(surfaceData.values[start].z)+(48u+c)*16384u+xy.y*64u+xy.x/4u;" \
+	"   let z=p.z-(1.5+f32(c*c)*2.0)/8192.0;" \
+	"   if(surfaceData.values[ix][xy.x%4u]<z){surface=vec4f(surface.rgb*0.88,surface.a);}" \
+	"   if(cfg.y>0.0 && surfaceData.values[ix+49152u][xy.x%4u]<z){surface=vec4f(surface.rgb*0.48,surface.a);}" \
+	"   break;" \
+	"  }" \
+	" }" \
+	" let direct=wired_direct(pixel,normalInput,baseColor.rgb*tex.rgb,materialExtra.zw,vec3<f32>(-1.0));"
+	" surface=vec4<f32>(surface.rgb+direct,surface.a); }"
 	" if (atmosphere.froxelGrid.z > 0u) {"
 	" let x=min(u32(pixel.x)/16u,atmosphere.froxelGrid.x-1u);"
 	" let y=min(u32(pixel.y)/16u,atmosphere.froxelGrid.y-1u);"
@@ -582,7 +703,7 @@ static const char s_worldFragmentWgsl[] =
 	" let slice=clamp(log(max(1.0/pixel.w,4.0)/4.0)/log(farZ/4.0),0.0,0.9999);"
 	" let z=min(u32(slice*f32(atmosphere.froxelGrid.z)),atmosphere.froxelGrid.z-1u);"
 	" let f=froxels.values[atmosphere.froxelGrid.w+(z*atmosphere.froxelGrid.y+y)*atmosphere.froxelGrid.x+x];"
-	" return vec4<f32>(wired_display_visibility(surface.rgb*f.w+f.rgb),surface.a); }"
+	" return vec4<f32>(wired_display_visibility(surface.rgb*f.w+select(f.rgb,vec3f(0.0),additive)),surface.a); }"
 	" var density = atmosphere.eyeDensity.w;"
 	" if (atmosphere.colorVisibility.w > 0.0) { density = max(density,"
 	" 3.912023 / atmosphere.colorVisibility.w); }"
@@ -596,8 +717,16 @@ static const char s_worldFragmentWgsl[] =
 	" -atmosphere.viewLeft.xyz*((pixel.x*atmosphere.skyControl.y*2.0-1.0)*atmosphere.skyControl.w)"
 	" +atmosphere.viewUp.xyz*((1.0-pixel.y*atmosphere.skyControl.z*2.0)*atmosphere.viewUp.w));"
 	" inscatter = wired_aerial_inscatter(inscatter, viewDir); }"
-	" lit = mix(inscatter, lit, clamp(transmittance, 0.0, 1.0)); }"
+	" lit = mix(select(inscatter,vec3f(0.0),additive), lit, clamp(transmittance, 0.0, 1.0)); }"
 	" return vec4<f32>(wired_display_visibility(lit), surface.a); }\n";
+#include "ral_webgpu_menu.h"
+static const char s_menuVertexWgsl[] =
+    "struct Out { @builtin(position) position: vec4<f32>, @location(0) uv: vec2<f32>,"
+    " @location(1) @interpolate(flat) params: vec4<f32>, @location(2) @interpolate(flat) resolution: vec2<f32> };"
+    "@vertex fn main(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>,"
+    " @location(2) color: vec4<f32>, @location(3) res: vec2<f32>, @location(4) motion: vec3<f32>) -> Out {"
+    " return Out(vec4<f32>(p.xy, 0.0, 1.0), uv, vec4<f32>(p.z, motion), res); }";
+
 static const char s_uiVertexWgsl[]	 = "struct VertexOut { @builtin(position) position: vec4<f32>,"
 									   " @location(0) uv: vec2<f32>, @location(1) color: vec4<f32> };"
 									   "@vertex fn main(@location(0) p: vec3<f32>, @location(1) uv: vec2<f32>,"
@@ -620,7 +749,7 @@ static const char s_msdfFragmentWgsl[] = "@group(0) @binding(0) var atlas: textu
 									   " return select(pow((c+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),c/12.92,c<=vec3<f32>(0.04045));}"
 									   "@fragment fn main(@location(0) uv: vec2<f32>, @location(1) color: vec4<f32>)"
 									   " -> @location(0) vec4<f32> { let s=textureSample(atlas,atlasSampler,uv);"
-									   " let d=median(s.r,s.g,s.b)-0.5; let a=clamp(d/max(fwidth(d),0.0001)+0.5,0.0,1.0);"
+									   " let d=median(s.r,s.g,s.b)-0.5; let a=clamp(d/max(fwidth(d),1.0/1024.0)+0.5,0.0,1.0);"
 									   " return vec4<f32>(wired_srgb_to_linear(color.rgb),color.a*a); }\n";
 
 static uint64_t NextGeneration( void )
@@ -658,8 +787,8 @@ static qboolean PlanAtmosphere( uint64_t frameGeneration, ralAtmospherePlanRecei
 	request.height			= s_module.borrow.height;
 	request.maxLocalVolumes = RAL_ATMOSPHERE_MAX_VOLUMES;
 	request.maxLights = RAL_ATMOSPHERE_MAX_LIGHTS;
-	if ( !s_module.frontend.sceneRendered ) {
-		/* No camera was submitted. Plan zero work without advancing the resident
+	if ( !s_module.frontend.sceneRendered || !s_module.frontend.worldLoaded ) {
+		/* UI and standalone previews have no world sky. Plan zero work without advancing the resident
 		 * world's sky history, cancellation state or radiance cadence. */
 		request.requestedTier = RAL_ATMOSPHERE_TIER_OFF;
 		return Ral_AtmospherePlan( &request, outReceipt );
@@ -765,16 +894,17 @@ static qboolean ReceiptValid( const ralWebGpuRendererModuleFrameReceipt_t *recei
 					&& receipt->skyExecution.frameGeneration == receipt->frameGeneration
 					&& receipt->skyExecution.workMask == admittedPhysicalSky )
 				 : receipt->skyExecution.schemaVersion == 0u ) &&
-		   ( receipt->frontend.sceneRendered ? RalWebGpu_SkyRadianceReceiptExact(
+		   ( receipt->frontend.sceneRendered && receipt->frontend.worldLoaded ? RalWebGpu_SkyRadianceReceiptExact(
 				&receipt->skyRadianceExecution,
 				&receipt->skyRadianceExecution )
 			 : ( !memcmp( &receipt->skyRadianceExecution, &noRadiance, sizeof( noRadiance ) )
 				 && receipt->atmosphere.selectedTier == RAL_ATMOSPHERE_TIER_OFF
 				 && receipt->atmosphere.zeroWork && receipt->weather.zeroWork
-				 && !receipt->product.worldDrawCount && !receipt->product.entityDrawCount
-				 && !receipt->product.atmosphereBoundDrawCount
-				 && !receipt->product.toneMapDrawCount && !receipt->product.exposureDispatchCount ) ) &&
-		   ( receipt->frontend.sceneRendered
+				 && !receipt->product.worldDrawCount
+				 && ( receipt->frontend.sceneRendered || ( !receipt->product.entityDrawCount
+					&& !receipt->product.atmosphereBoundDrawCount && !receipt->product.toneMapDrawCount
+					&& !receipt->product.exposureDispatchCount ) ) ) ) &&
+		   ( receipt->frontend.sceneRendered && receipt->frontend.worldLoaded
 			 ? Ral_SkyGpuTelemetryReceiptExact( &receipt->skyGpuTelemetry, &receipt->skyGpuTelemetry )
 			 : !memcmp( &receipt->skyGpuTelemetry, &noTelemetry, sizeof( noTelemetry ) ) ) &&
 		   Ral_AtmosphereWeatherReceiptExact( &receipt->weather, &receipt->weather ) &&
@@ -864,7 +994,7 @@ static qboolean CreatePipeline( uint32_t index )
 	uint32_t						spirv[2][4] = { { 0x07230203u }, { 0x07230203u } };
 	ralShaderModuleAbi_t			modules[2];
 	ralShaderVertexInputAbi_t		shaderInputs[7];
-	ralShaderBindingAbi_t			atmosphereBindings[13];
+	ralShaderBindingAbi_t			atmosphereBindings[14];
 	ralShaderAbiManifest_t			manifest;
 	ralShaderVariantAbi_t			variant;
 	ralWebGpuWgslModule_t			wgsl[2];
@@ -874,48 +1004,43 @@ static qboolean CreatePipeline( uint32_t index )
 	const ralBindGroupLayout_t	   *groupLayouts[3];
 	ralGraphicsPipelineCreateInfo_t graphics;
 	ralWebGpuPipelineCreateInfo_t	info;
-	qboolean isUi = index == WEBGPU_PIPELINE_UI || index == WEBGPU_PIPELINE_MSDF;
+	/* The low two bits select the same blends as entities. Bit 2
+	 * disables depth writes. Variant zero is the original world pipeline. */
+	const unsigned worldVariant = index >= WEBGPU_PIPELINE_WORLD_VARIANTS
+		? index - WEBGPU_PIPELINE_WORLD_VARIANTS + 1u : 0u;
+	const qboolean isWorld = index == WEBGPU_PIPELINE_WORLD || worldVariant;
+	qboolean isBackdrop = index == WEBGPU_PIPELINE_MENU_BG;
+	qboolean isUi = isBackdrop || index == WEBGPU_PIPELINE_UI || index == WEBGPU_PIPELINE_MSDF;
 	qboolean isEffectPrimitive = IsEffectPrimitivePipeline( index );
 	const qboolean isTaaMask = index == WEBGPU_PIPELINE_TAA_MASK;
 	const qboolean isTaaMotion = index == WEBGPU_PIPELINE_TAA_MOTION;
 	const uint32_t entityBlendMode = EntityBlendMode( index );
 	const qboolean isEntityBlend = entityBlendMode && index <= WEBGPU_PIPELINE_ENTITY_ADDITIVE;
 	const qboolean isTaaTrust = entityBlendMode && index >= WEBGPU_PIPELINE_TAA_MASK_BLEND;
-	const qboolean entityLike = index == WEBGPU_PIPELINE_ENTITY || isTaaMask || isTaaMotion || isEntityBlend || isTaaTrust;
+	const qboolean preview = index == WEBGPU_PIPELINE_PREVIEW;
+	const qboolean opaqueEntity = preview || index == WEBGPU_PIPELINE_ENTITY;
+	const qboolean entityLike = opaqueEntity || isTaaMask || isTaaMotion || isEntityBlend || isTaaTrust;
 	const ralShaderSpecValue_t entityModeValue = {0,entityBlendMode};
 	const ralSpecConstant_t nativeEntityModeValue = {0,entityBlendMode};
 	const ralShaderSpecConstantAbi_t effectSpec = {0,RAL_STAGE_FRAGMENT,0,RAL_SHADER_SPEC_U32};
 	const ralShaderSpecValue_t effectValue = {0,EffectPipelineAdditive(index) ? 1u : 0u};
 	const ralSpecConstant_t nativeEffectValue = {0,effectValue.value};
-	const char					   *vertexWgsl = isUi
+	const char					   *vertexWgsl = isBackdrop ? s_menuVertexWgsl : isUi
 		? s_uiVertexWgsl : ( isEffectPrimitive ? s_effectVertexWgsl
-			: ( index == WEBGPU_PIPELINE_WORLD ? s_worldVertexWgsl
+			: ( isWorld ? s_worldVertexWgsl
 			: ( isTaaMotion ? s_taaMotionVertexWgsl : ( entityLike ? s_entityVertexWgsl
 				: s_vertexWgsl ) ) ) );
-	const char					   *fragmentWgsl = isTaaMotion ? s_taaMotionFragmentWgsl : isEntityBlend ? s_entityBlendFragmentWgsl
+	const char					   *fragmentWgsl = isBackdrop ? s_menuFragmentWgsl : isTaaMotion ? s_taaMotionFragmentWgsl : isEntityBlend ? s_entityBlendFragmentWgsl
 		: isTaaTrust ? s_taaTrustFragmentWgsl : index == WEBGPU_PIPELINE_MSDF
-		? s_msdfFragmentWgsl : ( index == WEBGPU_PIPELINE_UI ? s_uiFragmentWgsl : ( index == WEBGPU_PIPELINE_WORLD
+		? s_msdfFragmentWgsl : ( index == WEBGPU_PIPELINE_UI ? s_uiFragmentWgsl : ( isWorld
 			? s_worldFragmentWgsl : ( isEffectPrimitive ? s_effectFragmentWgsl
-				: ( index == WEBGPU_PIPELINE_ENTITY ? s_entityFragmentWgsl
+				: ( opaqueEntity ? s_entityFragmentWgsl
 					: ( isTaaMask ? s_taaMaskFragmentWgsl : s_fragmentWgsl ) ) ) ) );
-	uint32_t						vertexWgslBytes =
-		(uint32_t)( isUi ? sizeof( s_uiVertexWgsl ) - 1u
-			: ( isEffectPrimitive ? sizeof( s_effectVertexWgsl ) - 1u
-				: ( index == WEBGPU_PIPELINE_WORLD ? sizeof( s_worldVertexWgsl ) - 1u
-				: ( isTaaMotion ? sizeof( s_taaMotionVertexWgsl ) - 1u : ( entityLike ? sizeof( s_entityVertexWgsl ) - 1u
-					: sizeof( s_vertexWgsl ) - 1u ) ) ) ) );
-	uint32_t fragmentWgslBytes = isTaaMotion ? (uint32_t)( sizeof( s_taaMotionFragmentWgsl ) - 1u )
-		: isEntityBlend ? (uint32_t)( sizeof( s_entityBlendFragmentWgsl ) - 1u )
-		: isTaaTrust ? (uint32_t)( sizeof( s_taaTrustFragmentWgsl ) - 1u ) :
-		(uint32_t)( index == WEBGPU_PIPELINE_MSDF ? sizeof( s_msdfFragmentWgsl ) - 1u
-			: ( index == WEBGPU_PIPELINE_UI ? sizeof( s_uiFragmentWgsl ) - 1u
-			: ( index == WEBGPU_PIPELINE_WORLD ? sizeof( s_worldFragmentWgsl ) - 1u
-				: ( isEffectPrimitive ? sizeof( s_effectFragmentWgsl ) - 1u
-					: ( index == WEBGPU_PIPELINE_ENTITY ? sizeof( s_entityFragmentWgsl ) - 1u
-						: ( isTaaMask ? sizeof( s_taaMaskFragmentWgsl ) - 1u : sizeof( s_fragmentWgsl ) - 1u ) ) ) ) ) );
-	uint32_t vertexInputCount = isUi ? 3u
-		: ( index == WEBGPU_PIPELINE_WORLD ? 7u
-		: ( entityLike ? 6u
+	uint32_t vertexWgslBytes = (uint32_t)strlen( vertexWgsl );
+	uint32_t fragmentWgslBytes = (uint32_t)strlen( fragmentWgsl );
+	uint32_t vertexInputCount = isBackdrop ? 5u : isUi ? 3u
+		: ( isWorld ? 7u
+		: ( entityLike ? ( isTaaMotion ? 6u : 7u )
 		: ( isEffectPrimitive ? 5u : 4u ) ) );
 	uint64_t generation		  = NextGeneration();
 	if ( index >= WEBGPU_PIPELINE_COUNT || !generation ||
@@ -951,7 +1076,7 @@ static qboolean CreatePipeline( uint32_t index )
 	atmosphereBindings[1].arrayCount		   = 1u;
 	atmosphereBindings[1].stageFlags		   = RAL_STAGE_FRAGMENT;
 	atmosphereBindings[1].minBufferBindingSize = (uint64_t)RAL_WEBGPU_ATMOSPHERE_FROXEL_CAPACITY * 16u;
-	if ( index == WEBGPU_PIPELINE_WORLD ) {
+	if ( isWorld ) {
 		atmosphereBindings[2].set = 0u;
 		atmosphereBindings[2].binding = 2u;
 		atmosphereBindings[2].bindingClass = RAL_SHADER_BIND_SAMPLED_TEXTURE;
@@ -996,7 +1121,7 @@ static qboolean CreatePipeline( uint32_t index )
 		atmosphereBindings[9].binding = 0u;
 		atmosphereBindings[9].bindingClass = RAL_SHADER_BIND_STORAGE_BUFFER_READ;
 		atmosphereBindings[9].arrayCount = 1u;
-		atmosphereBindings[9].stageFlags = RAL_STAGE_VERTEX;
+		atmosphereBindings[9].stageFlags = RAL_STAGE_VERTEX | RAL_STAGE_FRAGMENT;
 		atmosphereBindings[9].minBufferBindingSize =
 			(uint64_t)RENDER_SUBMISSION_MAX_WORLD_BATCHES * 16u * sizeof( float );
 		/* Group 2: per-batch material textures (base, sampler, lightmap). */
@@ -1019,12 +1144,14 @@ static qboolean CreatePipeline( uint32_t index )
 		atmosphereBindings[12].stageFlags = RAL_STAGE_FRAGMENT;
 		atmosphereBindings[12].viewDimension = RAL_SHADER_VIEW_2D;
 		atmosphereBindings[12].sampleType = RAL_SHADER_SAMPLE_FLOAT;
+		atmosphereBindings[13] = atmosphereBindings[12];
+		atmosphereBindings[13].binding = 3u;
 	} else if ( entityLike ) {
 		atmosphereBindings[2].set = 1u;
 		atmosphereBindings[2].binding = 0u;
 		atmosphereBindings[2].bindingClass = RAL_SHADER_BIND_STORAGE_BUFFER_READ;
 		atmosphereBindings[2].arrayCount = 1u;
-		atmosphereBindings[2].stageFlags = RAL_STAGE_VERTEX;
+		atmosphereBindings[2].stageFlags = RAL_STAGE_ALL_GRAPHICS;
 		atmosphereBindings[2].minBufferBindingSize =
 			(uint64_t)RENDER_SUBMISSION_MAX_ENTITIES
 				* RENDER_SUBMISSION_MAX_MODEL_BATCHES * 16u * sizeof( float );
@@ -1041,6 +1168,10 @@ static qboolean CreatePipeline( uint32_t index )
 		atmosphereBindings[4].bindingClass = RAL_SHADER_BIND_FILTERING_SAMPLER;
 		atmosphereBindings[4].arrayCount = 1u;
 		atmosphereBindings[4].stageFlags = RAL_STAGE_FRAGMENT;
+		if ( opaqueEntity ) {
+			atmosphereBindings[5] = atmosphereBindings[3];
+			atmosphereBindings[5].binding = 2u;
+		}
 	} else if ( isEffectPrimitive ) {
 		atmosphereBindings[2].set = 0u;
 		atmosphereBindings[2].binding = 2u;
@@ -1069,7 +1200,10 @@ static qboolean CreatePipeline( uint32_t index )
 	manifest.moduleCount	  = 2u;
 	manifest.vertexInputs	  = shaderInputs;
 	manifest.vertexInputCount = vertexInputCount;
-	if ( isUi ) {
+	if ( isBackdrop ) {
+		manifest.bindings = NULL;
+		manifest.bindingCount = 0u;
+	} else if ( isUi ) {
 		memset( atmosphereBindings, 0, sizeof( atmosphereBindings ) );
 		atmosphereBindings[0].set = 0u;
 		atmosphereBindings[0].binding = 0u;
@@ -1087,13 +1221,13 @@ static qboolean CreatePipeline( uint32_t index )
 		manifest.bindingCount = 2u;
 	} else {
 		manifest.bindings	  = atmosphereBindings;
-		manifest.bindingCount = index == WEBGPU_PIPELINE_WORLD ? 13u
-			: ( entityLike ? 5u
+		manifest.bindingCount = isWorld ? 14u
+			: ( entityLike ? ( opaqueEntity ? 6u : 5u )
 				: ( isEffectPrimitive ? 5u : 2u ) );
 	}
 	wgsl[0]		  = (ralWebGpuWgslModule_t){ vertexWgsl, vertexWgslBytes };
 	wgsl[1]		  = (ralWebGpuWgslModule_t){ fragmentWgsl, fragmentWgslBytes };
-	if ( index == WEBGPU_PIPELINE_WORLD || entityLike ) {
+	if ( isWorld || entityLike ) {
 		/* Projected world/entity vertex: authored vertex intact + clipW + fog. */
 		binding		  = (ralVertexBinding_t){ 0u, sizeof( ralWebGpuWorldVertex_t ), RAL_VERTEX_INPUT_PER_VERTEX };
 		attributes[0] = (ralVertexAttribute_t){ 0u, 0u, RAL_FORMAT_R32G32B32_SFLOAT,
@@ -1139,11 +1273,12 @@ static qboolean CreatePipeline( uint32_t index )
 		blend.alphaOp = RAL_BLEND_OP_ADD;
 	}
 	if ( isTaaTrust ) blend.writeMask = RAL_COLOR_WRITE_R;   /* the invalidate channel only: the motion beneath stays */
-	if ( isEntityBlend || isTaaTrust ) {
+	const unsigned sceneBlend = isEntityBlend ? entityBlendMode : (worldVariant & 3u);
+	if ( sceneBlend || isTaaTrust ) {
 		/* The scene's three translucent blends for the entity pipelines; the TAA mask accumulates SRC_ALPHA / ONE_MINUS_SRC_ALPHA. */
 		blend.blendEnable = qtrue;
-		blend.srcColor = isEntityBlend && entityBlendMode == 3u ? RAL_BLEND_ONE : RAL_BLEND_SRC_ALPHA;
-		blend.dstColor = isEntityBlend && entityBlendMode != 1u ? RAL_BLEND_ONE : RAL_BLEND_ONE_MINUS_SRC_ALPHA;
+		blend.srcColor = sceneBlend == 3u ? RAL_BLEND_ONE : RAL_BLEND_SRC_ALPHA;
+		blend.dstColor = sceneBlend >= 2u ? RAL_BLEND_ONE : RAL_BLEND_ONE_MINUS_SRC_ALPHA;
 		blend.colorOp = RAL_BLEND_OP_ADD;
 		blend.srcAlpha = RAL_BLEND_ONE;
 		blend.dstAlpha = RAL_BLEND_ONE_MINUS_SRC_ALPHA;
@@ -1160,7 +1295,7 @@ static qboolean CreatePipeline( uint32_t index )
 	graphics.colorBlends		 = &blend;
 	graphics.numColorBlends		 = 1u;
 	/* UI draws into the canvas -srgb view (hardware display encoding). */
-	graphics.colorFormats[0] = isUi ? RAL_FORMAT_B8G8R8A8_SRGB
+	graphics.colorFormats[0] = isUi || preview ? RAL_FORMAT_B8G8R8A8_SRGB
         : RAL_FORMAT_R16G16B16A16_SFLOAT;   /* scene colour, and the RGBA16F TAA effect mask */
 	graphics.numColorFormats	 = 1u;
 	graphics.sampleCount		 = 1u;
@@ -1170,10 +1305,13 @@ static qboolean CreatePipeline( uint32_t index )
 	if ( !isUi && ( !isEffectPrimitive || EffectPipelineUsesDepth( index ) ) ) {
 		graphics.depthStencil.depthTestEnable = qtrue;
 		graphics.depthStencil.depthWriteEnable =
-			index == WEBGPU_PIPELINE_WORLD || index == WEBGPU_PIPELINE_ENTITY;
+			(isWorld && !(worldVariant & 4u)) || opaqueEntity;
 		graphics.depthStencil.depthCompareOp = RAL_COMPARE_LESS_EQUAL;
 	}
-	if ( isUi ) {
+	if ( isBackdrop ) {
+		graphics.bindGroupLayouts = NULL;
+		graphics.numBindGroupLayouts = 0u;
+	} else if ( isUi ) {
 		groupLayouts[0] = (const ralBindGroupLayout_t *)(uintptr_t)1u;
 		graphics.bindGroupLayouts = groupLayouts;
 		graphics.numBindGroupLayouts = 1u;
@@ -1182,7 +1320,7 @@ static qboolean CreatePipeline( uint32_t index )
 		groupLayouts[1]				 = (const ralBindGroupLayout_t *)(uintptr_t)2u;
 		groupLayouts[2]				 = (const ralBindGroupLayout_t *)(uintptr_t)3u;
 		graphics.bindGroupLayouts	 = groupLayouts;
-		graphics.numBindGroupLayouts = index == WEBGPU_PIPELINE_WORLD
+		graphics.numBindGroupLayouts = isWorld
 				|| entityLike ? 3u
 			: ( isEffectPrimitive ? 2u : 1u );
 	}
@@ -1419,16 +1557,16 @@ static qboolean UpdateAtmosphereUniform( const ralAtmospherePlanReceipt_t *plan,
 	ralWebGpuResourceLayer_t	  *resources;
 	renderAtmosphereSnapshot_t	   snapshot;
 	renderWorldSnapshot_t		   world;
-	ralSkySurfaceReceipt_t          skySurface;
+	ralSkySurfaceReceipt_t          skySurface = { 0 };
 	const atmosphereEmitter_t	  *emitters;
 	wiredWebGpuAtmosphereUniform_t uniform;
 	float						   cloudTransmission, lightning;
 	if ( !plan || !Ral_DisplayVisibilityPlanValid( visibility )
 			|| ( s_module.skyPhysicalBlend
 				&& !Ral_SkySurfaceSetPhysicalBlendScale( s_module.skyPhysicalBlend->value ) )
-			|| !Ral_SkySurfacePlan( &plan->skyEnvironment,
-				RalWebGpu_SkyResourcesReady( s_module.sky ), &skySurface )
-			|| !s_module.atmosphereUniform || !RenderSubmission_WorldSnapshot( &s_module.frontend, &world ) ||
+			|| ( s_module.frontend.worldLoaded && !Ral_SkySurfacePlan( &plan->skyEnvironment,
+				RalWebGpu_SkyResourcesReady( s_module.sky ), &skySurface ) )
+			|| !s_module.atmosphereUniform || !RenderSubmission_ViewSnapshot( &s_module.frontend, &world ) ||
 		 !RenderSubmission_AtmosphereSnapshot( &s_module.frontend, &snapshot, &emitters ) )
 		return qfalse;
 	(void)emitters;
@@ -1448,8 +1586,19 @@ static qboolean UpdateAtmosphereUniform( const ralAtmospherePlanReceipt_t *plan,
 	if ( !isfinite( uniform.skyControl[3] ) || uniform.skyControl[3] <= 0.0f
 			|| !isfinite( uniform.viewUp[3] ) || uniform.viewUp[3] <= 0.0f )
 		return qfalse;
+	// Reconstruct the view ray in the UI item's viewport, including its offset.
+	if ( ( world.rdflags & RDF_NOWORLDMODEL ) && world.viewportWidth && world.viewportHeight ) {
+		const float sx = (float)s_module.borrow.width / world.viewportWidth;
+		const float sy = (float)s_module.borrow.height / world.viewportHeight;
+		const float x = sx - 1.0f - 2.0f * world.viewportX / world.viewportWidth;
+		const float y = 1.0f - sy + 2.0f * world.viewportY / world.viewportHeight;
+		for ( int c = 0; c < 3; ++c )
+			uniform.viewForward[c] += uniform.viewUp[c]*y*uniform.viewUp[3] - uniform.viewLeft[c]*x*uniform.skyControl[3];
+		uniform.skyControl[3] *= sx;
+		uniform.viewUp[3] *= sy;
+	}
 	uniform.skyControl[0] = skySurface.physicalBlend;
-	if ( s_module.skyRadianceConsumer.ready ) {
+	if ( s_module.frontend.worldLoaded && s_module.skyRadianceConsumer.ready ) {
 		if ( !Ral_SkyRadianceConsumerReceiptExact(
 				&s_module.skyRadianceConsumer,
 				&s_module.skyRadianceConsumer ) ) return qfalse;
@@ -1672,6 +1821,10 @@ static qboolean InitializeOwners( void )
 	s_module.failureStage = 2240;
 	if ( !RalWebGpu_ProductSetEntityPipeline( s_module.product, &s_module.borrow.runtimeReceipt,
 											  &s_module.pipelineReceipts[WEBGPU_PIPELINE_ENTITY] )
+		|| !wired_webgpu_world_variants( s_module.product, &s_module.borrow.runtimeReceipt,
+			&s_module.pipelineReceipts[WEBGPU_PIPELINE_WORLD_VARIANTS] )
+		|| !wired_webgpu_preview_pipeline( s_module.product, &s_module.borrow.runtimeReceipt,
+			&s_module.pipelineReceipts[WEBGPU_PIPELINE_PREVIEW] )
 		|| !RalWebGpu_ProductSetTaaMaskPipeline( s_module.product, &s_module.borrow.runtimeReceipt,
 			&s_module.pipelineReceipts[WEBGPU_PIPELINE_TAA_MASK], &s_module.pipelineReceipts[WEBGPU_PIPELINE_TAA_MOTION] )
 		|| !RalWebGpu_ProductSetEntityBlendPipelines( s_module.product, &s_module.borrow.runtimeReceipt,
@@ -1697,6 +1850,7 @@ static qboolean InitializeOwners( void )
 	s_module.failureStage = 226;
 	if ( !RalWebGpu_ProductSetUiPipelines( s_module.product, &s_module.borrow.runtimeReceipt,
 										   &s_module.pipelineReceipts[WEBGPU_PIPELINE_UI],
+										   &s_module.pipelineReceipts[WEBGPU_PIPELINE_MENU_BG],
 										   &s_module.pipelineReceipts[WEBGPU_PIPELINE_MSDF] ) ) {
 		DestroyOwners();
 		return qfalse;
@@ -1760,7 +1914,8 @@ static qboolean PublishDecodedTextureIdentity( qhandle_t handle,
 			&& snapshot.textureCacheKey.asset.height == snapshot.height;
 	if ( !Ral_MaterialRuntimeTextureKeyBuild( sourceId, filesystemGeneration,
 			snapshot.rgba8, snapshot.width, snapshot.height,
-			kind == RENDER_ASSET_MSDF ? qfalse : qtrue, noMipMaps,
+			kind == RENDER_ASSET_MSDF ? qfalse : qtrue,
+			wired_ui_base_level_only( kind == RENDER_ASSET_MSDF, noMipMaps ),
 			RAL_TEXTURE_RESIDENCY_STREAMED, &key ) ) return qfalse;
 	return RenderSubmission_SetTextureCacheKey( &s_module.frontend, handle,
 		&key );
@@ -1864,10 +2019,13 @@ static qboolean ApplyScriptedMaterial( renderAssetKind_t kind,
 	qhandle_t skyOuterTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	qhandle_t skyInnerTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	if ( !scripted || !scripted->name[0] ) return handle > 0;
+	renderAlphaMode_t alpha;
+	float cutoff;
+	qboolean writeDepth;
+	wired_script_raster_policy( scripted, &alpha, &cutoff, &writeDepth );
 	if ( !handle
 			|| !RenderSubmission_SetMaterialRasterPolicy( &s_module.frontend,
-				handle, scripted->alphaMode, scripted->alphaCutoff,
-				scripted->depthWrite )
+				handle, alpha, cutoff, writeDepth )
 			|| !RenderSubmission_SetMaterialSort( &s_module.frontend, handle,
 				scripted->sort )
 			|| !RenderSubmission_SetMaterialCullMode( &s_module.frontend, handle,
@@ -2000,7 +2158,7 @@ static qhandle_t RegisterModel( const char *name )
 		return 0;
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
 		qhandle_t material = RegisterMaterial( RENDER_ASSET_MATERIAL, model.batches[i].materialName, qfalse );
-		if ( !material || !RenderSubmission_SetModelBatchMaterial( &s_module.frontend, handle, i, material ) )
+		if ( !material || !wired_register_iqm_atlas( &s_module.frontend, &model, handle, i, material, ri.Free ) )
 			return 0;
 	}
 	return handle;
@@ -2020,8 +2178,7 @@ static qhandle_t RegisterShaderNoMip( const char *name )
 }
 static qhandle_t RegisterShaderLightMap( const char *name, int lightmap )
 {
-	(void)lightmap;
-	return RegisterMaterial( RENDER_ASSET_LIGHTMAP, name, qtrue );
+	return RegisterMaterial( lightmap == LIGHTMAP_NONE ? RENDER_ASSET_MATERIAL : RENDER_ASSET_LIGHTMAP, name, qtrue );
 }
 static qhandle_t RegisterMsdf( const char *name, float range, int w, int h )
 {
@@ -2249,6 +2406,13 @@ static qboolean GetLensVisibility(int id, float *value)
 
 static void LoadWorld( const mapFile_t *bsp, int worldIndex )
 {
+#ifdef __EMSCRIPTEN__
+	s_module.frontend.computePage = wired_web_page;
+	s_module.frontend.pageOwner = s_module.product;
+	s_module.frontend.pageLog = ri.Log;
+#endif
+	wired_light_cache_configure( &s_module.frontend, ri.Cvar_Get, NULL );
+	wired_light_editor_attach( &s_module.frontend, &ri );
 	if ( !ResetLensVisibility() ) MarkFailed( "world-lens-reset" );
 	else if ( !PrepareWorldMaterials( bsp ) ) MarkFailed( "world-materials" );
 	else if ( !RenderSubmission_LoadWorld( &s_module.frontend, bsp, worldIndex ) )
@@ -2370,6 +2534,16 @@ static void RegisterAntiAliasing( void ) {
 
 static void BeginRegistration( glconfig_t *config )
 {
+	if ( ri.Cvar_Get && !s_module.textureMode ) {
+		s_module.shaderTimeOverride = ri.Cvar_Get( "r_pinShaderTime", "0", CVAR_CHEAT | CVAR_NODEFAULT );
+		if ( s_module.shaderTimeOverride && ri.Cvar_CheckRange )
+			ri.Cvar_CheckRange( s_module.shaderTimeOverride, "0", "86400", CV_FLOAT );
+		s_module.ambientScale = ri.Cvar_Get( "r_ambientScale", "0.6", CVAR_CHEAT );
+		s_module.directedScale = ri.Cvar_Get( "r_directedScale", "1", CVAR_CHEAT );
+		s_module.textureMode = ri.Cvar_Get( "r_textureMode", WIRED_TEXTURE_MODE_DEFAULT, CVAR_ARCHIVE );
+		s_module.anisotropic = ri.Cvar_Get( "r_ext_texture_filter_anisotropic", "1", CVAR_ARCHIVE );
+		s_module.maxAnisotropy = ri.Cvar_Get( "r_ext_max_anisotropy", WIRED_TEXTURE_ANISOTROPY_DEFAULT, CVAR_ARCHIVE );
+	}
 	if ( !s_module.pbr )
 		s_module.pbr = wired_render_pbr_register( &ri, &s_module.pbrDefault );
 	if ( !s_module.pbr ) { MarkFailed( "pbr-cvar" ); return; }
@@ -2526,7 +2700,18 @@ static void BeginFrame( stereoFrame_t stereo )
 		MarkFailed( "frame-begin" );
 		return;
 	}
+	wired_shadow_register( &s_module.frontend, &ri, s_module.borrow.runtimeReceipt.core.caps.maxStorageBufferRange );
+	ralSamplerCreateInfo_t sampling;
+	if ( wired_texture_sampling_policy(
+			s_module.textureMode ? s_module.textureMode->string : WIRED_TEXTURE_MODE_DEFAULT,
+			!s_module.anisotropic || s_module.anisotropic->integer ? qtrue : qfalse,
+			s_module.maxAnisotropy ? s_module.maxAnisotropy->value : 8.0f, &sampling )
+			&& !wired_webgpu_set_sampling( s_module.product, &s_module.borrow.runtimeReceipt, &sampling ) ) {
+		MarkFailed( "material-sampling" );
+		return;
+	}
 	s_module.currentFrameGeneration = generation;
+	s_module.timelineId = ri.FrameStage ? ri.FrameStage( 0, WIRED_FRAME_CURRENT ) : 0;
 	s_module.frameOpen				= qtrue;
 	s_module.frontend.pbrEnabled = s_module.pbr && s_module.pbr->integer != 0 ? qtrue : qfalse;
 	{
@@ -2591,6 +2776,7 @@ static qboolean SubmitPendingProduct( void )
 		return qfalse;
 	}
 	s_module.productSubmitted = qtrue;
+	if ( s_module.timelineId ) ri.FrameStage( s_module.timelineId, WIRED_FRAME_SUBMITTED );
     if (!SubmitLensVisibility(s_module.pending.frameGeneration,
         s_module.pending.atmosphere.skyEnvironment.opticsVisibility)) {
         s_module.failureStage=49;return qfalse;
@@ -2636,7 +2822,8 @@ static qboolean UpdateExposure(const ralDisplayVisibilityPlan_t *visibility) {
         {"r_hdrExposureMin","0.25","0.01","1"},
         {"r_hdrExposureMax","8","1","64"},
         {"r_tonemap","3","0","4"},
-        {"r_tonemapExposure","1","0.1","8"}};
+        {"r_tonemapExposure",WIRED_TONE_EXPOSURE,"0.1","8"},
+        WIRED_OPTICAL_CONTROLS};
     for(unsigned i=0;i<ARRAY_LEN(controls);++i) if(!s_module.exposureControls[i]) {
         cvar_t *v;
         if(!ri.Cvar_Get||!ri.Cvar_CheckRange) {
@@ -2645,18 +2832,23 @@ static qboolean UpdateExposure(const ralDisplayVisibilityPlan_t *visibility) {
         } else {
             v=ri.Cvar_Get(controls[i].name,controls[i].value,CVAR_ARCHIVE|CVAR_NODEFAULT);
             if(!v) return qfalse;
-            ri.Cvar_CheckRange(v,controls[i].low,controls[i].high,(i==0||i==8)?CV_INTEGER:CV_FLOAT);
+            ri.Cvar_CheckRange(v,controls[i].low,controls[i].high,(i == WIRED_HDR_CONTROL || i == 0 || i==8||(i>=12&&i<=14))?CV_INTEGER:CV_FLOAT);
             if(ri.Cvar_SetGroup) ri.Cvar_SetGroup(v,CVG_NONE);
         }
         s_module.exposureControls[i]=v;
     }
-    const ralExposureSettings_t settings={s_module.exposureControls[0]->integer,
+    ralExposureSettings_t settings={s_module.exposureControls[0]->integer,
         s_module.exposureControls[1]->value,s_module.exposureControls[2]->value,
         s_module.exposureControls[3]->value,s_module.exposureControls[4]->value,
         s_module.exposureControls[5]->value,s_module.exposureControls[6]->value,
         s_module.exposureControls[7]->value};
-    return RalWebGpu_ProductSetExposure(s_module.product,&settings,visibility,
-        s_module.exposureControls[8]->integer,s_module.exposureControls[9]->value);
+    ralOptics_t optics = WIRED_OPTICS_FROM_CONTROLS(s_module.exposureControls);
+    const int hdr = s_module.exposureControls[WIRED_HDR_CONTROL]->integer;
+    settings.enabled = wired_hdr_effect(hdr, settings.enabled);
+    optics.bloom.enabled = wired_hdr_effect(hdr, optics.bloom.enabled);
+    return RalWebGpu_ProductSetExposure(s_module.product,&settings,visibility,&optics,
+        wired_hdr_effect(hdr, s_module.exposureControls[8]->integer),
+        wired_hdr_exposure(hdr, s_module.exposureControls[9]->value));
 }
 static void EndFrame( int *frontEndMsec, int *backEndMsec )
 {
@@ -2719,6 +2911,8 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		MarkFailed( "atmosphere-uniform" );
 		return;
 	}
+	RalWebGpu_ProductSetShaderTime( s_module.product,
+		s_module.shaderTimeOverride ? s_module.shaderTimeOverride->value : 0.0f );
 	if ( !RalWebGpu_ProductPlan( s_module.product, &s_module.borrow.runtimeReceipt, &s_module.frontend,
 								 &pending.frontend, &plan ) ) {
 		s_module.failureStage = 500 + (int)RalWebGpu_FrontendPlanLastFailureStage();
@@ -2728,7 +2922,7 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 	admittedPhysicalSky = pending.atmosphere.skyEnvironment.admittedWorkMask
 		& physicalSkyMask;
 	skyRuntimeCandidate = s_module.skyRuntime;
-	if ( pending.frontend.sceneRendered && !Ral_SkyEnvironmentRuntimeSchedule( &skyRuntimeCandidate,
+	if ( pending.frontend.sceneRendered && pending.frontend.worldLoaded && !Ral_SkyEnvironmentRuntimeSchedule( &skyRuntimeCandidate,
 			&pending.atmosphere.skyEnvironment ) ) {
 		s_module.failureStage = 452;
 		MarkFailed( "sky-schedule" );
@@ -2753,8 +2947,8 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		s_module.skyComputePending = qtrue;
 		s_module.productSubmitted = qfalse;
 	} else {
-		if ( pending.frontend.sceneRendered ) s_module.skyRuntime = skyRuntimeCandidate;
-		if ( pending.frontend.sceneRendered && !BeginSkyRadiance( &pending ) ) {
+		if ( pending.frontend.sceneRendered && pending.frontend.worldLoaded ) s_module.skyRuntime = skyRuntimeCandidate;
+		if ( pending.frontend.sceneRendered && pending.frontend.worldLoaded && !BeginSkyRadiance( &pending ) ) {
 			s_module.failureStage = 453;
 			MarkFailed( "sky-radiance-compute" );
 			return;
@@ -2804,6 +2998,7 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 				return;
 			}
 			s_module.productSubmitted = qtrue;
+			if ( s_module.timelineId ) ri.FrameStage( s_module.timelineId, WIRED_FRAME_SUBMITTED );
             if (!SubmitLensVisibility(pending.frameGeneration, pending.atmosphere.skyEnvironment.opticsVisibility)) {
                 s_module.failureStage=49;MarkFailed("lens-submit");return;
             }
@@ -2960,6 +3155,7 @@ Q_EXPORT ralWebGpuAsyncStatus_t WiredWebGpu_RendererPoll( void )
 		}
 		return status;
 	}
+	if ( s_module.timelineId ) ri.FrameStage( s_module.timelineId, WIRED_FRAME_PRESENT_REQUESTED );
 	if ( !RalWebGpu_PresentationPresent( s_module.borrow.presentation, &s_module.pendingFrame,
 										 &s_module.pending.product.submission ) ) {
 		MarkFailed( "present" );
@@ -2969,7 +3165,7 @@ Q_EXPORT ralWebGpuAsyncStatus_t WiredWebGpu_RendererPoll( void )
 	s_module.pending.ready	   = qtrue;
 	memset( &s_module.pending.skyGpuTelemetry, 0,
 		sizeof( s_module.pending.skyGpuTelemetry ) );
-	if ( s_module.pending.frontend.sceneRendered ) {
+	if ( s_module.pending.frontend.sceneRendered && s_module.pending.frontend.worldLoaded ) {
 	s_module.pending.skyGpuTelemetry.schemaVersion =
 		RAL_SKY_GPU_TELEMETRY_SCHEMA_VERSION;
 	s_module.pending.skyGpuTelemetry.backendType = RAL_BACKEND_WEBGPU;
@@ -3054,6 +3250,7 @@ Q_EXPORT ralWebGpuAsyncStatus_t WiredWebGpu_RendererPoll( void )
 
 static void Shutdown( refShutdownCode_t code )
 {
+	wired_light_editor_detach( &s_module.frontend );
 	if ( !s_module.loaded )
 		return;
     if (!ResetLensVisibility()) MarkFailed("lens-shutdown");
@@ -3091,24 +3288,28 @@ static void ClearScene( void )
 	if ( s_module.frameOpen && !RenderSubmission_ClearScene( &s_module.frontend ) )
 		MarkFailed( "clear" );
 }
+static void wired_submit_entity( const refEntity_t *e, const refEntityMotion_t *motion )
+{
+	if ( !s_module.frameOpen || !e ) return;
+	const uint32_t index = s_module.frontend.entityCount;
+	const cmSkin_t *skin = e->characterSkin && s_module.imports.GetCharacterSkin
+		? s_module.imports.GetCharacterSkin( e->characterSkin ) : NULL;
+	if ( !RenderSubmission_AddEntitySkinned( &s_module.frontend, e, motion, skin ) ) {
+		MarkFailed( motion ? "temporal" : "entity" );
+		return;
+	}
+	wired_sample_model_lighting( &s_module.frontend, index,
+		s_module.ambientScale ? s_module.ambientScale->value : 0.6f,
+		s_module.directedScale ? s_module.directedScale->value : 1.0f );
+}
 static void AddEntity( const refEntity_t *e, qboolean t )
 {
-	const cmSkin_t *skin = NULL;
 	(void)t;
-	if ( e && e->characterSkin && s_module.imports.GetCharacterSkin )
-		skin = s_module.imports.GetCharacterSkin( e->characterSkin );
-	if ( s_module.frameOpen && e && !RenderSubmission_AddEntitySkinned(
-		&s_module.frontend, e, NULL, skin ) )
-		MarkFailed( "entity" );
+	wired_submit_entity( e, NULL );
 }
 static void AddEntityTemporal( const refEntity_t *e, const refEntityMotion_t *m )
 {
-	const cmSkin_t *skin = NULL;
-	if ( e && e->characterSkin && s_module.imports.GetCharacterSkin )
-		skin = s_module.imports.GetCharacterSkin( e->characterSkin );
-	if ( s_module.frameOpen && e && RefEntityMotion_IsValid( m ) &&
-		 !RenderSubmission_AddEntitySkinned( &s_module.frontend, e, m, skin ) )
-		MarkFailed( "temporal" );
+	if ( RefEntityMotion_IsValid( m ) ) wired_submit_entity( e, m );
 }
 static void AddPoly( qhandle_t h, int n, const polyVert_t *v, int c )
 {
@@ -3121,6 +3322,11 @@ static void AddLight( const vec3_t o, float i, float r, float g, float b )
 	if ( s_module.frameOpen && !RenderSubmission_AddLight( &s_module.frontend, o, NULL, i, r, g, b ) )
 		MarkFailed( "light" );
 }
+static void AddHybridLight( const wiredHybridLight_t *light ) {
+	if ( !s_module.frameOpen || ( s_module.dynamicLight && !s_module.dynamicLight->integer ) ) return;
+	if ( !RenderSubmission_AddHybridLight( &s_module.frontend, light ) ) MarkFailed( "hybrid-light" );
+}
+
 static void AddLinearLight( const vec3_t a, const vec3_t b, float i, float r, float g, float bl )
 {
 	if ( s_module.dynamicLight && !s_module.dynamicLight->integer ) return;
@@ -3184,7 +3390,7 @@ static void DrawLine( float x1, float y1, float x2, float y2, float w, qhandle_t
 }
 static void DrawBackdrop( float x, float y, float w, float h, float t, float mx, float my, float q )
 {
-	DrawPic( x, y, w, h, t, mx, my, q, s_module.defaultMaterial );
+	DrawPic( x, y, w, h, t, mx, my, q, WIRED_UI_BACKDROP_MATERIAL );
 }
 
 static void NoVoid( void )
@@ -3248,9 +3454,9 @@ static void AddAtmosphereMediaVolume( const atmosphereMediaVolume_t *v )
 	if ( !RenderSubmission_AddAtmosphereMediaVolume( &s_module.frontend, v ) )
 		MarkFailed( "atmosphere-media-volume" );
 }
-static void NoClip( const float *v )
+static void SubmitClip( const float *region )
 {
-	(void)v;
+	wired_set_ui_clip( &s_module.frontend, region );
 }
 static void NoOutline( float w, const float *c, float g, const float *gc )
 {
@@ -3302,6 +3508,12 @@ static int SubmitTag( orientation_t *t, qhandle_t m, int s, int e, float f, cons
 {
 	return RenderSubmission_LerpTag( &s_module.frontend, t, m, s, e, f, n );
 }
+#if FEAT_IQM
+static int wired_get_iqm_animations( qhandle_t model, iqmAnimInfo_t *animations, int count ) {
+	return wired_iqm_animations( &s_module.frontend, model, animations, count );
+}
+#endif
+
 static void ModelBounds( qhandle_t m, vec3_t a, vec3_t b )
 {
 	RenderSubmission_ModelBounds( &s_module.frontend, m, a, b );
@@ -3373,6 +3585,16 @@ static void NoLightstyle( int s, const char *p )
 	(void)s;
 	(void)p;
 }
+static int wired_webgpu_backlog( uint32_t *displayDelayUs, uint32_t *cadenceUs ) {
+	*displayDelayUs = *cadenceUs = 0;
+	return s_module.canvasBacklog;
+}
+
+void wired_webgpu_canvas_depth( int depth ) {
+	// One ticket may have been recycled while its canvas work is still running.
+	s_module.canvasBacklog = depth < 0 ? -1 : depth > 0;
+}
+
 static qboolean NoGpu( refGpuProfileSample_t *s )
 {
 	if ( s )
@@ -3420,6 +3642,7 @@ static void FillExports( refexport_t *e )
 	e->SelectWorld                  = SelectWorld;
 	e->UnloadWorld                  = UnloadWorld;
 	e->ResidentWorldCount           = ResidentWorldCount;
+	e->LightEditor = wired_light_editor_access;
 	e->WorldContentIdentity         = WorldContentIdentity;
 	e->SetWorldVisData				   = NoBytes;
 	e->EndRegistration				   = EndRegistration;
@@ -3430,6 +3653,7 @@ static void FillExports( refexport_t *e )
 	e->AddLightToScene				   = AddLight;
 	e->AddAdditiveLightToScene		   = AddLight;
 	e->AddLinearLightToScene		   = AddLinearLight;
+	e->AddHybridLightToScene		   = AddHybridLight;
 	/* Submission without product lowering is not support: it would make
 	 * WiredFX report EXECUTED and then silently lose the primitive. General
 	 * particle emitters and rail ribbons stay NULL until they are lowered. */
@@ -3448,7 +3672,7 @@ static void FillExports( refexport_t *e )
 	e->SetColor						   = SetColor;
 	e->SetMSDFOutline				   = NoOutline;
 	e->SetMSDFShadow				   = NoShadow;
-	e->SetClipRegion				   = NoClip;
+	e->SetClipRegion				   = SubmitClip;
 	e->SetUiTransform				   = SetUiTransform;
 	e->DrawStretchPic				   = DrawPic;
 	e->DrawMenuBackdrop				   = DrawBackdrop;
@@ -3460,6 +3684,9 @@ static void FillExports( refexport_t *e )
 	e->BeginFrame					   = BeginFrame;
 	e->EndFrame						   = EndFrame;
 	e->MarkFragments				   = NoFragments;
+#if FEAT_IQM
+	e->GetIQMAnimations = wired_get_iqm_animations;
+#endif
 	e->LerpTag						   = SubmitTag;
 	e->ModelBounds					   = ModelBounds;
 	e->RegisterFont					   = NoFont;
@@ -3477,6 +3704,7 @@ static void FillExports( refexport_t *e )
 	e->SyncRender					   = NoVoid;
 	e->GetMDLAnimations				   = NoMdl;
 	e->SetLightstylePattern			   = NoLightstyle;
+	e->FrameBacklog = wired_webgpu_backlog;
 	e->GetGpuProfileSample			   = NoGpu;
 	e->AddRefEntityToSceneTemporal	   = AddEntityTemporal;
 	e->PresentationChanged			   = PresentationChanged;

@@ -90,6 +90,7 @@ FOREACH(NEEDLE IN ITEMS
 	"vk_create_effect_bind_group_layout( &boneEntry, 1u,"
 	"layouts[0] = vk.iqmGpu.ral_bgl_bones;"
 	"layouts[1] = vk.ral_bgl_sampler;"
+	"layouts[2] = layouts[3] = vk.ral_bgl_sampler;"
 	"candidate = Ral_CreatePipelineLayout( vk_ral_get_backend(), &createInfo );"
 	"vk.iqmGpu.ral_pipeline_layout = candidate;"
 	"vk.iqmGpu.pipeline_layout = native;")
@@ -167,13 +168,15 @@ STRING(FIND "${IQM_DRAW}" "qvkCmdBindDescriptorSets" RAW_BIND)
 IF(NOT RAW_BIND EQUAL -1)
 	MESSAGE(FATAL_ERROR "ordinary GPU-IQM regained raw descriptor binding")
 ENDIF()
-REQUIRE_COUNT("${IQM_DRAW}" "Ral_CmdBindBindGroupDynamicExact(" 2
+REQUIRE_COUNT("${IQM_DRAW}" "Ral_CmdBindBindGroupDynamicExact(" 4
 	"ordinary IQM exact bind count drifted")
 REQUIRE_COUNT("${IQM_DRAW}" "Ral_CmdBindPipeline( vk.cmd->ral_cmd, NULL )" 2
 	"ordinary IQM fail-closed pipeline invalidation drifted")
 FOREACH(NEEDLE IN ITEMS
 	"vk.iqmGpu.ral_bone_descriptor[frameIdx], &iqmOff, 1u"
 	"textureGroup, NULL, 0u"
+	"normalGroup ? normalGroup : textureGroup, NULL, 0u"
+	"ormGroup ? ormGroup : textureGroup, NULL, 0u"
 	"Ral_CmdBindVertexBuffersExact( vk.cmd->ral_cmd, 0, 1,"
 	"Ral_CmdBindIndexBufferExact( vk.cmd->ral_cmd, idxBuffer, 0,"
 	"Ral_CmdDrawIndexed( vk.cmd->ral_cmd")

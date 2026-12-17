@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #include "ral_webgpu_exposure.h"
+#include "../../core/ral_bloom_chain.h"
+#include "ral_wg_bloom.inc"
 #include "ral_webgpu_exposure_histogram.h"
 #include "ral_webgpu_exposure_reduce.h"
 #include "ral_webgpu_exposure_tonemap.h"
 #include <stdlib.h>
 #include <string.h>
 
-enum { HIST, ACCUM, BLOCK, DIMS, DELTA, VERTEX, INDEX, BUFFER_COUNT };
-enum { PIPE_HISTOGRAM, PIPE_REDUCE, PIPE_TONE, PIPE_TONE_LINEAR, PIPE_COPY, PIPELINE_COUNT };
+enum { HIST, ACCUM, BLOCK, DIMS, DELTA, VERTEX, INDEX, BLOOM_PARAMS, BUFFER_COUNT };
+enum { PIPE_HISTOGRAM, PIPE_REDUCE, PIPE_TONE, PIPE_TONE_LINEAR, PIPE_COPY, PIPE_BLOOM, PIPELINE_COUNT = PIPE_BLOOM + WIRED_BLOOM_PROGRAMS };
 struct ralWebGpuExposure_s {
     ralWebGpuRuntime_t *runtime;
     ralWebGpuBrowserBridge_t *bridge;
@@ -16,6 +18,12 @@ struct ralWebGpuExposure_s {
     uint64_t nextPipelineGeneration;
     int toneMode;
     float toneExposure;
+    ralOptics_t optics;
+    wiredBloomChain_t chain;
+    ralWebGpuResource_t *mips[WIRED_BLOOM_TARGETS];
+    ralWebGpuResourceReceipt_t mipReceipts[WIRED_BLOOM_TARGETS];
+    uintptr_t bloomGroups[WIRED_BLOOM_TARGETS+1], bloomSource, linearSource;
+    unsigned bloomLevels;
     /* histogram, reduce, tone map into the canvas; r_aa 2: tone map into `linear` (RGBA16F) and the copy of the SMAA result into the
      * canvas (render_antialiasing.h: SMAA runs on the tone-mapped scene). */
     ralWebGpuPipeline_t *pipelines[PIPELINE_COUNT];
@@ -68,13 +76,18 @@ static qboolean Pipeline( ralWebGpuExposure_t *e, ralWebGpuRuntimeReceipt_t *rr,
     ralShaderVariantAbi_t variant={0};
     const ralShaderSpecConstantAbi_t toneSpecs[]={
         {17,RAL_STAGE_FRAGMENT,1,RAL_SHADER_SPEC_I32},
-        {18,RAL_STAGE_FRAGMENT,0x3f800000u,RAL_SHADER_SPEC_F32}};
+        {18,RAL_STAGE_FRAGMENT,0x3f800000u,RAL_SHADER_SPEC_F32},
+        {28,RAL_STAGE_FRAGMENT,0x3fcccccdU,RAL_SHADER_SPEC_F32},
+        {32,RAL_STAGE_FRAGMENT,0x41000000U,RAL_SHADER_SPEC_F32}};
+    uint32_t contrast, white;
+    memcpy(&contrast,&e->optics.contrast,sizeof(contrast));
+    memcpy(&white,&e->optics.white,sizeof(white));
     uint32_t exposureBits;
     /* Mode zero matches Vulkan's disabled tonemap variant: no tone exposure. */
     const float exposure=e->toneMode?e->toneExposure:1.0f;
     memcpy(&exposureBits,&exposure,sizeof(exposureBits));
-    const ralShaderSpecValue_t toneValues[]={{17,(uint32_t)e->toneMode},{18,exposureBits}};
-    const ralSpecConstant_t nativeToneValues[]={{17,(uint32_t)e->toneMode},{18,exposureBits}};
+    const ralShaderSpecValue_t toneValues[]={{17,(uint32_t)e->toneMode},{18,exposureBits},{28,contrast},{32,white}};
+    const ralSpecConstant_t nativeToneValues[]={{17,(uint32_t)e->toneMode},{18,exposureBits},{28,contrast},{32,white}};
     ralWebGpuPipelineCreateInfo_t info={0};
     ralComputePipelineCreateInfo_t compute={0};
     ralGraphicsPipelineCreateInfo_t graphics={0};
@@ -105,9 +118,9 @@ static qboolean Pipeline( ralWebGpuExposure_t *e, ralWebGpuRuntimeReceipt_t *rr,
     variant.artifactTarget=RAL_SHADER_ARTIFACT_WGSL; variant.generation=generation;
     if (graphicsPipeline) {
         if (tone) {
-            manifest.specConstants=toneSpecs; manifest.specConstantCount=2;
-            variant.specValues=toneValues; variant.specValueCount=2;
-            graphics.specConstants=nativeToneValues; graphics.numSpecConstants=2;
+            manifest.specConstants=toneSpecs; manifest.specConstantCount=4;
+            variant.specValues=toneValues; variant.specValueCount=4;
+            graphics.specConstants=nativeToneValues; graphics.numSpecConstants=4;
         }
         vertex.stride=sizeof(float); vertex.inputRate=RAL_VERTEX_INPUT_PER_VERTEX;
         blend.writeMask=RAL_COLOR_WRITE_ALL; blend.writeMaskExplicit=qtrue;
@@ -116,7 +129,7 @@ static qboolean Pipeline( ralWebGpuExposure_t *e, ralWebGpuRuntimeReceipt_t *rr,
         graphics.raster.polygonMode=RAL_POLYGON_FILL; graphics.raster.lineWidth=1;
         graphics.colorBlends=&blend; graphics.numColorBlends=1;
         /* Tonemapped LDR linear light into the canvas -srgb view; r_aa 2 tone-maps into an RGBA16F target with the same values. */
-        graphics.colorFormats[0]=index==PIPE_TONE_LINEAR?RAL_FORMAT_R16G16B16A16_SFLOAT:RAL_FORMAT_B8G8R8A8_SRGB;
+        graphics.colorFormats[0]=(index==PIPE_TONE_LINEAR||index>=PIPE_BLOOM)?RAL_FORMAT_R16G16B16A16_SFLOAT:RAL_FORMAT_B8G8R8A8_SRGB;
         graphics.numColorFormats=1; graphics.sampleCount=1;
         graphics.bindGroupLayouts=layouts; graphics.numBindGroupLayouts=tone?3:1;
         if (Ral_GraphicsPipelineSemanticDigest(&graphics,&variant.semanticStateDigest)!=ralSuccess) return qfalse;
@@ -161,6 +174,13 @@ static qboolean Pipelines( ralWebGpuExposure_t *e, ralWebGpuRuntimeReceipt_t *rr
     hist[0].viewDimension=tone[0].viewDimension=RAL_SHADER_VIEW_2D;
     hist[0].sampleType=tone[0].sampleType=RAL_SHADER_SAMPLE_FLOAT;
     ralShaderBindingAbi_t copy[]={tone[0],tone[1]};
+    ralShaderBindingAbi_t bloom[]={tone[0],tone[0],tone[0],
+        B(0,3,RAL_SHADER_BIND_UNIFORM_BUFFER,RAL_STAGE_FRAGMENT,48),tone[1]};
+    bloom[1].binding=1;
+    bloom[2].binding=2;
+    for(unsigned i=0;i<WIRED_BLOOM_PROGRAMS;++i)
+        if(!Pipeline(e,rr,PIPE_BLOOM+i,(const unsigned char *)wiredBloomShaders[i],
+            (uint32_t)strlen(wiredBloomShaders[i]),bloom,5)) return qfalse;
     return Pipeline(e,rr,PIPE_HISTOGRAM,ral_webgpu_exposure_histogram_wgsl,
         sizeof(ral_webgpu_exposure_histogram_wgsl),hist,4)
         && Pipeline(e,rr,PIPE_REDUCE,ral_webgpu_exposure_reduce_wgsl,
@@ -173,10 +193,14 @@ static qboolean Pipelines( ralWebGpuExposure_t *e, ralWebGpuRuntimeReceipt_t *rr
         (uint32_t)sizeof(copySource)-1,copy,2);
 }
 #undef B
-qboolean RalWebGpu_ExposureSetToneMap(ralWebGpuExposure_t *e,int mode,float exposure) {
+qboolean RalWebGpu_ExposureSetToneMap(ralWebGpuExposure_t *e,int mode, float exposure, const ralOptics_t *optics) {
     if (!e || e->active || mode<0 || mode>4 || !isfinite(exposure)
         || exposure<.1f || exposure>8.f) return qfalse;
-    if (e->toneMode==mode && e->toneExposure==exposure) return qtrue;
+    if (!optics || !Ral_BloomSettingsValid(&optics->bloom)) return qfalse;
+    const ralOptics_t previous = e->optics;
+    e->optics = *optics;
+    if (e->toneMode==mode && e->toneExposure==exposure && previous.contrast==optics->contrast
+        && previous.white==optics->white) return qtrue;
     ralWebGpuRuntimeReceipt_t rr;
     if (!RalWebGpu_RuntimeGetReceipt(e->runtime,&rr)) return qfalse;
     ralShaderBindingAbi_t bindings[3]={0};
@@ -195,7 +219,7 @@ qboolean RalWebGpu_ExposureSetToneMap(ralWebGpuExposure_t *e,int mode,float expo
             sizeof(ral_webgpu_exposure_tonemap_wgsl),bindings,3)
         || !Pipeline(e,&rr,PIPE_TONE_LINEAR,ral_webgpu_exposure_tonemap_wgsl,
             sizeof(ral_webgpu_exposure_tonemap_wgsl),bindings,3)) {
-        e->toneMode=oldMode; e->toneExposure=oldExposure; return qfalse;
+        e->optics=previous; e->toneMode=oldMode; e->toneExposure=oldExposure; return qfalse;
     }
     /* Bind groups remain compatible: only override values changed, not layouts.
      * No frame is outstanding here; neither HDR storage nor AE history resets. */
@@ -215,6 +239,20 @@ static void LinearGroupsDestroy( ralWebGpuExposure_t *e ) {
     }
     if(e->copyGroup) RalWebGpu_BrowserBridgeDestroyBindGroup(e->bridge,e->copyGroup);
     e->copyGroup=0; e->copySource=0;
+}
+static void BloomGroupsDestroy(ralWebGpuExposure_t *e) {
+    for(unsigned i=0;i<=WIRED_BLOOM_TARGETS;++i) if(e->bloomGroups[i]) {
+        RalWebGpu_BrowserBridgeDestroyBindGroup(e->bridge,e->bloomGroups[i]);
+        e->bloomGroups[i]=0;
+    }
+    e->bloomSource=0;
+}
+static void BloomDestroy(ralWebGpuExposure_t *e,ralWebGpuResourceLayer_t *r) {
+    BloomGroupsDestroy(e);
+    for(unsigned i=0;i<WIRED_BLOOM_TARGETS;++i) if(e->mips[i]) {
+        RalWebGpu_DestroyResource(r,e->mips[i],&e->mipReceipts[i]);
+        e->mips[i]=NULL;
+    }
 }
 static void GroupsDestroy( ralWebGpuExposure_t *e ) {
     SourceGroupsDestroy(e);
@@ -253,15 +291,17 @@ qboolean RalWebGpu_ExposureCreate( ralWebGpuRuntime_t *runtime,
     ralWebGpuExposure_t *e=calloc(1,sizeof(*e));
     if(!e) return qfalse;
     e->runtime=runtime; e->bridge=bridge; e->generation=generation;
-    e->nextPipelineGeneration=generation; e->toneMode=3; e->toneExposure=1.0f;
+    e->nextPipelineGeneration=generation; e->toneMode=3; e->toneExposure=(float)atof(WIRED_TONE_EXPOSURE);
+    e->optics.contrast=(float)atof(WIRED_LOTTES_CONTRAST);
+    e->optics.white=(float)atof(WIRED_LOTTES_WHITE);
     if(!Pipelines(e,rr)) goto fail;
     ralWebGpuResourceLayer_t *r=RalWebGpu_RuntimeResources(runtime,rr);
     if(!r) goto fail;
-    const uint32_t sizes[]={1024,4,64,16,16,4,12};
+    const uint32_t sizes[]={1024,4,64,16,16,4,12,48};
     const uint32_t usage[]={RAL_WEBGPU_BUFFER_STORAGE,RAL_WEBGPU_BUFFER_STORAGE,
         RAL_WEBGPU_BUFFER_STORAGE|RAL_WEBGPU_BUFFER_UNIFORM,
         RAL_WEBGPU_BUFFER_UNIFORM,RAL_WEBGPU_BUFFER_UNIFORM,
-        RAL_WEBGPU_BUFFER_VERTEX,RAL_WEBGPU_BUFFER_INDEX};
+        RAL_WEBGPU_BUFFER_VERTEX,RAL_WEBGPU_BUFFER_INDEX,RAL_WEBGPU_BUFFER_UNIFORM};
     for(unsigned i=0;i<BUFFER_COUNT;++i) {
         ralWebGpuBufferDesc_t d={0}; d.size=sizes[i];
         d.usage=usage[i]|RAL_WEBGPU_BUFFER_COPY_DESTINATION;
@@ -285,6 +325,7 @@ void RalWebGpu_ExposureDestroy( ralWebGpuExposure_t *e,const ralWebGpuRuntimeRec
     GroupsDestroy(e);
     ralWebGpuResourceLayer_t *r=RalWebGpu_RuntimeResources(e->runtime,rr);
     if(r) {
+        BloomDestroy(e,r);
         if(e->linear) RalWebGpu_DestroyResource(r,e->linear,&e->linearReceipt);
         if(e->hdr) RalWebGpu_DestroyResource(r,e->hdr,&e->hdrReceipt);
         if(e->sampler) RalWebGpu_DestroyResource(r,e->sampler,&e->samplerReceipt);
@@ -298,13 +339,14 @@ void RalWebGpu_ExposureDestroy( ralWebGpuExposure_t *e,const ralWebGpuRuntimeRec
 qboolean RalWebGpu_ExposurePrepare( ralWebGpuExposure_t *e,
         const ralWebGpuRuntimeReceipt_t *rr,uint32_t width,uint32_t height,
         uint64_t world,int timeMs,qboolean cameraCut,const ralExposureSettings_t *s,
-        const ralDisplayVisibilityPlan_t *v,uintptr_t *outHdr ) {
+        const ralDisplayVisibilityPlan_t *v, const float *centerScale, const float *tintPower, uintptr_t *outHdr ) {
     if(!e||e->active||!width||!height||!world||!outHdr
         ||!Ral_ExposureSettingsValid(s)||!Ral_DisplayVisibilityPlanValid(v)) return qfalse;
     ralWebGpuResourceLayer_t *r=RalWebGpu_RuntimeResources(e->runtime,rr);
     if(!r) return qfalse;
     if(width!=e->width||height!=e->height||!e->groups[0]) {
         GroupsDestroy(e);
+        BloomDestroy(e,r);
         if(e->linear) RalWebGpu_DestroyResource(r,e->linear,&e->linearReceipt);
         e->linear=NULL;
         if(e->hdr) RalWebGpu_DestroyResource(r,e->hdr,&e->hdrReceipt);
@@ -337,6 +379,23 @@ qboolean RalWebGpu_ExposurePrepare( ralWebGpuExposure_t *e,
         ||!RalWebGpu_WriteBuffer(r,e->buffers[DELTA],&e->receipts[DELTA],0,dt,sizeof(dt),&wr)
         ||(s->enabled&&!RalWebGpu_WriteBuffer(r,e->buffers[HIST],&e->receipts[HIST],0,zeros,sizeof(zeros),&wr))
         ||(reset&&!RalWebGpu_WriteBuffer(r,e->buffers[ACCUM],&e->receipts[ACCUM],0,&identity,sizeof(identity),&wr))) return qfalse;
+    e->chain.count=0;
+    if(e->optics.bloom.enabled) {
+        if(!wired_bloom_chain(&e->optics,width,height,&e->chain)) return qfalse;
+        memcpy(e->chain.centerScale,centerScale,sizeof(e->chain.centerScale));
+        memcpy(e->chain.tintPower,tintPower,sizeof(e->chain.tintPower));
+        if(!RalWebGpu_WriteBuffer(r,e->buffers[BLOOM_PARAMS],&e->receipts[BLOOM_PARAMS],0,
+                &e->chain,offsetof(wiredBloomChain_t,count),&wr)) return qfalse;
+        for(unsigned i=0;i<e->chain.count;++i) {
+            const wiredBloomPass_t *b=&e->chain.passes[i];
+            if(e->mips[b->target]) continue;
+            ralWebGpuTextureDesc_t d={0};
+            d.width=b->width; d.height=b->height; d.depth=d.mipLevelCount=1;
+            d.bytesPerTexel=8; d.format=RAL_FORMAT_R16G16B16A16_SFLOAT;
+            d.usage=RAL_WEBGPU_TEXTURE_SAMPLED|RAL_WEBGPU_TEXTURE_RENDER_ATTACHMENT;
+            if(!RalWebGpu_CreateTexture(r,&d,&e->mips[b->target],&e->mipReceipts[b->target])) return qfalse;
+        }
+    }
     e->pendingWorld=world; e->pendingTime=timeMs; e->pendingEnabled=s->enabled;
     e->active=qtrue; e->recorded=qfalse; *outHdr=e->hdrReceipt.resourceIdentity; return qtrue;
 }
@@ -395,9 +454,40 @@ static qboolean RecordFullscreen( ralWebGpuExposure_t *e, ralWebGpuCommand_t *cm
     if(!RalWebGpu_CommandRecordIndexedDraw(cmd,rec,&draw,&next)) return qfalse;
     *rec=next; return qtrue;
 }
+static qboolean RecordBloom(ralWebGpuExposure_t *e, ralWebGpuCommand_t *cmd,
+        ralWebGpuCommandReceipt_t *rec, uintptr_t *source) {
+    if(!e->chain.count) return qtrue;
+    const uintptr_t hdr=*source?*source:e->hdrReceipt.resourceIdentity;
+    if(e->bloomSource!=hdr || e->bloomLevels!=e->optics.bloom.levels) {
+        BloomGroupsDestroy(e);
+        e->bloomSource=hdr;
+        e->bloomLevels=e->optics.bloom.levels;
+    }
+    for(unsigned i=0;i<e->chain.count;++i) {
+        const wiredBloomPass_t *b=&e->chain.passes[i];
+        unsigned pipeline=PIPE_BLOOM+b->program;
+        if(!e->bloomGroups[i]) {
+            uintptr_t input=b->input==WIRED_BLOOM_SOURCE?hdr:e->mipReceipts[b->input].resourceIdentity;
+            uintptr_t extra=b->extra==WIRED_BLOOM_SOURCE?hdr:e->mipReceipts[b->extra].resourceIdentity;
+            ralWebGpuBrowserBindResource_t resources[]={
+                {0,RAL_WEBGPU_BROWSER_BIND_RESOURCE_TEXTURE,input,0,0},
+                {1,RAL_WEBGPU_BROWSER_BIND_RESOURCE_TEXTURE,extra,0,0},
+                {2,RAL_WEBGPU_BROWSER_BIND_RESOURCE_TEXTURE,hdr,0,0},
+                BufferBinding(e,3,BLOOM_PARAMS),
+                {32,RAL_WEBGPU_BROWSER_BIND_RESOURCE_SAMPLER,e->samplerReceipt.resourceIdentity,0,0}};
+            if(!RalWebGpu_BrowserBridgeCreateBindGroup(e->bridge,
+                e->pipelineReceipts[pipeline].bindGroupLayoutIdentities[0],resources,5,&e->bloomGroups[i])) return qfalse;
+        }
+        if(!RecordFullscreen(e,cmd,rec,e->mipReceipts[b->target].resourceIdentity,
+            pipeline,&e->bloomGroups[i],1)) return qfalse;
+    }
+    *source=e->mipReceipts[0].resourceIdentity;
+    return qtrue;
+}
 qboolean RalWebGpu_ExposureRecord( ralWebGpuExposure_t *e,
         ralWebGpuCommand_t *cmd,ralWebGpuCommandReceipt_t *rec,uintptr_t output,uintptr_t source ) {
     if(!e||!e->active||e->recorded||!cmd||!rec||!output) return qfalse;
+    if(!RecordBloom(e,cmd,rec,&source)) return qfalse;
     if(source&&source!=e->hdrReceipt.resourceIdentity&&!SourceGroups(e,source)) return qfalse;
     const qboolean alt=source&&source!=e->hdrReceipt.resourceIdentity;
     uintptr_t groups[3]={e->groups[2],e->groups[3],e->groups[4]};
@@ -416,9 +506,12 @@ qboolean RalWebGpu_ExposurePrepareLinear( ralWebGpuExposure_t *e, const ralWebGp
         d.usage=RAL_WEBGPU_TEXTURE_SAMPLED|RAL_WEBGPU_TEXTURE_RENDER_ATTACHMENT;
         if(!RalWebGpu_CreateTexture(r,&d,&e->linear,&e->linearReceipt)) return qfalse;
     }
+    uintptr_t linearSource=e->chain.count?e->mipReceipts[0].resourceIdentity:e->hdrReceipt.resourceIdentity;
+    if(e->linearSource!=linearSource) LinearGroupsDestroy(e);
+    e->linearSource=linearSource;
     if(!e->linearGroups[0]) {
         ralWebGpuBrowserBindResource_t tone[]={
-            {0,RAL_WEBGPU_BROWSER_BIND_RESOURCE_TEXTURE,e->hdrReceipt.resourceIdentity,0,0},
+            {0,RAL_WEBGPU_BROWSER_BIND_RESOURCE_TEXTURE,linearSource,0,0},
             {32,RAL_WEBGPU_BROWSER_BIND_RESOURCE_SAMPLER,e->samplerReceipt.resourceIdentity,0,0}};
         ralWebGpuBrowserBindResource_t block=BufferBinding(e,0,BLOCK);
         if(!RalWebGpu_BrowserBridgeCreateBindGroup(e->bridge,e->pipelineReceipts[PIPE_TONE_LINEAR].bindGroupLayoutIdentities[0],tone,2,&e->linearGroups[0])
@@ -431,7 +524,9 @@ qboolean RalWebGpu_ExposurePrepareLinear( ralWebGpuExposure_t *e, const ralWebGp
 }
 qboolean RalWebGpu_ExposureRecordLinear( ralWebGpuExposure_t *e, ralWebGpuCommand_t *cmd, ralWebGpuCommandReceipt_t *rec ) {
     if(!e||!e->active||e->recorded||!cmd||!rec||!e->linear||!e->linearGroups[0]) return qfalse;
-    if(!RecordMetering(e,cmd,rec,qfalse)
+    uintptr_t source=0;
+    if(!RecordBloom(e,cmd,rec,&source) || (source && !SourceGroups(e,source))) return qfalse;
+    if(!RecordMetering(e,cmd,rec,source?qtrue:qfalse)
         ||!RecordFullscreen(e,cmd,rec,e->linearReceipt.resourceIdentity,PIPE_TONE_LINEAR,e->linearGroups,3)) return qfalse;
     e->recorded=qtrue; return qtrue;
 }

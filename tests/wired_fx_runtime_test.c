@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "render_effect_runtime.h"
+#include "render_effect_flash.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -61,7 +62,61 @@ static wiredFxProfile_t Profile( void ) {
 	return p;
 }
 
+static int wired_test_flash_lights( void ) {
+	const float eye[3] = { 0, 0, 0 }, axis[3] = { 1, 0, 0 }, color[3] = { 2, 1, 0 };
+	wiredFlashList_t list = { 0 };
+	wiredFlashLight_t light;
+	wiredFxLightAction_t p = {0};
+	p.coneOuter = 0.01f;
+	p.fill = 1; p.bounce = .15f; p.volume = 1.5f; p.cookie = p.attenuation = 3;
+	unsigned bits = (unsigned)-wired_flash_code( &p ) - 1u;
+	CHECK( (bits & 63u) == 63u && ((bits >> 6) & 63u) == 62u && (bits >> 12) == 4095u );
+	p.coneOuter = 90; p.fill = p.bounce = p.volume = 0; p.cookie = p.attenuation = 0;
+	CHECK( wired_flash_code( &p ) == -64 );
+	wiredFlashBloom_t fx = {0};
+	CHECK( !wired_flash_temporal_mask( &fx ) );
+	fx.centerScale[0] = .5f; fx.centerScale[1] = 1; fx.centerScale[3] = 4;
+	CHECK( wired_flash_temporal_mask( &fx ) == 0x40ff8000u );
+	wired_flash_sample( &light, eye, axis, color, 200, 100, 50, 0.5f, 1 );
+	refdef_t view = {0};
+	view.width = 1280; view.height = 720;
+	view.fov_x = view.fov_y = 90;
+	view.viewaxis[0][0] = view.viewaxis[1][1] = view.viewaxis[2][2] = 1;
+	view.vieworg[0] = -10;
+	p.bloomRadius = .25f;
+	light.profile = &p;
+	light.local = light.shadows = 1;
+	wiredHybridLight_t h = wired_flash_build( &light, &view, 1 );
+	CHECK( h.shadowPriority && wired_flash_temporal_mask( &h.bloom ) == 0x40808000u );
+	view.vieworg[0] = 10;
+	h = wired_flash_build( &light, &view, 0 );
+	CHECK( !h.shadowPriority && !h.bloom.centerScale[2] );
+	CHECK( light.radius == 150 && light.end[0] == 50 && light.end[1] == 0 );
+	CHECK( light.color[0] > 1 && light.color[0] < 1.5f && light.color[1] * 2 == light.color[0] );
+	float peak = light.color[0];
+	wired_flash_sample( &light, eye, axis, color, 100, 200, 50, 1, 0 );
+	wired_flash_offer( &list, light, eye, axis, 50, 0 );
+	CHECK( list.count == 0 && light.radius == 200 );
+	wired_flash_sample( &light, eye, axis, color, 100, 200, 50, 0, 0.5f );
+	CHECK( light.color[0] == peak * 0.5f && light.radius == 100 );
+	light.origin[0] = -151;
+	wired_flash_offer( &list, light, eye, axis, 50, 0 );
+	CHECK( !list.count );
+	for ( int i = 100; i >= 1; --i ) {
+		light.origin[0] = i * 100;
+		wired_flash_offer( &list, light, eye, axis, 50, 0 );
+	}
+	CHECK( list.count == WIRED_FX_FLASH_BUDGET );
+	CHECK( list.lights[0].origin[0] == 100 );
+	light.origin[0] = 1200;
+	wired_flash_offer( &list, light, eye, axis, 50, 1 );
+	CHECK( list.count == WIRED_FX_FLASH_BUDGET && list.lights[0].origin[0] == 1200 );
+	CHECK( list.lights[1].origin[0] == 100 );
+	return 0;
+}
+
 int main( void ) {
+	CHECK( wired_test_flash_lights() == 0 );
 	static wiredFxRegistry_t registry;
 	static wiredFxRuntime_t runtime;
 	wiredFxProfile_t profile = Profile();

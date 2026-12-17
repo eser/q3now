@@ -135,12 +135,16 @@ void Text_Draw( const char *text, float x, float y, int fontId,
 	float drawX = x;
 	float drawY = y;
 
-	/* alignment */
-	if ( alignment == TEXT_ALIGN_CENTER ) {
-		drawX -= MSDF_MeasureString( face->atlas, size, text, -1, ls ) * 0.5f;
-	} else if ( alignment == TEXT_ALIGN_RIGHT ) {
-		drawX -= MSDF_MeasureString( face->atlas, size, text, -1, ls );
+	float width = 0;
+	if ( flags & WIRED_TEXT_CENTER_Y ) {
+		float centerY;
+		width = wired_msdf_measure_line( face->atlas, text, size, ls, &centerY );
+		drawY -= centerY;
+	} else if ( alignment == TEXT_ALIGN_CENTER || alignment == TEXT_ALIGN_RIGHT ) {
+		width = MSDF_MeasureString( face->atlas, size, text, -1, ls );
 	}
+	if ( alignment == TEXT_ALIGN_CENTER ) drawX -= width * 0.5f;
+	else if ( alignment == TEXT_ALIGN_RIGHT ) drawX -= width;
 
 	/* drop shadow: single pass via in-shader offset sample */
 	if ( (flags & TEXT_DROPSHADOW) && cl_wiredTextShadow && cl_wiredTextShadow->integer ) {

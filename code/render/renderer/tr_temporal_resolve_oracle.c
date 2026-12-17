@@ -477,6 +477,15 @@ static temporalResolveOracleClass_t Evaluate( oracleEval_t *e, int32_t px, int32
 					box[c] = clipMax[c] - clipMin[c];
 				}
 				confidence = Clampf( valid, 0.0f, 1.0f );
+				if ( k->qualityFlags >> 24 ) {
+					float dx = px + .5f - ((k->qualityFlags >> 8) & 255u) * (k->extent[0] / 255.0f);
+					float dy = py + .5f - ((k->qualityFlags >> 16) & 255u) * (k->extent[1] / 255.0f);
+					float radius = (k->qualityFlags >> 24) * (k->extent[1] / 255.0f);
+					float mask = fmaxf( 1 - (dx*dx + dy*dy) / (radius*radius), 0 );
+					float change = 0;
+					for ( c = 0; c < 3; ++c ) change = fmaxf( change, fabsf( current[c] - prior[c] ) );
+					confidence *= 1 - mask * fminf( 1, 4 * change );
+				}
 				priorCount = AccumulatedHistoryCount( centreCount, Clampf( k->historyWeight, 0.0f, 1.0f ), motionTexel );
 				if ( e->countMode != 0.0f ) {
 					// A box below four half-precision quanta of the colour is at noise level: the clamp distance

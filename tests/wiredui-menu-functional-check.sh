@@ -162,8 +162,7 @@ inventory_steps = [
     ("servers return", r"WiredUI: pop menu \(depth 1\)"),
     ("startserver open", r"WiredUI: push menu 'startserver' \(depth 2\)"),
     ("startserver dropdown focus", r"focused item 'row_skill'"),
-    ("startserver dropdown mutation", r'"g_skill" is:"2(?:\.0+)?(?:\^7)?"'),
-    ("startserver addbots action", r"focused item 'btn_add_bots'"),
+    ("host skill remains staged", r'"g_skill" is:"1(?:\.0+)?(?:\^7)?"'),
     ("addbots open", r"WiredUI: push menu 'addbots' \(depth 3\)"),
     ("addbots dropdown focus", r"focused item 'row_skill'"),
     ("addbots dropdown mutation", r'"g_skill" is:"2(?:\.0+)?(?:\^7)?"'),
@@ -256,7 +255,7 @@ inventory_messages = [
     "WiredUI: push menu 'network' (depth 2)", "wui_menu_nav focus: focused item 'row_autodl'", '"cl_allowDownload" is:"1"', "WiredUI: pop menu (depth 1)",
     "WiredUI: push menu 'playersettings' (depth 2)", "wui_menu_nav focus: focused item 'row_crosshair'", '"cg_crosshairAlpha" is:"30"', "wui_menu_nav focus: focused item 'charlist'", "char is set to skulk", "WiredUI: pop menu (depth 1)",
     "WiredUI: push menu 'servers' (depth 2)", "wui_menu_nav focus: focused item 'filter_showfull'", "wui_menu_nav: K_ENTER dispatched", "wui_menu_nav focus: focused item 'btn_specify'", "WiredUI: push menu 'specifyserver' (depth 3)", "wui_menu_nav focus: focused item 'ip_entry'", "wui_menu_nav focus: focused item 'btn_cancel'", "WiredUI: pop menu (depth 2)", "WiredUI: pop menu (depth 1)",
-    "WiredUI: push menu 'startserver' (depth 2)", "wui_menu_nav focus: focused item 'row_skill'", '"g_skill" is:"2"', "wui_menu_nav focus: focused item 'btn_add_bots'", "WiredUI: push menu 'addbots' (depth 3)", "wui_menu_nav focus: focused item 'row_skill'", '"g_skill" is:"2"', "WiredUI: pop menu (depth 2)", "WiredUI: pop menu (depth 1)",
+    "WiredUI: push menu 'startserver' (depth 2)", "wui_menu_nav focus: focused item 'row_skill'", '"g_skill" is:"1"', "WiredUI: push menu 'addbots' (depth 3)", "wui_menu_nav focus: focused item 'row_skill'", '"g_skill" is:"2"', "WiredUI: pop menu (depth 2)", "WiredUI: pop menu (depth 1)",
     "WiredUI: push menu 'removebots' (depth 2)", "wui_menu_nav focus: focused item 'botlist'", "wui_menu_nav: K_DOWNARROW dispatched", "WiredUI: pop menu (depth 1)",
     "WiredUI: push menu 'demos' (depth 2)", "wui_menu_nav focus: focused item 'demolist'", "wui_menu_nav: K_DOWNARROW dispatched", "WiredUI: pop menu (depth 1)",
     "WiredUI: push menu 'mods' (depth 2)", "wui_menu_nav focus: focused item 'modlist'", "wui_menu_nav: K_DOWNARROW dispatched", "WiredUI: pop menu (depth 1)",
@@ -571,8 +570,7 @@ wui_menu_nav enter
 wui_menu_nav down
 wui_menu_nav enter
 g_skill
-wui_menu_nav focus btn_add_bots
-wui_menu_nav enter
+wui_push addbots
 wait 25
 set g_skill 1
 wui_menu_nav focus row_skill

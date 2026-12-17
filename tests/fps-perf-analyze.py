@@ -790,13 +790,15 @@ def analyze(path: Path, contract: Contract, *, emit: bool = True) -> dict:
             f"sized={vk_v2_sizes_ok}, ordered={vk_v2_order_ok}, "
             f"identity={vk_v2_identity_ok}, contract={vk_v2_contract_ok})"
         )
-    elif expected_vk_platform == "windows":
+    elif expected_vk_platform == "windows" or (
+        expected_vk_platform == "macos" and raw_vk_v2[0]["worker_mode"] == "sync"
+    ):
         if any(
             block[key] != 0
             for block in raw_vk_v2
             for key in ("worker_queue_total_us", "worker_wait_total_us", "worker_reset_total_us", "worker_count", "maxq")
         ) or any(block["worker_mode"] != "sync" for block in raw_vk_v2):
-            failures.append("vk perf v2 Windows worker attribution invalid")
+            failures.append("vk perf v2 sync worker attribution invalid")
     elif any(
         block["worker_mode"] != "pthread"
         or block["worker_count"] < 200 - block["slots"]
@@ -981,10 +983,10 @@ def record(ts: str, msg: str, cat: str = "system") -> str:
     return json.dumps({"ts": ts, "sev": "INFO", "cat": cat, "msg": msg})
 
 
-def synthetic_fixture(samples: int = 650, *, frame_ns: int = 10000000) -> list[str]:
+def synthetic_fixture(samples: int = 650, *, frame_ns: int = 10000000, direct_wait: bool = False) -> list[str]:
     base = dt.datetime.fromisoformat("2026-08-11T12:00:00+03:00")
     fixture_platform = {"Windows": "windows", "Darwin": "macos", "Linux": "linux"}.get(platform.system(), "other")
-    fixture_worker_mode = "sync" if fixture_platform == "windows" else "pthread"
+    fixture_worker_mode = "sync" if direct_wait or fixture_platform == "windows" else "pthread"
     lines = [
         record(base.isoformat(), "cls.state: -> CA_ACTIVE (FIRST GAMEPLAY FRAME mapname=maps/arena1.bsp serverTime=400 numEntities=17 framecount=8)", "client"),
         record(base.isoformat(), 'broadcast: print "local has entered the game\\n"', "server"),
@@ -1263,6 +1265,12 @@ def run_self_test() -> int:
     cases.append(("skipped-v2-bucket", skipped_v2_bucket, base_contract, False, "vk perf v2 blocks invalid"))
     malformed_v2 = [line.replace("identity_stable=1", "identity_stable=1 unexpected=1") for line in clean]
     cases.append(("unknown-v2-field", malformed_v2, base_contract, False, "vk perf v2 blocks invalid"))
+    if platform.system() == "Darwin":
+        # Keep validating archived pthread runs alongside direct slot waits.
+        direct = synthetic_fixture(direct_wait=True)
+        cases.append(("direct-slot-wait", direct, base_contract, True, None))
+        stray = [line.replace("worker_count=0 maxq=0 generation", "worker_count=1 maxq=0 generation") for line in direct]
+        cases.append(("direct-stray-worker", stray, base_contract, False, "worker attribution invalid"))
     if platform.system() != "Windows":
         tiny_worker = [line.replace("worker_count=200 maxq=1 generation", "worker_count=1 maxq=1 generation") for line in clean]
         cases.append(("tiny-v2-worker-count", tiny_worker, base_contract, False, "worker attribution invalid"))

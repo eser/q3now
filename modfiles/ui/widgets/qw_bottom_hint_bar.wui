@@ -1,40 +1,11 @@
-// qw_bottom_hint_bar — bottom hotkey hint strip widget
-// Interface (consumer): #include directly into the menuDef body.
-// Tokens: $accent, $boneDim, $font_icon, $font_mono, $spacing_lg,
-//         $spacing_md
-// Cvar binds: `name` (player handle); falls back to LAROUX.POS literal.
-// Composition: row container — left hotkey hints + spacer + right
-//   "◆ SIGNED IN · <name>" identity caption. Padding on the outer
-//   container so the strip is not glued to the screen edge.
 itemDef {
 	name "bottom_bar"
 	type container
-	width 100vw
-	height 4vh
+	width PERCENT 1 height FIXED $bottom_bar_height
 	direction row
-	padding $spacing_md $spacing_lg
+	padding 0 5vw
 	alignY center
-	gap $spacing_md
-
-	itemDef { type 0 width FIXED 10vw height FIXED 2vh height FIT width PERCENT 10vw text "[UP/DN] NAVIGATE" textalign 0 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 0 }
-	itemDef { type 0 width FIXED 8vw height FIXED 2vh height FIT width PERCENT 8vw text "[ENT] SELECT"     textalign 0 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 0 }
-	itemDef { type 0 width FIXED 8vw height FIXED 2vh height FIT width PERCENT 8vw text "[~] CONSOLE"      textalign 0 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 0 }
-	itemDef { type 0 width FIXED 7vw height FIXED 2vh height FIT width PERCENT 7vw text "[ESC] QUIT"       textalign 0 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 0 }
-	itemDef { type container grow 1 decoration visible 1 }
-
-	itemDef {
-		name "bottom_signed_in_row"
-		type container
-		width FIXED 26vw height FIXED 2vh
-		height FIT
-		direction row
-		alignY center
-		gap 0.012
-		width PERCENT 26vw
-		grow 0
-
-		itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond"    textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
-		itemDef { type 0 width FIXED 11vw height FIXED 2vh height FIT width PERCENT 11vw  text "SIGNED IN  ·  " textalign 0 font $font_mono  9 forecolor $accent decoration visible 1 grow 0 }
-		itemDef { type 0 width FIXED 10vw height FIXED 2vh height FIT width PERCENT 10vw  text "LAROUX.POS"     textalign 0 font $font_mono  9 forecolor $accent cvar "name" decoration visible 1 grow 0 }
-	}
+	background $panel
+	borderTop 1px $line
+	itemDef { type 0 width PERCENT 1 height FIT text "Up / Down   Navigate      Enter   Select" textalign 0 font $font_mono 12 forecolor $menu_muted decoration visible 1 grow 0 }
 }

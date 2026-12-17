@@ -375,8 +375,30 @@ qboolean R_SaveScreenshotPNG( const char *fileName, const byte *rgb_bottomup,
 		int width, int height, const char *rendererBackend ) {
 	byte *bytes = NULL;
 	int len = 0;
-	if ( !R_EncodePNG_bottomup_internal( rgb_bottomup, width, height,
-			rendererBackend, &bytes, &len ) ) {
+	// Thumbnail requests use the same bottom-up RGB capture on all backends.
+	// Center-crop to 16:9 and bound both the encoded size and upload cost.
+	byte *thumb = NULL;
+	static const char prefix[] = "screenshots/thumb_campaign_";
+	if ( !strncmp( fileName, prefix, sizeof( prefix ) - 1 ) && width > 0 && height > 0 ) {
+		int w = MIN( width, height * 16 / 9 );
+		int h = MIN( height, width * 9 / 16 );
+		thumb = ri.Malloc( 480 * 270 * 3 );
+		if ( !thumb ) return qfalse;
+		for ( int y = 0; y < 270; ++y ) {
+			int sy = (height - h) / 2 + y * h / 270;
+			for ( int x = 0; x < 480; ++x ) {
+				int sx = (width - w) / 2 + x * w / 480;
+				memcpy( thumb + (y * 480 + x) * 3, rgb_bottomup + (sy * width + sx) * 3, 3 );
+			}
+		}
+		rgb_bottomup = thumb;
+		width = 480;
+		height = 270;
+	}
+	qboolean ok = R_EncodePNG_bottomup_internal( rgb_bottomup, width, height,
+			rendererBackend, &bytes, &len );
+	if ( thumb ) ri.Free( thumb );
+	if ( !ok ) {
 		R_LOG( rch_png_write, SEV_WARN,
 			"R_SaveScreenshotPNG: encode failed (%dx%d)\n", width, height );
 		return qfalse;

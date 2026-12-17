@@ -71,7 +71,7 @@ int main( void ) {
 	exports = getRefApi( REF_API_VERSION, &imports );
 	CHECK( exports && !exports->initFailed && exports->Shutdown
 		&& exports->BeginRegistration && exports->BeginFrame && exports->EndFrame
-		&& exports->RegisterModel && exports->RegisterShader
+		&& exports->RegisterModel && exports->GetIQMAnimations && exports->RegisterShader
 		&& exports->RenderScene && exports->DrawStretchPic
 		&& exports->WorldContentIdentity
 		&& exports->AddLensSourceToScene && exports->GetLensVisibility

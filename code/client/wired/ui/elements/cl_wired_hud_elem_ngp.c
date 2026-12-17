@@ -28,17 +28,8 @@ void CG_ModernHUDElementNGPRoutine(void* context)
 
 	if (cg.demoPlayback) return;
 
-	int ping;
-	if (qtrue)
-	{
-		ping = 0;
-	}
-	else
-	{
-		ping = cg.snap->ps.ping;
-	}
-
-	element->ctx.text = va("%ims", ping);
+	if ( !cg.snap ) return;
+	element->ctx.text = cg.snap->ping < 0 ? "—" : va("%ims", cg.snap->ping);
 	CG_ModernHUDTextPrint(&element->config, &element->ctx);
 }
 

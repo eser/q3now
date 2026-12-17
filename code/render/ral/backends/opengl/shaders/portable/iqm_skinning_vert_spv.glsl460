@@ -4,6 +4,10 @@ layout(binding = 0, std140) uniform BoneMatrices
 {
     vec4 boneMats[384];
     mat4 mvp;
+    vec4 eyePbr;
+    vec4 lightDir;
+    vec4 ambient;
+    vec4 directed;
 } _26;
 
 layout(location = 4) in vec4 in_bone_weights;
@@ -11,6 +15,11 @@ layout(location = 5) in uvec4 in_bone_indices;
 layout(location = 0) in vec3 in_position;
 layout(location = 1) in vec3 in_normal;
 layout(location = 3) in vec4 in_tangent;
+layout(location = 3) out vec3 viewVector;
+layout(location = 4) flat out vec4 lightPbr;
+layout(location = 7) flat out vec3 paintTint;
+layout(location = 5) flat out vec3 ambientGrid;
+layout(location = 6) flat out vec3 directedGrid;
 layout(location = 0) out vec2 frag_tex_coord;
 layout(location = 2) in vec2 in_tex_coord;
 layout(location = 1) out vec3 frag_normal;
@@ -77,6 +86,11 @@ void main()
         _tan += (transformNormalByBone(param_22, param_23) * in_bone_weights.w);
     }
     gl_Position = _26.mvp * vec4(pos, 1.0);
+    viewVector = _26.eyePbr.xyz - pos;
+    lightPbr = vec4(_26.lightDir.xyz, _26.eyePbr.w);
+    paintTint = vec3(_26.lightDir.w, _26.ambient.w, _26.directed.w);
+    ambientGrid = _26.ambient.xyz;
+    directedGrid = _26.directed.xyz;
     frag_tex_coord = in_tex_coord;
     frag_normal = normalize(nrm);
     frag_tangent = vec4(normalize(_tan), in_tangent.w);

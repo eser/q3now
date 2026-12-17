@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "render_iqm_portable.h"
 #include "render_submission.h"
+#include "render_work_budget.h"
 #include "render_lighting_sidecar.h"
 #include "render_material_script.h"
 #include "maps/map_format_registry.h"
@@ -97,6 +99,8 @@ static int TestMaterialScriptLighting( void ) {
 		"{ map textures/test/clouds_detail.tga blendFunc GL_ONE GL_ONE "
 		"tcMod scroll .02 .03 tcMod scale 4 5 } }\n"
 		"textures/test/hidden { surfaceparm nodraw }\n"
+		"models/test/reflect { { map textures/test/chrome tcGen environment "
+		"blendFunc GL_ONE GL_ZERO } { map models/test/skin blendFunc blend rgbGen lightingDiffuse } }\n"
 		"models/test/glow { { map models/test/glow.jpg blendFunc add } }\n"
 		"models/test/streak { cull back { clampmap models/test/streak.tga tcGen environment "
 		"blendFunc GL_SRC_ALPHA GL_ONE "
@@ -122,7 +126,7 @@ static int TestMaterialScriptLighting( void ) {
 	imports.FS_ResolveResource = MaterialScriptResolveResource;
 	s_materialScriptText = validScript;
 	CHECK( RenderMaterialScript_Load( &catalog, &imports ) );
-	CHECK( catalog.ready && catalog.count == 6u );
+	CHECK( catalog.ready && catalog.count == 7u );
 	CHECK( RenderMaterialScript_Lookup( &catalog, "textures/test/lava", &entry ) );
 	CHECK( entry.hasLighting && !strcmp( entry.imageName, "textures/test/lava_d" )
 		&& entry.cullMode == RENDER_CULL_NONE && entry.sortExplicit
@@ -157,6 +161,11 @@ static int TestMaterialScriptLighting( void ) {
 		&& !strcmp( entry.imageName, "models/test/glow.jpg" )
 		&& entry.alphaMode == RENDER_ALPHA_ADDITIVE && !entry.depthWrite
 		&& fabsf( entry.sort - RENDER_MATERIAL_SORT_ADDITIVE ) < 0.0001f );
+	CHECK( RenderMaterialScript_Lookup( &catalog, "models/test/reflect", &entry )
+		&& entry.stageCount == 2u && entry.alphaMode == RENDER_ALPHA_OPAQUE
+		&& entry.depthWrite && entry.secondaryAlphaMode == RENDER_ALPHA_BLEND
+		&& entry.stages[0].tcGen == RENDER_MATERIAL_TCGEN_ENVIRONMENT
+		&& entry.stages[1].rgbGen == RAL_MATERIAL_COLOR_LIGHTING_DIFFUSE );
 	CHECK( RenderMaterialScript_Lookup( &catalog, "models/test/streak", &entry )
 		&& entry.hasTcTransform
 		&& entry.cullMode == RENDER_CULL_FRONT
@@ -228,7 +237,7 @@ static int TestInlineSubmodelRegisters( void )
 	drawVert_t vertices[6];
 	int indices[6] = { 0, 1, 2, 0, 1, 2 };
 	dshader_t shader = { 0 };
-	dmodel_t subModels[2];
+	dmodel_t subModels[3];
 	renderModelSnapshot_t snapshot;
 	qhandle_t door;
 	memset( &world, 0, sizeof( world ) ); memset( surfaces, 0, sizeof( surfaces ) );
@@ -239,7 +248,11 @@ static int TestInlineSubmodelRegisters( void )
 	world.numDrawVerts = 6; world.drawVerts = vertices;
 	world.numDrawIndexes = 6; world.drawIndexes = indices;
 	world.numShaders = 1; world.shaders = &shader;
-	world.numSubModels = 2; world.subModels = subModels;
+	world.numSubModels = 3; world.subModels = subModels;
+	world.numBrushes = 1;
+	subModels[2].firstSurface = 2;
+	subModels[2].numBrushes = 1;
+	subModels[2].maxs[2] = 42;
 	strcpy( shader.shader, "textures/inline-submodel-fixture" );
 	for ( int i = 0; i < 2; ++i ) {
 		surfaces[i].surfaceType = MST_PLANAR; surfaces[i].lightmapNum = -1;
@@ -270,8 +283,298 @@ static int TestInlineSubmodelRegisters( void )
 		CHECK( minX == 100.0f );
 	}
 	CHECK( RenderSubmission_RegisterBspModel( &state, "*1" ) == door );
-	CHECK( !RenderSubmission_RegisterBspModel( &state, "*2" ) );
+	qhandle_t trigger = RenderSubmission_RegisterBspModel( &state, "*2" );
+	vec3_t mins, maxs;
+	CHECK( trigger > 0 && trigger != door && !RenderSubmission_ModelSnapshot( &state, trigger, &snapshot ) );
+	RenderSubmission_ModelBounds( &state, trigger, mins, maxs );
+	CHECK( maxs[2] == 42 && !RenderSubmission_RegisterBspModel( &state, "*3" ) );
 	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	return 0;
+}
+
+typedef struct {
+	unsigned next, published, calls, remixes;
+	int page;
+	qboolean bad;
+} stripProbe_t;
+
+static int ProbeStrip( void *owner, void **job, const void *data, int bytes,
+		const wiredPageTarget_t *target )
+{
+	stripProbe_t *probe = owner;
+	if ( !target ) { *job = NULL; return 0; }
+	if ( !data ) {
+		*target->gpuNs = 350000;
+		return 1;
+	}
+	qboolean remix = bytes && ((const float *)data)[7] < 0;
+	if ( remix ) ++probe->remixes;
+	if ( (!target->firstRow && !bytes) || (target->firstRow && bytes) ||
+		target->firstRow != probe->next || (target->firstRow && target->page != probe->page) ||
+		target->rows != (remix ? 128u : 32u) || target->publish != (target->firstRow + target->rows == 128) )
+		probe->bad = qtrue;
+	*job = probe;
+	probe->page = target->page;
+	probe->next = target->publish ? 0 : target->firstRow + target->rows;
+	probe->published += target->publish;
+	++probe->calls;
+	return 0;
+}
+
+static int TestLightPageCache( void )
+{
+	static renderSubmissionState_t state;
+	static byte source[2][128*128*3], rgba[128*128*4];
+	char entities[] = "{\"classname\" \"light\" \"origin\" \"0 0 16\" \"_color\" \"1 0 0\"}"
+		"{\"classname\" \"light\" \"origin\" \"0 0 16\" \"style\" \"2\"}"
+		"{\"classname\" \"light\" \"origin\" \"0 0 16\" \"targetname\" \"switch\"}";
+	mapFile_t world = { 0 };
+	dsurface_t surfaces[3] = { 0 };
+	drawVert_t vertices[9] = { 0 };
+	int indices[9] = { 0, 1, 2, 0, 1, 2, 0, 1, 2 };
+	dshader_t shader = { 0 };
+	cvar_t mix = { 0 }, budget = { 0 };
+	refdef_t view = { 0 };
+	renderMaterialSnapshot_t mat;
+	qhandle_t handles[2];
+	strcpy( world.name, "maps/cache.bsp" );
+	strcpy( shader.shader, "textures/cache" );
+	world.numSurfaces = 2; world.surfaces = surfaces;
+	world.numDrawVerts = 6; world.drawVerts = vertices;
+	world.numDrawIndexes = 6; world.drawIndexes = indices;
+	world.numShaders = 1; world.shaders = &shader;
+	world.entityString = entities; world.entityStringLength = sizeof(entities);
+	world.lightmapPageSize = sizeof(source[0]); world.numLightmapPages = 2;
+	world.lightmapData = source[0];
+	CHECK( RenderSubmission_Init( &state, 91 ) );
+	CHECK( RenderSubmission_RegisterAsset( &state, RENDER_ASSET_MATERIAL, shader.shader ) );
+	wiredWorkCost_t cost = { 0 };
+	CHECK( wired_work_admit( &cost, 0, 200000, 1 ) );
+	wired_work_observe( &cost, 300000 );
+	CHECK( wired_work_admit( &cost, 0, 200000, 0 ) );
+	CHECK( !wired_work_admit( &cost, 300000, 200000, 1 ) );
+	wired_work_observe( &cost, 0 );
+	CHECK( cost.estimateNs == 300000 );
+	for ( int i = 0; i < 16; ++i ) wired_work_observe( &cost, 80000 );
+	CHECK( wired_work_admit( &cost, cost.estimateNs, 200000, 1 ) );
+	state.lightCacheMix = &mix; mix.value = 1;
+	state.lightCacheBudget = &budget; budget.integer = 1;
+	for ( int i = 0; i < 2; ++i ) {
+		char name[MAX_QPATH];
+		CHECK( RenderSubmission_LightmapMaterialName( name, 0, i ) );
+		handles[i] = RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_LIGHTMAP,
+			name, qtrue, rgba, 128, 128 );
+		CHECK( handles[i] );
+		surfaces[i].surfaceType = MST_PLANAR; surfaces[i].lightmapNum = i;
+		surfaces[i].firstVert = 3*i; surfaces[i].numVerts = 3;
+		surfaces[i].firstIndex = 3*i; surfaces[i].numIndexes = 3;
+		for ( int j = 0; j < 3; ++j ) {
+			drawVert_t *v = &vertices[3*i+j];
+			v->xyz[0] = 2000*i + (j == 1); v->xyz[1] = j == 2;
+			v->normal[2] = 1;
+			v->lightmap[0] = j == 1 ? .5f : 0;
+			v->lightmap[1] = j == 2 ? .5f : 0;
+		}
+	}
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 1 ) );
+	wired_light_cache_update( &state, &view );
+	wired_light_cache_update( &state, &view );
+	CHECK( state.lightPagesPublished == 1 );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] > mat.rgba8[1] && mat.rgba8[1] < 40 && !source[0][0] );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_BeginFrame( &state, 2 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( state.lightPagesPublished == 2 );
+	CHECK( !wired_light_cache_set_power( &state, 0, 1, 0 ) );
+	CHECK( wired_light_cache_set_power( &state, 0, 0, 0 ) );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_BeginFrame( &state, 3 ) );
+	budget.integer = 2;
+	wired_light_cache_update( &state, &view );
+	CHECK( state.lightPagesPublished == 3 );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] == mat.rgba8[1] );
+	view.vieworg[0] = 2000;
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_BeginFrame( &state, 4 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( state.lightPagesPublished == 3 );
+	mix.value = 0;
+	wired_light_cache_update( &state, &view );
+	CHECK( state.lightPagesPublished == 5 );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) && !mat.rgba8[0] );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// Put the second triangle between the red source and the first receiver.
+	// Its own UV island is irrelevant to its role as a static occluder.
+	mix.value = 1;
+	for ( int i = 0; i < 3; ++i ) {
+		vertices[3+i].xyz[0] = i == 1 ? 3 : -1;
+		vertices[3+i].xyz[1] = i == 2 ? 3 : -1;
+		vertices[3+i].xyz[2] = 8;
+	}
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 5 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] > 0 && mat.rgba8[0] == mat.rgba8[1] );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[1], &mat ) );
+	CHECK( mat.rgba8[0] > mat.rgba8[1] );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// A blue ambient probe lights the blocked receiver. The empty neighbour
+	// must not darken it, and the red directed component must stay excluded.
+	dmodel_t model = { 0 };
+	byte probes[16] = { 0, 0, 96, 255, 0, 0, 0, 0 };
+	model.numSurfaces = 2;
+	model.mins[0] = -32;
+	model.maxs[0] = 64;
+	world.subModels = &model;
+	world.numSubModels = 1;
+	world.numGridPoints = 2;
+	world.lightGridData = probes;
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 6 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] == mat.rgba8[1] && mat.rgba8[2] >= 96 && mat.rgba8[2] <= 99 );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// A side wall at x=-8 reflects the red source around the overhead
+	// blocker. It has no UV island, and the grid has no red component.
+	surfaces[2] = surfaces[0];
+	surfaces[2].lightmapNum = -1;
+	surfaces[2].firstVert = surfaces[2].firstIndex = 6;
+	for ( int i = 0; i < 3; ++i ) {
+		vertices[6+i].xyz[0] = -8;
+		vertices[6+i].xyz[1] = i == 1 ? 12 : -4;
+		vertices[6+i].xyz[2] = i == 2 ? 28 : 12;
+		vertices[6+i].normal[0] = 1;
+	}
+	world.numSurfaces = model.numSurfaces = 3;
+	world.numDrawVerts = world.numDrawIndexes = 9;
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 7 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] > mat.rgba8[1]+15 && mat.rgba8[2] >= 96 );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( wired_light_cache_set_power( &state, 0, 0, 0 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 8 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] == mat.rgba8[1] && mat.rgba8[2] >= 96 );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// Extend the blocker across the return path, leaving source-to-wall
+	// visibility intact. No red light should reach the receiver this time.
+	vertices[3].xyz[0] = vertices[5].xyz[0] = -12;
+	vertices[4].xyz[0] = 12;
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 9 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] == mat.rgba8[1] && mat.rgba8[2] >= 96 );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// A revision change halfway through a strip chain must restart at row zero.
+	stripProbe_t probe = {0};
+	state.pageOwner = &probe;
+	state.computePage = ProbeStrip;
+	budget.integer = 1;
+	mix.value = 1;
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	unsigned published = state.lightPagesPublished;
+	for ( int n = 0; n < 7; ++n ) {
+		CHECK( RenderSubmission_BeginFrame( &state, 10+n ) );
+		if ( n == 2 ) {
+			CHECK( probe.next == 64 );
+			probe.next = 0;
+			mix.value = .75f;
+		}
+		wired_light_cache_update( &state, &view );
+		CHECK( !probe.bad && probe.calls == (unsigned)n+1 );
+		CHECK( state.lightPagesPublished == published + (n == 6) );
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( probe.published == 1 );
+	// Finish the second visible page, then reuse both unblended results.
+	for ( int n = 7; n <= 13; ++n ) {
+		CHECK( RenderSubmission_BeginFrame( &state, 10+n ) );
+		if ( n == 11 ) mix.value = .5f;
+		wired_light_cache_update( &state, &view );
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( !probe.bad && probe.remixes == 2 && probe.published == 4 );
+	CHECK( wired_light_cache_set_power( &state, 0, 0, 0 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 24 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( !probe.bad && probe.remixes == 2 && probe.next == 32 );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	state.computePage = NULL;
+	state.pageOwner = NULL;
+	wiredSkyWork_t sky = {0};
+	CHECK( wired_sky_schedule( &state, &sky, 0, 0, 0, 1, 300000 ) == 0 );
+	CHECK( wired_sky_schedule( NULL, &sky, 4, 0, 0, 1, 1 ) == 1 );
+	CHECK( sky.radiance.estimateNs == 300000 );
+	for ( int i = 0; i < 3; ++i ) CHECK( !wired_sky_allowance( &sky, 3, 210000, 1 ) );
+	CHECK( wired_sky_allowance( &sky, 3, 210000, 1 ) == 1 );
+	// A live light can move across disjoint pages without reloading the BSP.
+	mix.value = 1;
+	budget.integer = 2;
+	vertices[3].xyz[0] = vertices[5].xyz[0] = 2000;
+	vertices[4].xyz[0] = 2001;
+	for ( int j=3; j<6; ++j ) vertices[j].xyz[2] = 0;
+	CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
+	const char *add[] = {"create","0","0","16","0","1","0","300"};
+	const char *bad[] = {"rgb","1","nan","1","1"};
+	const char *color[] = {"rgb","1","0","0","1"};
+	const char *move[] = {"move","1","2000","0","16"};
+	const char *del[] = {"delete","1"};
+	const char *power[] = {"power","1","0"};
+	CHECK( RenderSubmission_BeginFrame(&state,25) );
+	wired_light_cache_update(&state,&view);
+	RenderSubmission_CancelFrame(&state);
+	unsigned previous = state.lightPagesPublished;
+	CHECK( wired_light_edit(&state,0,8,add) );
+	CHECK( !wired_light_edit(&state,0,5,bad) );
+	CHECK( wired_light_edit(&state,0,5,color) );
+	CHECK( RenderSubmission_BeginFrame(&state,26) );
+	wired_light_cache_update(&state,&view);
+	CHECK( state.lightPagesPublished == previous+1 );
+	RenderSubmission_CancelFrame(&state);
+	CHECK( wired_light_edit(&state,0,5,move) );
+	CHECK( RenderSubmission_BeginFrame(&state,27) );
+	wired_light_cache_update(&state,&view);
+	CHECK( state.lightPagesPublished == previous+3 );
+	RenderSubmission_CancelFrame(&state);
+	CHECK( wired_light_edit(&state,0,3,power) );
+	CHECK( wired_light_edit(&state,0,2,del) );
+	CHECK( !wired_light_edit(&state,0,2,del) );
+	CHECK( wired_light_edit(&state,0,8,add) && wired_light_edit(&state,0,2,del) );
+	const char snapshot[] = "{\"classname\" \"light\" \"origin\" \"0 0 16\"}"
+		"{\"classname\" \"light\" \"origin\" \"2000 0 16\" \"_color\" \"0 1 0\"}";
+	CHECK( wired_light_snapshot(&state.worlds[0],snapshot,sizeof(snapshot)-1) );
+	CHECK( !wired_light_snapshot(&state.worlds[0],snapshot,sizeof(snapshot)-2) );
+	CHECK( !wired_light_snapshot(&state.worlds[0],"",0) );
+	CHECK( wired_light_edit(&state,0,3,power) );
+	CHECK( wired_light_snapshot(&state.worlds[0],snapshot,sizeof(snapshot)-1) );
+	CHECK( RenderSubmission_BeginFrame(&state,28) );
+	wired_light_cache_update(&state,&view);
+	RenderSubmission_CancelFrame(&state);
+	previous = state.lightPagesPublished;
+	CHECK( wired_light_snapshot(&state.worlds[0],snapshot,sizeof(snapshot)-1) );
+	CHECK( RenderSubmission_BeginFrame(&state,29) );
+	wired_light_cache_update(&state,&view);
+	CHECK( state.lightPagesPublished == previous );
+	RenderSubmission_CancelFrame(&state);
+	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	world.lightmapStyles = 4;
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) && !state.worlds[0].lightCache );
+	RenderSubmission_Reset( &state );
 	return 0;
 }
 
@@ -391,8 +694,7 @@ static int TestLegacyLightGridIrradiance( void )
 	}
 	CHECK( RenderSubmission_BeginFrame( &state, 56u ) );
 	CHECK( RenderSubmission_AddEntity( &state, &entity, NULL ) );
-	CHECK( RenderSubmission_AttachLegacyLightGridEntityIrradiance(
-		&state, 0u, 0.6f, 1.0f ) );
+	wired_sample_model_lighting( &state, 0u, 0.6f, 1.0f );
 	commands = RenderSubmission_EntityCommands( &state, &commandCount );
 	CHECK( commands && commandCount == 1u && commands[0].hasLocalIrradiance
 		&& commands[0].legacyLightGrid
@@ -772,7 +1074,7 @@ static int TestModelPayloads( void )
 {
 	static renderSubmissionState_t state;
 	renderModelSnapshot_t	snapshot;
-	byte					md3[2048] = { 0 }, iqm[512] = { 0 };
+	byte					md3[2048] = { 0 }, iqm[1024] = { 0 };
 	md3Header_t			   *header	= (md3Header_t *)md3;
 	md3Tag_t			   *tags = (md3Tag_t *)( md3 + sizeof( *header ) );
 	md3Surface_t		   *surface = (md3Surface_t *)( tags + 2u );
@@ -914,7 +1216,7 @@ static int TestModelPayloads( void )
 	arrays[0].type			   = 0u;
 	arrays[0].format		   = 7u;
 	arrays[0].size			   = 3u;
-	arrays[0].offset		   = iqmHeader->ofsVertexArrays + 3u * sizeof( *arrays );
+	arrays[0].offset		   = iqmHeader->ofsVertexArrays + 5u * sizeof( *arrays );
 	float *positions		   = (float *)( iqm + arrays[0].offset );
 	positions[3]			   = 1.0f;
 	positions[7]			   = 1.0f;
@@ -977,6 +1279,85 @@ static int TestModelPayloads( void )
 	CHECK(!RenderSubmission_RegisterModelData(&state,"models/color-overbudget.iqm",iqm,iqmHeader->filesize));
 	state.modelBytes = ownedBytes;
 	CHECK(state.modelCount == beforeCount);
+	// One root, two poses. Preserve fractional channel scales and frame rates.
+	byte rig[sizeof(iqm)];
+	memcpy( rig, iqm, sizeof(rig) );
+	testIqmHeader_t *h = (testIqmHeader_t *)rig;
+	testIqmArray_t *va = (testIqmArray_t *)(rig + h->ofsVertexArrays);
+	h->numVertexArrays = 5;
+	for ( int i = 3; i <= 4; ++i ) {
+		va[i].type = i + 1;
+		va[i].format = 1;
+		va[i].size = 4;
+		va[i].offset = h->filesize;
+		h->filesize += 12;
+	}
+	for ( int i = 0; i < 3; ++i ) rig[va[4].offset + 4*i] = 255;
+	h->numJoints = h->numPoses = h->numFrameChannels = h->numAnims = 1;
+	h->numFrames = 2;
+	h->ofsJoints = h->filesize;
+	h->ofsPoses = h->ofsJoints + 48;
+	h->ofsAnims = h->ofsPoses + 88;
+	h->ofsFrames = h->ofsAnims + 20;
+	h->filesize = h->ofsFrames + 4;
+	const float identity[] = {0,0,0, 0,0,0,1, 1,1,1};
+	const float scale = 0.25f, fps = 15.5f;
+	memset( rig + h->ofsJoints + 4, 255, 4 );
+	memset( rig + h->ofsPoses, 255, 4 );
+	memcpy( rig + h->ofsJoints + 8, identity, sizeof(identity) );
+	memcpy( rig + h->ofsPoses + 8, identity, sizeof(identity) );
+	rig[h->ofsPoses + 4] = 1;
+	memcpy( rig + h->ofsPoses + 48, &scale, sizeof(scale) );
+	rig[h->ofsAnims + 8] = 2;
+	memcpy( rig + h->ofsAnims + 12, &fps, sizeof(fps) );
+	rig[h->ofsFrames + 2] = 16;
+	const uint32_t beforeRig = state.modelBytes;
+	qhandle_t animated = RenderSubmission_RegisterModelData(&state,"models/rig.iqm",rig,h->filesize);
+	CHECK( animated && RenderSubmission_ModelSnapshot(&state,animated,&snapshot) );
+	CHECK( snapshot.animCount == 1 && snapshot.animations[0].framerate == fps
+		&& snapshot.frameCount == 2 && snapshot.palette && snapshot.influences );
+	const size_t rigBytes = state.modelBytes - beforeRig;
+	CHECK( rigBytes == 3 * (2 * sizeof(vec3_t) + 2 * sizeof(float) + sizeof(color4ub_t)
+		+ sizeof(wired_iqm_weights_t) + sizeof(uint32_t)) + sizeof(renderModelBatch_t)
+		+ sizeof(iqmAnimInfo_t) + 2 * (sizeof(renderModelTag_t) + sizeof(wired_iqm_matrix_t)) );
+	vec3_t samplePosition, sampleNormal;
+	wired_model_lerp( &snapshot, 1, 0, 0.25f, 0, samplePosition, sampleNormal );
+	CHECK( samplePosition[0] == 3 && snapshot.positions[0] == 0 );
+	CHECK( fabsf(VectorLength(sampleNormal) - 1) < 0.0001f );
+	wired_model_sample( &snapshot, 1, 0, samplePosition, NULL );
+	CHECK( samplePosition[0] == 4 );
+	{
+		iqmAnimInfo_t clips[2] = { 0 };
+		CHECK( wired_iqm_animations( &state, animated, clips, 2 ) == 1 && clips[0].framerate == fps );
+		CHECK( !wired_iqm_animations( &state, animated, clips, 0 ) );
+		CHECK( !wired_iqm_animations( &state, model, clips, 1 ) );
+		renderEntityCommand_t part = { 0 };
+		part.entity.renderfx = WIRED_RF_IQM_SURFACE | WIRED_RF_IQM_TINT;
+		part.entity.skinNum = 1;
+		CHECK( !wired_model_surface_selected( &snapshot, &part.entity, 0 ) );
+		CHECK( wired_model_surface_selected( &snapshot, &part.entity, 1 ) );
+		renderModelBatch_t batch = snapshot.batches[0];
+		batch.normalMap = batch.ormMap = 3;
+		part.entity.characterSkin = 1;
+		float sh[4][4] = { 0 };
+		CHECK( wired_iqm_portable_light( &state, &part, &snapshot, &batch, material, qtrue, sh )
+			== ( WIRED_IQM_PAINT | WIRED_IQM_LIGHT | WIRED_IQM_PBR | 5u ) );
+		CHECK( sh[0][0] == wired_preview_ambient && sh[3][2] == wired_preview_direction[2]*wired_preview_directed );
+		state.pbrEnabled = qfalse;
+		memset( sh, 0, sizeof(sh) );
+		CHECK( wired_iqm_portable_light( &state, &part, &snapshot, &batch, material, qfalse, sh )
+			== ( WIRED_IQM_PAINT | WIRED_IQM_LIGHT ) && sh[0][0] == 0 );
+		state.pbrEnabled = qtrue;
+		part.entity.customShader = material;
+		CHECK( !wired_iqm_portable_light( &state, &part, &snapshot, &batch, material, qtrue, sh ) );
+	}
+	CHECK( RenderSubmission_LerpTag(&state,&tag,animated,0,1,0.5f,"textures/iqm") && tag.origin[0] == 2 );
+	CHECK( !RenderSubmission_RegisterModelData(&state,"models/short.iqm",rig,h->filesize-1) );
+	rig[va[3].offset] = 1;
+	CHECK( !RenderSubmission_RegisterModelData(&state,"models/bone.iqm",rig,h->filesize) );
+	rig[va[3].offset] = 0;
+	rig[h->ofsPoses + 4] = 3;
+	CHECK( !RenderSubmission_RegisterModelData(&state,"models/channels.iqm",rig,h->filesize) );
 	CHECK( RenderSubmission_RegisterModelData( &state, "models/bad.md3", md3, sizeof( md3Header_t ) - 1u ) == 0 );
 	/* Registration retirement and full shutdown own every decoded plane,
 	 * including optional IQM colors. Exercise repeated replacement for leak
@@ -1605,6 +1986,33 @@ static int TestMaterialStageSnapshot( void )
 	return 0;
 }
 
+static int TestHudAtlasCapacity( void )
+{
+	static renderSubmissionState_t state;
+	const byte pixel[4] = { 1u, 2u, 3u, 255u };
+	CHECK( RenderSubmission_Init( &state, 73u ) );
+	/* Simulate a full map without allocating a world-sized test fixture. */
+	state.materialBytes = RENDER_SUBMISSION_MAX_MATERIAL_BYTES;
+	CHECK( !RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
+		"world/full", qfalse, pixel, 1u, 1u ) );
+	CHECK( RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MSDF,
+		"fonts/hud", qtrue, pixel, 1u, 1u ) );
+	const qhandle_t pending = RenderSubmission_RegisterAsset( &state, RENDER_ASSET_MSDF, "fonts/score" );
+	CHECK( pending && RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MSDF,
+		"fonts/score", qtrue, pixel, 1u, 1u ) == pending );
+	CHECK( state.msdfBytes == 8u && state.materialBytes == RENDER_SUBMISSION_MAX_MATERIAL_BYTES + 8u );
+	CHECK( !RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
+		"world/overflow", qfalse, pixel, 1u, 1u ) );
+	state.msdfBytes = WIRED_MSDF_ATLAS_BYTES;
+	state.materialBytes = WIRED_MSDF_ATLAS_BYTES;
+	CHECK( !RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MSDF,
+		"fonts/overflow", qtrue, pixel, 1u, 1u ) );
+	CHECK( RenderSubmission_ResetRegistrationAssets( &state ) );
+	CHECK( !state.msdfBytes && !state.materialBytes );
+	RenderSubmission_Reset( &state );
+	return 0;
+}
+
 static int TestStageTextureMaterialCapacityIsolation( void )
 {
 	static renderSubmissionState_t state;
@@ -2080,8 +2488,40 @@ static int TestRegistrationAssetRetirement( void ) {
 	return 0;
 }
 
+// Optional local regression check for large, untracked character exports.
+static int wired_check_iqm( const char *path ) {
+	static renderSubmissionState_t state;
+	renderModelSnapshot_t model;
+	FILE *file = fopen( path, "rb" );
+	CHECK( file && !fseek(file, 0, SEEK_END) );
+	long size = ftell(file);
+	CHECK( size > 0 && size <= RENDER_SUBMISSION_MAX_MODEL_BYTES );
+	rewind(file);
+	byte *bytes = malloc(size);
+	CHECK( bytes && fread(bytes, 1, size, file) == (size_t)size );
+	fclose(file);
+	CHECK( RenderSubmission_Init(&state, 1) );
+	qhandle_t handle = RenderSubmission_RegisterModelData(&state, "models/test.iqm", bytes, size);
+	free(bytes);
+	CHECK( handle && RenderSubmission_ModelSnapshot(&state, handle, &model) && model.palette );
+	for ( uint32_t f = 0; f < model.frameCount; ++f ) {
+		for ( uint32_t v = 0; v < model.vertexCount; ++v ) {
+			vec3_t position, normal;
+			wired_model_sample(&model, f, v, position, normal);
+			for ( int i = 0; i < 3; ++i )
+				CHECK( isfinite(position[i]) && isfinite(normal[i]) );
+		}
+	}
+	printf("IQM: %u vertices, %u frames, %u model bytes\n",
+		model.vertexCount, model.frameCount, state.modelBytes);
+	RenderSubmission_Reset(&state);
+	return 0;
+}
+
 int main( int argc, char **argv )
 {
+	if ( argc == 3 && !strcmp(argv[1], "--check-iqm") )
+		return wired_check_iqm(argv[2]);
 	if ( argc == 3 && !strcmp( argv[1], "--write-irradiance-fixture" ) )
 		return WriteIrradianceFixture( argv[2], 1808, -868, -64 );
 	if ( argc == 6 && !strcmp( argv[1], "--write-irradiance-fixture" ) )
@@ -2092,6 +2532,7 @@ int main( int argc, char **argv )
 	CHECK( TestInlineSubmodelRegisters() == 0 );
 	CHECK( TestIrradianceVolumeOwner() == 0 );
 	CHECK( TestModelPayloads() == 0 );
+	CHECK( TestLightPageCache() == 0 );
 	CHECK( TestDistantWorldDrawPlanBridge() == 0 );
 	CHECK( TestMapAuthoredSkyAtmosphere() == 0 );
 	CHECK( TestMaterialStageSnapshot() == 0 );
@@ -2099,6 +2540,7 @@ int main( int argc, char **argv )
 	CHECK( TestRegistrationAssetRetirement() == 0 );
 	CHECK( TestMaterialStageDepthCollapse() == 0 );
 	CHECK( TestMaterialStageBlendAdditive() == 0 );
+	CHECK( TestHudAtlasCapacity() == 0 );
 	CHECK( TestStageTextureMaterialCapacityIsolation() == 0 );
 	CHECK( TestStageTextureDoesNotAliasShaderIdentity() == 0 );
 	CHECK( TestLensSourceSubmission() == 0 );
@@ -2665,6 +3107,38 @@ int main( int argc, char **argv )
 	CHECK( RenderSubmission_BeginFrame( &state, 42u ) );
 	CHECK( RenderSubmission_AddPoly( &state, material, 3, poly, 1 ) );
 	CHECK( RenderSubmission_AddLight( &state, entity.origin, NULL, 100.0f, 1.0f, 0.5f, 0.25f ) );
+	{
+		wiredHybridLight_t hybrid = {0};
+		hybrid.radius = 128;
+		hybrid.color[0] = 1;
+		hybrid.coneCode = -64;
+		CHECK( !RenderSubmission_AddHybridLight( &state, &hybrid ) );
+		hybrid.direction[0] = 1;
+		hybrid.coneCode = -1; // coincident inner and outer edges
+		CHECK( !RenderSubmission_AddHybridLight( &state, &hybrid ) );
+		hybrid.coneCode = -64.5f;
+		CHECK( !RenderSubmission_AddHybridLight( &state, &hybrid ) && state.lightCount == 1 );
+		hybrid.coneCode = -64;
+		CHECK( RenderSubmission_AddHybridLight( &state, &hybrid ) && state.lightCount == 2 );
+		CHECK( !state.lights[1].hasEnd && state.lights[1].end[0] == 1 &&
+			!(state.lights[1].sourceFlags & RAL_LIGHT_INJECT_ATMOSPHERE) );
+		hybrid.coneCode = -(float)((1u << 22) + 64);
+		CHECK( RenderSubmission_AddHybridLight( &state, &hybrid ) && state.lightCount == 3 );
+		CHECK( state.lights[2].sourceFlags & RAL_LIGHT_INJECT_ATMOSPHERE );
+		wiredSurfaceSelection_t selected;
+		wiredSurfaceLights_t packed;
+		vec3_t center = {0}, farPoint = {10000,0,0};
+		CHECK( wired_surface_lights( &state, farPoint, 0, &selected ) == 0 );
+		CHECK( wired_surface_lights( &state, center, 1, &selected ) == 3 );
+		wired_pack_selection( &selected, 3, &packed );
+		CHECK( packed.lights[1].endpoint[3] == -64 && packed.lights[1].endpoint[0] == 1 );
+		CHECK( packed.lights[2].endpoint[3] == hybrid.coneCode );
+		for ( unsigned j = 0; j < 5; ++j )
+			CHECK( RenderSubmission_AddLight( &state, center, NULL, 200 + j, 1, 1, 1 ) );
+		CHECK( wired_surface_lights( &state, center, 0, &selected ) == WIRED_SURFACE_LIGHT_LIMIT );
+		for ( unsigned j = 0; j < WIRED_SURFACE_LIGHT_LIMIT; ++j )
+			CHECK( selected.lights[j]->intensity == 204 - j );
+	}
 	CHECK( RenderSubmission_ClearScene( &state ) );
 	effectSprite.origin[0] = 4.0f;
 	effectSprite.radius = 8.0f;
@@ -2969,13 +3443,27 @@ int main( int argc, char **argv )
 		   worldSnapshot.indices[2] == 2u && worldSnapshot.fovX == view.fov_x && worldSnapshot.fovY == view.fov_y &&
 		   worldSnapshot.vertices[0].normal[0] == 0.0f && worldSnapshot.vertices[0].normal[1] == 0.0f &&
 		   worldSnapshot.vertices[0].normal[2] == 1.0f );
+	{
+		const float clip[] = { 10, 20, 20, 20 };
+		wired_set_ui_clip( &state, clip );
+		CHECK( RenderSubmission_AddUiQuad( &state, 0, 0, 10, 20, 0, 0, 1, 1, 0, material ) );
+		CHECK( state.uiPrimitiveCount == 0u );
+		CHECK( RenderSubmission_AddUiQuad( &state, 40, 0, -40, 80, 0, 0, 1, 1, 0, material ) );
+		const renderUiPrimitive_t *quad = &state.uiPrimitives[0];
+		CHECK( state.uiPrimitiveCount == 1u && quad->x == 30 && quad->width == -20 &&
+			quad->y == 20 && quad->height == 20 && quad->s1 == 0.25f &&
+			quad->s2 == 0.75f && quad->t1 == 0.25f && quad->t2 == 0.5f );
+		wired_set_ui_clip( &state, NULL );
+	}
 	CHECK( RenderSubmission_SetUiTransform( &state, &uiTransform ) );
 	CHECK( RenderSubmission_AddUiQuad( &state, 0.0f, 0.0f, 640.0f, 360.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, material ) );
 	CHECK( RenderSubmission_AddUiQuad( &state, 320.0f, 120.0f, 200.0f, 36.0f,
 		0.0f, 0.0f, 1.0f, 1.0f, 0.0f, material ) );
 	CHECK( RenderSubmission_SetUiTransform( &state, NULL ) );
 	uiPrimitives = RenderSubmission_UiPrimitives( &state, &uiPrimitiveCount );
-	CHECK( uiPrimitives != NULL && uiPrimitiveCount == 2u && uiPrimitives[0].kind == RENDER_UI_QUAD &&
+	CHECK( uiPrimitives != NULL && uiPrimitiveCount == 3u );
+	++uiPrimitives;
+	CHECK( uiPrimitives[0].kind == RENDER_UI_QUAD &&
 		   uiPrimitives[0].width == 640.0f && uiPrimitives[0].height == 360.0f &&
 		   uiPrimitives[0].material == material &&
 		   fabsf( uiPrimitives[0].positions[0][0] - 32.0f ) < 0.01f &&
@@ -3014,7 +3502,7 @@ int main( int argc, char **argv )
 	CHECK( receipt.resolvedMaterialCount == 4u && receipt.materialBytes == 44u && receipt.materialDigest != 0u );
 	CHECK( receipt.entityCount == 2u && receipt.localIrradianceEntityCount == 1u &&
 		   receipt.polygonCount == 1u && receipt.lightCount == 3u &&
-		   receipt.uiPrimitiveCount == 2u && receipt.atmosphereEmitterCount == 1u &&
+		   receipt.uiPrimitiveCount == 3u && receipt.atmosphereEmitterCount == 1u &&
 		   receipt.atmosphereProfileCount == 2u && receipt.particleClassCount == 1u &&
 		   receipt.surfaceClimateTileCount == 1u && receipt.atmosphereSurfaceEventCount == 1u &&
 		   receipt.surfaceClimateEvictionCount == 0u &&

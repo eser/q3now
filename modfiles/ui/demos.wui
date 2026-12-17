@@ -5,6 +5,7 @@
 // Double-click plays. Reached from main menu → Demos.
 
 #include "ui/widgets/qw_button.wui"
+#include "ui/widgets/qw_chrome.wui"
 
 menuDef {
 	name "demos"
@@ -19,20 +20,7 @@ menuDef {
 		direction column
 		background "layered" effects "base+glow+noise+vignette"
 
-		itemDef {
-			name "top_bar"
-			type container
-			width FIXED 1 height FIXED $top_bar_height
-			direction row
-			padding 0.005 0.02
-			alignY center
-			background $panel
-			borderY 1px $line
-
-			itemDef { name "brand" type 0 width FIXED 0.22 height FIXED 0.04 height FIT text "q3now / Demos" textalign 0 font $font_sans_bold 14 forecolor $accent decoration visible 1 grow 0 }
-			itemDef { name "top_bar_spacer" type container grow 1 }
-			itemDef { name "hint" type 0 width FIXED 0.2 height FIXED 0.04 height FIT text "double-click to play" textalign 2 font $font_mono 10 forecolor $boneDim decoration visible 1 grow 0 }
-		}
+		QW_TOPBAR("q3now / Demos")
 
 		itemDef {
 			name "browser_content"
@@ -44,8 +32,7 @@ menuDef {
 			grow 1
 			height GROW
 
-			itemDef { name "header"    type 0 height FIT text "Saved Demos" textalign 0 font $font_sans_bold 22 forecolor $accent decoration visible 1 grow 0 }
-			itemDef { name "subheader" type 0 height FIT text "Recorded matches available for playback." textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
+			itemDef { name "header"    type 0 height FIT text "Saved Demos" textalign 0 font $font_sans_medium 24 forecolor $accent decoration visible 1 grow 0 }
 
 			itemDef {
 				name "list_header"
@@ -58,7 +45,7 @@ menuDef {
 				borderY 0 1px $line
 				padding 0.005 0.01
 
-				itemDef { name "h_demo" type 0 height FIT width PERCENT 1.0 text "DEMO FILE" textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
+				itemDef { name "h_demo" type 0 height FIT width PERCENT 1.0 text "DEMO FILE" textalign 0 font $font_mono 11 forecolor $menu_muted decoration visible 1 grow 0 }
 			}
 
 			itemDef {
@@ -69,7 +56,7 @@ menuDef {
 				height GROW
 				font $font_sans 12
 				forecolor $bone
-				backcolor $panelDeep
+				backcolor $menu_surface
 				style 1
 				feeder "demos"
 				elementheight 24
@@ -89,23 +76,12 @@ menuDef {
 				height FIT
 				padding 0.005 0
 
-				QW_BUTTON("btn_back", "Back", $boneDim, { close }, 0.14)
+				QW_BUTTON("btn_back", "Back", $menu_muted, { close }, 0.14)
 				QW_BUTTON("btn_play_demo", "Play", $accent, { rundemo }, 0.14)
 			}
 		}
 
-		itemDef {
-			name "bottom_bar"
-			type container
-			width FIXED 1 height FIXED $bottom_bar_height
-			direction row
-			padding 0 0.02
-			alignY center
-			alignX end
-			gap $spacing_md
-
-			itemDef { name "hint_back" type 0 width FIXED 0.1 height FIXED 0.025 height FIT text "ESC back" textalign 2 font $font_mono 10 forecolor $boneDim decoration visible 1 grow 0 }
-		}
+		QW_BOTTOMBAR("Double-click to play")
 	}
 
 	onOpen { uiScript LoadDemos }

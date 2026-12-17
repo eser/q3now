@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 import { LENS_SOURCE_LIMIT } from "./ral_webgpu_lens.mjs";
-export const RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION = 12;
+export const RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION = 15;
 
 export const RalWebGpuBrowserOpcode = Object.freeze({
   BEGIN_ADAPTER: 1, POLL_ADAPTER: 2, BEGIN_DEVICE: 3, POLL_DEVICE: 4,
@@ -19,16 +19,16 @@ export const RalWebGpuBrowserOpcode = Object.freeze({
   RELEASE_COMMAND_OBJECT: 33, CREATE_BIND_GROUP: 34,
   RELEASE_BIND_GROUP: 35, RECORD_COMPUTE_DISPATCH: 36,
   BEGIN_LENS_VISIBILITY: 37, POLL_LENS_VISIBILITY: 38,
-  RELEASE_LENS_VISIBILITY: 39, RESET_LENS_VISIBILITY: 40
+  RELEASE_LENS_VISIBILITY: 39, RESET_LENS_VISIBILITY: 40, POINT_DEPTH: 41
 });
 
 const SIZE = Object.freeze({
   1: 24, 2: 24, 3: 32, 4: 24, 5: 32, 6: 24, 7: 24,
-  8: 56, 9: 24, 10: 32, 11: 48, 12: 40, 13: 56, 14: 40,
+  8: 56, 9: 24, 10: 32, 11: 48, 12: 40, 13: 56, 14: 48,
   15: 32, 16: 56, 17: 72, 18: 72, 19: 48, 20: 24, 21: 120,
   22: 40, 23: 40, 24: 1608, 25: 32, 26: 24, 27: 72,
-  28: 176, 29: 24, 30: 24, 31: 40, 32: 32, 33: 32,
-  34: 48, 35: 24, 36: 120, 37: 64, 38: 64, 39: 32, 40: 32
+  28: 184, 29: 24, 30: 24, 31: 40, 32: 32, 33: 32,
+  34: 48, 35: 24, 36: 120, 37: 64, 38: 64, 39: 32, 40: 32, 41: 112
 });
 const RESPONSE_SIZE = Object.freeze({ 2: 376, 4: 40, 7: 224, 10: 32,
   12: 32, 13: 32, 14: 32, 18: 32, 19: 32, 21: 32, 22: 32,
@@ -36,9 +36,9 @@ const RESPONSE_SIZE = Object.freeze({ 2: 376, 4: 40, 7: 224, 10: 32,
   34: 32, 37: 32, 38: 32 });
 const encoder = new TextEncoder(), decoder = new TextDecoder("utf-8", { fatal: true });
 const u64 = (view, offset) => {
-  const value = view.getBigUint64(offset, true);
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("u64 exceeds JS safe integer");
-  return Number(value);
+  const high = view.getUint32(offset + 4, true);
+  if (high > 0x1fffff) throw new RangeError("u64 exceeds JS safe integer");
+  return high * 0x100000000 + view.getUint32(offset, true);
 };
 const put64 = (view, offset, value) => view.setBigUint64(offset, BigInt(value), true);
 const bool = (value) => { if (value !== 0 && value !== 1) throw new RangeError("invalid boolean"); return value === 1; };
@@ -193,7 +193,20 @@ export function createRalWebGpuBrowserDispatch({ host, memory, canvasIdentity = 
     return { kind, descriptor };
   };
 
+  const drawAccepted = status(28);
   const handlers = {
+    41(view) {
+      validateDevice(view);
+      const v = view.getUint32(72, true), n = view.getUint32(76, true), f = view.getUint32(80, true);
+      const edge = view.getUint32(84,true), pv = view.getUint32(104,true), pi = view.getUint32(108,true);
+      if (!v || !n || n % 3 || f !== 54 || !u64(view, 40) || ![64,128,256].includes(edge) ||
+          !!pv !== !!pi || pi % 3)
+        throw new RangeError("invalid point depth request");
+      host.pointDepth(init.generation, u64(view, 24), u64(view, 32), u64(view, 40),
+        bytesAt(u64(view, 48), v * 16), bytesAt(u64(view, 56), n * 4), region(u64(view, 64), f * 100),
+        edge, bytesAt(u64(view,88), pv*16), bytesAt(u64(view,96), pi*4));
+      return status(41);
+    },
     37(view) {
       validateDevice(view);
       const scope = u64(view, 24), frame = u64(view, 32);
@@ -268,7 +281,7 @@ export function createRalWebGpuBrowserDispatch({ host, memory, canvasIdentity = 
       if (init.result?.ready) { put64(out.view, 24, init.result.deviceHandle); put64(out.view, 32, init.result.queueHandle); } return out; },
     5(view) { const r = receipt(); exact(u64(view, 16), r.deviceHandle, "device"); exact(u64(view, 24), r.queueHandle, "queue"); return status(5); },
     6(view) { exact(u64(view, 16), receipt().adapterHandle, "adapter"); host.destroy(init.generation);
-      lensQueries.clear(); lensScope = 0; init = null; return status(6); },
+      lensQueries.clear(); submissions.clear(); frames.clear(); lensScope = 0; init = null; return status(6); },
     7(view) { exact(u64(view, 16), init?.generation, "generation"); const r = receipt(), out = response(7, 224); put64(out.view, 16, r.deviceHandle);
       out.view.setUint32(24, r.lost ? 1 : 0, true); out.view.setUint32(28, r.lost ? 1 : 0, true); writeString(out.view, 32, 192, r.lost?.message ?? ""); return out; },
     8(view) { exact(u64(view, 16), canvasIdentity, "canvas"); validateDevice(view, 24); if (view.getUint32(44, true) !== 0) throw new RangeError("unsupported canvas color space"); const configured = host.configureCanvas(init.generation,
@@ -277,18 +290,24 @@ export function createRalWebGpuBrowserDispatch({ host, memory, canvasIdentity = 
         alphaMode: bool(view.getUint32(48, true)) ? "opaque" : "premultiplied" }); return status(8, configured.suspended !== undefined); },
     9(view) { exact(u64(view, 16), canvasIdentity, "canvas"); host.unconfigureCanvas(init.generation); return status(9); },
     10(view) { exact(u64(view, 16), canvasIdentity, "canvas"); const generation = u64(view, 24), frame = host.acquireCanvasTexture(init.generation);
-      frames.set(frame.textureHandle, generation); const out = response(10, 32); out.view.setUint32(16, 1, true); put64(out.view, 24, frame.textureHandle); return out; },
-    11(view) { exact(u64(view, 16), canvasIdentity, "canvas"); const texture = u64(view, 24); exact(u64(view, 32), frames.get(texture), "frame");
-      if (!submissions.has(u64(view, 40))) throw new RangeError("unknown submission generation"); host.presentCanvas(init.generation, texture); frames.delete(texture); return status(11); },
+      frames.set(frame.textureHandle, { generation }); const out = response(10, 32); out.view.setUint32(16, 1, true); put64(out.view, 24, frame.textureHandle); return out; },
+    11(view) { exact(u64(view, 16), canvasIdentity, "canvas"); const texture = u64(view, 24); const frame = frames.get(texture);
+      exact(u64(view, 32), frame?.generation, "frame");
+      if (frame.submission !== u64(view, 40)) throw new RangeError("unknown submission generation"); host.presentCanvas(init.generation, texture); frames.delete(texture); return status(11); },
     12(view) { validateDevice(view); return identity(12, host.createBuffer(init.generation, { size: u64(view, 24), usage: bufferUsageValue(view.getUint32(32, true)) })); },
     13(view) { validateDevice(view); const width = view.getUint32(24, true), height = view.getUint32(28, true), depth = view.getUint32(32, true), bytes = view.getUint32(36, true), formatId = view.getUint32(40, true), mipLevelCount = view.getUint32(44, true), usage = view.getUint32(48, true);
       if (!width || !height || !depth || !mipLevelCount || FORMAT_BYTES[formatId] !== bytes) throw new RangeError("texture extent/format"); return identity(13, host.createTexture(init.generation,
         { size: { width, height, depthOrArrayLayers: depth }, mipLevelCount, format: format(formatId), usage: textureUsageValue(usage) })); },
-    14(view) { validateDevice(view); return identity(14, host.createSampler(init.generation, { minFilter: bool(view.getUint32(24, true)) ? "linear" : "nearest",
+    14(view) { validateDevice(view);
+      const maxAnisotropy = view.getUint32(40, true) || 1;
+      if (maxAnisotropy > 16) throw new RangeError("invalid sampler anisotropy");
+      return identity(14, host.createSampler(init.generation, {
+      maxAnisotropy, lodMaxClamp: bool(view.getUint32(44, true)) ? 0.25 : 32, minFilter: bool(view.getUint32(24, true)) ? "linear" : "nearest",
       magFilter: bool(view.getUint32(28, true)) ? "linear" : "nearest", mipmapFilter: bool(view.getUint32(36, true)) ? "linear" : "nearest", addressModeU: bool(view.getUint32(32, true)) ? "clamp-to-edge" : "repeat",
       addressModeV: bool(view.getUint32(32, true)) ? "clamp-to-edge" : "repeat" })); },
     15(view) { const kind = view.getUint32(16, true); if (kind < 1 || kind > 3) throw new RangeError("resource kind"); host.release(init.generation, u64(view, 24)); return status(15); },
-    16(view) { validateQueue(view); host.writeBuffer(init.generation, u64(view, 24), u64(view, 32), bytesAt(u64(view, 40), u64(view, 48)).slice()); return status(16); },
+    // GPUQueue.writeBuffer snapshots the view synchronously before returning to WASM.
+    16(view) { validateQueue(view); host.writeBuffer(init.generation, u64(view, 24), u64(view, 32), bytesAt(u64(view, 40), u64(view, 48))); return status(16); },
     17(view) { validateQueue(view); const size = u64(view, 40), rows = view.getUint32(52, true), bpr = view.getUint32(48, true), mipLevel = view.getUint32(56, true), width = view.getUint32(60, true), height = view.getUint32(64, true), depth = view.getUint32(68, true);
       if (!size || !rows || !bpr || bpr % 256 || size % (bpr * rows)) throw new RangeError("texture write layout");
       host.writeTexture(init.generation, u64(view, 24), bytesAt(u64(view, 32), size).slice(), { bytesPerRow: bpr, rowsPerImage: rows },
@@ -327,12 +346,15 @@ export function createRalWebGpuBrowserDispatch({ host, memory, canvasIdentity = 
           throw new RangeError("depthless pass must not carry depth operations");
         if (depthEnabled && !(clearDepth >= 0 && clearDepth <= 1))
           throw new RangeError("depth clear range");
-        return identity(27, host.beginRenderPass(init.generation, encoderHandle, target, {
+        const pass = host.beginRenderPass(init.generation, encoderHandle, target, {
           colorLoadOp: oneOf(view.getUint32(36, true), { 1: "clear", 2: "load" }, "color load op"),
           depthEnabled, targetMipLevel, targetArrayLayer,
           ...(depthEnabled ? { depthLoadOp: oneOf(depthLoad, { 1: "clear", 2: "load" }, "depth load op"),
             depthStore, clearDepth } : {})
-        }));
+        });
+        const frame = frames.get(target);
+        if (frame) frame.encoder = encoderHandle;
+        return identity(27, pass);
       }
       if (kind === 2) {
         if (target || targetMipLevel || targetArrayLayer) throw new RangeError("compute pass color target");
@@ -342,26 +364,51 @@ export function createRalWebGpuBrowserDispatch({ host, memory, canvasIdentity = 
     28(view) { const textured = bool(view.getUint32(84, true)), drawKind = view.getUint32(80, true);
       const contentDigest = view.getBigUint64(72, true);
       const bindGroupCount = view.getUint32(104, true);
-      if (drawKind < 1 || drawKind > 4 || contentDigest === 0n || bindGroupCount > 8) throw new RangeError("draw domain"); host.recordIndexedDraw(init.generation, u64(view, 16), {
+      if (drawKind < 1 || drawKind > 4 || contentDigest === 0n || bindGroupCount > 8) throw new RangeError("draw domain");
+      const bindGroups = [];
+      for (let i = 0; i < bindGroupCount; i++) bindGroups.push({ index: i, handle: u64(view, 112 + i * 8) });
+      host.recordIndexedDraw(init.generation, u64(view, 16), {
       pipelineHandle: u64(view, 24), vertexBufferHandle: u64(view, 32), indexBufferHandle: u64(view, 40),
-      textureHandle: textured ? u64(view, 48) : 0, secondaryTextureHandle: u64(view, 56), samplerHandle: textured ? u64(view, 64) : 0,
+      textureHandle: textured ? u64(view, 48) : 0, secondaryTextureHandle: u64(view, 56), layerTextureHandle: u64(view, 176), samplerHandle: textured ? u64(view, 64) : 0,
       kind: drawKind,
       firstIndex: view.getUint32(88, true), indexCount: view.getUint32(92, true), instanceCount: view.getUint32(96, true),
       firstInstance: view.getUint32(100, true), indexFormat: "uint32",
       textureBindGroupSlot: view.getUint32(108, true),
-      bindGroups: Array.from({ length: bindGroupCount }, (_, i) => ({ index: i, handle: u64(view, 112 + i * 8) })) }); return status(28); },
+      bindGroups }); return drawAccepted; },
     29(view) { const id = u64(view, 16); try { host.endRenderPass(init.generation, id); } catch { host.endComputePass(init.generation, id); } return status(29); },
-    30(view) { return identity(30, host.finishEncoder(init.generation, u64(view, 16))); },
-    31(view) { validateQueue(view); const generation = u64(view, 32), id = host.submit(init.generation, u64(view, 24)); submissions.set(generation, id); return identity(31, id); },
+    30(view) {
+      const encoder = u64(view, 16), command = host.finishEncoder(init.generation, encoder);
+      for (const frame of frames.values()) if (frame.encoder === encoder) frame.command = command;
+      return identity(30, command);
+    },
+    31(view) {
+      validateQueue(view);
+      const generation = u64(view, 32), command = u64(view, 24);
+      const id = host.submit(init.generation, command);
+      // Presentation can follow release of the polling ticket. Retain only the
+      // generation that actually wrote this canvas until it is presented.
+      for (const frame of frames.values()) if (frame.command === command) frame.submission = generation;
+      submissions.set(generation, id);
+      return identity(31, id);
+    },
     32(view) { const id = u64(view, 16), generation = u64(view, 24); exact(submissions.get(generation), id, "submission");
-      const state = host.pollSubmission(init.generation, id);
+      // RAL recycles the recording here. Only validated canvas submissions
+      // without readbacks can take the queue-ordered path in the host.
+      const state = host.pollSubmission(init.generation, id, { forRecycle: true });
       if (state.status === "failed" && state.error) lastFailure = state.error;
       const out = response(32, 32);
       out.view.setUint32(16, state.status === "pending" ? 1 : state.status === "ready" ? 2 : 3, true);
       out.view.setUint32(20, state.timingState === "unavailable" ? 1
         : state.timingState === "pending" ? 2 : state.timingState === "valid" ? 3 : 4, true);
       put64(out.view, 24, state.gpuDurationNanoseconds ?? 0); return out; },
-    33(view) { const kind = view.getUint32(16, true); if (kind < 1 || kind > 4) throw new RangeError("command object kind"); host.release(init.generation, u64(view, 24)); return status(33); },
+    33(view) { const kind = view.getUint32(16, true); if (kind < 1 || kind > 4) throw new RangeError("command object kind"); const id = u64(view, 24);
+      host.release(init.generation, id);
+      if (kind === 4) {
+        for (const [generation, handle] of submissions) {
+          if (handle === id) { submissions.delete(generation); break; }
+        }
+      }
+      return status(33); },
     34(view) { validateDevice(view); const count = view.getUint32(40, true);
       if (count > 64) throw new RangeError("bind resource count");
       const offset = u64(view, 32), entries = Array.from({ length: count }, (_, i) => {
@@ -405,6 +452,8 @@ export function createRalWebGpuBrowserDispatch({ host, memory, canvasIdentity = 
 export function installRalWebGpuBrowserDispatch(options) {
   const bridge = createRalWebGpuBrowserDispatch(options);
   const previous = globalThis.wiredRalWebGpuDispatch;
+  bridge.dispatch.lightPage = options.host.lightPage;
+  bridge.dispatch.shadowTiming = options.host.shadowTiming;
   globalThis.wiredRalWebGpuDispatch = bridge.dispatch;
   return Object.freeze({ bridge, uninstall() {
     if (globalThis.wiredRalWebGpuDispatch === bridge.dispatch) {

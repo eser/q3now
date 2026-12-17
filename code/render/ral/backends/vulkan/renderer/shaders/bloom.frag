@@ -34,6 +34,12 @@ layout(constant_id = 3) const float threshold = 0.32;
 // configs don't error; nothing reads it any more.
 layout(constant_id = 5) const int extract_mode = 0;
 
+layout(set = 2, binding = 0) uniform FlashBloomBlock {
+	vec4 exposure[4];
+	vec4 centerScale;
+	vec4 tintPower;
+} fx;
+
 void main() {
 	vec3 base = texture(texture0, frag_tex_coord).rgb;
 	vec3 excess;
@@ -56,5 +62,11 @@ void main() {
 		excess = max( base - threshold, vec3( 0.0 ) );
 	}
 
+	// Bias only existing highlights near the local effect.
+	if (fx.centerScale.z > 0.0) {
+		vec2 d = (frag_tex_coord - fx.centerScale.xy) * fx.centerScale.zw;
+		float mask = pow(max(1.0 - dot(d,d), 0.0), fx.tintPower.w);
+		excess *= mix(vec3(1.0), fx.tintPower.rgb, mask);
+	}
 	out_color = vec4( excess, 1.0 );
 }

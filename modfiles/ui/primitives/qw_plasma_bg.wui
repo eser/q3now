@@ -5,7 +5,7 @@
 //       type container
 //       width FIXED 1 height FIXED 1
 //       background "layered"
-//       effects "plasma+grid+vignette+scanlines+animated"
+//       effects "plasma+vignette+scanlines+animated"
 //   }
 //
 // Tokens consumed: $ink (root backcolor), $accent (plasma tint baked
@@ -30,7 +30,7 @@ menuDef {
 		type container
 		width FIXED 1 height FIXED 1
 		background "layered"
-		effects "plasma+grid+vignette+scanlines+animated"
+		effects "plasma+vignette+scanlines+animated"
 		visible 1
 		decoration
 	}

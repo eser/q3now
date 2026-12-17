@@ -4,7 +4,17 @@
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(HEADLESS)
+#include <pthread/qos.h>
+
+void Sys_SetMainThreadPolicy( void ) {
+	/* The client shares the interactive class with its task workers.
+	 * Map loads and variable render work cannot honor a fixed 2 ms
+	 * real-time computation budget. Keep the OS default on failure. */
+	if ( qos_class_self() != QOS_CLASS_USER_INTERACTIVE )
+		(void)pthread_set_qos_class_self_np( QOS_CLASS_USER_INTERACTIVE, 0 );
+}
+#elif defined(__APPLE__)
 #include <mach/mach.h>
 #include <mach/thread_act.h>
 #include <mach/thread_policy.h>

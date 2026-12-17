@@ -1242,8 +1242,10 @@ static void SV_Status_f( void ) {
 			Com_Log( SEV_INFO, LOG_CH(ch_server), " CON " );
 		else if ( cl->state == CS_ZOMBIE )
 			Com_Log( SEV_INFO, LOG_CH(ch_server), " ZMB " );
+		else if ( cl->ping < 0 )
+			Com_Log( SEV_INFO, LOG_CH(ch_server), "   — " );
 		else
-			Com_Log( SEV_INFO, LOG_CH(ch_server), "%4i ", cl->ping < 999 ? cl->ping : 999 );
+			Com_Log( SEV_INFO, LOG_CH(ch_server), "%4i ", cl->ping );
 
 		// variable-length name field
 		s = np[ i ];

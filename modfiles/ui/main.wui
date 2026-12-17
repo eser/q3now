@@ -1,39 +1,23 @@
-// main.wui — skinny composition file.
-//
-// Layout: left hero rail (title bar + QUAKE/WIRED hero + 6-menu +
-// footer) at PERCENT 0.55 with the 4-card right rail at PERCENT 0.30
-// stacked column-wise; bottom hint strip spans the foot.
-//
-// All UI fragments live under widgets/ and compose via the botlib
-// preprocessor's #include directive (file body inlined at parse time).
-// Tokens consumed: $accent, $accentSoft, $bone, $boneDim, $ink, $line,
-// $spacing_*, $font_*.
-
+// The main menu owns the animated backdrop, even when no demo is playing.
 #include "ui/widgets/qw_menu_item.wui"
 
 menuDef {
 	name "main"
-	// Quake 1's main menu drew straight over whatever the attract demo was
-	// doing; this restores that, with a scrim so the menu text stays legible
-	// over a moving reel. The backdrop layers stay off so the reel shows
-	// through — deep menus turn them on instead.
-	backdrop dim
+	backdrop animated
 	layer "menu"
 	fullScreen 1
 	visible 1
 	style 1
 
 	itemDef {
-		name "main_root"
+		name "main_root" motion spine
 		type container
 		direction column
 		background "layered" effects "demo"
-
+		backcolor $poster_shade
+		borderLeft 10px $poster_spine
 		#include "ui/widgets/qw_title_bar.wui"
 
-		// Main content is one horizontal flex row. Its padding encodes the
-		// authored viewport gutters; the growing middle spacer keeps the hero
-		// and card rail on opposite sides without floating either subtree.
 		itemDef {
 			name "main_content"
 			type container
@@ -41,137 +25,68 @@ menuDef {
 			width PERCENT 1
 			align stretch
 			grow 1
-			padding 3.5vh 3.9vw 2.6vh 5vw
-
-			// -- LEFT region -----------------------------------
-			itemDef {
-			name "left_region"
-			type container
-			width 41.7vw
-			direction column
-			gap $spacing_none
-			padding 2.67vh 0 0 0
-			grow 0
+			padding 2vh 5vw 2vh 5vw
 
 			itemDef {
-				name "hero_quake"
-				type 0
-				width FIXED 1 height FIXED 14vh
-				height FIT
-				width PERCENT 1
-				text "QUAKE"
-				textalign 0
-				font $font_sans 132
-				forecolor $bone
-				decoration
-				visible 1
-				grow 0
-			}
-			itemDef {
-				name "hero_wired"
-				type 0
-				width FIXED 1 height FIXED 14vh
-				height FIT
-				width PERCENT 1
-				text "WIRED"
-				textalign 0
-				font $font_sans 132
-				forecolor $accent
-				decoration
-				visible 1
-				grow 0
-			}
-
-			itemDef {
-				name "action_menu_spacer"
+				name "left_region"
 				type container
-				width FIXED 1 height FIXED 5.33vh
-				height FIT
-				grow 0
-				decoration
-				visible 1
-			}
-
-			itemDef {
-				name "action_menu"
-				type container
-				width FIXED 1 height FIXED 48vh
-				height FIT
+				width 44vw
 				direction column
-				gap $spacing_xxs
+				padding 2vh 0 0 0
 				grow 0
-
-				// Subtitle is deliberately not "continue the descent": there is
-				// nothing to continue (no campaign-progress struct — see the
-				// honesty note at the top of campaign.wui).
-				QW_MENU_ITEM("menu_campaign", "campaign", "CAMPAIGN",     "not in this alpha",    { open "campaign" scene })
-				QW_MENU_ITEM("menu_join",     "join",     "JOIN BATTLE",  "2,148 live",           { open "servers" scene })
-				QW_MENU_ITEM("menu_host",     "host",     "HOST A MATCH", "configure · invite",   { open "startserver" scene })
-				QW_MENU_ITEM("menu_demos",    "demos",    "DEMOS",        "watch · replay",        { open "demos" scene })
-				QW_MENU_ITEM("menu_options",  "options",  "OPTIONS",      "configure",            { open "sound" scene })
-				QW_MENU_ITEM("menu_quit",     "quit",     "QUIT",         "exit to shell",        { exec "quit" })
-			}
-
-			itemDef { name "left_spacer" type container grow 1 decoration visible 1 }
-
-			itemDef {
-				name "left_footer_row"
-				type container
-				width FIXED 1 height FIXED 2vh
-				height FIT
-				width PERCENT 1
-				direction row
-				padding 0 $spacing_md
-				alignY center
-
+				itemDef { name "hero_title" motion title type 0 width PERCENT 1 height FIXED 28vh text "q3now" font $font_sans_medium 192 fontMaxSize 23vh forecolor $accent decoration visible 1 grow 0 }
+				itemDef { name "action_menu_spacer" type container height FIXED 3vh grow 0 }
 				itemDef {
-					name "left_footer"
-					type 0
-					width FIXED 1 height FIXED 2vh
-					height FIT
+					name "action_menu"
+					type container
 					width PERCENT 1
-					text "v0.1.0 · build mmxxvi"
-					textalign 0
-					font $font_mono 9
-					forecolor $boneDim
-					decoration
-					visible 1
-					grow 1
+					height FIT
+					direction column
+					background $panel
+					grow 0
+					QW_MENU_ITEM("menu_campaign",  "campaign", "CAMPAIGN", "Single player", { open "campaign" scene })
+					QW_MENU_ITEM("menu_join",    "join",    "JOIN BATTLE",  "Server browser", { open "servers" scene })
+					QW_MENU_ITEM("menu_host",    "host",    "HOST A MATCH", "Maps and bots",  { open "startserver" scene })
+					QW_MENU_ITEM("menu_demos",   "demos",   "DEMOS",        "Recordings",     { open "demos" scene })
+					QW_MENU_ITEM("menu_options", "options", "SETTINGS",     "",               { open "sound" scene })
+					QW_MENU_ITEM("menu_quit",    "quit",    "QUIT",         "",               { exec "quit" })
 				}
 			}
-			}
-
 			itemDef { name "main_rail_spacer" type container grow 1 decoration visible 1 }
-
-			// -- RIGHT region: 4-card rail ---------------------
 			itemDef {
-			name "right_region"
-			type container
-			width 25vw
-			direction column
-			gap $spacing_card_gap
-			grow 0
-
-			#include "ui/widgets/qw_profile_card.wui"
-			#include "ui/widgets/qw_last_match_card.wui"
-			#include "ui/widgets/qw_global_feed_card.wui"
-			#include "ui/widgets/qw_arena_of_day_card.wui"
+				name "right_region"
+				type container
+				width 29vw
+				gap 2vh
+				direction column
+				grow 0
+				#include "ui/widgets/qw_profile_card.wui"
+				#include "ui/widgets/qw_arena_of_day_card.wui"
+				itemDef {
+					name "card_campaign" motion card type container direction column
+					stateTest "ui_campaignSaved" showState { "1" }
+					action { uiScript Campaign load }
+					width PERCENT 1 height FIXED 19vh padding 1.5vh 1.15vw gap 1vh
+					background $panelDeep border 1px $menu_edge
+					itemDef {
+						type container direction row width PERCENT 1 height FIT alignY center gap $spacing_xs
+						itemDef { type 0 width FIXED 1vw height FIT iconText "diamond" font $font_icon 10 forecolor $accent decoration visible 1 }
+						itemDef { type 0 width GROW grow 1 height FIT text "CAMPAIGN" font $font_mono 13 forecolor $accent decoration visible 1 }
+						itemDef { type 0 width FIT height FIT text "" bind "ui_campaignTime" font $font_mono 12 forecolor $menu_muted decoration visible 1 }
+					}
+					itemDef {
+						type container direction row width PERCENT 1 height GROW grow 1 gap 1vw alignY center
+						itemDef { name "campaign_capture" type 0 width FIXED 12vw height FIXED 6.75vw stateTest "ui_campaignImage" showState { "1" } bindIcon "campaign.capture" decoration visible 1 }
+						itemDef {
+							type container direction column width GROW grow 1 height FIT gap 1vh
+							itemDef { type 0 width PERCENT 1 height FIT text "" bind "ui_campaignChapter" font $font_sans_medium 16 fontMaxSize 2.3vh forecolor $bone decoration visible 1 }
+							itemDef { type 0 width PERCENT 1 height FIT text "CONTINUE  >" font $font_mono 13 forecolor $menu_muted forecolor.active $bone decoration visible 1 }
+						}
+					}
+				}
 			}
 		}
-
 		#include "ui/widgets/qw_bottom_hint_bar.wui"
-
-		// Bottom spacer keeps the hint bar off the screen edge.
-		itemDef { name "bottom_spacer" type container grow 0 height FIXED 20px decoration visible 1 }
 	}
-
-	// Default highlight on menu open — focus the first item (campaign).
-	// Selection is now expressed by FOCUS (single source of truth for both
-	// keyboard nav and mouse hover), so seed it directly via setfocus instead
-	// of the retired ui_currentMenuItem cvar. setfocus resolves the itemDef by
-	// name in this menu and calls wui_set_focused → the gold focus-highlight
-	// lands on CAMPAIGN, exactly as the old default did.
-	onOpen {
-		setfocus menu_campaign
-	}
+	onOpen { uiScript MainCards ; uiScript Campaign ; setfocus menu_campaign }
 }

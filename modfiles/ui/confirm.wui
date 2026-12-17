@@ -30,7 +30,7 @@ menuDef {
 			direction column
 			padding $popup_padding
 			gap $spacing_md
-			background $panel
+			background $menu_scrim
 			border 1px $line_strong
 			radius $radius_md
 			width PERCENT 0.3

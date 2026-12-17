@@ -1,216 +1,40 @@
-// attract_brand.wui — attract-mode brand splash (Brutalist Poster direction)
-//
-// Static identity frame shown while the game is idle. Swiss/brutalist poster:
-// a full-height red spine on the left edge (the shared signature across all
-// three attract screens), an oversized offset QUAKE / WIRED wordmark in bone,
-// a red index caption, and a bottom rule with drop-in tags + INSERT COIN.
-//
-// Authoring discipline (avoids the (0,0) collapse that killed the old attract
-// screens): the full frame is one resolved row (spine + body + stamp rail), and
-// every text leaf carries `height FIT` + a real width. NEVER leave a flex parent
-// without an explicit cross-axis size.
-//
-// Red spine/index use $poster_red (#e6332b) so the poster reads aggressive-red
-// independent of the active accent palette. Font is $font_sans_bold (the heaviest
-// real display atlas). Tokens: $ink $bone $boneDim $line $font_mono $poster_red.
-
+// Idle screen. The menu takes over on the first input.
 menuDef {
 	name "attract_brand"
 	layer "bg_attract"
-	width FIXED 1.0 height FIXED 1.0
+	width FIXED 1 height FIXED 1
 	fullScreen 1
 	visible 0
-	backcolor $ink   // $ink #0a0908
 	itemDef {
 		name "brand_root"
+		stateTest "ui_menuUp" hideState { 1 }
 		type container
-		direction row
+		direction column
 		width PERCENT 1
 		height PERCENT 1
-		grow 1
-
-	// ── red spine (shared signature; left edge, full height) ─────────
-	itemDef {
-		name "brand_spine"
-		type 0
-		width 0.9vw
-		height PERCENT 1
-		grow 0
-		style 1
-		backcolor $poster_red     // $poster_red #e6332b (accent-independent)
-		decoration
-		visible 1
-	}
-
-	// ── wordmark (oversized, offset-stacked QUAKE / WIRED) ───────────
-	//
-	// Hidden while a menu is up. main.wui draws its OWN hero wordmark in the
-	// same corner, and `backdrop dim` deliberately leaves the reel visible
-	// underneath, so both were painting "QUAKE WIRED" over each other — two
-	// typographic hierarchies competing in one screen. The scrim cannot
-	// separate them: both are foreground text. Standing the reel's wordmark
-	// down leaves the menu one clear identity, and the reel keeps its role as
-	// the moving backdrop plus its right-hand cards and bottom strip.
-	itemDef {
-		name "brand_body"
-		type container
-		direction column
-		width PERCENT 0.741
-		height PERCENT 1
-		grow 0
-		padding 20vh 0 8vh 6.1vw
-
+		alignY center
+		background $poster_shade
+		borderLeft 10px $poster_spine
+		padding 0 $content_padding_x
+		gap $spacing_md
 		itemDef {
-			name "brand_title"
-			type container
-			stateTest "ui_menuUp"
-			hideState { 1 }
-			width 80vw
-			height 40vh
-			direction column
-			gap 0.5vh
-			grow 0
-
+			type container direction row width PERCENT 1 height FIT alignY center grow 0
 			itemDef {
-				name "brand_quake"
-				type 0
-				height 16vh
-				height FIT
-				width PERCENT 1
-				text "QUAKE"
-				textalign 0
-				font $font_sans_bold 150
-				forecolor $bone
-				decoration
-				visible 1
-				grow 0
+				name "brand_title" type container direction column
+				width GROW grow 1 height FIT
+				itemDef { name "hero_title" motion title type 0 width PERCENT 1 height FIXED 31vh text "q3now" font $font_sans_medium 192 fontMaxSize 26vh forecolor $accent decoration visible 1 grow 0 }
+				itemDef { type container height FIXED 4vh grow 0 }
+				itemDef { type 0 height FIT width PERCENT 1 text "Press any key" font $font_mono 16 forecolor $menu_muted decoration visible 1 }
 			}
 			itemDef {
-				name "brand_wired"
-				type 0
-				height 16vh
-				height FIT
-				width PERCENT 1
-				padding 0 3vw          // offset so WIRED sits indented from QUAKE
-				text "WIRED"
-				textalign 0
-				font $font_sans_bold 150
-				forecolor $bone
-				decoration
-				visible 1
-				grow 0
+				name "last_match" type container direction column
+				stateTest "ui_lastMatch" showState { "1" }
+				width FIXED 36vw height FIT padding 3vh 2vw gap 1.5vh
+				background $panelDeep border 1px $menu_edge
+				itemDef { type 0 height FIT width PERCENT 1 text "LAST MATCH" font $font_mono 14 forecolor $accent decoration visible 1 }
+				itemDef { type 0 height FIT width PERCENT 1 text "" bind "ui_matchMap" font $font_sans_medium 34 forecolor $bone decoration visible 1 }
+				itemDef { type 0 height FIT width PERCENT 1 text "" bind "ui_matchStats" font $font_mono 13 forecolor $menu_muted decoration visible 1 }
 			}
 		}
-
-		itemDef { name "gap_brand_rule" type container height FIXED 42.0vh grow 0 }
-
-		itemDef {
-			name "brand_rule"
-			type 0
-			width 86vw
-			height 0.3vh
-			style 1
-			backcolor 0.16 0.14 0.13 1   // $lineBright-ish warm rule
-			decoration
-			visible 1
-		}
-
-		itemDef { name "gap_brand_index" type container height FIXED 4.0vh grow 0 }
-
-		itemDef {
-			// The poster copy below lands on the menu's own action rows
-			// (CAMPAIGN / HOST A MATCH / DEMOS / OPTIONS), so it is stood down
-			// while a menu is up — same call as brand_title above. The reel
-			// keeps its spine, rule and cards, which is what shows through.
-			name "brand_index"
-			stateTest "ui_menuUp"
-			hideState { 1 }
-			type 0
-			width 80vw
-			height 4vh
-			text "01 // STANDALONE VULKAN ARENA COMBAT"
-			textalign 0
-			font $font_mono 17
-			forecolor $attract_ink_hi
-			decoration
-			visible 1
-		}
-
-		itemDef { name "gap_brand_tags" type container height FIXED 7.0vh grow 0 }
-			itemDef { name "gap_before_coin" type container height FIXED 10vh grow 0 }
-
-		itemDef {
-			name "brand_tags"
-			stateTest "ui_menuUp"
-			hideState { 1 }
-			type 0
-			width 80vw
-			height 4vh
-			text "NO SERVER   ·   NO WAITING   ·   DROP IN"
-			textalign 0
-			font $font_mono 15
-			forecolor $attract_ink_lo
-			decoration
-			visible 1
-		}
-
-		itemDef {
-			name "brand_coin"
-			stateTest "ui_menuUp"
-			hideState { 1 }
-			type 0
-			width 40vw
-			height 4vh
-			text "INSERT COIN"
-			textalign 0
-			font $font_mono 17
-			forecolor $poster_red     // poster red
-			decoration
-			visible 1
-		}
-
-		itemDef {
-			name "brand_spec"
-			stateTest "ui_menuUp"
-			hideState { 1 }
-			type 0
-			width 40vw
-			height 4vh
-			text "v0.9  ·  60 TICK  ·  DM"
-			textalign 2
-			font $font_mono 15
-			forecolor $attract_ink_lo
-			decoration
-			visible 1
-		}
-
-	}
-
-	// ── top-right stamp rail ─────────────────────────────────────────
-	itemDef {
-		name "brand_stamp_rail"
-		type container
-		direction column
-		width 25vw
-		height PERCENT 1
-		padding 8vh 5vw 0 0
-		grow 0
-
-		itemDef {
-			name "brand_stamp"
-			type container
-			// Hidden while a menu is up, for the same reason brand_title is: the
-			// right-hand rail's PROFILE card occupies this exact corner.
-			stateTest "ui_menuUp"
-			hideState { 1 }
-			width 20vw
-			height 8vh
-			direction column
-			grow 0
-
-			itemDef { type 0 height 2.5vh width PERCENT 1 text "ARENA/OS" textalign 2 font $font_mono 15 forecolor $attract_ink_hi decoration visible 1 grow 0 }
-			itemDef { type 0 height 2.5vh width PERCENT 1 text "MMXXVI"   textalign 2 font $font_mono 15 forecolor $attract_ink_lo decoration visible 1 grow 0 }
-		}
-	}
 	}
 }

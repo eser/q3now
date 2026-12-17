@@ -18,7 +18,7 @@ typedef struct {
 } ralWebGpuTaaCamera_t;
 
 typedef struct {
-	uint32_t width, height;
+	uint32_t width, height, flashMask;
 	ralWebGpuTaaCamera_t current, previous;
 	float jitterNdc[2];          /* jitter applied to this frame's projection, NDC x right / y up */
 	float currentJitterUv[2];    /* the same jitter in UV units, as the resolve compensates it */

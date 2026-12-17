@@ -318,7 +318,7 @@ static void WiredWeb_DrawGameplayHud( const wiredWebAuthoredCatalog_t *catalog,
 	float left, right, bottom, panelH, healthW, armorW, ammoW;
 	int ammoValue = 0;
 
-	if ( !catalog || !s_hudStateReady || s_hudState.hud2DHidden
+	if ( !catalog || !s_hudStateReady || s_hudState.hudHidden
 			|| s_hudState.sceneHudHidden ) return;
 	hud = &catalog->hud;
 	left = width * hud->leftInsetPercent / 100.0f;

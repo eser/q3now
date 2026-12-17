@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+"""Opt-in Arena17 GPU benchmark. Build wired, its renderers and build-web-client first."""
+import argparse
+import json
+import re
+import statistics
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build"
+CONTENT = BUILD / "browser-content"
+POSE = "453 -873 378 109 0"
+SETTINGS = dict(r_fullscreen=0, r_mode=-1, r_customwidth=1280, r_customheight=720,
+                r_hdr=0, r_hdrDisplay=0, r_hdrAutoExposure=0, r_bloom=0, r_renderScale=1,
+                r_pinShaderTime=1, r_pinFrameTime=1, r_dither=0, r_chromaticAberration=0,
+                r_textureMode="GL_LINEAR_MIPMAP_LINEAR", r_ext_texture_filter_anisotropic=1,
+                r_ext_max_anisotropy=8, r_aa=1, r_swapInterval=0, com_maxfps=0, s_initsound=0,
+                con_notifytime=0, g_minplayers=0, g_autoBots=0, g_gameflags=0, cg_drawHUD=0,
+                cg_fov=90, fixedtime=10, sv_cheats=1, sv_pure=0)
+
+
+def flags(settings):
+    return [arg for k, v in settings.items() for arg in ("+set", k, str(v))]
+
+
+def native_pacing(log, frames):
+    """Only publish percentiles for a complete, contiguous sample window."""
+    values = []
+    offsets = {}
+    for bucket, first, raw in re.findall(r"frame samples v1: bucket=(\d+) first=(\d+) ns=([0-9,]+)", log):
+        if int(first) != offsets.get(bucket, 0):
+            return {}
+        batch = list(map(int, raw.split(",")))
+        offsets[bucket] = int(first) + len(batch)
+        values.extend(batch)
+    if len(values) != frames - 1 or len(values) < 2 or min(values) <= 0:
+        return {}
+    q = statistics.quantiles(values, n=100, method="inclusive")
+    return dict(p95_interval_ms=q[94] / 1e6, p99_interval_ms=q[98] / 1e6)
+
+
+def vulkan_lanes(text):
+    for count, body in re.findall(r"gpu \((\d+)f avg, ms\):(.*)", text):
+        yield int(count), {name: float(value) for name, value in re.findall(r"(\w+)=([\d.]+)", body)}
+
+
+def vulkan_temporal(log):
+    blocks = list(vulkan_lanes(log))
+    frames = sum(n for n, _ in blocks)
+    if not frames:
+        return {}
+    return {key + "_ms": sum(n * lanes[key] for n, lanes in blocks) / frames
+            for key in ("temporal_pre", "temporal_resolve", "temporal_store")
+            if all(key in lanes for _, lanes in blocks)}
+
+
+def vulkan_blocks(text):
+    """Separate the cross-submit gap from GPU work, preserving the full span."""
+    rows, split = [], []
+    for n, lanes in vulkan_lanes(text):
+        if "submit_gap" in lanes:
+            split.append(dict(frames=n, span_ms=lanes["total"], submit_gap_ms=lanes["submit_gap"],
+                              scene_tail_ms=lanes["scene_tail"], present_prep_ms=lanes["present_prep"]))
+        rows.append((n, lanes["total"] - lanes.get("submit_gap", 0)))
+    if split and len(split) != len(rows):
+        raise RuntimeError("Vulkan submission layout changed during measurement")
+    return rows, split
+
+
+def vulkan_pacing(log, samples):
+    """Keep renderer start-to-start spikes separate from engine intervals."""
+    rows = re.findall(r"vkPacing v1: frames=(\d+) over4ms=(\d+) dominant=acquire:(\d+),"
+                      r"slot_wait:(\d+),submit:(\d+),present:(\d+),other:(\d+) ", log)
+    if not rows:
+        return {}
+    names = ("acquire", "slot_wait", "submit", "present", "other")
+    counts = dict.fromkeys(names, 0)
+    intervals = 0
+    for i, row in enumerate(rows):
+        frames, spikes, *dominant = map(int, row)
+        if frames != (200 if i else 199) or sum(dominant) != spikes or spikes > frames:
+            raise RuntimeError("Vulkan pacing bucket contains invalid or pre-roll intervals")
+        intervals += frames
+        for key, count in zip(names, dominant):
+            counts[key] += count
+    if intervals != samples - 1:
+        raise RuntimeError("Incomplete Vulkan pacing window")
+    return dict(renderer_intervals=intervals, renderer_over4ms=sum(counts.values()),
+                renderer_over4ms_dominant=counts)
+
+
+def vulkan_slot_wait(log, samples):
+    """Report CPU wait only for a complete window of valid frame samples."""
+    blocks = re.findall(r"vk perf v2: .*?count=(\d+) valid=(\d+) .*?main_slot_wait_total_us=(\d+)", log)
+    if not samples or sum(int(n) for n, _, _ in blocks) != samples:
+        return None
+    if any(n != valid for n, valid, _ in blocks):
+        return None
+    return sum(int(t) for _, _, t in blocks) / (1000 * samples)
+
+
+def native(args, api, out, settings, actions):
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        install = args.install
+        if not install and sys.platform == "darwin":
+            install = home / "fixture.app"
+            (install / "Contents").mkdir(parents=True)
+            for folder in ("Resources", "MacOS"):
+                (install / "Contents" / folder).symlink_to(args.engine.resolve().parent)
+        base = home / "base"
+        (base / "screenshots").mkdir(parents=True)
+        (base / "pax01.sw3z").symlink_to((CONTENT / "pax01.sw3z").resolve(strict=True))
+        commands = [f"set {k} {settings.pop(k)}" for k in (
+            "con_notifytime", "g_minplayers", "g_autoBots", "g_gameflags", "cg_drawHUD",
+            "cg_drawGun", "cg_fov", "fixedtime", "sv_cheats", "com_maxfps")]
+        if api == "vulkan" and args.vk_split is not None:
+            commands.append(f"set r_vkSplitPresent {args.vk_split}")
+        commands.extend(["set attract_enabled 0", "map arena17", "waitForMap", "wait 180"])
+        for command, delay in actions:
+            commands.extend([command, f"wait {delay}"])
+        commands.extend(["screenshot bench png silent", "wait 30", "log renderer.timing debug",
+                         "set r_gpuSpeeds 1", "set r_vkDebugTiming 1", "set com_perfTrace 1",
+                         f"wait {args.frames}", "set com_perfTrace 0", "wait 12",
+                         "set r_gpuSpeeds 0", "set r_vkDebugTiming 0", "-attack", "wiredFxStats",
+                         "wait 10", "quit"])
+        (base / "bench.cfg").write_text("\n".join(commands) + "\n")
+        settings = dict(fs_installpath=install or BUILD, fs_homepath=home, cl_renderer=api, **settings)
+        settings.update(r_customwidth=1280 // args.scale, r_customheight=720 // args.scale,
+                        net_port=0,
+                        com_automated=1, com_noHardReboot=1, com_maxfpsUnfocused=0, log_file_severity="DEBUG")
+        log = out / "log"
+        with log.open("w") as stream:
+            subprocess.run([args.engine.resolve(), *flags(settings), "+exec", "bench.cfg"],
+                           cwd=BUILD, stdout=stream, stderr=subprocess.STDOUT, timeout=120, check=True)
+        (out / "frame.png").write_bytes((base / "screenshots/bench.png").read_bytes())
+    text = log.read_text(errors="replace")
+    if api == "metal":
+        rows = [(int(n), int(ns) / int(n) / 1e6) for n, ns in re.findall(
+            r"metal gpu timeline v1: frames=200 samples=(\d+) .*?execution_ns=(\d+)", text) if int(n)]
+    else:
+        rows, split = vulkan_blocks(text)
+        (out / "submission.json").write_text(json.dumps(split, indent=2) + "\n")
+    intervals = re.findall(r"frame intervals v1: bucket=\d+ count=(\d+) invalid=0 total_ns=(\d+)", text)
+    if sum(int(n) for n, _ in intervals) != args.frames - 1:
+        raise RuntimeError(f"Incomplete frame intervals in {log}")
+    return rows, (args.frames - 1) * 1e9 / sum(int(ns) for _, ns in intervals)
+
+
+def webgpu_presentation(events):
+    # Browser UI and benchmark renderers have separate presentation streams.
+    # Use feedback timestamps from the renderer that emitted both marks.
+    start, end = ([e for e in events if e["name"] == name] for name in ("wired-start", "wired-end"))
+    if len(start) != 1 or len(end) != 1 or start[0]["pid"] != end[0]["pid"]:
+        raise RuntimeError("Missing or ambiguous benchmark trace markers")
+    first, last = start[0]["ts"], end[0]["ts"]
+    times = sorted({e["ts"] for e in events if e["name"] == "SwapEndToPresentationCompositorFrame"
+                    and e["pid"] == start[0]["pid"] and first <= e["ts"] < last})
+    if len(times) < 3:
+        raise RuntimeError("Insufficient compositor presentation feedback")
+    gaps = [(b - a) / 1000 for a, b in zip(times, times[1:])]
+    median = statistics.median(gaps)
+    return dict(presentations=len(times), presented_fps=len(times) * 1e6 / (last - first),
+                median_present_ms=median, p95_present_ms=statistics.quantiles(gaps, n=100, method="inclusive")[94],
+                max_present_ms=max(gaps), long_intervals=sum(g > 1.5 * median for g in gaps))
+
+
+def browser(args, api, out, settings, actions):
+    # Browser defaults already specify window size and sv_pure. No swapchain cvar.
+    for key in ("r_fullscreen", "r_mode", "r_customwidth", "r_customheight", "sv_pure", "r_swapInterval",
+                "r_ext_texture_filter_anisotropic", "r_ext_max_anisotropy"):
+        settings.pop(key)
+    settings["com_maxfps"] = args.webgpu_fps_limit
+    launch = flags(settings)
+    if args.arena1:
+        launch.extend(["+map", "arena1"])
+    options = dict(args=launch, actions=actions, frames=args.frames,
+                   arena1=args.arena1, motion=out.parent.name.startswith("motion"),
+                   framesInFlight=args.webgpu_frames_in_flight, throughput=args.webgpu_throughput,
+                   windowed=args.webgpu_windowed)
+    done = threading.Event()
+    assets = json.loads((CONTENT / "manifest.json").read_text())["assets"]
+    allowed = {"/build/browser-content/" + a["url"].removeprefix("./") for a in assets}
+    allowed.update(["/build/browser-content/manifest.json", "/build/wired_web_client.mjs",
+                    "/build/wired_web_client.wasm", "/tests/ral_gpu_benchmark.mjs"])
+    allowed.update("/" + str(p.relative_to(ROOT)) for p in (ROOT / "code").rglob("*.mjs"))
+
+    class Handler(SimpleHTTPRequestHandler):
+        def end_headers(self):
+            self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+            self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+            super().end_headers()
+
+        def log_message(self, *values):
+            pass
+
+        def do_GET(self):
+            if self.path in allowed:
+                return super().do_GET()
+            if self.path == "/":
+                data = b'<style>body{margin:0;overflow:hidden}</style><canvas width="1280" height="720"></canvas><pre></pre><script type="module" src="/tests/ral_gpu_benchmark.mjs"></script><img src="/hold">'
+            elif self.path == "/options":
+                data = json.dumps(options).encode()
+            elif self.path == "/hold":
+                done.wait(100)
+                data = b""
+            else:
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html" if self.path == "/" else "application/json")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            size = int(self.headers.get("Content-Length", "0"))
+            if self.path not in ("/image", "/result") or not 0 < size < 8_000_000:
+                return self.send_error(400)
+            target = out / ("frame.png" if self.path == "/image" else "timestamps.json")
+            target.write_bytes(self.rfile.read(size))
+            self.send_response(204)
+            self.end_headers()
+            if self.path == "/result":
+                done.set()
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), lambda *a: Handler(*a, directory=ROOT)) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with (out / "log").open("w") as log:
+            url = f"http://127.0.0.1:{server.server_port}/"
+            if args.webgpu_windowed:
+                with tempfile.TemporaryDirectory() as profile:
+                    subprocess.run(["node", ROOT / "tests/ral_webgpu_window.mjs", args.chrome,
+                                    profile, url, out / "presentation.json"], stderr=log,
+                                   timeout=105, check=True)
+            else:
+                subprocess.run([args.chrome, "--headless", "--enable-unsafe-webgpu", "--enable-gpu",
+                                "--use-angle=metal", "--disable-frame-rate-limit", "--disable-gpu-vsync",
+                                "--enable-logging=stderr", "--dump-dom", url],
+                               stderr=log, stdout=subprocess.DEVNULL, timeout=110, check=True)
+        server.shutdown()
+    if not done.is_set():
+        raise RuntimeError(f"WebGPU timeout, see {out / 'log'}")
+    result = json.loads((out / "timestamps.json").read_text())
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    ns = result["gpuNs"]
+    if len(ns) != args.frames or any(t <= 0 for t in ns):
+        raise RuntimeError("Incomplete WebGPU timestamp series")
+    return [(200, statistics.mean(ns[i:i+200]) / 1e6) for i in range(0, len(ns), 200)], result["fps"]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine", type=Path, default=BUILD / "wired.arm64")
+    parser.add_argument("--install", type=Path)
+    parser.add_argument("--chrome", default="chrome-headless-shell")
+    parser.add_argument("--scale", type=int, choices=(1, 2), default=1, help="Native display pixel scale")
+    parser.add_argument("--vk-split", type=int, choices=(0, 1),
+                        help="Override Vulkan split submission for a pacing comparison")
+    parser.add_argument("--webgpu-frames-in-flight", type=int, choices=(1, 2), default=2)
+    parser.add_argument("--webgpu-fps-limit", type=int, default=0, help="Browser com_maxfps (0 for uncapped)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--webgpu-windowed", action="store_true",
+                      help="Run visible Chromium with normal vsync and compositor feedback")
+    mode.add_argument("--webgpu-throughput", action="store_true",
+                        help="Measure offscreen WebGPU submission capacity independently of display refresh")
+    parser.add_argument("--arena1", action="store_true", help="WebGPU warm cache and moving shadow pairs")
+    parser.add_argument("--frames", type=int, default=600)
+    parser.add_argument("--apis", nargs="+", choices=["metal", "vulkan", "webgpu"], default=["metal", "vulkan", "webgpu"])
+    parser.add_argument("--out", type=Path, default=BUILD / "ral-gpu-benchmark")
+    args = parser.parse_args()
+    if args.webgpu_windowed and "headless-shell" in Path(args.chrome).name:
+        parser.error("--webgpu-windowed requires --chrome pointing to a desktop Chromium browser")
+    if args.webgpu_fps_limit < 0:
+        parser.error("Use a nonnegative FPS limit")
+    if args.frames < 200 or args.frames % 200:
+        parser.error("Use a positive multiple of 200 frames")
+    args.out.mkdir(parents=True, exist_ok=True)
+    report = {}
+    (args.out / "gpu.json").write_text("{}\n")
+    if args.arena1 and args.apis != ["webgpu"]:
+        parser.error("Use --apis webgpu for --arena1 and shadow-cache-benchmark.py for native")
+    scenes = ("on1", "on2", "motion1", "motion2") if args.arena1 else ("fx", "static")
+    for scene in scenes:
+        settings = dict(SETTINGS, cg_drawGun=int(scene == "fx"), r_pinFrameTime=int(scene != "fx"))
+        actions = [["setviewpos 488 -968 354 110 0", 160], ["viewpos", 8]]
+        if scene == "fx":
+            actions[1:] = [["viewpos; give all; weapon 2", 120], ["+attack", 4]]
+        if args.arena1:
+            moving = scene.startswith("motion")
+            for key in ("r_hdr", "r_hdrDisplay", "r_renderScale", "r_textureMode"):
+                settings.pop(key)
+            settings.update(r_gpuSpeeds=1, r_lightCache=int(not moving), r_ao=0, r_opticalSpread=0)
+            dynamic = {k: settings.pop(k) for k in list(settings) if k.startswith("cg_")}
+            dynamic.update(cg_thirdPerson=1, cg_thirdPersonRange=115, cg_thirdPersonAngle=25,
+                           r_dlightShadowTest=300, r_dlightShadowTestHeight=55, r_dlightShadowTestN=2,
+                           r_dlightShadowProfile=1, r_dlightShadows=1, r_dlightShadowK=4,
+                           r_csm=0, r_shadows=int(moving))
+            actions = [["log renderer debug; set r_lightCache 0; " +
+                        "; ".join(f"set {k} {v}" for k, v in dynamic.items()), 30],
+                       ["set r_lightCache 1", 30], ["setviewpos 900 1432 50 96 32", 160], ["viewpos", 8]]
+            if moving:
+                actions.append(["set r_dlightShadowTestN 4", 12])
+                actions.extend([f"set r_dlightShadowTestHeight {40+8*abs(i%50-25)}", 1] for i in range(100))
+            else:
+                actions.append(["set r_shadowModels 0; set r_shadowCasterCull 1; set r_dlightShadows 0", 12])
+        for api in args.apis:
+            out = args.out / scene / api
+            out.mkdir(parents=True, exist_ok=True)
+            for filename in ("frame.png", "timestamps.json"):
+                (out / filename).unlink(missing_ok=True)
+            run = browser if api == "webgpu" else native
+            rows, fps = run(args, api, out, settings.copy(), actions)
+            log = (out / "log").read_text(errors="replace")
+            pose = "846 1478 86 70 18" if args.arena1 else POSE
+            if args.arena1 and "mapname=maps/arena1.bsp" not in log:
+                raise RuntimeError(f"Missing arena1 in {out}")
+            if not re.search(re.escape(pose) + r"\s*$", log, re.M) or struct.unpack(">II", (out / "frame.png").read_bytes()[16:24]) != (1280, 720):
+                raise RuntimeError(f"Camera or resolution mismatch in {out}")
+            if len(rows) != args.frames // 200 or any(ms <= 0 for _, ms in rows):
+                raise RuntimeError(f"Missing GPU timestamps in {out}: {rows}")
+            fx = re.search(r"flash candidates=(\d+) submitted=(\d+) .*?hybrid=(\d+)", log)
+            if scene == "fx" and (not fx or int(fx[3]) == 0 or "loadFailures=0" not in log):
+                raise RuntimeError(f"Missing FX work in {out}")
+            samples = sum(n for n, _ in rows)
+            report[scene + "/" + api] = dict(samples=samples, blocks=rows, fps=fps,
+                gpu_ms=sum(n * ms for n, ms in rows) / samples, hybrid=int(fx[3]) if fx else 0,
+                dropped_events=sum(map(int, re.findall(r"droppedEvents=(\d+)", log))))
+            if api != "webgpu":
+                report[scene + "/" + api].update(native_pacing(log, args.frames))
+            if api == "webgpu":
+                timing = json.loads((out / "timestamps.json").read_text())
+                entry = report[scene + "/" + api]
+                depths = timing["depths"]
+                if len(depths) != samples or any(n not in range(1, args.webgpu_frames_in_flight + 1) for n in depths):
+                    raise RuntimeError("Invalid WebGPU in-flight frame count")
+                entry["fps_limit"] = args.webgpu_fps_limit
+                entry["peak_in_flight"] = max(depths)
+                entry["overlap_samples"] = depths.count(2)
+                if args.webgpu_windowed:
+                    entry.update(webgpu_presentation(json.loads((out / "presentation.json").read_text())))
+                    entry["submission_fps"] = entry.pop("fps")
+                if args.webgpu_throughput:
+                    entry["offscreen_submits_per_second"] = entry.pop("fps")
+                else:
+                    entry["animation_callbacks"] = timing["callbacks"]
+                entry["client_to_submit_ms"] = statistics.mean(timing["clientToSubmitMs"])
+                entry["p95_interval_ms"] = statistics.quantiles(timing["intervalsMs"], n=100)[94]
+                entry["tick_to_submit_ms"] = statistics.mean(timing["tickToSubmitMs"])
+                entry["timestamp_readback_ms"] = statistics.mean(timing["readbackMs"])
+            if api == "vulkan":
+                split = json.loads((out / "submission.json").read_text())
+                entry = report[scene + "/" + api]
+                entry.update(vulkan_temporal(log))
+                entry.update(vulkan_pacing(log, samples))
+                entry["split_timestamps"] = bool(split)
+                if args.vk_split is not None and bool(args.vk_split) != bool(split):
+                    raise RuntimeError("Vulkan submission mode did not match the request")
+                wait = vulkan_slot_wait(log, samples)
+                if wait is not None:
+                    entry["main_slot_wait_ms"] = wait
+                if split:
+                    for key in ("span_ms", "submit_gap_ms", "scene_tail_ms", "present_prep_ms"):
+                        entry[key] = sum(block[key] * block["frames"] for block in split) / samples
+            print(scene, api, report[scene + "/" + api], flush=True)
+            (args.out / "gpu.json").write_text(json.dumps(report, indent=2) + "\n")
+
+
+if __name__ == "__main__":
+    main()

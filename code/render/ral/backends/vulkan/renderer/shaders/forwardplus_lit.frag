@@ -6,10 +6,7 @@
 //
 // Computes the fragment's screen tile from gl_FragCoord, reads that tile's light-
 // index list (the tile-classification compute's output SSBO), and for EACH light
-// sums the SAME per-light contribution the PMLIGHT additive pass computes — the
-// falloff + classic-Phong BRDF are BYTE-COPIED from light_frag.tmpl:344-355,427-453
-// (the equivalence basis). Only the COMBINATION differs (in-shader sum vs PMLIGHT's
-// additive-FBO accumulate). The base colour is the single diffuse texture (role 0),
+// evaluates the same surface lighting as the portable paths. The base colour is
 // the SAME `base` light_frag uses — NOT a lightmap modulate (the additive dlight
 // pass adds `(base*diffuse + spec)*intens`; the lightmap is the base pass's job).
 //
@@ -52,7 +49,7 @@ layout(set = 1, binding = 1) uniform sampler   wired_bindless_samplers[];
 struct Light {
 	vec4 posRadius;   // xyz = world origin, w = radius
 	vec4 color;       // rgb = linear color, w = 1/r^2 falloff (== lightColorRadius.w)
-	vec4 posRadius2;  // xyz = tube endpoint, w = isLine
+	vec4 posRadius2;  // point: x = shadow slot + 1 or zero. Tube/spot: xyz = endpoint/direction.
 };
 layout(std430, set = 2, binding = 4) readonly buffer TileLights {
 	uint tileLights[];   // per tile: [count, idx0, ...] stride TILELIGHT_STRIDE
@@ -132,6 +129,7 @@ layout(location = 3) in vec3 world_view;
 
 layout(location = 0) out vec4 out_color;
 
+#include "../../../../core/ral_hybrid_light.glsl"
 #include "colorspace.glsl"
 #include "advanced_fog.glsl"
 
@@ -139,32 +137,30 @@ layout(location = 0) out vec4 out_color;
 // pass computes (byte-for-byte light_frag.tmpl:350-355 intens + 427-453 base*diffuse+spec).
 // Shared by BOTH the screen-tile loop (runtime dlights) and the world-cluster loop
 // (static lights) so their per-light math is identical — the only difference is which
-// index list drives them (screen tile vs world cell). The compiler inlines this, so the
-// tile loop's output is instruction-identical to the previous inline form.
+// index list drives them (screen tile vs world cell).
 vec3 fp_light_contrib( uint li, vec3 Np, vec3 nV, vec4 base, vec3 world_pos ) {
 	Light L = dlights[ li ];
-	vec3  Lvec   = L.posRadius.xyz - world_pos;
-	float falloff = L.color.w;   // 1/r^2
-	float intensFactor = 1.0 - dot( Lvec, Lvec ) * falloff;
-	if ( intensFactor <= 0.0 )
-		return vec3( 0.0 );
-	vec3 intens = L.color.rgb * intensFactor;
-
-	vec3 nL = normalize( Lvec );
-	float diffuse = max( dot( Np, nL ), 0.0 );
-	float specFactor = max( dot( Np, normalize( nL + nV ) ), 0.0 );
-	vec4 spec = vec4( pow( specFactor, 10.0 ) * 0.25 ) * base * 0.8;
+	vec3 contribution = wired_surface_light(L.posRadius, L.color, L.posRadius2,
+		world_pos, Np, nV, base.rgb, vec3(-1.0));
 
 	// Omni shadow: only budgeted shadow-casting lights are occluded; others ×1.0.
 	float occ = 1.0;
+	// Resolve the common point case once per light at upload. Tube and
+	// spot records need all three endpoint components.
+	if ( L.posRadius2.w == 0.0 ) {
+		int slot = int( L.posRadius2.x ) - 1;
+		if ( slot >= 0 && slot < int( shadowMeta.x ) )
+			occ = dlightShadowOcclusion( world_pos, world_pos - L.posRadius.xyz, slot );
+		return contribution * occ;
+	}
 	int numShadowLights = int( shadowMeta.x + 0.5 );
 	for ( int s = 0; s < numShadowLights; s++ ) {
 		if ( shadowLights[s].y > 0.5 && uint( shadowLights[s].x + 0.5 ) == li ) {
-			occ = dlightShadowOcclusion( world_pos, -Lvec, s );   // -Lvec = light→fragment
+			occ = dlightShadowOcclusion( world_pos, world_pos - L.posRadius.xyz, s );
 			break;
 		}
 	}
-	return ( base.rgb * diffuse + spec.rgb ) * intens * occ;
+	return contribution * occ;
 }
 
 void main() {

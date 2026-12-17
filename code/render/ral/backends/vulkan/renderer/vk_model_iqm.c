@@ -654,7 +654,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 			LL( anim->name );
 			LL( anim->first_frame );
 			LL( anim->num_frames );
-			LL( anim->framerate );
+			anim->framerate = LittleFloat( anim->framerate );
 			LL( anim->flags );
 
 			if( anim->name >= header->num_text || !isfinite( anim->framerate )
@@ -682,16 +682,16 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		for( i = 0; i < header->num_joints; i++, joint++ ) {
 			LL( joint->name );
 			LL( joint->parent );
-			LL( joint->translate[0] );
-			LL( joint->translate[1] );
-			LL( joint->translate[2] );
-			LL( joint->rotate[0] );
-			LL( joint->rotate[1] );
-			LL( joint->rotate[2] );
-			LL( joint->rotate[3] );
-			LL( joint->scale[0] );
-			LL( joint->scale[1] );
-			LL( joint->scale[2] );
+			joint->translate[0] = LittleFloat( joint->translate[0] );
+			joint->translate[1] = LittleFloat( joint->translate[1] );
+			joint->translate[2] = LittleFloat( joint->translate[2] );
+			joint->rotate[0] = LittleFloat( joint->rotate[0] );
+			joint->rotate[1] = LittleFloat( joint->rotate[1] );
+			joint->rotate[2] = LittleFloat( joint->rotate[2] );
+			joint->rotate[3] = LittleFloat( joint->rotate[3] );
+			joint->scale[0] = LittleFloat( joint->scale[0] );
+			joint->scale[1] = LittleFloat( joint->scale[1] );
+			joint->scale[2] = LittleFloat( joint->scale[2] );
 
 			if( joint->parent < -1 || joint->parent >= i
 				|| joint->name >= header->num_text
@@ -720,26 +720,26 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		for( i = 0; i < header->num_poses; i++, pose++ ) {
 			LL( pose->parent );
 			LL( pose->mask );
-			LL( pose->channeloffset[0] );
-			LL( pose->channeloffset[1] );
-			LL( pose->channeloffset[2] );
-			LL( pose->channeloffset[3] );
-			LL( pose->channeloffset[4] );
-			LL( pose->channeloffset[5] );
-			LL( pose->channeloffset[6] );
-			LL( pose->channeloffset[7] );
-			LL( pose->channeloffset[8] );
-			LL( pose->channeloffset[9] );
-			LL( pose->channelscale[0] );
-			LL( pose->channelscale[1] );
-			LL( pose->channelscale[2] );
-			LL( pose->channelscale[3] );
-			LL( pose->channelscale[4] );
-			LL( pose->channelscale[5] );
-			LL( pose->channelscale[6] );
-			LL( pose->channelscale[7] );
-			LL( pose->channelscale[8] );
-			LL( pose->channelscale[9] );
+			pose->channeloffset[0] = LittleFloat( pose->channeloffset[0] );
+			pose->channeloffset[1] = LittleFloat( pose->channeloffset[1] );
+			pose->channeloffset[2] = LittleFloat( pose->channeloffset[2] );
+			pose->channeloffset[3] = LittleFloat( pose->channeloffset[3] );
+			pose->channeloffset[4] = LittleFloat( pose->channeloffset[4] );
+			pose->channeloffset[5] = LittleFloat( pose->channeloffset[5] );
+			pose->channeloffset[6] = LittleFloat( pose->channeloffset[6] );
+			pose->channeloffset[7] = LittleFloat( pose->channeloffset[7] );
+			pose->channeloffset[8] = LittleFloat( pose->channeloffset[8] );
+			pose->channeloffset[9] = LittleFloat( pose->channeloffset[9] );
+			pose->channelscale[0] = LittleFloat( pose->channelscale[0] );
+			pose->channelscale[1] = LittleFloat( pose->channelscale[1] );
+			pose->channelscale[2] = LittleFloat( pose->channelscale[2] );
+			pose->channelscale[3] = LittleFloat( pose->channelscale[3] );
+			pose->channelscale[4] = LittleFloat( pose->channelscale[4] );
+			pose->channelscale[5] = LittleFloat( pose->channelscale[5] );
+			pose->channelscale[6] = LittleFloat( pose->channelscale[6] );
+			pose->channelscale[7] = LittleFloat( pose->channelscale[7] );
+			pose->channelscale[8] = LittleFloat( pose->channelscale[8] );
+			pose->channelscale[9] = LittleFloat( pose->channelscale[9] );
 			if ( pose->parent != ((iqmJoint_t *)((byte *)header
 					+ header->ofs_joints))[i].parent || ( pose->mask & ~0x3ffu )
 					|| !IQM_Finite( pose->channeloffset, 10 )
@@ -794,12 +794,12 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		bounds = (iqmBounds_t *) ((byte *) header + header->ofs_bounds);
 		for(i = 0; i < header->num_frames; i++)
 		{
-			LL(bounds->bbmin[0]);
-			LL(bounds->bbmin[1]);
-			LL(bounds->bbmin[2]);
-			LL(bounds->bbmax[0]);
-			LL(bounds->bbmax[1]);
-			LL(bounds->bbmax[2]);
+			bounds->bbmin[0] = LittleFloat( bounds->bbmin[0] );
+			bounds->bbmin[1] = LittleFloat( bounds->bbmin[1] );
+			bounds->bbmin[2] = LittleFloat( bounds->bbmin[2] );
+			bounds->bbmax[0] = LittleFloat( bounds->bbmax[0] );
+			bounds->bbmax[1] = LittleFloat( bounds->bbmax[1] );
+			bounds->bbmax[2] = LittleFloat( bounds->bbmax[2] );
 			if ( !IQM_Finite( bounds->bbmin, 3 )
 					|| !IQM_Finite( bounds->bbmax, 3 ) ) return qfalse;
 
@@ -1553,9 +1553,10 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 	}
 
 #ifdef USE_PMLIGHT
-	// Per-pixel dynamic lights: gather the lights that reach this model (a model with no
-	// stored bounds takes every light) and queue one lit surface per light below.
-	if ( r_dynamiclight->integer && ( !personalModel || tr.viewParms.portalView != PV_NONE ) ) {
+	// GPU skinning evaluates direct lights in the material pass. Only CPU
+	// tessellation needs the additive lists and Forward+ union.
+	if ( !(data->vk_gpu_skinning && data->num_poses > 0) && r_dynamiclight->integer
+			&& ( !personalModel || tr.viewParms.portalView != PV_NONE ) ) {
 		R_TransformDlights( tr.viewParms.num_dlights, tr.viewParms.dlights, &tr.or );
 		for ( n = 0; n < tr.viewParms.num_dlights; n++ ) {
 			dlight_t *dl = &tr.viewParms.dlights[ n ];
@@ -1571,8 +1572,16 @@ void R_AddIQMSurfaces( trRefEntity_t *ent ) {
 	fogNum = R_ComputeIQMFogNum( data, ent );
 
 	for ( i = 0 ; i < data->num_surfaces ; i++ ) {
+		if ( (ent->e.renderfx & WIRED_RF_IQM_SURFACE) && ent->e.skinNum != i ) {
+			surface++;
+			continue;
+		}
+		const cmSkin_t *atlas = ent->e.characterSkin && ri.GetCharacterSkin
+			? ri.GetCharacterSkin( ent->e.characterSkin ) : NULL;
 		if(ent->e.customShader)
 			shader = R_GetShaderByHandle( ent->e.customShader );
+		else if ( atlas && atlas->singlePath && atlas->fallbackShader )
+			shader = R_GetShaderByHandle( atlas->fallbackShader );
 		else if(ent->e.customSkin > 0 && ent->e.customSkin < tr.numSkins)
 		{
 			skin = R_GetSkinByHandle(ent->e.customSkin);
@@ -1801,8 +1810,17 @@ void RB_IQMSurfaceAnim( const surfaceType_t *surface ) {
 		// The exact path intercepts before ordinary UBO/ring/pipeline state is
 		// touched. A pre-emission rejection falls back to the unchanged ordinary
 		// draw; a completed exact segment returns true and is never replayed.
-		temporalExactDrawn = vk_temporal_iqm_draw_exact( data, surf,
-			ordinaryImage, (const float (*)[4])boneMatsGpu, mvp );
+		// Keep the rig's normal and ORM maps under a character albedo override.
+		const shader_t *material = backEnd.currentEntity->e.characterSkin
+			&& !backEnd.currentEntity->e.customShader ? surf->shader : tess.shader;
+		const shaderStage_t *stage = material ? material->stages[0] : NULL;
+		image_t *normalMap = stage ? stage->bundle[2].image[0] : NULL;
+		image_t *ormMap = stage ? stage->bundle[3].image[0] : NULL;
+		temporalExactDrawn = qfalse;
+		if ( !ormMap && !(backEnd.currentEntity->e.renderfx & WIRED_RF_IQM_TINT) ) {
+			temporalExactDrawn = vk_temporal_iqm_draw_exact( data, surf,
+				ordinaryImage, (const float (*)[4])boneMatsGpu, mvp );
+		}
 		if ( !temporalExactDrawn ) {
 			vk_draw_iqm_gpu(
 				data->ral_vertex_buffer,
@@ -1812,7 +1830,9 @@ void RB_IQMSurfaceAnim( const surfaceType_t *surface ) {
 				boneMatsGpu,
 				data->num_poses,
 				ordinaryImage->ralDescriptor,
-				mvp );
+				normalMap ? normalMap->ralDescriptor : NULL,
+				ormMap ? ormMap->ralDescriptor : NULL,
+				mvp, data->bounds ? data->bounds + 6 * normalizedFrame : NULL );
 		}
 
 		// Shadow caster capture. This GPU-skin path returns before tess.xyz is
@@ -1830,7 +1850,6 @@ void RB_IQMSurfaceAnim( const surfaceType_t *surface ) {
 			surf->num_triangles * 3,
 			boneMatsGpu,
 			data->num_poses,
-			backEnd.or.modelMatrix,
 			data->bounds ? data->bounds + 6 * frame : NULL );
 
 		return; // skip CPU tessellation

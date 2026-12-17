@@ -695,6 +695,8 @@ void 	Cvar_WriteVariables( fileHandle_t f, qboolean writeAll );
 // with the archive flag set to true. When writeAll is qtrue every CVar
 // is written (used by "writeconfig -f").
 
+void wired_server_override( const char *name, const char *value );
+void wired_server_restore_overrides( void );
 cvar_t *Cvar_FindVarPublic( const char *var_name );
 // public wrapper around the internal Cvar_FindVar hash lookup — used by
 // the help system.  Returns NULL if not found.
@@ -1028,6 +1030,10 @@ qboolean FS_isProprietary( const char *pak );
 qboolean FS_ComparePaks( char *neededpaks, int len, qboolean dlstring );
 
 void FS_Rename( const char *from, const char *to );
+#ifdef _WIN32
+qboolean wired_win_replace_file( const char *src, const char *dest );
+#endif
+qboolean wired_fs_publish( const char *path, const void *data, size_t bytes );
 
 void FS_Remove( const char *osPath );
 void FS_HomeRemove( const char *homePath );
@@ -1291,6 +1297,7 @@ extern clProfile_t cl_prof;
 } while (0)
 
 extern	int		com_frameTime;
+extern	int64_t		com_frameTimeUsec;
 
 #ifndef HEADLESS
 extern	qboolean	gw_minimized;
@@ -1440,6 +1447,9 @@ unsigned int Com_TouchMemory( void );
 // commandLine should not include the executable name (argv[0])
 void Com_Init( char *commandLine );
 void Com_FrameInit( void );
+#ifndef HEADLESS
+int wired_client_frame_limit( void );
+#endif
 void Com_Frame( qboolean noDelay );
 
 // Register an optional callback that prints a GPU-memory section in /meminfo.
@@ -1475,6 +1485,8 @@ qboolean CL_Disconnect( struct clientApp_s *app, qboolean showMainMenu );
  * Returns qtrue only when the focused app is in a connection/loading state. */
 qboolean CL_DeferLoadingErrorPopup( struct clientApp_s *app, const char *message );
 void CL_Shutdown( const char *finalmsg, qboolean quit );
+void wired_sample_late_motion( void );
+int wired_client_frame_start( int intervalUs, int periodUs );
 void CL_Frame( int msec, int realMsec );
 void CL_DownloadsComplete_Tick( void ); /* advance one phase of the async load state machine */
 qboolean CL_GameCommand( void );

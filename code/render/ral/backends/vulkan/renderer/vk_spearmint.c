@@ -9,7 +9,7 @@ Adds:
   * Enhanced fog system — fogType_t + portable per-draw UBO state via
     vk_update_fog_uniform.
   * Halo scene entries, rendered through the existing flare pipeline.
-  * DrawRotatedPic / SetClipRegion 2D-rendering entry points.
+  * DrawRotatedPic 2D-rendering entry points.
 
 Halo functionality remains gated on FEAT_HALO; enhanced fog is permanent.
 */
@@ -331,47 +331,9 @@ void RB_AddHaloFlares( void ) {
 
 
 /* ===========================================================================
- * DrawRotatedPic / SetClipRegion
+ * DrawRotatedPic
  * ===========================================================================
  */
-
-void RE_SetClipRegion( const float *region ) {
-	setClipRegionCommand_t *cmd;
-
-	if ( !tr.registered ) {
-		return;
-	}
-
-	cmd = R_GetCommandBuffer( sizeof( *cmd ) );
-	if ( !cmd ) {
-		return;
-	}
-	cmd->commandId = RC_SET_CLIP_REGION;
-	if ( region ) {
-		float corners[4][2] = {
-			{ region[0], region[1] }, { region[0] + region[2], region[1] },
-			{ region[0] + region[2], region[1] + region[3] },
-			{ region[0], region[1] + region[3] }
-		};
-		float minX, minY, maxX, maxY;
-		for ( int corner = 0; corner < 4; corner++ )
-			RE_TransformUiPoint( &corners[corner][0], &corners[corner][1] );
-		minX = maxX = corners[0][0]; minY = maxY = corners[0][1];
-		for ( int corner = 1; corner < 4; corner++ ) {
-			if ( corners[corner][0] < minX ) minX = corners[corner][0];
-			if ( corners[corner][0] > maxX ) maxX = corners[corner][0];
-			if ( corners[corner][1] < minY ) minY = corners[corner][1];
-			if ( corners[corner][1] > maxY ) maxY = corners[corner][1];
-		}
-		cmd->hasRegion = qtrue;
-		cmd->x = minX; cmd->y = minY;
-		cmd->w = maxX - minX; cmd->h = maxY - minY;
-	} else {
-		cmd->hasRegion = qfalse;
-		cmd->x = cmd->y = cmd->w = cmd->h = 0.0f;
-	}
-}
-
 
 void RE_RotatedPic( float x, float y, float w, float h,
 	float s1, float t1, float s2, float t2, float angle, qhandle_t hShader )

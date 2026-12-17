@@ -11,12 +11,15 @@
 #ifndef WIRED_RAL_VULKAN_BRIDGE_H
 #define WIRED_RAL_VULKAN_BRIDGE_H
 
+#include "../../core/ral_presentation_policy.h"
 #include "../../core/ral.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
+uint32_t wired_vk_display_delay( ralSwapchain_t *swapchain, uint32_t *cadenceUs );
+wired_ral_present_worker_t *wired_vk_present_worker( ralBackend_t *, qboolean create );
 void    *Ral_GetInstanceHandle( const ralBackend_t *b );
 void    *Ral_GetPhysicalDeviceHandle( const ralBackend_t *b );
 void    *Ral_GetSurfaceHandle( const ralBackend_t *b );

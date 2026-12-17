@@ -86,7 +86,11 @@ foreach(needle IN ITEMS "uploads.allocations[input] == 1u"
 		message(FATAL_ERROR "Metal particle upload reuse lost allocation/receipt coverage: ${needle}")
 	endif()
 endforeach()
-foreach(needle IN ITEMS "RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW 4u"
+file(READ "${ROOT}/code/render/frontend/render_submission.h" SUBMISSION_HEADER)
+if(NOT SUBMISSION_HEADER MATCHES "#define WIRED_SURFACE_LIGHT_LIMIT 4u")
+	message(FATAL_ERROR "Shared surface light limit changed")
+endif()
+foreach(needle IN ITEMS "RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW WIRED_SURFACE_LIGHT_LIMIT"
 	"RenderSubmission_EffectSnapshots" "PopulateDirectLights"
 	"directLightPositionRadius" "directLightColorFalloff"
 	"directLightEndLinear" "directLightDrawCount"

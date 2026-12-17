@@ -1,4 +1,4 @@
-// Amber accent overlay (default) — qw-shared.jsx QW_ACCENTS.amber.
+// Amber accent overlay — qw-shared.jsx QW_ACCENTS.amber.
 token accent                "#f4a03a"
 token accentDim             "#8a6230"
 token accentSoft            "#c87a2a"

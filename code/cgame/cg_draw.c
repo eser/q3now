@@ -576,10 +576,10 @@ static void CG_DrawCampOverlay( void ) {
 
 /*
 =================
-CG_Draw2D
+CG_DrawHUD
 =================
 */
-static void CG_Draw2D(stereoFrame_t stereoFrame)
+static void CG_DrawHUD(stereoFrame_t stereoFrame)
 {
 	// if we are taking a levelshot for the menu, don't draw anything
 	if ( cg.levelShot ) {
@@ -587,12 +587,12 @@ static void CG_Draw2D(stereoFrame_t stereoFrame)
 	}
 
 #if FEAT_WIRED_UI
-	/* Push before the cg_draw2D early-return so the client receives the live
-	 * hud2DHidden bit instead of rendering its last visible state forever. */
+	/* Push before the cg_drawHUD early-return so the client receives the live
+	 * hudHidden bit instead of rendering its last visible state forever. */
 	CG_WiredHudPushState();
 #endif
 
-	if ( cg_draw2D.integer == 0 ) {
+	if ( cg_drawHUD.integer == 0 ) {
 		return;
 	}
 
@@ -616,7 +616,7 @@ static void CG_Draw2D(stereoFrame_t stereoFrame)
 	// WA-2b/WA-3: bot directives, score plums and damage plums are now staged as
 	// world-anchored markers ("markers.botdir" / "markers.plums") in the scene-build
 	// phase (CG_AddLocalEntities) and drawn by the Wired UI markerlist elements —
-	// the imperative CG_Draw2DBotDirectives / CG_DrawPlumOverlays 2D draws are retired.
+	// the imperative bot directive and plum draws are retired.
 
 	}  // end !sceneSuppressHud (legacy 2D game draws)
 
@@ -626,7 +626,7 @@ static void CG_Draw2D(stereoFrame_t stereoFrame)
 	}
 */
 #if FEAT_WIRED_UI
-	// State was pushed before the cg_draw2D visibility gate above.
+	// State was pushed before the cg_drawHUD visibility gate above.
 	CG_ScanForCrosshairEntity();  // updates crosshairClientNum for state bridge
 	// crosshair + crosshair names drawn by Wired UI elements
 	// (cl_wired_hud_elem_crosshair.c, cl_wired_hud_elem_target_name.c)
@@ -734,5 +734,5 @@ void CG_DrawActive( stereoFrame_t stereoView ) {
 	cg.refdef.rdflags &= ~RDF_TEMPORAL_PRIMARY;
 
 	// draw status bar and other floating elements
- 	CG_Draw2D(stereoView);
+	CG_DrawHUD(stereoView);
 }

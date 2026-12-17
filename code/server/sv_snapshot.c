@@ -656,6 +656,8 @@ static void SV_BuildClientSnapshot( client_t *client ) {
 	// grab the current playerState_t
 	playerState_t *ps = SV_GameClientNum( cl );
 	frame->ps = *ps;
+	// Use the receiving connection, even when following another player.
+	frame->ps.stats[STAT_PING_PLUS_ONE] = client->ping < 0 ? 0 : client->ping + 1;
 
 	int clientNum = frame->ps.clientNum;
 	if ( clientNum < 0 || clientNum >= MAX_GENTITIES ) {
@@ -755,8 +757,6 @@ void SV_SendMessageToClient( msg_t *msg, client_t *client )
 {
 	// record information about the message
 	client->frames[client->wn_outgoing_sequence & PACKET_MASK].messageSize = msg->cursize;
-	client->frames[client->wn_outgoing_sequence & PACKET_MASK].messageSent = svs.msgTime;
-	client->frames[client->wn_outgoing_sequence & PACKET_MASK].messageAcked = 0;
 
 	/* For QUIC game clients: skip netchan, prepend tick header and send.
 	 *
@@ -782,6 +782,7 @@ void SV_SendMessageToClient( msg_t *msg, client_t *client )
 			uint32_t base_tick = (uint32_t)client->deltaMessage;
 			int      snap_len  = msg->cursize;
 
+			wired_ping_sent( &client->pingWindow, srv_tick, Sys_Milliseconds() );
 			if ( snap_len + 9 <= WN_DATAGRAM_MTU ) {
 				/* Tier 1 — fast path: fits in one datagram. */
 				byte dgbuf[WN_DATAGRAM_MTU];
@@ -929,8 +930,6 @@ SV_SendClientMessages
 void SV_SendClientMessages( void )
 {
 	int due[MAX_CLIENTS], dueCount = 0;
-
-	svs.msgTime = Sys_Milliseconds();
 
 	// who gets a snapshot in this pass
 	for ( int i = 0; i < sv.maxclients; i++ )

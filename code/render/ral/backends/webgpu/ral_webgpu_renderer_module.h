@@ -37,6 +37,7 @@ typedef struct {
 	qboolean ready;
 } ralWebGpuRendererModuleFrameReceipt_t;
 
+void wired_webgpu_canvas_depth( int depth );
 Q_EXPORT ralWebGpuAsyncStatus_t WiredWebGpu_RendererPoll( void );
 Q_EXPORT qboolean WiredWebGpu_GetFrameReceipt(
 	ralWebGpuRendererModuleFrameReceipt_t *outReceipt );

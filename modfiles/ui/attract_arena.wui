@@ -1,0 +1,23 @@
+menuDef {
+	name "attract_arena"
+	layer "bg_attract"
+	width FIXED 1 height FIXED 1
+	fullScreen 1 visible 0
+	itemDef {
+		name "arena_reel" type container direction column
+		stateTest "ui_menuUp" hideState { 1 }
+		width PERCENT 1 height PERCENT 1
+		itemDef { type 0 width PERCENT 1 height GROW grow 1 bindIcon "reel.shot" decoration visible 1 }
+		itemDef {
+			type container direction row alignY center
+			width PERCENT 1 height FIT padding 3vh $content_padding_x gap 2vw background $panelDeep
+			itemDef { type 0 width FIXED 2vw height FIT iconText "diamond" font $font_icon 14 forecolor $accent decoration visible 1 }
+			itemDef {
+				type container direction column width GROW grow 1 height FIT gap 0.6vh
+				itemDef { type 0 width PERCENT 1 height FIT text "" bind "ui_reelName" font $font_sans_medium 40 fontMaxSize 6vh forecolor $bone decoration visible 1 }
+				itemDef { type 0 width PERCENT 1 height FIT text "" bind "ui_reelAuthor" font $font_mono 14 forecolor $accent decoration visible 1 }
+			}
+			itemDef { type 0 width FIT height FIT text "Press any key" font $font_mono 16 forecolor $menu_muted decoration visible 1 }
+		}
+	}
+}

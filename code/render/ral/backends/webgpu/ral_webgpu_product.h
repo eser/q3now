@@ -5,6 +5,7 @@
 #define WIRED_RAL_WEBGPU_PRODUCT_H
 
 #include "ral_webgpu_frontend.h"
+#include "render_texture_sampling.h"
 #include "ral_webgpu_weather.h"
 #include "ral_webgpu_exposure.h"
 #include "render_material_package.h"
@@ -38,6 +39,9 @@ typedef enum {
 } ralWebGpuEffectPipeline_t;
 
 typedef struct ralWebGpuProduct_s ralWebGpuProduct_t;
+uint32_t wired_web_page_texture( ralWebGpuProduct_t *product, qhandle_t handle );
+qboolean wired_webgpu_set_sampling( ralWebGpuProduct_t *product,
+	const ralWebGpuRuntimeReceipt_t *runtime, const ralSamplerCreateInfo_t *policy );
 
 /* GPU vertex of the WebGPU world pipeline: the authored frontend vertex
  * (position, base UV, lightmap UV, colour, normal) kept intact, followed by
@@ -160,6 +164,7 @@ qboolean RalWebGpu_ProductEnableExposure( ralWebGpuProduct_t *product,
     ralWebGpuRuntimeReceipt_t *rr, ralWebGpuBrowserBridge_t *bridge, uint64_t generation );
 qboolean RalWebGpu_ProductEnableSkyMaterial(ralWebGpuProduct_t *product,
     ralWebGpuRuntimeReceipt_t *rr, ralWebGpuBrowserBridge_t *bridge, uint64_t generation);
+void RalWebGpu_ProductSetShaderTime( ralWebGpuProduct_t *product, float seconds );
 qboolean RalWebGpu_ProductSetPhysicalSky(ralWebGpuProduct_t *product,
     uintptr_t texture, uintptr_t sampler, float blend);
 // Capture uses independent uniform slots. End only after cancellation or the
@@ -173,8 +178,8 @@ qboolean RalWebGpu_ProductSkyCaptureFace(ralWebGpuProduct_t *product,
     const ralWebGpuCommandReceipt_t *recording, ralWebGpuCommandReceipt_t *updated);
 void RalWebGpu_ProductSkyCaptureEnd(ralWebGpuProduct_t *product);
 qboolean RalWebGpu_ProductSetExposure( ralWebGpuProduct_t *product,
-    const ralExposureSettings_t *settings, const ralDisplayVisibilityPlan_t *visibility,
-    int toneMode, float toneExposure );
+    const ralExposureSettings_t *settings, const ralDisplayVisibilityPlan_t *visibility, const ralOptics_t *optics,
+        int toneMode, float toneExposure );
 /* Entity object motion of the last planned TAA frame: poses recorded into the shared pose cache (and refused), those with a committed
  * previous pose, the batches that wrote their velocity and the vertices copied for them, and whether the cache refused the frame. */
 typedef struct {
@@ -186,9 +191,15 @@ qboolean RalWebGpu_ProductSetTaaMaskPipeline( ralWebGpuProduct_t *product,
 	const ralWebGpuRuntimeReceipt_t *runtimeReceipt, const ralWebGpuPipelineReceipt_t *maskPipeline,
 	const ralWebGpuPipelineReceipt_t *motionPipeline );
 /* Translucent entity pipelines (alpha blend, alpha-additive, additive) and their TAA mask pipelines, in that order. */
+qboolean wired_webgpu_world_variants( ralWebGpuProduct_t *product,
+		const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
+		const ralWebGpuPipelineReceipt_t variants[7] );
+
 qboolean RalWebGpu_ProductSetEntityBlendPipelines( ralWebGpuProduct_t *product,
 	const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 	const ralWebGpuPipelineReceipt_t entityBlend[3], const ralWebGpuPipelineReceipt_t taaTrust[3] );
+qboolean wired_webgpu_preview_pipeline( ralWebGpuProduct_t *product,
+	const ralWebGpuRuntimeReceipt_t *runtimeReceipt, const ralWebGpuPipelineReceipt_t *pipeline );
 qboolean RalWebGpu_ProductSetEntityPipeline( ralWebGpuProduct_t *product,
 	const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 	const ralWebGpuPipelineReceipt_t *entityPipeline );
@@ -215,6 +226,7 @@ qboolean RalWebGpu_ProductSetEffectPipelines( ralWebGpuProduct_t *product,
 qboolean RalWebGpu_ProductSetUiPipelines( ralWebGpuProduct_t *product,
 	const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 	const ralWebGpuPipelineReceipt_t *uiPipeline,
+	const ralWebGpuPipelineReceipt_t *menuPipeline,
 	const ralWebGpuPipelineReceipt_t *msdfPipeline );
 qboolean RalWebGpu_ProductSetAtmosphereBindGroups(
 	ralWebGpuProduct_t *product,

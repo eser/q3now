@@ -361,7 +361,8 @@ static qboolean wn_inmem_recv_reliable( conn_handle_t *conn_out, int *channel_ou
 }
 
 /* ── Metrics (synthetic — an in-process conn has no network) ────────────── */
-static int   wn_inmem_get_ping( conn_handle_t conn ) { (void)conn; return 0; }   /* 0 ms */
+// No transport RTT. The server can still measure snapshot acknowledgements.
+static int   wn_inmem_get_ping( conn_handle_t conn ) { (void)conn; return -1; }
 static float wn_inmem_get_loss( conn_handle_t conn ) { (void)conn; return 0.0f; } /* lossless */
 static int   wn_inmem_get_bandwidth( conn_handle_t conn ) { (void)conn; return 0; }
 static void  wn_inmem_get_address_string( conn_handle_t conn, char *buf, int buflen ) {

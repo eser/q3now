@@ -12,14 +12,14 @@ export async function createWiredWebClient({ moduleFactory, gpu, canvas,
     statusElement, requestAnimationFrame = globalThis.requestAnimationFrame?.bind(globalThis),
     cancelAnimationFrame = globalThis.cancelAnimationFrame?.bind(globalThis),
     eventTarget = globalThis, generation = 1, canvasIdentity = 1,
-    displayMode = RAL_WEBGPU_BROWSER_DEFAULT_MODE, launchArguments = "" } = {}) {
+    frameProbe, framesInFlight = 2, displayMode = RAL_WEBGPU_BROWSER_DEFAULT_MODE, launchArguments = "" } = {}) {
   if (typeof requestAnimationFrame !== "function" || typeof cancelAnimationFrame !== "function")
     throw new TypeError("browser animation-frame ownership is required");
   if (!statusElement || !("textContent" in statusElement))
     throw new TypeError("a visible capability status element is required");
 
   const aggregate = await createRalWebGpuBrowserModule({ moduleFactory, gpu, canvas,
-    generation, canvasIdentity, displayMode });
+    generation, canvasIdentity, displayMode, frameProbe, framesInFlight });
   const module = aggregate.module;
   const startClient = module?._WiredWeb_ClientStart;
   const frameClient = module?._WiredWeb_ClientFrame;
@@ -65,8 +65,6 @@ export async function createWiredWebClient({ moduleFactory, gpu, canvas,
   listen("keydown", event => browserKey(event, true));
   listen("keyup", event => browserKey(event, false));
   listen("keypress", (event) => module._WiredWeb_InputChar?.(event.charCode ?? 0));
-  listen("pointermove", (event) => module._WiredWeb_InputMouse?.(
-    Number(event.movementX ?? 0), Number(event.movementY ?? 0)));
   const pointer = (event, down) => {
     const bounds = canvas?.getBoundingClientRect?.();
     if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
@@ -75,9 +73,14 @@ export async function createWiredWebClient({ moduleFactory, gpu, canvas,
       (Number(event.clientY ?? 0) - bounds.top) * canvas.height / bounds.height,
       down ? 1 : 0);
   };
-  listen("pointermove", event => pointer(event, Number(event.buttons ?? 0) !== 0));
-  listen("pointerdown", event => pointer(event, true));
-  listen("pointerup", event => pointer(event, false));
+  listen("pointermove", event => {
+    // Relative gameplay input needs neither a layout read nor a second WASM call.
+    if (module._WiredWeb_InputMouse?.(Number(event.movementX ?? 0), Number(event.movementY ?? 0))) return;
+    pointer(event, (event.buttons & 1) !== 0);
+  });
+  listen("pointerdown", event => { if (event.button === 0) pointer(event, true); });
+  listen("pointerup", event => { if (event.button === 0) pointer(event, false); });
+  listen("pointercancel", event => pointer(event, false));
   listen("wheel", event => module._WiredWeb_InputWheel?.(Number(event.deltaY ?? 0)));
 
   const fail = (reason) => {
@@ -90,8 +93,8 @@ export async function createWiredWebClient({ moduleFactory, gpu, canvas,
   const priorFatal = globalThis.wiredWebClientFatal;
   globalThis.wiredWebClientFatal = (message) => fail(String(message || "Wired Web client terminated"));
 
-  const tick = (timestamp) => {
-    if (destroyed) return;
+  const tick = (timestamp, resumed = false) => {
+    if (destroyed || state === "failed") return;
     try {
       const rendererStatus = aggregate.rendererPoll();
       const capability = aggregate.capability();
@@ -102,12 +105,16 @@ export async function createWiredWebClient({ moduleFactory, gpu, canvas,
         fail(aggregate.lastDispatchError?.()
           || `WebGPU renderer failed with status ${rendererStatus}`); return;
       }
-      /* A submitted WebGPU product frame remains authoritative until
-       * queue.onSubmittedWorkDone resolves. Do not open the next frontend frame
-       * while the renderer reports PENDING; that would violate the backend's
-       * single in-flight frame contract. */
+      // Only the browser host may overlap canvas execution. RAL still
+      // owns a single recording and must release it before the next tick.
       if (rendererStatus === 1) {
-        frameHandle = requestAnimationFrame(tick); return;
+        // If this refresh arrived just before GPU completion, finish its tick
+        // when the queue settles. Re-poll once, including validation and loss,
+        // without opening a second frame or spinning during startup.
+        const completion = started && !resumed && aggregate.host.submissionCompletion();
+        if (completion) completion.then(() => tick(timestamp, true), fail);
+        else frameHandle = requestAnimationFrame(tick);
+        return;
       }
       if (capability.status === "ready") {
 		if (!started) {
@@ -118,6 +125,11 @@ export async function createWiredWebClient({ moduleFactory, gpu, canvas,
 			started = true; publish("running");
 		}
 		if (pendingResize) {
+			const drain = aggregate.host.canvasDrain();
+			if (drain) {
+				drain.then(() => tick(timestamp, true), fail);
+				return;
+			}
 			if (!aggregate.resize?.(pendingResize)) {
 				frameHandle = requestAnimationFrame(tick); return;
 			}
@@ -126,7 +138,11 @@ export async function createWiredWebClient({ moduleFactory, gpu, canvas,
 			}
 			pendingResize = null;
 		}
-		if (!frameClient(timestamp)) { fail("Wired Web client frame boundary failed"); return; }
+		frameProbe?.beginClientFrame?.();
+		const submitted = module._WiredWeb_ClientFrameQueued
+			? module._WiredWeb_ClientFrameQueued(timestamp, aggregate.host.canvasDepth?.() ?? -1)
+			: frameClient(timestamp);
+		if (!submitted) { fail("Wired Web client frame boundary failed"); return; }
       }
       frameHandle = requestAnimationFrame(tick);
     } catch (error) { fail(error); }

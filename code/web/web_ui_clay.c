@@ -208,9 +208,9 @@ static void WiredWebClay_EmitMenu( const wiredWebAuthoredCatalog_t *catalog,
 	float leftWidth = width * catalog->leftWidthPercent / 100.0f;
 	float rightWidth = width * catalog->rightWidthPercent / 100.0f;
 	float titleHeight = height * 0.28f;
-	float itemHeight = height * 0.075f;
+	float itemHeight = height * 0.08f;
 	int i;
-	ink.a *= 0.55f; /* main.wui: backdrop dim */
+	ink.a *= 0.55f; /* Translucent main menu shade. */
 
 	Clay_BeginLayout();
 	CLAY({
@@ -240,9 +240,9 @@ static void WiredWebClay_EmitMenu( const wiredWebAuthoredCatalog_t *catalog,
 				}
 			}) {
 				WiredWebClay_Text( "QUAKE", WIRED_WEB_CLAY_FONT_DISPLAY,
-					(uint16_t)( height * 0.115f ), bone );
+					(uint16_t)( height * 0.13f ), bone );
 				WiredWebClay_Text( "WIRED", WIRED_WEB_CLAY_FONT_DISPLAY,
-					(uint16_t)( height * 0.115f ), accent );
+					(uint16_t)( height * 0.13f ), accent );
 			}
 			CLAY({ .layout = {
 				.sizing = { CLAY_SIZING_GROW( 0 ), CLAY_SIZING_FIXED( height * 0.0533f ) }

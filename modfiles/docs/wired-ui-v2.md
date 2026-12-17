@@ -71,7 +71,7 @@ The active palette is the product of two cvars, both `CVAR_ARCHIVE`:
 | Cvar | Values | Default |
 |---|---|---|
 | `ui_palette_mode` | `dark`, `light` | `dark` |
-| `ui_palette_accent` | `amber`, `blood`, `toxic`, `cyan`, `violet` | `amber` |
+| `ui_palette_accent` | `amber`, `blood`, `toxic`, `cyan`, `violet` | `blood` |
 
 Both are registered as enum cvars, so an invalid value is rejected at
 the cvar layer rather than producing a silently broken palette.

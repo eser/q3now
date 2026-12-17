@@ -62,6 +62,8 @@ typedef enum
 	   the render-thread safe boundary. Renderer-internal; currently used by BSP
 	   lightmap pages, and deliberately backend-neutral for the WebGPU path. */
 	IMGFLAG_STREAM_ASSET_CHUNK = 0x20000,
+	/* UI display art: filter linear samples from an sRGB texture view. */
+	IMGFLAG_UI_SRGB = 0x40000,
 } imgFlags_t;
 
 // image dimensionality. The DDS loader classifies by header

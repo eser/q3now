@@ -15,6 +15,13 @@ typedef struct
 	modernhudTextContext_t ctx;
 } modernHudElementNetStats_t;
 
+void wired_hud_layout_netstats( void *context, const vec4_t rect ) {
+	modernHudElementNetStats_t *element = context;
+	Vector4Copy( rect, element->config.rect.value );
+	CG_ModernHUDTextMakeContext( &element->config, &element->ctx );
+	CG_ModernHUDFillAndFrameForText( &element->config, &element->ctx );
+}
+
 void* CG_ModernHUDElementNetStatsCreate(const modernhudConfig_t* config)
 {
 	modernHudElementNetStats_t* element;
@@ -41,7 +48,9 @@ void CG_ModernHUDElementNetStatsRoutine(void* context)
 	// on the client as the reported ping.
 	int delag = ping;
 
-	if (element->config.style.isSet && element->config.style.value == 1) {
+	if (ping < 0) {
+		element->ctx.text = "—";
+	} else if (element->config.style.isSet && element->config.style.value == 1) {
 		// compact: keep the unit in the same visibility-gated draw as the value
 		element->ctx.text = va("%ims", ping);
 	} else {

@@ -1,15 +1,24 @@
 #version 460
 
-layout(constant_id = 0) const float intensity = 0.5;
+layout(constant_id = 1) const float spread = 1.0;
+layout(constant_id = 0) const float gain = 1.0;
 
-layout(binding = 0) uniform sampler2D texture0;
+layout(binding = 0) uniform sampler2D glow;
+layout(binding = 1) uniform sampler2D wide;
 
-layout(location = 0) in vec2 frag_tex_coord;
+layout(location = 0) in vec2 p;
 layout(location = 0) out vec4 out_color;
 
 void main()
 {
-    vec3 bloom = texture(texture0, frag_tex_coord).xyz;
-    out_color = vec4(bloom * intensity, 0.0);
+    vec3 light = texture(glow, p).xyz;
+    if (spread > 0.0)
+    {
+        vec2 d = vec2(0.5) / vec2(textureSize(wide, 0));
+        vec3 halo = (((texture(wide, p + d).xyz + texture(wide, p - d).xyz) + texture(wide, p + vec2(d.x, -d.y)).xyz) + texture(wide, p + vec2(-d.x, d.y)).xyz) * 0.25;
+        float peak = max(halo.x, max(halo.y, halo.z));
+        light += (((halo * vec3(0.519999980926513671875, 0.689999997615814208984375, 0.9700000286102294921875)) + (vec3(0.0500000007450580596923828125, 0.12999999523162841796875, 0.2899999916553497314453125) * peak)) * spread);
+    }
+    out_color = vec4(light * gain, 0.0);
 }
 

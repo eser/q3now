@@ -33,7 +33,6 @@
 // Panel is scroll-enabled (panel_content `scroll`) so the long binding
 // list flows freely; category group boxes are laid out two-per-row.
 
-#include "ui/widgets/qw_settings_nav.wui"
 #include "ui/widgets/qw_settings_chrome.wui"
 
 menuDef {
@@ -50,7 +49,7 @@ menuDef {
 		background "layered" effects "base+glow+noise+vignette"
 
 		// ── Top bar ────────────────────────────────────────────────
-		QW_SETTINGS_TOPBAR("q3now / Settings / Controls")
+		QW_TOPBAR("q3now / Settings / Controls")
 
 		// ── Settings content row (LEFT nav + RIGHT panel) ───────────
 		itemDef {
@@ -59,50 +58,16 @@ menuDef {
 			width FIXED 1 height FIXED 0.83
 			direction row
 			padding $content_padding_y $content_padding_x
-			gap $spacing_lg
+			gap $spacing_md
 			grow 1
 			height GROW
 
 			// ── LEFT nav column ────────────────────────────────
+			#include "ui/widgets/qw_settings_nav.wui"
+
 			itemDef {
-				name "settings_nav"
-				type container
-				width FIXED 0.30 height FIXED 1
-				direction column
-				gap $spacing_sm
-
-				itemDef {
-					name "nav_label"
-					type 0
-					width FIXED 1 height FIXED 0.025
-					height FIT
-					text "CATEGORIES"
-					textalign 0
-					font $font_mono 10
-					forecolor $boneDim
-					decoration
-					visible 1
-					grow 0
-				}
-
-				QW_SETTINGS_NAV("nav_sound",       "sound",       "Sound",       "sound")
-				QW_SETTINGS_NAV("nav_video",       "video",       "Video",       "video")
-				QW_SETTINGS_NAV("nav_display",     "display",     "Display",     "display")
-				QW_SETTINGS_NAV("nav_controls",    "controls",    "Controls",    "controls")
-				QW_SETTINGS_NAV("nav_network",     "network",     "Network",     "network")
-				QW_SETTINGS_NAV("nav_player",      "player",      "Player",      "playersettings")
-				QW_SETTINGS_NAV("nav_preferences", "preferences", "Preferences", "preferences")
-
-				itemDef {
-					name "nav_spacer"
-					type container
-					grow 1
-				}
-			}
-
-			// ── RIGHT settings panel (controls-specific) ───────
-			itemDef {
-				name "settings_panel"
+				name "settings_panel" motion content
+				background $menu_surface
 				type container
 				width FIXED 0.70 height FIXED 1
 				direction column
@@ -118,26 +83,13 @@ menuDef {
 					height FIT
 					text "Controls"
 					textalign 0
-					font $font_sans_bold 22
+					font $font_sans_medium 24
 					forecolor $accent
 					decoration
 					visible 1
 					grow 0
 				}
 
-				itemDef {
-					name "panel_subheader"
-					type 0
-					width FIXED 1 height FIXED 0.025
-					height FIT
-					text "Key bindings + mouse + gamepad"
-					textalign 0
-					font $font_mono 11
-					forecolor $boneDim
-					decoration
-					visible 1
-					grow 0
-				}
 
 				// ── panel_content: category group boxes stacked vertically
 				itemDef {
@@ -174,7 +126,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -334,7 +286,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -479,7 +431,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -555,7 +507,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -672,7 +624,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -812,7 +764,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -876,19 +828,19 @@ menuDef {
 					alignY center
 					height FIT
 
-					QW_SETTINGS_BACK_BTN
-					QW_SETTINGS_FOOTER_SPACER
+					QW_BUTTON("nav_back", "Back", $menu_muted, { close }, $footer_button_w)
+					QW_FOOTER_SPACER
 					// Panel-level Reset Defaults restores the whole config via
 					// default.cfg. Per-row Reset (per type-13 binding row) wires
 					// action { unbindcmd "<cvar>" } to clear a single command.
-					QW_SETTINGS_FOOTER_BTN("btn_reset",  "Reset Defaults", $boneDim, { exec "exec default.cfg" })
-					QW_SETTINGS_FOOTER_BTN("btn_apply",  "Apply",          $accent,  { exec "writeconfig wired-overrides.cfg" })
+					QW_BUTTON("btn_reset",  "Reset Defaults", $menu_muted, { exec "exec default.cfg" }, 0.20)
+					QW_BUTTON("btn_apply",  "Apply",          $accent,  { exec "writeconfig wired-overrides.cfg" }, $footer_button_w)
 				}
 			}
 		}
 
 		// ── Bottom bar (hints) ──────────────────────────────────────
-		QW_SETTINGS_BOTTOMBAR("click row to rebind")
+		QW_BOTTOMBAR("click row to rebind")
 	}
 
 	onOpen {

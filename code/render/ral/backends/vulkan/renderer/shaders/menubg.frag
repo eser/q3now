@@ -9,7 +9,7 @@
 // The look (Eser-ratified): a triangle/dot "constellation" foreground (the
 // q3now launcher's CoverAnimation aesthetic — drifting points, proximity-fade
 // connecting lines, scattered triangles) over a warm dusk gradient + vignette
-// (the DemoBackdrop's colour soul). Everything is smooth (smoothstep / fwidth
+// (the DemoBackdrop's colour soul). Everything is smooth (smoothstep / pixel-scale
 // anti-aliasing) — zero stair-stepping, infinite resolution, animation for free.
 //
 // Driven entirely by the set-2 uniform block (continuous wallclock time so the
@@ -37,7 +37,7 @@ layout(set = 2, binding = 0) uniform MenuBgBlock {
 	float pad1;
 } u;
 
-// ── Warm dusk palette (normalized from cl_wired_bg.c WUI_BG_V2_*) ──────
+// ── Launcher palette (normalized from cl_wired_bg.c WUI_BG_V2_*) ──────
 // These are sRGB (display-space) values — they are the same #rrggbb design
 // tokens the .wui palette carries. This pass writes into the LINEAR UI colour
 // buffer, which gamma.frag later encodes back to sRGB on present, so every
@@ -53,10 +53,10 @@ vec3 srgbToLinear( vec3 c ) {
 	            step( vec3( 0.04045 ), c ) );
 }
 
-const vec3 SKY_TOP_S   = vec3( 0.227, 0.094, 0.031 );  // $demoSky1 #3a1808
-const vec3 SKY_LOW_S   = vec3( 0.102, 0.035, 0.020 );  // $demoSky2 #1a0905
-const vec3 FLOOR_COL_S = vec3( 0.055, 0.026, 0.016 );  // deeper than $demoFloor, so the floor reads as ground
-const vec3 EMBER_S     = vec3( 0.957, 0.627, 0.227 );  // $accent amber #f4a03a — radial glow accent
+const vec3 SKY_TOP_S   = vec3( 0.102, 0.102, 0.141 );  // $demoSky1 #1a1a24
+const vec3 SKY_LOW_S   = vec3( 0.071, 0.071, 0.094 );  // $demoSky2 #121218
+const vec3 FLOOR_COL_S = vec3( 0.047, 0.047, 0.063 );  // deeper than $demoFloor, so the floor reads as ground
+const vec3 EMBER_S     = vec3( 0.784, 0.251, 0.188 );  // launcher accent #c84030 — radial glow accent
 const vec3 STAR_COL_S  = vec3( 0.784, 0.251, 0.188 );  // launcher constellation #c84030 (warm red-orange)
 
 // Hash helpers (Inigo Quilez style — deterministic, no state).
@@ -108,8 +108,6 @@ void main() {
 	if ( res.x < 1.0 || res.y < 1.0 ) res = vec2( 1280.0, 720.0 );
 	float aspect = res.x / res.y;
 
-	// UV in [0,1] (frag_tex_coord already spans the quad). AA is derived per-use
-	// via fwidth so it stays crisp at any resolution.
 	vec2 uv = frag_tex_coord;
 
 	// Aspect-corrected space so cells + shapes are round, not stretched.
@@ -161,7 +159,7 @@ void main() {
 	glow += 0.35 * exp( -dot( (guv - vec2(0.5,0.30)) * asp, (guv - vec2(0.5,0.30)) * asp ) * 9.0 );
 	// gentle breathing so the warmth pulses with the continuous clock.
 	glow *= 0.85 + 0.15 * sin( u.time * 0.6 );
-	col += EMBER * glow * 0.11;
+	col += EMBER * glow * 0.014;
 
 	// ── 3. Constellation (drifting dots / triangles + proximity lines) ─
 	// Work in a cell grid over aspect-corrected, parallax-shifted UV. Each
@@ -171,7 +169,12 @@ void main() {
 	// that leads the motion and gives the scene its foreground.
 	const float CELLS = 7.0;                     // ~7 wide → launcher-sparse density
 	vec2  suv  = ( uv + par * DEPTH_STAR ) * asp * CELLS;   // constellation space
+	// The aspect correction makes one pixel CELLS / res.y on both axes.
+	// Distances jump when the neighborhood changes at a cell edge. Taking
+	// derivatives of those distances would light up the entire boundary.
+	float aa = CELLS / res.y;
 	vec2  cell = floor( suv );
+	vec2  center = cellPoint( cell );
 	vec2  f    = fract( suv );
 
 	float lineAcc = 0.0;   // accumulated connecting-line coverage
@@ -189,9 +192,6 @@ void main() {
 			float ptype = floor( hh.x * 3.0 );
 			float palpha = 0.35 + 0.45 * hh.y;
 
-			// dot / shape — radius in cell units, AA'd via fwidth (screen-derivative
-			// of the cell-space distance → crisp at any resolution).
-			float aa = fwidth( dist ) + 1e-4;
 			if ( ptype < 0.5 ) {
 				// filled soft dot
 				float r = 0.045;
@@ -211,14 +211,11 @@ void main() {
 			// connecting line: from the CENTER cell's point to this neighbor's
 			// point, alpha fading with their separation (launcher: 1 - dist/150).
 			if ( !( ox == 0 && oy == 0 ) ) {
-				vec2 pCenter = cellPoint( cell );           // center point, center-cell local
-				vec2 pNbr    = vec2( float(ox), float(oy) ) + cellPoint( nCell );
-				float sep    = length( pNbr - pCenter );
+				float sep = length( pN - center );
 				float fade   = 1.0 - smoothstep( 0.55, 1.15, sep );   // proximity fade
 				if ( fade > 0.001 ) {
-					float ld  = segDist( f, pCenter, pNbr );
-					float law = fwidth( ld ) + 1e-4;
-					float line = ( 1.0 - smoothstep( 0.0, 0.006 + law, ld ) );
+					float ld  = segDist( f, center, pN );
+					float line = ( 1.0 - smoothstep( 0.0, 0.006 + aa, ld ) );
 					lineAcc += line * fade * 0.5;
 				}
 			}

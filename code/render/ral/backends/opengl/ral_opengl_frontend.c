@@ -194,6 +194,7 @@ qboolean RalOpenGl_FrontendPlanBuild(
 				candidate.unresolvedCount++; continue;
 			}
 			for ( uint32_t batch = 0u; batch < model.batchCount; ++batch ) {
+				if ( !wired_model_surface_selected( &model, entity, batch ) ) continue;
 				qhandle_t material = RenderSubmission_EntityBatchMaterial(
 					frontend, &entities[i], &model.batches[batch] );
 				renderMaterialSnapshot_t snapshot;
@@ -355,10 +356,7 @@ qboolean RalOpenGl_FrontendPlanBuild(
 			}
 			if ( !lightsValid ) break;
 		}
-		if ( !lightsValid
-				|| !AddU32( &candidate.loweredEffectBatchCount, lightCount )
-				|| !AddU32( &candidate.loweredEffectIndexCount, lightCount * 6u ) )
-			candidate.unresolvedCount++;
+		if ( !lightsValid ) candidate.unresolvedCount++;
 		else candidate.loweredLightCount = lightCount;
 	}
 	{

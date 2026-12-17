@@ -43,7 +43,7 @@ typedef struct {
 	qboolean passHasDepth;
 	uint32_t uiPasses;
 	uint32_t effectDraws, uiDraws, entityLightingDraws;
-	uint32_t frameUiDraws, frameEntityDraws;
+	uint32_t frameUiDraws, frameEntityDraws, backdropDraws;
 	uint32_t effectPipelineDraws[RAL_WEBGPU_EFFECT_PIPELINE_COUNT];
 	uintptr_t worldPipeline;
 	uintptr_t skyPipeline;
@@ -55,6 +55,7 @@ typedef struct {
 	uintptr_t entityLightingBuffer;
 	uintptr_t worldMaterialBuffer;
 	float entityLightingFirst[16];
+	float firstDirect[12];
 	float worldMaterialFirst[4];
 	uintptr_t submissionIdentity;
 	uint64_t submissionGeneration;
@@ -125,6 +126,15 @@ static qboolean WriteBuffer( void *u, uintptr_t q, uintptr_t b, uint64_t o,
 		memcpy( ((fakeHost_t *)u)->entityLightingFirst, p, 16u * sizeof( float ) );
 	if ( b == ((fakeHost_t *)u)->worldMaterialBuffer && n >= 4u * sizeof( float ) )
 		memcpy( ((fakeHost_t *)u)->worldMaterialFirst, p, 4u * sizeof( float ) );
+	if ( b == host->entityLightingBuffer && n >= 16u * sizeof(float) ) {
+		const float *values = p;
+		size_t list = (size_t)values[11] * 4;
+		if ( list && list < n / sizeof(float) ) {
+			size_t record = (size_t)values[list] * 4;
+			if ( record && record + 12 <= n / sizeof(float) )
+				memcpy( host->firstDirect, values + record, sizeof(host->firstDirect) );
+		}
+	}
 	((fakeHost_t *)u)->bufferWrites++; return qtrue;
 }
 static qboolean WriteTexture( void *u, uintptr_t q, uintptr_t t, const void *b,
@@ -217,7 +227,14 @@ static qboolean RecordDraw( void *u, uintptr_t p, const ralWebGpuIndexedDraw_t *
 		host->entityLightingDraws++; host->frameEntityDraws++;
 	}
 	if ( d->kind == RAL_WEBGPU_DRAW_UI ) {
-		if ( d->textureBindGroupSlot != 1u || !host->uiPasses ) return qfalse;
+		if ( !host->uiPasses ) return qfalse;
+		if ( !d->textured ) {
+			if ( d->textureBindGroupSlot || d->bindGroupCount || host->frameUiDraws ) return qfalse;
+			host->backdropDraws++;
+			host->draws++;
+			return qtrue;
+		}
+		if ( d->textureBindGroupSlot != 1u ) return qfalse;
 		host->uiDraws++; host->frameUiDraws++;
 	}
 	if(d->pipelineIdentity==host->skyPipeline) {
@@ -416,7 +433,7 @@ int main( void ) {
 	ralWebGpuProductFrameReceipt_t productReceipt, productExact, productOutput;
 	ralSkyEnvironmentPlanRequest_t distantSkyRequest;
 	ralSkyEnvironmentPlanReceipt_t distantSkyReceipt;
-	renderSubmissionState_t frontend;
+	static renderSubmissionState_t frontend;
 	renderSubmissionReceipt_t submission, staleSubmission;
 	ralWebGpuFrontendPlanReceipt_t plan, exact, before;
 	mapFile_t map; dsurface_t surfaces[2]; drawVert_t vertices[12];
@@ -536,7 +553,7 @@ int main( void ) {
 	CHECK( RalWebGpu_ProductSetEffectPipelines( product, &runtimeReceipt,
 		effectPipelineReceipts ) );
 	CHECK( RalWebGpu_ProductSetUiPipelines( product, &runtimeReceipt,
-		&uiPipelineReceipt, &msdfPipelineReceipt ) );
+		&uiPipelineReceipt, &uiPipelineReceipt, &msdfPipelineReceipt ) );
 	CHECK( RalWebGpu_ProductSetAtmosphereBindGroups( product, &runtimeReceipt,
 		0x9001u, 0x9002u, effectBindGroups ) );
 	CHECK( !RalWebGpu_ProductSetViewport( product, &runtimeReceipt, 0u, 720u ) );
@@ -681,7 +698,7 @@ int main( void ) {
 		&& plan.effectBeamCount == 1u
 		&& plan.effectIndexCount == 18u && plan.effectBatchCount == 3u
 		&& plan.texturedUiPrimitiveCount == 2u && plan.msdfUiPrimitiveCount == 1u
-		&& plan.drawCount == 12u && !plan.unresolvedCount );
+		&& plan.drawCount == 11u && !plan.unresolvedCount );
 	exact = plan; CHECK( RalWebGpu_FrontendPlanReceiptExact( &plan, &exact ) );
 	exact.loweringDigest++; CHECK( !RalWebGpu_FrontendPlanReceiptExact( &plan, &exact ) );
 	memset( &plan, 0xa5, sizeof( plan ) ); before = plan;
@@ -699,12 +716,14 @@ int main( void ) {
 	CHECK(rendered);
 	/* The beam immediately precedes the two UI quads. Inspect the real
 	 * upload, including UV preservation across clip-space projection. */
-	CHECK( host.lastVertexBytes / sizeof( renderWorldVertex_t ) == 27u );
+	CHECK( host.lastVertexBytes / sizeof( renderWorldVertex_t ) == 23u );
 	for ( unsigned corner = 0; corner < 4u; ++corner ) {
-		const renderWorldVertex_t *v = &host.lastVertices[15u + corner];
+		const renderWorldVertex_t *v = &host.lastVertices[11u + corner];
 		CHECK( v->normal[0] == ( corner >= 2u ? 1.0f : 0.0f ) );
 		CHECK( v->normal[1] == ( corner & 1u ? 1.0f : 0.0f ) );
 	}
+	CHECK( host.firstDirect[3] == 64 && host.firstDirect[4] == 1 &&
+		fabsf( host.firstDirect[5] - .214041f ) < .00001f && host.firstDirect[7] == 1.0f / 4096 );
 	CHECK( host.effectParameterBytes == 2u * sizeof(ralWebGpuEffectDrawParams_t) );
 	CHECK( host.effectParameters[0].meta[0] == 0u && host.effectParameters[1].meta[0] == 1u );
 	CHECK( fabsf(host.effectParameters[1].scaleOffset[2] - 0.15f) < 0.00001f );
@@ -720,7 +739,7 @@ int main( void ) {
 		&& productReceipt.localIrradianceEntityCount == 1u
 		&& productReceipt.localIrradianceDrawCount == 1u
 		&& productReceipt.polygonDrawCount == 1u
-		&& productReceipt.lightDrawCount == 1u
+		&& productReceipt.lightDrawCount == 0u
 		&& productReceipt.effectSpriteDrawCount == 1u
 		&& productReceipt.effectRibbonDrawCount == 1u
 		&& productReceipt.effectBeamDrawCount == 1u
@@ -742,14 +761,14 @@ int main( void ) {
 		&& host.entityLightingFirst[4] == 0.0f
 		&& host.entityLightingFirst[8] == 0.0f
 		&& host.entityLightingFirst[12] == 0.0f
-		&& host.effectPipelineDraws[RAL_WEBGPU_EFFECT_PIPELINE_LEGACY] == 2u
+		&& host.effectPipelineDraws[RAL_WEBGPU_EFFECT_PIPELINE_LEGACY] == 1u
 		&& host.effectPipelineDraws[
 			RAL_WEBGPU_EFFECT_PIPELINE_ADDITIVE_NO_DEPTH] == 1u
 		&& host.effectPipelineDraws[
 			RAL_WEBGPU_EFFECT_PIPELINE_ALPHA_DEPTH] == 1u
 		&& host.effectPipelineDraws[
 			RAL_WEBGPU_EFFECT_PIPELINE_ADDITIVE_DEPTH] == 1u
-		&& host.draws == 12u );
+		&& host.draws == 11u );
 	productExact = productReceipt;
 	CHECK( RalWebGpu_ProductFrameReceiptExact( &productReceipt, &productExact ) );
 	CHECK( RalWebGpu_ProductPoll( product, &productReceipt ) == RAL_WEBGPU_ASYNC_READY );
@@ -760,7 +779,7 @@ int main( void ) {
 		// Raw vertices and unchanged texture groups are reused on the next frame.
 		&& host.textureWrites == 3u && host.bufferWrites == 27u
 		&& host.skyDraws==4 && host.skyTextureGroups==2 && host.skyGroupsCreated==6
-		&& host.draws == 24u );
+		&& host.draws == 22u );
 	CHECK( RalWebGpu_ProductPoll( product, &productReceipt ) == RAL_WEBGPU_ASYNC_READY );
 	CHECK( frontend.materials[0].snapshot.handle == material );
 	frontend.materials[0].snapshot.generation++;
@@ -797,7 +816,7 @@ int main( void ) {
 		&& productReceipt.effectDecalDrawCount == 1u
 		&& productReceipt.effectDecalPool.activeCount == 1u
 		&& host.textureWrites == 4u && host.bufferWrites == 40u
-		&& host.draws == 34u );
+		&& host.draws == 31u );
 	CHECK( RalWebGpu_ProductPoll( product, &productReceipt ) == RAL_WEBGPU_ASYNC_READY );
 	{
 		uint64_t distantIdentity = 0u;
@@ -1104,10 +1123,13 @@ int main( void ) {
 				RENDER_ASSET_MATERIAL, "*registration-stage", qtrue, pixel, 1u, 1u ) > handle );
 			CHECK( RalWebGpu_ProductPrepareMaterialResources( product, &runtimeReceipt, &frontend ) );
 			CHECK( host.textureWrites == writes + 2u );
-			CHECK( host.resourcesCreated - host.resourcesDestroyed == baseline + 4u );
+			CHECK( host.resourcesCreated - host.resourcesDestroyed == baseline + 2u ); /* Two textures reuse the pooled sampler. */
 			CHECK( RenderSubmission_BeginFrame( &frontend, 800u + cycle ) );
 			CHECK( !RalWebGpu_ProductResetRegistrationAssets( product, &runtimeReceipt, &frontend ) );
 			CHECK( frontend.materialBytes == 4u );
+			const uint32_t backdrops = host.backdropDraws;
+			CHECK( RenderSubmission_AddUiQuad( &frontend, 0, 0, 1280, 720,
+				42, -0.5f, 0.25f, 0, 0, WIRED_UI_BACKDROP_MATERIAL ) );
 			CHECK( RenderSubmission_AddUiQuad( &frontend, 16, 24, 192, 96,
 				0, 0, 1, 1, 0, handle ) );
 			CHECK( RenderSubmission_EndFrame( &frontend, 800u + cycle, &submission ) );
@@ -1118,7 +1140,9 @@ int main( void ) {
 			if ( !rendered ) fprintf( stderr, "UI-only product stage=%u plan=%u\n",
 				RalWebGpu_ProductLastFailureStage(), RalWebGpu_FrontendPlanLastFailureStage() );
 			CHECK( rendered );
-			CHECK( productReceipt.uiDrawCount == 1u && !productReceipt.worldDrawCount
+			CHECK( host.backdropDraws == backdrops + 1u );
+			CHECK( productReceipt.plan.texturedUiPrimitiveCount == 1u );
+			CHECK( productReceipt.uiDrawCount == 2u && !productReceipt.worldDrawCount
 				&& !productReceipt.toneMapDrawCount && !productReceipt.exposureDispatchCount );
 			CHECK( host.passes == passes + 1u && !host.passHasDepth );
 			CHECK( !RalWebGpu_ProductResetRegistrationAssets( product, &runtimeReceipt, &frontend ) );

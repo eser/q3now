@@ -396,28 +396,16 @@ vec4 wired_bl_sample_domain( uint role, vec2 uv, int slot ) {
 }
 
 #ifdef USE_SHADOWMAP
-// CSM PCF sun-shadow sampling — shared single source of truth with light_frag's
-// PMLIGHT path (the inline duplicate retired now that compile.mjs supports
-// #include). This is the world-surface receiver side of the sun shadow.
 #include "shadow.glsl"
 
-// Modulate a world-lightmap colour by the runtime sun shadow. The load-time
-// sun-mask atlas (bindless role 7, .r channel) gates this: where the texel
-// never sees the sun (mask 0) the colour is unchanged (mix -> 1.0); where it
-// does, the CSM shadow term scales it. base.a is never touched.
+// Apply the same world and model layers indoors and outdoors.
 vec3 wired_apply_sun_shadow( vec3 rgb, vec2 lm_uv ) {
-	float sun_mask = texture( WIRED_BINDLESS_TEX( WIRED_BINDLESS_SUNMASK_ROLE ), lm_uv ).r;
-	if ( sun_mask > 0.001 ) {
-		int   ignoredCascade;
-		float shadow = sampleShadow( shadowData.xyz, shadowData.w, ignoredCascade );
-		rgb *= mix( 1.0, shadow, sun_mask );
-	}
-	return rgb;
+	int ignoredCascade;
+	return rgb * sampleShadow(shadowData.xyz, shadowData.w, ignoredCascade);
 }
 
 // Operand-keyed sun-shadow apply. Like LIGHTMAP_BOOST (wired_bl_sample_domain),
-// the sun shadow follows the lightmap OPERAND, not the combine mode: the sun-mask
-// atlas is addressed by the lightmap's UV, so it lands wherever the lightmap is
+// the sun shadow follows the lightmap OPERAND, not the combine mode: it lands wherever the lightmap is
 // sampled — the bundle[1] MUL2/MUL3 collapse AND the lone single-texture lightmap
 // pass of a separate-lightmap-pass surface (the inset/circuit floor whose lightmap
 // is bundle[0] of its own stage). lightmap_slot (spec constant, bundle index + 1)

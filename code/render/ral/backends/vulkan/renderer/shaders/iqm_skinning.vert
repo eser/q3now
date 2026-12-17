@@ -16,6 +16,7 @@
 layout(set = 0, binding = 0) uniform BoneMatrices {
 	vec4 boneMats[128 * 3]; // 128 joints * 3 rows each
 	mat4 mvp;
+	vec4 eyePbr, lightDir, ambient, directed;
 };
 
 // vertex inputs — interleaved IQM vertex
@@ -30,6 +31,12 @@ layout(location = 5) in uvec4 in_bone_indices;
 layout(location = 0) out vec2 frag_tex_coord;
 layout(location = 1) out vec3 frag_normal;
 layout(location = 2) out vec4 frag_tangent;     // bone-transformed tangent + sign
+
+layout(location = 3) out vec3 viewVector;
+layout(location = 4) flat out vec4 lightPbr;
+layout(location = 5) flat out vec3 ambientGrid;
+layout(location = 6) flat out vec3 directedGrid;
+layout(location = 7) flat out vec3 paintTint;
 
 out gl_PerVertex {
 	vec4 gl_Position;
@@ -79,6 +86,11 @@ void main() {
 	}
 
 	gl_Position = mvp * vec4(pos, 1.0);
+	viewVector = eyePbr.xyz - pos;
+	lightPbr = vec4(lightDir.xyz, eyePbr.w);
+	paintTint = vec3(lightDir.w, ambient.w, directed.w);
+	ambientGrid = ambient.rgb;
+	directedGrid = directed.rgb;
 	frag_tex_coord = in_tex_coord;
 	frag_normal = normalize(nrm);
 	frag_tangent = vec4(normalize(tan), in_tangent.w);

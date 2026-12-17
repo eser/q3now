@@ -8,12 +8,19 @@
 #include "ral_metal_bloom_composite_metallib.h"
 #include <stdlib.h>
 
+// Slot zero is immutable. Never wait for an in-flight extraction.
+struct wiredBloomSlot {
+    id<MTLBuffer> params, args;
+    id<MTLCommandBuffer> owner;
+};
 struct wiredBloomCohort {
+    wiredBloomSlot slots[4];
     ralBloomSettings_t settings;
     ralBloomPlan_t plan;
     id<MTLTexture> scene, mip[1u + WIRED_BLOOM_MAX_LEVELS];
     id<MTLBuffer> args[2u + WIRED_BLOOM_MAX_LEVELS];
     id<MTLRenderPipelineState> extract, composite;
+    float spread;
     id<MTLRenderPipelineState> down[WIRED_BLOOM_MAX_LEVELS], up[WIRED_BLOOM_MAX_LEVELS];
 };
 struct ralMetalBloom_s {
@@ -24,6 +31,9 @@ struct ralMetalBloom_s {
 };
 static void wired_bloom_release(wiredBloomCohort *c) {
     if (!c) return;
+    for (auto &slot : c->slots) {
+        [slot.owner release]; [slot.params release]; [slot.args release];
+    }
     [c->scene release]; [c->extract release]; [c->composite release];
     for (unsigned i=0; i<=WIRED_BLOOM_MAX_LEVELS; ++i) [c->mip[i] release];
     for (unsigned i=0; i<2u+WIRED_BLOOM_MAX_LEVELS; ++i) [c->args[i] release];
@@ -87,15 +97,15 @@ static id<MTLRenderPipelineState> wired_bloom_pipeline(ralMetalBloom_t *s,
     return result;
 }
 static bool wired_bloom_prepare(ralMetalBloom_t *s, id<MTLTexture> scene,
-        const ralBloomSettings_t *settings, const ralBloomPlan_t *plan) {
+        const ralBloomSettings_t *settings, const ralBloomPlan_t *plan, float spread) {
     wiredBloomCohort *old = s->cohort;
-    if (old && old->scene == scene && old->settings.levels == settings->levels
+    if (old && old->spread == spread && old->scene == scene && old->settings.levels == settings->levels
         && old->settings.thresholdMode == settings->thresholdMode
         && old->settings.threshold == settings->threshold && old->settings.intensity == settings->intensity)
         return true;
     wiredBloomCohort *c = (wiredBloomCohort *)calloc(1, sizeof(*c));
     if (!c) return false;
-    c->settings = *settings; c->plan = *plan; c->scene = [scene retain];
+    c->spread = spread; c->settings = *settings; c->plan = *plan; c->scene = [scene retain];
     bool ok = false;
     do {
         MTLFunctionConstantValues *v = [[[MTLFunctionConstantValues alloc] init] autorelease];
@@ -104,6 +114,7 @@ static bool wired_bloom_prepare(ralMetalBloom_t *s, id<MTLTexture> scene,
         [v setConstantValue:&mode type:MTLDataTypeInt atIndex:5];
         c->extract = wired_bloom_pipeline(s, 1, v, false);
         [v reset]; [v setConstantValue:&plan->compositeScale type:MTLDataTypeFloat atIndex:0];
+        [v setConstantValue:&spread type:MTLDataTypeFloat atIndex:1];
         c->composite = wired_bloom_pipeline(s, 4, v, true);
         if (!c->extract || !c->composite) break;
         bool complete = true;
@@ -141,8 +152,18 @@ static bool wired_bloom_prepare(ralMetalBloom_t *s, id<MTLTexture> scene,
          * Build immutable argument buffers once per texture cohort. */
         id<MTLFunction> fs = [s->library[1] newFunctionWithName:@"main0"];
         id<MTLArgumentEncoder> ae = [fs newArgumentEncoderWithBufferIndex:0u];
+        id<MTLArgumentEncoder> fx = [fs newArgumentEncoderWithBufferIndex:2u];
         [fs release];
-        if (!ae) break;
+        for (auto &slot : c->slots) {
+            slot.params = [s->device newBufferWithLength:64 + sizeof(wiredFlashBloom_t)
+                options:MTLResourceStorageModeShared];
+            slot.args = [s->device newBufferWithLength:fx.encodedLength options:MTLResourceStorageModeShared];
+            if (!slot.params || !slot.args || !fx) { complete = false; break; }
+            [fx setArgumentBuffer:slot.args offset:0];
+            [fx setBuffer:slot.params offset:0 atIndex:0];
+        }
+        [fx release];
+        if (!ae || !complete) { [ae release]; break; }
         for (unsigned i=0; i<=plan->levels+1u; ++i) {
             c->args[i] = [s->device newBufferWithLength:ae.encodedLength options:MTLResourceStorageModeShared];
             if (!c->args[i]) { complete = false; break; }
@@ -159,7 +180,8 @@ static bool wired_bloom_prepare(ralMetalBloom_t *s, id<MTLTexture> scene,
     return true;
 }
 static bool wired_bloom_pass(id<MTLCommandBuffer> command, id<MTLRenderPipelineState> pipeline,
-        id<MTLTexture> source, id<MTLBuffer> args, id<MTLTexture> target, bool additive) {
+        id<MTLTexture> source, id<MTLBuffer> args, id<MTLTexture> target, bool additive, wiredBloomSlot *slot = nullptr,
+        id<MTLTexture> wide = nil, id<MTLBuffer> wideArgs = nil) {
     MTLRenderPassDescriptor *pd = [MTLRenderPassDescriptor renderPassDescriptor];
     pd.colorAttachments[0].texture = target;
     pd.colorAttachments[0].loadAction = additive ? MTLLoadActionLoad : MTLLoadActionDontCare;
@@ -169,25 +191,46 @@ static bool wired_bloom_pass(id<MTLCommandBuffer> command, id<MTLRenderPipelineS
     e.label = @"wired.bloom";
     [e setRenderPipelineState:pipeline];
     [e setFragmentBuffer:args offset:0 atIndex:0];
+    if (wide) {
+        [e setFragmentBuffer:wideArgs offset:0 atIndex:1];
+        [e useResource:wide usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
+    }
+    if (slot) {
+        [e setFragmentBuffer:slot->args offset:0 atIndex:2];
+        [e useResource:slot->params usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
+    }
     [e useResource:source usage:MTLResourceUsageRead stages:MTLRenderStageFragment];
     [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [e endEncoding];
     return true;
 }
 bool RalMetal_BloomEncode(ralMetalBloom_t *s, id<MTLCommandBuffer> command,
-        id<MTLTexture> scene, const ralBloomSettings_t *settings) {
+        id<MTLTexture> scene, const ralBloomSettings_t *settings, const wiredFlashBloom_t *flash, float opticalSpread) {
     ralBloomPlan_t p;
     if (!s || !command || !scene || command.device != s->device || scene.device != s->device
         || scene.pixelFormat != MTLPixelFormatRGBA16Float || scene.sampleCount != 1u
         || scene.width > UINT32_MAX || scene.height > UINT32_MAX
         || !Ral_BloomPlanBuild(settings, (uint32_t)scene.width, (uint32_t)scene.height, &p)) return false;
     if (!p.levels) return true;
-    if (!wired_bloom_prepare(s, scene, settings, &p)) return false;
+    if (!wired_bloom_prepare(s, scene, settings, &p, opticalSpread)) return false;
     wiredBloomCohort *c = s->cohort;
-    if (!wired_bloom_pass(command, c->extract, scene, c->args[0], c->mip[0], false)) return false;
+    wiredBloomSlot *slot = &c->slots[0];
+    if (flash && flash->centerScale[2] > 0) {
+        for (unsigned i = 1; i < 4; ++i) {
+            wiredBloomSlot &candidate = c->slots[i];
+            if (candidate.owner && candidate.owner.status < MTLCommandBufferStatusCompleted) continue;
+            [candidate.owner release];
+            candidate.owner = [command retain];
+            slot = &candidate;
+            memcpy((char *)slot->params.contents + 64, flash, sizeof(*flash));
+            break;
+        }
+    }
+    if (!wired_bloom_pass(command, c->extract, scene, c->args[0], c->mip[0], false, slot)) return false;
     for (unsigned i=0; i<p.levels; ++i)
         if (!wired_bloom_pass(command, c->down[i], c->mip[i], c->args[i+1], c->mip[i+1], false)) return false;
     for (unsigned i=p.levels-1u; i>0; --i)
         if (!wired_bloom_pass(command, c->up[i], c->mip[i+1], c->args[i+2], c->mip[i], true)) return false;
-    return wired_bloom_pass(command, c->composite, c->mip[1], c->args[2], scene, true);
+    return wired_bloom_pass(command, c->composite, c->mip[1], c->args[2], scene, true,
+        nullptr, c->mip[p.levels], c->args[p.levels+1]);
 }

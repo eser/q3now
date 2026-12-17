@@ -10,6 +10,8 @@
 #include "render_submission_model.h"
 #include "render_submission_ui.h"
 #include "render_submission_world.h"
+#include "render_shadow_depth.h"
+#include "render_work_budget.h"
 #include "render_submission_lighting.h"
 #include "render_submission_effects.h"
 
@@ -25,7 +27,8 @@ typedef enum {
 	RENDER_ASSET_MATERIAL,
 	RENDER_ASSET_MSDF,
 	RENDER_ASSET_PRIMITIVE_MATERIAL,
-	RENDER_ASSET_LIGHTMAP
+	RENDER_ASSET_LIGHTMAP,
+	RENDER_ASSET_LINEAR_DATA
 } renderAssetKind_t;
 
 typedef struct {
@@ -93,11 +96,38 @@ typedef struct {
 	qboolean ready;
 } renderSubmissionReceipt_t;
 
+qboolean wired_light_grid_layout( const mapFile_t *world, float size[3], float origin[3], uint32_t bounds[3] );
+
+typedef struct wiredPageTarget_s {
+	const struct renderSubmissionState_s *frontend;
+	qhandle_t handle;
+	int page;
+	unsigned layer;
+	// Output remains private until the last strip, including any atlas border.
+	unsigned firstRow, rows;
+	qboolean publish;
+	qboolean reuse;
+	size_t immutableBegin, immutableEnd;
+	// Output on successful poll only. Never retain this pointer between calls.
+	uint64_t *gpuNs;
+	qboolean *computeOnly;
+} wiredPageTarget_t;
+
+#define WIRED_PAGE_LAYERS 16
+// Each flight retains unblended RGB separately from atlas-ready output.
+#define WIRED_PAGE_RAW_BYTES (WIRED_PAGE_LAYERS * 132u * 132u * 4u)
+
+// Nonblocking page producer. Input submits a job, NULL input polls it,
+// NULL output releases the slot. Return pending (0), ready (1) or failed (-1).
+typedef int (*wiredPageCompute_t)( void *owner, void **job, const void *input,
+	int bytes, const wiredPageTarget_t *target );
+
 /* One retained BSP lowering per client app.  The submission state remains a
  * single serialized frame recorder, while map-owned geometry/visibility can
  * stay resident independently for every app slot. */
 typedef struct {
 	const mapFile_t          *map;
+	struct wiredLightCache_s *lightCache;
 	/* Monotonic load identity, distinct from content identity. Reloading the
 	 * same BSP is still a lifecycle boundary for temporal/GPU products. */
 	uint64_t                  lifecycleGeneration;
@@ -121,6 +151,7 @@ typedef struct {
 } renderSubmissionWorldSlot_t;
 
 typedef struct renderSubmissionState_s {
+	wiredPointShadows_t pointShadows;
 	/* Application control, sampled once before scene submission. Standalone
 	 * RAL clients keep material PBR enabled; engine modules publish r_pbr. */
 	qboolean pbrEnabled;
@@ -152,6 +183,7 @@ typedef struct renderSubmissionState_s {
 	uint32_t				   registeredMaterialCount;
 	uint32_t				   resolvedMaterialCount;
 	uint32_t				   materialBytes;
+	uint32_t				   msdfBytes;
 	uint32_t				   materialCount;
 	uint32_t				   stageTextureCount;
 	uint32_t				   stageTextureBytes;
@@ -190,6 +222,8 @@ typedef struct renderSubmissionState_s {
 	float					   color[4];
 	refUiTransform_t		   uiTransform;
 	qboolean				   uiTransformActive;
+	float                      uiClip[4];
+	qboolean                   uiClipActive;
 	renderMaterialRecord_t	   materials[RENDER_SUBMISSION_MAX_MATERIALS];
 	renderTextureRecord_t	   stageTextures[RENDER_SUBMISSION_MAX_STAGE_TEXTURES];
 	renderModelRecord_t		   models[RENDER_SUBMISSION_MAX_MODELS];
@@ -221,6 +255,15 @@ typedef struct renderSubmissionState_s {
 	lensSourceDesc_t           lensSources[RENDER_SUBMISSION_MAX_LENS_SOURCES];
 	uint64_t                   effectPrimitiveDigest;
 	uint64_t                   lensSourceDigest;
+	wiredPageCompute_t computePage;
+	qboolean retainPageLayers;
+	void *pageOwner;
+	void (QDECL *pageLog)( log_severity_t, const char *, ... );
+	cvar_t *lightCacheMix, *lightCacheBudget, *pageProfile;
+	qboolean (*uploadLightPage)( int page, const byte *rgb );
+	uint32_t lightPagesThisFrame;
+	uint64_t deferredWorkNs;
+	uint64_t lightPagesPublished;
 	renderSubmissionWorldSlot_t worlds[MAX_RENDER_WORLDS];
 	uint64_t                   nextWorldLifecycleGeneration;
 	int32_t                    activeWorldIndex;
@@ -243,6 +286,7 @@ typedef struct renderSubmissionState_s {
 	uint32_t				   polyVertexCount;
 	uint32_t				   polyVertexCapacity;
 	uint32_t				   lightCapacity;
+	wiredFlashBloom_t flashBloom;
 	renderWorldSnapshot_t	   worldSnapshot;
 	qboolean				   worldLoaded;
 	qboolean				   sceneRendered;
@@ -258,6 +302,53 @@ typedef struct renderSubmissionState_s {
 	// It remains readable until the next BeginFrame or CancelFrame.
 	qboolean frameSealed;
 } renderSubmissionState_t;
+
+static inline int wired_profile_shadow( const renderSubmissionState_t *state )
+{
+	return state && state->pageProfile && state->pageProfile->integer && !(state->frameSerial % 32);
+}
+
+static inline void wired_gpu_pass( const renderSubmissionState_t *state, const char *pass,
+		const char *work, const char *scope, uint64_t ns )
+{
+	if ( state && state->pageLog && state->pageProfile && state->pageProfile->integer )
+		state->pageLog( state->pointShadows.profile && state->pointShadows.profile->integer ? SEV_WARN : SEV_INFO,
+			"gpu-pass v1: pass=%s work=%s scope=%s valid=%d ns=%llu\n",
+			pass, work, scope, ns != 0, (unsigned long long)ns );
+}
+
+static inline unsigned wired_sky_schedule( const renderSubmissionState_t *state,
+		wiredSkyWork_t *sky, unsigned limit, uint64_t physicalFrame, uint64_t physicalNs,
+		uint64_t radianceFrame, uint64_t radianceNs )
+{
+	if ( physicalNs && physicalFrame && physicalFrame != sky->physicalGeneration ) {
+		sky->physicalGeneration = physicalFrame;
+		wired_gpu_pass( state, "sky", "physical", "batch", physicalNs );
+	}
+	if ( radianceNs && radianceFrame && radianceFrame != sky->radianceGeneration ) {
+		sky->radianceGeneration = radianceFrame;
+		wired_work_observe( &sky->radiance, radianceNs );
+		wired_gpu_pass( state, "sky", "radiance", "batch", radianceNs );
+	}
+	return wired_sky_allowance( sky, limit, state ? state->deferredWorkNs : 0,
+		state ? state->lightPagesThisFrame : 0 );
+}
+
+void wired_light_cache_configure( renderSubmissionState_t *state,
+	cvar_t *(*get)( const char *, const char *, int ),
+	qboolean (*upload)( int, const byte * ) );
+void wired_light_cache_destroy( renderSubmissionWorldSlot_t *slot );
+qboolean wired_light_editor_access( wiredLightSnapshot_t *out, int argc, const char *const *argv );
+void wired_light_editor_attach( renderSubmissionState_t *state, const refimport_t *imports );
+void wired_light_editor_detach( renderSubmissionState_t *state );
+qboolean wired_light_snapshot( renderSubmissionWorldSlot_t *slot, const char *text, int length );
+qboolean wired_light_edit( renderSubmissionState_t *state, int world, int argc, const char *const *argv );
+void wired_light_cache_shutdown( renderSubmissionState_t *state );
+void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex );
+qboolean wired_light_cache_set_power( renderSubmissionState_t *state, int worldIndex,
+	unsigned lightIndex, float power );
+void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *view );
+qboolean wired_publish_light_page( renderSubmissionState_t *state, int page, const byte *rgb );
 
 qboolean  RenderSubmission_Init( renderSubmissionState_t *state, uint64_t ownerGeneration );
 void	  RenderSubmission_Reset( renderSubmissionState_t *state );
@@ -332,6 +423,7 @@ int       RenderSubmission_ResidentWorldCount( const renderSubmissionState_t *st
  * catalog pointer crosses this frontend boundary. */
 qboolean  RenderSubmission_ActiveSkyMaterial( const renderSubmissionState_t *state,
 	renderMaterialSnapshot_t *outMaterial, char outSemanticName[MAX_QPATH] );
+void wired_shadow_register( renderSubmissionState_t *state, const refimport_t *imports, uint64_t storageBytes );
 qboolean  RenderSubmission_BeginFrame( renderSubmissionState_t *state, uint64_t frameGeneration );
 /* The temporal frame number (render_temporal_view.h): the frame being submitted, counting every frame. Whether one of its scenes cut
  * the camera is RenderSubmission_ViewCameraCut. */
@@ -345,10 +437,37 @@ qboolean  RenderSubmission_AddEntitySkinned( renderSubmissionState_t *state,
 	const cmSkin_t *characterSkin );
 qboolean  RenderSubmission_AddPoly( renderSubmissionState_t *state, qhandle_t material, int verticesPerPoly,
 									const polyVert_t *vertices, int polygonCount );
+#define WIRED_SURFACE_LIGHT_LIMIT 4u
+typedef struct {
+	float position[4], radiance[4], endpoint[4];
+} wiredSurfaceLight_t;
+typedef struct {
+	wiredSurfaceLight_t lights[WIRED_SURFACE_LIGHT_LIMIT];
+} wiredSurfaceLights_t;
+// Stable descending contribution, valid until the scene changes.
+typedef struct {
+	const renderLightCommand_t *lights[WIRED_SURFACE_LIGHT_LIMIT];
+} wiredSurfaceSelection_t;
+void wired_pack_light( const renderLightCommand_t *light, wiredSurfaceLight_t *record );
+void wired_pack_selection( const wiredSurfaceSelection_t *selection, uint32_t count,
+		wiredSurfaceLights_t *packed );
+uint32_t wired_select_surface_lights( const renderLightCommand_t *lights, uint32_t lightCount,
+		const float boundsCenter[3], float boundsRadius, wiredSurfaceSelection_t *selection );
+uint32_t wired_surface_lights( const renderSubmissionState_t *frontend,
+		const float boundsCenter[3], float boundsRadius, wiredSurfaceSelection_t *selection );
+uint32_t wired_model_lights( const renderSubmissionState_t *frontend,
+		const renderWorldVertex_t *vertices, const uint32_t *indices, uint32_t count,
+		wiredSurfaceSelection_t *lights );
+qboolean  RenderSubmission_AddHybridLight( renderSubmissionState_t *state, const wiredHybridLight_t *light );
 qboolean  RenderSubmission_AddLight( renderSubmissionState_t *state, const vec3_t origin, const vec3_t end,
 									 float intensity, float red, float green, float blue );
 qboolean  RenderSubmission_RenderScene( renderSubmissionState_t *state, const refdef_t *view, int worldIndex );
 qboolean  RenderSubmission_SetColor( renderSubmissionState_t *state, const float *rgba );
+/* Command-stream renderers mirror the same clipped picture as the RAL submission. */
+typedef void (*wired_ui_pic_sink_t)( float, float, float, float, float, float, float, float, qhandle_t );
+qboolean wired_submit_ui_pic( renderSubmissionState_t *state, float x, float y, float width, float height,
+	float s1, float t1, float s2, float t2, qhandle_t material, wired_ui_pic_sink_t sink );
+void      wired_set_ui_clip( renderSubmissionState_t *state, const float *region );
 qboolean  RenderSubmission_SetUiTransform( renderSubmissionState_t *state,
 	const refUiTransform_t *transform );
 qboolean  RenderSubmission_AddUiQuad( renderSubmissionState_t *state, float x, float y, float width, float height,

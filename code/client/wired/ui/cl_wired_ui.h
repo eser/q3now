@@ -15,6 +15,7 @@ cl_wired_ui.h — Wired UI: unified menu/HUD system (client-side)
 #include "../../../qcommon/q_shared.h"
 #include "../../../qcommon/wired/core/scripting/wired_scripting.h"
 #include "cl_wired_layout.h"
+#include "cl_wired_motion.h"
 #include "cl_wired_fonts.h"
 #include "cl_wired_bg.h"        /* background layer flags + draw entrypoints */
 
@@ -522,6 +523,7 @@ typedef struct wiredItemDef_s {
 	wiredAnchor_t   anchor;                 // screen anchor position
 	float           textoffsetX;            // normalized text offset X (replaces textalignx)
 	float           textoffsetY;            // normalized text offset Y (replaces textaligny)
+	wuiValue_t      fontMaxSize;            // optional upper bound for Clay text
 	float           fontPointSize;          // font size in points (native format "font" keyword)
 	int             fontWeight;             // requested weight (fontweight)
 	float           letterSpacing;          // extra pixels between glyphs ("letterspacing")
@@ -593,6 +595,7 @@ typedef struct wiredItemDef_s {
 	int             columnHeaderCount;      // number of authored header labels (0 = no header band)
 	char            columnSortCmd[32];      // sort script command fired on header click (empty = headers not clickable)
 	int             listScrollOffset;       // first visible row (vertical) or first visible column (horizontal)
+	qboolean        listRevealSelection;   // scroll once when the saved selection changes
 	int             listSelectedRow;        // selected row index (-1 = none)
 	int             listScrollFadeTime;     // cls.realtime when last scrolled (for scrollbar fade)
 	int             elementtype;            // LISTBOX_TEXT or LISTBOX_IMAGE — picks how each row is drawn
@@ -726,6 +729,8 @@ typedef struct wiredItemDef_s {
 	 * field below. `animOffsetX/Y` are pixel-space additive offsets
 	 * applied during Clay emit; `animAlphaMul` is a [0..1] multiplier
 	 * on emit color alpha. */
+	wiredMotionRole_t   motion;
+	wiredTween_t        emphasis, control;
 	char                animationName[ 64 ];
 	char                animationCurve[ 32 ];   /* override built-in curve name */
 	int                 animationDurationMs;    /* override built-in duration */
@@ -972,7 +977,10 @@ void     WiredUI_RegisterFeederIcon( int feederID, wiredFeederItemIcon_t icon );
 // Look up a feeder ID from its registered name. Returns 0 if not found.
 int      WiredUI_FeederIDByName( const char *name );
 // Look up an ownerdraw ID from its registered script name. Returns 0 if not found.
+void     wired_host_preview_reset( void );
+void     wired_host_preview_toggle( void );
 int      WiredUI_OwnerDrawIDByName( const char *name );
+qboolean wired_sync_character_list( wiredItemDef_t *item );
 int      WiredUI_FeederCount( int feederID );
 const char *WiredUI_FeederItemText( int feederID, int index, int column );
 qhandle_t WiredUI_FeederItemIcon( int feederID, int index );
@@ -985,6 +993,7 @@ qboolean WiredFeeder_ActiveSort( int feederID, int *col, int *dir );
 // ── feeder data loading (cl_wired_feeders.c) ──────────────────────────
 
 void     WiredUI_RegisterCoreFeeders( void );
+void     wired_refresh_main_cards( void );
 void     WiredFeeder_LoadMaps( void );
 void     WiredFeeder_LoadDemos( void );
 qboolean WiredFeeder_GetSelectedDemo( char *name, size_t nameSize );
@@ -1125,6 +1134,7 @@ qboolean WiredUI_LoadMenusFromLua( void );
 // and WiredUI_SafeReload call it so these menus survive reloads (the LOADING
 // by-path lookup needs them present in the registry).
 qboolean WiredUI_LoadExplicitMenus( void );
+qboolean WiredUI_LoadLightTools( void );
 // Read g_maprotation cvar into caller-supplied buffer.
 void     WiredUI_GetMapRotation( char *buf, int size );
 

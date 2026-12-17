@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "vk_local.h"
+#include "../../../../frontend/render_shadow.h"
 #include "vk_fixtures.h"
 #include "vk.h"
 #include "vk_ral_attachment_translate.h"
@@ -15,7 +16,8 @@
 #include "vk_ral_shadow_storage.h"
 #include "../../../core/ral_atmosphere_conformance.h"
 #include "../../../core/ral_display_visibility.h"
-#include "../../../core/ral_bloom.h"
+#include "../../../core/ral_optics.h"
+#include "../../../core/ral_presentation_policy.h"
 #include "vk_generic_specialization_contract.h"
 #include "vk_temporal_pipeline_cohort.h"
 #include "vk_temporal_pipeline_factory.h"
@@ -37,12 +39,19 @@
 #include "../../../../renderer/tr_temporal_history.h"
 #include "../../../../frontend/r_log.h"  // R_LOG / R_LOG_DECLARE_CHANNEL
 #include "../../../../frontend/render_submission_effects.h"
+#include "../../../../frontend/render_iqm_preview.h"
+#include "../../../../frontend/render_submission.h"
+#include "../../../core/ral_lighting.h"
 #include "vk_ral_textures.h"   // parallel-paths RAL texture migration lifecycle
 #include "../../../core/ral.h"   // Ral_CreateGraphics/ComputePipeline + Ral_DestroyPipeline
 #include "vk_sky_capture.h"
 #include "../ral_vulkan_bridge.h"
 #ifndef _WIN32
 #include <pthread.h>
+#ifdef __APPLE__
+#include <time.h>
+#include "../../../../../qcommon/wired/frame_pacing.h"
+#endif
 #endif
 #include "smaa_area_texture.h"
 #include "smaa_search_texture.h"
@@ -76,7 +85,6 @@ enum {
 	VK_PM_TONEMAP               = 1ull << 2,
 	VK_PM_UI                    = 1ull << 3,
 	VK_PM_SCENE_DEPTH_RESUME    = 1ull << 4,
-	VK_PM_FORWARDPLUS_RESUME    = 1ull << 5,
 	VK_PM_SMAA_EDGES            = 1ull << 6,
 	VK_PM_SMAA_BLEND            = 1ull << 7,
 	VK_PM_SMAA_RESOLVE          = 1ull << 8,
@@ -1884,6 +1892,8 @@ typedef struct {
 typedef struct {
 	uint32_t count;
 	uint32_t valid;
+	uint32_t rendered;
+	uint32_t offscreen;
 	uint64_t acquire_total_us;
 	uint64_t submit_total_us;
 	uint64_t present_call_total_us;
@@ -2039,7 +2049,14 @@ static qboolean vk_pipeline_cache_was_cold      = qtrue;
 static uint64_t vk_pipeline_cache_size_at_load  = 0;
 
 // Per-frame µs timestamps for r_frameSpikeUs profiler (single-threaded, main thread only).
+extern cvar_t *r_presentHz;
+extern cvar_t *r_asyncPresent;
+static wired_ral_present_worker_t *vk_frame_present_worker;
+static ralPresentCadence_t vk_present_cadence;
 static int64_t vk_frame_t_start;
+#ifdef __APPLE__
+static wired_ral_frame_lead_t vk_frame_lead;
+#endif
 
 // Per-frame pacing spike classifier (r_vkDebugTiming): each renderer frame
 // interval (vk_begin_frame to vk_begin_frame) above the 4ms steady-gameplay
@@ -2076,6 +2093,12 @@ static void vk_pace_classify_previous( int64_t now_us ) {
 	vk_pace_frame_acquire_us = vk_pace_frame_slot_us = vk_pace_frame_submit_us = vk_pace_frame_present_us = 0;
 }
 
+static void vk_pace_clear_bucket( void ) {
+	vk_pace_frames = vk_pace_over4ms = 0;
+	memset( vk_pace_dominant, 0, sizeof( vk_pace_dominant ) );
+	memset( vk_pace_max_us, 0, sizeof( vk_pace_max_us ) );
+}
+
 static void vk_pace_report_and_reset( void ) {
 	if ( vk_pace_frames ) {
 		R_LOG( rch_timing, SEV_DEBUG,
@@ -2086,11 +2109,9 @@ static void vk_pace_report_and_reset( void ) {
 			(unsigned long long)vk_pace_max_us[2], (unsigned long long)vk_pace_max_us[3],
 			(unsigned long long)vk_pace_max_us[4] );
 	}
-	vk_pace_frames = vk_pace_over4ms = 0;
-	memset( vk_pace_dominant, 0, sizeof( vk_pace_dominant ) );
-	memset( vk_pace_max_us, 0, sizeof( vk_pace_max_us ) );
+	vk_pace_clear_bucket();
 }
-static int64_t vk_frame_t_after_fence;
+static int64_t vk_frame_t_after_fence, vk_frame_t_after_pacing;
 static int64_t vk_frame_t_after_acquire;
 static int64_t vk_frame_t_after_begincb;
 static int64_t vk_frame_t_rec_start;
@@ -2402,13 +2423,15 @@ typedef struct {
 	VkColorSpaceKHR  present_colorspace;
 	float            hdr_peak_nits;
 	float            hdr_min_nits;
-	int      bloom_enabled;
-	int      bloom_passes_active;
-	int      bloom_mip_max;
 } hdrPipelineState_t;
 
 static hdrPipelineState_t vk_hdr_state;
 static ralColorOutputReceipt_t vk_color_output_receipt;
+
+static int wired_vk_bloom_enabled( void )
+{
+	return wired_hdr_effect( vk_hdr_state.r_hdr_value, r_bloom->integer );
+}
 
 void vk_hdr_state_print( void )
 {
@@ -2430,7 +2453,7 @@ void vk_hdr_state_print( void )
 			vk_hdr_state.sfloat_supported ? "yes" : "no" );
 	} else {
 		// SFLOAT capability is only queried when r_hdr 1 is requested;
-		// for r_hdr 0 / 2 the GPU's actual SFLOAT support is unknown.
+		// for r_hdr 0 the GPU's actual SFLOAT support is unknown.
 		R_LOG( rch_hdr, SEV_INFO, "  SFLOAT supported : not queried\n" );
 	}
 	R_LOG( rch_hdr, SEV_INFO, "  base format      : %s\n", vk_format_string( vk_hdr_state.base_format ) );
@@ -2468,10 +2491,10 @@ void vk_hdr_state_print( void )
 	}
 	R_LOG( rch_hdr, SEV_INFO, "  depth            : %s\n", vk_format_string( vk_hdr_state.depth_format ) );
 	R_LOG( rch_hdr, SEV_INFO, "  bloom passes     : %d / %d max\n",
-		vk_hdr_state.bloom_passes_active, vk_hdr_state.bloom_mip_max );
-	R_LOG( rch_hdr, SEV_INFO, "  bloom enabled    : %d\n", vk_hdr_state.bloom_enabled );
+		wired_vk_bloom_enabled() ? r_bloomPasses->integer : 0, VK_NUM_BLOOM_PASSES );
+	R_LOG( rch_hdr, SEV_INFO, "  bloom enabled    : %d\n", wired_vk_bloom_enabled() );
 
-	if ( vk_hdr_state.r_hdr_requested != vk_hdr_state.r_hdr_value ) {
+	if ( vk_hdr_state.r_fbo_value && vk_hdr_state.r_hdr_requested != vk_hdr_state.r_hdr_value ) {
 		R_LOG( rch_hdr, SEV_INFO, "  r_hdr DOWNGRADED %d -> %d (GPU lacks SFLOAT)\n",
 			vk_hdr_state.r_hdr_requested, vk_hdr_state.r_hdr_value );
 	}
@@ -2842,6 +2865,19 @@ static void vk_create_swapchain( VkSurfaceFormatKHR surface_format, qboolean ver
 			"vk_create_swapchain: invalid presentation policy for r_swapInterval %d", v );
 	}
 
+#ifdef __APPLE__
+	// Only the async offscreen path can keep rendering when no drawable
+	// is available. Leave synchronized fallbacks and fullscreen unchanged.
+	if ( v == 0 && !glConfig.isFullscreen && vk.fboActive &&
+			r_asyncPresent && r_asyncPresent->integer == 2 &&
+			wired_vk_present_worker( vk_ral_get_backend(), qtrue ) ) {
+		for ( i = 0; i < presentationPolicy.preferenceCount; ++i ) {
+			if ( presentationPolicy.preferences[i].mode == RAL_PRESENT_IMMEDIATE )
+				presentationPolicy.preferences[i].desiredImageCount = 2u;
+		}
+	}
+#endif
+
 #if defined( _WIN32 )
 	// When the negotiated swapchain colorspace is HDR10, chain
 	// the FSE info (allowed + target HMONITOR) into swapchain creation too —
@@ -2920,7 +2956,7 @@ static void vk_create_swapchain( VkSurfaceFormatKHR surface_format, qboolean ver
 		colorRequest.selectedOutput.format = actual.format;
 		colorRequest.selectedOutput.colorSpace = actual.colorSpace;
 #if FEAT_TONEMAP
-		colorRequest.toneMapOperator = (ralToneMapOperator_t)r_tonemap->integer;
+		colorRequest.toneMapOperator = (ralToneMapOperator_t)wired_hdr_effect( vk_hdr_state.r_hdr_value, r_tonemap->integer );
 #else
 		colorRequest.toneMapOperator = RAL_TONEMAP_IDENTITY;
 #endif
@@ -2983,6 +3019,9 @@ static void vk_create_swapchain( VkSurfaceFormatKHR surface_format, qboolean ver
 	/* Diagnostic identity is updated only after a complete, queryable swapchain
 	 * exists.  A generation change inside a 200-attempt bucket makes that bucket
 	 * explicitly unstable instead of silently combining two present contracts. */
+#ifdef __APPLE__
+	memset( &vk_frame_lead, 0, sizeof( vk_frame_lead ) );
+#endif
 	vk_diag_swapchain_identity.generation = presentationReceipt.presentationGeneration;
 	vk_diag_swapchain_identity.present_mode = (int)present_mode;
 	vk_diag_swapchain_identity.swap_interval = v;
@@ -3478,19 +3517,6 @@ static VkFormat get_depth_format( void ) {
 }
 
 
-static VkFormat get_hdr_format( VkFormat base_format )
-{
-	if ( r_fbo->integer == 0 ) {
-		return base_format;
-	}
-
-	switch ( r_hdr->integer ) {
-		case 1:  return VK_FORMAT_R16G16B16A16_SFLOAT;  // true HDR, default
-		case 2:  return VK_FORMAT_R16G16B16A16_UNORM;   // clamped HDR fallback
-		default: return base_format;                    // r_hdr 0 — LDR
-	}
-}
-
 typedef struct {
 	int bits;
 	VkFormat rgb;
@@ -3735,41 +3761,35 @@ static void setup_surface_formats( void )
 	ralBackend_t *backend = vk_ral_get_backend();
 	vk.depth_format = get_depth_format();
 
-	// Seed the HDR state snapshot with what the user asked
-	// for. The r_hdr==1 path below overwrites r_hdr_requested with
-	// the same value plus a real sfloat_supported probe; for r_hdr
-	// 0/2 these defaults remain (sfloat_supported "unknown until
-	// SFLOAT path runs" — surfaced as "not queried" in the report).
+	// Keep the archived preference independent of device capabilities.
 	vk_hdr_state.r_hdr_requested = r_hdr->integer;
 	vk_hdr_state.sfloat_supported = qfalse;
 
-	// Validate SFLOAT support before get_hdr_format()
-	// reads r_hdr. If the chosen GPU lacks the required usage flags
-	// for VK_FORMAT_R16G16B16A16_SFLOAT, downgrade r_hdr 1 → 2
-	// silently. UNORM blends correctly; SFLOAT just adds the
-	// out-of-[0,1] range that later work will exploit.
-	if ( r_hdr->integer == 1 ) {
+	if ( r_fbo->integer ) {
 		const ralTextureFormatFeatures_t required =
 			RAL_TEXTURE_FORMAT_FEATURE_COLOR_ATTACHMENT |
 			RAL_TEXTURE_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND |
 			RAL_TEXTURE_FORMAT_FEATURE_SAMPLED |
 			RAL_TEXTURE_FORMAT_FEATURE_FILTER_LINEAR;
 
-		vk_hdr_state.r_hdr_requested = r_hdr->integer;
 		vk_hdr_state.sfloat_supported = Ral_TextureFormatSupportsFeatures( backend,
 			RAL_FORMAT_R16G16B16A16_SFLOAT, required );
 
-		if ( !vk_hdr_state.sfloat_supported ) {
+		if ( r_hdr->integer == 1 && !vk_hdr_state.sfloat_supported ) {
 			R_LOG( rch_vk, SEV_WARN,
 				"r_hdr 1 (SFLOAT) lacks required portable format features "
 				"(required = 0x%08x); "
-				"falling back to r_hdr 2 (UNORM)\n",
+				"using LDR for this device\n",
 				required );
-			ri.Cvar_Set( "r_hdr", "2" );
 		}
 	}
 
-	vk.color_format = get_hdr_format( vk.base_format.format );
+	// Use the active attachment state for every pass, including frames
+	// queued before a live cvar change reaches the framebuffer rebuild.
+	vk_hdr_state.r_hdr_value = r_hdr->integer == 1 && vk_hdr_state.sfloat_supported;
+	// Preserve dark linear UI blends through the final sRGB encode even in SDR.
+	vk.color_format = vk_hdr_state.sfloat_supported
+		? VK_FORMAT_R16G16B16A16_SFLOAT : vk.base_format.format;
 
 	vk.capture_format = VK_FORMAT_R8G8B8A8_UNORM;
 
@@ -3844,12 +3864,9 @@ static void setup_surface_formats( void )
 	}
 
 	// Finalise the HDR state snapshot now that every format
-	// decision is settled (including any r_hdr 1 → 2 downgrade from
-	// the SFLOAT probe above). Bloom-side fields are filled later at
-	// vk_create_attachments time. valid=qtrue last so a partially-
+	// decision is settled. Set valid=qtrue last so a partially-
 	// populated snapshot never leaks through to vk_hdr_state_print.
 	vk_hdr_state.r_fbo_value     = r_fbo->integer;
-	vk_hdr_state.r_hdr_value     = r_hdr->integer;
 	vk_hdr_state.base_format     = vk.base_format.format;
 	vk_hdr_state.color_format    = vk.color_format;
 	vk_hdr_state.bloom_format    = vk.bloom_format;
@@ -3858,10 +3875,6 @@ static void setup_surface_formats( void )
 	vk_hdr_state.depth_format    = vk.depth_format;
 	vk_hdr_state.valid           = qtrue;
 
-	// r_hdr requested but FBO disabled — every HDR format
-	// option above is gated by the r_fbo == 0 short-circuit in
-	// get_hdr_format(), so the user's r_hdr setting has no effect.
-	// One-shot diagnostic for confused users.
 	if ( r_hdr->integer != 0 && r_fbo->integer == 0 ) {
 		R_LOG( rch_vk, SEV_WARN,
 			"r_hdr %d has no effect: r_fbo is 0\n",
@@ -4920,8 +4933,8 @@ void vk_update_attachment_descriptors( void ) {
 		// attachment rebuild and re-asserts the slot.
 		vk_ral_register_screenmap_view( vk.screenMap.ral_color_view, &sd );
 
-		// bloom images
-		if ( r_bloom->integer )
+		// Bind the full HDR chain even when bloom starts disabled.
+		if ( vk_hdr_state.r_hdr_value )
 		{
 			uint32_t i;
 			for ( i = 0; i < ARRAY_LEN( vk.bloom_image_descriptor ); i++ )
@@ -5224,7 +5237,8 @@ void vk_init_descriptors( void )
 			// std140-rounded ExposureBlock size (vec4 multiple covering the
 			// 9 floats + 1 int + the 4 folded-in sunray floats + the 2 AO
 			// near/far floats = 16 fields = 64 B, already a vec4 multiple).
-			const VkDeviceSize          expBytes = 64;
+			const VkDeviceSize          expBytes = sizeof( vk_exposure_block_t );
+			const VkDeviceSize postBytes = expBytes + sizeof( wiredFlashBloom_t );
 			ralBufferUsage_t            expUsage =
 				(ralBufferUsage_t)( RAL_BUFFER_UNIFORM | RAL_BUFFER_STORAGE );
 #ifndef NDEBUG
@@ -5242,7 +5256,7 @@ void vk_init_descriptors( void )
 					if ( vk_exposure_shadows[i].schemaVersion == 0u )
 						VK_RalBufferShadowInit( &vk_exposure_shadows[i] );
 					if ( !VK_RalBufferShadowEnsure( &vk_exposure_shadows[i],
-							vk_ral_get_backend(), expBytes,
+							vk_ral_get_backend(), postBytes,
 							expUsage,
 							"wired-exposure-ubo" ) )
 						ri.Terminate( TERM_UNRECOVERABLE,
@@ -5271,7 +5285,7 @@ void vk_init_descriptors( void )
 				expValue.binding = 0u;
 				expValue.type = RAL_BIND_UNIFORM_BUFFER;
 				expValue.buffer = vk.exposure.ral_buffer[i];
-				expValue.bufferRange = expBytes;
+				expValue.bufferRange = postBytes;
 				memset( &expCreate, 0, sizeof( expCreate ) );
 				expCreate.layout = vk.ral_bgl_exposure;
 				expCreate.values = &expValue;
@@ -5626,7 +5640,7 @@ static qboolean vk_create_single_bind_group_pipeline_layout(
 
 #if FEAT_IQM
 static qboolean vk_create_iqm_pipeline_layout( void ) {
-	const ralBindGroupLayout_t *layouts[2];
+	const ralBindGroupLayout_t *layouts[4];
 	ralPipelineLayoutCreateInfo_t createInfo;
 	ralPipelineLayout_t *candidate;
 	VkPipelineLayout native;
@@ -5634,6 +5648,7 @@ static qboolean vk_create_iqm_pipeline_layout( void ) {
 			|| vk.iqmGpu.ral_pipeline_layout
 			|| vk.iqmGpu.pipeline_layout != VK_NULL_HANDLE ) return qfalse;
 	layouts[0] = vk.iqmGpu.ral_bgl_bones;
+	layouts[2] = layouts[3] = vk.ral_bgl_sampler;
 	layouts[1] = vk.ral_bgl_sampler;
 	memset( &createInfo, 0, sizeof( createInfo ) );
 	createInfo.bindGroupLayouts = layouts;
@@ -10908,7 +10923,7 @@ void vk_init_iqm_gpu_skinning( void )
 	boneEntry.binding = 0u;
 	boneEntry.type = RAL_BIND_UNIFORM_BUFFER;
 	boneEntry.count = 1u;
-	boneEntry.stageFlags = RAL_STAGE_VERTEX;
+	boneEntry.stageFlags = RAL_STAGE_VERTEX | RAL_STAGE_FRAGMENT;
 	boneEntry.dynamicOffset = qtrue;
 	if ( !vk_create_effect_bind_group_layout( &boneEntry, 1u,
 			"wired-iqm-bones-set-layout", &vk.iqmGpu.ral_bgl_bones,
@@ -11064,7 +11079,7 @@ void vk_init_iqm_gpu_skinning( void )
 		rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
 		rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
 		rasterizer.lineWidth = 1.0f;
-		rasterizer.cullMode = VK_CULL_MODE_FRONT_BIT;
+		rasterizer.cullMode = VK_CULL_MODE_BACK_BIT;
 		rasterizer.frontFace = VK_FRONT_FACE_CLOCKWISE;
 
 		memset( &multisampling, 0, sizeof( multisampling ) );
@@ -11221,6 +11236,51 @@ void vk_destroy_iqm_vbo( ralBuffer_t **vertBuf, ralBuffer_t **idxBuf )
 }
 
 
+// Skinning, view vectors and normals are in model space. Transform both ends
+// of tubes, but rotate spot axes without translating them.
+static void wired_iqm_direct_lights( const float *bounds, wiredSurfaceLights_t *packed ) {
+	const orientationr_t *o = &backEnd.or;
+	renderLightCommand_t lights[MAX_DLIGHTS];
+	wiredSurfaceSelection_t selection;
+	vec3_t center = { 0 };
+	float radius = INFINITY;
+	int count = backEnd.viewParms.num_dlights;
+	if ( count <= 0 || (backEnd.refdef.rdflags & RDF_NOWORLDMODEL) ) return;
+	if ( count > MAX_DLIGHTS ) count = MAX_DLIGHTS;
+	for ( int i = 0; i < count; ++i ) {
+		const dlight_t *dl = &backEnd.viewParms.dlights[i];
+		renderLightCommand_t *light = &lights[i];
+		vec3_t origin, end;
+		VectorSubtract( dl->origin, o->origin, origin );
+		if ( dl->linear ) {
+			VectorSubtract( dl->origin2, o->origin, end );
+		} else {
+			VectorCopy( dl->origin2, end );
+		}
+		*light = (renderLightCommand_t){0};
+		for ( int j = 0; j < 3; ++j ) {
+			light->origin[j] = DotProduct( origin, o->axis[j] );
+			light->end[j] = DotProduct( end, o->axis[j] );
+		}
+		VectorCopy( dl->color, light->color );
+		light->intensity = dl->radius;
+		light->coneCode = dl->coneCode;
+		light->hasEnd = dl->linear;
+		light->sourceFlags = RAL_LIGHT_CONTRIBUTE_DIRECT;
+	}
+	// Missing frame bounds leave the distance test to the fragment shader.
+	if ( bounds ) {
+		vec3_t extent;
+		for ( int j = 0; j < 3; ++j ) {
+			center[j] = 0.5f * (bounds[j] + bounds[j+3]);
+			extent[j] = bounds[j+3] - center[j];
+		}
+		radius = VectorLength( extent );
+	}
+	uint32_t n = wired_select_surface_lights( lights, count, center, radius, &selection );
+	wired_pack_selection( &selection, n, packed );
+}
+
 /*
 ===============
 vk_draw_iqm_gpu — issue a GPU-skinned IQM draw call
@@ -11233,8 +11293,8 @@ Must be called during an active render pass.
 void vk_draw_iqm_gpu( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 	int firstIndex, int numIndexes,
 	const float *boneMats, int numBones,
-	ralBindGroup_t *textureGroup,
-	const float *mvp )
+	ralBindGroup_t *textureGroup, ralBindGroup_t *normalGroup,
+	ralBindGroup_t *ormGroup, const float *mvp, const float *bounds )
 {
 	int frameIdx;
 	uint64_t vertOffset;
@@ -11264,6 +11324,42 @@ void vk_draw_iqm_gpu( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 
 		memcpy( (byte *)vk.iqmGpu.bone_ptr[frameIdx] + iqmOff, boneMats, numBones * 3 * sizeof( vec4_t ) );
 		memcpy( (byte *)vk.iqmGpu.bone_ptr[frameIdx] + iqmOff + IQM_MVP_UBO_OFFSET, mvp, 64 );
+		// Model-space view and light-grid vectors match the skinned vertex basis.
+		struct {
+			vec4_t grid[4];
+			wiredSurfaceLights_t direct;
+		} lighting = {0};
+		_Static_assert( sizeof(lighting) + IQM_MVP_UBO_OFFSET + 64 == IQM_UBO_TOTAL_SIZE,
+			"IQM light payload must match CharacterLights" );
+		vec4_t *light = lighting.grid;
+		wired_iqm_direct_lights( bounds, &lighting.direct );
+		VectorCopy(backEnd.or.viewOrigin,light[0]);
+		light[0][3] = normalGroup && ormGroup && r_pbr->integer ? 1.0f : 0.0f;
+		VectorCopy(backEnd.currentEntity->lightDir,light[1]);
+		// Reuse the three unused std140 components. Negative red disables
+		// painting, leaving RGB zero available for a true black tint.
+		const refEntity_t *paint = &backEnd.currentEntity->e;
+		light[1][3] = -1.0f;
+		if ( (paint->renderfx & WIRED_RF_IQM_TINT) && !paint->customShader ) {
+			for ( int c = 0; c < 3; ++c )
+				light[c+1][3] = paint->shader.rgba[c] / 255.0f;
+		}
+		VectorScale(backEnd.currentEntity->ambientLight,1.0f/255.0f,light[2]);
+		VectorScale(backEnd.currentEntity->directedLight,1.0f/255.0f,light[3]);
+		if ( !normalGroup || !ormGroup ) {
+			// Legacy single-texture IQM draws match the unlit temporal path.
+			VectorSet( light[2], 1, 1, 1 );
+			VectorClear( light[3] );
+		} else if ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) {
+			// IQM normals are skinned in model space. Preserve the tint in w.
+			for ( int c = 0; c < 3; ++c ) {
+				light[1][c] = DotProduct( wired_preview_direction, paint->axis[c] );
+				light[2][c] = wired_preview_ambient;
+				light[3][c] = wired_preview_directed;
+			}
+		}
+		memcpy((byte *)vk.iqmGpu.bone_ptr[frameIdx] + iqmOff + IQM_MVP_UBO_OFFSET + 64,
+			&lighting,sizeof(lighting));
 		vk.iqmGpu.offset[ frameIdx ] = iqmOff + item;
 		{
 			vkRalBufferShadowWriteReceipt_t boneReceipt;
@@ -11275,9 +11371,9 @@ void vk_draw_iqm_gpu( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 			  || !VK_RalBufferShadowPublish( &vk_iqm_bone_shadows[frameIdx],
 					iqmOff, boneBytes, &boneReceipt )
 			  || !VK_RalBufferShadowMarkWritten( &vk_iqm_bone_shadows[frameIdx],
-					iqmOff + IQM_MVP_UBO_OFFSET, 64u )
+					iqmOff + IQM_MVP_UBO_OFFSET, 64u + sizeof(lighting) )
 			  || !VK_RalBufferShadowPublish( &vk_iqm_bone_shadows[frameIdx],
-					iqmOff + IQM_MVP_UBO_OFFSET, 64u, &mvpReceipt ) ) return;
+					iqmOff + IQM_MVP_UBO_OFFSET, 64u + sizeof(lighting), &mvpReceipt ) ) return;
 		}
 
 		// bind IQM skinning pipeline. IQM renders in the dynamic MAIN pass and in the
@@ -11298,7 +11394,11 @@ void vk_draw_iqm_gpu( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 	// adopted group across the descriptor-pool generation and the current IQM
 	// pipeline publishes the matching two-set ABI before recording.
 	if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 1u,
-			textureGroup, NULL, 0u ) ) {
+			textureGroup, NULL, 0u )
+			|| !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 2u,
+				normalGroup ? normalGroup : textureGroup, NULL, 0u )
+			|| !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 3u,
+				ormGroup ? ormGroup : textureGroup, NULL, 0u ) ) {
 		Ral_CmdBindPipeline( vk.cmd->ral_cmd, NULL );
 		return;
 	}
@@ -11558,6 +11658,11 @@ qboolean vk_temporal_iqm_prescan_primary_command(
 		// draws. A surface without an ordinary image is drawn by neither path.
 		// The draw binds tess.shader, which RB_BeginSurface takes through the shader remap; resolve the same shader here.
 		if ( shader && shader->remappedShader ) shader = shader->remappedShader;
+		// The exact temporal shader only supports a single albedo sampler.
+		const shader_t *material = entity && entity->e.characterSkin && !entity->e.customShader
+			&& surface ? surface->shader : shader;
+		if ( entity && (entity->e.renderfx & WIRED_RF_IQM_TINT) ) continue;
+		if ( material && material->stages[0] && material->stages[0]->bundle[3].image[0] ) continue;
 		ordinaryImage = shader ? R_IqmOrdinaryImageForShader( shader ) : NULL;
 		admissionFacts.ordinaryDrawn = ordinaryImage ? qtrue : qfalse;
 		if ( R_TemporalIqmClassifyProductSurface( &admissionFacts )
@@ -13381,6 +13486,8 @@ static qboolean vk_temporal_history_store_ready_exact(
 	return qtrue;
 }
 
+static void wired_vk_retain_forward_depth( void );
+
 static qboolean vk_temporal_history_store_prepare( void )
 {
 	const ralTemporalFramePlan_t *plan;
@@ -13407,7 +13514,7 @@ static qboolean vk_temporal_history_store_prepare( void )
 	// Force a final post-world snapshot. Early soft-particle consumers may have
 	// copied depth already, but they cannot define temporal history depth.
 	vk_scene_depth_copy_final();
-	vk_forwardplus_depth_copy();
+	wired_vk_retain_forward_depth();
 	if ( vk.cmd->open_dynamic_pass != VK_DYN_PASS_NONE ) vk_end_render_pass();
 	// The history store always samples final scene color in compute. Scene-depth's
 	// portable post-copy transition already publishes FRAGMENT|COMPUTE visibility;
@@ -13821,6 +13928,15 @@ qboolean vk_temporal_resolve_prepare_authority( void ) {
 
 static void vk_gpu_ts_write( const char *label );
 
+static wiredFlashBloom_t wired_view_flash( void ) {
+	wiredFlashBloom_t fx = {0};
+	for ( int i = 0; i < backEnd.refdef.num_dlights; ++i ) {
+		const dlight_t *dl = &backEnd.refdef.dlights[i];
+		if ( dl->coneCode < 0 && dl->flashBloom.centerScale[2] > 0 ) return dl->flashBloom;
+	}
+	return fx;
+}
+
 static qboolean vk_temporal_resolve_record_or_copy( void ) {
 	vkTemporalResolveTicket_t ticket;
 	vkHdrPostprocessSource_t route;
@@ -13877,6 +13993,8 @@ void vk_temporal_recursive_record( void ) {
 	if ( !R_TemporalBackendGetPending( worldIndex, frameId, &plan, &history )
 			|| !plan || !history ) return;
 	vk_temporal_dbg_quality_flags = r_dbgTemporalQuality ? (uint32_t)r_dbgTemporalQuality->integer : 7u;
+	wiredFlashBloom_t flash = wired_view_flash();
+	vk_temporal_dbg_quality_flags |= wired_flash_temporal_mask( &flash );
 	vk_temporal_dbg_repeat_resolve = r_dbgTemporalRepeatResolve ? (uint32_t)r_dbgTemporalRepeatResolve->integer : 1u;
 	vk_temporal_dbg_repeat_store = r_dbgTemporalRepeatStore ? (uint32_t)r_dbgTemporalRepeatStore->integer : 1u;
 	vk_gpu_ts_write( "temporal_pre" );   // everything before this stamp is the post chain; the lanes below split the TAA tail
@@ -14596,7 +14714,7 @@ static void vk_create_smaa_pipelines( void )
 	// values come from the Jorge Jimenez et al. SMAA paper — kept as
 	// authored. smaa_edge.frag's threshold check uses
 	// relative luma delta, so these values are now HDR-magnitude-
-	// independent (same edge sensitivity at r_hdr 0 / 1 / 2).
+	// independent (same edge sensitivity at r_hdr 0 / 1).
 	static const float thresholds[] = { 0.0f, 0.15f, 0.10f, 0.10f, 0.05f };
 	static const int searchSteps[] = { 0, 4, 8, 16, 32 };
 	static const int searchStepsDiag[] = { 0, 0, 0, 8, 16 };
@@ -15470,7 +15588,7 @@ static int vk_recreate_iqm_gpu_pipeline( void )
 	rasterizer.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
 	rasterizer.polygonMode = VK_POLYGON_MODE_FILL;
 	rasterizer.lineWidth = 1.0f;
-	rasterizer.cullMode = VK_CULL_MODE_FRONT_BIT;
+	rasterizer.cullMode = VK_CULL_MODE_BACK_BIT;
 	rasterizer.frontFace = VK_FRONT_FACE_CLOCKWISE;
 
 	memset( &multisampling, 0, sizeof( multisampling ) );
@@ -15540,7 +15658,7 @@ vk_rebuild_fbo_for_hdr_change
 Tear down + recreate the FBO color attachment chain
 when r_hdr live-flips. Re-runs setup_surface_formats to recompute
 vk.color_format (including the SFLOAT capability re-probe). If the
-effective format is unchanged (e.g. user toggled 1 <-> 2 on a GPU
+effective format and HDR mode are unchanged (e.g. user toggled 1 <-> 2 on a GPU
 that lacks SFLOAT and got auto-downgraded both times), bails out
 before any teardown.
 
@@ -15572,14 +15690,12 @@ static void vk_rebuild_fbo_for_hdr_change( void )
 	uint32_t i;
 	int rebuilt;
 	VkFormat old_color_format = vk.color_format;
+	const int oldHdr = vk_hdr_state.r_hdr_value;
 
-	// Re-probe SFLOAT capability + recompute vk.color_format. This
-	// may re-enter Cvar_Set if the GPU lacks SFLOAT and r_hdr 1 was
-	// requested (auto-downgrade to 2).
 	setup_surface_formats();
 
-	if ( vk.color_format == old_color_format ) {
-		// Effective format unchanged. No teardown needed.
+	if ( vk.color_format == old_color_format && oldHdr == vk_hdr_state.r_hdr_value ) {
+		// Tone mapping specialization also depends on the active HDR mode.
 		return;
 	}
 
@@ -15818,13 +15934,12 @@ void vk_update_post_process_pipelines( void )
 	static int   s_hdr_peak_nits      = -1;
 	static float s_hdr_min_nits       = -1.0f;
 #if FEAT_SHADOW_MAPPING
-	// r_shadows / r_shadowMapSize live conversion.
+	// r_shadows live conversion.
 	static int   s_r_shadows_value = -1;
-	static int   s_r_shadowMapSize_value = -1;
 #endif
 
 #if FEAT_SHADOW_MAPPING
-	// r_shadows / r_shadowMapSize live toggle.
+	// r_shadows live toggle.
 	// Runs before the r_fbo / r_hdr checks below — if r_fbo or r_hdr ALSO changed
 	// this frame, their rebuild paths re-run vk_shadow_release_resources /
 	// vk_shadow_alloc_resources internally (via vk_destroy/create_attachments),
@@ -15838,7 +15953,6 @@ void vk_update_post_process_pipelines( void )
 	// descriptors rebinds it to the fresh RAL array view. (Mirrors the SMAA
 	// live hook below.)
 	{
-		cvar_t *c_size = ri.Cvar_Get( "r_shadowMapSize", "2048", 0 );
 		// watch the EFFECTIVE CSM-on state: r_shadows AND
 		// the unified level being >= cast. So flipping r_shadows between cast/contact
 		// (which gates CSM on/off) live-rebuilds the shadow resources just like the
@@ -15846,16 +15960,14 @@ void vk_update_post_process_pipelines( void )
 		int sm_effective = ( r_shadows->integer ) ? 1 : 0;
 		if ( s_r_shadows_value == -1 ) {
 			s_r_shadows_value = sm_effective;
-			s_r_shadowMapSize_value = c_size->integer;
-		} else if ( s_r_shadows_value != sm_effective || s_r_shadowMapSize_value != c_size->integer ) {
+		} else if ( s_r_shadows_value != sm_effective ) {
 			vk_wait_idle();
 			vk_shadow_release_resources();
 			vk_shadow_alloc_resources();
 			vk_update_attachment_descriptors();
 			R_LOG( rch_fbo, SEV_INFO, "r_shadows live: csm=%d size=%d -> shadow %s\n",
-				sm_effective, c_size->integer, vk.shadowMap.active ? "(re)allocated" : "released" );
+				sm_effective, vk.shadowMap.size, vk.shadowMap.active ? "(re)allocated" : "released" );
 			s_r_shadows_value = sm_effective;
-			s_r_shadowMapSize_value = c_size->integer;
 		}
 	}
 #endif
@@ -15900,8 +16012,6 @@ void vk_update_post_process_pipelines( void )
 			s_r_hdr_value = r_hdr->integer;
 		} else if ( s_r_hdr_value != r_hdr->integer ) {
 			vk_rebuild_fbo_for_hdr_change();
-			// Re-read after rebuild: setup_surface_formats may have
-			// auto-downgraded r_hdr 1 -> 2 if the GPU lacks SFLOAT.
 			s_r_hdr_value = r_hdr->integer;
 		}
 	}
@@ -15999,7 +16109,7 @@ void vk_update_post_process_pipelines( void )
 			// update capture pipeline
 			vk_create_post_process_pipeline( 3, gls.captureWidth, gls.captureHeight );
 		}
-		if ( r_bloom->integer ) {
+		if ( vk_hdr_state.r_hdr_value ) {
 			// update bloom shaders
 			uint32_t width = glConfig.vidWidth;
 			uint32_t height = glConfig.vidHeight;
@@ -16067,7 +16177,7 @@ void vk_update_post_process_pipelines( void )
 #endif
 			{
 #if FEAT_TONEMAP
-				if ( r_tonemap->integer ) varIdx |= TONEMAP_VAR_BASE;
+				if ( wired_hdr_effect( vk_hdr_state.r_hdr_value, r_tonemap->integer ) ) varIdx |= TONEMAP_VAR_BASE;
 #endif
 #if FEAT_COLOR_GRADING
 				if ( r_colorGrading->integer ) varIdx |= TONEMAP_VAR_CG;
@@ -16146,7 +16256,7 @@ static ralTexture_t *vk_smaa_create_texture( uint32_t width, uint32_t height,
 	return Ral_CreateTexture( vk_ral_get_backend(), &createInfo );
 }
 
-static qboolean vk_ral_copy_buffer_to_texture_exact(
+qboolean vk_ral_copy_buffer_to_texture_exact(
 		ralCommandBuffer_t *command, ralBuffer_t *source,
 		ralTexture_t *destination, qboolean destinationWasSampled,
 		uint32_t regionCount, const ralBufferTextureCopy_t *regions )
@@ -16737,7 +16847,7 @@ vk_update_attachment_descriptors refreshes that shared binding afterwards.
 
 Callers must vk_wait_idle() before re-entry on a live toggle. Reached from
 vk_create_attachments (cold start + r_fbo / r_hdr rebuild) and from
-vk_update_post_process_pipelines (live r_shadows / r_shadowMapSize).
+vk_update_post_process_pipelines (live r_shadows).
 ================
 */
 static void vk_shadow_alloc_resources( void )
@@ -16747,11 +16857,8 @@ static void vk_shadow_alloc_resources( void )
 
 	{
 		cvar_t *c_sm   = ri.Cvar_Get( "r_shadows", "1", 0 );
-		cvar_t *c_size = ri.Cvar_Get( "r_shadowMapSize", "2048", 0 );
 		vk.shadowMap.active = ( c_sm->integer && vk.fboActive ) ? qtrue : qfalse;
-		vk.shadowMap.size = c_size->integer;
-		if ( vk.shadowMap.size < 512 )  vk.shadowMap.size = 512;
-		if ( vk.shadowMap.size > 4096 ) vk.shadowMap.size = 4096;
+		vk.shadowMap.size = 2*WIRED_CSM_EDGE;
 	}
 	if ( vk.shadowMap.active ) {
 		ralTextureCreateInfo_t texture_desc;
@@ -16803,7 +16910,7 @@ static void vk_shadow_alloc_resources( void )
 		// set 1 = a per-cascade cascadeMVP UBO (UNIFORM_BUFFER_DYNAMIC, VS), bound per
 		// cascade with a dynamic offset — cascadeMVP rides here, not a push. Both set
 		// layouts are created here (not the boot sweep) because vk_shadow_alloc_resources
-		// re-runs on every live r_shadows / r_shadowMapSize toggle; the layout must
+		// re-runs on every live r_shadows toggle; the layout must
 		// carry both sets BEFORE the RAL adopt so the sibling reflects them (VUID-07987).
 		vk_create_layout_binding( 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
 			VK_SHADER_STAGE_VERTEX_BIT, &vk.shadowMap.ral_bgl_entmat,
@@ -16913,8 +17020,7 @@ static void vk_shadow_alloc_resources( void )
 			// BSP brushfaces are single-sided — with front-culling a face that
 			// faces the light writes nothing → the wall stops blocking light →
 			// leak. NONE renders both sides so every face contributes; acne is
-			// held by the slope-scaled depth bias below (now r_csmBias-driven and
-			// dynamic, so it's tunable at runtime without a pipeline rebuild).
+			// controlled by the shared receiver bias.
 			rs.cullMode                = VK_CULL_MODE_NONE;
 			rs.frontFace               = VK_FRONT_FACE_COUNTER_CLOCKWISE;
 			rs.depthBiasEnable         = VK_TRUE;   // factors are dynamic — see vkCmdSetDepthBias in vk_render_shadow_map
@@ -16940,7 +17046,7 @@ static void vk_shadow_alloc_resources( void )
 
 			dynStates[0] = VK_DYNAMIC_STATE_VIEWPORT;
 			dynStates[1] = VK_DYNAMIC_STATE_SCISSOR;
-			dynStates[2] = VK_DYNAMIC_STATE_DEPTH_BIAS; // set per pass from r_csmBias
+			dynStates[2] = VK_DYNAMIC_STATE_DEPTH_BIAS; // set per pass
 			memset( &dyn, 0, sizeof( dyn ) );
 			dyn.sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
 			dyn.dynamicStateCount = 3;
@@ -17451,8 +17557,12 @@ UBO is a 6*K_MAX-slot sibling). r_dlightShadows-gated → no atlas allocation wh
 faceMvp UBO + the 1-slot entity-matrix SSBO mirror the CSM cascadeMvp/entMat alloc shape.
 ================
 */
+static wiredShadowCache_t wired_point_cache;
+static wiredShadowBlocks_t wired_point_blocks;
+static wiredShadowStats_t wired_point_stats;
 static void vk_dlight_shadow_release_resources( void )
 {
+	memset( &wired_point_cache, 0, sizeof(wired_point_cache) );
 	int i;
 	// Forward+ set-2 groups borrow the atlas view/sampler and params UBOs.
 	// Retire every child before any of those parents are replaced or destroyed.
@@ -17554,18 +17664,13 @@ static void vk_dlight_shadow_alloc_resources( void )
 		if ( kCvar > DLIGHT_SHADOW_K_MAX ) kCvar = DLIGHT_SHADOW_K_MAX;
 		vk.dlightShadow.atlasK = (uint32_t)kCvar;
 	}
-	tileSize = vk.shadowMap.size ? vk.shadowMap.size : 1024;
-	if ( tileSize > 1024 ) tileSize = 1024;
-	// The atlas is a horizontal 6*K strip.  K is a public 1..4 cvar, so the
-	// historical 1024px face size would request 24576px at K=4 and abort MoltenVK
-	// (Apple exposes maxImageDimension2D=16384).  Bound the per-face size by the
-	// renderer/device texture limit before vkCreateImage; preserve 1024 exactly for
-	// K=1/2 and degrade spatial resolution—not correctness—when the wider budget
-	// requires it.
+	tileSize = WIRED_POINT_EDGE;
+	// K=4 needs a 3072-wide depth attachment. glConfig.maxTextureSize
+	// includes the CPU resampler limit, which does not apply to render targets.
 	{
-		uint32_t cols = 6u * vk.dlightShadow.atlasK;
-		uint32_t maxDim = ( glConfig.maxTextureSize > 0 ) ? (uint32_t)glConfig.maxTextureSize : 4096u;
-		uint32_t maxFace = maxDim / cols;
+		const ralCaps_t *caps = Ral_GetCaps( vk_ral_get_backend() );
+		uint32_t maxDim = caps->maxTextureDimension2D;
+		uint32_t maxFace = wired_shadow_plan(vk.dlightShadow.atlasK, maxDim, tileSize, 0).edge;
 		if ( maxFace == 0 ) maxFace = 1;
 		if ( tileSize > maxFace ) {
 			R_LOG( rch_ral, SEV_INFO,
@@ -17672,20 +17777,13 @@ static void vk_create_attachments( void )
 		ralTextureUsage_t usage = RAL_TEXTURE_USAGE_COLOR_ATTACHMENT
 			| RAL_TEXTURE_USAGE_SAMPLED;
 
-		// bloom
-		if ( r_bloom->integer ) {
+		// Keep bloom resources resident with HDR so toggles only skip draws.
+		if ( vk_hdr_state.r_hdr_value ) {
 			uint32_t width = glConfig.vidWidth;
 			uint32_t height = glConfig.vidHeight;
 
 			vk.ral_bloom_image[0] = vk_create_attachment_texture( width, height,
 				vk.bloom_format, usage, "wired-img-bloom-0" );
-
-			// capture bloom-side state for the `gfxinfo`
-			// HDR pipeline report. Replaces the FBO_DEBUG per-restart
-			// log with on-demand reporting.
-			vk_hdr_state.bloom_enabled       = r_bloom->integer;
-			vk_hdr_state.bloom_passes_active = r_bloomPasses->integer;
-			vk_hdr_state.bloom_mip_max       = VK_NUM_BLOOM_PASSES;
 
 			// One image per pyramid mip (dual-filtering): slot i = captureW/2^i.
 			for ( i = 1; i < ARRAY_LEN( vk.ral_bloom_image ); i++ ) {
@@ -17706,7 +17804,7 @@ static void vk_create_attachments( void )
 		// tonemap output (LDR-range, but still linear-light).
 		// Same dimensions as color_image (full vid resolution). The
 		// format is vk.color_format (R16F under r_hdr 1,
-		// R16_UNORM under r_hdr 2, base 8-bit when r_hdr 0 / r_fbo 0) —
+		// base 8-bit when r_hdr 0 / r_fbo 0) —
 		// matches color_image. An 8-bit UNORM intermediate quantized linear
 		// values below ~1/255 to zero (dark UI fills, dark scene radiance);
 		// the wider format preserves them into the gamma pass. Also the
@@ -20845,6 +20943,12 @@ static qboolean vk_sky_radiance_execute(
 	request.crossfadeSeconds = 0.35f;
 	request.refreshIntervalSeconds = wired_sky_capture.animated
 		&& captureTimeMs != wired_sky_capture.timeMs ? 0.5f : 0.0f;
+	ralSkyGpuTelemetryReceipt_t timing = {0};
+	vk_sky_gpu_ts_copy_timing( &timing );
+	request.maxSlicesPerFrame = wired_sky_schedule( wired_renderer_frontend_submission(),
+			&vk.atm.skyWork, request.maxSlicesPerFrame,
+			timing.physicalTimingFrameGeneration, timing.physicalGpuDurationNanoseconds,
+			timing.radianceTimingFrameGeneration, timing.radianceGpuDurationNanoseconds );
 	if ( !Ral_SkyRadianceAdvance( &vk.atm.skyRadianceState, &request,
 			&vk.atm.skyRadianceReceipt ) ) {
 		R_LOG( rch_ral, SEV_WARN,
@@ -21774,8 +21878,8 @@ void vk_forwardplus_shutdown( void )
 		if ( vk.ral_fp_tilelights[i] ){ Ral_DestroyBuffer( vk.ral_fp_tilelights[i] );vk.ral_fp_tilelights[i] = NULL; }
 	}
 
-	// Depth-copy / reduce teardown (depthValid=1 source). Destroy the sampling
-	// view before its direct RAL texture owner. Idempotent: NULL-safe per handle.
+	// Release the reduce descriptors before the view. The shared scene
+	// texture remains owned by the attachment sweep.
 	if ( vk.ral_fpReducePipeline ) { Ral_DestroyPipeline( vk.ral_fpReducePipeline ); vk.ral_fpReducePipeline = NULL; }
 	for ( i = 0; i < NUM_COMMAND_BUFFERS; i++ ) {
 		if ( vk.ral_fpReduceDescriptor[i] ) { Ral_DestroyBindGroup( vk.ral_fpReduceDescriptor[i] ); vk.ral_fpReduceDescriptor[i] = NULL; }
@@ -21783,7 +21887,6 @@ void vk_forwardplus_shutdown( void )
 	if ( vk.ral_fpReduceBgl )  { Ral_DestroyBindGroupLayout( vk.ral_fpReduceBgl ); vk.ral_fpReduceBgl = NULL; }
 	if ( vk.ral_fpDepthSampler ) { Ral_DestroySampler( vk.ral_fpDepthSampler ); vk.ral_fpDepthSampler = NULL; }
 	if ( vk.ral_fpDepthView )  { Ral_DestroyTextureView( vk.ral_fpDepthView ); vk.ral_fpDepthView = NULL; }
-	if ( vk.ral_fpDepthImage ) { Ral_DestroyTexture( vk.ral_fpDepthImage ); vk.ral_fpDepthImage = NULL; }
 	vk.fpDepthRetained = qfalse;
 
 	vk.fpTileCapacity = 0;
@@ -21816,7 +21919,7 @@ static qboolean vk_forwardplus_alloc( ralBackend_t *backend, int tileCount )
 
 	for ( i = 0; i < NUM_COMMAND_BUFFERS; i++ ) {
 		memset( &bci, 0, sizeof( bci ) );
-		bci.size = lightsBytes; bci.usage = RAL_BUFFER_STORAGE | RAL_BUFFER_TRANSFER_DST; bci.memory = RAL_MEMORY_DEVICE_LOCAL;
+		bci.size = lightsBytes; bci.usage = RAL_BUFFER_STORAGE | RAL_BUFFER_TRANSFER_DST; bci.memory = RAL_MEMORY_HOST_COHERENT;
 		bci.debugName = "wired-fp-lights";
 		vk.ral_fp_lights[i] = Ral_CreateBuffer( backend, &bci );
 		if ( !vk.ral_fp_lights[i] ) { ok = qfalse; break; }
@@ -21884,17 +21987,11 @@ static qboolean vk_forwardplus_alloc( ralBackend_t *backend, int tileCount )
 	return qtrue;
 }
 
-// Allocate the Forward+ depth-copy subsystem: a dedicated SAMPLED depth image
-// (the live attachment can't be sampled — no SAMPLED usage), a depth-only-aspect
-// view + nearest sampler, the direct RAL image/view used by frame-end copy,
-// transitions and reduce sampling, and the reduce compute pipeline
-// (set 0: sceneDepth + sampler + tileDepth SSBO). Mirrors the depthFade copy-image
-// shape (vk.c:create_attachments) but Forward+-owned + r_forwardPlus-gated. Returns
-// qfalse on any failure → the depthValid=1 tightening stays off (the classify falls
-// back to the full slab, which is correct). The caller leaves fpDepthRetained false.
+// Own a depth-only view of the shared snapshot. The attachment sweep
+// retires the reduce descriptors and this view before replacing the image.
+// Without a snapshot, classification falls back to the full depth slab.
 static qboolean vk_forwardplus_depth_alloc( ralBackend_t *backend, int tileCount )
 {
-	ralTextureCreateInfo_t         tci;
 	ralTextureViewCreateInfo_t     vci;
 	ralSamplerCreateInfo_t         sci;
 	ralBindEntry_t                 bgle[3];
@@ -21908,25 +22005,9 @@ static qboolean vk_forwardplus_depth_alloc( ralBackend_t *backend, int tileCount
 	if ( !backend || tileCount <= 0 )
 		return qfalse;
 
-	// ── the depth copy image (TRANSFER_DST | SAMPLED, non-MSAA, full extent) ──
-	memset( &tci, 0, sizeof( tci ) );
-	tci.type = RAL_TEXTURE_2D;
-	tci.format = vk_attachment_format_to_ral( vk.depth_format );
-	tci.width = (uint32_t)glConfig.vidWidth;
-	tci.height = (uint32_t)glConfig.vidHeight;
-	tci.depthOrArrayLayers = 1u;
-	tci.mipLevels = 1u;
-	tci.sampleCount = 1u;
-	tci.usage = RAL_TEXTURE_USAGE_TRANSFER_DST | RAL_TEXTURE_USAGE_SAMPLED;
-	tci.memory = RAL_MEMORY_DEVICE_LOCAL;
-	tci.debugName = "wired-fp-depth-copy";
-	vk.ral_fpDepthImage = Ral_CreateTexture( backend, &tci );
-	if ( !vk.ral_fpDepthImage ) return qfalse;
-
-	// Depth-only sampling view; the owned texture keeps the full format aspects
-	// for portable copy/transition validation.
+	if ( !vk.sceneDepth.ral_image ) return qfalse;
 	memset( &vci, 0, sizeof( vci ) );
-	vci.texture = vk.ral_fpDepthImage;
+	vci.texture = vk.sceneDepth.ral_image;
 	vci.viewType = RAL_TEXTURE_2D;
 	vci.format = RAL_FORMAT_UNDEFINED;
 	vci.aspect = RAL_TEXTURE_VIEW_ASPECT_DEPTH_ONLY;
@@ -22013,15 +22094,10 @@ void vk_forwardplus_init( ralBackend_t *backend )
 		return;
 	}
 
-	// Depth-copy + reduce for the per-tile depth-cull tightening (depthValid=1). The
-	// live depth attachment can't be sampled (no SAMPLED usage) so this allocates a
-	// dedicated SAMPLED depth copy, filled at frame END + reduced NEXT frame in the
-	// seam (the proven depthFade copy-to-sampled idiom). On failure the tile-classify
-	// falls back to the full slab (depthValid=0 — correct, just less tight), so this
-	// is best-effort, never fatal to the producer.
+	// The optional reduce reads the previous frame's shared snapshot.
 	if ( !vk_forwardplus_depth_alloc( backend, tileCount ) ) {
-		R_LOG( rch_ral, SEV_WARN, "forward+: depth-copy/reduce setup incomplete; per-tile depth-cull disabled (full slab)\n" );
-		// Tear down the partial depth-copy state; the producer (tile-classify) stays up.
+		R_LOG( rch_ral, SEV_WARN, "forward+: depth view/reduce setup incomplete; per-tile depth-cull disabled (full slab)\n" );
+		// Tear down the partial reduce state; the producer (tile-classify) stays up.
 		if ( vk.ral_fpReducePipeline ) { Ral_DestroyPipeline( vk.ral_fpReducePipeline ); vk.ral_fpReducePipeline = NULL; }
 		{
 			int j;
@@ -22031,7 +22107,6 @@ void vk_forwardplus_init( ralBackend_t *backend )
 		if ( vk.ral_fpReduceBgl )    { Ral_DestroyBindGroupLayout( vk.ral_fpReduceBgl ); vk.ral_fpReduceBgl = NULL; }
 		if ( vk.ral_fpDepthSampler ) { Ral_DestroySampler( vk.ral_fpDepthSampler ); vk.ral_fpDepthSampler = NULL; }
 		if ( vk.ral_fpDepthView )    { Ral_DestroyTextureView( vk.ral_fpDepthView ); vk.ral_fpDepthView = NULL; }
-		if ( vk.ral_fpDepthImage )   { Ral_DestroyTexture( vk.ral_fpDepthImage ); vk.ral_fpDepthImage = NULL; }
 	}
 	vk.fpDepthRetained = qfalse;   // no copy exists yet — first frame uses the full slab
 
@@ -22075,6 +22150,11 @@ void vk_forwardplus_capture_dlights( void )
 		vk.fpCapture.lights[i].origin2[1] = dl->origin2[1];
 		vk.fpCapture.lights[i].origin2[2] = dl->origin2[2];
 		vk.fpCapture.lights[i].linear     = dl->linear ? 1 : 0;
+		vk.fpCapture.lights[i].coneCode = dl->coneCode;
+		if ( dl->coneCode < 0 ) {
+			VectorSubtract( dl->origin2, dl->origin, vk.fpCapture.lights[i].origin2 );
+			VectorNormalize( vk.fpCapture.lights[i].origin2 );
+		}
 	}
 	// Static BSP lights do NOT enter the per-frame screen-tile path: they are uploaded
 	// once at map load into the reserved dlights[] high slots [FP_STATIC_LIGHT_BASE..]
@@ -22297,15 +22377,28 @@ void vk_forwardplus_dispatch( void )
 		rec[7] = ( r > 0.0f ) ? 1.0f / ( r * r ) : 0.0f;
 		// posRadius2 (tube endpoint + isLine)
 		rec[8]  = vk.fpCapture.lights[i].origin2[0]; rec[9] = vk.fpCapture.lights[i].origin2[1]; rec[10] = vk.fpCapture.lights[i].origin2[2];
-		rec[11] = vk.fpCapture.lights[i].linear ? 1.0f : 0.0f;
+		rec[11] = vk.fpCapture.lights[i].coneCode < 0 ? vk.fpCapture.lights[i].coneCode :
+			vk.fpCapture.lights[i].linear ? 1.0f : 0.0f;
+		// Point lights have no endpoint. Match the portable one-based shadow
+		// slot encoding, keeping spot directions and tube endpoints intact.
+		if ( rec[11] == 0.0f ) rec[8] = 0.0f;
+	}
+	if ( vk.dlightShadow.active ) {
+		for ( int slot = 0; slot < vk.dlightShadow.numShadowLights &&
+				slot < (int)vk.dlightShadow.atlasK; ++slot ) {
+			const int index = vk.dlightShadow.lightIndex[slot];
+			if ( index < 0 || index >= n ) continue;
+			float *rec = lp + (size_t)index * ( FP_LIGHT_VEC4S * 4 );
+			if ( rec[11] == 0.0f ) rec[8] = (float)( slot + 1 );
+		}
 	}
 	{
 		const uint64_t lightsBytes = (uint64_t)FP_MAX_LIGHTS * FP_LIGHT_VEC4S * 4u * sizeof( float );
-		ralFence_t *upload = Ral_BufferUploadBlocking( vk.ral_fp_lights[ vk.cmd_index ], 0,
-		                                             lp, lightsBytes );
-		if ( !upload ) return;
-		Ral_WaitFence( upload, ~(uint64_t)0 );
-		Ral_DestroyFence( upload );
+		// The command slot fence has retired all readers. Publish the whole
+		// CPU mirror (including the static light tail) at queue submission.
+		ralBufferUploadReceipt_t receipt;
+		if ( !Ral_BufferWriteImmediate( vk.ral_fp_lights[ vk.cmd_index ], 0,
+				lp, lightsBytes, &receipt ) ) return;
 	}
 
 	vk.fpLightCount = n;
@@ -22314,18 +22407,16 @@ void vk_forwardplus_dispatch( void )
 	// world.modelMatrix (view) * projectionMatrix, the same product the main draw
 	// builds. A singular matrix → bail (leave fpActive false; the lit path falls
 	// back to PMLIGHT for this frame).
-	myGlMultMatrix( backEnd.viewParms.world.modelMatrix, backEnd.viewParms.projectionMatrix, viewProj );
+	// The depth image is in Vulkan framebuffer coordinates, as in the sky pass.
+	float projection[16];
+	memcpy(projection, backEnd.viewParms.projectionMatrix, sizeof(projection));
+	projection[5] = -projection[5];
+	myGlMultMatrix( backEnd.viewParms.world.modelMatrix, projection, viewProj );
 	if ( !vk_mat4_inverse( viewProj, invVP ) )
 		return;
 
-	// Per-tile depth reduce (depthValid=1 source). When the depth-copy subsystem is
-	// built AND last frame produced a copy (fpDepthRetained), reduce LAST frame's
-	// depth into tileDepth[] so the tile-classify below culls lights against each
-	// tile's actual depth slab (not the full view). The copy is sampled (already in
-	// SHADER_READ_ONLY from the frame-end copy). 1-frame lag (conservative — a
-	// stale-by-one bound only loosens the cull). Cold-start (no copy yet): skip →
-	// depthValid stays 0 (full slab). A WAW/RAW barrier guards tileDepth before the
-	// classify reads it.
+	// Reduce the last shared scene snapshot before this frame overwrites it.
+	// A cold or rebuilt attachment uses the full depth slab.
 	depthValid = 0;
 	if ( vk.ral_fpReducePipeline && vk.fpDepthRetained
 	     && vk.ral_fpReduceDescriptor[ vk.cmd_index ] && vk.ral_fpDepthView ) {
@@ -22657,17 +22748,18 @@ void vk_forwardplus_lit_init( ralBackend_t *backend )
 		rs.frontFace   = VK_FRONT_FACE_COUNTER_CLOCKWISE;
 		rs.lineWidth   = 1.0f;
 
+		rs.depthBiasEnable = VK_TRUE;
 		memset( &ms, 0, sizeof( ms ) );
 		ms.sType                = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
 		ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
-		// additive + depth-EQUAL, the dlight pipeline state (vk.c:8637). Depth test
-		// on, NO depth write (the opaque base already wrote it), reversed-Z EQUAL.
+		// Exact equality rejects coplanar fragments on MoltenVK. Use a small
+		// reversed-Z bias on this additive pass only, without writing depth.
 		memset( &ds, 0, sizeof( ds ) );
 		ds.sType            = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
 		ds.depthTestEnable  = VK_TRUE;
 		ds.depthWriteEnable = VK_FALSE;
-		ds.depthCompareOp   = VK_COMPARE_OP_EQUAL;
+		ds.depthCompareOp   = VK_COMPARE_OP_GREATER_OR_EQUAL;
 
 		memset( &cba, 0, sizeof( cba ) );
 		cba.blendEnable         = VK_TRUE;
@@ -22793,7 +22885,7 @@ void vk_forwardplus_build_clusters( void )
 			rec[5] = R_SRGBToLinear( sl->color[1] );
 			rec[6] = R_SRGBToLinear( sl->color[2] );
 			rec[7] = ( r > 0.0f ) ? 1.0f / ( r * r ) : 0.0f;
-			rec[8] = sl->origin2[0]; rec[9] = sl->origin2[1]; rec[10] = sl->origin2[2];
+			rec[8] = sl->linear ? sl->origin2[0] : 0.0f; rec[9] = sl->origin2[1]; rec[10] = sl->origin2[2];
 			rec[11] = sl->linear ? 1.0f : 0.0f;
 		}
 	}
@@ -23741,11 +23833,9 @@ qboolean vk_initialize( void )
 
 #if FEAT_SHADOW_MAPPING
 	{
-		cvar_t *r_shadowMapSize = ri.Cvar_Get( "r_shadowMapSize", "2048", 0 );
+
 		vk.shadowMap.active = ( r_shadows->integer && vk.fboActive ) ? qtrue : qfalse;
-		vk.shadowMap.size = r_shadowMapSize->integer;
-		if ( vk.shadowMap.size < 512 )  vk.shadowMap.size = 512;
-		if ( vk.shadowMap.size > 4096 ) vk.shadowMap.size = 4096;
+		vk.shadowMap.size = 2*WIRED_CSM_EDGE;
 	}
 #endif
 
@@ -25357,18 +25447,17 @@ void vk_release_resources( void ) {
 #endif
 
 #if FEAT_IQM
-	// destroy per-model IQM GPU skinning VBOs before hunk is reset
-	if ( vk.iqmGpu.available ) {
-		for ( i = 0; i < tr.numModels; i++ ) {
-			model_t *mod = tr.models[i];
-			if ( mod && mod->type == MOD_IQM && mod->modelData ) {
-				iqmData_t *data = (iqmData_t *)mod->modelData;
-				if ( data->vk_gpu_skinning ) {
-					vk_destroy_iqm_vbo( &data->ral_vertex_buffer,
-						&data->ral_index_buffer );
-					data->vk_gpu_skinning = qfalse;
-					data->ral_vertex_bytes = data->ral_index_bytes = 0u;
-				}
+	// Pipeline shutdown may already have cleared iqmGpu.available.
+	// The model owns its buffers until the level hunk is released.
+	for ( i = 0; i < tr.numModels; i++ ) {
+		model_t *mod = tr.models[i];
+		if ( mod && mod->type == MOD_IQM && mod->modelData ) {
+			iqmData_t *data = (iqmData_t *)mod->modelData;
+			if ( data->vk_gpu_skinning ) {
+				vk_destroy_iqm_vbo( &data->ral_vertex_buffer,
+					&data->ral_index_buffer );
+				data->vk_gpu_skinning = qfalse;
+				data->ral_vertex_bytes = data->ral_index_bytes = 0u;
 			}
 		}
 	}
@@ -25595,7 +25684,7 @@ static byte *resample_image_data( const int target_format, byte *data, const int
 }
 
 
-void vk_upload_image_data( image_t *image, int x, int y, int width, int height, int mipmaps, byte *pixels, int size, qboolean update, uint32_t baseArrayLayer ) {
+qboolean vk_upload_image_data( image_t *image, int x, int y, int width, int height, int mipmaps, byte *pixels, int size, qboolean update, uint32_t baseArrayLayer ) {
 
 	ralBufferTextureCopy_t regions[16];
 	ralBufferTextureCopy_t region;
@@ -25669,12 +25758,13 @@ void vk_upload_image_data( image_t *image, int x, int y, int width, int height, 
 			"%s: portable upload transaction rejected image '%s'\n",
 			__func__, image->imgName );
 		if ( buf != pixels ) ri.Hunk_FreeTempMemory( buf );
-		return;
+		return qfalse;
 	}
 
 	if ( buf != pixels ) {
 		ri.Hunk_FreeTempMemory( buf );
 	}
+	return qtrue;
 }
 
 
@@ -26284,7 +26374,7 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 #endif
 			{
 #if FEAT_TONEMAP
-				if ( r_tonemap->integer )  varIdx |= TONEMAP_VAR_BASE;
+				if ( wired_hdr_effect( vk_hdr_state.r_hdr_value, r_tonemap->integer ) )  varIdx |= TONEMAP_VAR_BASE;
 #endif
 #if FEAT_COLOR_GRADING
 				if ( r_colorGrading->integer ) varIdx |= TONEMAP_VAR_CG;
@@ -26368,8 +26458,8 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 	frag_spec_data.bloom_modulate = 0;
 	frag_spec_data.dither = r_dither->integer;
 #if FEAT_TONEMAP
-	frag_spec_data.tonemap_mode = r_tonemap->integer;
-	frag_spec_data.tonemap_exposure = r_tonemapExposure->value;
+	frag_spec_data.tonemap_mode = wired_hdr_effect( vk_hdr_state.r_hdr_value, r_tonemap->integer );
+	frag_spec_data.tonemap_exposure = wired_hdr_exposure( vk_hdr_state.r_hdr_value, r_tonemapExposure->value );
 	frag_spec_data.lottes_contrast  = r_lottes_contrast->value;
 	frag_spec_data.lottes_shoulder  = r_lottes_shoulder->value;
 	frag_spec_data.lottes_mid_in    = r_lottes_mid_in->value;
@@ -27205,7 +27295,7 @@ void vk_create_bloom_dual_composite_pipeline( void )
 	if ( s_renderPassFmt[ RPFMT_POST_BLOOM ].numColorFormats > 0
 	  && s_renderPassFmt[ RPFMT_POST_BLOOM ].colorFormats[0] != RAL_FORMAT_UNDEFINED ) {
 		vk_ral_special_pipeline_params_t pr;
-		ralSpecConstant_t specs[1];
+		ralSpecConstant_t specs[2];
 		floatint_t fi;
 		const renderPassFmtEntry_t *fmt = &s_renderPassFmt[ RPFMT_POST_BLOOM ];
 
@@ -27221,6 +27311,8 @@ void vk_create_bloom_dual_composite_pipeline( void )
 		// smooth single tent-upsampled mip).
 		fi.f = r_bloomIntensity->value * DUAL_BLOOM_ENERGY_SCALE;
 		specs[0].constantId = 0; specs[0].value = fi.u;   // intensity
+		fi.f = r_opticalSpread->value;
+		specs[1].constantId = 1; specs[1].value = fi.u;
 
 		pr.vs_module          = vk.modules.gamma_vs;
 		pr.fs_module          = vk.modules.bloom_composite_fs;
@@ -27241,10 +27333,10 @@ void vk_create_bloom_dual_composite_pipeline( void )
 		pr.numColorAttachments  = fmt->numColorFormats;
 		pr.depthFormat          = fmt->depthFormat;   // POST_BLOOM carries depth
 		pr.specConstants    = specs;
-		pr.numSpecConstants = 1;
+		pr.numSpecConstants = 2;
 		pr.debugName        = "ral-bloom-dual-composite";
 		pr.externalLayout   = vk.ral_pipeline_layout_post_process;
-		pr.optionalBindGroupMask = ( 1u << 1 ) | ( 1u << 2 );
+		pr.optionalBindGroupMask = ( 1u << 2 );
 		pr.shadingRate      = RAL_SHADING_RATE_1x1;
 
 		if ( vk.ral_bloom_dual_composite_pipeline ) { Ral_DestroyPipeline( vk.ral_bloom_dual_composite_pipeline ); vk.ral_bloom_dual_composite_pipeline = NULL; }
@@ -29633,48 +29725,6 @@ void vk_update_mvp( const float *m ) {
 }
 
 
-/*
-====================
-vk_set_2d_scissor
-
-Sets a scissor rect on the current command buffer. Accepts a 4-int array
-{x, y, w, h} in pixel coordinates, or NULL to restore the full-screen
-scissor. Used by RE_SetClipRegion to clamp 2D drawing to a rectangular
-region through the portable RAL dynamic-state command.
-====================
-*/
-void vk_set_2d_scissor( const int *rect ) {
-	ralRect_t scissor;
-	if ( !vk.active || !vk.cmd ) {
-		return;
-	}
-	if ( rect ) {
-		int x = rect[0];
-		int y = rect[1];
-		int w = rect[2];
-		int h = rect[3];
-		if ( x < 0 ) x = 0;
-		if ( y < 0 ) y = 0;
-		if ( w < 0 ) w = 0;
-		if ( h < 0 ) h = 0;
-		if ( x > gls.windowWidth ) x = gls.windowWidth;
-		if ( y > gls.windowHeight ) y = gls.windowHeight;
-		if ( x + w > gls.windowWidth ) w = gls.windowWidth - x;
-		if ( y + h > gls.windowHeight ) h = gls.windowHeight - y;
-		scissor.x = x;
-		scissor.y = y;
-		scissor.width = (uint32_t)w;
-		scissor.height = (uint32_t)h;
-	} else {
-		scissor.x = 0;
-		scissor.y = 0;
-		scissor.width = gls.windowWidth;
-		scissor.height = gls.windowHeight;
-	}
-	Ral_CmdSetScissor( vk.cmd->ral_cmd, &scissor );
-}
-
-
 /* Stash the enhanced-fog state; VK_PushUniform binds a snapshot to each draw. */
 void vk_update_fog_uniform( const vec4_t color, int fogType, float density, float farClip, qboolean enabled ) {
 	// Material, light, and classic-fog inputs enter GLSL in the linear domain;
@@ -31779,6 +31829,16 @@ void vk_draw_geometry( Vk_Depth_Range depth_range, qboolean indexed ) {
 }
 
 
+// Match the coplanar base to within eight depth units and 1/500 of the
+// depth slope across a pixel. Restore the ordinary polygon offset afterwards.
+void wired_forwardplus_bias( qboolean active ) {
+	if ( active ) {
+		Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 8.0f, 0.0f, 0.002f );
+	} else {
+		Ral_CmdSetDepthBias( vk.cmd->ral_cmd, -r_offsetUnits->value, 0.0f, -r_offsetFactor->value );
+	}
+}
+
 // Forward+ lit draw: bind the fp pipeline (ral_fpLitPipeline) + its 3 sets against
 // fpLitLayout (set0 per-draw UBO + dynamic offset, set1 bindless, set2 the fp tile
 // SSBOs) + write this draw's bindless index table into its ring item, then draw the
@@ -31888,7 +31948,7 @@ void vk_begin_main_render_pass( void )
 			vk.ral_depth_image, (uint32_t)vk.renderWidth,
 			(uint32_t)vk.renderHeight,
 			glConfig.stencilBits > 0 ? qtrue : qfalse,
-			( r_bloom->integer || vk.sceneDepth.active
+			( wired_vk_bloom_enabled() || vk.sceneDepth.active
 				|| ( vk.fboActive
 					&& VK_TemporalMainActivationRequiresDepthStencilStore(
 						&vk_temporal_main_activation ) ) ) ? qtrue : qfalse,
@@ -31994,6 +32054,9 @@ void vk_begin_post_bloom_render_pass( void )
 }
 
 
+static void
+vk_scene_depth_copy_internal( qboolean forceFinal, qboolean dispatchDepthConsumers, qboolean resumeScene );
+
 /*
 ================
 vk_tonemap  (Block 8 / Delta 2 — UI-agnostic)
@@ -32040,7 +32103,7 @@ void vk_tonemap( void )
 #endif
 	{
 #if FEAT_TONEMAP
-		if ( r_tonemap->integer ) varIdx |= TONEMAP_VAR_BASE;
+		if ( wired_hdr_effect( vk_hdr_state.r_hdr_value, r_tonemap->integer ) ) varIdx |= TONEMAP_VAR_BASE;
 #endif
 #if FEAT_COLOR_GRADING
 		if ( r_colorGrading->integer ) varIdx |= TONEMAP_VAR_CG;
@@ -32100,27 +32163,15 @@ void vk_tonemap( void )
 	// pre-SS_FOG produce already took it) and runs from the same precondition as the
 	// natural call: the scene pass is still open and the RAL depth tracker is at
 	// DEPTH_STENCIL_ATTACHMENT (vk_end_render_pass's MAIN hand-off keeps it there).
-	// It ends the open pass, copies depth->SHADER_READ_ONLY, and re-opens the scene
-	// pass, which the vk_end_render_pass below then closes.
-	if ( vk.cmd->open_dynamic_pass != VK_DYN_PASS_NONE
-			&& vk.sceneDepth.active && !vk.sceneDepth.copied ) {
-		vk_scene_depth_copy();
+	// The final snapshot and Forward+ have no following scene draws. Keep
+	// color readable and avoid loading/storing the entire scene again.
+	if ( vk.cmd->open_dynamic_pass != VK_DYN_PASS_NONE ) {
+		if ( vk.sceneDepth.active && !vk.sceneDepth.copied )
+			vk_scene_depth_copy_internal( qfalse, qtrue, qfalse );
+		wired_vk_retain_forward_depth();
+		if ( vk.cmd->open_dynamic_pass != VK_DYN_PASS_NONE )
+			vk_end_render_pass();
 	}
-
-	// Forward+ frame-END depth snapshot: copy this frame's final scene depth into
-	// the dedicated SAMPLED copy so NEXT frame's seam reduce can sample it (the live
-	// attachment is unsampleable). Same precondition as the depth-fade copy above:
-	// the scene pass is open + the RAL depth tracker is at DEPTH_STENCIL_ATTACHMENT.
-	// It re-opens the scene pass, which the vk_end_render_pass below then closes.
-	// Self-gates on r_forwardPlus + fpActive + the reduce subsystem → no-op when off.
-	if ( vk.cmd->open_dynamic_pass != VK_DYN_PASS_NONE )
-		vk_forwardplus_depth_copy();
-
-	// End the open scene pass (post_bloom from vk_bloom, or render_pass.main
-	// from vk_begin_frame when bloom is off; or the scene pass the forced
-	// depth-fade copy above re-opened).
-	if ( vk.cmd->open_dynamic_pass != VK_DYN_PASS_NONE )
-		vk_end_render_pass();
 
 	vk.renderWidth = glConfig.vidWidth;
 	vk.renderHeight = glConfig.vidHeight;
@@ -32141,7 +32192,7 @@ void vk_tonemap( void )
 	uint64_t exposureWorldGeneration = 0u;
 	/* UI/loading frames have no world to meter and cannot advance scene history. */
 	qboolean exposureWorldReady = R_FrontendWorldLifecycleGeneration( &exposureWorldGeneration );
-	qboolean autoExposureOn = ( exposureWorldReady && vk.fboActive && r_hdrAutoExposure->integer
+	qboolean autoExposureOn = ( exposureWorldReady && vk.fboActive && wired_hdr_effect( vk_hdr_state.r_hdr_value, r_hdrAutoExposure->integer )
 		&& vk.ral_exposure_reduce_pipeline
 		&& vk_hdr_exposure_seed_valid() ) ? qtrue : qfalse;
 	if ( !autoExposureOn || (backEnd.refdef.rdflags & (RDF_CAMERA_CUT | RDF_HYPERSPACE)) )
@@ -32163,7 +32214,7 @@ void vk_tonemap( void )
 		eb->rateDown      = r_hdrAdaptionRateDown->value;
 		eb->minExp        = r_hdrExposureMin->value;
 		eb->maxExp        = r_hdrExposureMax->value;
-		eb->autoEnabled   = r_hdrAutoExposure->integer;
+		eb->autoEnabled   = wired_hdr_effect( vk_hdr_state.r_hdr_value, r_hdrAutoExposure->integer );
 		eb->brightness    = visibilityPlan.exposureScale;
 		eb->shadowExponent = visibilityPlan.shadowExponent;
 		eb->shadowPivot    = visibilityPlan.shadowPivot;
@@ -32810,10 +32861,10 @@ static void vk_scene_pass_reopen( void )
 		ri.numColorAttachments = 1;
 		ri.depthAttachment     = vk.ral_depth_image;
 		ri.depthLoadOp         = RAL_LOAD_OP_LOAD;
-		ri.depthStoreOp        = ( r_bloom->integer || vk.sceneDepth.active ) ? RAL_STORE_OP_STORE : RAL_STORE_OP_DONT_CARE;
+		ri.depthStoreOp        = ( wired_vk_bloom_enabled() || vk.sceneDepth.active ) ? RAL_STORE_OP_STORE : RAL_STORE_OP_DONT_CARE;
 		if ( glConfig.stencilBits ) {
 			ri.stencilLoadOp   = RAL_LOAD_OP_LOAD;
-			ri.stencilStoreOp  = ( r_bloom->integer || vk.sceneDepth.active ) ? RAL_STORE_OP_STORE : RAL_STORE_OP_DONT_CARE;
+			ri.stencilStoreOp  = ( wired_vk_bloom_enabled() || vk.sceneDepth.active ) ? RAL_STORE_OP_STORE : RAL_STORE_OP_DONT_CARE;
 		} else {
 			ri.stencilLoadOp   = RAL_LOAD_OP_DONT_CARE;
 			ri.stencilStoreOp  = RAL_STORE_OP_DONT_CARE;
@@ -32846,7 +32897,7 @@ static void vk_scene_pass_reopen( void )
 }
 
 static void vk_scene_depth_copy_internal( qboolean forceFinal,
-		qboolean dispatchDepthConsumers )
+		qboolean dispatchDepthConsumers, qboolean resumeScene )
 {
 	ralTextureTransition_t transitions[2];
 	ralResourceTransitionBatch_t transitionBatch;
@@ -32954,6 +33005,7 @@ static void vk_scene_depth_copy_internal( qboolean forceFinal,
 	// frame's snapshot (byte-identical to the historical placement). The async path
 	// (vk_gtao_async_begin at frame start) already handled it from the PREVIOUS
 	// frame's snapshot, so skip to avoid a double dispatch.
+	vk.fpDepthRetained = qfalse; // replaced, pending frame-end validation
 	vk.sceneDepth.copied = qtrue;   // set before dispatch: vk_gtao_dispatch's guard reads it
 	if ( dispatchDepthConsumers && !vk.gtaoAsyncActive )
 		vk_gtao_dispatch( vk.cmd->ral_cmd );
@@ -32975,14 +33027,13 @@ static void vk_scene_depth_copy_internal( qboolean forceFinal,
 
 	if ( !forceFinal ) vk_gpu_ts_write( "lens_depth" );
 
-	if ( passWasOpen ) vk_scene_pass_reopen();
+	if ( passWasOpen && resumeScene ) vk_scene_pass_reopen();
 
 	// The soft-particle dfade fragment samples this depth copy via the bindless
 	// table at WIRED_BINDLESS_SCENEDEPTH_SLOT (role 4: depth_texture), registered in
 	// vk_update_attachment_descriptors (vk_ral_register_depthfade_view) and selected
 	// per-draw in vk_push_bindless_indices when vk.cmd->depthFadeDraw is set.
 
-	vk.sceneDepth.copied = qtrue;
 	// latch that a snapshot now exists in vk.sceneDepth.ral_image
 	// so NEXT frame's vk_gtao_async_begin can read it (cross-frame source). Stays set
 	// for the device lifetime once the first copy lands.
@@ -33003,183 +33054,23 @@ void vk_debug_extra_split( void )
 
 void vk_scene_depth_copy( void )
 {
-	vk_scene_depth_copy_internal( qfalse, qtrue );
+	vk_scene_depth_copy_internal( qfalse, qtrue, qtrue );
 }
 
 void vk_scene_depth_copy_final( void )
 {
-	vk_scene_depth_copy_internal( qtrue, qfalse );
+	vk_scene_depth_copy_internal( qtrue, qfalse, qfalse );
 }
 
 
-/*
-================
-vk_forwardplus_depth_copy
-
-Forward+ frame-END depth copy: snapshot the just-rendered scene depth into the
-dedicated SAMPLED depth copy (vk.ral_fpDepthImage) so NEXT frame's no-render-pass-seam
-reduce (vk_forwardplus_dispatch) can sample it for the per-tile depth-cull (the
-live attachment vk.depth_image is attachment-only — no SAMPLED usage — so it can't
-be sampled; this is the depthFade copy-to-sampled idiom, Forward+-owned). A 1-frame
-lag by construction (frame N's copy feeds frame N+1's reduce) — conservative: a
-stale-by-one-frame per-tile bound only loosens which lights a tile considers, never
-drops a valid light.
-
-Preconditions mirror vk_scene_depth_copy's natural callsite: the scene pass is open
-and the RAL depth tracker is at DEPTH_STENCIL_ATTACHMENT. It ends the open pass,
-transitions depth ATTACHMENT→TRANSFER_SRC, copies depth→the fp copy, transitions the
-copy→SHADER_READ_ONLY (for next frame's compute sample) and depth back→ATTACHMENT,
-then re-opens the scene pass (the caller's vk_end_render_pass closes it) — same
-pass-state contract as vk_scene_depth_copy. The copy and both whole-resource
-transitions are portable RAL commands; depth-only sampling views stay independent
-from combined depth-stencil transition authority. Gated on the reduce pipeline existing
-(r_forwardPlus on + the depth-copy subsystem built) AND the depth attachment carrying
-TRANSFER_SRC (create_depth_attachment gates it on r_forwardPlus); a no-op otherwise →
-the OFF path never touches depth.
-================
-*/
-void vk_forwardplus_depth_copy( void )
+// The snapshot is already shader-readable for fragment and compute.
+// The next graphics-queue reduce runs before the next scene copy, whose
+// sampled-to-transfer barrier includes that compute read.
+static void wired_vk_retain_forward_depth( void )
 {
-	ralImageCopy_t region;
-	ralTextureTransition_t transitions[2];
-	ralResourceTransitionBatch_t transitionBatch;
-	const ralTextureAspectFlags_t depthAspects = RAL_TEXTURE_ASPECT_DEPTH
-		| ( glConfig.stencilBits > 0 ? RAL_TEXTURE_ASPECT_STENCIL : 0 );
-
-	// Only when Forward+ ran a classify this frame AND the depth-copy/reduce
-	// subsystem is built. OFF path: no-op (depth untouched, byte-identical).
-	if ( !r_forwardPlus || r_forwardPlus->integer == 0 )
-		return;
-	if ( !vk.fpActive || !vk.ral_fpReducePipeline || !vk.ral_fpDepthImage )
-		return;
-
-	// Source the PROVEN-populated scene-depth copy, not the raw live attachment.
-	// The old path copied vk.ral_depth_image at frame-end — but by then (after bloom,
-	// the tonemap, and vk_scene_depth_copy itself) the raw attachment no longer held
-	// the populated scene depth, so the fp copy came out near-empty and the per-tile
-	// reduce read garbage → the tile-cull over-rejected → blocky dlights. Forward+ is
-	// now a registered vk.sceneDepth consumer (s_sceneDepthConsumers), so
-	// vk.sceneDepth.ral_image is copied + populated whenever r_forwardPlus is on. Copying
-	// THAT standalone depth-only sampled image (already SHADER_READ_ONLY) needs no
-	// render-pass end/reopen and no combined-aspect raw barriers — a plain RAL-native
-	// depth-only image copy between two RAL textures. Skip the frame it isn't
-	// copied yet (cold start / no-op) so the reduce keeps the full-slab fallback.
-	if ( !vk.sceneDepth.ral_image || !vk.sceneDepth.copied )
-		return;
-
-	// The transitions + copy must be outside a render pass. End the open scene pass
-	// (its color/depth are already produced this frame); the reopen below restores it
-	// for the caller's subsequent vk_end_render_pass. Mirrors vk_scene_depth_copy.
-	if ( vk.cmd->open_dynamic_pass != VK_DYN_PASS_NONE ) vk_end_render_pass();
-
-	memset( transitions, 0, sizeof( transitions ) );
-	transitions[0].texture = vk.sceneDepth.ral_image;
-	transitions[0].aspects = depthAspects;
-	transitions[0].mipLevelCount = Ral_GetTextureMipLevelCount(
-		vk.sceneDepth.ral_image );
-	transitions[0].arrayLayerCount = 1;
-	transitions[0].before.usage = RAL_RESOURCE_USAGE_SAMPLED_TEXTURE;
-	transitions[0].before.shaderStages = RAL_STAGE_FRAGMENT | RAL_STAGE_COMPUTE;
-	transitions[0].after.usage = RAL_RESOURCE_USAGE_COPY_SOURCE;
-	transitions[0].sourceQueue = RAL_QUEUE_GRAPHICS;
-	transitions[0].destinationQueue = RAL_QUEUE_GRAPHICS;
-	transitions[1].texture = vk.ral_fpDepthImage;
-	transitions[1].aspects = depthAspects;
-	transitions[1].mipLevelCount = Ral_GetTextureMipLevelCount(
-		vk.ral_fpDepthImage );
-	transitions[1].arrayLayerCount = 1;
-	transitions[1].before.usage = vk.fpDepthRetained
-		? RAL_RESOURCE_USAGE_SAMPLED_TEXTURE : RAL_RESOURCE_USAGE_UNDEFINED;
-	transitions[1].before.shaderStages = vk.fpDepthRetained
-		? RAL_STAGE_COMPUTE : 0;
-	transitions[1].after.usage = RAL_RESOURCE_USAGE_COPY_DESTINATION;
-	transitions[1].sourceQueue = RAL_QUEUE_GRAPHICS;
-	transitions[1].destinationQueue = RAL_QUEUE_GRAPHICS;
-	memset( &transitionBatch, 0, sizeof( transitionBatch ) );
-	transitionBatch.textureTransitions = transitions;
-	transitionBatch.textureTransitionCount = 2;
-	if ( Ral_CmdTransitionResources( vk.cmd->ral_cmd,
-			&transitionBatch ) != ralSuccess ) {
-		ri.Terminate( TERM_UNRECOVERABLE,
-			"vk_forwardplus_depth_copy: portable pre-copy transition failed" );
-	}
-
-	memset( &region, 0, sizeof( region ) );
-	region.srcSubresource.aspectMask = RAL_TEXTURE_ASPECT_DEPTH;
-	region.srcSubresource.layerCount = 1;
-	region.dstSubresource.aspectMask = RAL_TEXTURE_ASPECT_DEPTH;
-	region.dstSubresource.layerCount = 1;
-	region.extent.width  = (uint32_t)glConfig.vidWidth;
-	region.extent.height = (uint32_t)glConfig.vidHeight;
-	region.extent.depth  = 1;
-	Ral_CmdCopyImage( vk.cmd->ral_cmd, vk.sceneDepth.ral_image,
-		vk.ral_fpDepthImage, 1, &region );
-
-	transitions[0].before = transitions[0].after;
-	transitions[0].after.usage = RAL_RESOURCE_USAGE_SAMPLED_TEXTURE;
-	transitions[0].after.shaderStages = RAL_STAGE_FRAGMENT | RAL_STAGE_COMPUTE;
-	transitions[1].before = transitions[1].after;
-	transitions[1].after.usage = RAL_RESOURCE_USAGE_SAMPLED_TEXTURE;
-	transitions[1].after.shaderStages = RAL_STAGE_COMPUTE;
-	if ( Ral_CmdTransitionResources( vk.cmd->ral_cmd,
-			&transitionBatch ) != ralSuccess ) {
-		ri.Terminate( TERM_UNRECOVERABLE,
-			"vk_forwardplus_depth_copy: portable post-copy transition failed" );
-	}
-
-	// Re-open the scene pass (LOAD color + depth) so the caller's vk_end_render_pass
-	// closes a valid pass — identical to vk_scene_depth_copy's re-open.
-	{
-		ralRenderingInfo_t ri;
-		ralViewport_t      vp;
-		ralRect_t          sc;
-
-		vk_set_main_render_domain();
-
-		memset( &ri, 0, sizeof( ri ) );
-		ri.colorAttachments[0] = vk.ral_color_image;
-		ri.colorLoadOps[0]     = RAL_LOAD_OP_LOAD;
-		ri.colorStoreOps[0]    = RAL_STORE_OP_STORE;
-		ri.numColorAttachments = 1;
-		ri.depthAttachment     = vk.ral_depth_image;
-		ri.depthLoadOp         = RAL_LOAD_OP_LOAD;
-		ri.depthStoreOp        = ( r_bloom->integer || vk.sceneDepth.active ) ? RAL_STORE_OP_STORE : RAL_STORE_OP_DONT_CARE;
-		if ( glConfig.stencilBits ) {
-			ri.stencilLoadOp   = RAL_LOAD_OP_LOAD;
-			ri.stencilStoreOp  = ( r_bloom->integer || vk.sceneDepth.active ) ? RAL_STORE_OP_STORE : RAL_STORE_OP_DONT_CARE;
-		} else {
-			ri.stencilLoadOp   = RAL_LOAD_OP_DONT_CARE;
-			ri.stencilStoreOp  = RAL_STORE_OP_DONT_CARE;
-		}
-		ri.renderArea.x        = 0;
-		ri.renderArea.y        = 0;
-		ri.renderArea.width    = vk.renderWidth;
-		ri.renderArea.height   = vk.renderHeight;
-		vk_profile_rendering_marker( &ri, "wired.forwardplus-resume", VK_PM_FORWARDPLUS_RESUME );
-		Ral_BeginRendering( vk.cmd->ral_cmd, &ri );
-
-		vp.x = 0.0f; vp.y = 0.0f;
-		vp.width  = (float)vk.renderWidth;
-		vp.height = (float)vk.renderHeight;
-		vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
-		Ral_CmdSetViewport( vk.cmd->ral_cmd, &vp );
-		sc.x = 0; sc.y = 0; sc.width = vk.renderWidth; sc.height = vk.renderHeight;
-		Ral_CmdSetScissor( vk.cmd->ral_cmd, &sc );
-
-#ifdef USE_REVERSED_DEPTH
-		Ral_CmdSetDepthBias( vk.cmd->ral_cmd, -r_offsetUnits->value, 0.0f, -r_offsetFactor->value );
-#else
-		Ral_CmdSetDepthBias( vk.cmd->ral_cmd,  r_offsetUnits->value, 0.0f,  r_offsetFactor->value );
-#endif
-		vk.cmd->last_ral_pipeline = NULL;
-		vk.cmd->depth_range = DEPTH_RANGE_COUNT;
-		vk.cmd->open_dynamic_pass = VK_DYN_PASS_MAIN;
-	}
-
-	// A valid depth copy now exists — next frame's seam reduce may sample it
-	// (depthValid=1). Cleared on vid_restart (shutdown) so a fresh device starts
-	// cold (full slab the first frame).
-	vk.fpDepthRetained = qtrue;
+	vk.fpDepthRetained = r_forwardPlus && r_forwardPlus->integer && vk.fpActive
+		&& vk.ral_fpReducePipeline && vk.ral_fpDepthView && vk.sceneDepth.copied
+		? qtrue : qfalse;
 }
 
 
@@ -33473,8 +33364,7 @@ void vk_begin_bloom_extract_render_pass( void )
 	// Dynamic-rendering bloom extract: color CLEAR/STORE {0,0,0,0} into
 	// bloom_image[0]. The just-written image is handed off to SHADER_READ_ONLY by
 	// the BLOOM_EXTRACT end-handler so the first blur can sample it. The RAL
-	// sibling + bloom image are built whenever this runs (same fboActive &&
-	// r_bloom gate as the pass itself) and color_format is RAL-representable
+	// sibling and image live with the HDR attachments. The format is RAL-representable
 	// (asserted at init), so this is the sole path — no legacy render-pass.
 	{
 		ralRenderingInfo_t ri;
@@ -33875,14 +33765,19 @@ static qboolean vk_find_screenmap_drawsurfs( void )
 
 
 // ---------------------------------------------------------------------------
-// Background fence-wait thread
-// Moves vkWaitForFences + vkResetFences off the main thread so game simulation
-// and command recording are not blocked by Metal's drawable-release latency.
-// With the current two command-buffer slots, the worker can overlap the prior
-// slot's completion with recording of the other slot, keeping the synchronous
-// main-thread portion small without changing the present policy.
-// ---------------------------------------------------------------------------
-#ifndef _WIN32
+// Wait only when reusing a slot. The fence covers both submissions in
+// split-present mode. Keep the other slot in flight and never reset a
+// fence that timed out. MoltenVK avoids a pthread wakeup on this path.
+static qboolean wired_vk_wait_slot_direct( int slot,
+		ralResult_t *waitResult, ralResult_t *resetResult )
+{
+	ralFence_t *fence = vk.tess[slot].ral_rendering_finished_fence;
+	*waitResult = Ral_WaitFenceExact( fence, 10000000000ULL );
+	*resetResult = *waitResult == ralSuccess ? Ral_ResetFenceExact( fence ) : ralTimeout;
+	return *waitResult == ralSuccess && *resetResult == ralSuccess;
+}
+
+#if !defined(_WIN32) && !defined(__APPLE__)
 typedef struct {
 	int         slot;
 	ralFence_t *fence;
@@ -33895,6 +33790,9 @@ static pthread_mutex_t   vk_ft_mutex  = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t    vk_ft_cwork  = PTHREAD_COND_INITIALIZER;  // main -> thread: new fence
 static pthread_cond_t    vk_ft_cready = PTHREAD_COND_INITIALIZER;  // thread -> main: slot free
 static qboolean          vk_ft_running;
+// The worker drains and resets queued fences before join. Teardown must
+// consume its receipts even after running becomes false.
+static qboolean          vk_ft_synchronous;
 static qboolean          vk_slot_ready[ NUM_COMMAND_BUFFERS ];
 static ralResult_t       vk_slot_wait_result[ NUM_COMMAND_BUFFERS ];
 static ralResult_t       vk_slot_reset_result[ NUM_COMMAND_BUFFERS ];
@@ -33944,7 +33842,10 @@ static void *vk_fence_worker( void *arg )
 		wait_start_us = ri.Microseconds();
 		wait_result = Ral_WaitFenceExact( fence, 10000000000ULL );
 		wait_end_us = ri.Microseconds();
-		reset_result = Ral_ResetFenceExact( fence );
+		reset_result = ralTimeout;
+		// A timeout leaves the fence in use by the queue. Never reset it.
+		if ( wait_result == ralSuccess )
+			reset_result = Ral_ResetFenceExact( fence );
 		reset_end_us = ri.Microseconds();
 		pthread_mutex_lock( &vk_ft_mutex );
 		if ( work_diag_epoch == vk_ft_diag_epoch ) {
@@ -33956,7 +33857,7 @@ static void *vk_fence_worker( void *arg )
 		vk_slot_wait_result[ slot ] = wait_result;
 		vk_slot_reset_result[ slot ] = reset_result;
 		vk_slot_ready[ slot ] = qtrue;
-		pthread_cond_broadcast( &vk_ft_cready );
+		pthread_cond_signal( &vk_ft_cready ); // Only the render thread consumes slots.
 	}
 	pthread_mutex_unlock( &vk_ft_mutex );
 	return NULL;
@@ -33970,24 +33871,24 @@ static void vk_fence_thread_start( void )
 	vk_ft_diag_work_count = vk_ft_diag_max_queue = 0;
 	vk_ft_diag_epoch = 1;
 	vk_ft_running = qtrue;
+	vk_ft_synchronous = qfalse;
 	for ( int i = 0; i < NUM_COMMAND_BUFFERS; i++ ) {
 		vk_slot_ready[ i ] = qfalse; // set to qtrue by fence thread after each vkResetFences
 		vk_slot_wait_result[ i ] = ralTimeout;
 		vk_slot_reset_result[ i ] = ralTimeout;
 	}
 	pthread_attr_init( &attr );
-#ifdef __APPLE__
-	// Boost to user-interactive QoS so macOS schedules this thread on a performance
-	// core and preempts it promptly — prevents the main thread from arriving at
-	// vk_slot_wait before the fence thread has had a chance to run vkWaitForFences.
-	pthread_attr_set_qos_class_np( &attr, QOS_CLASS_USER_INTERACTIVE, 0 );
-#endif
-	pthread_create( &vk_ft_thread, &attr, vk_fence_worker, NULL );
+	if ( pthread_create( &vk_ft_thread, &attr, vk_fence_worker, NULL ) != 0 ) {
+		vk_ft_running = qfalse;
+		vk_ft_synchronous = qtrue;
+		R_LOG( rch_vk, SEV_WARN, "Fence worker unavailable, waiting on the render thread\n" );
+	}
 	pthread_attr_destroy( &attr );
 }
 
 static void vk_fence_thread_stop( void )
 {
+	if ( !vk_ft_running ) return;
 	pthread_mutex_lock( &vk_ft_mutex );
 	vk_ft_running = qfalse;
 	pthread_cond_signal( &vk_ft_cwork );
@@ -34001,6 +33902,7 @@ static void vk_fence_submit( int slot, ralFence_t *fence )
 	int queue_depth;
 	int cursor;
 
+	if ( !vk_ft_running ) return;
 	pthread_mutex_lock( &vk_ft_mutex );
 	vk_ft_queue[ vk_ft_tail ].slot  = slot;
 	vk_ft_queue[ vk_ft_tail ].fence = fence;
@@ -34048,6 +33950,8 @@ static qboolean vk_slot_wait( int slot,
 {
 	ralResult_t wait_result;
 	ralResult_t reset_result;
+	if ( vk_ft_synchronous )
+		return wired_vk_wait_slot_direct( slot, waitResult, resetResult );
 	pthread_mutex_lock( &vk_ft_mutex );
 	while ( !vk_slot_ready[ slot ] )
 		pthread_cond_wait( &vk_ft_cready, &vk_ft_mutex );
@@ -34064,17 +33968,12 @@ static qboolean vk_slot_wait( int slot,
 }
 
 #else
-// Windows: no pthread — the thread functions are stubs; fence wait happens
-// synchronously in vk_begin_frame via the original vkWaitForFences path.
 static void vk_fence_thread_start( void ) {}
 static void vk_fence_thread_stop( void )  {}
 static void vk_fence_submit( int slot, ralFence_t *fence ) { (void)slot; (void)fence; }
 static qboolean vk_slot_wait( int slot,
 		ralResult_t *waitResult, ralResult_t *resetResult ) {
-	(void)slot;
-	if ( waitResult ) *waitResult = ralSuccess;
-	if ( resetResult ) *resetResult = ralSuccess;
-	return qtrue;
+	return wired_vk_wait_slot_direct( slot, waitResult, resetResult );
 }
 static void vk_fence_diag_snapshot( uint64_t *queue_us, uint64_t *wait_us,
 	uint64_t *reset_us, uint32_t *work_count, uint32_t *max_queue )
@@ -34083,7 +33982,25 @@ static void vk_fence_diag_snapshot( uint64_t *queue_us, uint64_t *wait_us,
 	*work_count = *max_queue = 0;
 }
 static void vk_fence_diag_new_epoch( void ) {}
-#endif  // !_WIN32
+#endif
+
+int wired_vk_frame_backlog( uint32_t *displayDelayUs, uint32_t *cadenceUs )
+{
+	*displayDelayUs = wired_vk_display_delay( vk.ral_swapchain, cadenceUs );
+	// advance_slot selects the oldest reusable slot. Only vk_slot_wait
+	// may consume the worker result or reset the fence.
+	if ( !vk.cmd || !vk.cmd->waitForFence ) return -1;
+#if !defined(_WIN32) && !defined(__APPLE__)
+	if ( !vk_ft_synchronous ) {
+		if ( pthread_mutex_trylock( &vk_ft_mutex ) != 0 ) return -1;
+		const int pending = !vk_slot_ready[vk.cmd_index];
+		pthread_mutex_unlock( &vk_ft_mutex );
+		return pending;
+	}
+#endif
+	const ralResult_t status = Ral_WaitFenceExact( vk.cmd->ral_rendering_finished_fence, 0 );
+	return status == ralSuccess ? 0 : status == ralTimeout ? 1 : -1;
+}
 
 static void vk_diag_drop_epoch( void )
 {
@@ -34096,6 +34013,8 @@ static void vk_diag_drop_epoch( void )
 	vk_diag_attempt_acquired = qfalse;
 	vk_diag_attempt_submitted = qfalse;
 	vk_diag_pacing_bucket = 0;
+	vk_pace_prev_start_us = 0;
+	vk_pace_clear_bucket();
 	vk_diag_fence_ms = vk_diag_submit_ms = vk_diag_present_ms = vk_diag_acquire_ms = vk_diag_frames = 0;
 	vk_diag_slot_wait_us = 0;
 	vk_diag_drawcalls = vk_diag_pipebinds = vk_diag_msdf_draws = vk_diag_msdf_binds = vk_diag_ibl_draws = 0;
@@ -34131,6 +34050,10 @@ static void vk_diag_attempt_finish( qboolean presented )
 		vk_diag_v2.identity_stable = qfalse;
 
 	vk_diag_v2.count++;
+	if ( vk_diag_attempt_submitted ) {
+		vk_diag_v2.rendered++;
+		if ( vk.cmd->offscreen_only ) vk_diag_v2.offscreen++;
+	}
 	vk_diag_frames++;
 	if ( presented && vk_diag_attempt_acquired && vk_diag_attempt_submitted ) {
 		vk_diag_v2.valid++;
@@ -34144,18 +34067,19 @@ static void vk_diag_attempt_finish( qboolean presented )
 		uint32_t worker_count, max_queue;
 		char image_hits[ 256 ];
 		char hit[ 48 ];
-#if defined( _WIN32 )
-		const char *platform_name = "windows";
+#if defined(_WIN32) || defined(__APPLE__)
 		const char *worker_mode = "sync";
-#elif defined( __APPLE__ )
+#else
+		const char *worker_mode = vk_ft_synchronous ? "sync" : "pthread";
+#endif
+#if defined(_WIN32)
+		const char *platform_name = "windows";
+#elif defined(__APPLE__)
 		const char *platform_name = "macos";
-		const char *worker_mode = "pthread";
-#elif defined( __linux__ )
+#elif defined(__linux__)
 		const char *platform_name = "linux";
-		const char *worker_mode = "pthread";
 #else
 		const char *platform_name = "other";
-		const char *worker_mode = "pthread";
 #endif
 
 		vk_fence_diag_snapshot( &worker_queue_us, &worker_wait_us, &worker_reset_us,
@@ -34186,6 +34110,10 @@ static void vk_diag_attempt_finish( qboolean presented )
 				(unsigned long long)( worker_count ? ( worker_wait_us + worker_reset_us ) / worker_count : 0 ),
 				worker_count, max_queue );
 			vk_pace_report_and_reset();
+			if ( vk_diag_v2.offscreen || vk_frame_present_worker )
+				R_LOG( rch_timing, SEV_DEBUG,
+					"vk cadence: bucket=%u rendered=%u presented=%u offscreen=%u async=%d\n",
+					vk_diag_pacing_bucket, vk_diag_v2.rendered, vk_diag_v2.valid, vk_diag_v2.offscreen, vk_frame_present_worker != NULL );
 			R_LOG( rch_timing, SEV_DEBUG,
 				"vk perf v2: epoch=%llu bucket=%u count=%u valid=%u acquire_total_us=%llu submit_total_us=%llu present_call_total_us=%llu main_slot_wait_total_us=%llu worker_queue_total_us=%llu worker_wait_total_us=%llu worker_reset_total_us=%llu worker_count=%u maxq=%u generation=%llu mode=%s r_swapInterval=%d policy_intent=%d requested_images=%u actual_images=%u frames_in_flight=%u vrr_preferred=%d slots=%u extent=%ux%u platform=%s worker_mode=%s draws_total=%llu image_hits=%s identity_stable=%d\n",
 				(unsigned long long)vk_diag_v2_epoch,
@@ -34765,12 +34693,15 @@ static void vk_gpu_ts_frame_begin( void )
 	for ( i = 0; i < vk_gpu_ts_accum.laneCount; i++ ) {
 		if ( vk_gpu_ts_accum.labels[i] && strcmp( vk_gpu_ts_accum.labels[i], "dlight_shadow" ) == 0 ) {
 			double dlightMs = vk_gpu_ts_accum.totalMs[i] / (double)vk_gpu_ts_accum.sampleFrames;
+			if ( dlightMs >= 0 && dlightMs < 60000 )
+				wired_gpu_pass( wired_renderer_frontend_submission(), "shadow", "depth", "window_mean",
+					(uint64_t)(dlightMs * 1e6) );
 			R_LOG( rch_timing, SEV_INFO,
 				"dlightShadowGpuProfile: source=ral-native-query samples=%u active=%d k=%d passes=%d gpu-ms=%.3f\n",
 				vk_gpu_ts_accum.sampleFrames,
 				vk.dlightShadow.active ? 1 : 0,
 				vk.dlightShadow.numShadowLights,
-				vk.dlightShadow.numShadowLights * 6,
+				(int)wired_point_stats.faces,
 				dlightMs );
 			break;
 		}
@@ -34849,9 +34780,14 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 #endif
 
 	vk_frame_t_start = ri.Microseconds();
-	vk_pace_classify_previous( vk_frame_t_start );
 	vk_frame_present_done = qfalse;
 	vk_diag_attempt_begin();
+	// Start a new interval only after any epoch reset. The first 200 attempts
+	// cover 199 intervals, subsequent buckets retain the boundary interval.
+	if ( vk_diag_attempt_active )
+		vk_pace_classify_previous( vk_frame_t_start );
+	else
+		vk_pace_frame_acquire_us = vk_pace_frame_slot_us = 0;
 
 #ifdef USE_UPLOAD_QUEUE
 	vk_flush_staging_buffer( qtrue );
@@ -34870,44 +34806,16 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 	{
 		int t_diag = ri.Milliseconds();
 		int64_t slot_wait_start_us = ri.Microseconds();
-			if ( vk.cmd->waitForFence ) {
+		if ( vk.cmd->waitForFence ) {
 			slotFenceRequired = qtrue;
 			vk.cmd->waitForFence = qfalse;
-#ifdef _WIN32
-			// Windows: no background fence thread — wait synchronously
-			{
-				ralResult_t wait_result = Ral_WaitFenceExact(
-					vk.cmd->ral_rendering_finished_fence, 10000000000ULL );
-				if ( wait_result != ralSuccess ) {
-					if ( wait_result == ralErrorDeviceLost ) {
-						R_LOG( rch_timing, SEV_WARN,
-							"RAL fence wait returned %s", ral_result_string( wait_result ) );
-					} else {
-						ri.Terminate( TERM_UNRECOVERABLE,
-							"RAL fence wait returned %s", ral_result_string( wait_result ) );
-					}
-				}
-				if ( Ral_ResetFenceExact( vk.cmd->ral_rendering_finished_fence )
-						!= ralSuccess ) {
-					ri.Terminate( TERM_UNRECOVERABLE, "RAL fence reset failed" );
-				}
-				if ( wait_result == ralSuccess ) slotFenceCompleted = qtrue;
-			}
-#else
-			// Background fence thread already waited + reset the fence.
-			// This call is normally short because the worker started waiting as
-			// soon as the prior submit handed off this slot's fence.
-			{
-				ralResult_t wait_result, reset_result;
-				if ( !vk_slot_wait( vk.cmd_index, &wait_result, &reset_result ) ) {
-					ri.Terminate( TERM_UNRECOVERABLE,
-						"Vulkan fence worker wait/reset failed: wait=%s reset=%s",
-						ral_result_string( wait_result ),
-						ral_result_string( reset_result ) );
-				}
+			ralResult_t wait_result, reset_result;
+			if ( !vk_slot_wait( vk.cmd_index, &wait_result, &reset_result ) ) {
+				ri.Terminate( TERM_UNRECOVERABLE,
+					"Vulkan slot fence wait/reset failed: wait=%s reset=%s",
+					ral_result_string( wait_result ), ral_result_string( reset_result ) );
 			}
 			slotFenceCompleted = qtrue;
-#endif
 			if ( slotFenceCompleted ) {
 				vk_ral_recycle_completed_command( vk.cmd->ral_cmd,
 					"vk_begin_frame slot fence" );
@@ -34933,6 +34841,17 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 				R_LOG( rch_timing, SEV_DEBUG, "fence spike: %dms\n", fence_ms );
 		}
 		vk_frame_t_after_fence = ri.Microseconds();
+#ifdef __APPLE__
+		// MoltenVK sometimes releases both slots in a burst.
+		static wired_frame_pacing_t pacing;
+		int64_t delay = wired_frame_pacing_delay( &pacing, vk_frame_t_after_fence,
+			slotFenceCompleted ? vk_pace_frame_slot_us : 0 );
+		if ( delay ) {
+			struct timespec ts = { 0, delay * 1000 };
+			nanosleep( &ts, NULL );
+		}
+#endif
+		vk_frame_t_after_pacing = ri.Microseconds();
 	}
 	if ( vk_temporal_motion_readback.initialized && slotFenceCompleted )
 		vk_temporal_motion_readback_collect_slot(
@@ -35401,7 +35320,36 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 		}
 	}
 
-	if ( !ri.CL_IsMinimized() && !vk.cmd->swapchain_image_acquired ) {
+	// Decide before acquire. Never abandon a borrowed image, including
+	// one held across loading frames. Keep captures on the normal path.
+	const qboolean eligible = vk.fboActive
+		&& !tr.mapLoading && !backEnd.screenshotMask
+		&& !ri.CL_IsMinimized() && !vk.cmd->swapchain_image_acquired
+		&& vk_diag_swapchain_identity.present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR;
+	const qboolean async = eligible && r_asyncPresent && r_asyncPresent->integer
+		&& !vk_swapchain_receipt_pending_generation;
+	wired_ral_present_worker_t *worker = wired_vk_present_worker( vk_ral_get_backend(), async );
+	static int previousMode = -1;
+	int mode = async ? (worker ? 1 : 0) : -1;
+	if ( mode != previousMode && async )
+		R_LOG( rch_vk, SEV_INFO, "Vulkan async presentation: %s\n", worker ? "active" : "unavailable" );
+	previousMode = mode;
+	ralResult_t previous = ralSuccess;
+	qboolean available = wired_ral_present_poll( worker, !async, &previous );
+	vk_frame_present_worker = async ? worker : NULL;
+	if ( previous == ralOutOfDate || previous == ralSuboptimal ) {
+		vk_restart_swapchain( __func__, previous == ralOutOfDate ? VK_ERROR_OUT_OF_DATE_KHR : VK_SUBOPTIMAL_KHR );
+		vk_frame_present_worker = NULL;
+	} else if ( previous == ralSurfaceLost ) {
+		ri.Cmd_ExecuteText( EXEC_APPEND, "vid_restart\n" );
+		available = qfalse;
+	} else if ( previous != ralSuccess ) {
+		ri.Terminate( TERM_UNRECOVERABLE, "Async Ral_Present returned %d", (int)previous );
+	}
+	vk.cmd->offscreen_only = !available || !wired_ral_present_due( &vk_present_cadence,
+		vk_diag_swapchain_identity.generation, vk_frame_t_start,
+		eligible && r_presentHz ? r_presentHz->integer : 0 );
+	if ( !vk.cmd->offscreen_only && !ri.CL_IsMinimized() && !vk.cmd->swapchain_image_acquired ) {
 		int t_acquire = ri.Milliseconds();
 		int64_t t_acquire_us = ri.Microseconds();
 		qboolean retry = qfalse;
@@ -35416,7 +35364,7 @@ _retry:
 			vk.cmd->swapchain_recreate_after_present = qfalse;
 			vk.cmd->swapchain_generation = 0;
 			ralResult_t  ralRes = Ral_AcquireNextImage( vk.ral_swapchain,
-				1ULL * 1000000000ULL,
+				vk_frame_present_worker ? 0 : 1000000000ULL,
 				vk.cmd->ral_image_acquired,
 				&vk.cmd->swapchain_image_index,
 				&vk.cmd->swapchain_image );
@@ -35446,7 +35394,8 @@ _retry:
 			// vk_end_frame skip (same path as the minimized case), and the next
 			// frame re-acquires. Do NOT terminate (the swapchain is still valid).
 			if ( ralRes == ralTimeout ) {
-				R_LOG( rch_vk, SEV_WARN, "Ral_AcquireNextImage timed out (compositor/RDP/suspend stall) — skipping this frame\n" );
+				if ( vk_frame_present_worker ) vk.cmd->offscreen_only = qtrue;
+				else R_LOG( rch_vk, SEV_WARN, "Ral_AcquireNextImage timed out (compositor/RDP/suspend stall) — skipping this frame\n" );
 				acquireTimedOut = qtrue;
 			} else if ( ralRes != ralSuccess && ralRes != ralSuboptimal
 					&& ralRes != ralSurfaceLost ) {
@@ -36179,7 +36128,7 @@ void vk_end_frame( void )
 		// owns bloom / tonemap / SMAA / UI-pass sequencing now, gated by
 		// backEnd.doneUIPass. We only reach here with !doneUIPass when the
 		// frame had NO 2D draws at all:
-		//   - gameplay-with-no-2D (e.g. cg_draw2D 0): the 3D scene is in
+		//   - gameplay-with-no-2D (e.g. cg_drawHUD 0): the 3D scene is in
 		//     dynamic MAIN pass (img 264). Tonemap it into img 265 so gamma
 		//     can read it. (SMAA is not run here — it is dispatched only
 		//     from the transition gameplay branch; a fully-2D-less frame is
@@ -36191,7 +36140,7 @@ void vk_end_frame( void )
 		if ( !backEnd.doneUIPass )
 		{
 			vk_temporal_recursive_record();
-			if ( r_bloom->integer && backEnd.doneSurfaces )
+			if ( wired_vk_bloom_enabled() && backEnd.doneSurfaces )
 				vk_bloom();
 			vk_tonemap(); // ends main/post_bloom + does tonemap + ends render_pass.tonemap → no pass open
 			vk_open_ui_pass( qfalse );
@@ -36271,6 +36220,18 @@ void vk_end_frame( void )
 			vk.renderScaleX = 1.0;
 			vk.renderScaleY = 1.0;
 
+			// Keep the profiler layout stable across render-only frames. Adjacent
+			// timestamps represent the absence of a cross-submit wait.
+			const qboolean traceSplit = r_vkSplitPresent && r_vkSplitPresent->integer
+				&& r_vkDebugTiming && r_vkDebugTiming->integer && vk_gpu_ts_count + 3 <= VK_GPU_TS_MAX;
+			if ( !vk.cmd->swapchain_image_acquired ) {
+				if ( traceSplit ) {
+					vk_gpu_ts_write( "scene_tail" );
+					vk_gpu_ts_write( "submit_gap" );
+				}
+				goto scene_complete;
+			}
+
 			// Split-present: everything recorded so far is offscreen work. Submit
 			// it now without the swapchain-acquire wait so the GPU starts the scene
 			// while MoltenVK still waits for a drawable; the present blit below is
@@ -36278,6 +36239,8 @@ void vk_end_frame( void )
 			// on the acquire (and on this scene submit) in vk_end_frame's submit.
 			if ( r_vkSplitPresent && r_vkSplitPresent->integer && vk.fboActive
 					&& vk.cmd->swapchain_image_acquired && !vk.cmd->split_active ) {
+				// Preserve the final present_prep query even on long post chains.
+				// The cross-submit interval includes scheduling and drawable waits.
 				ralSubmitInfo_t     sceneSubmit;
 				ralCommandBuffer_t *sceneCbs[1];
 				ralSemaphore_t     *sceneWaits[2];
@@ -36304,6 +36267,7 @@ void vk_end_frame( void )
 								0u, copyBytes, &exposureCopyReceipt ) )
 						ri.Terminate( TERM_UNRECOVERABLE, "present exposure copy failed" );
 				}
+				if ( traceSplit ) vk_gpu_ts_write( "scene_tail" );
 				vk_ral_end_command_exact( vk.cmd->ral_cmd, "vk_end_frame scene split" );
 				memset( &sceneSubmit, 0, sizeof( sceneSubmit ) );
 				sceneCbs[0] = vk.cmd->ral_cmd;
@@ -36327,8 +36291,6 @@ void vk_end_frame( void )
 				sceneSignals[0] = vk.cmd->ral_scene_finished;
 				sceneSubmit.signalSemaphores    = sceneSignals;
 				sceneSubmit.numSignalSemaphores = 1;
-				// The slot fence follows the scene work: slot reuse never waits on
-				// the present blit's drawable-gated completion.
 				// r_vkSplitPresent 1 keeps the slot fence on the present submit: the
 				// per-slot resources recorded after this point (post-process and UI
 				// staging, bind-group arena) are recycled at slot reuse, so the slot
@@ -36353,7 +36315,10 @@ void vk_end_frame( void )
 					}
 				}
 				sceneSubmit.signalFence         = NULL;
+				int64_t sceneStart = vk_diag_attempt_active ? ri.Microseconds() : 0;
 				sceneResult = Ral_Submit( vk_ral_get_backend(), RAL_QUEUE_GRAPHICS, &sceneSubmit );
+				if ( vk_diag_attempt_active )
+					vk_pace_frame_submit_us = (uint64_t)( ri.Microseconds() - sceneStart );
 				if ( sceneResult != ralSuccess )
 					ri.Terminate( TERM_UNRECOVERABLE, "Ral_Submit (scene split) failed: %s",
 						ral_result_string( sceneResult ) );
@@ -36367,6 +36332,7 @@ void vk_end_frame( void )
 				// (vk.cmd->command_buffer, the retired raw alias, has no runtime readers; left untouched.)
 				vk_ral_begin_command_exact( vk.cmd->ral_cmd, "vk_end_frame present split" );
 				vk.cmd->last_ral_pipeline = NULL;
+				if ( traceSplit ) vk_gpu_ts_write( "submit_gap" );
 				vk.cmd->split_active = qtrue;
 			}
 
@@ -36502,6 +36468,7 @@ void vk_end_frame( void )
 		vk_end_render_pass();
 	}
 
+scene_complete:
 	// Diagnostic A2c4c readback. Every rendering scope is closed here. Persist
 	// the authored activation candidate into the command-slot ticket, copy the
 	// bounded RG16F/R8 ROI, and restore both tracked target layouts before EndCB.
@@ -36592,8 +36559,8 @@ void vk_end_frame( void )
 	}
 	if ( vk.cmd->split_active ) {
 		// Present submit: waits for the swapchain image and the scene submit;
-		// signals presentation/upload-recycle semaphores and the slot's present
-		// fence (the slot fence already rides the scene submit).
+		// the shared slot fence covers both submissions unless the scene
+		// explicitly took ownership of it.
 		if ( vk.cmd->slot_fence_handed ) {
 			ralSubmit.signalFence = vk.cmd->ral_present_fence;
 			vk.cmd->present_fence_pending = qtrue;
@@ -36613,50 +36580,30 @@ void vk_end_frame( void )
 			vk.ral_rendering_finished = vk.cmd->ral_rendering_finished2;
 		}
 #endif
-	} else if ( !ri.CL_IsMinimized() && vk.cmd->swapchain_image_acquired ) {
-#ifdef USE_UPLOAD_QUEUE
-		if ( vk.image_uploaded != VK_NULL_HANDLE ) {
-			ralWaits[0] = vk.cmd->ral_image_acquired;
-			ralWaits[1] = vk.ral_image_uploaded;
-			ralSubmit.waitSemaphores    = ralWaits;
-			ralSubmit.numWaitSemaphores = 2;
-			ralSignals[0] = vk.ral_swapchain_rendering_finished[ vk.cmd->swapchain_image_index ];
-			ralSignals[1] = vk.cmd->ral_rendering_finished2;
-			ralSubmit.signalSemaphores    = ralSignals;
-			ralSubmit.numSignalSemaphores = 2;
-
-			vk.rendering_finished     = vk.cmd->rendering_finished2;
-			vk.ral_rendering_finished = vk.cmd->ral_rendering_finished2;
-			vk.image_uploaded     = VK_NULL_HANDLE;
-			vk.ral_image_uploaded = NULL;
-		} else {
-			ralWaits[0] = vk.cmd->ral_image_acquired;
-			ralSubmit.waitSemaphores    = ralWaits;
-			ralSubmit.numWaitSemaphores = 1;
-			ralSignals[0] = vk.ral_swapchain_rendering_finished[ vk.cmd->swapchain_image_index ];
-			ralSubmit.signalSemaphores    = ralSignals;
-			ralSubmit.numSignalSemaphores = 1;
+	} else {
+		if ( !ri.CL_IsMinimized() && vk.cmd->swapchain_image_acquired ) {
+			ralWaits[ralSubmit.numWaitSemaphores++] = vk.cmd->ral_image_acquired;
+			ralSignals[ralSubmit.numSignalSemaphores++] =
+				vk.ral_swapchain_rendering_finished[vk.cmd->swapchain_image_index];
 		}
-#else
-		ralWaits[0] = vk.cmd->ral_image_acquired;
-		ralSubmit.waitSemaphores    = ralWaits;
-		ralSubmit.numWaitSemaphores = 1;
-		ralSignals[0] = vk.ral_swapchain_rendering_finished[ vk.cmd->swapchain_image_index ];
-		ralSubmit.signalSemaphores    = ralSignals;
-		ralSubmit.numSignalSemaphores = 1;
+#ifdef USE_UPLOAD_QUEUE
+		// Upload dependencies belong to the scene even without a drawable.
+		if ( (ralSubmit.numWaitSemaphores || vk.cmd->offscreen_only)
+				&& vk.image_uploaded != VK_NULL_HANDLE ) {
+			ralWaits[ralSubmit.numWaitSemaphores++] = vk.ral_image_uploaded;
+			ralSignals[ralSubmit.numSignalSemaphores++] = vk.cmd->ral_rendering_finished2;
+			vk.rendering_finished = vk.cmd->rendering_finished2;
+			vk.ral_rendering_finished = vk.cmd->ral_rendering_finished2;
+			vk.image_uploaded = VK_NULL_HANDLE;
+			vk.ral_image_uploaded = NULL;
+		}
 #endif
+		if ( ralSubmit.numWaitSemaphores ) ralSubmit.waitSemaphores = ralWaits;
+		if ( ralSubmit.numSignalSemaphores ) ralSubmit.signalSemaphores = ralSignals;
 	}
-	/* else: no waits/signals — minimised or acquire failed; the submit still
-	   carries the signalFence so the per-frame fence-wait at vk_begin_frame
-	   sees a signaled fence. */
 
-	// if AO ran on the compute queue this frame, the
-	// graphics submit must WAIT its completion semaphore so the tonemap fragment (in
-	// this submit) doesn't sample a half-written AO. Append to whatever wait list the
-	// branches above built (ralWaits has a spare 3rd slot). Only when we actually set
-	// up waits (not minimised / acquire-failed — that path carries no graphics work
-	// that reads the AO either).
-	if ( !vk.cmd->split_active && ralSubmit.numWaitSemaphores > 0 && vk_gtao_async_is_active() ) {
+	if ( !vk.cmd->split_active && (ralSubmit.numWaitSemaphores || vk.cmd->offscreen_only)
+			&& vk_gtao_async_is_active() ) {
 		ralSemaphore_t *gtaoSem = vk_gtao_async_wait_sem();
 		if ( gtaoSem ) {
 			ralWaits[ ralSubmit.numWaitSemaphores ] = gtaoSem;
@@ -36697,7 +36644,13 @@ void vk_end_frame( void )
 							(uint32_t)vk.cmd_index ) ) ) )
 			ri.Terminate( TERM_UNRECOVERABLE,
 				"temporal submit authority invalid before graphics submit" );
+		// Account for both queue calls, excluding temporal bookkeeping.
+		int64_t queueStart = vk_diag_attempt_active ? ri.Microseconds() : 0;
 		submitResult = Ral_Submit( vk_ral_get_backend(), RAL_QUEUE_GRAPHICS, &ralSubmit );
+		if ( vk_diag_attempt_active ) {
+			vk_pace_frame_submit_us += (uint64_t)( ri.Microseconds() - queueStart );
+			vk_diag_v2.submit_total_us += vk_pace_frame_submit_us;
+		}
 		if ( submitResult == ralSuccess && vk_exposure_history.recorded ) {
 			vk_exposure_history.timeMs = vk_exposure_history.pendingTimeMs;
 			vk_exposure_history.world = vk_exposure_history.pendingWorld;
@@ -36782,8 +36735,6 @@ void vk_end_frame( void )
 		}
 		vk_diag_submit_ms += ri.Milliseconds() - t_submit;
 		vk_frame_t_after_submit = ri.Microseconds();
-		vk_diag_v2.submit_total_us += (uint64_t)( vk_frame_t_after_submit - vk_frame_t_submit_start );
-		vk_pace_frame_submit_us = (uint64_t)( vk_frame_t_after_submit - vk_frame_t_submit_start );
 		vk_diag_attempt_submitted = qtrue;
 	}
 
@@ -36834,8 +36785,8 @@ void vk_end_frame( void )
 		}
 	}
 
-	// Hand this slot's fence to the background thread: it will vkWaitForFences +
-	// vkResetFences off the main thread, then signal vk_slot_ready[cmd_index].
+	if ( ri.FrameStage ) ri.FrameStage( 0, WIRED_FRAME_SUBMITTED );
+	// Register completion once. Direct waits consume the fence at slot reuse.
 	if ( vk.cmd->slot_fence_handed ) {
 		// split-present: the slot fence was handed over at the scene submit
 		vk.cmd->slot_fence_handed = qfalse;
@@ -36856,6 +36807,10 @@ void vk_present_frame( void )
 	VkPresentInfoKHR present_info;
 	VkResult res;
 
+	if ( vk.cmd->offscreen_only && vk.cmd->waitForFence ) {
+		vk_diag_attempt_finish( qfalse );
+		goto advance_slot;
+	}
 	if ( ri.CL_IsMinimized() || !vk.cmd->swapchain_image_acquired ) {
 		vk_diag_attempt_finish( qfalse );
 		return;
@@ -36880,6 +36835,7 @@ void vk_present_frame( void )
 		ralResult_t      ralRes;
 		int              t_present;
 		memset( &pi, 0, sizeof( pi ) );
+		if ( ri.FrameStage ) ri.FrameStage( 0, WIRED_FRAME_PRESENT_REQUESTED );
 		pi.swapchains         = &vk.ral_swapchain;
 		pi.numSwapchains      = 1;
 		pi.imageIndices       = &vk.cmd->swapchain_image_index;
@@ -36888,7 +36844,16 @@ void vk_present_frame( void )
 
 		t_present = ri.Milliseconds();
 		vk_frame_t_present_start = ri.Microseconds();
-		ralRes = Ral_Present( vk_ral_get_backend(), &pi );
+		// Never discard a borrowed image. Complete suboptimal frames and
+		// generation receipts synchronously before any swapchain rebuild.
+		if ( vk_frame_present_worker && !vk.cmd->swapchain_recreate_after_present
+			&& !vk_swapchain_receipt_pending_generation ) {
+			if ( !wired_ral_present_send( vk_frame_present_worker, &pi ) )
+				ri.Terminate( TERM_UNRECOVERABLE, "Unexpected pending Vulkan presentation" );
+			ralRes = ralSuccess; // Dispatch only. Poll the native result before acquiring again.
+		} else {
+			ralRes = Ral_Present( vk_ral_get_backend(), &pi );
+		}
 		if ( ralRes == ralSuccess
 		  && vk_swapchain_receipt_pending_generation != 0
 		  && vk.cmd->swapchain_generation == vk_swapchain_receipt_pending_generation
@@ -36934,20 +36899,53 @@ void vk_present_frame( void )
 		vk_diag_attempt_finish( ralRes == ralSuccess ? qtrue : qfalse );
 	}
 
-	// pickup next command buffer for rendering
+advance_slot:
+	// All submitted scenes own a slot fence, even without presentation.
 	vk.cmd_index++;
 	vk.cmd_index %= NUM_COMMAND_BUFFERS;
 	vk.cmd = &vk.tess[ vk.cmd_index ];
+#ifdef __APPLE__
+	// MoltenVK has no fence worker racing this wait. At this point vk.cmd
+	// names the next slot to reuse, not the frame just submitted.
+	if ( vk_frame_present_worker && vk.cmd->waitForFence && !ri.CL_IsMinimized()
+			&& vk_diag_swapchain_identity.present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR ) {
+		const int limit = ri.Cvar_VariableIntegerValue( "com_maxfps" );
+		const uint32_t period = limit > 0 ? 1000000u / limit : 0;
+		uint32_t budget = wired_ral_frame_lead_budget_us( &vk_frame_lead,
+			vk_diag_swapchain_identity.generation, period, vk.swapchain_image_count,
+			vk_pace_frame_slot_us, vk_pace_frame_acquire_us );
+		const int64_t start = ri.Microseconds();
+		// Preserve windowed pacing in the remaining frame slack. With
+		// two images latest-frame mode needs only a short poll.
+		if ( !glConfig.isFullscreen ) {
+			int64_t slack = MIN( period, 4000u ) - ( start - vk_frame_t_start );
+			if ( r_asyncPresent->integer == 2 && vk.swapchain_image_count == 2 )
+				slack = MIN( slack, 250 );
+			if ( slack > budget && slack <= 4000 ) budget = (uint32_t)slack;
+		}
+		if ( budget ) {
+			(void)Ral_WaitFenceExact( vk.cmd->ral_rendering_finished_fence, (uint64_t)budget * 1000 );
+			const uint64_t waited = (uint64_t)( ri.Microseconds() - start );
+			vk_frame_lead.earlyWaitUs = waited;
+			vk_diag_slot_wait_us += waited;
+			vk_diag_v2.main_slot_wait_total_us += waited;
+			vk_pace_frame_slot_us += waited;
+		}
+	} else {
+		memset( &vk_frame_lead, 0, sizeof( vk_frame_lead ) );
+	}
+#endif
 
 	if ( vk_frame_present_done && r_frameSpikeUs && r_frameSpikeUs->integer > 0 ) {
 		int64_t total = vk_frame_t_after_present - vk_frame_t_start;
 		if ( total >= (int64_t)r_frameSpikeUs->integer ) {
 			R_LOG( rch_vk, SEV_DEBUG,
-				"spike total=%lldus  fence=%lld  acquire=%lld  cb_setup=%lld  "
+				"spike total=%lldus  fence=%lld  pacing=%lld  acquire=%lld  cb_setup=%lld  "
 				"begin_passes=%lld  record=%lld  post_passes=%lld  submit=%lld  present=%lld\n",
 				(long long)total,
 				(long long)( vk_frame_t_after_fence    - vk_frame_t_start ),
-				(long long)( vk_frame_t_after_acquire  - vk_frame_t_after_fence ),
+				(long long)( vk_frame_t_after_pacing   - vk_frame_t_after_fence ),
+				(long long)( vk_frame_t_after_acquire  - vk_frame_t_after_pacing ),
 				(long long)( vk_frame_t_after_begincb  - vk_frame_t_after_acquire ),
 				(long long)( vk_frame_t_rec_start      - vk_frame_t_after_begincb ),
 				(long long)( vk_frame_t_rec_end        - vk_frame_t_rec_start ),
@@ -37585,6 +37583,17 @@ static void *vk_shadow_snap_grow( void *arr, int *cap, int needed, size_t elemSi
 }
 
 
+// Shadow projection starts in world space. orientationr_t.modelMatrix
+// already includes the camera view, so build the affine transform directly.
+static void wired_shadow_model_to_world( const orientationr_t *o, float matrix[16] ) {
+	for ( int col = 0; col < 3; ++col ) {
+		VectorCopy( o->axis[col], matrix + 4 * col );
+		matrix[4 * col + 3] = 0.0f;
+	}
+	VectorCopy( o->origin, matrix + 12 );
+	matrix[15] = 1.0f;
+}
+
 /*
 ===================
 vk_shadow_capture_mesh
@@ -37647,14 +37656,12 @@ void vk_shadow_capture_mesh( int firstVert, int numVerts, int firstIdx, int numI
 		sl->firstIndex   = (uint32_t)shadowMeshSnapIndexCount;
 		sl->indexCount   = (uint32_t)numIdx;
 		sl->vertexOffset = shadowMeshSnapVertCount;
-		sl->modelMatrix[ 0] = o->axis[0][0]; sl->modelMatrix[ 4] = o->axis[1][0]; sl->modelMatrix[ 8] = o->axis[2][0]; sl->modelMatrix[12] = o->origin[0];
-		sl->modelMatrix[ 1] = o->axis[0][1]; sl->modelMatrix[ 5] = o->axis[1][1]; sl->modelMatrix[ 9] = o->axis[2][1]; sl->modelMatrix[13] = o->origin[1];
-		sl->modelMatrix[ 2] = o->axis[0][2]; sl->modelMatrix[ 6] = o->axis[1][2]; sl->modelMatrix[10] = o->axis[2][2]; sl->modelMatrix[14] = o->origin[2];
+		wired_shadow_model_to_world( o, sl->modelMatrix );
 		sl->opacity      = opacity;
 		sl->translucent  = ( opacity < 1.0f ) ? qtrue : qfalse;
 		// [0][3] of an affine matrix is always 0, so the dither VS reads the opacity here
 		// and clears it before transforming. Opaque slices keep 0.
-		sl->modelMatrix[ 3] = sl->translucent ? opacity : 0.0f;  sl->modelMatrix[ 7] = 0.0f;          sl->modelMatrix[11] = 0.0f;          sl->modelMatrix[15] = 1.0f;
+		if ( sl->translucent ) sl->modelMatrix[3] = opacity;
 
 		// world cull sphere: transform the model-space AABB centre by [axis|origin];
 		// radius = half-diagonal × axisLength (covers non-normalized / scaled axes).
@@ -37696,7 +37703,7 @@ the surface shader — a fully transparent/blended IQM shouldn't cast.
 */
 void vk_shadow_capture_iqm( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 	int firstIndex, int numIndexes, const float *boneMats, int numBones,
-	const float *modelMatrix, const float *modelBounds )
+	const float *modelBounds )
 {
 	const trRefEntity_t *ent = backEnd.currentEntity;
 	shadowIqmCaster_t *c;
@@ -37718,7 +37725,7 @@ void vk_shadow_capture_iqm( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 	c->numIndexes = numIndexes;
 	c->numBones   = numBones;
 	memcpy( c->boneMats, boneMats, (size_t)numBones * 12 * sizeof( float ) );
-	memcpy( c->modelMatrix, modelMatrix, 16 * sizeof( float ) );
+	wired_shadow_model_to_world( &backEnd.or, c->modelMatrix );
 
 	// A blended surface (glass visor, energy shell) casts a dithered shadow instead of a
 	// solid one. The surface being drawn is tess.shader. Opaque and alpha-test surfaces,
@@ -37740,7 +37747,7 @@ void vk_shadow_capture_iqm( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 	// axisLength (scale). modelBounds NULL → a generous fallback (never under-
 	// cull: a too-small sphere would drop a real caster = a correctness bug).
 	{
-		const float *o = modelMatrix; // column-major [axis cols | origin in col 3]
+		const float *o = c->modelMatrix; // column-major [axis cols | origin in col 3]
 		vec3_t mc, he; float mr;
 		if ( modelBounds ) {
 			VectorSubtract( modelBounds + 3, modelBounds, he );  // diagonal
@@ -37917,6 +37924,8 @@ void vk_build_shadow_caster( void ) {
 	// pass 2 — fill
 	vk_shadow_caster_fill( worldSurfs, worldNumSurfs, 0, verts, &vCap, idx, &iCap );
 	opaqueIndexCount = iCap;
+	memset( &wired_point_cache, 0, sizeof(wired_point_cache) );
+	wired_shadow_build_world( &wired_point_blocks, verts, idx, opaqueIndexCount );
 	{
 		int cls;
 		for ( cls = 1; cls <= 2; cls++ ) {
@@ -38036,51 +38045,33 @@ world_cleanup:
 	}
 }
 
-/*
-===================
-vk_render_shadow_map
+/* Vulkan packs world and model depth in adjacent tiles per cascade.
+ * The fourth array layer is retained for the existing descriptor ABI. */
+// Project the sphere into the same snapped depth volume as the receiver.
+static qboolean vk_shadow_caster_in_cascade(qboolean enabled, const float *m,
+		const float *center, float radius) {
+	if (!enabled) return qtrue;
+	for (int j=0;j<3;++j) {
+		float p=m[12+j], len2=0;
+		for (int k=0;k<3;++k) {
+			float t=m[4*k+j];
+			p+=center[k]*t;
+			len2+=t*t;
+		}
+		float r=radius*sqrtf(len2);
+		if (p+r < (j==2 ? 0.0f : -1.0f) || p-r > 1.0f) return qfalse;
+	}
+	return qtrue;
+}
 
-Cascaded Shadow Maps — renders the world caster geometry depth
-from the SUN's perspective into a 4-layer 2D-array, one cascade per layer.
-Called once per RB_LightingPass. Light direction = tr.sunDirection. The view
-frustum [near, far] (near = 4, far = min(view zFar, 4096)) is split into 4
-cascades by the Practical Split Scheme (lambda = 0.5, log/uniform blend); each
-cascade's sub-frustum gets a bounding-sphere fit (rotation-stable) in sun
-light-space, a stable texel-grid snap (kills shimmer on camera rotation), and
-its own light view-projection matrix. The 4 cascade MVPs + the 4 split
-distances are stashed in vk.shadowMap.{cascadeMVP,cascadeSplits}; the PMLIGHT
-lit pass (VK_LightingPass) copies them into the lighting UBO so light_frag.tmpl
-picks the cascade from the fragment's view depth.
-
-Each cascade gets a fresh depth render-pass instance (clear=1.0, then the
-caster geometry drawn with the depth pipeline) — so every array slice lands in
-SHADER_READ_ONLY_OPTIMAL before the lit pass samples it. Per-cascade culling is
-applied to entity casters (bmodel / snap / skinned-IQM — those with a world
-bounding sphere): a caster whose sphere doesn't intersect the cascade's bounding
-sphere can't write into that cascade, so it's skipped (correctness-preserving —
-the cascade output is byte-identical, only the draw count drops). Worldspawn
-casters are one wholesale buffer with no per-caster bounds, so they're still
-drawn into every cascade (no per-caster AABB to test).
-===================
-*/
-
-// Conservative per-cascade cull test: do two world-space bounding spheres
-// intersect? A caster sphere that doesn't reach the cascade sphere cannot cast
-// into that cascade (the cascade's light frustum is contained in its sphere), so
-// it's safe to skip — the shadow output is unchanged. Returns qtrue = KEEP (draw).
-// gated by r_csmCull (default on; set 0 for the byte-compare A/B). centre/radius
-// are the cascade's on-stack fit; cc/cr are the caster's captured world sphere.
-static qboolean vk_shadow_caster_in_cascade( qboolean cullEnabled,
-	const vec3_t cascadeCenter, float cascadeRadius,
-	const vec3_t casterCenter, float casterRadius )
-{
-	vec3_t d;
-	float  sum, dist2;
-	if ( !cullEnabled ) return qtrue;
-	VectorSubtract( casterCenter, cascadeCenter, d );
-	dist2 = DotProduct( d, d );
-	sum   = cascadeRadius + casterRadius;
-	return ( dist2 <= sum * sum ) ? qtrue : qfalse;
+static void wired_csm_viewport(unsigned tile) {
+	ralViewport_t vp = {0};
+	ralRect_t sc = {0};
+	vp.x = sc.x = tile*WIRED_CSM_EDGE;
+	vp.width = vp.height = sc.width = sc.height = WIRED_CSM_EDGE;
+	vp.maxDepth = 1.0f;
+	Ral_CmdSetViewport(vk.cmd->ral_cmd,&vp);
+	Ral_CmdSetScissor(vk.cmd->ral_cmd,&sc);
 }
 
 // Per-frame shadow-caster draw counters (entity casters considered / culled /
@@ -38088,17 +38079,17 @@ static qboolean vk_shadow_caster_in_cascade( qboolean cullEnabled,
 // runs; reported via r_csmCullDebug once per second. Not a hot-path cost.
 static int vk_shadow_draws_considered, vk_shadow_draws_culled, vk_shadow_draws_drawn;
 
+static struct {
+	int vertices, slices, snapBase, skinned, iqmBase;
+	unsigned draws;
+} wired_pose;
+
 void vk_render_shadow_map( void ) {
-	vec3_t sunDir, fwd, lft, vup;        // sun dir + this-frame view basis
-	vec3_t xL, yL, zL;                    // light-space basis (zL = sunDir = toward the light)
-	float  near0, far0;
-	float  splitDist[SHADOWMAP_MAX_CASCADES + 1];
-	float  tanX, tanY;
-	float  lambda, biasScale;             // r_csmLambda, r_csmBias
-	int    numCascades;                   // r_csmCascades (live, 1..4)
-	qboolean cullEnabled;                 // r_csmCull — per-cascade entity-caster cull
-	uint32_t mapSize = vk.shadowMap.size;
-	int i, casc;
+	memset(&wired_pose,0,sizeof(wired_pose));
+	const int numCascades = r_csm->integer ? WIRED_CSM_COUNT : 1;
+	// Use only the receiver-side bias shared with portable backends.
+	qboolean cullEnabled;
+	int casc;
 	// claim the prev-frame deformed-mesh snapshot. The
 	// shadowMeshSnap* arrays still hold the data; we just take the counts and zero
 	// the globals here, at the very top, so every exit path leaves them at 0 — an
@@ -38111,6 +38102,7 @@ void vk_render_shadow_map( void ) {
 	// GPU-skinned IQM casters — claim the prev-frame list the same way (counts taken,
 	// global zeroed here so an early-return frame discards its captures cleanly).
 	int iqmCasters = shadowIqmCasterCount;
+	if (!r_shadowModels->integer) snapVerts = snapIdx = snapSlices = iqmCasters = 0;
 	shadowMeshSnapVertCount = shadowMeshSnapIndexCount = shadowMeshSnapSliceCount = 0;
 	shadowIqmCasterCount = 0;
 
@@ -38240,64 +38232,11 @@ void vk_render_shadow_map( void ) {
 			return;
 	}
 
-	// --- live cvars -------------------------------------------
-	lambda      = ri.Cvar_Get( "r_csmLambda", "0.5", 0 )->value;
-	if ( lambda < 0.0f ) lambda = 0.0f; else if ( lambda > 1.0f ) lambda = 1.0f;
-	biasScale   = ri.Cvar_Get( "r_csmBias", "0.005", 0 )->value;
-	if ( biasScale < 0.0f ) biasScale = 0.0f; else if ( biasScale > 0.1f ) biasScale = 0.1f;
-	numCascades = ri.Cvar_Get( "r_csmCascades", "1", 0 )->integer;
-	if ( numCascades < 1 ) numCascades = 1; else if ( numCascades > SHADOWMAP_MAX_CASCADES ) numCascades = SHADOWMAP_MAX_CASCADES;
 	// Per-cascade entity-caster cull (default on). Set r_csmCull 0 to draw every
 	// entity caster into every cascade (the byte-compare A/B baseline — shadows
 	// must match r_csmCull 1 exactly; only the draw count differs).
 	cullEnabled = ri.Cvar_Get( "r_csmCull", "1", CVAR_ARCHIVE )->integer ? qtrue : qfalse;
 	vk_shadow_draws_considered = vk_shadow_draws_culled = vk_shadow_draws_drawn = 0;
-
-	// --- sun direction (toward the sun) -------------------------------------
-	VectorCopy( tr.sunDirection, sunDir );
-	if ( VectorNormalize( sunDir ) < 0.01f ) {
-		VectorSet( sunDir, 0.45f, 0.3f, 0.9f );   // tr_map.c default
-		VectorNormalize( sunDir );
-	}
-
-	// --- this frame's view basis + Practical Split distances ----------------
-	VectorCopy( backEnd.viewParms.or.axis[0], fwd );
-	VectorCopy( backEnd.viewParms.or.axis[1], lft );
-	VectorCopy( backEnd.viewParms.or.axis[2], vup );
-	tanX = tanf( DEG2RAD( backEnd.viewParms.fovX ) * 0.5f );
-	tanY = tanf( DEG2RAD( backEnd.viewParms.fovY ) * 0.5f );
-
-	near0 = 4.0f;
-	far0  = backEnd.viewParms.zFar;
-	{
-		float maxd = ri.Cvar_Get( "r_csmMaxDistance", "4096", 0 )->value;
-		if ( maxd < 256.0f ) maxd = 256.0f; else if ( maxd > 16384.0f ) maxd = 16384.0f;
-		if ( far0 <= near0 || far0 > maxd ) far0 = maxd;
-	}
-
-	splitDist[0] = near0;
-	splitDist[SHADOWMAP_MAX_CASCADES] = far0;
-	for ( i = 1; i < SHADOWMAP_MAX_CASCADES; i++ ) {
-		float p   = (float)i / (float)SHADOWMAP_MAX_CASCADES;
-		float uni = near0 + (far0 - near0) * p;
-		float lg  = near0 * powf( far0 / near0, p );
-		splitDist[i] = lambda * lg + (1.0f - lambda) * uni;
-	}
-	// renderer-perframe-log-sweep — the "CSM splits …" once-per-
-	// (map, cvar-combo) printout deleted. The intended staleness guard
-	// keyed on `far0` (camera zFar), which the view setup recomputes
-	// each frame from visible geometry — so the line fired every frame
-	// in practice, flooding the default log with cascade split distances
-	// that have no production value.
-
-	// --- light-space basis (zL = toward the light = sunDir) -----------------
-	VectorCopy( sunDir, zL );
-	if ( fabs( zL[2] ) > 0.95f )
-		VectorSet( yL, 0, 1, 0 );
-	else
-		VectorSet( yL, 0, 0, 1 );
-	CrossProduct( yL, zL, xL );  VectorNormalize( xL );
-	CrossProduct( zL, xL, yL );  VectorNormalize( yL );
 
 	// --- depth render passes — one per cascade ------------------------------
 	// this runs as a per-frame PRE-PASS from vk_begin_frame
@@ -38309,71 +38248,11 @@ void vk_render_shadow_map( void ) {
 	if ( !vk_shadow_register_pipeline_layout_abis() )
 		return;
 	for ( casc = 0; casc < SHADOWMAP_MAX_CASCADES; casc++ ) {
-		vec3_t corners[8], centerW, cn, cf;
-		float  cnDist = splitDist[casc], cfDist = splitDist[casc + 1];
-		float  radiusW, centerLx, centerLy, centerLz, texelSize, zNearL, zFarL, dz;
-		float  *M = vk.shadowMap.cascadeMVP[casc];
-		float  mm[16];  // scratch caster model->world (assembled, then memcpy'd into the SSBO slot)
-		int    slot;    // running SSBO slot — reset per cascade so slots match across cascades
-
-		// sub-frustum corners (world space) for [cnDist, cfDist]
-		VectorMA( backEnd.viewParms.or.origin, cnDist, fwd, cn );
-		VectorMA( backEnd.viewParms.or.origin, cfDist, fwd, cf );
-		{
-			float hwn = cnDist * tanX, hhn = cnDist * tanY;
-			float hwf = cfDist * tanX, hhf = cfDist * tanY;
-			VectorMA( cn,  hwn, lft, corners[0] ); VectorMA( corners[0],  hhn, vup, corners[0] );
-			VectorMA( cn,  hwn, lft, corners[1] ); VectorMA( corners[1], -hhn, vup, corners[1] );
-			VectorMA( cn, -hwn, lft, corners[2] ); VectorMA( corners[2],  hhn, vup, corners[2] );
-			VectorMA( cn, -hwn, lft, corners[3] ); VectorMA( corners[3], -hhn, vup, corners[3] );
-			VectorMA( cf,  hwf, lft, corners[4] ); VectorMA( corners[4],  hhf, vup, corners[4] );
-			VectorMA( cf,  hwf, lft, corners[5] ); VectorMA( corners[5], -hhf, vup, corners[5] );
-			VectorMA( cf, -hwf, lft, corners[6] ); VectorMA( corners[6],  hhf, vup, corners[6] );
-			VectorMA( cf, -hwf, lft, corners[7] ); VectorMA( corners[7], -hhf, vup, corners[7] );
-		}
-
-		// bounding sphere — centre = mean of corners, radius = max distance.
-		// (radius is rotation-invariant — the basis for stable cascade snap.)
-		VectorClear( centerW );
-		for ( i = 0; i < 8; i++ ) VectorAdd( centerW, corners[i], centerW );
-		VectorScale( centerW, 1.0f / 8.0f, centerW );
-		radiusW = 0.0f;
-		for ( i = 0; i < 8; i++ ) {
-			vec3_t d; float l;
-			VectorSubtract( corners[i], centerW, d );
-			l = VectorLength( d );
-			if ( l > radiusW ) radiusW = l;
-		}
-		if ( radiusW < 1.0f ) radiusW = 1.0f;
-
-		// light-space sphere centre + stable texel-grid snap (XY only — Z snap
-		// would just bias depth, no shimmer benefit).
-		centerLx = DotProduct( xL, centerW );
-		centerLy = DotProduct( yL, centerW );
-		centerLz = DotProduct( zL, centerW );
-		texelSize = ( 2.0f * radiusW ) / (float)mapSize;
-		centerLx = floorf( centerLx / texelSize ) * texelSize;
-		centerLy = floorf( centerLy / texelSize ) * texelSize;
-
-		// light-space depth bounds. zL increases toward the sun: the near plane
-		// (toward the sun) is pulled back +1024u beyond the cascade sphere so
-		// casters between the sun and the cascade still write depth; the far
-		// plane is the cascade's deep edge.
-		zNearL = centerLz + radiusW + 1024.0f;
-		zFarL  = centerLz - radiusW;
-		dz = zNearL - zFarL;
-		if ( dz < 1.0f ) dz = 1.0f;
-
-		// build M directly (column-major). NDC x/y in [-1,1] over the snapped
-		// [centreL ± radiusW] window; depth in [0,1] with 0 = near the light,
-		// 1 = far (agrees with the LESS_OR_EQUAL depth pipeline + clear = 1.0).
-		M[0]  =  xL[0] / radiusW; M[4]  =  xL[1] / radiusW; M[8]  =  xL[2] / radiusW; M[12] = -centerLx / radiusW;
-		M[1]  =  yL[0] / radiusW; M[5]  =  yL[1] / radiusW; M[9]  =  yL[2] / radiusW; M[13] = -centerLy / radiusW;
-		M[2]  = -zL[0] / dz;      M[6]  = -zL[1] / dz;      M[10] = -zL[2] / dz;      M[14] =  zNearL / dz;
-		M[3]  = 0.0f;             M[7]  = 0.0f;             M[11] = 0.0f;             M[15] = 1.0f;
-
-		// view-space split distance (planar depth) for the shader's selector
-		vk.shadowMap.cascadeSplits[casc] = cfDist;
+		float *M = vk.shadowMap.cascadeMVP[casc];
+		float mm[16];
+		int slot;
+		wired_csm_matrix(M,casc,backEnd.viewParms.or.origin,vk.atm.state.skyEnvironment.sunDirection);
+		vk.shadowMap.cascadeSplits[casc] = wired_csm_radius(casc);
 
 		// render casters into this cascade's layer. Dynamic-rendering depth-only
 		// pass into array layer `casc` — depthAttachmentLayerIndex selects
@@ -38386,8 +38265,6 @@ void vk_render_shadow_map( void ) {
 		// the legacy renderPass loadOp=CLEAR / finalLayout=SHADER_READ_ONLY.
 		if ( vk.shadowMap.ral_depthPipeline && vk.shadowMap.ral_image ) {
 			ralRenderingInfo_t ri;
-			ralViewport_t      vp;
-			ralRect_t          sc;
 			memset( &ri, 0, sizeof( ri ) );
 			ri.numColorAttachments       = 0;
 			ri.depthAttachment           = vk.shadowMap.ral_image;
@@ -38396,14 +38273,10 @@ void vk_render_shadow_map( void ) {
 			ri.depthStoreOp              = RAL_STORE_OP_STORE;
 			ri.depthClear                = 1.0f;                 // LESS_OR_EQUAL + clear 1.0 (NOT reversed)
 			ri.renderArea.x = 0; ri.renderArea.y = 0;
-			ri.renderArea.width = mapSize; ri.renderArea.height = mapSize;
+			ri.renderArea.width = 2*WIRED_CSM_EDGE; ri.renderArea.height = WIRED_CSM_EDGE;
 			vk_profile_rendering_marker( &ri, "wired.shadow.cascade", VK_PM_CASCADE_SHADOW );
 			Ral_BeginRendering( vk.cmd->ral_cmd, &ri );
-			vp.x = 0.0f; vp.y = 0.0f; vp.width = (float)mapSize; vp.height = (float)mapSize;
-			vp.minDepth = 0.0f; vp.maxDepth = 1.0f;
-			Ral_CmdSetViewport( vk.cmd->ral_cmd, &vp );
-			sc.x = 0; sc.y = 0; sc.width = mapSize; sc.height = mapSize;
-			Ral_CmdSetScissor( vk.cmd->ral_cmd, &sc );
+			wired_csm_viewport(0);
 		}
 		// cascadeMVP (no longer a push) → the set-1 per-cascade
 		// UBO. Write this cascade's matrix into its PAD-aligned slot; the bind (with the
@@ -38454,7 +38327,7 @@ void vk_render_shadow_map( void ) {
 				// backend forces DEPTH_BIAS dynamic state, so set it via Ral_CmdSetDepthBias
 				// after the bind (mirrors the polygon_offset world pipelines).
 				Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.shadowMap.ral_depthPipeline );
-				Ral_CmdSetDepthBias( vk.cmd->ral_cmd, biasScale * 400.0f, 0.0f, biasScale * 600.0f );
+				Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 0.0f, 0.0f, 0.0f );
 				// Bind the retained entity SSBO and cascade UBO groups through the
 				// exact portable set-layout ABI. Any drift ends this depth segment
 				// before a draw can observe a missing/stale descriptor.
@@ -38565,7 +38438,7 @@ void vk_render_shadow_map( void ) {
 						bwc[1] = ent->e.axis[0][1]*bc[0] + ent->e.axis[1][1]*bc[1] + ent->e.axis[2][1]*bc[2] + ent->e.origin[1];
 						bwc[2] = ent->e.axis[0][2]*bc[0] + ent->e.axis[1][2]*bc[1] + ent->e.axis[2][2]*bc[2] + ent->e.origin[2];
 						vk_shadow_draws_considered++;
-						if ( vk_shadow_caster_in_cascade( cullEnabled, centerW, radiusW, bwc, bwr ) ) {
+						if ( vk_shadow_caster_in_cascade( cullEnabled, M, bwc, bwr ) ) {
 							Ral_CmdDrawIndexed( vk.cmd->ral_cmd, rng->indexCount, 1, rng->firstIndex, 0, slot );
 							vk_shadow_draws_drawn++;
 						} else {
@@ -38588,10 +38461,12 @@ void vk_render_shadow_map( void ) {
 			// and a freshly-spawned one is shadowless for one frame (both acceptable).
 			// GPU-skinned IQM never reaches the capture hook (it returns before tess.xyz is
 			// touched) — that path is handled separately.
+			wired_csm_viewport(1);
 			if ( haveSnap ) {
 				VkDeviceSize snapVertOff = 0;
 				VkDeviceSize snapIdxOff  = (VkDeviceSize)snapVerts * sizeof( vec4_t );
-				const int    snapBase    = slot;   // every slice owns slot snapBase+si, whichever pipeline draws it
+				const int    snapBase    = slot;
+				if (!casc) { wired_pose.snapBase = slot; wired_pose.vertices = snapVerts; wired_pose.slices = snapSlices; }   // every slice owns slot snapBase+si, whichever pipeline draws it
 				qboolean     anyTranslucent = qfalse;
 				int si, pass;
 				Ral_CmdBindVertexBuffer( vk.cmd->ral_cmd, 0,
@@ -38607,7 +38482,7 @@ void vk_render_shadow_map( void ) {
 						// Same layout as the opaque pipeline; rebind the two groups after the
 						// pipeline switch so no exact-bind tracking can see a stale set.
 						Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.shadowMap.ral_depthPipelineDither );
-						Ral_CmdSetDepthBias( vk.cmd->ral_cmd, biasScale * 400.0f, 0.0f, biasScale * 600.0f );
+						Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 0.0f, 0.0f, 0.0f );
 						{
 							const uint32_t cmvpOff = (uint32_t)( (VkDeviceSize)casc * PAD( 64u, vk.uniform_alignment ) );
 							if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 0u,
@@ -38649,7 +38524,7 @@ void vk_render_shadow_map( void ) {
 						}
 						// per-cascade cull (world sphere captured with the slice).
 						vk_shadow_draws_considered++;
-						if ( vk_shadow_caster_in_cascade( cullEnabled, centerW, radiusW, sl->worldCenter, sl->worldRadius ) ) {
+						if ( vk_shadow_caster_in_cascade( cullEnabled, M, sl->worldCenter, sl->worldRadius ) ) {
 							Ral_CmdDrawIndexed( vk.cmd->ral_cmd, sl->indexCount, 1, sl->firstIndex, sl->vertexOffset, ss );
 							vk_shadow_draws_drawn++;
 						} else {
@@ -38675,7 +38550,7 @@ void vk_render_shadow_map( void ) {
 				const uint32_t cmvpOff  = (uint32_t)( (VkDeviceSize)casc * PAD( 64u, vk.uniform_alignment ) );
 				int ic;
 				Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.shadowMap.ral_depthPipelineSkinned );
-				Ral_CmdSetDepthBias( vk.cmd->ral_cmd, biasScale * 400.0f, 0.0f, biasScale * 600.0f );
+				Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 0.0f, 0.0f, 0.0f );
 				if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 0u,
 						vk.cmd->ral_shadowEntMatDesc, NULL, 0u )
 						|| !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 1u,
@@ -38685,7 +38560,8 @@ void vk_render_shadow_map( void ) {
 				}
 
 				{
-					const int iqmBase = slot;   // every caster owns slot iqmBase+ic, whichever pipeline draws it
+					const int iqmBase = slot;
+					if (!casc) { wired_pose.iqmBase = slot; wired_pose.skinned = iqmCasters; }   // every caster owns slot iqmBase+ic, whichever pipeline draws it
 					qboolean  anyTranslucent = qfalse;
 					int       pass;
 					// pass 0: opaque casters (skinned pipeline, bound above).
@@ -38694,7 +38570,7 @@ void vk_render_shadow_map( void ) {
 						if ( pass == 1 ) {
 							if ( !anyTranslucent || !vk.shadowMap.ral_depthPipelineSkinnedDither ) break;
 							Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.shadowMap.ral_depthPipelineSkinnedDither );
-							Ral_CmdSetDepthBias( vk.cmd->ral_cmd, biasScale * 400.0f, 0.0f, biasScale * 600.0f );
+							Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 0.0f, 0.0f, 0.0f );
 							if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 0u,
 									vk.cmd->ral_shadowEntMatDesc, NULL, 0u )
 									|| !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 1u,
@@ -38754,7 +38630,7 @@ void vk_render_shadow_map( void ) {
 							// cascade 0 but visible in cascade 1 still has valid data. Only the
 							// bind+draw is skipped on a miss.
 							vk_shadow_draws_considered++;
-							if ( !vk_shadow_caster_in_cascade( cullEnabled, centerW, radiusW, c->worldCenter, c->worldRadius ) ) {
+							if ( !vk_shadow_caster_in_cascade( cullEnabled, M, c->worldCenter, c->worldRadius ) ) {
 								vk_shadow_draws_culled++;
 								continue;
 							}
@@ -38776,6 +38652,7 @@ void vk_render_shadow_map( void ) {
 				}
 			}
 
+			wired_csm_viewport(0);
 			// Translucent (blended) BSP casters: glass brushes, energy fields and the like.
 			// Same dither pipeline as the translucent mesh slices. Each (world | entity) x
 			// class draw owns an SSBO slot whose matrix carries that class's opacity in
@@ -38791,7 +38668,7 @@ void vk_render_shadow_map( void ) {
 					const uint32_t cmvpOff = (uint32_t)( (size_t)casc * PAD( 64u, vk.uniform_alignment ) );
 					int cls;
 					Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.shadowMap.ral_depthPipelineDither );
-					Ral_CmdSetDepthBias( vk.cmd->ral_cmd, biasScale * 400.0f, 0.0f, biasScale * 600.0f );
+					Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 0.0f, 0.0f, 0.0f );
 					if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 0u,
 							vk.cmd->ral_shadowEntMatDesc, NULL, 0u )
 							|| !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 1u,
@@ -38879,7 +38756,7 @@ void vk_render_shadow_map( void ) {
 								bwc[1] = ent->e.axis[0][1]*bc[0] + ent->e.axis[1][1]*bc[1] + ent->e.axis[2][1]*bc[2] + ent->e.origin[1];
 								bwc[2] = ent->e.axis[0][2]*bc[0] + ent->e.axis[1][2]*bc[1] + ent->e.axis[2][2]*bc[2] + ent->e.origin[2];
 								vk_shadow_draws_considered++;
-								if ( vk_shadow_caster_in_cascade( cullEnabled, centerW, radiusW, bwc, bwr ) ) {
+								if ( vk_shadow_caster_in_cascade( cullEnabled, M, bwc, bwr ) ) {
 									Ral_CmdDrawIndexed( vk.cmd->ral_cmd, cnt, 1, rng->transFirst[cls-1], 0, slot );
 									vk_shadow_draws_drawn++;
 								} else {
@@ -38907,7 +38784,7 @@ void vk_render_shadow_map( void ) {
 					const uint32_t cmvpOff = (uint32_t)( (VkDeviceSize)casc * PAD( 64u, vk.uniform_alignment ) );
 					VkDeviceSize avoff = 0;
 					Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.shadowMap.ral_depthPipelineAtest );
-					Ral_CmdSetDepthBias( vk.cmd->ral_cmd, biasScale * 400.0f, 0.0f, biasScale * 600.0f );
+					Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 0.0f, 0.0f, 0.0f );
 					if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 0u,
 							vk.cmd->ral_shadowEntMatDesc, NULL, 0u )
 							|| !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 1u,
@@ -38988,11 +38865,9 @@ alongside vk_render_shadow_map.
 // seam renders the captured light (the 1-frame lag the CSM cascade fit also accepts).
 void vk_dlight_shadow_capture_light( void )
 {
-	int   i, j, k, kBudget;
-	// Insertion-sorted top-K by score (descending). idx[s] = dlights[] index, score[s] = its score.
-	int   selIdx[DLIGHT_SHADOW_K_MAX];
-	float selScore[DLIGHT_SHADOW_K_MAX];
-	int   selCount = 0;
+	int i, kBudget;
+	unsigned k, selCount = 0;
+	wiredShadowChoice_t choices[WIRED_SHADOW_LIGHTS];
 
 	vk.dlightShadow.haveLight = qfalse;
 	vk.dlightShadow.numShadowLights = 0;
@@ -39030,43 +38905,103 @@ void vk_dlight_shadow_capture_light( void )
 	// best, byte-identical to the prior selection.
 	for ( i = 0; i < (int)backEnd.viewParms.num_dlights; i++ ) {
 		const dlight_t *dl = &backEnd.viewParms.dlights[i];
-		vec3_t d; float dist2, score;
-		if ( dl->radius <= 0.0f ) continue;
-		VectorSubtract( dl->origin, backEnd.viewParms.or.origin, d );
-		dist2 = DotProduct( d, d );
-		if ( dist2 < 1.0f ) dist2 = 1.0f;
-		score = ( dl->color[0] + dl->color[1] + dl->color[2] ) * dl->radius / dist2;
-		if ( score <= 0.0f )
-			continue;
-		// drop if it can't beat the current K-th best and the budget is full.
-		if ( selCount == kBudget && score <= selScore[selCount - 1] )
-			continue;
-		// find the insertion slot (descending) and shift the tail down.
-		j = ( selCount < kBudget ) ? selCount : ( kBudget - 1 );
-		if ( selCount < kBudget )
-			selCount++;
-		for ( ; j > 0 && selScore[j - 1] < score; j-- ) {
-			selScore[j] = selScore[j - 1];
-			selIdx[j]   = selIdx[j - 1];
-		}
-		selScore[j] = score;
-		selIdx[j]   = i;
+		float score;
+		if ( dl->radius <= 0.0f || ( dl->coneCode < 0 && !dl->shadowPriority ) ) continue;
+		score = wired_shadow_score( dl->origin, dl->color, dl->radius, backEnd.viewParms.or.origin );
+		wired_shadow_select( choices, &selCount, kBudget, i, score, dl->origin, fmaxf(dl->radius,8.0f) );
 	}
-	if ( selCount == 0 )
-		return;
+	if ( !selCount ) return;
+	wired_shadow_stabilize( choices, selCount, &wired_point_cache );
 	for ( k = 0; k < selCount; k++ ) {
-		const dlight_t *dl = &backEnd.viewParms.dlights[ selIdx[k] ];
+		const dlight_t *dl = &backEnd.viewParms.dlights[ choices[k].id ];
 		VectorCopy( dl->origin, vk.dlightShadow.lightOrigin[k] );
 		vk.dlightShadow.lightFar[k] = ( dl->radius < 8.0f ) ? 8.0f : dl->radius;
-		vk.dlightShadow.lightIndex[k] = selIdx[k];
+		vk.dlightShadow.lightIndex[k] = choices[k].id;
 	}
 	vk.dlightShadow.numShadowLights = selCount;
 	vk.dlightShadow.haveLight = qtrue;
 }
 
-void vk_render_dlight_shadow( void )
-{
+/* The CSM pass has staged the previous view's deformed triangles and IQM
+ * bones in this command slot. Reuse its descriptors, replacing only the MVP.
+ * A face containing moving geometry cannot be reused on the following frame. */
+static qboolean wired_vk_model_face(int light, unsigned face, const float *center, float radius) {
+	wiredShadowBounds_t box;
+	for (int k=0; k<3; k++) {
+		box.lo[k] = center[k]-radius;
+		box.hi[k] = center[k]+radius;
+	}
+	return wired_shadow_intersects(&box,vk.dlightShadow.lightOrigin[light],
+		vk.dlightShadow.lightFar[light],face);
+}
+
+static unsigned wired_vk_model_faces(int light) {
+	unsigned mask = 0;
+	for (unsigned f=0; f<6; ++f) {
+		for (int j=0; j<wired_pose.slices; ++j) {
+			const shadowMeshSlice_t *s = shadowMeshSnapSlices+j;
+			if (!s->translucent && wired_vk_model_face(light,f,s->worldCenter,s->worldRadius)) {
+				mask |= 1u<<f;
+				break;
+			}
+		}
+		for (int j=0; j<wired_pose.skinned; ++j) {
+			const shadowIqmCaster_t *s = shadowIqmCasters+j;
+			if (!s->translucent && wired_vk_model_face(light,f,s->worldCenter,s->worldRadius)) {
+				mask |= 1u<<f;
+				break;
+			}
+		}
+	}
+	return mask;
+}
+
+static qboolean wired_vk_draw_pose(int light, unsigned face, uint32_t offset) {
+	const uint32_t fi = vk.cmd_index;
+	for (int skin=0; skin<=1; ++skin) {
+		int count = skin ? wired_pose.skinned : wired_pose.slices;
+		if (!count) continue;
+		if (skin) {
+			Ral_CmdBindPipeline(vk.cmd->ral_cmd,vk.shadowMap.ral_depthPipelineSkinned);
+			Ral_CmdSetDepthBias(vk.cmd->ral_cmd,1.0f,0,1.0f);
+		} else {
+			Ral_CmdBindVertexBuffer(vk.cmd->ral_cmd,0,vk.cmd->ral_shadowSnapBuf,0);
+			Ral_CmdBindIndexBuffer(vk.cmd->ral_cmd,vk.cmd->ral_shadowSnapBuf,
+				wired_pose.vertices*sizeof(vec4_t),RAL_INDEX_UINT32);
+		}
+		if (!Ral_CmdBindBindGroupDynamicExact(vk.cmd->ral_cmd,0,vk.cmd->ral_shadowEntMatDesc,NULL,0)
+			|| !Ral_CmdBindBindGroupDynamicExact(vk.cmd->ral_cmd,1,
+				vk.dlightShadow.ral_faceMvpDesc[fi],&offset,1)) return qfalse;
+		for (int i=0; i<count; ++i) {
+			const unsigned slot = (skin ? wired_pose.iqmBase : wired_pose.snapBase)+i;
+			if ((slot+1u)*64u > vk.cmd->shadowEntMatSize) continue;
+			if (skin) {
+				const shadowIqmCaster_t *s = shadowIqmCasters+i;
+				uint32_t item = PAD((uint32_t)IQM_BONE_UBO_SIZE,vk.uniform_alignment);
+				uint32_t bone = i*item;
+				if (s->translucent || bone+item > vk.shadowMap.boneRingSize ||
+					!wired_vk_model_face(light,face,s->worldCenter,s->worldRadius)) continue;
+				if (!Ral_CmdBindBindGroupDynamicExact(vk.cmd->ral_cmd,2,
+						vk.shadowMap.ral_boneDesc[fi],&bone,1)) return qfalse;
+				Ral_CmdBindVertexBuffer(vk.cmd->ral_cmd,0,s->vertBuffer,0);
+				Ral_CmdBindIndexBuffer(vk.cmd->ral_cmd,s->idxBuffer,0,RAL_INDEX_UINT32);
+				Ral_CmdDrawIndexed(vk.cmd->ral_cmd,s->numIndexes,1,s->firstIndex,0,slot);
+			} else {
+				const shadowMeshSlice_t *s = shadowMeshSnapSlices+i;
+				if (s->translucent || !wired_vk_model_face(light,face,s->worldCenter,s->worldRadius)) continue;
+				Ral_CmdDrawIndexed(vk.cmd->ral_cmd,s->indexCount,1,s->firstIndex,s->vertexOffset,slot);
+			}
+			++wired_pose.draws;
+		}
+	}
+	return qtrue;
+}
+
+void vk_render_dlight_shadow( void ) {
+	unsigned moving[WIRED_SHADOW_LIGHTS] = {0};
 	int    f, L, numLights, cols;
+	unsigned dirty[WIRED_SHADOW_LIGHTS], pending = 0, fullClear = 1;
+	memset( &wired_point_stats, 0, sizeof(wired_point_stats) );
 	int64_t profT0 = 0;
 	qboolean profiling = qfalse;
 	uint32_t tile;
@@ -39107,6 +39042,7 @@ void vk_render_dlight_shadow( void )
 		return;
 	if ( !vk.dlightShadow.ral_image )
 		return;
+	vk_build_shadow_caster();
 	if ( vk.shadowMap.ral_casterBuf == NULL || vk.shadowMap.casterIndexCount == 0 )
 		return;            // worldspawn casters are the occluders; none → nothing to cast
 	if ( !vk.dlightShadow.ral_faceMvpBuf[ vk.cmd_index ] )
@@ -39130,8 +39066,6 @@ void vk_render_dlight_shadow( void )
 		profT0 = ri.Microseconds();
 	}
 
-	// build the worldspawn caster geometry (lazy, shared with the CSM path).
-	vk_build_shadow_caster();
 
 	// Build each light's 6 face MVPs: a 90° perspective (near 4, far lightFar) × a look-at
 	// from the light origin along each face axis. Column-major, depth [0,1] LESS_OR_EQUAL
@@ -39219,6 +39153,17 @@ void vk_render_dlight_shadow( void )
 		}
 	}
 
+	// Refresh per-frame receiver parameters even when depth is reusable.
+	for ( L = 0; L < numLights; ++L ) {
+		dirty[L] = wired_shadow_dirty( &wired_point_cache.slots[L],
+			vk.dlightShadow.lightOrigin[L], vk.dlightShadow.lightFar[L] );
+		moving[L] = vk.shadowMap.active ? wired_vk_model_faces(L) : 0;
+		dirty[L] |= moving[L];
+		pending |= dirty[L];
+		if ( dirty[L] != 63u ) fullClear = 0;
+	}
+	if ( !pending ) goto shadow_complete;
+
 	// Create set-0 entity-matrix and set-1 faceMvp groups from the current exact
 	// RAL arena generation (mirror CSM).
 	if ( !vk_shadow_register_pipeline_layout_abis()
@@ -39237,10 +39182,10 @@ void vk_render_dlight_shadow( void )
 				"wired-dlight-shadow-face-mvp-bg" ) )
 		return;
 
-	// Render each light's 6 faces into its atlas columns [L*6 .. L*6+6). CLEAR the whole
-	// atlas on the very first pass (light 0, face 0; depth 1.0), LOAD on all others (each
-	// writes its own column via viewport/scissor). Reuse the CSM depth-only pipeline +
-	// worldspawn caster draw. K=1 → 6 passes into columns 0-5, identical to a single light.
+	qboolean worldBound = qfalse;
+	// A full refresh needs just one clear. Inactive slots are then stale.
+	if ( fullClear ) for ( L = numLights; L < WIRED_SHADOW_LIGHTS; ++L )
+		wired_point_cache.slots[L].validFaces = 0;
 	for ( L = 0; L < numLights; L++ ) {
 		for ( f = 0; f < 6; f++ ) {
 			ralRenderingInfo_t ri;
@@ -39248,19 +39193,26 @@ void vk_render_dlight_shadow( void )
 			ralRect_t sc;
 			VkDeviceSize voff = 0;
 			int      col = L * 6 + f;
-			qboolean first = ( L == 0 && f == 0 );
+			if ( !(dirty[L] & (1u << f)) ) continue;
+			wired_point_stats.faces++;
 			uint32_t mvpOff = (uint32_t)( (VkDeviceSize)col * PAD( 64u, vk.uniform_alignment ) );
 
-			memset( &ri, 0, sizeof( ri ) );
-			ri.numColorAttachments = 0;
-			ri.depthAttachment     = vk.dlightShadow.ral_image;
-			ri.depthLoadOp         = first ? RAL_LOAD_OP_CLEAR : RAL_LOAD_OP_LOAD;
-			ri.depthStoreOp        = RAL_STORE_OP_STORE;
-			ri.depthClear          = 1.0f;
-			ri.renderArea.x        = 0;  ri.renderArea.y = 0;
-			ri.renderArea.width    = tile * (uint32_t)cols; ri.renderArea.height = tile;   // whole atlas (scissor restricts the draw)
-			vk_profile_rendering_marker( &ri, "wired.shadow.dlight", VK_PM_DLIGHT_SHADOW );
-			Ral_BeginRendering( vk.cmd->ral_cmd, &ri );
+			// A full refresh writes disjoint scissors. Keep the atlas in one
+			// rendering scope so tile GPUs need only one depth store.
+			// Partial updates still clear only the dirty face's render area.
+			if ( !fullClear || !col ) {
+				memset( &ri, 0, sizeof( ri ) );
+				ri.numColorAttachments = 0;
+				ri.depthAttachment     = vk.dlightShadow.ral_image;
+				ri.depthLoadOp         = RAL_LOAD_OP_CLEAR;
+				ri.depthStoreOp        = RAL_STORE_OP_STORE;
+				ri.depthClear          = 1.0f;
+				ri.renderArea.x = fullClear ? 0 : col * (int)tile;
+				ri.renderArea.width = fullClear ? cols * tile : tile;
+				ri.renderArea.height = tile;
+				vk_profile_rendering_marker( &ri, "wired.shadow.dlight", VK_PM_DLIGHT_SHADOW );
+				Ral_BeginRendering( vk.cmd->ral_cmd, &ri );
+			}
 
 			// viewport + scissor = this column [col*tile .. (col+1)*tile).
 			vp.x = (float)( col * (int)tile ); vp.y = 0.0f; vp.width = (float)tile; vp.height = (float)tile;
@@ -39269,33 +39221,54 @@ void vk_render_dlight_shadow( void )
 			sc.x = col * (int)tile; sc.y = 0; sc.width = tile; sc.height = tile;
 			Ral_CmdSetScissor( vk.cmd->ral_cmd, &sc );
 
-			Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.shadowMap.ral_depthPipeline );
-			Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 400.0f, 0.0f, 600.0f );
-			if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 0u,
-					vk.dlightShadow.ral_entMatDesc[vk.cmd_index], NULL, 0u )
-					|| !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 1u,
-						vk.dlightShadow.ral_faceMvpDesc[vk.cmd_index],
-						&mvpOff, 1u ) ) {
+			if ( !worldBound ) {
+				Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.shadowMap.ral_depthPipeline );
+				Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 1.0f, 0.0f, 1.0f );
+				if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 0u,
+						vk.dlightShadow.ral_entMatDesc[vk.cmd_index], NULL, 0u ) ) {
+					Ral_EndRendering( vk.cmd->ral_cmd );
+					return;
+				}
+				Ral_CmdBindVertexBuffer( vk.cmd->ral_cmd, 0, vk.shadowMap.ral_casterBuf, voff );
+				Ral_CmdBindIndexBuffer( vk.cmd->ral_cmd, vk.shadowMap.ral_casterBuf,
+					vk.shadowMap.casterVtxBytes, RAL_INDEX_UINT32 );
+			}
+			if ( !Ral_CmdBindBindGroupDynamicExact( vk.cmd->ral_cmd, 1u,
+					vk.dlightShadow.ral_faceMvpDesc[vk.cmd_index], &mvpOff, 1u ) ) {
 				Ral_EndRendering( vk.cmd->ral_cmd );
 				return;
 			}
-
-			// worldspawn casters (identity model→world, slot 0).
-			Ral_CmdBindVertexBuffer( vk.cmd->ral_cmd, 0,
-				vk.shadowMap.ral_casterBuf, voff );
-			Ral_CmdBindIndexBuffer( vk.cmd->ral_cmd,
-				vk.shadowMap.ral_casterBuf, vk.shadowMap.casterVtxBytes,
-				RAL_INDEX_UINT32 );
-			Ral_CmdDrawIndexed( vk.cmd->ral_cmd, vk.shadowMap.casterIndexCount, 1, 0, 0, 0 );
-
-			Ral_EndRendering( vk.cmd->ral_cmd );
+			// Model casters replace the world bindings for the next face.
+			worldBound = fullClear && !(moving[L] & (1u << f));
+			wiredShadowRange_t ranges[4];
+			unsigned runs = wired_shadow_draw_ranges( &wired_point_blocks,
+				vk.shadowMap.casterIndexCount, vk.dlightShadow.lightOrigin[L],
+				vk.dlightShadow.lightFar[L], f, numLights, r_shadowCasterCull->integer, ranges );
+			for ( unsigned i = 0; i < runs; ++i ) {
+				uint32_t count = ranges[i].end - ranges[i].first;
+				Ral_CmdDrawIndexed( vk.cmd->ral_cmd, count, 1, ranges[i].first, 0, 0 );
+				wired_point_stats.draws++;
+				wired_point_stats.triangles += count / 3;
+			}
+			if ((moving[L] & (1u << f)) && !wired_vk_draw_pose(L,f,mvpOff)) {
+				Ral_EndRendering(vk.cmd->ral_cmd);
+				wired_point_cache.slots[L].validFaces = 0;
+				return;
+			}
+			if ( !fullClear || col + 1 == numLights * 6 ) Ral_EndRendering( vk.cmd->ral_cmd );
 		}
 	}
-
 	// Hand the complete depth-stencil resource to the lit fragment sample.
-	if ( !vk_publish_shadow_sample_handoff( vk.dlightShadow.ral_image, 1u ) )
+	if ( !vk_publish_shadow_sample_handoff( vk.dlightShadow.ral_image, 1u ) ) {
 		ri.Terminate( TERM_UNRECOVERABLE,
 			"Vulkan: dlight shadow portable sample handoff failed" );
+		return;
+	}
+	for ( L = 0; L < numLights; ++L )
+		wired_shadow_commit( &wired_point_cache.slots[L], dirty[L], moving[L] );
+shadow_complete:
+	wired_point_stats.hits = numLights * 6 - wired_point_stats.faces;
+	wired_point_stats.rejected = wired_point_stats.faces * (vk.shadowMap.casterIndexCount/3) - wired_point_stats.triangles;
 
 	// r_dlightShadowProfile: accumulate the CPU-submit cost (us) + face-pass count over a
 	// ~1-second window and log it. This is the deterministic, automatable proxy for the
@@ -39311,8 +39284,11 @@ void vk_render_dlight_shadow( void )
 		if ( now - windowStartUs >= 1000000 ) {
 			R_LOG( rch_timing, SEV_WARN,
 				"dlightShadowProfile: %d lights x 6 = %d passes/frame, %.1f us/frame CPU-submit (%d frames)\n",
-				numLights, numLights * 6,
+				numLights, (int)wired_point_stats.faces,
 				accFrames ? (double)accUs / (double)accFrames : 0.0, accFrames );
+			R_LOG( rch_timing, SEV_INFO, "shadow-work backend=vulkan faces=%u hits=%u draws=%u triangles=%u culled=%u model-draws=%u edge=%u\n",
+				wired_point_stats.faces, wired_point_stats.hits, wired_point_stats.draws,
+				wired_point_stats.triangles, wired_point_stats.rejected, wired_pose.draws, tile );
 			accUs = 0; accFrames = 0; windowStartUs = now;
 		}
 	}
@@ -39324,6 +39300,7 @@ void vk_render_dlight_shadow( void )
 
 qboolean vk_bloom( void )
 {
+	if ( !wired_vk_bloom_enabled() ) return qfalse;
 	const vkHdrPostprocessSource_t *postRoute = vk_temporal_postprocess_route();
 	uint32_t i;
 	ralBloomPlan_t bloomPlan;
@@ -39357,12 +39334,17 @@ qboolean vk_bloom( void )
 #endif
 
 	// bloom extraction.
-	// These post-process pipelines share pipeline_layout_post_process, which
-	// carries the scene-exposure UBO at set 2. Their shaders do not read it,
-	// but set 2 is bound anyway so the bound sets cover the whole layout.
-	// Each begin opens a dynamic-rendering pass. The RAL pipeline is bound through
-	// ral_cmd (same VkCommandBuffer as command_buffer, so the raw descriptor binds
-	// below stay interleaved + layout-compatible — the bloom_blend pattern).
+	// Append the local highlight mask to set 2. Never overwrite the GPU's
+	// exposure reduction or allocate another post-process descriptor.
+	{
+		wiredFlashBloom_t fx = wired_view_flash();
+		vkRalBufferShadow_t *shadow = &vk_exposure_shadows[vk.cmd_index];
+		vkRalBufferShadowWriteReceipt_t receipt;
+		const size_t offset = sizeof( vk_exposure_block_t );
+		if ( !VK_RalBufferShadowWrite( shadow, offset, &fx, sizeof( fx ) ) ||
+			 !VK_RalBufferShadowPublish( shadow, offset, sizeof( fx ), &receipt ) )
+			ri.Terminate( TERM_UNRECOVERABLE, "Vulkan: failed to publish flash bloom" );
+	}
 	vk_begin_bloom_extract_render_pass();
 	// RAL-only: fully-RAL bind+draw (set 0 = scene sampler, set 2 = exposure UBO).
 	Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.ral_bloom_extract_pipeline );
@@ -39416,6 +39398,7 @@ qboolean vk_bloom( void )
 	vk_begin_post_bloom_render_pass();
 	Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.ral_bloom_dual_composite_pipeline );
 	Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 0, vk.ral_bloom_image_descriptor[ 1 ] );
+	Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 1, vk.ral_bloom_image_descriptor[ bloomPlan.levels ] );
 	Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 2, vk.exposure.ral_descriptor[ vk.cmd_index ] );
 	Ral_CmdDraw( vk.cmd->ral_cmd, 4, 1, 0, 0 );
 	} // num_bloom_passes scope

@@ -313,7 +313,7 @@ qboolean RalWebGpu_TaaRecord( ralWebGpuTaa_t *t, const ralWebGpuRuntimeReceipt_t
 		p.previousJitterUv[0] = frame->previousJitterUv[0]; p.previousJitterUv[1] = frame->previousJitterUv[1];
 		p.zNear = frame->current.zNear; p.zFar = frame->current.zFar;
 		p.depthAbsolute = WIRED_TAA_DEPTH_ABSOLUTE; p.depthRelative = WIRED_TAA_DEPTH_RELATIVE;
-		p.historyWeight = WIRED_TAA_HISTORY_WEIGHT; p.historyReadIndex = frame->readIndex; p.qualityFlags = WIRED_TAA_QUALITY_FLAGS;
+		p.historyWeight = WIRED_TAA_HISTORY_WEIGHT; p.historyReadIndex = frame->readIndex; p.qualityFlags = WIRED_TAA_QUALITY_FLAGS | frame->flashMask;
 		if ( !RalWebGpu_WriteBuffer( r, t->buffers[BUF_RESOLVE], &t->bufferReceipts[BUF_RESOLVE], 0u, &p, sizeof( p ), &wr ) )
 			{ s_taaFailure = 4u; return qfalse; }
 	} else {

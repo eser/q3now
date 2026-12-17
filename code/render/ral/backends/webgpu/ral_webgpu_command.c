@@ -339,10 +339,11 @@ qboolean RalWebGpu_CommandRecordIndexedDraw( ralWebGpuCommand_t *command,
 			|| ( draw->textured
 				&& ( !draw->textureIdentity || !draw->samplerIdentity ) )
 			|| ( !draw->textured
-				&& ( draw->textureIdentity || draw->secondaryTextureIdentity
+				&& ( draw->textureIdentity || draw->secondaryTextureIdentity || draw->layerTextureIdentity
 					|| draw->samplerIdentity || draw->textureBindGroupSlot ) )
 			|| draw->textureBindGroupSlot > RAL_SHADER_ABI_MAX_BIND_GROUPS
-			|| ( !draw->textured && draw->kind != RAL_WEBGPU_DRAW_EFFECT )
+			|| ( !draw->textured && draw->kind != RAL_WEBGPU_DRAW_EFFECT
+				&& ( draw->kind != RAL_WEBGPU_DRAW_UI || draw->bindGroupCount ) )
 			|| !draw->indexCount || !draw->instanceCount
 			|| draw->firstIndex > UINT32_MAX - draw->indexCount
 			|| draw->bindGroupCount > RAL_SHADER_ABI_MAX_BIND_GROUPS
@@ -356,6 +357,9 @@ qboolean RalWebGpu_CommandRecordIndexedDraw( ralWebGpuCommand_t *command,
 	digest ^= draw->indexBufferIdentity; digest *= UINT64_C(1099511628211);
 	digest ^= draw->textureIdentity; digest *= UINT64_C(1099511628211);
 	digest ^= draw->secondaryTextureIdentity; digest *= UINT64_C(1099511628211);
+	if ( draw->layerTextureIdentity ) {
+		digest ^= draw->layerTextureIdentity; digest *= UINT64_C(1099511628211);
+	}
 	digest ^= draw->samplerIdentity; digest *= UINT64_C(1099511628211);
 	digest ^= (uint64_t)draw->textured; digest *= UINT64_C(1099511628211);
 	digest ^= ( (uint64_t)draw->firstIndex << 32u ) | draw->indexCount;

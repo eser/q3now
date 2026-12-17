@@ -5,7 +5,6 @@
 // flow through the Phase 4a label-and-value branch); no per-routine
 // fix needed.
 
-#include "ui/widgets/qw_settings_nav.wui"
 #include "ui/widgets/qw_settings_chrome.wui"
 
 menuDef {
@@ -21,7 +20,7 @@ menuDef {
 		direction column
 		background "layered" effects "base+glow+noise+vignette"
 
-		QW_SETTINGS_TOPBAR("q3now / Settings / Display")
+		QW_TOPBAR("q3now / Settings / Display")
 
 		itemDef {
 			name "settings_content"
@@ -29,30 +28,15 @@ menuDef {
 			width FIXED 1 height FIXED 0.83
 			direction row
 			padding $content_padding_y $content_padding_x
-			gap $spacing_lg
+			gap $spacing_md
 			grow 1
 			height GROW
 
-			itemDef {
-				name "settings_nav"
-				type container
-				width FIXED 0.30 height FIXED 1
-				direction column
-				gap $spacing_sm
-
-				itemDef { name "nav_label" type 0 height FIT text "CATEGORIES" textalign 0 font $font_mono 10 forecolor $boneDim decoration visible 1 grow 0 }
-				QW_SETTINGS_NAV("nav_sound",       "sound",       "Sound",       "sound")
-				QW_SETTINGS_NAV("nav_video",       "video",       "Video",       "video")
-				QW_SETTINGS_NAV("nav_display",     "display",     "Display",     "display")
-				QW_SETTINGS_NAV("nav_controls",    "controls",    "Controls",    "controls")
-				QW_SETTINGS_NAV("nav_network",     "network",     "Network",     "network")
-				QW_SETTINGS_NAV("nav_player",      "player",      "Player",      "playersettings")
-				QW_SETTINGS_NAV("nav_preferences", "preferences", "Preferences", "preferences")
-				itemDef { name "nav_spacer" type container width FIXED 1 height FIXED 0 grow 1 }
-			}
+			#include "ui/widgets/qw_settings_nav.wui"
 
 			itemDef {
-				name "settings_panel"
+				name "settings_panel" motion content
+				background $menu_surface
 				type container
 				width FIXED 0.70 height FIXED 1
 				direction column
@@ -61,8 +45,7 @@ menuDef {
 				grow 1
 				width GROW
 
-				itemDef { name "panel_header" type 0 height FIT text "Display" textalign 0 font $font_sans_bold 22 forecolor $accent decoration visible 1 grow 0 }
-				itemDef { name "panel_subheader" type 0 height FIT text "Brightness / FOV / zoom" textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
+				itemDef { name "panel_header" type 0 height FIT text "Display" textalign 0 font $font_sans_medium 24 forecolor $accent decoration visible 1 grow 0 }
 
 				itemDef {
 					name "panel_content"
@@ -98,7 +81,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -107,7 +90,6 @@ menuDef {
 							itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
 							itemDef { type 0 width FIXED 20vw height FIXED 2vh height FIT width PERCENT 20vw text "SCREEN" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 } }
 						itemDef { name "row_brightness" type 10 height FIXED 38px width PERCENT 1 text "Brightness (gamma)" textalign 0 font $font_sans 13 forecolor $bone cvarFloat "r_gamma" 1.0 0.5 2.0 visible 1 grow 0 }
-						itemDef { name "row_viewsize" type 10 height FIXED 38px width PERCENT 1 text "Screen Size" textalign 0 font $font_sans 13 forecolor $bone cvarFloat "cg_viewsize" 100 30 100 visible 1 grow 0 }
 						itemDef { name "row_ingame_video" type checkbox height FIXED 38px width PERCENT 1 text "In-game Video" textalign 0 font $font_sans 13 forecolor $bone cvar "r_inGameVideo" visible 1 grow 0 }
 					}
 
@@ -121,7 +103,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -129,10 +111,8 @@ menuDef {
 						itemDef { name "group_view_hdr" type container height FIT direction row alignY center gap 0.006
 							itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
 							itemDef { type 0 width FIXED 20vw height FIXED 2vh height FIT width PERCENT 20vw text "VIEW" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 } }
-						itemDef { name "row_fov" type 10 height FIXED 38px width PERCENT 1 text "FOV" textalign 0 font $font_sans 13 forecolor $bone cvarFloat "cg_fov" 100 75 130 visible 1 grow 0 }
+						itemDef { name "row_fov" type 10 height FIXED 38px width PERCENT 1 text "FOV" textalign 0 font $font_sans 13 forecolor $bone cvarFloat "cg_fov" 90 75 130 visible 1 grow 0 }
 						itemDef { name "row_zoom_fov" type 10 height FIXED 38px width PERCENT 1 text "Zoom FOV" textalign 0 font $font_sans 13 forecolor $bone cvarFloat "cg_zoomfov" 22.5 10 130 visible 1 grow 0 }
-						itemDef { name "row_zoom_sens" type 10 height FIXED 38px width PERCENT 1 text "Zoom Sensitivity" textalign 0 font $font_sans 13 forecolor $bone cvarFloat "cg_zoomSensitivity" 1 0.01 1 visible 1 grow 0 }
-						itemDef { name "row_zoom_toggle" type checkbox height FIXED 38px width PERCENT 1 text "Zoom Toggle" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_zoomToggle" visible 1 grow 0 }
 					}
 					}
 				}
@@ -146,14 +126,14 @@ menuDef {
 					alignY center
 					height FIT
 
-					QW_SETTINGS_BACK_BTN
-					QW_SETTINGS_FOOTER_SPACER
-					QW_SETTINGS_FOOTER_BTN("btn_apply",  "Apply",  $accent,  { exec "vid_restart" })
+					QW_BUTTON("nav_back", "Back", $menu_muted, { close }, $footer_button_w)
+					QW_FOOTER_SPACER
+					QW_BUTTON("btn_apply",  "Apply",  $accent,  { exec "vid_restart" }, $footer_button_w)
 				}
 			}
 		}
 
-		QW_SETTINGS_BOTTOMBAR("left/right to adjust")
+		QW_BOTTOMBAR("left/right to adjust")
 	}
 
 	onOpen { setstate ui_settingsSection display }

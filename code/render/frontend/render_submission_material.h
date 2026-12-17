@@ -17,6 +17,9 @@ extern "C" {
 
 #define RENDER_SUBMISSION_MAX_MATERIALS 1024u
 #define RENDER_SUBMISSION_MAX_MATERIAL_BYTES (128u * 1024u * 1024u)
+// Independently bounded, allocated on demand. A loaded world must not
+// displace a late HUD atlas (ten 1024-square RGBA8 faces).
+#define WIRED_MSDF_ATLAS_BYTES (40u * 1024u * 1024u)
 #define RENDER_SUBMISSION_MAX_STAGE_TEXTURES 2048u
 #define RENDER_SUBMISSION_MAX_STAGE_TEXTURE_BYTES (128u * 1024u * 1024u)
 #define RENDER_SUBMISSION_MAX_TEXTURE_RESOURCES \
@@ -257,6 +260,8 @@ const renderMaterialSnapshot_t *RenderSubmission_MaterialSnapshotView(
 	const renderSubmissionState_t *state, qhandle_t handle );
 qhandle_t RenderSubmission_MaterialHandle( const renderSubmissionState_t *state,
 	const char *name );
+qboolean wired_stage_texture_index( const renderSubmissionState_t *state,
+		qhandle_t handle, uint32_t *outIndex );
 qboolean RenderSubmission_TextureSnapshot(
 	const renderSubmissionState_t *state, qhandle_t handle,
 	renderTextureSnapshot_t *outSnapshot );

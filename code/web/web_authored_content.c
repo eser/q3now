@@ -351,7 +351,7 @@ int WiredWebAuthored_Decode( const char *bytes, size_t size,
 	if ( !sawHeader || !sawPalette || !sawMenu || !sawServer || !sawConsole || !sawLoading
 		|| decodedServerColumns != out->serverBrowser.columnCount
 		|| !sawHud || out->crosshairCount < 1
-		|| out->itemCount < 1 || out->cardCount != WIRED_WEB_AUTHORED_MAX_CARDS
+		|| out->itemCount < 1 || out->cardCount < 1
 		|| out->sourceCount < 1 || out->rootCount < 1 || out->l10nCount < 1
 		|| !sawScene || out->scene.eyePath.numKnots < 2 || !sawEnd ) {
 		SetError( error, errorSize, "incomplete authored catalog" ); return 0;

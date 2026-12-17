@@ -3,13 +3,21 @@
 
 using namespace metal;
 
-constant float intensity_tmp [[function_constant(0)]];
-constant float intensity = is_function_constant_defined(intensity_tmp) ? intensity_tmp : 0.5;
+constant float spread_tmp [[function_constant(1)]];
+constant float spread = is_function_constant_defined(spread_tmp) ? spread_tmp : 1.0;
+constant float gain_tmp [[function_constant(0)]];
+constant float gain = is_function_constant_defined(gain_tmp) ? gain_tmp : 1.0;
 
 struct spvDescriptorSetBuffer0
 {
-    texture2d<float> texture0 [[id(0)]];
-    sampler texture0Smplr [[id(1)]];
+    texture2d<float> glow [[id(0)]];
+    sampler glowSmplr [[id(1)]];
+};
+
+struct spvDescriptorSetBuffer1
+{
+    texture2d<float> wide [[id(0)]];
+    sampler wideSmplr [[id(1)]];
 };
 
 struct main0_out
@@ -19,14 +27,21 @@ struct main0_out
 
 struct main0_in
 {
-    float2 frag_tex_coord [[user(locn0)]];
+    float2 p [[user(locn0)]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
+fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], const device spvDescriptorSetBuffer1& spvDescriptorSet1 [[buffer(1)]])
 {
     main0_out out = {};
-    float3 bloom = spvDescriptorSet0.texture0.sample(spvDescriptorSet0.texture0Smplr, in.frag_tex_coord).xyz;
-    out.out_color = float4(bloom * intensity, 0.0);
+    float3 light = spvDescriptorSet0.glow.sample(spvDescriptorSet0.glowSmplr, in.p).xyz;
+    if (spread > 0.0)
+    {
+        float2 d = float2(0.5) / float2(int2(spvDescriptorSet1.wide.get_width(), spvDescriptorSet1.wide.get_height()));
+        float3 halo = (((spvDescriptorSet1.wide.sample(spvDescriptorSet1.wideSmplr, (in.p + d)).xyz + spvDescriptorSet1.wide.sample(spvDescriptorSet1.wideSmplr, (in.p - d)).xyz) + spvDescriptorSet1.wide.sample(spvDescriptorSet1.wideSmplr, (in.p + float2(d.x, -d.y))).xyz) + spvDescriptorSet1.wide.sample(spvDescriptorSet1.wideSmplr, (in.p + float2(-d.x, d.y))).xyz) * 0.25;
+        float peak = fast::max(halo.x, fast::max(halo.y, halo.z));
+        light += (((halo * float3(0.519999980926513671875, 0.689999997615814208984375, 0.9700000286102294921875)) + (float3(0.0500000007450580596923828125, 0.12999999523162841796875, 0.2899999916553497314453125) * peak)) * spread);
+    }
+    out.out_color = float4(light * gain, 0.0);
     return out;
 }
 

@@ -71,9 +71,16 @@ static int SG_ExpectTag( sgStream_t *s, uint32_t want ) {
 	return ( !s->overflow && got == want );
 }
 
+// Campaign saves are restored into a freshly spawned map. LinkEntity rebuilds
+// spatial indices, but needs the original bounds, contents and mover origin.
+// Skip the unused entityState prefix of entityShared_t.
+#define WIRED_CAMPAIGN_TAG 0x43504731u // CPG1
+#define WIRED_LINK_OFFSET offsetof( entityShared_t, linked )
+#define WIRED_LINK_BYTES ( sizeof( entityShared_t ) - WIRED_LINK_OFFSET )
+
 // ── WRITE: serialize the live world into the payload buffer ──────────────────
 // Returns the payload byte count, or (size_t)-1 on overflow.
-static size_t SG_WriteWorld( byte *payload, size_t cap ) {
+static size_t SG_WriteWorld( byte *payload, size_t cap, qboolean campaign ) {
 	sgStream_t     s;
 	sgRelocBases_t bases;
 	int            i;
@@ -85,6 +92,10 @@ static size_t SG_WriteWorld( byte *payload, size_t cap ) {
 	SG_FillBases( &bases );
 
 	// ── entities: each inuse gentity as { index, fields }; list ends at -1 ──
+	if ( campaign ) {
+		SG_PutTag( &s, WIRED_CAMPAIGN_TAG );
+		SG_StreamWriteI32( &s, trap_Cvar_VariableIntegerValue( "sv_mapChecksum" ) );
+	}
 	SG_PutTag( &s, SG_SEC_ENTITIES );
 	for ( i = 0; i < level.num_entities; i++ ) {
 		gentity_t *ent = &g_entities[i];
@@ -93,6 +104,7 @@ static size_t SG_WriteWorld( byte *payload, size_t cap ) {
 		}
 		SG_StreamWriteI32( &s, i );                       // the entity's own index
 		SG_WriteFields( gentityFields, ent, &bases, &s );
+		if ( campaign ) SG_StreamWriteRaw( &s, &ent->r.linked, WIRED_LINK_BYTES );
 	}
 	SG_StreamWriteI32( &s, SG_ENT_LIST_END );
 
@@ -143,10 +155,11 @@ static size_t SG_WriteWorld( byte *payload, size_t cap ) {
 // well-formed, self-consistent .svg world, 0 otherwise. `entOut`/`clientOut` are
 // caller scratch of MAX_GENTITIES / maxclients elements the parse fills (Phase-6
 // consumes them); pass NULL to validate-only.
-static int SG_ReadWorld( const byte *payload, size_t len ) {
+static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	sgStream_t     s;
 	sgRelocBases_t bases;
 	int            i;
+	int            lastEntity = -1;
 	gentity_t      scratchEnt;   // one-at-a-time parse target (Phase-6 keeps them)
 	gclient_t      scratchClient;
 	level_locals_t scratchLevel;
@@ -155,6 +168,8 @@ static int SG_ReadWorld( const byte *payload, size_t len ) {
 		return 0;
 	}
 	SG_StreamInitRead( &s, payload, len );
+	if ( campaign && ( !SG_ExpectTag( &s, WIRED_CAMPAIGN_TAG ) ||
+		SG_StreamReadI32( &s ) != trap_Cvar_VariableIntegerValue( "sv_mapChecksum" ) ) ) return 0;
 	SG_FillBases( &bases );
 
 	// ── entities ──
@@ -172,9 +187,13 @@ static int SG_ReadWorld( const byte *payload, size_t len ) {
 		if ( idx < 0 || idx >= MAX_GENTITIES ) {
 			return 0;   // out-of-range entity index = corrupt
 		}
+		if ( idx <= lastEntity || ( campaign && lastEntity < 0 && idx != 0 ) ) return 0;
+		lastEntity = idx;
 		memset( &scratchEnt, 0, sizeof( scratchEnt ) );
-		if ( !SG_ReadFields( gentityFields, &scratchEnt, &bases, &s, NULL ) ) {
-			return 0;
+		if ( !SG_ReadFields( gentityFields, &scratchEnt, &bases, &s, NULL ) ) return 0;
+		if ( campaign ) {
+			if ( scratchEnt.s.number != idx || !scratchEnt.inuse ) return 0;
+			SG_StreamReadRaw( &s, &scratchEnt.r.linked, WIRED_LINK_BYTES );
 		}
 	}
 
@@ -198,12 +217,17 @@ static int SG_ReadWorld( const byte *payload, size_t len ) {
 		return 0;
 	}
 
+	if ( lastEntity >= scratchLevel.num_entities || scratchLevel.num_entities > MAX_GENTITIES ) return 0;
+	if ( campaign && ( lastEntity < 0 || scratchLevel.time <= 0 || scratchLevel.time > 0x70000000 ||
+		scratchClient.ps.clientNum != 0 || !scratchClient.pers.localClient ) ) return 0;
+
 	// ── behavior pools ──
 	if ( !SG_ExpectTag( &s, SG_SEC_BEHAVIOR ) ) {
 		return 0;
 	}
 #if FEAT_MONSTER_AI
 	{
+		int count = 0;
 		byte   slot[sizeof( behaviorState_t )];
 		size_t slotSz = Behavior_SlotSize();
 		for ( ;; ) {
@@ -217,6 +241,7 @@ static int SG_ReadWorld( const byte *payload, size_t len ) {
 			if ( idx < 0 || idx >= MAX_GENTITIES ) {
 				return 0;
 			}
+			if ( ++count > MAX_MONSTERS ) return 0;
 			SG_StreamReadRaw( &s, slot, slotSz );   // parse the slot (Phase-6 loads it)
 			if ( s.overflow ) {
 				return 0;
@@ -257,7 +282,7 @@ static int SG_ReadWorld( const byte *payload, size_t len ) {
 // per-blob fixup is needed beyond the pointer-field Phase-B pass.
 //
 // Returns 1 on a resumed world, 0 on a malformed buffer (world left cleared).
-static int SG_LoadWorld( const byte *payload, size_t len ) {
+static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	sgStream_t     s;
 	sgRelocBases_t bases;
 	int            i;
@@ -275,8 +300,13 @@ static int SG_LoadWorld( const byte *payload, size_t len ) {
 		return 0;
 	}
 	SG_StreamInitRead( &s, payload, len );
+	if ( campaign && ( !SG_ExpectTag( &s, WIRED_CAMPAIGN_TAG ) ||
+		SG_StreamReadI32( &s ) != trap_Cvar_VariableIntegerValue( "sv_mapChecksum" ) ) ) return 0;
 	SG_FillBases( &bases );
 
+	for ( i = 0; i < level.num_entities; ++i ) {
+		if ( g_entities[i].r.linked ) trap_UnlinkEntity( &g_entities[i] );
+	}
 	// Clear the live world first (mirrors G_InitGame's entity reset), so any
 	// entity not present in the save starts free.
 	memset( g_entities, 0, MAX_GENTITIES * sizeof( g_entities[0] ) );
@@ -307,6 +337,7 @@ static int SG_LoadWorld( const byte *payload, size_t len ) {
 		if ( !SG_ReadFields( gentityFields, &g_entities[idx], &bases, &s, G_NewString ) ) {
 			return 0;
 		}
+		if ( campaign ) SG_StreamReadRaw( &s, &g_entities[idx].r.linked, WIRED_LINK_BYTES );
 		loadedEnts[numLoadedEnts++] = idx;
 	}
 
@@ -379,7 +410,8 @@ static int SG_LoadWorld( const byte *payload, size_t len ) {
 	// re-derived, not saved), then trap_LinkEntity to rebuild the transient r.
 	for ( i = 0; i < numLoadedEnts; i++ ) {
 		gentity_t *ent = &g_entities[loadedEnts[i]];
-		if ( ent->inuse ) {
+		if ( ent->inuse && ( !campaign || ent->r.linked ) ) {
+			ent->r.linked = qfalse;
 			trap_LinkEntity( ent );
 		}
 	}
@@ -572,6 +604,71 @@ static int SG_ApplyPersistent( const byte *payload, size_t len ) {
 	return 1;
 }
 
+// Slot paths are derived only from a local, single-player map identity.
+static qboolean wired_campaign_slot( char *map, char *path ) {
+	if ( !g_cheats.integer || !( g_gameflags.integer & GF_CAMPAIGN ) ||
+		 level.maxclients != 1 || !level.clients[0].pers.localClient ||
+		 level.clients[0].pers.connected != CON_CONNECTED ) return qfalse;
+	trap_Cvar_VariableStringBuffer( "mapname", map, MAX_QPATH );
+	if ( !map[0] || strlen( map ) >= MAX_QPATH - 24 ) return qfalse;
+	for ( const char *c = map; *c; ++c ) {
+		if ( !Q_isalpha( *c ) && !( *c >= '0' && *c <= '9' ) && *c != '_' ) return qfalse;
+	}
+	Com_sprintf( path, MAX_QPATH, "save/campaign_%s.svg", map );
+	return qtrue;
+}
+
+static qboolean wired_save_campaign( void ) {
+	char map[MAX_QPATH], path[MAX_QPATH];
+	fileHandle_t file;
+	if ( !wired_campaign_slot( map, path ) || g_entities[0].health <= 0 || level.intermissiontime ) return qfalse;
+	size_t bytes = SG_WriteWorld( sg_worldPayload, sizeof( sg_worldPayload ), qtrue );
+	if ( bytes == (size_t)-1 || !SG_ReadWorld( sg_worldPayload, bytes, qtrue ) ||
+		!SG_WriteFile( path, sg_worldPayload, bytes, 1 ) ) return qfalse;
+
+	// Keep the save payload independent of UI data. The public index is
+	// published after the world, and identifies exactly one capture.
+	char record[256], title[128];
+	qtime_t now;
+	int timestamp = trap_RealTime( &now );
+	trap_GetConfigstring( CS_MESSAGE, title, sizeof( title ) );
+	Com_sprintf( record, sizeof( record ), "%s\n%d %d %d\n%s", map,
+		(level.time - level.startTime) / 1000, timestamp, trap_Milliseconds(), title );
+	trap_FS_FOpenFile( "save/campaign.map.tmp", &file, FS_WRITE );
+	if ( !file ) return qfalse;
+	trap_FS_Write( record, strlen( record ), file );
+	trap_FS_FCloseFile( file );
+	int length = trap_FS_FOpenFile( "save/campaign.map.tmp", &file, FS_READ );
+	if ( !file ) return qfalse;
+	trap_FS_FCloseFile( file );
+	if ( length != (int)strlen( record ) ) return qfalse;
+	trap_FS_Rename( "save/campaign.map.tmp", "save/campaign.map" );
+	trap_SendConsoleCommand( EXEC_INSERT, "wui_campaign_capture\n" );
+	Com_Log( SEV_INFO, LOG_CH(ch_game), "Campaign saved: %s at %d\n", path, level.time );
+	return qtrue;
+}
+
+int wired_resume_campaign( int clientNum ) {
+	char requested[MAX_QPATH], map[MAX_QPATH], path[MAX_QPATH];
+	if ( clientNum != 0 ) return 0;
+	trap_Cvar_VariableStringBuffer( "g_resumeCampaign", requested, sizeof( requested ) );
+	if ( !requested[0] ) return 0;
+	trap_Cvar_Set( "g_resumeCampaign", "" );
+	if ( !wired_campaign_slot( map, path ) || Q_stricmp( map, requested ) ) return 0;
+	size_t bytes = SG_ReadFile( path, sg_worldPayload, sizeof( sg_worldPayload ) );
+	if ( bytes == (size_t)-1 || !SG_ReadWorld( sg_worldPayload, bytes, qtrue ) ) {
+		trap_SendServerCommand( 0, "cp \"Could not load save. Starting level again.\"" );
+		return 0;
+	}
+	if ( !SG_LoadWorld( sg_worldPayload, bytes, qtrue ) ) {
+		trap_Error( "Campaign restore failed" );
+		return 0;
+	}
+	CalculateRanks();
+	Com_Log( SEV_INFO, LOG_CH(ch_game), "Campaign resumed: %s at %d\n", path, level.time );
+	return level.time;
+}
+
 // ── the dev/cheat-gated command ──────────────────────────────────────────────
 
 static void SG_SaveGame_f( void ) {
@@ -585,7 +682,7 @@ static void SG_SaveGame_f( void ) {
 	}
 	trap_Argv( 1, name, sizeof( name ) );
 
-	bytes = SG_WriteWorld( sg_worldPayload, sizeof( sg_worldPayload ) );
+	bytes = SG_WriteWorld( sg_worldPayload, sizeof( sg_worldPayload ), qfalse );
 	if ( bytes == (size_t)-1 ) {
 		Com_Log( SEV_WARN, LOG_CH(ch_game),
 			"savegame: world too large for the %d-byte payload buffer\n",
@@ -622,7 +719,7 @@ static void SG_LoadGame_f( void ) {
 	}
 
 	// Validate first (a malformed buffer must not clear the world), then load live.
-	if ( !SG_ReadWorld( sg_worldPayload, payloadLen ) ) {
+	if ( !SG_ReadWorld( sg_worldPayload, payloadLen, qfalse ) ) {
 		Com_Log( SEV_WARN, LOG_CH(ch_game),
 			"loadgame: %s payload is malformed (framing/index/callback validation failed)\n",
 			qpath );
@@ -631,7 +728,7 @@ static void SG_LoadGame_f( void ) {
 
 	// Phase-6: the LIVE resume. Two-phase relocation (load-all -> resolve) +
 	// trap_LinkEntity + AI-pool re-acquire + string re-intern.
-	if ( !SG_LoadWorld( sg_worldPayload, payloadLen ) ) {
+	if ( !SG_LoadWorld( sg_worldPayload, payloadLen, qfalse ) ) {
 		Com_Log( SEV_WARN, LOG_CH(ch_game),
 			"loadgame: %s failed during live load (world may be partially cleared)\n", qpath );
 		return;
@@ -718,6 +815,11 @@ qboolean G_Save_Command( const char *cmd ) {
 	int isSvg = ( Q_stricmp( cmd, "savegame" ) == 0 || Q_stricmp( cmd, "loadgame" ) == 0 );
 	int isPsw = ( Q_stricmp( cmd, "savepersistent" ) == 0 || Q_stricmp( cmd, "loadpersistent" ) == 0 );
 
+	if ( !Q_stricmp( cmd, "savecampaign" ) ) {
+		qboolean saved = wired_save_campaign();
+		trap_SendServerCommand( 0, saved ? "cp \"Game saved\"" : "cp \"Could not save game\"" );
+		return qtrue;
+	}
 	if ( !isSvg && !isPsw ) {
 		return qfalse;
 	}

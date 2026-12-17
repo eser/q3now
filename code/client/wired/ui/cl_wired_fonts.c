@@ -6,6 +6,7 @@ cl_wired_fonts.c -- Wired UI font system (migrated from cg_moderntext.c)
 */
 #include "../../client.h"
 #include "cl_wired_fonts.h"
+#include "cl_wired_text.h"
 #include "cl_wired_msdf.h"
 #include "cl_wired_draw.h"
 LOG_DECLARE_CHANNEL( ch_ui, "ui" );
@@ -21,8 +22,8 @@ static fontFamily_t wui_fontFamilies[] = {
 	// Source: entsans.ttf (Bold), entsani.ttf (Bold Italic)
 	// Regular/Medium synthesized via changeWeight() at build time.
 	// lazy flag (5th field): qtrue atlases are deferred out of the boot load and
-	// loaded on first use (measured non-boot-critical in the SL-4c inventory). The
-	// regular/main-menu faces (sansman-regular, oxanium, sharetechmono) stay boot-loaded.
+	// loaded on first use (measured non-boot-critical in the SL-4c inventory).
+	// Main menu and HUD faces must be resident before map materials are registered.
 	{
 		"sansman", {
 			{ "sansman-regular",     "sansman-regular",     FONT_WEIGHT_REGULAR, FONT_STYLE_NORMAL,  qfalse, NULL },
@@ -57,10 +58,11 @@ static fontFamily_t wui_fontFamilies[] = {
 	// existing $font_mono caller pick this up automatically. Atlas
 	// charset covers ASCII printable (0x20..0x7E) plus the punctuation
 	// the v2 telemetry strings use (bullet, en/em-dash, smart quotes,
-	// diamond/circle markers).
+	// diamond/circle markers). Load before map textures so the HUD captions
+	// never sample a placeholder when the material budget fills up.
 	{
 		"jetbrainsmono", {
-			{ "jetbrainsmono-regular", "jetbrainsmono", FONT_WEIGHT_REGULAR, FONT_STYLE_NORMAL, qtrue, NULL },
+			{ "jetbrainsmono-regular", "jetbrainsmono", FONT_WEIGHT_REGULAR, FONT_STYLE_NORMAL, qfalse, NULL },
 		}, 1
 	},
 	// ── Wired UI Icons (MSDF icon font) ───────────────────
@@ -317,6 +319,7 @@ int WiredFont_ToTextFlags( int dsFlags )
 {
 	int f = 0;
 	if ( dsFlags & DS_SHADOW ) f |= TEXT_DROPSHADOW;
+	if ( dsFlags & DS_VCENTER ) f |= WIRED_TEXT_CENTER_Y;
 	return f;
 }
 

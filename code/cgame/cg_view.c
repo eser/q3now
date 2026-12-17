@@ -229,6 +229,12 @@ CG_OffsetThirdPersonView
 #define	FOCUS_DISTANCE	512
 static qboolean CG_SceneActive( void );
 
+// Orbit views inspect the player. Only the normal shoulder view should
+// steer the player toward the camera's center ray.
+static qboolean wired_third_person_orbit( void ) {
+	return cg_cameraOrbit.integer != 0 || AngleNormalize180( cg_thirdPersonAngle.value ) != 0.0f;
+}
+
 static void CG_OffsetThirdPersonView( void ) {
 	vec3_t		forward, right, up;
 	vec3_t		view;
@@ -272,7 +278,9 @@ static void CG_OffsetThirdPersonView( void ) {
 
 #if FEAT_THIRD_PERSON
 	// shoulder offset: shift camera left/right for over-the-shoulder view
-	VectorMA( view, cg_thirdPersonSide.value, right, view );
+	if ( !wired_third_person_orbit() ) {
+		VectorMA( view, cg_thirdPersonSide.value, right, view );
+	}
 #endif
 
 	// trace a ray from the origin to the viewpoint to make sure the view isn't
@@ -345,6 +353,9 @@ static void CG_OffsetThirdPersonView( void ) {
 #endif
 
 
+	if ( wired_third_person_orbit() ) {
+		VectorCopy( cg.refdef.vieworg, focusPoint );
+	}
 	VectorCopy( view, cg.refdef.vieworg );
 
 	// select pitch to look at focus point from vieword
@@ -380,7 +391,7 @@ static void CG_UpdateThirdPersonCenterAim( void ) {
 	VectorClear( cg.thirdPersonCenterAimTarget );
 	trap_SetUserCmdAim( UCMD_AIM_NONE, 0, 0 );
 
-	if ( !cg.snap || !cg.renderingThirdPerson || cg_cameraMode.integer ||
+	if ( !cg.snap || !cg.renderingThirdPerson || cg_cameraMode.integer || wired_third_person_orbit() ||
 		 CG_SceneActive() || cg.predictedPlayerState.pm_type == PM_INTERMISSION ||
 		 cg.predictedPlayerState.stats[STAT_HEALTH] <= 0 ) {
 		return;

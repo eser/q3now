@@ -9,6 +9,10 @@ struct BoneMatrices
 {
     float4 boneMats[384];
     float4x4 mvp;
+    float4 eyePbr;
+    float4 lightDir;
+    float4 ambient;
+    float4 directed;
 };
 
 struct spvDescriptorSetBuffer0
@@ -21,6 +25,11 @@ struct main0_out
     float2 frag_tex_coord [[user(locn0)]];
     float3 frag_normal [[user(locn1)]];
     float4 frag_tangent [[user(locn2)]];
+    float3 viewVector [[user(locn3)]];
+    float4 lightPbr [[user(locn4)]];
+    float3 ambientGrid [[user(locn5)]];
+    float3 directedGrid [[user(locn6)]];
+    float3 paintTint [[user(locn7)]];
     float4 gl_Position [[position]];
 };
 
@@ -98,6 +107,11 @@ vertex main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBu
         _tan += (transformNormalByBone(param_22, param_23, (*spvDescriptorSet0.m_26)) * in.in_bone_weights.w);
     }
     out.gl_Position = (*spvDescriptorSet0.m_26).mvp * float4(pos, 1.0);
+    out.viewVector = (*spvDescriptorSet0.m_26).eyePbr.xyz - pos;
+    out.lightPbr = float4((*spvDescriptorSet0.m_26).lightDir.xyz, (*spvDescriptorSet0.m_26).eyePbr.w);
+    out.paintTint = float3((*spvDescriptorSet0.m_26).lightDir.w, (*spvDescriptorSet0.m_26).ambient.w, (*spvDescriptorSet0.m_26).directed.w);
+    out.ambientGrid = (*spvDescriptorSet0.m_26).ambient.xyz;
+    out.directedGrid = (*spvDescriptorSet0.m_26).directed.xyz;
     out.frag_tex_coord = in.in_tex_coord;
     out.frag_normal = fast::normalize(nrm);
     out.frag_tangent = float4(fast::normalize(_tan), in.in_tangent.w);

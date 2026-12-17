@@ -60,7 +60,7 @@ qhandle_t RenderSubmission_MaterialHandle( const renderSubmissionState_t *state,
 qboolean RenderSubmission_TextureSnapshot(
 		const renderSubmissionState_t *state, qhandle_t handle,
 		renderTextureSnapshot_t *outSnapshot ) {
-	uint32_t first, count, materialIndex;
+	uint32_t materialIndex;
 	if ( !state || !state->initialized || !outSnapshot || handle <= 0 )
 		return qfalse;
 	if ( RenderSubmission_MaterialIndex( state, handle, &materialIndex ) ) {
@@ -84,6 +84,16 @@ qboolean RenderSubmission_TextureSnapshot(
 		outSnapshot->ready = material->ready;
 		return qtrue;
 	}
+	uint32_t stageIndex;
+	if ( !wired_stage_texture_index( state, handle, &stageIndex ) ) return qfalse;
+	*outSnapshot = state->stageTextures[stageIndex].snapshot;
+	return qtrue;
+}
+
+qboolean wired_stage_texture_index( const renderSubmissionState_t *state,
+		qhandle_t handle, uint32_t *outIndex ) {
+	uint32_t first, count;
+	if ( !state || !state->initialized || !outIndex || handle <= 0 ) return qfalse;
 	/* Both catalogs append monotonically allocated handles, so stage texture
 	 * lookup remains bounded and logarithmic without exposing their names as
 	 * semantic materials. */
@@ -97,7 +107,7 @@ qboolean RenderSubmission_TextureSnapshot(
 		} else if ( candidate > handle ) {
 			count = step;
 		} else {
-			*outSnapshot = state->stageTextures[index].snapshot;
+			*outIndex = index;
 			return qtrue;
 		}
 	}

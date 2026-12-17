@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "render_iqm_portable.h"
 #include "ral_opengl_world.h"
 #include "ral_beam_geometry.h"
 #include "ral_opengl_internal.h"
@@ -158,13 +159,7 @@ typedef struct {
 	getErrorFn GetError;
 } worldDispatch_t;
 
-typedef struct {
-	float position[3];
-	float texCoord[2];
-	float lightmapCoord[2];
-	unsigned char color[4];
-	float normal[3];
-} effectVertex_t;
+typedef renderWorldVertex_t effectVertex_t;
 
 typedef struct {
 	glName_t vertexBuffer;
@@ -215,12 +210,13 @@ typedef struct {
 	 * metallic < 0 means that no cooked factor cohort is published. */
 	float materialFactors[4];
 	productBeamParams_t beam;
+	wiredSurfaceLights_t direct;
 } productMaterialUniforms_t;
 
 typedef char productDrawUniformsMustMatchStd140[
 	sizeof( productDrawUniforms_t ) == 256u ? 1 : -1];
 typedef char productMaterialUniformsMustMatchStd140[
-	sizeof( productMaterialUniforms_t ) == 96u ? 1 : -1];
+	sizeof( productMaterialUniforms_t ) == 288u ? 1 : -1];
 
 static qboolean LoadDispatch( const ralOpenGlCore_t *core,
 		worldDispatch_t *gl ) {
@@ -358,9 +354,11 @@ static void ApplyRaster( const worldDispatch_t *gl, glName_t uniformBuffer,
 		const ralLightingRuntimePlan_t *lightingPlan,
 		const float emissiveRadiance[4],
 		const renderMaterialFactorsSnapshot_t *materialFactors,
-		float environmentBlend, const float colorScale[4] ) {
+		float environmentBlend, const float colorScale[4], const wiredSurfaceLights_t *direct ) {
+
 	productMaterialUniforms_t materialUniforms = { 0 };
 	if (beamParams) materialUniforms.beam = *beamParams;
+	if (direct) materialUniforms.direct = *direct;
 	/* beamFlags.w: the draw blends, so its TAA trust write goes through the blend (see wiredWriteTrust in the product shader). */
 	materialUniforms.beam.flags[3] = alpha == RENDER_ALPHA_BLEND || alpha == RENDER_ALPHA_ALPHA_ADDITIVE
 		|| alpha == RENDER_ALPHA_ADDITIVE ? 1u : 0u;
@@ -588,7 +586,7 @@ static qboolean DrawSkyBatch( const worldDispatch_t *gl,
 	}
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, NULL,
 		RENDER_ALPHA_OPAQUE, 0.0f, qfalse, 0.0f, qtrue,
-		NULL, NULL, NULL, NULL, NULL, 0.0f, NULL );
+		NULL, NULL, NULL, NULL, NULL, 0.0f, NULL, NULL );
 	ApplyCull( gl, batch->cullMode );
 	gl->NamedBufferSubData( materialUniformBuffer, 0, sizeof( params ), &params );
 	for ( uint32_t i = 0u; i < 8u; ++i ) gl->BindTextureUnit( i, images[i] );
@@ -666,13 +664,17 @@ static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 		gl->BindTextureUnit( 3u, 0u );
 		gl->BindTextureUnit( 4u, 0u );
 	}
+	wiredSurfaceSelection_t selection;
+	uint32_t count = wired_surface_lights( frontend, batch->boundsCenter, batch->boundsRadius, &selection );
+	wiredSurfaceLights_t direct = {0};
+	wired_pack_selection( &selection, count, &direct );
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, NULL,
 		batch->alphaMode, batch->alphaCutoff, batch->depthWrite,
 		( binding && binding->legacyLightmapBound ) ? info->lightmapBoost : 0.0f, batch->sky, NULL, binding,
 		lightingPlan, emissiveRadiance,
 		frontend->pbrEnabled && info->skyRadianceConsumer.ready
 			? &materialSnapshot.factors : NULL,
-		info->skyRadianceConsumer.previousToCurrentBlend, NULL );
+		info->skyRadianceConsumer.previousToCurrentBlend, NULL, count ? &direct : NULL );
 	ApplyCull( gl, batch->cullMode );
 	if ( binding ) {
 		uint64_t identity = binding->surfaceId
@@ -774,7 +776,7 @@ typedef struct {
 	renderCullMode_t cullMode;
 } modelBatchRaster_t;
 
-static modelBatchRaster_t ModelBatchRaster( const renderSubmissionState_t *frontend, qhandle_t material ) {
+static modelBatchRaster_t ModelBatchRaster( const renderSubmissionState_t *frontend, qhandle_t material, qboolean paint ) {
 	modelBatchRaster_t raster = { RENDER_ALPHA_OPAQUE, 0.5f, qtrue, qtrue, RENDER_CULL_BACK };
 	renderMaterialSnapshot_t snapshot;
 	if ( material > 0 && RenderSubmission_MaterialSnapshot( frontend, material, &snapshot ) ) {
@@ -783,6 +785,10 @@ static modelBatchRaster_t ModelBatchRaster( const renderSubmissionState_t *front
 		raster.depthWrite = snapshot.depthWrite;
 		raster.cullMode = snapshot.cullMode;
 		if ( snapshot.noDraw ) raster.visible = qfalse;
+	}
+	if ( paint ) {
+		raster.alphaMode = RENDER_ALPHA_OPAQUE;
+		raster.depthWrite = qtrue;
 	}
 	return raster;
 }
@@ -830,8 +836,9 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 	{
 		qboolean any = qfalse;
 		for ( uint32_t i = 0u; i < model.batchCount && !any; ++i ) {
+			if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
 			const modelBatchRaster_t raster = ModelBatchRaster( frontend,
-				RenderSubmission_EntityBatchMaterial( frontend, command, &model.batches[i] ) );
+				RenderSubmission_EntityBatchMaterial( frontend, command, &model.batches[i] ), wired_iqm_paint( &model, &command->entity ) );
 			any = raster.visible && RasterPhase( raster.alphaMode ) == phase ? qtrue : qfalse;
 		}
 		if ( !any ) return qtrue;   /* nothing of this entity in this phase: no geometry */
@@ -840,18 +847,7 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 	if ( !vertices ) return qfalse;
 	for ( uint32_t i = 0u; i < model.vertexCount; ++i ) {
 		float local[3], localNormal[3];
-		for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-			float current = model.positions[((size_t)frame * model.vertexCount + i)
-				* 3u + axis];
-			float previous = model.positions[((size_t)oldFrame * model.vertexCount + i)
-				* 3u + axis];
-			local[axis] = current + ( previous - current ) * backlerp;
-			current = model.normals[((size_t)frame * model.vertexCount + i)
-				* 3u + axis];
-			previous = model.normals[((size_t)oldFrame * model.vertexCount + i)
-				* 3u + axis];
-			localNormal[axis] = current + ( previous - current ) * backlerp;
-		}
+		wired_model_lerp( &model, frame, oldFrame, backlerp, i, local, localNormal );
 		EntityTransform( &command->entity, local, vertices[i].position );
 		EntityTransformNormal( &command->entity, localNormal, vertices[i].normal );
 		memcpy( vertices[i].texCoord, model.texCoords + (size_t)i * 2u,
@@ -865,11 +861,17 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		model.indexCount, &geometry ) ) goto cleanup;
 	gl->BindVertexArray( geometry.vao );
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
+		if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
 		qhandle_t material = RenderSubmission_EntityBatchMaterial(
 			frontend, command, &model.batches[i] );
-		const modelBatchRaster_t raster = ModelBatchRaster( frontend, material );
+		const modelBatchRaster_t raster = ModelBatchRaster( frontend, material, wired_iqm_paint( &model, &command->entity ) );
 		float entityColor[4];
 		if ( !raster.visible || RasterPhase( raster.alphaMode ) != phase ) continue;
+		wiredSurfaceSelection_t selection;
+		uint32_t count = wired_model_lights( frontend, vertices, model.indices + model.batches[i].firstIndex,
+			model.batches[i].indexCount, &selection );
+		wiredSurfaceLights_t direct = {0};
+		wired_pack_selection( &selection, count, &direct );
 		EntityStageColor( frontend, material, &command->entity, entityColor );
 		gl->BindTextureUnit( 0u, MaterialTexture( frontend, textures, material ) );
 		/* A batch that carries its object motion keeps full trust (the motion draw supplies its offset); every other entity batch
@@ -878,8 +880,19 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 			EntityBatchWritesMotion( frontend, material, motion ) ? NULL : &s_coverageParams,
 			raster.alphaMode,
 			raster.alphaCutoff, raster.depthWrite, 0.0f, qfalse, command, NULL, NULL, NULL,
-			NULL, 1.0f, entityColor );
-		ApplyCull( gl, twoSided ? RENDER_CULL_NONE : raster.cullMode );
+			NULL, 1.0f, entityColor, count ? &direct : NULL );
+		const renderModelBatch_t *batch = &model.batches[i];
+		const qboolean maps = wired_model_uses_maps( &model, &command->entity, batch, material );
+		const unsigned flags = wired_iqm_portable_light( frontend, command, &model, batch,
+			material, twoSided, uniforms->localSh );
+		if ( flags ) {
+			if ( flags & WIRED_IQM_PBR )
+				gl->BindTextureUnit( 1u, MaterialTexture( frontend, textures, batch->normalMap ) );
+			for ( int c = 0; c < 3; ++c )
+				uniforms->localSh[c + 1][3] = command->entity.shader.rgba[c] / 255.0f;
+			UploadProductDraw( gl, uniformBuffer, uniforms );
+		}
+		ApplyCull( gl, twoSided && !maps ? RENDER_CULL_NONE : raster.cullMode );
 		gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)model.batches[i].indexCount,
 			GL_UNSIGNED_INT_VALUE, (const void *)(uintptr_t)( model.batches[i].firstIndex
 				* sizeof( uint32_t ) ) );
@@ -928,15 +941,6 @@ typedef struct {
 	float previous[3];
 } motionVertex_t;
 
-static void ModelLocalPosition( const renderModelSnapshot_t *model, uint32_t frame, uint32_t oldFrame, float backlerp,
-		uint32_t vertex, float out[3] ) {
-	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-		const float current = model->positions[( (size_t)frame * model->vertexCount + vertex ) * 3u + axis];
-		const float previous = model->positions[( (size_t)oldFrame * model->vertexCount + vertex ) * 3u + axis];
-		out[axis] = current + ( previous - current ) * backlerp;
-	}
-}
-
 /* The object motion draw of one entity: its motion-carrying batches over the finished opaque scene, depth-tested without depth
  * write, writing previous minus current world position into the effect mask's gba (the program from RalOpenGl_AaObjectMotion
  * Program). The current position is the one DrawModelEntity drew; the previous one is the model at its previous animation frame
@@ -952,8 +956,9 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 			|| !model.vertexCount || !model.indexCount || !model.positions || !model.indices || !model.batches
 			|| !model.frameCount ) return qfalse;
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
+		if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
 		const qhandle_t material = RenderSubmission_EntityBatchMaterial( frontend, command, &model.batches[i] );
-		const modelBatchRaster_t raster = ModelBatchRaster( frontend, material );
+		const modelBatchRaster_t raster = ModelBatchRaster( frontend, material, wired_iqm_paint( &model, &command->entity ) );
 		if ( raster.visible && RasterPhase( raster.alphaMode ) == 0u && EntityBatchWritesMotion( frontend, material, motion ) )
 			batches++;
 	}
@@ -966,10 +971,10 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 	if ( !vertices ) return qfalse;
 	for ( uint32_t i = 0u; i < model.vertexCount; ++i ) {
 		float local[3];
-		ModelLocalPosition( &model, frame, oldFrame, command->entity.backlerp, i, local );
+		wired_model_lerp( &model, frame, oldFrame, command->entity.backlerp, i, local, NULL );
 		EntityTransform( &command->entity, local, vertices[i].current );
-		ModelLocalPosition( &model, (uint32_t)previousPose->frame, (uint32_t)previousPose->oldframe,
-			previousPose->backlerp, i, local );
+		wired_model_lerp( &model, (uint32_t)previousPose->frame, (uint32_t)previousPose->oldframe,
+			previousPose->backlerp, i, local, NULL );
 		for ( uint32_t axis = 0u; axis < 3u; ++axis )
 			vertices[i].previous[axis] = previousPose->origin[axis]
 				+ previousPose->axis[0u * 3u + axis] * local[0]
@@ -991,8 +996,9 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 	}
 	gl->BindVertexArray( vao );
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
+		if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
 		const qhandle_t material = RenderSubmission_EntityBatchMaterial( frontend, command, &model.batches[i] );
-		const modelBatchRaster_t raster = ModelBatchRaster( frontend, material );
+		const modelBatchRaster_t raster = ModelBatchRaster( frontend, material, wired_iqm_paint( &model, &command->entity ) );
 		if ( !raster.visible || RasterPhase( raster.alphaMode ) != 0u || !EntityBatchWritesMotion( frontend, material, motion ) )
 			continue;
 		ApplyCull( gl, raster.cullMode );   /* the faces the colour pass drew, so the offset lands on the same pixels */
@@ -1063,7 +1069,7 @@ static qboolean DrawPrimitiveEntity( const worldDispatch_t *gl,
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, &s_coverageParams,
 		RENDER_ALPHA_BLEND,
 		0.5f, qfalse, 0.0f, qfalse, command, NULL, NULL, NULL,
-		NULL, 1.0f, NULL );
+		NULL, 1.0f, NULL, NULL );
 	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)indexCount,
 		GL_UNSIGNED_INT_VALUE, NULL );
 	TransientDestroy( gl, &geometry );
@@ -1104,7 +1110,7 @@ static qboolean DrawUiPrimitive( const worldDispatch_t *gl,
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, &materialParams,
 		RENDER_ALPHA_BLEND,
 		0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL,
-		NULL, 1.0f, NULL );
+		NULL, 1.0f, NULL, NULL );
 	gl->DrawElements( GL_TRIANGLES_VALUE, 6, GL_UNSIGNED_INT_VALUE, NULL );
 	TransientDestroy( gl, &geometry );
 	return qtrue;
@@ -1268,18 +1274,13 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	} else if ( plan->loweredWorldVertexCount || plan->loweredWorldIndexCount
 			|| plan->loweredWorldBatchCount ) return qfalse;
 	entities = RenderSubmission_EntityCommands( frontend, &entityCount );
-	{
-		/* A UI model view (RDF_NOWORLDMODEL) draws its entities two-sided, as Metal does; read from the scene view, which exists
-		 * whether or not a world is loaded. */
-		renderWorldSnapshot_t sceneView;
-		entityTwoSided = RenderSubmission_WorldSnapshot( frontend, &sceneView )
-			&& ( sceneView.rdflags & RDF_NOWORLDMODEL ) ? qtrue : qfalse;
-	}
+	if ( !submission->worldLoaded && submission->sceneRendered
+			&& !RenderSubmission_ViewSnapshot( frontend, &world ) ) return qfalse;
+	entityTwoSided = ( world.rdflags & RDF_NOWORLDMODEL ) ? qtrue : qfalse;
 	ui = RenderSubmission_UiPrimitives( frontend, &uiCount );
 	if ( entityCount != submission->entityCount || uiCount != submission->uiPrimitiveCount
 			|| ( entityCount && !entities ) || ( uiCount && !ui ) ) return qfalse;
-	if ( lightCount > ( UINT32_MAX - polyVertexCount ) / 4u ) return qfalse;
-	effectVertexCount = polyVertexCount + lightCount * 4u;
+	effectVertexCount = polyVertexCount;
 	if ( effectPrimitives.spriteCount
 			> ( UINT32_MAX - effectVertexCount ) / 4u ) return qfalse;
 	effectVertexCount += effectPrimitives.spriteCount * 4u;
@@ -1324,12 +1325,15 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	gl.CreateBuffers( 1, &materialUniformBuffer );
 	if ( !materialUniformBuffer ) goto cleanup;
 	gl.NamedBufferStorage( materialUniformBuffer,
-		(glSizePtr_t)sizeof( renderSkyMaterialGpuParams_t ), NULL,
+		(glSizePtr_t)MAX( sizeof( renderSkyMaterialGpuParams_t ), sizeof( productMaterialUniforms_t ) ), NULL,
 		GL_DYNAMIC_STORAGE_BIT_VALUE );
 	gl.BindBufferBase( GL_UNIFORM_BUFFER_VALUE,
 		PRODUCT_MATERIAL_UNIFORM_BINDING, materialUniformBuffer );
 	gl.BindBufferBase( GL_SHADER_STORAGE_BUFFER_VALUE, 0u,
 		info->atmosphereBufferName );
+
+	gl.BindBufferBase( GL_SHADER_STORAGE_BUFFER_VALUE, 1u,
+		info->pointDepthBufferName ? info->pointDepthBufferName : info->atmosphereBufferName );
 	uniforms.viewportAlpha[0] = (float)info->outputWidth;
 	uniforms.viewportAlpha[1] = (float)info->outputHeight;
 	/* The view axes use xyz only; their std140 padding carries the display
@@ -1356,32 +1360,6 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 				effectIndices[effectIndexCursor++] = base + v + 1u;
 			}
 		}
-	}
-	for ( uint32_t i = 0u; i < lightCount; ++i ) {
-		const renderLightCommand_t *light = &lights[i];
-		uint32_t base = effectVertexCursor;
-		float radius = light->intensity > 0.0f ? light->intensity * 0.01f : 0.01f;
-		for ( uint32_t v = 0u; v < 4u; ++v ) {
-			memcpy( effectVertices[base + v].position, light->origin,
-				sizeof( light->origin ) );
-			effectVertices[base + v].position[0] += ( v & 1u ) ? radius : -radius;
-			effectVertices[base + v].position[1] += ( v & 2u ) ? radius : -radius;
-			effectVertices[base + v].texCoord[0] = ( v & 1u ) ? 1.0f : 0.0f;
-			effectVertices[base + v].texCoord[1] = ( v & 2u ) ? 1.0f : 0.0f;
-			for ( uint32_t c = 0u; c < 3u; ++c ) {
-				float value = light->color[c] * 255.0f;
-				effectVertices[base + v].color[c] = (unsigned char)( value < 0.0f
-					? 0u : value > 255.0f ? 255u : (unsigned int)value );
-			}
-			effectVertices[base + v].color[3] = 255u;
-		}
-		effectIndices[effectIndexCursor++] = base;
-		effectIndices[effectIndexCursor++] = base + 1u;
-		effectIndices[effectIndexCursor++] = base + 2u;
-		effectIndices[effectIndexCursor++] = base + 2u;
-		effectIndices[effectIndexCursor++] = base + 1u;
-		effectIndices[effectIndexCursor++] = base + 3u;
-		effectVertexCursor += 4u;
 	}
 	for ( uint32_t i = 0u; i < effectPrimitives.spriteCount; ++i ) {
 		static const uint32_t order[6] = { 0u, 1u, 2u, 0u, 2u, 3u };
@@ -1670,21 +1648,11 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			ApplyRaster( &gl, uniformBuffer, materialUniformBuffer, &uniforms, NULL,
 				RENDER_ALPHA_BLEND, 0.5f,
 				qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL,
-				NULL, 1.0f, NULL );
+				NULL, 1.0f, NULL, NULL );
 			gl.DrawElements( GL_TRIANGLES_VALUE, (glSize_t)count,
 				GL_UNSIGNED_INT_VALUE, (const void *)(uintptr_t)( firstIndex
 					* sizeof( uint32_t ) ) );
 			firstIndex += count;
-		}
-		for ( uint32_t i = 0u; i < lightCount; ++i ) {
-			gl.BindTextureUnit( 0u, 0u );
-			ApplyRaster( &gl, uniformBuffer, materialUniformBuffer, &uniforms, NULL,
-				RENDER_ALPHA_BLEND, 0.5f,
-				qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL,
-				NULL, 1.0f, NULL );
-			gl.DrawElements( GL_TRIANGLES_VALUE, 6, GL_UNSIGNED_INT_VALUE,
-				(const void *)(uintptr_t)( firstIndex * sizeof( uint32_t ) ) );
-			firstIndex += 6u;
 		}
 		for ( uint32_t i = 0u; i < effectPrimitives.spriteCount; ++i ) {
 			const spriteDesc_t *sprite = &effectSprites[i];
@@ -1698,7 +1666,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 				( sprite->flags & PRIM_FLAG_ADDITIVE )
 					? RENDER_ALPHA_ALPHA_ADDITIVE : RENDER_ALPHA_BLEND,
 				0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL,
-				NULL, 1.0f, NULL );
+				NULL, 1.0f, NULL, NULL );
 			gl.DrawElements( GL_TRIANGLES_VALUE, 6, GL_UNSIGNED_INT_VALUE,
 				(const void *)(uintptr_t)( firstIndex * sizeof( uint32_t ) ) );
 			firstIndex += 6u;
@@ -1712,7 +1680,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 				slot->decal.shader ) );
 			ApplyRaster( &gl, uniformBuffer, materialUniformBuffer, &uniforms, &s_coverageParams,
 				RENDER_ALPHA_BLEND, 0.5f, qfalse, 0.0f, qfalse,
-				NULL, NULL, NULL, NULL, NULL, 1.0f, NULL );
+				NULL, NULL, NULL, NULL, NULL, 1.0f, NULL, NULL );
 			gl.DrawElements( GL_TRIANGLES_VALUE, 6, GL_UNSIGNED_INT_VALUE,
 				(const void *)(uintptr_t)( firstIndex * sizeof( uint32_t ) ) );
 			firstIndex += 6u;
@@ -1731,7 +1699,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 				( ribbon->flags & PRIM_FLAG_ADDITIVE )
 					? RENDER_ALPHA_ALPHA_ADDITIVE : RENDER_ALPHA_BLEND,
 				0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL,
-				NULL, 1.0f, NULL );
+				NULL, 1.0f, NULL, NULL );
 			gl.DrawElements( GL_TRIANGLES_VALUE, (glSize_t)count,
 				GL_UNSIGNED_INT_VALUE,
 				(const void *)(uintptr_t)( firstIndex * sizeof( uint32_t ) ) );
@@ -1782,7 +1750,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 				ApplyRaster(&gl, uniformBuffer, materialUniformBuffer, &uniforms, &params,
 					(material.stageCount || (slot->beam.flags & PRIM_FLAG_ADDITIVE))
 						? RENDER_ALPHA_ALPHA_ADDITIVE : RENDER_ALPHA_BLEND,
-					0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL, NULL, 1.0f, NULL);
+					0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL, NULL, 1.0f, NULL, NULL);
 				gl.DrawElements(GL_TRIANGLES_VALUE, (glSize_t)count, GL_UNSIGNED_INT_VALUE,
 					(const void *)(uintptr_t)(firstIndex * sizeof(uint32_t)));
 				receipt.effectBeamStageDrawCount++;
@@ -1792,6 +1760,8 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		}
 		gl.Enable( GL_DEPTH_TEST_VALUE );
 	}
+	const qboolean preview = entityTwoSided && entityCount && uiCount && world.viewportWidth
+		&& world.viewportHeight && world.uiPrimitiveInsertionIndex <= uiCount ? qtrue : qfalse;
 	if ( entityCount && info->coverageActive && info->entityMotionActive ) {
 		entityMotionStates = calloc( entityCount, sizeof( *entityMotionStates ) );
 		if ( !entityMotionStates ) goto cleanup;
@@ -1821,6 +1791,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			gl.UseProgram( info->programName );
 		}
 		if ( !RalOpenGl_EntityInPrimaryView( &entities[i].entity ) ) continue;
+		if ( preview && entities[i].entity.reType == RT_MODEL ) continue;
 		if ( entities[i].entity.reType == RT_MODEL
 				&& entities[i].entity.hModel > 0 ) {
 			if ( !DrawModelEntity( &gl, uniformBuffer, materialUniformBuffer,
@@ -1887,7 +1858,34 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		memset( uniforms.atmosphereFroxelGrid, 0,
 			sizeof( uniforms.atmosphereFroxelGrid ) );
 	}
-	for ( uint32_t i = 0u; i < uiCount; ++i ) {
+	for ( uint32_t i = 0u; i <= uiCount; ++i ) {
+		if ( preview && i == world.uiPrimitiveInsertionIndex ) {
+			// The display pass has already resolved the scene. Composite the
+			// character between its panel background and foreground widgets.
+			productDrawUniforms_t view = uniforms;
+			if ( !ApplyWorldView( &view, &world ) ) goto cleanup;
+			gl.Viewport( world.viewportX, (glInt_t)info->outputHeight - world.viewportY - (glInt_t)world.viewportHeight,
+				(glSize_t)world.viewportWidth, (glSize_t)world.viewportHeight );
+			gl.DepthMask( 1u );
+			gl.Clear( GL_DEPTH_BUFFER_BIT_VALUE );
+			gl.Enable( GL_DEPTH_TEST_VALUE );
+			gl.DepthFunc( GL_LEQUAL_VALUE );
+			for ( uint32_t phase = 0; phase < 2; ++phase ) for ( uint32_t j = 0; j < entityCount; ++j ) {
+				if ( entities[j].entity.reType != RT_MODEL || !RalOpenGl_EntityInPrimaryView( &entities[j].entity ) ) continue;
+				const uint32_t before = receipt.entityDrawCount;
+				if ( !DrawModelEntity( &gl, uniformBuffer, materialUniformBuffer, &view, frontend, textures,
+						&entities[j], NULL, phase, qtrue, &receipt.entityIndexCount, &receipt.entityDrawCount ) ) goto cleanup;
+				if ( !phase ) {
+					receipt.modelEntityCount++;
+					if ( entities[j].hasTemporal ) receipt.temporalEntityCount++;
+					if ( entities[j].hasLocalIrradiance ) receipt.localIrradianceEntityCount++;
+				}
+				if ( entities[j].hasLocalIrradiance ) receipt.localIrradianceDrawCount += receipt.entityDrawCount - before;
+			}
+			gl.Disable( GL_DEPTH_TEST_VALUE );
+			gl.Viewport( 0, 0, (glSize_t)info->outputWidth, (glSize_t)info->outputHeight );
+		}
+		if ( i == uiCount ) break;
 		renderMaterialSnapshot_t material;
 		if ( !RenderSubmission_MaterialSnapshot( frontend, ui[i].material, &material )
 				|| !DrawUiPrimitive( &gl, uniformBuffer, materialUniformBuffer,
@@ -1947,7 +1945,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	receipt.effectDecalDrawCount = info->effectDecalPool
 		? info->effectDecalPool->activeCount : 0u;
 	receipt.effectRibbonDrawCount = effectPrimitives.ribbonCount;
-	receipt.effectDrawCount = polygonCommandCount + lightCount
+	receipt.effectDrawCount = polygonCommandCount
 		+ receipt.effectSpriteDrawCount + receipt.effectDecalDrawCount
 		+ receipt.effectRibbonDrawCount
 		+ receipt.effectBeamDrawCount;

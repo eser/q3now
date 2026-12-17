@@ -45,15 +45,19 @@ menuDef {
 			itemDef {
 				name "popup_footer"
 				type container
-				width FIXED 1 height FIXED 0.05
+				width PERCENT 1
 				direction row
 				gap $spacing_md
 				alignX end
 				height FIT
 
-				QW_BUTTON("btn_copy", "Copy error", $boneDim, { clipboard cvar:com_errorMessage }, 0.16)
-				QW_BUTTON("btn_retry", "Retry", $accent, { exec "reconnect" ; close }, 0.12)
-				QW_BUTTON("btn_back", "Back to menu", $accent, { exec "disconnect" ; close }, 0.18)
+				QW_BUTTON("btn_copy", "Copy error", $boneDim, { clipboard cvar:com_errorMessage }, 0.28)
+				itemDef {
+					type container width PERCENT 0.20 height FIT
+					stateTest "ui_errorRetry" showState { 1 }
+					QW_BUTTON("btn_retry", "Retry", $accent, { exec "reconnect" ; close }, 1)
+				}
+				QW_BUTTON("btn_back", "Back to menu", $accent, { exec "disconnect" ; close }, 0.32)
 			}
 		}
 	}

@@ -355,21 +355,10 @@ void WiredHud_ReceiveState( wiredHudState_t *state ) {
 }
 
 // ── HUD draw-enable predicate ─────────────────────────────────────────
-/* `cl_drawHud 0` (2026-06-10) must HIDE the HUD, not freeze it.
- * Element rendering moved to the compositor's WUI_LAYER_HUD walk, whose
- * activation predicate (policy/hud.c::hud_policy_isActive) never consulted
- * cl_drawHud — so the HUD kept drawing while WiredUI_HudTick's old early-
- * return only froze the *data*. The gate belongs on the DRAW (the layer
- * activation predicate), not the tick. This accessor exposes the cvar
- * (owned/registered by this file) so the HUD-layer activation predicate
- * can suppress the whole layer when the HUD is toggled off.
- *
- * Companion edit (policy/hud.c, separate owner): hud_policy_isActive()
- * must `&& WiredHud_DrawEnabled()` (or, if it prefers zero linkage, read
- * Cvar_VariableIntegerValue("cl_drawHud")). Until that lands cl_drawHud
- * is inert, but the tick no longer freezes stale data (see HudTick). */
+// Gate the entire layer, including authored panels and store-bound text.
+// Keep ticking while hidden so the first visible frame uses current data.
 qboolean WiredHud_DrawEnabled( void ) {
-	return ( cl_drawHud && !cl_drawHud->integer ) ? qfalse : qtrue;
+	return ( !cl_drawHud || cl_drawHud->integer ) && !wiredHud->hudHidden;
 }
 
 // ── data binding lookup ──────────────────────────────────────────────
@@ -417,57 +406,6 @@ void WiredHud_Shutdown( void ) {
 	memset( &wired_hudStateStorage, 0, sizeof( wired_hudStateStorage ) );
 	wiredHud_state_valid    = qfalse;  /* mirror */
 	wiredHud_elementsLoaded = qfalse;
-}
-
-// ── prototype FPS element ─────────────────────────────────────────────
-// Minimal fps counter to prove the state bridge + client rendering pipeline.
-// This will be replaced by the full ModernHUD element migration in Step 4.
-
-#define WIREDHUD_FPS_FRAMES  4
-
-static struct {
-	float   timeAverage;
-	int     framesNum;
-	int     timePrev;
-} wiredHudFps;
-
-static void WiredHud_DrawFps( int realtime ) {
-	float fps_val;
-	int fps_int;
-	char buf[32];
-	float x, y, charSize;
-	vec4_t color = { 1.0f, 1.0f, 1.0f, 0.5f };
-
-	// fps calculation (same algorithm as ModernHUD fps element)
-	if ( wiredHudFps.timePrev == 0 ) {
-		wiredHudFps.timePrev = realtime;
-		return;
-	}
-	wiredHudFps.timeAverage *= wiredHudFps.framesNum;
-	wiredHudFps.timeAverage += realtime - wiredHudFps.timePrev;
-	wiredHudFps.timeAverage /= ++wiredHudFps.framesNum;
-	wiredHudFps.timePrev = realtime;
-
-	if ( wiredHudFps.framesNum > WIREDHUD_FPS_FRAMES ) {
-		wiredHudFps.framesNum = WIREDHUD_FPS_FRAMES;
-	}
-
-	if ( wiredHudFps.timeAverage <= 0 ) return;
-
-	fps_val = 1000.0f / wiredHudFps.timeAverage;
-	fps_int = (int)( fps_val + 0.5f );
-
-	Com_sprintf( buf, sizeof( buf ), "%dfps", fps_int );
-
-	// draw below ModernHUD fps — using proper font system
-	charSize = 8.0f;
-	x = (float)cls.glconfig.vidWidth - 2.0f;  // right-aligned
-	y = 16.0f;
-
-	// green tint to distinguish from ModernHUD's white fps
-	color[0] = 0.2f; color[1] = 1.0f; color[2] = 0.4f; color[3] = 0.8f;
-
-	Text_Draw( buf, x, y, FONT_DISPLAY, charSize, color, TEXT_ALIGN_RIGHT, 0 );
 }
 
 // ── wiredItemDef_t → modernhudConfig_t conversion ─────────────────────
@@ -715,9 +653,37 @@ void WiredUI_HudTick( int realtime ) {
 	 * HUD state still updated via WiredHud_SyncCompat
 	 * + element lifecycle in this routine — only the render loop deletes. */
 
+	// Keep the final local scoreboard row for this session. Following a
+	// player as spectator must never produce a personal match record.
+	if ( wiredHud->intermission && !clientActiveApp->clc.demoplaying &&
+	     clientActiveApp->cl.mapname[0] && wiredHud->clientNum == clientActiveApp->clc.clientNum ) {
+		for ( int i = 0; i < wiredHud->numScores && i < WIRED_HUD_MAX_SCORES; ++i ) {
+			const wiredHudScore_t *row = &wiredHud->scores[i];
+			if ( row->client != wiredHud->clientNum || row->team == 3 ) continue;
+			// Repeated intermission snapshots usually carry the identical row.
+			static int score, deaths, accuracy;
+			static char previous[MAX_QPATH];
+			if ( score == row->score && deaths == row->deaths && accuracy == row->accuracy &&
+			     !strcmp( previous, clientActiveApp->cl.mapname ) && WiredUI_StateGetInt( "ui_lastMatch" ) ) break;
+			score = row->score;
+			deaths = row->deaths;
+			accuracy = row->accuracy;
+			Q_strncpyz( previous, clientActiveApp->cl.mapname, sizeof( previous ) );
+			char map[MAX_QPATH];
+			COM_StripExtension( COM_SkipPath( previous ), map, sizeof( map ) );
+			WiredUI_StateSetString( "ui_matchMap", map );
+			WiredUI_StateSetString( "ui_matchStats", va( "SCORE %d    DEATHS %d    ACC %d%%",
+				row->score, row->deaths, row->accuracy ) );
+			WiredUI_StateSetInt( "ui_lastMatch", 1 );
+			break;
+		}
+	}
+
 	// scoreboard overlay — select and render gametype-specific scoreboard menu
 	{
 		qboolean showSb = wiredHud->showScores || wiredHud->intermission || wiredHud->warmup > 0;
+		wuiStoreEntry_t *overlay = WiredStore_Set( "hud.scoreboard.visible" );
+		if ( overlay ) overlay->value = showSb ? 1.0f : 0.0f;
 		/* scoreboards default visible=0 + tagged layer "hud".
 		 * Compositor's HUD-layer multi-panel walk emits them when this
 		 * block flips visible=1. Reset all siblings every frame so exactly
@@ -770,35 +736,8 @@ void WiredUI_HudTick( int realtime ) {
 				// set cvars for header text
 				Cvar_Set( "wired_sb_gametype", wiredHud->gametypeName );
 
-				// compute placement text (FFA modes only)
-				if ( wiredHud->gametype < 5 ) {
-					int myRank = 0, myScore = 0;
-					for ( int i = 0; i < wiredHud->numScores && i < WIRED_HUD_MAX_SCORES; i++ ) {
-						if ( wiredHud->scores[i].team == 3 ) continue; /* spectator */
-						myRank++;
-						if ( wiredHud->scores[i].client == wiredHud->clientNum ) {
-							myScore = wiredHud->scores[i].score;
-							break;
-						}
-					}
-					if ( myRank > 0 ) {
-						// CG_PlaceString convention: 1st=blue, 2nd=red, 3rd=yellow
-						const char *ordinal;
-						if ( myRank == 1 )       ordinal = "^4" "1st";
-						else if ( myRank == 2 )  ordinal = "^1" "2nd";
-						else if ( myRank == 3 )  ordinal = "^3" "3rd";
-						else if ( myRank == 11 ) ordinal = "11th";
-						else if ( myRank == 12 ) ordinal = "12th";
-						else if ( myRank == 13 ) ordinal = "13th";
-						else if ( myRank % 10 == 1 ) ordinal = va( "%ist", myRank );
-						else if ( myRank % 10 == 2 ) ordinal = va( "%ind", myRank );
-						else if ( myRank % 10 == 3 ) ordinal = va( "%ird", myRank );
-						else                          ordinal = va( "%ith", myRank );
-						Cvar_Set( "wired_sb_place", va( "%s ^7place with %i", ordinal, myScore ) );
-					} else {
-						Cvar_Set( "wired_sb_place", "" );
-					}
-				}
+				// Keep custom HUDs on the same placement logic as the scorelist.
+				Cvar_Set( "wired_sb_place", wiredHud->gametype < 5 ? wired_hud_placement( -1 ) : "" );
 
 				/* scoreboard rendered via compositor (visible=1 above) */
 				(void) sbMenu;

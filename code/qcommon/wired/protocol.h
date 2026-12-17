@@ -552,9 +552,13 @@ typedef enum {
 #endif
 	STAT_CAMPER,					// 0-255: camping punishment darkness level (11C)
 #if FEAT_MOVEMENT_KEYS
-	STAT_KEYS						// bitmask of movement keys (spectator follow only)
+	STAT_KEYS,						// bitmask of movement keys (spectator follow only)
 #endif
+	// Fixed slot in the existing delta mask. Zero also covers older snapshots.
+	STAT_PING_PLUS_ONE = 15
 } statIndex_t;
+
+#define WIRED_PING_UNKNOWN (-2) // -1 is reserved for connecting scoreboard rows
 
 
 /* ── weapon_t ───────────────────────────────────────────────────────────

@@ -528,6 +528,16 @@ void main() {
 				// which is what suppresses ghosting on partly-trusted
 				// surfaces without disabling temporal accumulation for them.
 				float confidence = clamp(valid, 0.0, 1.0);
+				// Upper three bytes carry a local flash footprint. Reject history
+				// only where radiance changed, preserving static detail in the mask.
+				if ((pc.qualityFlags >> 24u) != 0u) {
+					vec2 center = vec2((pc.qualityFlags >> 8u) & 255u, (pc.qualityFlags >> 16u) & 255u);
+					vec2 delta = vec2(pixel) + 0.5 - center * (vec2(pc.extent) / 255.0);
+					float radius = float(pc.qualityFlags >> 24u) * (float(pc.extent.y) / 255.0);
+					float mask = max(1.0 - dot(delta, delta) / (radius * radius), 0.0);
+					vec3 change = abs(current.rgb - prior.rgb);
+					confidence *= 1.0 - mask * min(1.0, 4.0 * max(change.r, max(change.g, change.b)));
+				}
 				float priorCount = accumulatedHistoryCount(centreCount, clamp(pc.historyWeight, 0.0, 1.0), motionTexel);
 				priorCount = rectifiedHistoryCount(priorCount, prior.rgb - clampedPrior, clipMax - clipMin);
 				float baseWeight = historyWeightForCount(priorCount);

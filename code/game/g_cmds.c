@@ -48,7 +48,7 @@ void DeathmatchScoreboardMessage( gentity_t *ent )
 		if ( cl->pers.connected == CON_CONNECTING ) {
 			ping = -1;
 		} else {
-			ping = cl->ps.ping < 999 ? cl->ps.ping : 999;
+			ping = cl->ps.ping;
 		}
 
 		if ( cl->accuracy_shots ) {

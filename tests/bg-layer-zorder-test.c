@@ -11,8 +11,8 @@
 // atmosphere over it, the vignette last.
 //
 // That only holds while every quad names the same zIndex. The v2 layers routed
-// through wui_bg_emit_rect and carried WUI_BG_SCENE_ZINDEX (-10); the legacy six
-// (base / grid / scanlines / glow_rays / noise / vignette) opened CLAY() inline
+// through wui_bg_emit_rect and carried WUI_BG_SCENE_ZINDEX (-10); the legacy five
+// (base / scanlines / glow_rays / noise / vignette) opened CLAY() inline
 // and left .zIndex at its 0 default. With bg_dark and bg_animated both visible —
 // what the default preset gives a menu opened over attract — the legacy BASE
 // fill is an opaque full-viewport rgba(8,12,16,255) emitted FIRST, yet it sorted
@@ -138,10 +138,10 @@ int main( void )
 		i = (size_t)( close - src );
 	}
 
-	// The file emits base, two grid passes, scanlines, glow_rays, noise, vignette
+	// The file emits base, scanlines, glow_rays, noise, vignette
 	// and the shared wui_bg_emit_rect helper. If this count collapses, the walk
 	// stopped finding call sites and the equality below would pass on nothing.
-	Check( "found the background call sites", floatingBlocks >= 8, 1 );
+	Check( "found the background call sites", floatingBlocks >= 6, 1 );
 
 	if ( firstBadLine )
 		printf( "     first unpinned .floating block at %s:%d\n",

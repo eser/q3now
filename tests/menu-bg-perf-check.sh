@@ -7,20 +7,9 @@
 # TASK-33 criterion #6 bundles a subjective look-ratify with an objective
 # "within the FPS budget" claim. This measures the objective half.
 #
-# The comparison is between two menus that differ in exactly one thing a user
-# can reach: the `backdrop` preset they declare. `preferences` takes the default
-# ANIMATED preset -- dark base plus the composed v2 backdrop (sky, arena
-# silhouette, embers, fog, noise, vignette, parallax), ~194 floating quads
-# emitted in their own Clay layout pass before the panel walk. `main` declares
-# `dim`, which leaves both backdrop layers off. Same process, same session, same
-# window, back to back, so the machine state is shared and only the backdrop
-# moves.
-#
-# Note what ANIMATED also does: it hides AND pauses the attract reel, while
-# `dim` leaves attract visible and running. So the measured delta is the honest
-# per-menu difference a user experiences (backdrop added, attract removed) and
-# NOT the backdrop's cost in isolation. Isolating it would need both menus to
-# hold attract in the same state, which no shipped preset does.
+# Explicitly override the main menu to dim for the baseline. Preferences
+# uses the animated backdrop. The delta includes each menu's own widgets
+# and the change in attract playback, so it measures the whole transition.
 #
 # An earlier version of this script had a third arm using
 # `wui_layer_test_single menu exclusive` to force every background layer off.
@@ -200,7 +189,7 @@ arm() {
         'wait 20'
 
     # ---- arm 1: backdrop ON (preferences, ANIMATED preset) ----
-    printf '%s\n' 'wui_push main' 'wait 30' 'wui_push preferences' 'wait 90'
+    printf '%s\n' 'wui_push main dim' 'wait 30' 'wui_push preferences' 'wait 90'
     arm BG_ON
 
     # ---- arm 2: backdrop OFF (main, dim preset) ----

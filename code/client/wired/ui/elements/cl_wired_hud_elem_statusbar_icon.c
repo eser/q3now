@@ -18,11 +18,17 @@ typedef struct {
 	modernhudDrawContext_t ctx;
 } modernHudElementStatusbarIcon_t;
 
+void wired_hud_layout_statusbar_icon( void *context, const vec4_t rect ) {
+	modernHudElementStatusbarIcon_t *element = context;
+	Vector4Copy( rect, element->config.rect.value );
+	CG_ModernHUDDrawMakeContext( &element->config, &element->ctx );
+}
+
 void *CG_ModernHUDElementStatusbarIconCreate( const modernhudConfig_t *config ) {
 	modernHudElementStatusbarIcon_t *element;
 
 	ModernHUD_ELEMENT_INIT( element, config );
-	CG_ModernHUDDrawMakeContext( &element->config, &element->ctx );
+	wired_hud_layout_statusbar_icon( element, config->rect.value );
 
 	return element;
 }

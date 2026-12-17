@@ -41,6 +41,7 @@ static void R_ColorShiftLightingBytes(byte *in,byte *out,qboolean a,qboolean b) 
 }
 
 /* CMake extracts these exact production functions, not a parallel algorithm. */
+#include "../code/render/frontend/render_mipmap.h"
 #include "vk_image_mip_impl.inc"
 
 int main(void) {

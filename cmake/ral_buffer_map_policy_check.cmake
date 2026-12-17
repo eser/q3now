@@ -241,17 +241,19 @@ endforeach()
 # stalled the main thread for the whole queue depth, so the per-frame source
 # write must stay a bounded host write.
 foreach(FORBIDDEN IN ITEMS
+	"Ral_BufferUploadBlocking( vk.ral_fp_lights"
+	"Ral_BufferUploadAsync( vk.ral_fp_lights"
 	"Ral_BufferUploadBlocking( vk.ral_lens_sources"
 	"Ral_BufferUploadAsync( vk.ral_lens_sources")
 	string(FIND "${PRODUCT_VK}" "${FORBIDDEN}" POSITION)
 	if(NOT POSITION EQUAL -1)
-		message(FATAL_ERROR "per-frame lens source write regressed to a blocking GPU upload: ${FORBIDDEN}")
+		message(FATAL_ERROR "per-frame light source write regressed to a blocking GPU upload: ${FORBIDDEN}")
 	endif()
 endforeach()
 
 foreach(REQUIRED IN ITEMS
 	"vk.fpLightsPtr[i] = calloc"
-	"Ral_BufferUploadBlocking( vk.ral_fp_lights[ vk.cmd_index ]"
+	"Ral_BufferWriteImmediate( vk.ral_fp_lights[ vk.cmd_index ]"
 	"Ral_BufferUploadBlocking( vk.ral_fp_clusterfallback"
 	"Ral_BufferUploadBlocking( vk.ral_fp_clustergrid")
 	string(FIND "${PRODUCT_VK}" "${REQUIRED}" POSITION)

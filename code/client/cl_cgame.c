@@ -793,7 +793,7 @@ static qboolean CL_GetValue( char* value, int valueSize, const char* key ) {
 		if ( !s_temporalIngressReceipts.capabilityLogged ) {
 			s_temporalIngressReceipts.capabilityLogged = qtrue;
 			Com_Log( SEV_INFO, LOG_CH(ch_cgame),
-				"temporal-entity-capability glconfig-generation=%u key=trap_R_AddRefEntityToSceneTemporal expected=232 discovered=232 route=native-syscall export=1\n",
+				"[skipnotify]temporal-entity-capability glconfig-generation=%u key=trap_R_AddRefEntityToSceneTemporal expected=232 discovered=232 route=native-syscall export=1\n",
 				s_temporalIngressReceipts.glconfigGeneration );
 		}
 		return qtrue;
@@ -2917,6 +2917,8 @@ static void CL_FirstSnapshot( clientApp_t *app ) {
 		app->cl.mapname, app->cl.snap.serverTime, app->cl.snap.numEntities, cls.framecount );
 
 	CL_SetState( app, CA_ACTIVE );
+	/* Retire load diagnostics before gameplay messages reach the overlay. */
+	if ( app == clientActiveApp ) Con_ClearNotify();
 
 	/* The loading UI, the activeAction script, and the profiler are owned by the
 	 * input-focused (rendered) client. An additional in-process client entering

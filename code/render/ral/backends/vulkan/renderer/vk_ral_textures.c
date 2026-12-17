@@ -492,6 +492,9 @@ struct ralBindGroup_s *vk_ral_get_bindless_set( void ) {
 #endif
 
 static const char *const kPlatformDeviceExts[] = {
+#if defined(__APPLE__)
+	VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME,
+#endif
 	VK_EXT_HDR_METADATA_EXTENSION_NAME,
 	VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
 	VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,

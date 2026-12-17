@@ -20,16 +20,4 @@ static ID_INLINE void WUI_FillRect( float x, float y, float w, float h, const fl
 	re.DrawStretchPic( x, y, w, h, 0, 0, 0, 0, cls.whiteShader );
 }
 
-/* Draw horizontal scanlines across rect (x,y,w,h) with the given spacing.
- * Sets color once before the loop; caller must not rely on color state after. */
-static ID_INLINE void WUI_DrawScanlines( float x, float y, float w, float h,
-                                          const float *color, float spacing ) {
-	float sy;
-	re.SetColor( color );
-	for ( sy = y; sy < y + h; sy += spacing ) {
-		re.DrawStretchPic( x, sy, w, 1.0f, 0, 0, 0, 0, cls.whiteShader );
-	}
-	re.SetColor( NULL );
-}
-
 #endif /* CL_WIRED_DRAW_H */

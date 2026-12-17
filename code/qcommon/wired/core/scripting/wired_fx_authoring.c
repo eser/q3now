@@ -150,7 +150,7 @@ static qboolean WiredFxAuthoring_Resource( lua_State *L, int table, const char *
 		}
 		*out = (uint32_t)value;
 	} else if ( lua_isstring( L, -1 ) && resolver && resolver->resolveResource ) {
-		*out = resolver->resolveResource( type, lua_tostring( L, -1 ), resolver->userData );
+		*out = resolver->resolveResource( type, lua_tostring( L, -1 ), resolver->userData, out );
 	} else if ( lua_isnil( L, -1 ) ) *out = 0u;
 	else { lua_pop( L, 1 ); return qfalse; }
 	lua_pop( L, 1 );
@@ -276,6 +276,18 @@ static qboolean WiredFxAuthoring_Payload( lua_State *L, int table, wiredFxAction
 			FX_VEC( "radius", a->payload.light.radius, 3u, one3 ) &&
 			FX_VEC( "radiusEnd", a->payload.light.radiusEnd, 3u, a->payload.light.radius ) &&
 			FX_NUM( "intensity", 1, &a->payload.light.intensity ) &&
+			FX_NUM( "coneInner", 0, &a->payload.light.coneInner ) &&
+			FX_NUM( "coneOuter", 0, &a->payload.light.coneOuter ) &&
+			FX_NUM( "fill", 0, &a->payload.light.fill ) &&
+			FX_NUM( "bounce", 0, &a->payload.light.bounce ) &&
+			FX_NUM( "volume", 1, &a->payload.light.volume ) &&
+			FX_U32( "attenuation", 0, &a->payload.light.attenuation ) &&
+			FX_U32( "cookie", 0, &a->payload.light.cookie ) &&
+			FX_NUM( "bloomGain", 1, &a->payload.light.bloomGain ) &&
+			FX_NUM( "bloomRadius", 0, &a->payload.light.bloomRadius ) &&
+			FX_NUM( "bloomPower", 2, &a->payload.light.bloomPower ) &&
+			FX_VEC( "bloomTint", a->payload.light.bloomTint, 3u, one3 ) &&
+			FX_NUM( "forwardReach", 0, &a->payload.light.forwardReach ) &&
 			FX_NUM( "radiusJitter", 0, &a->payload.light.radiusJitter ) &&
 			FX_NUM( "lightLifetime", 0, &a->payload.light.lifetime ) &&
 			FX_NUM( "startTimeJitter", 0, &a->payload.light.startTimeJitter ) &&

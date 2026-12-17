@@ -134,6 +134,9 @@ typedef struct dlight_s {
 	vec3_t	transformed2;		// origin2 in local coordinate system
 	int		additive;			// texture detail is lost tho when the lightmap is dark
 	qboolean linear;
+	float coneCode;
+	wiredFlashBloom_t flashBloom;
+	uint32_t shadowPriority;
 #ifdef USE_PMLIGHT
 	struct litSurf_s	*head;
 	struct litSurf_s	*tail;
@@ -1716,10 +1719,12 @@ extern cvar_t	*r_forwardPlus;       // tiled (Forward+) dynamic lighting; 0 = PM
 extern cvar_t	*r_unbakeStaticLights; // extract BSP static lights into Forward+ + dim baked lightmap; 0 = off (default, byte-identical)
 #if FEAT_SHADOW_MAPPING
 extern cvar_t	*r_dlightShadows;     // omni shadows for runtime point dlights; 1 = on (default), 0 = off
+extern cvar_t *r_shadowModels, *r_dlightShadowTestHeight, *r_csm;
 extern cvar_t	*r_dlightShadowK;     // number of shadow-casting dlights (top-K brightest); 1 = single brightest (default)
 extern cvar_t	*r_dlightShadowTest; // test-only (CVAR_CHEAT): inject a synthetic dlight to verify omni shadows headless
 extern cvar_t	*r_dlightShadowTestN; // test-only (CVAR_CHEAT): how many synthetic dlights (1..4) to inject in a ring
 extern cvar_t	*r_dlightShadowCount; // diagnostic (CVAR_CHEAT): log per-frame count + peak of shadow-eligible dlights
+extern cvar_t *r_shadowCasterCull;
 extern cvar_t	*r_dlightShadowProfile; // diagnostic (CVAR_CHEAT): wall-clock the omni-shadow bake (us/frame + pass count)
 extern cvar_t	*r_dbgTemporalRepeatResolve;
 extern cvar_t	*r_dbgTemporalRepeatStore;
@@ -1747,6 +1752,7 @@ extern cvar_t	*r_vkApplePinkBarrier;
 #endif
 extern cvar_t	*r_bloomThreshold;
 extern cvar_t	*r_bloomIntensity;
+extern cvar_t	*r_opticalSpread;
 extern cvar_t	*r_bloomThresholdMode;
 extern cvar_t	*r_ext_supersample;
 //extern cvar_t	*r_ext_alpha_to_coverage;
@@ -2029,6 +2035,7 @@ void		RE_UploadCinematic( int w, int h, int cols, int rows, byte *data, int clie
 void		RE_BeginFrame( stereoFrame_t stereoFrame );
 void		RE_BeginRegistration( glconfig_t *glconfig );
 void		RE_LoadWorldMap( const mapFile_t *bsp, int worldIndex );
+qboolean wired_vk_upload_light_page( int page, const byte *rgb );
 void		R_SetWorldSlot( int worldIndex );
 qboolean   R_WorldSlotResident( int worldIndex );
 qboolean   R_UnloadWorldSlot( int worldIndex );
@@ -2330,6 +2337,7 @@ qboolean RE_SetRefEntityLocalIrradiance( uint32_t sceneEntityIndex,
 void RE_AddPolyToScene( qhandle_t hShader , int numVerts, const polyVert_t *verts, int num );
 void RE_AddLightToScene( const vec3_t org, float intensity, float r, float g, float b );
 void RE_AddAdditiveLightToScene( const vec3_t org, float intensity, float r, float g, float b );
+void RE_AddHybridLightToScene( const wiredHybridLight_t *light );
 void RE_AddLinearLightToScene( const vec3_t start, const vec3_t end, float intensity, float r, float g, float b );
 void RE_AddRibbonToScene( const ribbonDesc_t *desc );
 void RE_AddBeamToScene( const beamDesc_t *desc );
@@ -2688,18 +2696,11 @@ typedef struct {
 	float	positions[4][2];
 } rotatedPicCommand_t;
 
-typedef struct {
-	int		commandId;
-	qboolean	hasRegion;
-	float	x, y, w, h;
-} setClipRegionCommand_t;
-
 typedef enum {
 	RC_END_OF_LIST,
 	RC_SET_COLOR,
 	RC_STRETCH_PIC,
 	RC_ROTATED_PIC,
-	RC_SET_CLIP_REGION,
 	RC_DRAW_LINE,
 	RC_DRAW_SURFS,
 	RC_DRAW_BUFFER,
@@ -2765,7 +2766,6 @@ qboolean R_FrontendDistantWorldSubmission(
 	renderDistantWorldSubmission_t *outSubmission );
 
 void RE_SetColor( const float *rgba );
-void RE_SetClipRegion( const float *region );
 void RE_SetUiTransform( const refUiTransform_t *transform );
 void RE_TransformUiPoint( float *x, float *y );
 void RE_SetMSDFOutline( float outlineWidth, const float *outlineColor,

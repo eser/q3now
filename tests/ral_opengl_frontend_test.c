@@ -5,6 +5,7 @@
 #include "ral_opengl_lighting.h"
 #include "ral_opengl_world.h"
 #include "ral_opengl_product.h"
+#include "ral_bloom_chain.h"
 #include "ral_lighting_product.h"
 #include "ral_atmosphere_conformance.h"
 #include "maps/map_format_registry.h"
@@ -183,7 +184,7 @@ static ralExposureBlock_t s_lastExposureBlock;
 static qboolean s_rejectFramebuffer, s_rejectComposite;
 static float s_lastDrawUniforms[16];
 static float s_lastFullAtmosphereFar;
-static unsigned s_pbrMaterialUploads;
+static unsigned s_pbrMaterialUploads, s_surfaceLightUploads;
 static unsigned s_hdrSceneDraws, s_uiOutputDraws;
 static fakeBool_t s_srgbEnabled;
 static qboolean s_linearOutput, s_rejectEncodingQuery;
@@ -316,7 +317,10 @@ static void FakeNamedBufferSubData( fakeName_t name, fakeIntPtr_t offset,
 		if ( draw->atmosphereFroxelGrid[2] )
 			s_lastFullAtmosphereFar = draw->atmosphereColorVisibility[3];
 	}
-	if (size == 96 && data && s_buffers[name].size == sizeof(renderSkyMaterialGpuParams_t)) {
+	if (size == 288 && data && s_buffers[name].size == sizeof(renderSkyMaterialGpuParams_t)) {
+		const float *light = (const float *)data + 24;
+		if (light[3] == 64 && light[4] == 1 && fabsf(light[5] - .214041f) < .00001f
+				&& light[7] == 1.0f/4096 && light[11] == 0) ++s_surfaceLightUploads;
 		if (((const float *)data)[4] >= 0.0f) ++s_pbrMaterialUploads;
 		s_beamMaterialActive = ((const uint32_t *)data)[20] == 1u;
 		if (s_beamMaterialActive) memcpy(s_beamMaterial, data, sizeof(s_beamMaterial));
@@ -374,6 +378,12 @@ static void FakeCopyNamedBufferSubData( fakeName_t source, fakeName_t destinatio
 		s_lastCopySource = source; s_lastCopyDestination = destination;
 		s_accumulatorCopies++;
 	}
+}
+static void FakePointBinding(fakeEnum_t target, fakeName_t name) {
+	(void)target; (void)name;
+}
+static void FakePointClear(fakeName_t fbo, fakeEnum_t buffer, fakeInt_t draw, const float *value) {
+	(void)fbo; (void)buffer; (void)draw; (void)value;
 }
 static void FakeBindFramebuffer( fakeEnum_t target, fakeName_t name ) {
 	if ( target == 0x8d40u || target == 0x8ca9u ) s_drawFramebuffer = name;
@@ -755,6 +765,9 @@ static ralOpenGlProc_t FakeResolve( const char *name, void *userData ) {
 	if ( !strcmp( name, "glGetIntegerv" ) ) RETURN_PROC( FakeGetIntegerv );
 	if ( !strcmp( name, "glCreateFramebuffers" ) ) RETURN_PROC( FakeCreateNames );
 	if ( !strcmp( name, "glDeleteFramebuffers" ) ) RETURN_PROC( FakeDeleteNames );
+	if (!strcmp(name, "glNamedFramebufferDrawBuffer") || !strcmp(name, "glNamedFramebufferReadBuffer")
+		|| !strcmp(name, "glBindBuffer")) RETURN_PROC(FakePointBinding);
+	if (!strcmp(name, "glClearNamedFramebufferfv")) RETURN_PROC(FakePointClear);
 	if ( !strcmp( name, "glBindFramebuffer" ) ) RETURN_PROC( FakeBindFramebuffer );
 	if ( !strcmp( name, "glNamedFramebufferTexture" ) ) RETURN_PROC( FakeNamedFramebufferTexture );
 	if ( !strcmp( name, "glNamedFramebufferTextureLayer" ) ) RETURN_PROC( FakeNamedFramebufferTextureLayer );
@@ -926,7 +939,161 @@ static int CheckAtmosphereAllocationLifecycle( ralOpenGlCore_t *core,
 	return 0;
 }
 
+static int CheckShadowPolicy(void) {
+	const float origin[3] = {0}, moved[3] = {1,0,0};
+	wiredShadowCache_t cache = {0};
+	wiredShadowSlot_t *slot = cache.slots;
+	CHECK(WIRED_POINT_EDGE == 128);
+	float m[16], next[16];
+	for (int c=0;c<WIRED_CSM_COUNT;c++) {
+		wired_csm_matrix(m,c,origin,NULL);
+		float delta[3] = {0.001f,0,0};
+		wired_csm_matrix(next,c,delta,NULL);
+		CHECK(!memcmp(m,next,sizeof(m)));
+		CHECK(m[14] == 0.5f && m[15] == 1);
+		float radius = 192.0f*(1u << (2*c));
+		CHECK(fabsf((m[0]*m[0]+m[4]*m[4])*radius*radius-1.0f)<0.0001f);
+	}
+	CHECK(wired_shadow_plan(4,16384,1024,0).edge == 682);
+	CHECK(wired_shadow_plan(4,0,0,WIRED_SHADOW_CUBE*sizeof(float)).lights == 1);
+	CHECK(!wired_shadow_plan(4,0,0,0).lights);
+	CHECK(wired_shadow_dirty(slot,origin,100) == 63);
+	slot->validFaces = 62;
+	CHECK(wired_shadow_dirty(slot,origin,100) == 1);
+	slot->validFaces = 63;
+	CHECK(!wired_shadow_dirty(slot,origin,100));
+	CHECK(wired_shadow_dirty(slot,moved,100) == 63);
+	slot->validFaces = 63;
+	CHECK(wired_shadow_dirty(slot,moved,101) == 63);
+	wired_shadow_commit(slot,63,5);
+	CHECK(wired_shadow_dirty(slot,moved,101) == 5);
+	wired_shadow_commit(slot,5,0);
+	CHECK(!wired_shadow_dirty(slot,moved,101));
+	wiredShadowChoice_t choices[4];
+	unsigned n = 0;
+	wired_shadow_select(choices,&n,2,1,1,moved,101);
+	wired_shadow_select(choices,&n,2,2,2,origin,100);
+	wired_shadow_select(choices,&n,2,3,0.1f,origin,200);
+	CHECK(n == 2 && choices[0].id == 2);
+	wired_shadow_stabilize(choices,n,&cache);
+	CHECK(choices[0].id == 1 && choices[1].id == 2);
+
+	const wiredShadowBounds_t edge = {{8,8,-1},{9,9,1}};
+	CHECK(wired_shadow_intersects(&edge,origin,10,0));
+	CHECK(wired_shadow_intersects(&edge,origin,10,2));
+	CHECK(!wired_shadow_intersects(&edge,origin,10,1));
+	CHECK(!wired_shadow_intersects(&edge,origin,6,0));
+	const wiredShadowBounds_t outside = {{8,12,0},{30,15,2}};
+	CHECK(!wired_shadow_intersects(&outside,origin,10,0));
+	// Interleaved groups should occupy separate blocks after the static
+	// sort. Winding and triangle membership must survive the permutation.
+	{
+		float vertices[192][4] = {{0}};
+		uint32_t indices[192], seen[64] = {0};
+		wiredShadowBlocks_t world;
+		for (unsigned i = 0; i < 192; ++i) {
+			indices[i] = i;
+			vertices[i][0] = (i/3)%2 ? 8 : -8;
+			vertices[i][1] = i%3 == 1;
+			vertices[i][2] = i%3 == 2;
+		}
+		wired_shadow_build_world(&world,vertices,indices,192);
+		CHECK(world.count == 2);
+		CHECK(world.bounds[0].hi[0] == -8 && world.bounds[1].lo[0] == 8);
+		for (unsigned i = 0; i < 192; i += 3) {
+			CHECK(indices[i] < 192 && indices[i]%3 == 0);
+			CHECK(!seen[indices[i]/3]);
+			seen[indices[i]/3] = 1;
+			CHECK(indices[i+1] == indices[i]+1 && indices[i+2] == indices[i]+2);
+		}
+	}
+	wiredShadowBlocks_t blocks = {0};
+	blocks.stride = 3;
+	blocks.count = 17;
+	for ( unsigned i = 0; i < 17; i+=2 ) blocks.bounds[i] = edge;
+	for ( unsigned limit = 1; limit <= 4; limit++ ) {
+		wiredShadowRange_t ranges[4];
+		n = wired_shadow_ranges(&blocks,51,origin,10,0,limit,ranges);
+		CHECK(n && n <= limit);
+		for ( unsigned i = 0; i < 17; i+=2 ) {
+			unsigned hits = 0;
+			for ( unsigned j = 0; j < n; ++j )
+				hits += ranges[j].first <= i*3 && ranges[j].end >= i*3+3;
+			CHECK(hits == 1);
+		}
+	}
+	{
+		wiredShadowRange_t ranges[4];
+		wiredShadowBlocks_t sparse = {0};
+		sparse.stride = 3;
+		sparse.count = 32;
+		for (unsigned i=0; i<32; ++i)
+			sparse.bounds[i].lo[0] = sparse.bounds[i].hi[0] = -100;
+		sparse.bounds[0] = sparse.bounds[2] = sparse.bounds[31] = edge;
+		CHECK(wired_shadow_draw_ranges(&sparse,96,origin,10,0,2,1,ranges) == 2);
+		CHECK(ranges[0].first == 0 && ranges[0].end == 9);
+		CHECK(ranges[1].first == 93 && ranges[1].end == 96);
+		CHECK(!ranges[2].first && !ranges[2].end && !ranges[3].end);
+		sparse.stride = 513 * 3;
+		CHECK(wired_shadow_draw_ranges(&sparse,32*sparse.stride,origin,10,0,2,1,ranges) == 3);
+		CHECK(ranges[0].end == sparse.stride && ranges[1].first == 2*sparse.stride);
+	}
+	for (unsigned f=0; f<6; ++f) {
+		float m[16], eye[3]={13,-7,18}, v[4]={13,-7,18,1}, clip[4]={0};
+		v[f/2] += (f&1) ? -8 : 8;
+		v[(f/2+1)%3] += 2;
+		v[(f/2+2)%3] -= 3;
+		wired_shadow_matrix(m,eye,f);
+		for (unsigned j=0; j<4; ++j)
+			for (unsigned k=0; k<4; ++k) clip[j] += m[4*k+j]*v[k];
+		CHECK(clip[0]==2 && clip[1]==3 && clip[2]==4 && clip[3]==8);
+	}
+	return 0;
+}
+
+static int CheckHdrPolicy(void) {
+    const char *range[] = { WIRED_HDR_RANGE };
+    CHECK(strcmp(range[0], "0") == 0 && strcmp(range[1], "1") == 0);
+    CHECK(strcmp(WIRED_HDR_DEFAULT, "1") == 0);
+    const int modes[] = {1, 0, 1};
+    for (unsigned i = 0; i < sizeof(modes)/sizeof(modes[0]); ++i) {
+        const int hdr = modes[i];
+        CHECK(wired_hdr_effect(hdr, 0) == 0);
+        CHECK(wired_hdr_effect(hdr, 1) == (hdr ? 1 : 0));
+        CHECK(wired_hdr_effect(hdr, 3) == (hdr ? 3 : 0));
+        CHECK(wired_hdr_exposure(hdr, 1.4f) == (hdr ? 1.4f : 1.0f));
+    }
+    return 0;
+}
+
+static int CheckBloomChain(void) {
+    ralOptics_t o = {1.51f,12,1,{1,2,0,.28f,.43f}};
+    for (unsigned levels=1; levels<=WIRED_BLOOM_MAX_LEVELS; ++levels) {
+        wiredBloomChain_t chain;
+        o.bloom.levels = levels;
+        CHECK(wired_bloom_chain(&o,17,9,&chain));
+        CHECK(chain.count == 2*levels+1);
+        CHECK(chain.passes[1].program == WIRED_KARIS);
+        CHECK(chain.passes[1].width == 8 && chain.passes[1].height == 4);
+        unsigned ready = 1u << WIRED_BLOOM_SOURCE;
+        for (unsigned i=0; i<chain.count; ++i) {
+            const wiredBloomPass_t *pass = &chain.passes[i];
+            CHECK(pass->width && pass->height && pass->target < WIRED_BLOOM_TARGETS);
+            CHECK((ready & (1u << pass->input)) && (ready & (1u << pass->extra)));
+            CHECK(pass->target != pass->input && pass->target != pass->extra);
+            ready |= 1u << pass->target;
+        }
+        const wiredBloomPass_t *last = &chain.passes[chain.count-1];
+        CHECK(last->program == WIRED_COMPOSITE && last->extra == levels && last->target == 0);
+        CHECK(last->width == 17 && last->height == 9);
+    }
+    return 0;
+}
+
 int main( void ) {
+    CHECK(CheckShadowPolicy() == 0);
+    CHECK(CheckHdrPolicy() == 0);
+    CHECK(CheckBloomChain() == 0);
 	/* The bounded multi-world fixture exceeds the macOS main-thread stack. */
 	static renderSubmissionState_t frontend;
 	atmosphereFrameState_t atmosphere;
@@ -1283,8 +1450,8 @@ int main( void ) {
 		&decalPoolCandidate, &decalPoolReceipt,
 		&beamPoolCandidate, &beamPoolReceipt, &plan ) );
 	CHECK( plan.loweredPolygonCount == 1u && plan.loweredLightCount == 1u
-		&& plan.loweredEffectIndexCount == 33u
-		&& plan.loweredEffectBatchCount == 6u
+		&& plan.loweredEffectIndexCount == 27u
+		&& plan.loweredEffectBatchCount == 5u
 		&& plan.loweredEffectSpriteCount == 1u
 		&& plan.loweredEffectDecalCount == 1u
 		&& plan.loweredEffectRibbonCount == 1u
@@ -1357,8 +1524,8 @@ int main( void ) {
 		&& worldReceipt.surfaceLightingBindingDigest != 0u
 		&& worldReceipt.polygonCount == 1u
 		&& worldReceipt.lightCount == 1u
-		&& worldReceipt.effectIndexCount == 33u
-		&& worldReceipt.effectDrawCount == 6u
+		&& worldReceipt.effectIndexCount == 27u
+		&& worldReceipt.effectDrawCount == 5u
 		&& worldReceipt.effectSpriteDrawCount == 1u
 		&& worldReceipt.effectDecalDrawCount == 1u
 		&& worldReceipt.effectRibbonDrawCount == 1u
@@ -1374,9 +1541,9 @@ int main( void ) {
 		&& worldReceipt.texturedUiPrimitiveCount == 2u
 		&& worldReceipt.msdfUiPrimitiveCount == 1u
 		&& worldReceipt.uiDrawCount == 2u
-		&& worldReceipt.nativeDrawCount == 11u
+		&& worldReceipt.nativeDrawCount == 10u
 		&& worldReceipt.unresolvedCount == 0u
-		&& s_gl.drawCount == 11u && s_gl.textureUploadCount == 0u
+		&& s_gl.drawCount == 10u && s_gl.textureUploadCount == 0u
 		&& s_gl.boundTextureByUnit[1] == 0u
 		&& s_gl.boundTextureByUnit[2]
 			== lightingReceipt.textureNames[0]
@@ -1385,14 +1552,14 @@ int main( void ) {
 		&& s_gl.boundTextureByUnit[4]
 			== lightingReceipt.textureNames[2] );
 	worldExact = worldReceipt;
-	/* This fixture emits world, polygon/light/sprite/decal/ribbon/beam,
+	/* This fixture emits world, polygon/sprite/decal/ribbon/beam,
 	 * then two entities and UI. Verify geometry offsets and native blending:
 	 * additive primitives must preserve texture and lifetime alpha. */
-	CHECK( s_firstDrawCount == 11u );
-	CHECK( s_firstDraws[3].count == 6 && s_firstDraws[3].offset == 9u * sizeof(uint32_t) );
-	CHECK( s_firstDraws[5].count == 6 && s_firstDraws[5].offset == 21u * sizeof(uint32_t) );
-	CHECK( s_firstDraws[3].source == 0x0302u && s_firstDraws[3].destination == 1u );
-	CHECK( s_firstDraws[5].source == 0x0302u && s_firstDraws[5].destination == 1u );
+	CHECK( s_firstDrawCount == 10u && s_surfaceLightUploads >= 1u );
+	CHECK( s_firstDraws[2].count == 6 && s_firstDraws[2].offset == 3u * sizeof(uint32_t) );
+	CHECK( s_firstDraws[4].count == 6 && s_firstDraws[4].offset == 15u * sizeof(uint32_t) );
+	CHECK( s_firstDraws[2].source == 0x0302u && s_firstDraws[2].destination == 1u );
+	CHECK( s_firstDraws[4].source == 0x0302u && s_firstDraws[4].destination == 1u );
 	CHECK( RalOpenGl_WorldReceiptExact( &worldReceipt, &worldExact ) );
 	worldExact.nativeDrawCount++;
 	CHECK( !RalOpenGl_WorldReceiptExact( &worldReceipt, &worldExact ) );
@@ -1465,7 +1632,7 @@ int main( void ) {
 		&& productReceipt.plan.loweredUiPrimitiveCount == 2u
 		&& productReceipt.plan.loweredPolygonCount == 1u
 		&& productReceipt.plan.loweredLightCount == 1u
-		&& productReceipt.native.nativeDrawCount == 13u
+		&& productReceipt.native.nativeDrawCount == 12u
 		&& productReceipt.native.effectDecalDrawCount == 1u
 		&& productReceipt.native.effectBeamDrawCount == 1u
 		&& productReceipt.native.distantWorldCandidateCount == 1u
@@ -1497,7 +1664,7 @@ int main( void ) {
 		&& productReceipt.unresolvedCount == 0u
 		&& productReceipt.fallbackCount == 0u
 		&& productReceipt.fatalCount == 0u
-		&& s_gl.drawCount == 12u && s_gl.textureUploadCount == 2u
+		&& s_gl.drawCount == 11u && s_gl.textureUploadCount == 2u
 		&& s_gl.dispatchCount == 10u && s_gl.barrierCount == 8u
 		&& productReceipt.postprocessDrawCount == 1u
 		&& productReceipt.exposureDispatchCount == 0u && s_compositeCount == 1u

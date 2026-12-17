@@ -24,6 +24,9 @@ cl_wired_text.h — Unified text rendering API
 /* Bootstrap MSDF fonts.  Call from CL_InitRenderer(). */
 void  Text_Init( void );
 
+// Text_Draw uses y as the vertical center of a single line of glyphs.
+#define WIRED_TEXT_CENTER_Y (1 << 2)
+
 /* ── core API ──────────────────────────────────────────────────────── */
 
 void  Text_Draw( const char *text, float x, float y, int fontId,

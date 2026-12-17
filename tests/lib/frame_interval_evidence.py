@@ -122,3 +122,36 @@ def completed_frame_intervals(messages: Sequence[str], minimum_seconds: float = 
     summary.update(frames=end[1], final_bucket_frames=frames[ordered[-1]],
                    duration_seconds=summary["total_ns"] / 1e9)
     return summary
+
+
+def exact_frame_intervals(messages: Sequence[str]) -> list[int]:
+    """Verify the raw chunks against the independently accumulated counters."""
+    messages = [m.strip() for m in messages]
+    summary = completed_frame_intervals(messages)
+    samples, chunk = [], []
+    bucket = None
+    for line in messages:
+        block = INTERVALS.fullmatch(line)
+        if block:
+            if bucket is not None:
+                raise EvidenceError("unfinished sample bucket")
+            bucket, count, _, total, peak, over = map(int, block.groups()[:6])
+            bins = list(map(int, block[7].split(',')))
+        elif line.startswith("frame samples "):
+            match = re.fullmatch(r"frame samples v1: bucket=(\d+) first=(\d+) ns=([0-9]+(?:,[0-9]+)*)", line)
+            if not match or int(match[1]) != bucket or int(match[2]) != len(chunk):
+                raise EvidenceError("missing, duplicated or unordered samples")
+            chunk.extend(map(int, match[3].split(',')))
+        elif FRAME_TRACE.fullmatch(line):
+            histogram = [0] * 33
+            for ns in chunk:
+                histogram[min(32, ns // 250000)] += 1
+            if (len(chunk) != count or sum(chunk) != total or max(chunk, default=0) != peak
+                    or any(ns <= 0 for ns in chunk) or bins != histogram
+                    or sum(ns > 4000000 for ns in chunk) != over):
+                raise EvidenceError("sample data disagrees with frame counters")
+            samples.extend(chunk)
+            bucket, chunk = None, []
+    if len(samples) != summary["count"]:
+        raise EvidenceError("incomplete exact frame evidence")
+    return samples

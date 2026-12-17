@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "../render/ral/core/ral_frame_timeline.h"
 #include "web_main.h"
 
 #include "../qcommon/q_shared.h"
@@ -24,6 +25,8 @@ static wiredWebClientReceipt_t s_client = {
 	WIRED_WEB_CLIENT_SCHEMA_VERSION, WIRED_WEB_CLIENT_IDLE, 0u, 0.0
 };
 static qboolean s_comInitialized;
+static double s_nextFrameMs;
+static int s_frameLimit;
 static uint64_t s_webSurfaceGeneration;
 #ifdef __EMSCRIPTEN__
 uint32_t WiredWebUi_TextReceipt( void );
@@ -138,19 +141,52 @@ EMSCRIPTEN_KEEPALIVE int WiredWeb_ClientStart( void ) {
 	s_client.schemaVersion = WIRED_WEB_CLIENT_SCHEMA_VERSION;
 	s_client.status = WIRED_WEB_CLIENT_RUNNING;
 	s_client.frameCount = 0u;
+	s_nextFrameMs = 0.0;
+	s_frameLimit = 0;
 	s_client.lastFrameTimeMs = 0.0;
 	return 1;
 }
 
-EMSCRIPTEN_KEEPALIVE int WiredWeb_ClientFrame( double frameTimeMs ) {
+static int wired_web_tick( double frameTimeMs, int depth ) {
 	if ( s_client.status != WIRED_WEB_CLIENT_RUNNING
 			|| !isfinite( frameTimeMs ) || frameTimeMs < 0.0
 			|| ( s_client.frameCount != 0u
 				&& frameTimeMs < s_client.lastFrameTimeMs ) ) return 0;
-	Com_Frame( qfalse );
+	// requestAnimationFrame owns the browser thread. Skip early callbacks
+	// instead of blocking input and compositing in the native wait loop.
+	const int limit = wired_client_frame_limit();
+	if ( limit > 0 ) {
+		const double period = 1000.0 / limit;
+		if ( limit != s_frameLimit || frameTimeMs >= s_nextFrameMs + period )
+			s_nextFrameMs = frameTimeMs;
+		// A slightly early refresh should not turn two 16.7 ms frames into
+		// a 25/8 ms pair at 120 Hz. Advance from the deadline, never from
+		// the early callback, so this tolerance cannot accumulate.
+		// With outstanding canvas work, suppress early admission. JS must
+		// yield to the next callback, never poll a GPU fence synchronously.
+		const int periodUs = (int)( period * 1000.0 );
+		const int earlyUs = (int)fmin( periodUs * 0.125, 2000.0 );
+		const double tolerance = ( periodUs - wired_ral_frame_interval_us(
+			periodUs - earlyUs, periodUs, depth > 0 ) ) / 1000.0;
+		if ( frameTimeMs + tolerance < s_nextFrameMs ) return 1;
+		s_nextFrameMs += period;
+	}
+	s_frameLimit = limit;
+#ifdef __EMSCRIPTEN__
+	wired_webgpu_canvas_depth( depth );
+#endif
+	Com_Frame( qtrue );
 	s_client.frameCount++;
 	s_client.lastFrameTimeMs = frameTimeMs;
 	return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE int WiredWeb_ClientFrame( double frameTimeMs ) {
+	return wired_web_tick( frameTimeMs, -1 );
+}
+
+EMSCRIPTEN_KEEPALIVE int WiredWeb_ClientFrameQueued( double frameTimeMs, int depth ) {
+	return wired_web_tick( frameTimeMs, depth );
 }
 
 EMSCRIPTEN_KEEPALIVE void WiredWeb_ClientShutdown( void ) {

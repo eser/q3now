@@ -720,8 +720,9 @@ static void SVC_Status( const netadr_t *from ) {
 		if ( cl->state >= CS_CONNECTED ) {
 
 			playerState_t *ps = SV_GameClientNum( i );
+			// Legacy getstatus accepts non-negative pings only (including zero for bots).
 			int playerLength = Com_sprintf( player, sizeof( player ), "%i %i \"%s\"\n",
-				ps->persistant[ PERS_SCORE ], cl->ping, cl->name );
+				ps->persistant[ PERS_SCORE ], MAX( 0, cl->ping ), cl->name );
 
 			if ( statusLength + playerLength >= MAX_PACKETLEN-4 )
 				break; // can't hold any more
@@ -897,36 +898,15 @@ Updates the cl->ping variables
 static void SV_CalcPings( void ) {
 	for ( int i = 0; i < sv.maxclients; i++ ) {
 		client_t *cl = &svs.clients[i];
-		if ( cl->state != CS_ACTIVE ) {
-			cl->ping = 999;
+		if ( cl->state != CS_ACTIVE || !cl->gentity ) {
+			cl->ping = WIRED_PING_UNKNOWN;
 			continue;
 		}
-		if ( !cl->gentity ) {
-			cl->ping = 999;
-			continue;
-		}
-		if ( cl->netchan.remoteAddress.type == NA_BOT ) {
-			cl->ping = 0;
-			continue;
-		}
-
-		int total = 0;
-		int count = 0;
-		for ( int j = 0 ; j < PACKET_BACKUP ; j++ ) {
-			if ( cl->frames[j].messageAcked == 0 ) {
-				continue;
-			}
-			int delta = cl->frames[j].messageAcked - cl->frames[j].messageSent;
-			count++;
-			total += delta;
-		}
-		if (!count) {
-			cl->ping = 999;
-		} else {
-			cl->ping = total/count;
-			if ( cl->ping > 999 ) {
-				cl->ping = 999;
-			}
+		cl->ping = WIRED_PING_UNKNOWN;
+		if ( cl->netchan.remoteAddress.type != NA_BOT && SV_ClientTransportAccepted( cl ) ) {
+			transport_t *link = transport_for_handle( cl->quic_conn );
+			int rtt = link->get_ping ? link->get_ping( cl->quic_conn ) : -1;
+			cl->ping = wired_ping_resolve( &cl->pingWindow, rtt );
 		}
 
 		// let the game dll know about the ping

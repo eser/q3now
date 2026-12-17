@@ -2652,7 +2652,9 @@ static int wn_get_ping( conn_handle_t conn )
 	if ( !cnx )
 		return -1;
 	picoquic_get_default_path_quality( cnx, &q );
-	return (int)( q.rtt / 1000 );
+	// Ignore the initial RTT estimate until a path sample exists.
+	if ( !q.rtt_sample || !q.rtt ) return -1;
+	return (int)( (q.rtt + 500) / 1000 );
 }
 
 static float wn_get_loss( conn_handle_t conn )

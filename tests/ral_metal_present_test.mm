@@ -4228,7 +4228,7 @@ CHECK( MaterialVertexAlphaPixels() == 0 );
 	CHECK( RalMetal_PresentRequestCapture( present ) );
 	CHECK( !RalMetal_PresentRequestCapture( present ) );
 	const ralBloomSettings_t uiBloom = {1u, 2u, 0u, 0.0f, 2.0f};
-	CHECK( RalMetal_PresentSetBloom( present, &uiBloom ) );
+	CHECK( RalMetal_PresentSetBloom( present, &uiBloom, 1.0f ) );
 	CHECK( RalMetal_PresentClearAndSubmit( present, &coreReceipt, &layerReceipt,
 		&drawableReceipt, &frontend, sdrClear, 75u, &presentReceipt ) );
 	captureRgb = RalMetal_PresentCaptureRgb( present, &captureWidth, &captureHeight );
@@ -4314,7 +4314,7 @@ CHECK( MaterialVertexAlphaPixels() == 0 );
 	}
 	CHECK( RenderSubmission_EndFrame( &frontend, 75u, &submissionReceipt ) );
 	const ralBloomSettings_t noBloom = {0u, 2u, 0u, .32f, .5f};
-	CHECK( RalMetal_PresentSetBloom( present, &noBloom ) );
+	CHECK( RalMetal_PresentSetBloom( present, &noBloom, 0.0f ) );
 	/* Loading UI between scene frames must not attempt to draw the live
 	 * persistent decal/beam/particle pools without a camera. The following
 	 * scene still checks that those pools survived this viewless frame. */

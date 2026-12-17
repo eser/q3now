@@ -97,7 +97,7 @@ python3 "$WATCHDOG" --timeout 90 --kill-after 15 --cwd "$(dirname "$ENGINE")" --
   +set r_pinShaderTime 1.0 \
   +set r_pinFrameTime 1.0 \
   +set con_notifytime 0 \
-  +set cg_draw2D 0 \
+  +set cg_drawHUD 0 \
   +exec lava-sanctum-camera-probe.cfg
 
 for id in a b c d e f g h i j; do

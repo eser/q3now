@@ -67,10 +67,10 @@ for backend in ${BACKENDS:-metal vulkan}; do
     while IFS=$'\t' read -r source name layer; do
       case "$layer" in
         menu)
-          printf 'wui_push %s animated\n' "$name"
+          printf 'wui_push %s\n' "$name"
           ;;
         popup)
-          printf 'wui_push main animated\nwait 8\nwui_popup %s\n' "$name"
+          printf 'wui_push main\nwait 8\nwui_popup %s\n' "$name"
           ;;
         *) continue ;;
       esac

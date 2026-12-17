@@ -52,6 +52,10 @@ profile can cross the native/WASM seam once at registration time.
 #define WIRED_FX_PROFILE_ROCKET_LAYERED_UNDERWATER 27u
 #define WIRED_FX_PROFILE_GRENADE_LAYERED_EXPLOSION 28u
 #define WIRED_FX_PROFILE_CINEMATIC_LENS_FLARE 29u
+#define WIRED_FX_PROFILE_ENERGY_FLASH 30u
+#define WIRED_FX_PROFILE_PLASMA_FLASH 31u
+#define WIRED_FX_PROFILE_GAUNTLET_FLASH 32u
+#define WIRED_FX_PROFILE_LIGHTNING_FLASH 33u
 
 typedef enum {
 	WIRED_FX_ACTION_LIGHT = 0,
@@ -128,6 +132,11 @@ typedef struct {
 	float radiusEnd[3];
 	float intensity;
 	float radiusJitter;
+	/* Forward extension of a flash along the event's normalized Z axis. */
+	float forwardReach;
+	float coneInner, coneOuter, fill, bounce, volume;
+	uint32_t attenuation, cookie;
+	float bloomGain, bloomRadius, bloomPower, bloomTint[3];
 	/* Optional presentation lifetime. Zero inherits the profile duration. */
 	float lifetime;
 	/* Optional backdated start, shared with sprite timing for legacy
@@ -138,6 +147,25 @@ typedef struct {
 	uint32_t radiusJitterSteps;
 	uint32_t startTimeJitterSteps;
 } wiredFxLightAction_t;
+
+typedef struct {
+	float centerScale[4], tintPower[4];
+} wiredFlashBloom_t;
+
+// temporal_resolve.comp reserves the low byte for quality settings.
+static inline uint32_t wired_flash_temporal_mask( const wiredFlashBloom_t *flash ) {
+	const float *uv = flash->centerScale;
+	if ( !(uv[0] >= 0 && uv[0] <= 1 && uv[1] >= 0 && uv[1] <= 1 && uv[3] >= 1) ) return 0;
+	return ((uint32_t)(uv[0] * 255 + .5f) << 8) | ((uint32_t)(uv[1] * 255 + .5f) << 16)
+		| ((uint32_t)(255 / uv[3] + .5f) << 24);
+}
+
+typedef struct {
+	float origin[3], direction[3], color[3], radius;
+	float coneCode;
+	uint32_t shadowPriority;
+	wiredFlashBloom_t bloom;
+} wiredHybridLight_t;
 
 typedef struct {
 	uint32_t particleClass;

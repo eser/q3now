@@ -364,7 +364,7 @@ fn main_1() {
             radius = _e333;
             let _e334 = li;
             let _e339 = unnamed_2.lights[_e334].posRadius2_[3u];
-            if (_e339 != 0f) {
+            if (_e339 > 0.5f) {
                 let _e341 = li;
                 let _e345 = unnamed_2.lights[_e341].posRadius2_;
                 lp2_ = _e345.xyz;

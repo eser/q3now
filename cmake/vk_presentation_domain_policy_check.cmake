@@ -80,17 +80,23 @@ forbid_text(VK
 	"frameDst->invResX     = ( glConfig.vidWidth"
 	"presentation-sized particle depth sampling")
 
-# MAIN is entered three ways: initial clear, scene-depth LOAD resume, and
-# Forward+ LOAD resume.  All three must restore the same render domain; unit
-# scale at either resume separates additive model parts from opaque geometry.
+# Initial clear and mid-scene LOAD resume share the render domain.
+# Terminal depth consumers must not start another full-resolution pass.
+require_text(VK "if ( passWasOpen && resumeScene ) vk_scene_pass_reopen();"
+	"conditional scene-depth resume")
+require_text(VK "vk_scene_depth_copy_internal( qfalse, qtrue, qfalse );"
+	"terminal tonemap snapshot")
+require_text(VK "vk_scene_depth_copy_internal( qtrue, qfalse, qfalse );"
+	"terminal history snapshot")
+forbid_text(VK "wired.forwardplus-resume" "empty Forward+ resume")
 require_text(VK
 	"static void vk_set_main_render_domain( void )"
 	"shared MAIN render-domain helper")
 string(REGEX MATCHALL "vk_set_main_render_domain\\(\\)" MAIN_DOMAIN_CALLS "${VK}")
 list(LENGTH MAIN_DOMAIN_CALLS MAIN_DOMAIN_CALL_COUNT)
-if(NOT MAIN_DOMAIN_CALL_COUNT EQUAL 3)
+if(NOT MAIN_DOMAIN_CALL_COUNT EQUAL 2)
 	message(FATAL_ERROR
-		"Vulkan presentation-domain policy requires exactly three MAIN-domain entries; found ${MAIN_DOMAIN_CALL_COUNT}")
+		"Vulkan presentation-domain policy requires exactly two MAIN-domain entries; found ${MAIN_DOMAIN_CALL_COUNT}")
 endif()
 forbid_text(VK
 	"vk.renderPassIndex = RENDER_PASS_MAIN; // still in \"main\" context for pipeline compatibility\n\t\tvk.renderWidth = glConfig.vidWidth;\n\t\tvk.renderHeight = glConfig.vidHeight;\n\t\tvk.renderScaleX = vk.renderScaleY = 1.0f;"

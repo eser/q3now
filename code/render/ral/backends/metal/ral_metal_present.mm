@@ -2,10 +2,12 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "ral_metal_present.h"
+#include "../../core/ral_display_feedback.h"
 #include "ral_metal_fragment_bindings.h"
 #include "ral_metal_encoder_value.h"
 #include "ral_metal_upload_cache.h"
 #include "ral_metal_timing.h"
+#include "../../core/ral_presentation_policy.h"
 #include <float.h>
 #include "ral_beam_geometry.h"
 #include "ral_metal_internal.h"
@@ -29,6 +31,7 @@ extern "C" {
 #include "ral_particle_contract.h"
 #include "ral_lighting_composition.h"
 #include "render_submission.h"
+#include "render_iqm_preview.h"
 #include "render_submission_material.h"
 #include "render_material_stage_gpu.h"
 #include "render_submission_model.h"
@@ -69,7 +72,7 @@ typedef struct {
 	ralMaterialRuntimeResource_t runtimeResource;
 } ralMetalMaterialCacheEntry_t;
 
-#define RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW 4u
+#define RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW WIRED_SURFACE_LIGHT_LIMIT
 #define RAL_METAL_SKY_TRANSMITTANCE_WIDTH 256u
 #define RAL_METAL_SKY_TRANSMITTANCE_HEIGHT 64u
 #define RAL_METAL_SKY_MULTISCATTER_SIZE 32u
@@ -168,10 +171,20 @@ struct ralMetalPresent_s {
 	id<MTLDepthStencilState> uiDepthDisabledState;
 	ralMetalAtmosphere_t *atmosphereGpu;
 	id<MTLComputePipelineState> lensVisibilityPipeline;
-	id<MTLBuffer> atmosphereFallback;
+	id<MTLBuffer> atmosphereFallback, pointVertices, pointIndices;
+	id<MTLTexture> pointDepth;
+	id<MTLRenderPipelineState> pointPipeline;
+	id<MTLDepthStencilState> pointTest;
+	wiredShadowParams_t shadowParams;
+	uint64_t pointWorld;
+	uint32_t pointRevision[WIRED_SHADOW_TILES];
+	id<MTLCounterSampleBuffer> shadowSamples;
+	id<MTLCommandBuffer> shadowCommand;
+	bool shadowChecked;
 	qboolean atmosphereHistoryValid;
 	qboolean atmosphereHistoryParity;
 	ralSkyEnvironmentRuntimeState_t skyRuntime;
+	wiredSkyWork_t skyWork;
 	ralSkyRadianceState_t skyRadianceState;
 	ralSkyRadianceReceipt_t skyRadianceReceipt;
 	ralSkyRadianceConsumerReceipt_t skyRadianceConsumer;
@@ -319,6 +332,13 @@ qboolean effectParity;
 	uint32_t nextReadbackSlot;
 	uint64_t lastReadbackGeneration;
 	ralMetalGpuTiming_t gpuTiming;
+	wired_ral_frame_pressure_t pressure;
+	id<MTLSharedEvent> progress;
+	NSMutableData *displaySample;
+	id<MTLCommandBuffer> frameCommands[2];
+	unsigned nextFrameCommand;
+	uint64_t lastSignal, previousDisplay;
+	uint32_t displaySerial;
 	uint8_t lastReadbackBytes[8];
 	uint32_t lastReadbackByteCount;
 	qboolean lastReadbackReady;
@@ -341,6 +361,7 @@ qboolean effectParity;
 	ralMetalExposure_t *exposure;
 	ralExposureSettings_t exposureSettings;
 	ralBloomSettings_t bloomSettings;
+	float opticalSpread;
 	ralMetalBloom_t *bloom;
 	ralMetalSmaa_t *smaa;
 	int smaaQuality;
@@ -611,6 +632,7 @@ typedef struct {
 	qboolean depthHack;
 	qboolean minLight;
 	qboolean useVertexColor;
+	qhandle_t normalMap, ormMap;
 	qboolean primitiveBeam;
 	float beamUv[4];
 	float modelAxes[3][4];
@@ -626,6 +648,7 @@ typedef struct {
 	qboolean legacyLightGrid;
 	float localSh[4][3];
 	qboolean receivesDirectLight;
+	qboolean paintMask;
 	float boundsCenter[3];
 	float boundsRadius;
 	qboolean motion;   /* writes its object velocity into the TAA effect mask instead of invalidating the history */
@@ -703,6 +726,11 @@ static qboolean ReapReadbackRing( ralMetalPresent_t *present, qboolean waitAll )
                     const double commit = present->readbackCommitTimes[slot];
                     if ( isfinite( commit ) && commit > 0.0 && start >= commit
                             && end - commit < 86400.0 ) {
+                        const double acquire = present->readbackAcquireEndTimes[slot]
+                            - present->readbackAcquireBeginTimes[slot];
+                        wired_ral_frame_pressure_sample( &present->pressure,
+                            (uint64_t)( execution * 1e9 ), (uint64_t)( ( start - commit ) * 1e9 ),
+                            acquire > 0.0 && acquire < 86400.0 ? (uint64_t)( acquire * 1e9 ) : 0 );
                         ++present->gpuTiming.timelineSampleCount;
                         present->gpuTiming.commitToStartNanoseconds +=
                             (uint64_t)( ( start - commit ) * 1e9 + 0.5 );
@@ -814,7 +842,7 @@ static qboolean BuildUiVertices( const renderSubmissionState_t *frontend,
 			uvs[2][0] = 1.0f; uvs[2][1] = 1.0f;
 			uvs[3][0] = 0.0f; uvs[3][1] = 1.0f;
 		}
-		if ( primitive->material == INT_MAX ) {
+		if ( primitive->material == WIRED_UI_BACKDROP_MATERIAL ) {
 			uvs[0][0] = 0.0f; uvs[0][1] = 0.0f;
 			uvs[1][0] = 1.0f; uvs[1][1] = 0.0f;
 			uvs[2][0] = 1.0f; uvs[2][1] = 1.0f;
@@ -1373,18 +1401,8 @@ static uint32_t MetalTextureMipLevelCount( uint32_t width, uint32_t height,
 
 static qhandle_t MaterialStageHandleAtTime(
 		const renderMaterialStageSnapshot_t *stage, float timeSeconds ) {
-	uint32_t frame;
-	if ( !stage || !stage->animationFrameCount
-			|| !isfinite( stage->animationFrequency )
-			|| stage->animationFrequency <= 0.0f )
-		return stage ? stage->material : 0;
-	frame = (uint32_t)fmaxf( floorf( fmaxf( timeSeconds, 0.0f )
-		* stage->animationFrequency ), 0.0f );
-	if ( stage->animationLooping ) frame %= stage->animationFrameCount;
-	else if ( frame >= stage->animationFrameCount )
-		frame = stage->animationFrameCount - 1u;
-	return stage->animationMaterials[frame] > 0
-		? stage->animationMaterials[frame] : stage->material;
+	const qhandle_t image = wired_stage_image(stage, timeSeconds);
+	return image > 0 || !stage ? image : stage->material;
 }
 
 static qboolean UiMaterial( ralMetalPresent_t *present,
@@ -2120,91 +2138,17 @@ static void EntityBatchBounds( const ralMetalWorldVertex_t *vertices,
 	batch->receivesDirectLight = qtrue;
 }
 
-static float MetalSrgbChannelToLinear( float value ) {
-	value = fmaxf( value, 0.0f );
-	return value <= 0.04045f ? value / 12.92f
-		: powf( ( value + 0.055f ) / 1.055f, 2.4f );
-}
-
-static float DirectLightDistanceSquared( const renderLightCommand_t *light,
-		const float point[3], float closest[3] ) {
-	float segment[3], relative[3], denominator = 0.0f, projection = 0.0f;
-	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-		segment[axis] = light->end[axis] - light->origin[axis];
-		relative[axis] = point[axis] - light->origin[axis];
-		denominator += segment[axis] * segment[axis];
-		projection += relative[axis] * segment[axis];
-	}
-	projection = light->hasEnd && denominator > 0.000001f
-		? fminf( 1.0f, fmaxf( 0.0f, projection / denominator ) ) : 0.0f;
-	float distanceSquared = 0.0f;
-	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-		closest[axis] = light->origin[axis] + segment[axis] * projection;
-		const float delta = point[axis] - closest[axis];
-		distanceSquared += delta * delta;
-	}
-	return distanceSquared;
-}
-
 static uint32_t PopulateDirectLights( const renderSubmissionState_t *frontend,
 		const float boundsCenter[3], float boundsRadius,
 		ralMetalWorldMaterialParams_t *params ) {
-	const renderPolyCommand_t *polygons;
-	const polyVert_t *vertices;
-	const renderLightCommand_t *lights;
-	uint32_t polygonCount, vertexCount, lightCount;
-	float selectedScore[RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW] = { 0.0f };
-	const renderLightCommand_t *selected[RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW]
-		= { NULL };
-	if ( !frontend || !boundsCenter || !params
-			|| !RenderSubmission_EffectSnapshots( frontend, &polygons,
-				&polygonCount, &vertices, &vertexCount, &lights, &lightCount ) )
-		return 0u;
-	(void)polygons; (void)polygonCount; (void)vertices; (void)vertexCount;
-	for ( uint32_t lightIndex = 0u; lightIndex < lightCount; ++lightIndex ) {
-		const renderLightCommand_t *light = &lights[lightIndex];
-		float closest[3], distanceSquared, reach, luminance, score;
-		uint32_t insertion = RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW;
-		if ( !( light->sourceFlags & RAL_LIGHT_CONTRIBUTE_DIRECT )
-				|| !isfinite( light->intensity ) || light->intensity <= 0.0f )
-			continue;
-		distanceSquared = DirectLightDistanceSquared( light, boundsCenter, closest );
-		reach = light->intensity + fmaxf( boundsRadius, 0.0f );
-		if ( distanceSquared > reach * reach ) continue;
-		luminance = 0.2126f * fmaxf( light->color[0], 0.0f )
-			+ 0.7152f * fmaxf( light->color[1], 0.0f )
-			+ 0.0722f * fmaxf( light->color[2], 0.0f );
-		score = luminance * light->intensity
-			/ fmaxf( distanceSquared, 1.0f );
-		for ( uint32_t slot = 0u; slot < RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW;
-				++slot ) if ( !selected[slot] || score > selectedScore[slot] ) {
-			insertion = slot; break;
-		}
-		if ( insertion == RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW ) continue;
-		for ( uint32_t slot = RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW - 1u;
-				slot > insertion; --slot ) {
-			selected[slot] = selected[slot - 1u];
-			selectedScore[slot] = selectedScore[slot - 1u];
-		}
-		selected[insertion] = light;
-		selectedScore[insertion] = score;
-	}
-	uint32_t selectedCount = 0u;
-	for ( uint32_t slot = 0u; slot < RAL_METAL_MAX_DIRECT_LIGHTS_PER_DRAW;
-			++slot ) {
-		const renderLightCommand_t *light = selected[slot];
-		if ( !light ) break;
-		for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-			params->directLightPositionRadius[slot][axis] = light->origin[axis];
-			params->directLightColorFalloff[slot][axis] =
-				MetalSrgbChannelToLinear( light->color[axis] );
-			params->directLightEndLinear[slot][axis] = light->end[axis];
-		}
-		params->directLightPositionRadius[slot][3] = light->intensity;
-		params->directLightColorFalloff[slot][3] =
-			1.0f / ( light->intensity * light->intensity );
-		params->directLightEndLinear[slot][3] = light->hasEnd ? 1.0f : 0.0f;
-		selectedCount++;
+	wiredSurfaceSelection_t selection;
+	wiredSurfaceLights_t packed;
+	uint32_t selectedCount = wired_surface_lights( frontend, boundsCenter, boundsRadius, &selection );
+	wired_pack_selection( &selection, selectedCount, &packed );
+	for ( uint32_t i = 0; i < selectedCount; ++i ) {
+		memcpy( params->directLightPositionRadius[i], packed.lights[i].position, sizeof(float) * 4 );
+		memcpy( params->directLightColorFalloff[i], packed.lights[i].radiance, sizeof(float) * 4 );
+		memcpy( params->directLightEndLinear[i], packed.lights[i].endpoint, sizeof(float) * 4 );
 	}
 	params->directLightMeta[0] = selectedCount;
 	return selectedCount;
@@ -2375,12 +2319,14 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 					|| !model.normals ) {
 				( *outUnresolvedCount )++; continue;
 			}
+			const bool singleMesh = model.format == RENDER_MODEL_IQM && (entity->renderfx & WIRED_RF_IQM_SURFACE);
+			const uint32_t drawCount = singleMesh ? (uint32_t)((uint32_t)entity->skinNum < model.batchCount) : model.batchCount;
 			if ( model.vertexCount > RENDER_SUBMISSION_MAX_WORLD_VERTICES - vertexCount
 					|| model.indexCount > RENDER_SUBMISSION_MAX_WORLD_INDICES - indexCount
-					|| model.batchCount > RENDER_SUBMISSION_MAX_WORLD_BATCHES - batchCount )
+					|| drawCount > RENDER_SUBMISSION_MAX_WORLD_BATCHES - batchCount )
 				return qfalse;
 			vertexCount += model.vertexCount; indexCount += model.indexCount;
-			batchCount += model.batchCount; ( *outModelCount )++;
+			batchCount += drawCount; ( *outModelCount )++;
 		} else if ( entity->reType == RT_SPRITE || entity->reType == RT_BEAM ) {
 			if ( entity->reType == RT_BEAM ) {
 				const float x = entity->oldorigin[0] - entity->origin[0];
@@ -2453,7 +2399,7 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 			uint32_t frame = entity->frame < 0 ? 0u : (uint32_t)entity->frame % model.frameCount;
 			uint32_t oldFrame = entity->oldframe < 0 ? frame
 				: (uint32_t)entity->oldframe % model.frameCount;
-			float oldWeight = entity->backlerp, newWeight = 1.0f - oldWeight;
+			float oldWeight = entity->backlerp;
 			float modelViewOrigin[4] = { 0, 0, 0, 1 };
 			float delta[3], axisScale = 1.0f;
 			for ( unsigned axis = 0; axis < 3; ++axis )
@@ -2467,25 +2413,12 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 				modelViewOrigin[axis] = DotProduct( delta, entity->axis[axis] ) * axisScale;
 			for ( uint32_t vertexIndex = 0u; vertexIndex < model.vertexCount; ++vertexIndex ) {
 				float local[3], localNormal[3], world[3];
-				for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-					float current = model.positions[((size_t)frame * model.vertexCount
-						+ vertexIndex ) * 3u + axis];
-					float old = model.positions[((size_t)oldFrame * model.vertexCount
-						+ vertexIndex ) * 3u + axis];
-					local[axis] = current * newWeight + old * oldWeight;
-					current = model.normals[((size_t)frame * model.vertexCount
-						+ vertexIndex ) * 3u + axis];
-					old = model.normals[((size_t)oldFrame * model.vertexCount
-						+ vertexIndex ) * 3u + axis];
-					localNormal[axis] = current * newWeight + old * oldWeight;
-				}
+				wired_model_lerp( &model, frame, oldFrame, oldWeight, vertexIndex, local, localNormal );
 				for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
 					world[axis] = entity->origin[axis] + entity->axis[0][axis] * local[0]
 						+ entity->axis[1][axis] * local[1] + entity->axis[2][axis] * local[2];
 				}
-				color4ub_t vertexColor;
-				memset( vertexColor.rgba, 255, sizeof( vertexColor.rgba ) );
-				if ( model.colors ) vertexColor = model.colors[vertexIndex];
+				const color4ub_t vertexColor = wired_model_vertex_color( &model, vertexIndex );
 				EntityVertex( &(*outVertices)[vertexBase + vertexIndex], &view, world,
 					model.texCoords[vertexIndex * 2u], model.texCoords[vertexIndex * 2u + 1u],
 					vertexColor );
@@ -2498,6 +2431,7 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 			for ( uint32_t index = 0u; index < model.indexCount; ++index )
 				(*outIndices)[indexBase + index] = vertexBase + model.indices[index];
 			for ( uint32_t batchIndex = 0u; batchIndex < model.batchCount; ++batchIndex ) {
+				if ( !wired_model_surface_selected( &model, entity, batchIndex ) ) continue;
 				ralMetalEntityBatch_t *batch = &(*outBatches)[batchBase++];
 				const renderModelBatch_t *modelBatch = &model.batches[batchIndex];
 				for ( unsigned axis = 0; axis < 3; ++axis )
@@ -2520,6 +2454,19 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 				EntityBatchMaterial( frontend,
 					RenderSubmission_EntityBatchMaterial( frontend, &commands[i],
 						&model.batches[batchIndex] ), batch );
+				// A character atlas replaces albedo only. Powerup shaders replace the material.
+				if ( wired_model_uses_maps( &model, entity, modelBatch, batch->material ) ) {
+					batch->normalMap = modelBatch->normalMap;
+					batch->ormMap = modelBatch->ormMap;
+					if ( batch->ormMap ) batch->receivesDirectLight = qtrue;
+				}
+				batch->paintMask = wired_iqm_paint( &model, entity );
+				if ( batch->paintMask ) {
+					// Atlas alpha is paint coverage. Override the image's inferred
+					// blend policy before sorting, without changing the shared material.
+					batch->alphaMode = RENDER_ALPHA_OPAQUE;
+					batch->depthWrite = qtrue;
+				}
 				batch->entityColor = entity->shader;
 				EntityBatchLighting( &commands[i], batch );
 			}
@@ -2960,7 +2907,9 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 		if ( !batch->visible || batchPhase != phase
 				|| !( phaseMask & ( 1u << phase ) ) ) continue;
 		if ( trustPipelines && batch->motion ) continue;   /* the TAA mask draws its object motion instead */
-		const MTLCullMode cull = ( sceneView->rdflags & RDF_NOWORLDMODEL )
+		const bool previewGrid = ( sceneView->rdflags & RDF_NOWORLDMODEL )
+			&& batch->ormMap && batch->normalMap;
+		const MTLCullMode cull = ( ( sceneView->rdflags & RDF_NOWORLDMODEL ) && !previewGrid )
 			|| batch->cullMode == RENDER_CULL_NONE ? MTLCullModeNone
 			: ( batch->cullMode == RENDER_CULL_FRONT ? MTLCullModeFront : MTLCullModeBack );
 		if ( cullState.wired_changed( cull ) ) [encoder setCullMode:cull];
@@ -2998,11 +2947,15 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 			params.entityColor[c] = batch->entityColor.rgba[c] / 255.0f;
 		/* bit 0: local sample; bit 1: RF_MINLIGHT; bit 2: Q3 byte grid. */
 		params.hasLocalIrradiance = ( batch->hasLocalIrradiance ? 1u : 0u )
-			| ( batch->minLight ? 2u : 0u ) | ( batch->legacyLightGrid ? 4u : 0u );
+			| ( batch->minLight ? 2u : 0u ) | ( batch->legacyLightGrid ? 4u : 0u )
+			| ( batch->paintMask ? 16u : 0u );
 		for ( uint32_t coefficient = 0u; coefficient < 4u; ++coefficient )
 			memcpy( params.localSh[coefficient], batch->localSh[coefficient],
 				3u * sizeof( float ) );
-		if ( batch->receivesDirectLight ) {
+		if ( previewGrid ) {
+			params.hasLocalIrradiance |= 1u | 4u;
+			wired_iqm_preview_grid( params.localSh );
+		} else if ( batch->receivesDirectLight ) {
 			const uint32_t selected = PopulateDirectLights( frontend,
 				batch->boundsCenter, batch->boundsRadius, &params );
 			if ( selected ) {
@@ -3060,6 +3013,15 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 				stageIndex < RENDER_MATERIAL_MAX_STAGES; ++stageIndex ) {
 			entityTextures[6u + stageIndex] = stageTextures[stageIndex];
 			entitySamplers[6u + stageIndex] = stageSamplers[stageIndex];
+		}
+		// Plain IQM materials have no stage program. Reuse two idle 2D slots.
+		if ( frontend->pbrEnabled && batch->normalMap && batch->ormMap && !materialSnapshot.stageCount ) {
+			qboolean normalReady, ormReady;
+			if ( UiMaterial(present,frontend,batch->normalMap,&entityTextures[12],
+					&entitySamplers[12],&normalReady,&msdf) && normalReady
+					&& UiMaterial(present,frontend,batch->ormMap,&entityTextures[13],
+					&entitySamplers[13],&ormReady,&msdf) && ormReady )
+				params.hasLocalIrradiance |= 8u;
 		}
 		if ( fragmentBindings.wired_textures_changed( entityTextures ) )
 			[encoder setFragmentTextures:entityTextures withRange:NSMakeRange( 0u, 17u )];
@@ -3214,13 +3176,11 @@ static qboolean EntityMotionPrepare( ralMetalPresent_t *present, const renderSub
 			const temporalEntityPose_t *previous = &receipt.previous;
 			const uint32_t frame = previous->frame < 0 ? 0u : (uint32_t)previous->frame % model.frameCount;
 			const uint32_t oldFrame = previous->oldframe < 0 ? frame : (uint32_t)previous->oldframe % model.frameCount;
-			const float oldWeight = previous->backlerp, newWeight = 1.0f - oldWeight;
+			const float oldWeight = previous->backlerp;
 			for ( uint32_t vertex = 0u; vertex < model.vertexCount; ++vertex ) {
 				float local[3];
 				float *out = motion->previous[candidate->firstVertex + vertex];
-				for ( uint32_t axis = 0u; axis < 3u; ++axis )
-					local[axis] = model.positions[( (size_t)frame * model.vertexCount + vertex ) * 3u + axis] * newWeight
-						+ model.positions[( (size_t)oldFrame * model.vertexCount + vertex ) * 3u + axis] * oldWeight;
+				wired_model_lerp( &model, frame, oldFrame, oldWeight, vertex, local, NULL );
 				for ( uint32_t axis = 0u; axis < 3u; ++axis )
 					out[axis] = previous->origin[axis] + previous->axis[0u * 3u + axis] * local[0]
 						+ previous->axis[1u * 3u + axis] * local[1] + previous->axis[2u * 3u + axis] * local[2];
@@ -4033,6 +3993,8 @@ static qboolean EncodeAuthoredSkyFace( ralMetalPresent_t *present,
 	[encoder setFragmentBytes:&params length:sizeof( params ) atIndex:0u];
 	[encoder setFragmentBytes:&atmosphere length:sizeof( atmosphere ) atIndex:1u];
 	[encoder setFragmentBuffer:present->atmosphereFallback offset:0u atIndex:2u];
+	[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 	[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 	[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
 	[encoder setFragmentTexture:base atIndex:0u];
@@ -4136,6 +4098,9 @@ static qboolean EncodeSkyRadiance( ralMetalPresent_t *present,
 	 * has no periodic GPU cost, and a pinned shader clock is immutable. */
 	request.refreshIntervalSeconds = present->skyMaterialUsesTime
 		&& present->shaderTimeOverride <= 0.0f ? 0.5f : 0.0f;
+	request.maxSlicesPerFrame = wired_sky_schedule( frontend, &present->skyWork, request.maxSlicesPerFrame,
+			present->skyPhysicalTimingFrameGeneration, present->skyPhysicalGpuDurationNanoseconds,
+			present->skyRadianceTimingFrameGeneration, present->skyRadianceGpuDurationNanoseconds );
 	if ( !Ral_SkyRadianceAdvance( &present->skyRadianceState, &request,
 			&present->skyRadianceReceipt ) ) {
 		fprintf( stderr, "Wired native Metal RAL: sky-radiance request frame=%llu source=%llu mode=%u mips=%u event=0x%x completed=0x%x revision=%llu budget=%u dt=%g\n",
@@ -5564,6 +5529,8 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 			|| present->drawable || generation <= currentReceipt->presentationGeneration
 			|| generation == UINT64_MAX ) return qfalse;
 	if ( !ReapReadbackRing( present, qtrue ) ) return qfalse;
+	present->pressure = {};
+	present->previousDisplay = present->lastSignal = 0;
 	if ( present->ownsLayer ) {
 		if ( !BuildOwnedLayer( present->core, coreReceipt, createInfo, generation,
 				(uintptr_t)present, &candidate, &receipt ) ) return qfalse;
@@ -5596,6 +5563,18 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 			(size_t)RAL_PARTICLE_POOL_CAPACITY * RAL_PARTICLE_GPU_BYTES );
 	*outReceipt = receipt;
 	return qtrue;
+}
+
+int wired_metal_frame_backlog( ralMetalPresent_t *present, uint32_t *displayDelayUs, uint32_t *cadenceUs ) {
+	*cadenceUs = 0;
+	*displayDelayUs = present && present->displaySample
+		? wired_ral_take_display( (uint64_t *)present->displaySample.mutableBytes, &present->previousDisplay, cadenceUs ) : 0;
+	if ( !present ) return -1;
+	id<MTLCommandBuffer> prior = present->frameCommands[present->nextFrameCommand];
+	if ( !prior ) return -1;
+	MTLCommandBufferStatus status = prior.status;
+	if ( status == MTLCommandBufferStatusError ) return -1;
+	return status != MTLCommandBufferStatusCompleted;
 }
 
 void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
@@ -5644,6 +5623,9 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	[present->worldAdditivePipeline release];
 	RalMetal_AtmosphereDestroy( present->atmosphereGpu );
 	[present->lensVisibilityPipeline release];
+	[present->shadowSamples release]; [present->shadowCommand release];
+	[present->pointDepth release]; [present->pointPipeline release]; [present->pointTest release];
+	[present->pointVertices release]; [present->pointIndices release];
 	[present->atmosphereFallback release];
 	ReleaseSkyRadianceResources( present );
 	for ( i = 0u; i < RAL_METAL_SKY_PHYSICAL_TEXTURE_COUNT; ++i )
@@ -5707,6 +5689,9 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	free( present->captureRgb );
 	if ( present->ownsLayer ) [present->layer release];
 	memset( present, 0, sizeof( *present ) );
+	for ( unsigned i = 0; i < 2; ++i ) [present->frameCommands[i] release];
+	[present->displaySample release];
+	[present->progress release];
 	free( present );
 }
 
@@ -5932,8 +5917,10 @@ qboolean wired_metal_present_set_sampling( ralMetalPresent_t *present,
 }
 
 qboolean RalMetal_PresentSetBloom( ralMetalPresent_t *present,
-		const ralBloomSettings_t *settings ) {
-	if ( !present || !Ral_BloomSettingsValid( settings ) ) return qfalse;
+		const ralBloomSettings_t *settings, float opticalSpread ) {
+	if ( !present || !Ral_BloomSettingsValid( settings ) || !isfinite( opticalSpread )
+			|| opticalSpread < 0 || opticalSpread > 1.5f ) return qfalse;
+	present->opticalSpread = opticalSpread;
 	present->bloomSettings = *settings;
 	return qtrue;
 }
@@ -6326,6 +6313,130 @@ struct wiredMetalSplitSubmission {
 	}
 };
 
+static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
+		const renderSubmissionState_t *frontend) {
+	const wiredPointShadows_t *s = frontend ? &frontend->pointShadows : nullptr;
+	if (p->shadowCommand && p->shadowCommand.status >= MTLCommandBufferStatusCompleted) {
+		uint64_t ns = 0;
+		if (p->shadowCommand.status == MTLCommandBufferStatusCompleted) {
+			NSData *data = [p->shadowSamples resolveCounterRange:NSMakeRange(0,2)];
+			const auto *samples = static_cast<const MTLCounterResultTimestamp *>(data.bytes);
+			if (data.length >= 2*sizeof(*samples) && samples[1].timestamp > samples[0].timestamp
+				&& samples[1].timestamp != MTLCounterErrorValue)
+				ns = samples[1].timestamp - samples[0].timestamp;
+		}
+		wired_gpu_pass(frontend, "shadow", "depth", "stages", ns);
+		[p->shadowCommand release];
+		p->shadowCommand = nil;
+	}
+	p->shadowParams = s ? s->params : wiredShadowParams_t{};
+	if (!s || (!s->count && !s->params.config[2])) return true;
+	id<MTLDevice> device = RalMetal_CoreNativeDevice(p->core);
+	if (!p->pointPipeline) {
+		MTLRenderPipelineDescriptor *desc = [[MTLRenderPipelineDescriptor alloc] init];
+		id<MTLFunction> vertex = [p->uiLibrary newFunctionWithName:@"wired_point_depth"];
+		desc.vertexFunction = vertex;
+		desc.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+		p->pointPipeline = [device newRenderPipelineStateWithDescriptor:desc error:nullptr];
+		[vertex release]; [desc release];
+		if (!p->pointPipeline) return false;
+	}
+	if (!p->pointTest) {
+		MTLDepthStencilDescriptor *test = [[MTLDepthStencilDescriptor alloc] init];
+		test.depthCompareFunction = MTLCompareFunctionLess;
+		test.depthWriteEnabled = YES;
+		p->pointTest = [device newDepthStencilStateWithDescriptor:test];
+		[test release];
+		if (!p->pointTest) return false;
+	}
+	if (!p->pointDepth) {
+		MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+			width:WIRED_SHADOW_EDGE height:WIRED_SHADOW_EDGE mipmapped:NO];
+		d.textureType = MTLTextureType2DArray;
+		d.arrayLength = WIRED_SHADOW_TILES;
+		d.storageMode = MTLStorageModePrivate;
+		d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+		p->pointDepth = [device newTextureWithDescriptor:d];
+		if (!p->pointDepth) return false;
+	}
+	if (!p->pointVertices || p->pointWorld != s->world) {
+		id<MTLBuffer> v = [device newBufferWithBytes:s->vertices length:s->vertexCount*sizeof(*s->vertices)
+			options:MTLResourceStorageModeShared];
+		id<MTLBuffer> i = [device newBufferWithBytes:s->indices length:s->indexCount*sizeof(*s->indices)
+			options:MTLResourceStorageModeShared];
+		if (!v || !i) { [v release]; [i release]; return false; }
+		[p->pointVertices release]; [p->pointIndices release];
+		p->pointVertices = v; p->pointIndices = i; p->pointWorld = s->world;
+		memset(p->pointRevision,0,sizeof(p->pointRevision));
+	}
+	id<MTLBuffer> posed = nil, elements = nil;
+	if (s->params.config[1]) {
+		posed = [[device newBufferWithBytes:s->posed length:s->modelVertices*sizeof(*s->posed)
+			options:MTLResourceStorageModeShared] autorelease];
+		elements = [[device newBufferWithBytes:s->elements length:s->modelIndices*sizeof(*s->elements)
+			options:MTLResourceStorageModeShared] autorelease];
+		if (!posed || !elements) return false;
+	}
+	unsigned first = WIRED_SHADOW_TILES, last = WIRED_SHADOW_TILES;
+	if (wired_profile_shadow(frontend) && !p->shadowCommand) {
+		if (!p->shadowChecked) {
+			p->shadowChecked = true;
+			if ([device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]) {
+				for (id<MTLCounterSet> set in device.counterSets) {
+					if (![set.name isEqualToString:MTLCommonCounterSetTimestamp]) continue;
+					auto *d = [[[MTLCounterSampleBufferDescriptor alloc] init] autorelease];
+					d.counterSet = set;
+					d.storageMode = MTLStorageModeShared;
+					d.sampleCount = 2;
+					p->shadowSamples = [device newCounterSampleBufferWithDescriptor:d error:nullptr];
+					break;
+				}
+			}
+		}
+		if (p->shadowSamples) for (unsigned i=0; i<WIRED_SHADOW_TILES; ++i) {
+			if (!wired_shadow_active(s,i) || p->pointRevision[i] == s->faces[i].revision) continue;
+			if (first == WIRED_SHADOW_TILES) first = i;
+			last = i;
+		}
+	}
+	for (unsigned i=0; i<WIRED_SHADOW_TILES; ++i) {
+		if (!wired_shadow_active(s,i)) continue;
+		bool model = wired_shadow_model_layer(i);
+		double edge = i < 48 ? s->edge : WIRED_SHADOW_EDGE;
+		const wiredShadowFace_t *face = s->faces+i;
+		if (p->pointRevision[i] == face->revision) continue;
+		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+		if (i == first || i == last) {
+			auto *sample = pass.sampleBufferAttachments[0];
+			sample.sampleBuffer = p->shadowSamples;
+			sample.startOfVertexSampleIndex = i == first ? 0 : MTLCounterDontSample;
+			sample.endOfVertexSampleIndex = MTLCounterDontSample;
+			sample.startOfFragmentSampleIndex = MTLCounterDontSample;
+			sample.endOfFragmentSampleIndex = i == last ? 1 : MTLCounterDontSample;
+		}
+		pass.depthAttachment.texture = p->pointDepth;
+		pass.depthAttachment.slice = i;
+		pass.depthAttachment.loadAction = MTLLoadActionClear;
+		pass.depthAttachment.clearDepth = 1;
+		pass.depthAttachment.storeAction = MTLStoreActionStore;
+		id<MTLRenderCommandEncoder> enc = [command renderCommandEncoderWithDescriptor:pass];
+		if (!enc) return false;
+		[enc setRenderPipelineState:p->pointPipeline];
+		[enc setDepthStencilState:p->pointTest];
+		[enc setViewport:MTLViewport{0,0,edge,edge,0,1}];
+		[enc setVertexBuffer:(model ? posed : p->pointVertices) offset:0 atIndex:0];
+		[enc setVertexBytes:face->matrix length:sizeof(face->matrix) atIndex:1];
+		for (const auto &range : face->ranges) {
+			if (!range.end) break;
+			[enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:range.end-range.first
+				indexType:MTLIndexTypeUInt32 indexBuffer:(model ? elements : p->pointIndices) indexBufferOffset:range.first*sizeof(uint32_t)];
+		}
+		[enc endEncoding];
+	}
+	if (first != WIRED_SHADOW_TILES) p->shadowCommand = [command retain];
+	return true;
+}
+
 static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		const ralMetalCoreReceipt_t *coreReceipt,
 		const ralMetalPresentLayerReceipt_t *layerReceipt,
@@ -6510,7 +6621,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		}
 		for ( uint32_t primitive = 0u; primitive < uiPrimitiveCount; ++primitive ) {
 			qboolean textured;
-			uiBackdrop[primitive] = uiPrimitives[primitive].material == INT_MAX
+			uiBackdrop[primitive] = uiPrimitives[primitive].material == WIRED_UI_BACKDROP_MATERIAL
 				? qtrue : qfalse;
 			if ( !UiMaterial( present, frontend, uiPrimitives[primitive].material,
 					&uiTextures[primitive], &uiSamplers[primitive], &textured,
@@ -6957,6 +7068,13 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			for ( uint32_t b = 0u; b < entityBatchCount; ++b )
 				if ( entityBatches[b].visible && !entityBatches[b].surfaceDecal
 						&& !entityBatches[b].depthWrite ) translucentEntityCount++;
+		// Both media functions return identity without fog. In that case
+		// sprites can stay in the opaque encoder unless another consumer
+		// needs a depth snapshot. Keep the temporal trust pass unchanged.
+		const bool fogBehindSprites = translucentEntityCount && (
+			worldAtmosphereParams.froxelGrid[2] || worldAtmosphereParams.eyeDensity[3] > 0.0f
+			|| worldAtmosphereParams.colorVisibility[3] > 0.0f || taaActive );
+		const bool snapshotDepth = !weatherPlan.zeroWork || genericEffectParticleCount || fogBehindSprites;
 		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
 		pass.colorAttachments[0].texture = offscreenScene
 			? present->sceneColorCache : present->drawable.texture;
@@ -6971,12 +7089,12 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			/* Stored whenever a later pass samples the opaque depth: WiredFX
 			 * soft particles, the lens oracle, and the weather quads (fogged
 			 * and faded at the scene depth behind them). */
-			pass.depthAttachment.storeAction = ( genericEffectParticleCount || taaActive
-				|| lensSnapshot.count || !weatherPlan.zeroWork || translucentEntityCount )
+			pass.depthAttachment.storeAction = !distantWorldReady && ( snapshotDepth || taaActive || lensSnapshot.count )
 				? MTLStoreActionStore : MTLStoreActionDontCare;
 			pass.depthAttachment.clearDepth = 1.0;
 		}
-		id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
+		id<MTLRenderCommandEncoder> encoder = EncodePointDepth(present,command,frontend)
+			? [command renderCommandEncoderWithDescriptor:pass] : nil;
 		if ( !encoder ) {
 			[worldVertices release]; [worldIndices release]; [worldDepth release];
 			[entityVertices release]; [entityIndices release]; free( entityBatches );
@@ -7002,6 +7120,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			[encoder setFragmentBuffer:atmospherePlan.computeDispatchCount
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
+			[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 			[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 			[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
 		}
@@ -7074,8 +7194,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					foregroundPass.colorAttachments[0].storeAction = MTLStoreActionStore;
 					foregroundPass.depthAttachment.texture = worldDepth;
 					foregroundPass.depthAttachment.loadAction = MTLLoadActionClear;
-					foregroundPass.depthAttachment.storeAction = ( genericEffectParticleCount || taaActive
-						|| lensSnapshot.count )
+					foregroundPass.depthAttachment.storeAction = ( snapshotDepth || taaActive || lensSnapshot.count )
 						? MTLStoreActionStore : MTLStoreActionDontCare;
 					foregroundPass.depthAttachment.clearDepth = 1.0;
 					encoder = [command renderCommandEncoderWithDescriptor:foregroundPass];
@@ -7095,6 +7214,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				[encoder setFragmentBuffer:atmospherePlan.computeDispatchCount
 					!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 					: present->atmosphereFallback offset:0u atIndex:2u];
+			[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 				[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 				[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
 				/* Immutable for this world cohort. Rebind after an encoder restart,
@@ -7215,7 +7336,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				/* BSP vertex colour is the lighting source only for vertex-lit
 				 * surfaces. Lightmapped surfaces must not multiply both products. */
 				params.hasLightmap = batch->sky ? 4u
-					: ( batch->lightmapIndex < 0 ? 2u : 0u );
+					: ( 64u | ( batch->lightmapIndex < 0 ? 2u : 0u ) ); /* world CSM receiver */
 				params.alphaMode = (uint32_t)batch->alphaMode;
 				params.alphaCutoff = batch->alphaCutoff;
 				/* Registration boundaries may legitimately leave a world batch with
@@ -7453,7 +7574,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			[uiVertices release]; [readback release];
 			return PresentFailure( "entity-draw" );
 		}
-		if ( !weatherPlan.zeroWork || genericEffectParticleCount || translucentEntityCount ) {
+		if ( snapshotDepth ) {
 			/* Weather quads and soft particles sample an immutable scene-depth
 			 * snapshot: Vulkan fogs its weather quads in the post-scene
 			 * atmosphere composite at the opaque depth *behind* the quad (they
@@ -7505,6 +7626,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			[encoder setFragmentBuffer:atmospherePlan.computeDispatchCount
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
+			[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 			[encoder setFragmentTexture:present->skyRadianceConsumer.ready
 				? present->skyIrradiance[0]
 				: present->worldLightingFallbackTexture atIndex:17u];
@@ -7520,7 +7643,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					atIndex:slot];
 			if ( !DrawEntityBatches( encoder, present, frontend, uniforms,
 					entityVertices, entityIndices, entityBatches, entityBatchCount,
-					&sceneView, 4u, present->sceneDepthCache, sceneFog, &receipt ) ) {
+					&sceneView, 4u, SceneDepthOrFallback( present ),
+					fogBehindSprites ? sceneFog : s_sceneFogOff, &receipt ) ) {
 				[encoder endEncoding]; [worldVertices release]; [worldIndices release];
 				[worldDepth release]; [entityVertices release]; [entityIndices release];
 				free( entityBatches ); [uiVertices release]; [readback release];
@@ -7547,6 +7671,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			[encoder setFragmentBuffer:atmospherePlan.computeDispatchCount
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
+			[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 			const float weatherFogParams[4] = { worldViewParams.projection[2],
 				(float)receipt.width, (float)receipt.height, 0.0f };
 			[encoder setFragmentBytes:weatherFogParams
@@ -7731,6 +7857,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					RalMetal_CoreNativeDevice( present->core ), present->uiLibrary );
 				ralMetalTaaFrame_t taaFrame;
 				memset( &taaFrame, 0, sizeof( taaFrame ) );
+				taaFrame.flashMask = wired_flash_temporal_mask( &frontend->flashBloom );
 				taaFrame.width = receipt.width; taaFrame.height = receipt.height;
 				memcpy( taaFrame.currentView, &worldViewParams, sizeof( taaFrame.currentView ) );
 				memcpy( taaFrame.previousView, present->taaPreviousView, sizeof( taaFrame.previousView ) );
@@ -7782,7 +7909,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				if ( !present->bloom ) present->bloom =
 					RalMetal_BloomCreate( RalMetal_CoreNativeDevice( present->core ) );
 				if ( !RalMetal_BloomEncode( present->bloom, command,
-						present->sceneColorCache, &present->bloomSettings ) ) {
+						present->sceneColorCache, &present->bloomSettings, &frontend->flashBloom,
+						present->opticalSpread ) ) {
 					[worldVertices release]; [worldIndices release]; [worldDepth release];
 					[entityVertices release]; [entityIndices release]; free( entityBatches );
 					[uiVertices release]; [readback release];
@@ -7955,7 +8083,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		/* The particle pass discards its read-only depth attachment. Its
 		 * pre-pass snapshot already contains the same opaque depth and remains
 		 * valid for soft particles and lens occlusion, without another store/copy. */
-		id<MTLTexture> lensDepth = genericEffectParticleCount
+		id<MTLTexture> lensDepth = snapshotDepth
 			? present->sceneDepthCache : worldDepth;
 		if ( lensSnapshot.count && frontend
 				&& !EncodeLensVisibility( present, command, lensDepth, frontend,
@@ -7979,6 +8107,36 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		}
 		if ( lateAcquire && lateAcquire->measure )
 			lateAcquire->submitNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+		/* Leave the normal path untouched. Under sustained pressure signal
+		 * only the final buffer, after the scene and output encoders. */
+		const uint64_t predecessor = present->lastSignal;
+		present->lastSignal = 0;
+		if ( lateAcquire && wired_ral_frame_pressure_limit( &present->pressure,
+				layerReceipt->selected.imageCount, layerReceipt->displaySyncEnabled ) ) {
+			if ( @available(macOS 12.0, *) ) {
+				if ( !present->progress ) present->progress = [command.device newSharedEvent];
+				if ( present->progress ) {
+					[command encodeSignalEvent:present->progress value:presentGeneration];
+					present->lastSignal = presentGeneration;
+				}
+			}
+		}
+		/* The copied handler owns only its mailbox. It may outlive the
+		 * presentation object and must never retain the drawable. */
+		if ( lateAcquire && !layerReceipt->displaySyncEnabled ) {
+			if ( !present->displaySample )
+				present->displaySample = [[NSMutableData alloc] initWithLength:sizeof( uint64_t )];
+			NSMutableData *sample = present->displaySample;
+			if ( sample ) {
+				const uint32_t serial = ++present->displaySerial;
+				const uint64_t requestNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+				[present->drawable addPresentedHandler:^( id<MTLDrawable> drawable ) {
+					if ( drawable.presentedTime > 0 )
+						wired_ral_publish_display( (uint64_t *)sample.mutableBytes, serial, requestNs,
+							(uint64_t)(drawable.presentedTime * 1e9) );
+				}];
+			}
+		}
 		[command presentDrawable:present->drawable];
 		if ( readback ) {
 			present->readbackCommands[readbackSlot] = [command retain];
@@ -7992,11 +8150,18 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			present->readbackAcquireEndTimes[readbackSlot] = lateAcquire
 				? lateAcquire->acquireEndSeconds : 0.0;
 		}
+		if (frontend && present->pointDepth)
+			for (unsigned i=0; i<WIRED_SHADOW_TILES; ++i)
+				if (wired_shadow_active(&frontend->pointShadows,i)) present->pointRevision[i] = frontend->pointShadows.faces[i].revision;
 		[command commit];
 		split.outputCommitted = true;
 		wired_publish_simulation();
 		if ( lateAcquire && lateAcquire->measure )
 			lateAcquire->committedNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+		unsigned index = present->nextFrameCommand;
+		[present->frameCommands[index] release];
+		present->frameCommands[index] = [command retain];
+		present->nextFrameCommand ^= 1u;
 		if ( captureReadback || !present->lastReadbackReady )
 			[command waitUntilCompleted];
 		qboolean readbackReaped = ReapReadbackRing( present, qfalse );
@@ -8062,6 +8227,13 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		atmosphereUpload.wired_publish( split.scene ? split.scene : command );
 		/* UI belongs to the output command, not the earlier offscreen scene. */
 		uiVertexUpload.wired_publish( command );
+		/* Bound CPU lead before the next input sample. Never drain the
+		 * current frame or depend on a compositor callback for progress. */
+		const uint32_t waitMs = present->pressure.waitUs / 1000;
+		if ( waitMs && predecessor && present->lastSignal && present->progress.signaledValue < predecessor ) {
+			if ( @available(macOS 12.0, *) )
+				[present->progress waitUntilSignaledValue:predecessor timeoutMS:waitMs];
+		}
 	}
 	receipt.recording = recording; receipt.executable = executable;
 	receipt.completionGeneration = receipt.submission.generation;
@@ -8119,4 +8291,80 @@ ralMetalSubmitResult_t RalMetal_PresentRenderAndSubmit( ralMetalPresent_t *prese
 			endNs - late.committedNs, endNs - late.beginNs };
 	}
 	return RAL_METAL_SUBMIT_PRESENTED;
+}
+
+#include "light_page.inc"
+
+struct wiredMetalPage {
+	id<MTLComputePipelineState> pipeline;
+	id<MTLBuffer> input, output;
+	id<MTLCommandBuffer> command;
+	~wiredMetalPage() {
+		[command release]; [input release]; [output release]; [pipeline release];
+	}
+};
+
+int wired_metal_page( void *owner, void **slot, const void *data, int bytes, const wiredPageTarget_t *out )
+{
+	@autoreleasepool {
+		auto *job = static_cast<wiredMetalPage *>( *slot );
+		if ( !out ) { delete job; *slot = nullptr; return 0; }
+		if ( !data ) {
+			if ( !job || !job->command ) return -1;
+			auto status = job->command.status;
+			if ( status == MTLCommandBufferStatusError ) return -1;
+			if ( status != MTLCommandBufferStatusCompleted ) return 0;
+			double start = job->command.GPUStartTime, end = job->command.GPUEndTime;
+			if ( out->gpuNs && start > 0 && end > start && end - start < 60 )
+				*out->gpuNs = (uint64_t)((end - start) * 1e9);
+			[job->command release]; job->command = nil;
+			return 1;
+		}
+		auto *present = static_cast<ralMetalPresent_t *>(owner);
+		id<MTLTexture> atlas;
+		id<MTLSamplerState> sampler;
+		qboolean textured, msdf;
+		if ( !UiMaterial( present, out->frontend, out->handle, &atlas, &sampler, &textured, &msdf )
+			|| !textured || msdf || atlas.width != 128 || atlas.height != 128 ) return -1;
+		auto *core = present->core;
+		id<MTLDevice> device = RalMetal_CoreNativeDevice( core );
+		if ( !job ) {
+			*slot = job = new wiredMetalPage{};
+			NSError *error = nil;
+			id<MTLLibrary> library = [device newLibraryWithSource:
+				[NSString stringWithUTF8String:wired_page_shader] options:nil error:&error];
+			if ( !library ) return -1;
+			job->pipeline = [device newComputePipelineStateWithFunction:
+				[[library newFunctionWithName:@"main0"] autorelease] error:&error];
+			[library release];
+			job->output = [device newBufferWithLength:(65536 + WIRED_PAGE_RAW_BYTES) options:MTLResourceStorageModePrivate];
+		}
+		if ( job->input.length < (NSUInteger)bytes ) {
+			[job->input release];
+			job->input = [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+		}
+		if ( !job->pipeline || !job->input || !job->output ) return -1;
+		if ( out->firstRow ) static_cast<float *>(job->input.contents)[6] = out->firstRow;
+		else memcpy( job->input.contents, data, bytes );
+		job->command = [[RalMetal_CoreNativeQueue(core) commandBuffer] retain];
+		id<MTLComputeCommandEncoder> enc = [job->command computeCommandEncoder];
+		if ( !enc ) return -1;
+		[enc setComputePipelineState:job->pipeline];
+		[enc setBuffer:job->input offset:0 atIndex:0];
+		[enc setBuffer:job->output offset:0 atIndex:1];
+		[enc dispatchThreadgroups:MTLSizeMake(16,out->rows/8,1) threadsPerThreadgroup:MTLSizeMake(8,8,1)];
+		[enc endEncoding];
+		if ( !out->publish ) {
+			[job->command commit];
+			return 0;
+		}
+		id<MTLBlitCommandEncoder> blit = [job->command blitCommandEncoder];
+		if ( !blit ) return -1;
+		[blit copyFromBuffer:job->output sourceOffset:0 sourceBytesPerRow:512
+			sourceBytesPerImage:65536 sourceSize:MTLSizeMake(128,128,1)
+			toTexture:atlas destinationSlice:0 destinationLevel:0 destinationOrigin:MTLOriginMake(0,0,0)];
+		[blit endEncoding];
+		[job->command commit];
+		return 0;
+	}
 }

@@ -125,7 +125,8 @@ qboolean CG_ParseIQMAnimations( const char *modelName, clientInfo_t *ci ) {
 					fps = 1;
 				}
 				animations[animIdx].frameLerp = (int)( 1000.0f / fps );
-				animations[animIdx].initialLerp = (int)( 1000.0f / fps );
+				// A slow idle should not delay the transition into the first pose.
+				animations[animIdx].initialLerp = MIN( animations[animIdx].frameLerp, 100 );
 				animations[animIdx].reversed = qfalse;
 				animations[animIdx].flipflop = qfalse;
 
@@ -554,12 +555,36 @@ static qboolean CG_RegisterClientModelname( clientInfo_t *ci, const char *charac
 	return qtrue;
 }
 
+// Preserve the legacy colour index while allowing arbitrary sRGB userinfo.
+static qboolean wired_rgb_hex( const char *hex, byte *out ) {
+	unsigned int rgb = 0;
+	if ( *hex == '#' ) ++hex;
+	if ( strlen( hex ) != 6 ) return qfalse;
+	for ( int i = 0; i < 6; ++i ) {
+		int c = hex[i];
+		if ( c >= '0' && c <= '9' ) c -= '0';
+		else if ( c >= 'a' && c <= 'f' ) c -= 'a' - 10;
+		else if ( c >= 'A' && c <= 'F' ) c -= 'A' - 10;
+		else return qfalse;
+		rgb = rgb * 16 + c;
+	}
+	out[0] = (byte)(rgb >> 16);
+	out[1] = (byte)(rgb >> 8);
+	out[2] = (byte)rgb;
+	return qtrue;
+}
+
 /*
 ====================
 CG_ColorFromString
 ====================
 */
 static void CG_ColorFromString( const char *v, vec3_t color ) {
+	byte rgb[3];
+	if ( wired_rgb_hex( v, rgb ) ) {
+		VectorScale( rgb, 1.0f / 255.0f, color );
+		return;
+	}
 	VectorClear( color );
 
 	int val = atoi( v );
@@ -683,6 +708,14 @@ static void CG_CopyClientInfoModel( clientInfo_t *from, clientInfo_t *to ) {
 	to->headModel = from->headModel;
 	to->headSkin = from->headSkin;
 	to->skinHandle = from->skinHandle;
+#if FEAT_IQM
+	to->bodyModel = from->bodyModel;
+	to->bodySkin = from->bodySkin;
+	to->bodyShader = from->bodyShader;
+	to->iqmModel = from->iqmModel;
+	to->iqmSegmented = from->iqmSegmented;
+	to->iqmPaintable = from->iqmPaintable;
+#endif
 	to->modelIcon = from->modelIcon;
 
 	to->newAnims = from->newAnims;
@@ -691,6 +724,17 @@ static void CG_CopyClientInfoModel( clientInfo_t *from, clientInfo_t *to ) {
 	memcpy( to->sounds, from->sounds, sizeof( to->sounds ) );
 	memcpy( &to->effects, &from->effects, sizeof( to->effects ) );
 	memcpy( to->footstepSounds, from->footstepSounds, sizeof( to->footstepSounds ) );
+}
+
+void wired_reload_visor( void ) {
+	for ( int i = 0; i < MAX_CLIENTS; ++i ) {
+		clientInfo_t *ci = &cgs.clientinfo[i];
+		if ( ci->infoValid && !Q_stricmp( ci->characterName, "visor" ) ) {
+			CG_LoadClientInfo( i, ci );
+			CG_ResetPlayerEntity( &cg_entities[i] );
+			if ( i == cg.clientNum ) CG_ResetPlayerEntity( &cg.predictedPlayerEntity );
+		}
+	}
 }
 
 /*
@@ -1059,7 +1103,11 @@ static void CG_RunLerpFrame( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation
 	}
 
 #if FEAT_SPEED_SCALING
-	lf->clock += (int)( cg.frametime * speedScale );
+	// At 250 Hz a 0.2x walk advances just 0.8 ms per draw.
+	float elapsed = lf->clockFraction + cg.frametime * speedScale;
+	int whole = (int)elapsed;
+	lf->clockFraction = elapsed - whole;
+	lf->clock += whole;
 	const int t = lf->clock;
 #else
 	const int t = cg.time;
@@ -1067,6 +1115,14 @@ static void CG_RunLerpFrame( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation
 
 	// see if the animation sequence is switching
 	if ( newAnimation != lf->animationNumber || !lf->animation ) {
+		// Finish a slow key interval promptly on input without snapping to
+		// its endpoint. Preserve the current blend while shortening the span.
+		if ( lf->animation && lf->animation->frameLerp > 200 && lf->frameTime > t
+				&& lf->oldFrameTime <= t && lf->frameTime - lf->oldFrameTime > 50 ) {
+			float progress = (float)(t - lf->oldFrameTime) / (lf->frameTime - lf->oldFrameTime);
+			lf->oldFrameTime = t - (int)(progress * 50.0f + 0.5f);
+			lf->frameTime = lf->oldFrameTime + 50;
+		}
 		CG_SetLerpFrameAnimation( ci, lf, newAnimation );
 	}
 
@@ -1124,7 +1180,9 @@ static void CG_RunLerpFrame( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation
 		}
 	}
 
-	if ( lf->frameTime > t + 200 ) {
+	// A valid next key may be more than 200 ms away (e.g. 10 poses
+	// over three seconds). Only clamp times outside the clip interval.
+	if ( lf->frameTime - t > MAX( 200, lf->animation->frameLerp ) ) {
 		lf->frameTime = t;
 	}
 
@@ -1135,7 +1193,11 @@ static void CG_RunLerpFrame( clientInfo_t *ci, lerpFrame_t *lf, int newAnimation
 	if ( lf->frameTime == lf->oldFrameTime ) {
 		lf->backlerp = 0;
 	} else {
-		lf->backlerp = 1.0 - (float)( t - lf->oldFrameTime ) / ( lf->frameTime - lf->oldFrameTime );
+		float progressMs = (float)( t - lf->oldFrameTime );
+#if FEAT_SPEED_SCALING
+		if ( t < lf->frameTime ) progressMs += lf->clockFraction;
+#endif
+		lf->backlerp = 1.0f - progressMs / ( lf->frameTime - lf->oldFrameTime );
 	}
 }
 
@@ -1148,6 +1210,7 @@ CG_ClearLerpFrame
 static void CG_ClearLerpFrame( clientInfo_t *ci, lerpFrame_t *lf, int animationNumber ) {
 #if FEAT_SPEED_SCALING
 	lf->clock = cg.time;
+	lf->clockFraction = 0.0f;
 	lf->frameTime = lf->oldFrameTime = lf->clock;
 #else
 	lf->frameTime = lf->oldFrameTime = cg.time;
@@ -2145,8 +2208,8 @@ CG_StageBotDirectives
 WA-3: stage each active bot directive as a world-anchored MARKER under
 "markers.botdir" (the second marker-list client; plums are the first). cgame
 computes WHERE (world -> real-pixel screen), the stateless Wired UI markerlist
-element draws WHAT. Replaces the retired imperative CG_Draw2DBotDirectives /
-trap_R_DrawTextNorm 2D draw. Called from the scene-build phase (CG_AddLocalEntities)
+element draws WHAT. Replaces the retired imperative bot directive draw.
+Called from the scene-build phase (CG_AddLocalEntities)
 as its own atomic Begin/Push/Flush cycle, AFTER the plum cycle (the staging scratch
 holds one list at a time). lerpOrigins are valid here — CG_AddPacketEntities runs
 before CG_AddLocalEntities. Filter / +56 offset / 1500u cull / per-type text are
@@ -2422,6 +2485,19 @@ static void CG_PlayerSplash( centity_t *cent ) {
 
 
 
+#if FEAT_IQM
+// Entity colours stay independent even when two players share a skin.
+static void wired_player_tint( refEntity_t *ent, const clientInfo_t *ci ) {
+	const char *hex = ci == &cgs.clientinfo[cg.clientNum] ? cg_playerTint.string : "";
+	if ( !ci->iqmPaintable || !ent->characterSkin || ent->hModel != ci->bodyModel ) return;
+	if ( cgs.gametypeIsTeamGame && ci->team > TEAM_FREE && ci->team < TEAM_NUM_TEAMS )
+		hex = cg_teamTint[ci->team].string;
+	ent->renderfx |= WIRED_RF_IQM_TINT;
+	if ( !wired_rgb_hex( hex, ent->shaderRGBA ) )
+		memcpy( ent->shaderRGBA, ci->c1RGBA, 3 );
+}
+#endif
+
 /*
 ===============
 CG_AddRefEntityWithPowerups
@@ -2438,6 +2514,11 @@ void CG_AddRefEntityWithPowerups( centity_t *cent, refEntity_t *ent,
 		ent->customShader = cgs.media.invisShader;
 		trap_R_AddRefEntityToScene( ent );
 	} else {
+#if FEAT_IQM
+		if ( isPlayerPart && state->eType == ET_PLAYER && (unsigned)state->clientNum < MAX_CLIENTS ) {
+			wired_player_tint( ent, &cgs.clientinfo[state->clientNum] );
+		}
+#endif
 		CG_AddRefEntityTemporalBase( cent, ent, baseRole );
 
 		if ( state->powerups & ( 1 << PW_QUAD ) )
@@ -2559,13 +2640,14 @@ the original behavior exactly.
 ===============
 */
 void CG_CharacterMesh( centity_t *cent, refEntity_t *body, qhandle_t hModel,
-	qhandle_t customShader, qhandle_t customSkin, int frame, int oldframe,
+	qhandle_t customShader, qhandle_t customSkin, qhandle_t characterSkin, int frame, int oldframe,
 	float backlerp, vec3_t axis[3], int renderfx, int alpha, int team,
 	refEntityMotionRole_t temporalRole ) {
 
 	memset( body, 0, sizeof(*body) );
 
 	body->hModel = hModel;
+	body->characterSkin = characterSkin;
 	if ( customShader ) body->customShader = customShader;
 	else if ( customSkin ) body->customSkin = customSkin;
 
@@ -2592,6 +2674,77 @@ void CG_CharacterMesh( centity_t *cent, refEntity_t *body, qhandle_t hModel,
 
 	CG_AddRefEntityWithPowerups( cent, body, &cent->currentState, qtrue, team,
 		temporalRole );
+}
+
+// IQM vertices already include the animated joint transform. Remove the
+// child's copy before attaching it to the parent's joint like an MD3 part.
+// Axis rows are local basis vectors. The Visor joints have unit scale.
+static void wired_iqm_attach( refEntity_t *child, refEntity_t *parent,
+		orientation_t *socket, orientation_t *pivot ) {
+	vec3_t inverse[3], rotated[3], world[3];
+	for ( int i = 0; i < 3; ++i ) {
+		for ( int j = 0; j < 3; ++j ) inverse[i][j] = pivot->axis[j][i];
+	}
+	MatrixMultiply( child->axis, socket->axis, rotated );
+	MatrixMultiply( rotated, parent->axis, world );
+	MatrixMultiply( inverse, world, child->axis );
+	VectorCopy( parent->origin, child->origin );
+	for ( int i = 0; i < 3; ++i ) {
+		VectorMA( child->origin, socket->origin[i], parent->axis[i], child->origin );
+		VectorMA( child->origin, -pivot->origin[i], child->axis[i], child->origin );
+	}
+}
+
+static qboolean wired_iqm_player_parts( centity_t *cent, clientInfo_t *ci,
+		refEntity_t *legs, refEntity_t *torso, refEntity_t *head, int renderfx, int alpha ) {
+	orientation_t waist, upperBase, neck;
+	// LEGS clips carry the moving waist. TORSO clips use a resting base
+	// and contain both the upper-body motion and the animated head socket.
+	if ( !trap_R_LerpTag( &waist, ci->bodyModel, legs->oldframe, legs->frame,
+				1.0f - legs->backlerp, "tag_torso" )
+			|| !trap_R_LerpTag( &upperBase, ci->bodyModel, torso->oldframe, torso->frame,
+				1.0f - torso->backlerp, "tag_torso" )
+			|| !trap_R_LerpTag( &neck, ci->bodyModel, torso->oldframe, torso->frame,
+				1.0f - torso->backlerp, "tag_head" ) ) return qfalse;
+
+	VectorCopy( cent->lerpOrigin, legs->origin );
+	wired_iqm_attach( torso, legs, &waist, &upperBase );
+	head->frame = torso->frame;
+	head->oldframe = torso->oldframe;
+	head->backlerp = torso->backlerp;
+	wired_iqm_attach( head, torso, &neck, &neck );
+
+	if ( cg_debugCharacterSkin.integer >= 3 ) {
+		Com_Log( SEV_INFO, LOG_CH(ch_cgame_player),
+			"IQM blend %d: time %d legs %d -> %d fraction %.5f waist %.6f\n",
+			cg.clientFrame, cg.time, legs->oldframe, legs->frame, 1.0f - legs->backlerp, waist.origin[2] );
+	}
+	if ( cg_debugCharacterSkin.integer > 1 && cg.clientFrame % 40 == 0 ) {
+		Com_Log( SEV_INFO, LOG_CH(ch_cgame_player),
+			"IQM pose %d: frames %d/%d, forward.z legs %.3f torso %.3f head %.3f\n",
+			cg.clientFrame, legs->frame, torso->frame, legs->axis[0][2], torso->axis[0][2], head->axis[0][2] );
+	}
+
+	// Export order in tools/visor_iqm.py: l_legs, u_torso, h_head.
+	refEntity_t *parts[] = { legs, torso, head };
+	const refEntityMotionRole_t roles[] = { REF_ENTITY_MOTION_ROLE_PLAYER_LEGS,
+		REF_ENTITY_MOTION_ROLE_PLAYER_TORSO, REF_ENTITY_MOTION_ROLE_PLAYER_HEAD };
+	for ( int i = 0; i < 3; ++i ) {
+		refEntity_t *part = parts[i];
+		part->hModel = ci->bodyModel;
+		part->renderfx = renderfx | WIRED_RF_IQM_SURFACE;
+		part->skinNum = i;
+		part->characterSkin = ci->skinHandle;
+		part->customShader = ci->bodyShader;
+		part->customSkin = ci->bodyShader ? 0 : ci->bodySkin;
+		VectorCopy( cent->lerpOrigin, part->lightingOrigin );
+		VectorCopy( part->origin, part->oldorigin );
+#if FEAT_THIRD_PERSON && FEAT_FORCE_ENTITY_VERTEX_ALPHA
+		if ( renderfx & RF_FORCE_ENT_ALPHA ) part->shaderRGBA[3] = (byte)alpha;
+#endif
+		CG_AddRefEntityWithPowerups( cent, part, &cent->currentState, qtrue, ci->team, roles[i] );
+	}
+	return qtrue;
 }
 #endif // FEAT_IQM
 
@@ -2734,11 +2887,20 @@ void CG_Player( centity_t *cent ) {
 #endif
 #endif
 
+		// Death clips already animate the complete skeleton.
+		if ( ci->iqmSegmented && !(cent->currentState.eFlags & EF_DEAD)
+				&& wired_iqm_player_parts( cent, ci, &legs, &torso, &head, rfx, alpha ) ) {
+			CG_AddPlayerWeapon( &torso, NULL, cent, ci->team );
+			CG_PlayerPowerups( cent, &torso );
+			return;
+		}
+
 		// build + add the single-mesh body via the shared core (legs animation frames
 		// drive the single mesh; bodyShader wins over bodySkin, so pass bodySkin only
 		// when bodyShader is unset to preserve the original else-if priority)
 		CG_CharacterMesh( cent, &body, ci->bodyModel,
 			ci->bodyShader, ci->bodyShader ? 0 : ci->bodySkin,
+			ci->iqmSegmented ? ci->skinHandle : 0,
 			legs.frame, legs.oldframe, legs.backlerp, legs.axis,
 			rfx, alpha, ci->team, REF_ENTITY_MOTION_ROLE_PLAYER_BODY );
 

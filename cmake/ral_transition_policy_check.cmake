@@ -390,7 +390,7 @@ endforeach()
 
 extract_between("${PRODUCT_TEXT}" "static void vk_scene_depth_copy_internal"
 	"void vk_scene_depth_copy( void )" SCENE_DEPTH_COPY_TEXT)
-extract_between("${PRODUCT_TEXT}" "void vk_forwardplus_depth_copy( void )"
+extract_between("${PRODUCT_TEXT}" "static void wired_vk_retain_forward_depth( void )\n{"
 	"void vk_smaa( void )" FORWARDPLUS_DEPTH_COPY_TEXT)
 foreach(SPAN_NAME IN ITEMS MAIN_HANDOFF_TEXT SCENE_DEPTH_COPY_TEXT FORWARDPLUS_DEPTH_COPY_TEXT)
 	foreach(FORBIDDEN IN ITEMS "VkImageMemoryBarrier" "qvkCmdPipelineBarrier"

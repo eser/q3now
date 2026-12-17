@@ -1449,11 +1449,6 @@ The main player will have this called for BOTH cases, so effects like light and
 sound should only be done on the world model case.
 =============
 */
-static qboolean CG_WiredFx_OwnsWeaponFire( int weaponNum ) {
-	return weaponNum == WP_MACHINEGUN || weaponNum == WP_SHOTGUN ||
-		weaponNum == WP_GRENADE_LAUNCHER || weaponNum == WP_ROCKET_LAUNCHER;
-}
-
 static uint32_t CG_WiredFx_WeaponFireProfile( int weaponNum, qboolean secondary ) {
 	switch ( weaponNum ) {
 	case WP_MACHINEGUN: return WIRED_FX_PROFILE_MACHINEGUN_FIRE;
@@ -1472,10 +1467,21 @@ static void CG_WiredFx_WeaponMuzzlePresent( centity_t *cent, int weaponNum,
 		const vec3_t origin, const vec3_t forward, qboolean localView ) {
 	wiredFxEvent_t event;
 	uint64_t conditionMask = WIRED_FX_CONDITION_MUZZLE_PRESENT;
-	uint32_t profile = CG_WiredFx_WeaponFireProfile( weaponNum,
-		cent->wiredFxMuzzleSecondary );
-	if ( profile == 0u || cent->wiredFxMuzzleTime == cent->muzzleFlashTime ) return;
-	cent->wiredFxMuzzleTime = cent->muzzleFlashTime;
+	uint32_t profile;
+	// Sustained effects sample the moving tag once per scene. Impulses keep
+	// their initial transform and let the profile own the rest of the pulse.
+	switch ( weaponNum ) {
+	case WP_GAUNTLET: profile = WIRED_FX_PROFILE_GAUNTLET_FLASH; break;
+	case WP_LIGHTNING_GUN: profile = WIRED_FX_PROFILE_LIGHTNING_FLASH; break;
+	default:
+		if ( cent->wiredFxMuzzleTime == cent->muzzleFlashTime ) return;
+		if ( weaponNum == WP_RAILGUN ) profile = WIRED_FX_PROFILE_ENERGY_FLASH;
+		else if ( weaponNum == WP_PLASMA_RIFLE ) profile = WIRED_FX_PROFILE_PLASMA_FLASH;
+		else profile = CG_WiredFx_WeaponFireProfile( weaponNum, cent->wiredFxMuzzleSecondary );
+		if ( !profile ) return;
+		cent->wiredFxMuzzleTime = cent->muzzleFlashTime;
+		break;
+	}
 	if ( localView ) conditionMask |= WIRED_FX_CONDITION_LOCAL_VIEW;
 	CG_WiredFx_InitEvent( &event, profile, origin, forward );
 	event.conditionMask = conditionMask;
@@ -1671,12 +1677,9 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 	flash.renderfx = parent->renderfx;
 
 	flash.hModel = weapon->flashModel;
-	if (!flash.hModel) {
-		return;
-	}
 	angles[YAW] = 0;
 	angles[PITCH] = 0;
-	angles[ROLL] = crandom() * 10;
+	angles[ROLL] = flash.hModel ? crandom() * 10 : 0;
 	AnglesToAxis( angles, flash.axis );
 
 	// colorize the railgun blast
@@ -1689,8 +1692,12 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
         flash.shaderRGBA[2] = 255 * colorSkyBlue[2];
 	}
 
-	CG_PositionRotatedEntityOnTag( &flash, &gun, weapon->weaponModel, "tag_flash");
-	trap_R_AddRefEntityToScene( &flash );
+	// tag_flash belongs to the parent model. A missing flash mesh must
+	// only suppress the geometry, not the light or other attached effects.
+	CG_PositionRotatedEntityOnTag( &flash, &gun, weapon->weaponModel, "tag_flash" );
+	if ( flash.hModel ) {
+		trap_R_AddRefEntityToScene( &flash );
+	}
 
 	if ( ps || cg.renderingThirdPerson ||
 		cent->currentState.number != cg.predictedPlayerState.clientNum ) {
@@ -1700,16 +1707,8 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 		// add rail trail
 		CG_SpawnRailTrail( cent, flash.origin );
 
-		if ( weapon->flashDlightColor[0] || weapon->flashDlightColor[1] ||
-			 weapon->flashDlightColor[2] ) {
-			if ( CG_WiredFx_OwnsWeaponFire( weaponNum ) )
-				CG_WiredFx_WeaponMuzzlePresent( cent, weaponNum, flash.origin,
-					flash.axis[0], ps != NULL );
-			else
-				trap_R_AddLightToScene( flash.origin, 300 + (rand()&31),
-					weapon->flashDlightColor[0], weapon->flashDlightColor[1],
-					weapon->flashDlightColor[2] );
-		}
+		CG_WiredFx_WeaponMuzzlePresent( cent, weaponNum, flash.origin,
+			flash.axis[0], ps != NULL );
 	}
 }
 

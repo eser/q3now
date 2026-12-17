@@ -41,7 +41,7 @@ python3 "$WATCHDOG" --timeout 90 --kill-after 15 --cwd "$(dirname "$ENGINE")" --
   +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 1280 +set r_customheight 720 \
   +set r_renderScale 1 +set r_emissiveAuthorityFixture 1 +set r_dynamiclight 2 \
   +set r_pinShaderTime 1.0 +set r_pinFrameTime 1.0 +set r_bloom 0 +set r_aa 0 \
-  +set con_notifytime 0 +set cg_draw2D 0 +log renderer.init info \
+  +set con_notifytime 0 +set cg_drawHUD 0 +log renderer.init info \
   +exec emissive-authority.cfg
 
 off="$home/base/screenshots/emissive_authority_off.png"

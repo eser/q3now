@@ -1,3 +1,5 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+
 #include <metal_stdlib>
 #include <simd/simd.h>
 
@@ -55,11 +57,72 @@ constant uint3 gl_WorkGroupSize [[maybe_unused]] = uint3(4u);
 struct spvDescriptorSetBuffer0
 {
     constant Params* p [[id(0)]];
-    device Media* m_60 [[id(1)]];
-    device TileLights* m_194 [[id(2)]];
-    device Lights* m_234 [[id(3)]];
-    device LitMedia* m_311 [[id(4)]];
+    device Media* m_258 [[id(1)]];
+    device TileLights* m_385 [[id(2)]];
+    device Lights* m_425 [[id(3)]];
+    device LitMedia* m_542 [[id(4)]];
 };
+
+static inline __attribute__((always_inline))
+float2 wired_hybrid_light(thread const float& tag, thread const float3& axis, thread const float3& toLight, thread const float& distance2)
+{
+    uint bits = uint(-tag) - 1u;
+    float inner = float(bits & 63u) / 63.0;
+    float outer = float((bits >> 6u) & 63u) / 63.0;
+    float fill = float((bits >> 12u) & 15u) / 15.0;
+    uint curve = (bits >> 16u) & 3u;
+    uint cookie = (bits >> 18u) & 3u;
+    float bounce = float((bits >> 20u) & 3u) / 20.0;
+    float cosine = dot(-toLight, axis);
+    float cone = smoothstep(outer, inner, cosine);
+    if ((cookie != 0u) && (cone > 0.0))
+    {
+        float3 up = select(float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0), bool3(abs(axis.z) < 0.9900000095367431640625));
+        float3 right = fast::normalize(cross(up, axis));
+        float2 uv = float2(dot(toLight, right), dot(toLight, cross(axis, right))) / float2(fast::max(cosine, 0.0500000007450580596923828125));
+        float _125;
+        if (cookie == 1u)
+        {
+            _125 = fast::min(abs(uv.x), abs(uv.y));
+        }
+        else
+        {
+            float _138;
+            if (cookie == 2u)
+            {
+                _138 = abs(dot(uv, uv) - 0.23999999463558197021484375);
+            }
+            else
+            {
+                _138 = abs(abs(uv.x) - 0.319999992847442626953125);
+            }
+            _125 = _138;
+        }
+        float pattern = _125;
+        cone *= (1.0 - (0.3499999940395355224609375 * smoothstep(0.02999999932944774627685546875, 0.319999992847442626953125, pattern)));
+    }
+    float edge = fast::max(1.0 - distance2, 0.0);
+    float _171;
+    if (curve == 0u)
+    {
+        _171 = edge;
+    }
+    else
+    {
+        float _178;
+        if (curve == 1u)
+        {
+            _178 = edge * edge;
+        }
+        else
+        {
+            _178 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
+        }
+        _171 = _178;
+    }
+    float radial = _171;
+    return float2(radial * mix(fill, 1.0, cone), (bounce * edge) * edge);
+}
 
 kernel void main0(device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
 {
@@ -70,7 +133,7 @@ kernel void main0(device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]
         return;
     }
     uint index = (((c.z * dims.y) + c.y) * dims.x) + c.x;
-    float4 medium = (*spvDescriptorSet0.m_60).scatteringExtinction[index];
+    float4 medium = (*spvDescriptorSet0.m_258).scatteringExtinction[index];
     float2 uv = (float2(c.xy) + float2(0.5)) / float2(dims.xy);
     float slice = (float(c.z) + 0.5) / float(dims.z);
     float nearZ = fast::max((*spvDescriptorSet0.p).eyeNear.w, 0.00999999977648258209228515625);
@@ -84,18 +147,18 @@ kernel void main0(device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]
     illumination += (*spvDescriptorSet0.p).moonColorLightning.www;
     uint tile = (c.y * dims.x) + c.x;
     uint base = tile * 33u;
-    uint count = min(min((*spvDescriptorSet0.m_194).tileLight[base], 32u), (*spvDescriptorSet0.p).gridLightCount.w);
+    uint count = min(min((*spvDescriptorSet0.m_385).tileLight[base], 32u), (*spvDescriptorSet0.p).gridLightCount.w);
     ForwardLight l;
     for (uint i = 0u; i < count; i++)
     {
-        uint lightIndex = (*spvDescriptorSet0.m_194).tileLight[(base + 1u) + i];
+        uint lightIndex = (*spvDescriptorSet0.m_385).tileLight[(base + 1u) + i];
         if (lightIndex >= (*spvDescriptorSet0.p).gridLightCount.w)
         {
             continue;
         }
-        l.positionRadius = (*spvDescriptorSet0.m_234).light[lightIndex].positionRadius;
-        l.colorInvRadius2 = (*spvDescriptorSet0.m_234).light[lightIndex].colorInvRadius2;
-        l.endpointLinear = (*spvDescriptorSet0.m_234).light[lightIndex].endpointLinear;
+        l.positionRadius = (*spvDescriptorSet0.m_425).light[lightIndex].positionRadius;
+        l.colorInvRadius2 = (*spvDescriptorSet0.m_425).light[lightIndex].colorInvRadius2;
+        l.endpointLinear = (*spvDescriptorSet0.m_425).light[lightIndex].endpointLinear;
         float3 delta = l.positionRadius.xyz - world;
         if (l.endpointLinear.w > 0.5)
         {
@@ -109,8 +172,18 @@ kernel void main0(device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]
         float radius = fast::max(l.positionRadius.w, 0.001000000047497451305389404296875);
         float attenuation = fast::max(1.0 - (length(delta) / radius), 0.0);
         attenuation *= attenuation;
+        if (l.endpointLinear.w < 0.0)
+        {
+            float d2 = fast::max(dot(delta, delta), 9.9999999392252902907785028219223e-09);
+            float param = l.endpointLinear.w;
+            float3 param_1 = l.endpointLinear.xyz;
+            float3 param_2 = delta * rsqrt(d2);
+            float param_3 = d2 * l.colorInvRadius2.w;
+            attenuation = wired_hybrid_light(param, param_1, param_2, param_3).x;
+            attenuation *= (float((uint(-l.endpointLinear.w) - 1u) >> 22u) * 0.5);
+        }
         illumination += (l.colorInvRadius2.xyz * attenuation);
     }
-    (*spvDescriptorSet0.m_311).radianceExtinction[index] = float4(medium.xyz * illumination, medium.w);
+    (*spvDescriptorSet0.m_542).radianceExtinction[index] = float4(medium.xyz * illumination, medium.w);
 }
 

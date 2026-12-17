@@ -25,7 +25,12 @@ No trap syscall is added — this extends the existing CG_TRAP_GETVALUE path.
 #include <lua.h>
 #include <lualib.h>
 #include <lauxlib.h>
+#ifdef WIRED_CHARACTER_COOK
+#include "../../tools/wired_character_host.h"
+#else
 LOG_DECLARE_CHANNEL( ch_client, "client" );
+#endif
+#include "cl_character_registry.inc"
 
 // ── Canonical sound slot names (index matches CSOUND_* defines in cg_public.h) ──
 
@@ -44,39 +49,6 @@ static const char *s_soundSlotName[CM_SOUND_SLOTS] = {
 	"fall1",    // 11: *fall1.opus
 	"taunt1",   // 12: *taunt1.opus
 };
-
-// ── Character skin registry ───────────────────────────────────────────────
-// Stores both renderer-facing handles (cmSkin_t) and raw paths needed for
-// re-registration after vid_restart.  Path strings are kept so that
-// CL_Characters_RegisterShaders() can call re.RegisterShader() fresh each time.
-
-#define MAX_CHARACTER_SKINS 1024
-
-typedef struct {
-	// Renderer-facing skin (handles resolved after renderer init).
-	cmSkin_t skin;
-	// Path strings for re-registration.
-	char fallbackPath[MAX_QPATH];
-	struct {
-		char path[MAX_QPATH];
-	} overridePaths[CM_MAX_SURFACE_OVERRIDES];
-} clSkinEntry_t;
-
-// Engine-internal parsed skin (path strings only, pre-registration).
-typedef struct {
-	char name[CM_SKIN_NAME_LEN];
-	int  paintable;
-	int  singlePath;
-	char fallback[MAX_QPATH];
-	int  overrideCount;
-	struct {
-		char surface[CM_SURFACE_NAME_LEN];
-		char path[MAX_QPATH];
-	} overrides[CM_MAX_SURFACE_OVERRIDES];
-} clParsedSkin_t;
-
-static clSkinEntry_t s_characterSkins[MAX_CHARACTER_SKINS];
-static int           s_characterSkinCount;
 
 // ── Animation name → enum index mapping ──────────────────────────────────
 
@@ -141,6 +113,15 @@ static const char *s_knownStatsKeys[] = {
    (expected to be a table) onto the Lua stack.
    Returns qtrue on success (table is on top of stack). */
 static qboolean CL_Char_LoadLuaTable( lua_State *L, const char *path ) {
+#ifdef WIRED_CHARACTER_COOK
+	if ( strncmp( path, "characters/", 11 ) || strstr( path, ".." ) || strchr( path, '\\' ) )
+		return qfalse;
+	int status = luaL_loadfile( L, path );
+	if ( status == LUA_ERRFILE ) {
+		lua_pop( L, 1 );
+		return qfalse;
+	}
+#else
 	fileHandle_t f;
 	int len;
 	char *buf;
@@ -160,6 +141,7 @@ static qboolean CL_Char_LoadLuaTable( lua_State *L, const char *path ) {
 	Com_sprintf( chunkName, sizeof( chunkName ), "@%s", path );
 	status = luaL_loadbuffer( L, buf, len, chunkName );
 	Z_Free( buf );
+#endif
 
 	if ( status != 0 ) {
 		COM_ERROR( LOG_CH(ch_client), "CL_Characters: Lua load error (%s): %s\n",
@@ -377,33 +359,6 @@ static qhandle_t CL_RegisterCharacterSkin( const clParsedSkin_t *parsed ) {
 	return handle;
 }
 
-/* Re-register shader handles for all skins (called after vid_restart). */
-void CL_Characters_RegisterShaders( void ) {
-	int i, j;
-	for ( i = 0; i < s_characterSkinCount; i++ ) {
-		clSkinEntry_t *entry = &s_characterSkins[i];
-		if ( entry->skin.singlePath ) {
-			if ( entry->fallbackPath[0] )
-				entry->skin.fallbackShader = re.RegisterShaderLightMap( entry->fallbackPath, LIGHTMAP_NONE );
-			Com_Log( SEV_DEBUG, LOG_CH(ch_client), "name=%s path=%s -> shader=%d\n",
-				entry->skin.name, entry->fallbackPath, entry->skin.fallbackShader );
-		} else {
-			for ( j = 0; j < entry->skin.overrideCount; j++ ) {
-				if ( entry->overridePaths[j].path[0] )
-					entry->skin.overrides[j].shader =
-						re.RegisterShaderLightMap( entry->overridePaths[j].path, LIGHTMAP_NONE );
-			}
-		}
-	}
-}
-
-/* Look up a skin by handle.  Returns NULL for invalid handles. */
-const cmSkin_t *CL_GetCharacterSkin( qhandle_t handle ) {
-	if ( handle < 1 || handle > s_characterSkinCount )
-		return NULL;
-	return &s_characterSkins[handle - 1].skin;
-}
-
 // ── Skin path resolution ──────────────────────────────────────────────────
 
 /* Resolve a skin path value from the manifest into an absolute VFS path.
@@ -422,6 +377,12 @@ static void CL_Char_ResolveSkinPath( char *out, int outSize,
    into a clParsedSkin_t.  Stack on entry: key at -2, value at -1.
    value may be a string (Case 1/3 via string) or a table (Case 2/3).
    Returns qtrue if a valid skin was parsed. */
+// Lua hash iteration order varies per VM. Both records start with their name.
+// Sort before assigning registry handles so a rebuild preserves the same bytes.
+static int wired_compare_skin_names( const void *a, const void *b ) {
+	return strcmp( (const char *)a, (const char *)b );
+}
+
 static qboolean CL_Char_ParseSkin( lua_State *L, const char *charName,
 	const char *modelRoot,
 	const char *skinName, clParsedSkin_t *sk ) {
@@ -489,6 +450,7 @@ static qboolean CL_Char_ParseSkin( lua_State *L, const char *charName,
 				charName, skinName );
 		}
 		sk->singlePath = 0;
+		qsort( sk->overrides, overrideCount, sizeof( sk->overrides[0] ), wired_compare_skin_names );
 		sk->overrideCount = overrideCount;
 	} else if ( hasDefault ) {
 		// Case 3: only a default catch-all → treat as singlePath shader
@@ -654,6 +616,7 @@ static qboolean CL_Char_LoadAnimations( lua_State *L, const char *charName,
 
 // ── Archetype registry ─────────────────────────────────────────────────────
 
+#ifndef WIRED_CHARACTER_COOK
 #define CL_MAX_ARCHETYPES 32
 
 static char  s_archetypeNames[CL_MAX_ARCHETYPES][64];
@@ -693,8 +656,7 @@ static void CL_Archetypes_Scan( void ) {
 
 // ── Registry ─────────────────────────────────────────────────────────────────
 
-#define CL_MAX_CHARACTERS 128
-
+#endif
 static qboolean CL_Char_IsSafeModelRoot( const char *root ) {
 	const char *segment;
 	const char *p;
@@ -716,6 +678,7 @@ static qboolean CL_Char_IsSafeModelRoot( const char *root ) {
 	return qtrue;
 }
 
+#ifndef WIRED_CHARACTER_COOK
 static qboolean CL_Char_FileExists( const char *path ) {
 	fileHandle_t f = FS_INVALID_HANDLE;
 	int length = FS_FOpenFileRead( path, &f, qfalse );
@@ -747,16 +710,9 @@ static qboolean CL_Char_FindPrimaryModel( const characterManifest_t *mf,
 	return qfalse;
 }
 
-static clCharacterEntry_t  s_clCharacters[CL_MAX_CHARACTERS];
-static int                 s_clCharacterCount;
-static unsigned int        s_clCharacterGeneration = 1;
 static void CL_ReloadCharacters_f( void );  // forward declaration
 
-static void CL_Characters_BumpGeneration( void ) {
-	s_clCharacterGeneration++;
-	if ( s_clCharacterGeneration == 0 ) s_clCharacterGeneration = 1;
-}
-
+#endif
 // Load one character directory into the next free registry slot.
 // Uses the provided Lua state (must be valid).  Stack is guarded.
 static qboolean CL_Characters_LoadOne( lua_State *L, const char *dirname ) {
@@ -970,20 +926,20 @@ static qboolean CL_Characters_LoadOne( lua_State *L, const char *dirname ) {
 		lua_getfield( L, model_idx, "skins" );
 		if ( lua_istable( L, -1 ) ) {
 			int skins_tbl = lua_gettop( L );
+			clParsedSkin_t parsed[CM_MAX_SKINS];
 			mf.numSkins = 0;
 			lua_pushnil( L );
 			while ( lua_next( L, skins_tbl ) != 0 ) {
-				if ( lua_type( L, -2 ) == LUA_TSTRING && mf.numSkins < CM_MAX_SKINS ) {
-					const char *skinName = lua_tostring( L, -2 );
-					clParsedSkin_t parsed;
-					if ( CL_Char_ParseSkin( L, dirname, modelRoot, skinName, &parsed ) ) {
-						mf.skins[mf.numSkins].skinHandle = CL_RegisterCharacterSkin( &parsed );
-						Q_strncpyz( mf.skins[mf.numSkins].name, parsed.name, CM_SKIN_NAME_LEN );
-						mf.skins[mf.numSkins].paintable = parsed.paintable;
-						mf.numSkins++;
-					}
-				}
+				if ( lua_type( L, -2 ) == LUA_TSTRING && mf.numSkins < CM_MAX_SKINS
+						&& CL_Char_ParseSkin( L, dirname, modelRoot, lua_tostring( L, -2 ),
+							&parsed[mf.numSkins] ) ) mf.numSkins++;
 				lua_pop( L, 1 );
+			}
+			qsort( parsed, mf.numSkins, sizeof( parsed[0] ), wired_compare_skin_names );
+			for ( int i = 0; i < mf.numSkins; ++i ) {
+				mf.skins[i].skinHandle = CL_RegisterCharacterSkin( &parsed[i] );
+				Q_strncpyz( mf.skins[i].name, parsed[i].name, CM_SKIN_NAME_LEN );
+				mf.skins[i].paintable = parsed[i].paintable;
 			}
 		}
 		lua_pop( L, 1 );
@@ -1030,6 +986,7 @@ static qboolean CL_Characters_LoadOne( lua_State *L, const char *dirname ) {
 	entry->iconHandle = 0;   // registered lazily in CL_Characters_RegisterIcons
 	entry->selectable = selectable;
 	entry->botEligible = qfalse;
+#ifndef WIRED_CHARACTER_COOK
 	if ( botEligibleRequested ) {
 		char primaryPath[MAX_QPATH];
 		if ( CL_Char_FindPrimaryModel( &entry->manifest, primaryPath, sizeof( primaryPath ) ) ) {
@@ -1043,10 +1000,14 @@ static qboolean CL_Characters_LoadOne( lua_State *L, const char *dirname ) {
 				dirname );
 		}
 	}
+#endif
 
 	return qtrue;
 }
 
+#ifdef WIRED_CHARACTER_COOK
+#include "../../tools/wired_character_cook.inc"
+#else
 // Scan characters/ and (re)populate the registry.
 static void CL_Characters_Scan( lua_State *L ) {
 	char **dirs;
@@ -1128,141 +1089,8 @@ void CL_Characters_Shutdown( void ) {
 	Cmd_RemoveCommand( "reload_characters" );
 }
 
-// Try to register a character icon shader. Looks under characters/{name}/icon_{skinname}.<ext>
-// for each skin in the manifest, in skin-list order, taking the first that resolves.
-// Returns 0 if none found.
-static qhandle_t CL_Characters_TryIconCandidates( const clCharacterEntry_t *entry ) {
-	static const char * const exts[] = { "png", "tga", "jpg" };
-	const characterManifest_t *mf = &entry->manifest;
-	char tryPath[MAX_QPATH];
-	int s, e;
-
-	if ( mf->iconPath[0] ) {
-		qhandle_t h = re.RegisterShaderNoMip( mf->iconPath );
-		if ( h ) return h;
-	}
-	for ( s = 0; s < mf->numSkins; s++ ) {
-		for ( e = 0; e < (int)( sizeof( exts ) / sizeof( exts[0] ) ); e++ ) {
-			Com_sprintf( tryPath, sizeof( tryPath ), "%smodels/icon_%s.%s",
-				mf->charRoot, mf->skins[s].name, exts[e] );
-			qhandle_t h = re.RegisterShaderNoMip( tryPath );
-			if ( h ) return h;
-			Com_sprintf( tryPath, sizeof( tryPath ), "%sicon_%s.%s",
-				mf->charRoot, mf->skins[s].name, exts[e] );
-			h = re.RegisterShaderNoMip( tryPath );
-			if ( h ) return h;
-		}
-	}
-	return 0;
-}
-
-// Called after renderer is initialized so icon shaders and skin shaders can be registered.
-void CL_Characters_RegisterIcons( void ) {
-	int i;
-	CL_Characters_RegisterShaders();
-	for ( i = 0; i < s_clCharacterCount; i++ ) {
-		if ( !s_clCharacters[i].loaded ) continue;
-		if ( s_clCharacters[i].iconHandle ) continue;
-
-		s_clCharacters[i].iconHandle = CL_Characters_TryIconCandidates( &s_clCharacters[i] );
-		// Icons are a player-selection requirement, not a creature-runtime
-		// requirement. Non-selectable NPC manifests intentionally omit them.
-		if ( !s_clCharacters[i].iconHandle && s_clCharacters[i].selectable ) {
-			COM_WARN( LOG_CH(ch_client),
-				"CL_Characters: '%s' has no icon — looked for %sicon_<skin>.{png,tga,jpg} in %d skin slot(s)\n",
-				s_clCharacters[i].dirname,
-				s_clCharacters[i].manifest.charRoot,
-				s_clCharacters[i].manifest.numSkins );
-		}
-	}
-}
-
-// ── Access API ────────────────────────────────────────────────────────────────
-
-const characterManifest_t *CL_Characters_Get( const char *dirname ) {
-	int i;
-	for ( i = 0; i < s_clCharacterCount; i++ ) {
-		if ( s_clCharacters[i].loaded && !Q_stricmp( s_clCharacters[i].dirname, dirname ) )
-			return &s_clCharacters[i].manifest;
-	}
-	return NULL;
-}
-
-int CL_Characters_Count( void ) {
-	return s_clCharacterCount;
-}
-
-const clCharacterEntry_t *CL_Characters_At( int index ) {
-	if ( index < 0 || index >= s_clCharacterCount ) return NULL;
-	return &s_clCharacters[index];
-}
-
-qboolean CL_Characters_IsBotEligible( const char *dirname ) {
-	for ( int i = 0; i < s_clCharacterCount; i++ ) {
-		if ( s_clCharacters[i].loaded && s_clCharacters[i].botEligible
-		  && !Q_stricmp( s_clCharacters[i].dirname, dirname ) ) return qtrue;
-	}
-	return qfalse;
-}
-
-unsigned int CL_Characters_Generation( void ) {
-	return s_clCharacterGeneration;
-}
-
-// ── Selectable-only view ──────────────────────────────────────────────────────
-//
-// The player character-select feeder must enumerate only selectable characters
-// (creatures are spawnable-by-name but hidden here). Exposing a subset count +
-// a subset-index lookup keeps the feeder's count and its per-item lookups in the
-// SAME index space by construction — there is no raw registry index for the
-// feeder to leak. Non-select consumers (render/spawn load-by-name via
-// CL_Characters_Get / CL_Characters_GetManifest) are untouched and still see
-// every character.
-
-int CL_Characters_SelectableCount( void ) {
-	int i, n = 0;
-	for ( i = 0; i < s_clCharacterCount; i++ ) {
-		if ( s_clCharacters[i].loaded && s_clCharacters[i].selectable ) n++;
-	}
-	return n;
-}
-
-const clCharacterEntry_t *CL_Characters_SelectableAt( int index ) {
-	int i, n = 0;
-	if ( index < 0 ) return NULL;
-	for ( i = 0; i < s_clCharacterCount; i++ ) {
-		if ( !s_clCharacters[i].loaded || !s_clCharacters[i].selectable ) continue;
-		if ( n == index ) return &s_clCharacters[i];
-		n++;
-	}
-	return NULL;
-}
-
-// ── Legacy trap entry point ───────────────────────────────────────────────────
-//
-// CL_GetValue("char:{name}") → serialises registry entry into characterManifest_t buf.
-// No Lua is invoked at call time; this is a pure registry lookup.
-
-qboolean CL_Characters_GetManifest( const char *charName, char *buf, int bufSize ) {
-	int i;
-
-	if ( bufSize < (int)sizeof( characterManifest_t ) ) {
-		COM_ERROR( LOG_CH(ch_client), "CL_Characters: buffer too small for '%s' "
-			"(need %d, got %d)\n", charName, (int)sizeof(characterManifest_t), bufSize );
-		return qfalse;
-	}
-
-	for ( i = 0; i < s_clCharacterCount; i++ ) {
-		if ( s_clCharacters[i].loaded && !Q_stricmp( s_clCharacters[i].dirname, charName ) ) {
-			memcpy( buf, &s_clCharacters[i].manifest, sizeof( characterManifest_t ) );
-			return qtrue;
-		}
-	}
-
-	COM_WARN( LOG_CH(ch_client), "CL_Characters: '%s' not found in registry\n", charName );
-	return qfalse;
-}
-
 static void CL_ReloadCharacters_f( void ) {
 	CL_Characters_Reload();
 }
+
+#endif

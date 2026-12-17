@@ -5,6 +5,13 @@ const bool _26 = (extract_mode == 1);
 layout(constant_id = 3) const float threshold = 0.319999992847442626953125;
 const bool _51 = (extract_mode == 2);
 
+layout(binding = 0, std140) uniform FlashBloomBlock
+{
+    vec4 exposure[4];
+    vec4 centerScale;
+    vec4 tintPower;
+} fx;
+
 layout(binding = 0) uniform sampler2D texture0;
 
 layout(location = 0) in vec2 frag_tex_coord;
@@ -32,6 +39,12 @@ void main()
         {
             excess = max(base - vec3(threshold), vec3(0.0));
         }
+    }
+    if (fx.centerScale.z > 0.0)
+    {
+        vec2 d = (frag_tex_coord - fx.centerScale.xy) * fx.centerScale.zw;
+        float mask = pow(max(1.0 - dot(d, d), 0.0), fx.tintPower.w);
+        excess *= mix(vec3(1.0), fx.tintPower.xyz, vec3(mask));
     }
     out_color = vec4(excess, 1.0);
 }

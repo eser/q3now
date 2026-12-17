@@ -741,9 +741,10 @@ void MSDF_DrawChar( msdfFont_t *font, float x, float y,
 	/* apply color */
 	re.SetColor( color );
 
-	/* push outline/glow state into the render command stream */
-	re.SetMSDFOutline( wui_outlineWidth, wui_outlineColor,
-	                    wui_glowWidth, wui_glowColor );
+	/* Disabled layers must contribute zero alpha even inside the glyph's
+	 * antialiased edge. Keep the authored colors for subsequent draws. */
+	re.SetMSDFOutline( wui_outlineWidth, wui_outlineWidth > 0.0f ? wui_outlineColor : NULL,
+	                    wui_glowWidth, wui_glowWidth > 0.0f ? wui_glowColor : NULL );
 
 	/* coordinates are already real screen pixels */
 	re.DrawStretchPic( drawX, drawY, drawW, drawH, s0, t0, s1, t1, font->atlasShader );
@@ -957,6 +958,31 @@ void MSDF_DrawStringBytes( msdfFont_t *font, float x, float y,
 }
 
 /* ── string measurement ─────────────────────────────────────────────── */
+
+// Score cells often reuse one scratch buffer. Measure the actual run instead
+// of using the pointer-keyed width cache, including fallback atlas metrics.
+float wired_msdf_measure_line( msdfFont_t *font, const char *text, float size,
+                               float spacing, float *centerY ) {
+	float width = 0, top = 0, bottom = 0;
+	qboolean visible = qfalse;
+	while ( *text ) {
+		int ch = MSDF_NextRenderableChar( &text, NULL );
+		if ( ch == MSDF_CHAR_COLORCODE ) continue;
+		if ( ch == MSDF_CHAR_NEWLINE ) break;
+		msdfFont_t *face;
+		msdfGlyph_t *g;
+		MSDF_FindGlyphFallback( font, ch, &face, &g );
+		width += (g ? g->advance : 0.5f) * size + spacing;
+		if ( !g || g->atlasRight <= g->atlasLeft || g->atlasTop <= g->atlasBottom ) continue;
+		float y0 = face->ascender - g->planeTop;
+		float y1 = face->ascender - g->planeBottom;
+		if ( !visible || y0 < top ) top = y0;
+		if ( !visible || y1 > bottom ) bottom = y1;
+		visible = qtrue;
+	}
+	*centerY = (top + bottom) * size * 0.5f;
+	return width;
+}
 
 /* Core measure shared by the glyph-budget entry point (MSDF_MeasureString)
  * and the byte-bounded entry point (MSDF_MeasureStringBytes). The stop

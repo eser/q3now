@@ -81,7 +81,8 @@ strip_c_comments("${vk_header}" vk_header_code)
 strip_c_comments("${vk_buffer_shadow}" vk_buffer_shadow_code)
 strip_c_comments("${vk_buffer_shadow_header}" vk_buffer_shadow_header_code)
 
-require_text("${public_abi}" "#define\tREF_API_VERSION\t\t32" "renderer ABI generation")
+require_text("${public_abi}" "#define\tREF_API_VERSION\t\t38" "renderer ABI generation")
+require_text("${public_abi}" "int (*FrameBacklog)( uint32_t *displayDelayUs, uint32_t *cadenceUs );" "nonblocking backlog callback")
 require_text("${public_abi}" "(*VK_GetInstanceProcAddr)( void *nativeInstance, const char *name )" "opaque proc-loader callback")
 require_text("${public_abi}" "(*VK_CreateSurface)( void *nativeInstance, uint64_t *outNativeSurface )" "fixed-width surface callback")
 require_text("${client}" "VK_GetInstanceProcAddr( void *nativeInstance, const char *name )" "client opaque proc-loader declaration")
@@ -244,6 +245,8 @@ endforeach()
 # forwarding unchanged (including WebGPU's firstInstance/vertexOffset shape).
 forbid_regex("${vk_code}" "(^|[^A-Za-z0-9_])qvkCmdDraw(Indexed)?([^A-Za-z0-9_]|$)" "raw draw command ownership")
 foreach(draw_seam IN ITEMS
+	"Ral_CmdDrawIndexed(vk.cmd->ral_cmd,s->numIndexes,1,s->firstIndex,0,slot);"
+	"Ral_CmdDrawIndexed(vk.cmd->ral_cmd,s->indexCount,1,s->firstIndex,s->vertexOffset,slot);"
 	"Ral_CmdDrawIndexed( vk.cmd->ral_cmd, numIndexes, 1, firstIndex, 0, 0 );"
 	"Ral_CmdDrawIndexed( vk.cmd->ral_cmd, indexCount, 1, firstIndex, 0, firstInstance );"
 	"Ral_CmdDrawIndexed( vk.cmd->ral_cmd, vk.cmd->num_indexes, 1,"
@@ -257,9 +260,9 @@ string(REGEX MATCHALL "Ral_CmdDrawIndexed[(]" ral_indexed_draws "${vk_code}")
 list(LENGTH ral_indexed_draws ral_indexed_draw_count)
 string(REGEX MATCHALL "Ral_CmdDraw[(]" ral_draws "${vk_code}")
 list(LENGTH ral_draws ral_draw_count)
-if(NOT ral_indexed_draw_count EQUAL 13 OR NOT ral_draw_count EQUAL 17)
+if(NOT ral_indexed_draw_count EQUAL 15 OR NOT ral_draw_count EQUAL 17)
 	message(FATAL_ERROR
-		"portable draw inventory changed: indexed=${ral_indexed_draw_count}/13, draw=${ral_draw_count}/17")
+		"portable draw inventory changed: indexed=${ral_indexed_draw_count}/15, draw=${ral_draw_count}/17")
 endif()
 
 forbid_regex("${vk_code}" "(^|[^A-Za-z0-9_])qvkCmdSet(Viewport|Scissor)([^A-Za-z0-9_]|$)"
@@ -278,9 +281,9 @@ string(REGEX MATCHALL "Ral_CmdSetViewport[(]" ral_viewports "${vk_code}")
 list(LENGTH ral_viewports ral_viewport_count)
 string(REGEX MATCHALL "Ral_CmdSetScissor[(]" ral_scissors "${vk_code}")
 list(LENGTH ral_scissors ral_scissor_count)
-if(NOT ral_viewport_count EQUAL 20 OR NOT ral_scissor_count EQUAL 21)
+if(NOT ral_viewport_count EQUAL 19 OR NOT ral_scissor_count EQUAL 19)
 	message(FATAL_ERROR
-		"portable dynamic-state inventory changed: viewport=${ral_viewport_count}/20, scissor=${ral_scissor_count}/21")
+		"portable dynamic-state inventory changed: viewport=${ral_viewport_count}/19, scissor=${ral_scissor_count}/19")
 endif()
 
 # Tess geometry and the main entity-matrix ring use the same CPU-shadow owner as
@@ -507,13 +510,13 @@ foreach(buffer_diagnostic_seam IN ITEMS
 	require_text("${vk_boot}" "${buffer_diagnostic_seam}"
 		"direct RAL buffer diagnostics")
 endforeach()
+forbid_regex("${vk_code}" "ral_fpDepthImage" "duplicate Forward+ depth image")
 foreach(forwardplus_depth_seam IN ITEMS
-	"tci.debugName = \"wired-fp-depth-copy\";"
-	"vk.ral_fpDepthImage = Ral_CreateTexture( backend, &tci );"
+	"vci.texture = vk.sceneDepth.ral_image;"
 	"vci.aspect = RAL_TEXTURE_VIEW_ASPECT_DEPTH_ONLY;"
 	"vk.ral_fpDepthView = Ral_CreateTextureView( backend, &vci );")
 	require_text("${vk}" "${forwardplus_depth_seam}"
-		"direct Forward+ depth texture ownership")
+		"Forward+ shared scene depth view")
 endforeach()
 forbid_regex("${vk_header_code}"
 	"Vk(Image|ImageView|DeviceMemory)[ \t]+fpDepth(Image|View|Memory)"

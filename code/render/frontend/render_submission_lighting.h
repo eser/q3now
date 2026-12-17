@@ -152,6 +152,8 @@ qboolean RenderSubmission_AttachConfiguredEntityIrradiance(
 	renderSubmissionState_t *state, uint32_t entityIndex,
 	const ralLightVec3Q16_t *referenceNormal,
 	const int32_t fallbackIrradianceQ16[3] );
+void wired_sample_model_lighting( renderSubmissionState_t *state, uint32_t entityIndex,
+		float ambientScale, float directedScale );
 qboolean RenderSubmission_AttachLegacyLightGridEntityIrradiance(
 	renderSubmissionState_t *state, uint32_t entityIndex,
 	float ambientScale, float directedScale );

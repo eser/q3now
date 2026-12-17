@@ -12,9 +12,10 @@ event ABI.
 #include "cl_wired_fx.h"
 
 #include "../render/frontend/render_effect_runtime.h"
+#include "../render/frontend/render_effect_flash.h"
 
-#ifdef WIRED_FX_LUA_AUTHORING
 #include "../qcommon/wired/core/scripting/wired_fx_authoring.h"
+#ifdef WIRED_FX_LUA_AUTHORING
 #include "../qcommon/wired/core/scripting/wired_scripting.h"
 #include <lua.h>
 #include <lauxlib.h>
@@ -60,6 +61,7 @@ typedef struct {
 	 * an action is executed with its authored semantics, rejected as unsupported,
 	 * or dropped because its occurrence lacks required data. */
 	uint64_t degradedActions;
+	uint64_t flashCandidates, flashSubmitted, hybridSubmitted, flashMasks;
 	uint64_t presentationDrops;
 	uint64_t profileLoadFailures;
 	uint64_t unknownParticleResources;
@@ -95,6 +97,10 @@ void CL_WiredFx_Stats_f( void ) {
 		(unsigned long long)s_fx.runtime.droppedActions,
 		(unsigned long long)s_fx.degradedActions,
 		(unsigned long long)s_fx.presentationDrops );
+	Com_Log( SEV_INFO, LOG_CH(ch_wired_fx), "flash candidates=%llu submitted=%llu budgetPerScene=%u hybrid=%llu masks=%llu\n",
+		(unsigned long long)s_fx.flashCandidates, (unsigned long long)s_fx.flashSubmitted,
+		WIRED_FX_FLASH_BUDGET, (unsigned long long)s_fx.hybridSubmitted,
+		(unsigned long long)s_fx.flashMasks );
 	Com_Log( SEV_INFO, LOG_CH(ch_wired_fx), "loadFailures=%llu unknownParticles=%llu frameFlags=0x%x environment=%u parms=%u\n",
 		(unsigned long long)s_fx.profileLoadFailures,
 		(unsigned long long)s_fx.unknownParticleResources,
@@ -143,10 +149,14 @@ static qboolean CL_WiredFx_PushFileResult( lua_State *L, const char *path ) {
 	return qtrue;
 }
 
+#endif
+
+#if defined(WIRED_FX_LUA_AUTHORING) || defined(WIRED_WEB_FX)
 static uint32_t CL_WiredFx_ResolveResource( wiredFxResourceType_t type,
-		const char *name, void *userData ) {
+		const char *name, void *userData, const uint32_t *field ) {
 	uint32_t i;
 	(void)userData;
+	(void)field;
 	switch ( type ) {
 	case WIRED_FX_RESOURCE_MATERIAL: return re.RegisterShader ? (uint32_t)re.RegisterShader( name ) : 0u;
 	case WIRED_FX_RESOURCE_PARTICLE_CLASS:
@@ -176,6 +186,30 @@ static uint32_t CL_WiredFx_ResolveResource( wiredFxResourceType_t type,
 		return CL_WiredFx_Hash( name );
 	default: return 0u;
 	}
+}
+#endif
+
+#ifdef WIRED_WEB_FX
+typedef struct {
+	size_t offset;
+	wiredFxResourceType_t kind;
+	const char *name;
+} wiredFxLink_t;
+
+static void wired_load_fx_profile( uint32_t handle, const byte *data, size_t size,
+		const wiredFxLink_t *links ) {
+	wiredFxProfile_t profile = {0};
+	if ( size > sizeof( profile ) ) goto fail;
+	memcpy( &profile, data, size );
+	for ( ; links->name; ++links ) {
+		if ( links->offset + sizeof( uint32_t ) > size ) goto fail;
+		uint32_t resource = CL_WiredFx_ResolveResource( links->kind, links->name, NULL, NULL );
+		memcpy( (byte *)&profile + links->offset, &resource, sizeof( resource ) );
+	}
+	if ( WiredFx_RegisterProfile( &s_fx.registry, handle, &profile ) ) return;
+fail:
+	s_fx.profileLoadFailures++;
+	Com_Log( SEV_ERROR, LOG_CH(ch_wired_fx), "Rejected compiled WiredFX profile %u\n", handle );
 }
 #endif
 
@@ -221,6 +255,8 @@ void CL_WiredFx_LoadProfiles( void ) {
 		lua_pop( L, 1 );
 	}
 	lua_settop( L, base );
+#elif defined(WIRED_WEB_FX)
+#include "wired_web_fx.inc"
 #endif
 }
 
@@ -236,6 +272,7 @@ static void CL_WiredFx_Color( float out[4], const wiredFxAction_t *action,
 typedef struct {
 	float now;
 	const refdef_t *refdef;
+	wiredFlashList_t flashes;
 } clWiredFxDispatchContext_t;
 
 static void CL_WiredFx_CopyEventAxis( vec3_t out[3], const wiredFxEvent_t *event ) {
@@ -425,7 +462,7 @@ static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *prof
 	float color[4];
 	float fade = CL_WiredFx_Fade( profile, action, event, context->now );
 	wiredFxDispatchResult_t transformResult;
-	(void)actionIndex; (void)cycle;
+	(void)cycle;
 	CL_WiredFx_Color( color, action, event );
 	color[3] *= fade;
 	if ( action->type < WIRED_FX_ACTION_COUNT ) s_fx.actionDispatches[action->type]++;
@@ -438,7 +475,8 @@ static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *prof
 	case WIRED_FX_ACTION_LIGHT:
 		if ( !re.AddLightToScene ) return WIRED_FX_DISPATCH_UNSUPPORTED;
 		{
-			uint32_t jitterSeed = event->seed ^ action->actionId ^ cycle * 0x9E3779B9u;
+			qboolean flash = ( action->startConditionMask & WIRED_FX_CONDITION_MUZZLE_PRESENT ) != 0;
+			uint32_t jitterSeed = event->seed ^ action->actionId ^ ( flash ? 0u : cycle * 0x9E3779B9u );
 			uint32_t timeSeed = event->seed;
 			float startJitter;
 			float age;
@@ -481,6 +519,30 @@ static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *prof
 			animatedRadius = endRadius != startRadius;
 			radiusFraction = lifetime > 0.0f
 				? Com_Clamp( 0.0f, 1.0f, age / lifetime ) : 1.0f;
+			if ( flash ) {
+				wiredFlashLight_t light;
+				float scale = action->payload.light.intensity * event->intensity;
+				float reach = action->payload.light.forwardReach;
+				if ( reach > 0 && !re.AddLinearLightToScene ) return WIRED_FX_DISPATCH_UNSUPPORTED;
+				wired_flash_sample( &light, origin, actionAxis[2], color,
+					scale * ( startRadius + jitter ), scale * ( endRadius + jitter ),
+					reach, radiusFraction, lightFade );
+				if ( action->payload.light.coneOuter > 0 && re.AddHybridLightToScene ) {
+					VectorCopy( actionAxis[2], light.end );
+					if ( VectorNormalize( light.end ) > 0 ) {
+						light.profile = &action->payload.light;
+						light.coneCode = s_fx.registry.coneCodes[event->profile - 1u][actionIndex];
+						light.local = !!(event->conditionMask & WIRED_FX_CONDITION_LOCAL_VIEW);
+						light.shadows = !(action->flags & WIRED_FX_ACTION_NO_SHADOWS);
+						light.radius += reach;
+						reach = 0;
+					} else VectorCopy( origin, light.end );
+				}
+				++s_fx.flashCandidates;
+				wired_flash_offer( &context->flashes, light, context->refdef->vieworg,
+					context->refdef->viewaxis[0], reach, event->conditionMask & WIRED_FX_CONDITION_LOCAL_VIEW );
+				return WIRED_FX_DISPATCH_EXECUTED;
+			}
 			lightRadius = startRadius + ( endRadius - startRadius ) * radiusFraction + jitter;
 			if ( animatedRadius ) {
 				/* Animated explosion lights expand spatially while their radiance
@@ -889,6 +951,7 @@ void CL_WiredFx_ServiceScene( refdef_t *refdef ) {
 	now = (float)refdef->time * 0.001f;
 	context.now = now;
 	context.refdef = refdef;
+	context.flashes.count = 0;
 	if ( now >= s_fx.windEnd ) {
 		s_fx.presentation.flags &= ~WIRED_FX_FRAME_HAS_WIND;
 		VectorClear( s_fx.presentation.windDirection );
@@ -900,6 +963,22 @@ void CL_WiredFx_ServiceScene( refdef_t *refdef ) {
 	}
 	WiredFx_Service( &s_fx.runtime, &s_fx.registry, now, refdef->vieworg,
 		CL_WiredFx_Dispatch, &context );
+	int shadowAvailable = 1;
+	s_fx.flashSubmitted += context.flashes.count;
+	for ( unsigned i = 0; i < context.flashes.count; ++i ) {
+		const wiredFlashLight_t *light = &context.flashes.lights[i];
+		if ( light->profile ) {
+			wiredHybridLight_t h = wired_flash_build( light, refdef, shadowAvailable );
+			if ( h.shadowPriority ) shadowAvailable = 0;
+			re.AddHybridLightToScene( &h );
+			++s_fx.hybridSubmitted;
+			if ( wired_flash_temporal_mask( &h.bloom ) ) ++s_fx.flashMasks;
+		} else if ( VectorCompare( light->origin, light->end ) )
+			re.AddLightToScene( light->origin, light->radius, light->color[0], light->color[1], light->color[2] );
+		else
+			re.AddLinearLightToScene( light->origin, light->end, light->radius,
+				light->color[0], light->color[1], light->color[2] );
+	}
 	refdef->wiredFx = s_fx.presentation;
 	{
 		vec3_t angleDelta = { 0.0f, 0.0f, 0.0f };

@@ -442,6 +442,22 @@ int main( void ) {
 	CHECK( !RenderMaterialScript_CompileSource( &entry, &imports, 10u,
 		&receipt, &diagnostic ) );
 	CHECK( !memcmp( &receipt, &before, sizeof( receipt ) ) );
+	/* A later additive coat cannot turn its opaque base into a billboard. */
+	renderAlphaMode_t mode;
+	float cutoff;
+	qboolean write;
+	entry.alphaMode = RENDER_ALPHA_ADDITIVE;
+	entry.stages[0].destinationBlend = RENDER_MATERIAL_BLEND_ZERO;
+	entry.stages[1].destinationBlend = RENDER_MATERIAL_BLEND_ONE;
+	wired_script_raster_policy(&entry, &mode, &cutoff, &write);
+	CHECK(mode == RENDER_ALPHA_OPAQUE && write);
+	entry.stages[0].destinationBlend = RENDER_MATERIAL_BLEND_ONE;
+	entry.stages[0].depthWrite = qfalse;
+	wired_script_raster_policy(&entry, &mode, &cutoff, &write);
+	CHECK(mode == RENDER_ALPHA_ADDITIVE && !write);
+	entry.stages[0].sourceBlend = RENDER_MATERIAL_BLEND_SRC_ALPHA;
+	wired_script_raster_policy(&entry, &mode, &cutoff, &write);
+	CHECK(mode == RENDER_ALPHA_ALPHA_ADDITIVE && !write);
 	CHECK( CheckRichParser() == 0 );
 	CHECK( CheckSkyParser() == 0 );
 	puts( "render_material_script_source_test: ok" );

@@ -2906,6 +2906,31 @@ FS_WriteFile
 Filename are relative to the quake search path
 ============
 */
+// Publish only complete snapshots. Never remove the original on a failed write.
+qboolean wired_fs_publish( const char *path, const void *data, size_t bytes ) {
+	char dest[MAX_OSPATH], tmp[MAX_OSPATH];
+	if ( !fs_searchpaths || !path || !*path || !data || FS_CheckDirTraversal(path) ||
+	     !FS_AllowedExtension(path,qfalse,NULL) ) return qfalse;
+	const char *os = FS_BuildOSPath(fs_homepath->string,fs_gamedir,path);
+	if ( strlen(os)+5 >= sizeof(tmp) ) return qfalse;
+	Q_strncpyz(dest,os,sizeof(dest));
+	Com_sprintf(tmp,sizeof(tmp),"%s.tmp",dest);
+	if ( FS_CreatePath(tmp) ) return qfalse;
+	FILE *f = Sys_FOpen(tmp,"wbx");
+	if ( !f ) return qfalse;
+	size_t written = fwrite(data,1,bytes,f);
+	int closed = fclose(f);
+	if ( !closed && written == bytes ) {
+#ifdef _WIN32
+		if ( wired_win_replace_file(tmp,dest) ) return qtrue;
+#else
+		if ( !rename(tmp,dest) ) return qtrue;
+#endif
+	}
+	remove(tmp);
+	return qfalse;
+}
+
 void FS_WriteFile( const char *qpath, const void *buffer, int size ) {
 	fileHandle_t f;
 

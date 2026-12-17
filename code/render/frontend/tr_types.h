@@ -37,6 +37,12 @@
 #define	RF_WRAP_FRAMES		0x0200		// mod the model frames by the maxframes to allow continuous
 										// animation without needing to know the frame count
 
+// Select a single zero-based IQM mesh via skinNum. Other entities retain
+// their normal skin selection and the refEntity ABI stays unchanged.
+#define WIRED_RF_IQM_SURFACE 0x0400
+// IQM base colour alpha is paint coverage. shader.rgb is the per-draw sRGB tint.
+#define WIRED_RF_IQM_TINT 0x0800
+
 // ── Character skin dispatch (shared between engine, cgame, and renderers) ──
 // Handles are resolved at character-load time; renderer looks up via ri.GetCharacterSkin.
 // singlePath=1: fallbackShader applied to every surface.

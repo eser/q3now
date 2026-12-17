@@ -25,6 +25,7 @@ typedef enum {
 
 typedef struct {
 	wiredFxProfile_t profiles[WIRED_FX_MAX_PROFILES];
+	float coneCodes[WIRED_FX_MAX_PROFILES][WIRED_FX_MAX_ACTIONS];
 	qboolean registered[WIRED_FX_MAX_PROFILES];
 	uint64_t generation;
 	uint32_t count;

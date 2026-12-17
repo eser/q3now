@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "ral_opengl_product.h"
+#include "../../core/ral_bloom_chain.h"
+#include "ral_gl_bloom.inc"
 #include "ral_opengl_internal.h"
 #include "ral_opengl_aa.h"
 #include "ral_temporal.h"
@@ -160,11 +162,27 @@ enum {
 	GL_WAIT_FAILED_VALUE				= 0x911d,
 	GL_TIME_ELAPSED_VALUE				= 0x88bf,
 	GL_QUERY_RESULT_VALUE				= 0x8866,
+	GL_QUERY_RESULT_NO_WAIT_VALUE = 0x9194,
 	GL_RGB_VALUE						= 0x1907,
 	GL_UNSIGNED_BYTE_VALUE				= 0x1401
 };
 
+typedef void (RAL_GL_APIENTRY *pointBindBufferFn)(glEnum_t, glName_t);
+typedef void (RAL_GL_APIENTRY *pointVertexArrayElementBufferFn)(glName_t, glName_t);
+typedef void (RAL_GL_APIENTRY *pointDepthFuncFn)(glEnum_t);
+typedef void (RAL_GL_APIENTRY *pointDrawElementsFn)(glEnum_t, glSize_t, glEnum_t, const void *);
+typedef void (RAL_GL_APIENTRY *pointNamedFramebufferDrawBufferFn)(glName_t, glEnum_t);
+typedef void (RAL_GL_APIENTRY *pointNamedFramebufferReadBufferFn)(glName_t, glEnum_t);
+typedef void (RAL_GL_APIENTRY *pointClearNamedFramebufferfvFn)(glName_t, glEnum_t, glInt_t, const float *);
+
 typedef struct {
+	pointBindBufferFn BindBuffer;
+	pointVertexArrayElementBufferFn VertexArrayElementBuffer;
+	pointDepthFuncFn DepthFunc;
+	pointDrawElementsFn DrawElements;
+	pointNamedFramebufferDrawBufferFn NamedFramebufferDrawBuffer;
+	pointNamedFramebufferReadBufferFn NamedFramebufferReadBuffer;
+	pointClearNamedFramebufferfvFn ClearNamedFramebufferfv;
 	createShaderFn		 CreateShader;
 	getIntegervFn GetIntegerv;
 	isEnabledFn IsEnabled;
@@ -371,6 +389,12 @@ typedef char productLensSourceMustMatchStd430[sizeof( productLensSource_t ) == 3
 
 struct ralOpenGlProduct_s {
 	ralExposureSettings_t exposureSettings;
+	glName_t pointProgram, pointVao, pointFbo, pointTexture, pointBuffers[7];
+	uint32_t pointVertexCapacity, pointIndexCapacity;
+	uint64_t pointWorld;
+	uint32_t pointRevision[WIRED_SHADOW_TILES];
+	glName_t shadowTimer;
+	qboolean shadowPending;
 	glName_t hdrFramebuffer, hdrTextures[2], hdrPrograms[3], hdrBuffers[5], hdrVao;
 	/* r_aa 2 (render_antialiasing.h: SMAA on the tone-mapped scene): the tone map renders into smaaToneTexture (RGBA16F, linear, the
 	 * values the output pass would encode) and the SMAA neighbourhood resolve draws it into the output's sRGB attachment. */
@@ -378,6 +402,10 @@ struct ralOpenGlProduct_s {
 	uint32_t smaaToneWidth, smaaToneHeight;
 	uint32_t hdrWidth, hdrHeight, exposureParity, tonemapMode;
 	float tonemapExposure;
+	ralOptics_t optics;
+	glName_t bloomPrograms[WIRED_BLOOM_PROGRAMS], bloomTextures[WIRED_BLOOM_TARGETS];
+	glName_t bloomFramebuffer, bloomParams;
+	unsigned bloomWidth, bloomHeight;
 	qboolean exposureHistoryValid;
 	int32_t exposureTimeline;
 	uint64_t exposureWorld;
@@ -413,6 +441,7 @@ struct ralOpenGlProduct_s {
 	qboolean			   atmosphereHistoryValid;
 	qboolean			   atmosphereHistoryParity;
 	ralSkyEnvironmentRuntimeState_t skyRuntime;
+	wiredSkyWork_t skyWork;
 	ralSkyRadianceState_t skyRadiance;
 	ralSkyRadianceReceipt_t skyRadianceReceipt;
 	ralSkyRadianceConsumerReceipt_t skyRadianceConsumer;
@@ -427,6 +456,8 @@ struct ralOpenGlProduct_s {
 	glName_t               skyRadiancePrograms[RAL_OPENGL_SKY_RADIANCE_PROGRAM_COUNT];
 	glName_t               skyPhysicalParamBuffer;
 	glName_t               skyRadianceParamBuffers[RAL_OPENGL_SKY_RADIANCE_PARAM_BUFFER_COUNT];
+	glSync_t               frameFences[2];
+	unsigned               nextFrameFence;
 	glSync_t               skyFence;
 	uint32_t               skySubmittedWorkMask;
 	glSync_t               skyRadianceFence;
@@ -555,6 +586,13 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core, productDispatch_t *gl
 	LOAD_GL( PixelStorei, "glPixelStorei", pixelStoreiFn );
 	LOAD_GL( ReadPixels, "glReadPixels", readPixelsFn );
 	LOAD_GL( GetError, "glGetError", getErrorFn );
+	LOAD_GL( BindBuffer, "glBindBuffer", pointBindBufferFn );
+	LOAD_GL( VertexArrayElementBuffer, "glVertexArrayElementBuffer", pointVertexArrayElementBufferFn );
+	LOAD_GL( DepthFunc, "glDepthFunc", pointDepthFuncFn );
+	LOAD_GL( DrawElements, "glDrawElements", pointDrawElementsFn );
+	LOAD_GL( NamedFramebufferDrawBuffer, "glNamedFramebufferDrawBuffer", pointNamedFramebufferDrawBufferFn );
+	LOAD_GL( NamedFramebufferReadBuffer, "glNamedFramebufferReadBuffer", pointNamedFramebufferReadBufferFn );
+	LOAD_GL( ClearNamedFramebufferfv, "glClearNamedFramebufferfv", pointClearNamedFramebufferfvFn );
 #undef LOAD_GL
 	return qtrue;
 }
@@ -603,7 +641,7 @@ static glName_t CompileToneProgram( ralOpenGlProduct_t *product,
 	uint32_t mode, float exposure )
 {
 	productDispatch_t *gl = &product->gl;
-	char prefix[192];
+	char prefix[320];
 	glName_t vertex = 0u, fragment = 0u, program = 0u;
 	glInt_t linked = 0;
 	const char *body = (const char *)ralOpenGlProductTonemapSource;
@@ -611,8 +649,10 @@ static glName_t CompileToneProgram( ralOpenGlProduct_t *product,
 	const char *parts[3];
 	glInt_t lengths[3];
 	int length = snprintf( prefix, sizeof( prefix ),
-		"#define WIRED_SPEC_17 %u\n#define WIRED_SPEC_18 %.9e\n",
-		mode, (double)( mode ? exposure : 1.0f ) );
+		"#define WIRED_SPEC_17 %u\n#define WIRED_SPEC_18 %.9e\n"
+		"#define WIRED_SPEC_28 %.9e\n#define WIRED_SPEC_32 %.9e\n",
+		mode, (double)( mode ? exposure : 1.0f ), (double)product->optics.contrast,
+		(double)product->optics.white );
 	if ( length <= 0 || (size_t)length >= sizeof( prefix ) ) return 0u;
 	vertex = Compile( gl, GL_VERTEX_SHADER_VALUE,
 		ralOpenGlProductFullscreenVertexSource, ralOpenGlProductFullscreenVertexByteCount );
@@ -639,6 +679,14 @@ cleanup:
 	if ( vertex ) gl->DeleteShader( vertex );
 	if ( fragment ) gl->DeleteShader( fragment );
 	return program;
+}
+
+qboolean RalOpenGl_ProductSetOptics( ralOpenGlProduct_t *product, const ralOptics_t *optics ) {
+	if ( !product || !optics || !Ral_BloomSettingsValid(&optics->bloom) ) return qfalse;
+	if ( product->optics.contrast != optics->contrast || product->optics.white != optics->white )
+		product->tonemapMode = UINT32_MAX; // Re-specialize on the following exposure update.
+	product->optics = *optics;
+	return qtrue;
 }
 
 qboolean RalOpenGl_ProductSetExposure( ralOpenGlProduct_t *product,
@@ -860,6 +908,8 @@ qboolean RalOpenGl_ProductCreate( ralOpenGlCore_t *core, const ralOpenGlCoreRece
 	product->materialResourceGeneration = generation;
 	product->exposureSettings = (ralExposureSettings_t){ 0, 0.0123f, 0.5f, 0.2f, 1.5f, 0.5f, 0.25f, 8.0f };
 	product->tonemapExposure = 1.0f;
+	product->optics.contrast = (float)atof(WIRED_LOTTES_CONTRAST);
+	product->optics.white = (float)atof(WIRED_LOTTES_WHITE);
 	if ( !Ral_SkyEnvironmentRuntimeInit( RAL_BACKEND_OPENGL,
 			&product->skyRuntime ) ) goto fail;
 	if ( !Ral_SkyRadianceInit( RAL_BACKEND_OPENGL,
@@ -1066,22 +1116,180 @@ static qboolean CollectSkyRadianceCompletion( ralOpenGlProduct_t *product,
 	return qtrue;
 }
 
+static void wired_gl_release_point_depth(ralOpenGlProduct_t *p) {
+	productDispatch_t *gl = &p->gl;
+	if (p->pointVao) gl->DeleteVertexArrays(1, &p->pointVao);
+	if (p->pointFbo) gl->DeleteFramebuffers(1, &p->pointFbo);
+	if (p->pointTexture) gl->DeleteTextures(1, &p->pointTexture);
+	if (p->pointBuffers[2]) gl->DeleteBuffers(7, p->pointBuffers);
+	if (p->pointProgram) gl->DeleteProgram(p->pointProgram);
+	p->pointProgram = p->pointVao = p->pointFbo = p->pointTexture = 0;
+	memset(p->pointBuffers, 0, sizeof(p->pointBuffers));
+	memset(p->pointRevision, 0, sizeof(p->pointRevision));
+	p->pointWorld = 0;
+	p->pointVertexCapacity = p->pointIndexCapacity = 0;
+}
+
+static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShadows_t *s) {
+	static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+	enum { pack = 0x88eb, packBinding = 0x88ed, depth = 0x1801, depthComponent = 0x1902,
+		depth32f = 0x8cac, floatType = 0x1406, scissor = 0x0c11, less = 0x0201,
+		edge = WIRED_SHADOW_EDGE };
+	productDispatch_t *gl = &p->gl;
+	if (!s->count && !s->params.config[2]) {
+		if (!p->pointBuffers[2]) {
+			gl->CreateBuffers(1, &p->pointBuffers[2]);
+			gl->NamedBufferStorage(p->pointBuffers[2],sizeof(s->params),&s->params,GL_DYNAMIC_STORAGE_BIT_VALUE);
+		} else gl->NamedBufferSubData(p->pointBuffers[2],0,sizeof(s->params),&s->params);
+		return gl->GetError() == GL_NO_ERROR_VALUE;
+	}
+	if (!p->pointProgram || p->pointWorld != s->world) {
+		wired_gl_release_point_depth(p);
+		glName_t shader = Compile(gl, GL_VERTEX_SHADER_VALUE, ralOpenGlProductPointDepthSource,
+			ralOpenGlProductPointDepthByteCount);
+		if (!shader) return qfalse;
+		p->pointProgram = LinkSingleStage(gl, shader);
+		gl->DeleteShader(shader);
+		if (!p->pointProgram) return qfalse;
+		gl->CreateVertexArrays(1, &p->pointVao);
+		gl->CreateBuffers(7, p->pointBuffers);
+		gl->NamedBufferStorage(p->pointBuffers[0], s->vertexCount * sizeof(*s->vertices), s->vertices, 0);
+		gl->NamedBufferStorage(p->pointBuffers[1], s->indexCount * sizeof(*s->indices), s->indices, 0);
+		gl->NamedBufferStorage(p->pointBuffers[2], WIRED_SHADOW_BYTES, NULL, GL_DYNAMIC_STORAGE_BIT_VALUE);
+		gl->NamedBufferStorage(p->pointBuffers[3], sizeof(identity), identity, 0);
+		gl->NamedBufferStorage(p->pointBuffers[4], sizeof(identity), NULL, GL_DYNAMIC_STORAGE_BIT_VALUE);
+		gl->VertexArrayVertexBuffer(p->pointVao, 0, p->pointBuffers[0], 0, sizeof(*s->vertices));
+		gl->EnableVertexArrayAttrib(p->pointVao, 0);
+		gl->VertexArrayAttribFormat(p->pointVao, 0, 4, floatType, 0, 0);
+		gl->VertexArrayAttribBinding(p->pointVao, 0, 0);
+		gl->VertexArrayElementBuffer(p->pointVao, p->pointBuffers[1]);
+		gl->CreateTextures(GL_TEXTURE_2D_VALUE, 1, &p->pointTexture);
+		gl->TextureStorage2D(p->pointTexture, 1, depth32f, edge, edge);
+		gl->CreateFramebuffers(1, &p->pointFbo);
+		gl->NamedFramebufferTexture(p->pointFbo, GL_DEPTH_ATTACHMENT_VALUE, p->pointTexture, 0);
+		gl->NamedFramebufferDrawBuffer(p->pointFbo, 0);
+		gl->NamedFramebufferReadBuffer(p->pointFbo, 0);
+		if (gl->CheckNamedFramebufferStatus(p->pointFbo, GL_FRAMEBUFFER_VALUE) != GL_FRAMEBUFFER_COMPLETE_VALUE
+				|| gl->GetError() != GL_NO_ERROR_VALUE) {
+			wired_gl_release_point_depth(p);
+			return qfalse;
+		}
+		p->pointWorld = s->world;
+	}
+
+	gl->NamedBufferSubData(p->pointBuffers[2],0,sizeof(s->params),&s->params);
+	if (s->params.config[1]) {
+		if (s->modelVertices > p->pointVertexCapacity || s->modelIndices > p->pointIndexCapacity) {
+			gl->DeleteBuffers(2,p->pointBuffers+5);
+			gl->CreateBuffers(2,p->pointBuffers+5);
+			p->pointVertexCapacity = s->vertexCapacity;
+			p->pointIndexCapacity = s->indexCapacity;
+			gl->NamedBufferStorage(p->pointBuffers[5],s->vertexCapacity*sizeof(*s->posed),NULL,GL_DYNAMIC_STORAGE_BIT_VALUE);
+			gl->NamedBufferStorage(p->pointBuffers[6],s->indexCapacity*sizeof(*s->elements),NULL,GL_DYNAMIC_STORAGE_BIT_VALUE);
+		}
+		gl->NamedBufferSubData(p->pointBuffers[5],0,s->modelVertices*sizeof(*s->posed),s->posed);
+		gl->NamedBufferSubData(p->pointBuffers[6],0,s->modelIndices*sizeof(*s->elements),s->elements);
+	}
+	glInt_t previousPack = 0;
+	qboolean drawing = qfalse;
+	for (unsigned i = 0; i < WIRED_SHADOW_TILES; ++i) {
+		if (!wired_shadow_active(s,i)) continue;
+		const wiredShadowFace_t *face = &s->faces[i];
+		if (p->pointRevision[i] == face->revision) continue;
+		if (!drawing) {
+			drawing = qtrue;
+			gl->GetIntegerv(packBinding, &previousPack);
+			gl->BindBuffer(pack, p->pointBuffers[2]);
+			gl->BindFramebuffer(GL_FRAMEBUFFER_VALUE, p->pointFbo);
+			gl->BindVertexArray(p->pointVao);
+			gl->BindBufferBase(GL_SHADER_STORAGE_BUFFER_VALUE, 0, p->pointBuffers[3]);
+			gl->BindBufferBase(GL_UNIFORM_BUFFER_VALUE, 0, p->pointBuffers[4]);
+			gl->UseProgram(p->pointProgram);
+
+			gl->Disable(scissor);
+			gl->Disable(GL_CULL_FACE_VALUE);
+			gl->Enable(GL_DEPTH_TEST_VALUE);
+			gl->DepthMask(1);
+			gl->DepthFunc(less);
+		}
+		unsigned slot = wired_shadow_model_layer(i) ? 5 : 0;
+		unsigned extent = i < 48 ? s->edge : edge;
+		gl->VertexArrayVertexBuffer(p->pointVao,0,p->pointBuffers[slot],0,sizeof(*s->vertices));
+		gl->VertexArrayElementBuffer(p->pointVao,p->pointBuffers[slot+1]);
+		gl->Viewport(0,0,extent,extent);
+		const float clear = 1.0f;
+		gl->ClearNamedFramebufferfv(p->pointFbo, depth, 0, &clear);
+		/* The generated Vulkan depth vertex shader takes an entity matrix
+		 * and a cascade MVP. Convert to GL bottom-up rows and [-W,W] Z. */
+		float m[16];
+		memcpy(m, face->matrix, sizeof(m));
+		for (unsigned k = 0; k < 16; k += 4) {
+			m[k+1] = -m[k+1];
+			m[k+2] = 2*m[k+2] - m[k+3];
+		}
+		gl->NamedBufferSubData(p->pointBuffers[4], 0, sizeof(m), m);
+		for (unsigned j = 0; j < 4; ++j) {
+			wiredShadowRange_t r = face->ranges[j];
+			if (r.end > r.first) gl->DrawElements(0x0004, r.end-r.first, 0x1405,
+				(const void *)(uintptr_t)(r.first * sizeof(uint32_t)));
+		}
+		/* Pixel pack targets the lighting SSBO directly. No host mapping. */
+		gl->ReadPixels(0, 0, extent, extent, depthComponent, floatType,
+			(void *)(uintptr_t)(sizeof(s->params) + i * WIRED_SHADOW_TILE * sizeof(float)));
+		p->pointRevision[i] = face->revision;
+	}
+	if (drawing) {
+		gl->BindBuffer(pack, previousPack);
+		if (gl->GetError() != GL_NO_ERROR_VALUE) {
+			memset(p->pointRevision, 0, sizeof(p->pointRevision));
+			return qfalse;
+		}
+	}
+	return qtrue;
+}
+
+void wired_gl_frame_mark( ralOpenGlProduct_t *product )
+{
+	glSync_t *slot = &product->frameFences[product->nextFrameFence];
+	if ( *slot ) product->gl.DeleteSync( *slot );
+	*slot = product->gl.FenceSync( GL_SYNC_GPU_COMMANDS_COMPLETE_VALUE, 0u );
+	product->nextFrameFence ^= 1u;
+}
+
+int wired_gl_frame_backlog( ralOpenGlProduct_t *product )
+{
+	if ( !product ) return -1;
+	glSync_t oldest = product->frameFences[product->nextFrameFence];
+	if ( !oldest ) return -1;
+	glEnum_t status = product->gl.ClientWaitSync( oldest, 0u, 0u );
+	if ( status == GL_TIMEOUT_EXPIRED_VALUE ) return 1;
+	return status == GL_ALREADY_SIGNALED_VALUE || status == GL_CONDITION_SATISFIED_VALUE ? 0 : -1;
+}
+
 void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 {
 	uint32_t ignoredCompletion = 0u;
 	uint64_t ignoredRevision = 0u;
 	if ( !product )
 		return;
+	for ( unsigned i = 0; i < 2; ++i )
+		if ( product->frameFences[i] ) product->gl.DeleteSync( product->frameFences[i] );
 	RalOpenGl_AaDestroy( product->aa );
 	product->aa = NULL;
 	if ( product->skyCaptureFramebuffer ) product->gl.DeleteFramebuffers(1,&product->skyCaptureFramebuffer);
 	if ( product->skyCaptureVao ) product->gl.DeleteVertexArrays(1,&product->skyCaptureVao);
 	product->gl.DeleteBuffers(3,product->skyCaptureBuffers);
 	if ( product->hdrFramebuffer ) product->gl.DeleteFramebuffers( 1, &product->hdrFramebuffer );
+	product->gl.DeleteTextures( WIRED_BLOOM_TARGETS, product->bloomTextures );
+	product->gl.DeleteFramebuffers( 1, &product->bloomFramebuffer );
+	product->gl.DeleteBuffers( 1, &product->bloomParams );
+	for ( unsigned i=0; i<WIRED_BLOOM_PROGRAMS; ++i )
+		if ( product->bloomPrograms[i] ) product->gl.DeleteProgram(product->bloomPrograms[i]);
 	product->gl.DeleteTextures( 2, product->hdrTextures );
 	if ( product->smaaToneFramebuffer ) product->gl.DeleteFramebuffers( 1, &product->smaaToneFramebuffer );
 	if ( product->smaaToneTexture ) product->gl.DeleteTextures( 1, &product->smaaToneTexture );
 	product->gl.DeleteBuffers( 5, product->hdrBuffers );
+	wired_gl_release_point_depth(product);
 	if ( product->hdrVao ) product->gl.DeleteVertexArrays( 1, &product->hdrVao );
 	for ( unsigned i = 0; i < 3; ++i )
 		if ( product->hdrPrograms[i] ) product->gl.DeleteProgram( product->hdrPrograms[i] );
@@ -1119,6 +1327,7 @@ void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 		product->gl.DeleteBuffers( WIRED_OPENGL_ATMOSPHERE_BUFFER_COUNT, product->atmosphereBuffers );
 	if ( product->program )
 		product->gl.DeleteProgram( product->program );
+	if ( product->shadowTimer ) product->gl.DeleteQueries( 1, &product->shadowTimer );
 	if ( product->skyTimingQueries[0] )
 		product->gl.DeleteQueries( 2, product->skyTimingQueries );
 	if ( product->skyTextures[0] )
@@ -1361,6 +1570,76 @@ static void RestoreOutputFramebuffer( productSceneComplete_t *frame ) {
 	gl->BindFramebuffer( GL_READ_FRAMEBUFFER_VALUE, (glName_t)frame->readFramebuffer );
 }
 
+static glName_t CompileBloomProgram( productDispatch_t *gl, unsigned index ) {
+	const char *source = wiredBloomShaders[index];
+	glName_t vs = Compile(gl, GL_VERTEX_SHADER_VALUE, ralOpenGlProductFullscreenVertexSource,
+		ralOpenGlProductFullscreenVertexByteCount);
+	glName_t fs = Compile(gl, GL_FRAGMENT_SHADER_VALUE, (const unsigned char *)source, strlen(source));
+	glName_t program = vs && fs ? gl->CreateProgram() : 0;
+	if ( program ) {
+		glInt_t linked = 0;
+		gl->AttachShader(program,vs);
+		gl->AttachShader(program,fs);
+		gl->LinkProgram(program);
+		gl->GetProgramiv(program,GL_LINK_STATUS_VALUE,&linked);
+		if ( !linked ) { gl->DeleteProgram(program); program = 0; }
+	}
+	if ( vs ) gl->DeleteShader(vs);
+	if ( fs ) gl->DeleteShader(fs);
+	return program;
+}
+
+static qboolean EncodeBloom( ralOpenGlProduct_t *p, const wiredFlashBloom_t *flash, glName_t *scene ) {
+	productDispatch_t *gl = &p->gl;
+	wiredBloomChain_t chain;
+	if ( !wired_bloom_chain(&p->optics,p->outputWidth,p->outputHeight,&chain) ) return qfalse;
+	memcpy(chain.centerScale,flash->centerScale,sizeof(chain.centerScale));
+	chain.centerScale[1] = 1.0f - chain.centerScale[1];
+	memcpy(chain.tintPower,flash->tintPower,sizeof(chain.tintPower));
+	if ( !p->bloomFramebuffer ) gl->CreateFramebuffers(1,&p->bloomFramebuffer);
+	if ( !p->bloomParams ) {
+		gl->CreateBuffers(1,&p->bloomParams);
+		gl->NamedBufferStorage(p->bloomParams,offsetof(wiredBloomChain_t,count),NULL,GL_DYNAMIC_STORAGE_BIT_VALUE);
+	}
+	if ( !p->bloomFramebuffer || !p->bloomParams ) return qfalse;
+	if ( p->bloomWidth != p->outputWidth || p->bloomHeight != p->outputHeight ) {
+		gl->DeleteTextures(WIRED_BLOOM_TARGETS,p->bloomTextures);
+		memset(p->bloomTextures,0,sizeof(p->bloomTextures));
+		p->bloomWidth = p->outputWidth;
+		p->bloomHeight = p->outputHeight;
+	}
+	gl->NamedBufferSubData(p->bloomParams,0,offsetof(wiredBloomChain_t,count),&chain);
+	gl->BindBufferBase(GL_UNIFORM_BUFFER_VALUE,3,p->bloomParams);
+	gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER_VALUE,p->bloomFramebuffer);
+	gl->Disable(GL_DEPTH_TEST_VALUE);
+	gl->Disable(GL_BLEND_VALUE);
+	gl->Disable(GL_CULL_FACE_VALUE);
+	gl->BindVertexArray(p->hdrVao);
+	for ( unsigned i=0; i<chain.count; ++i ) {
+		const wiredBloomPass_t *b = &chain.passes[i];
+		glName_t *program = &p->bloomPrograms[b->program], *dst = &p->bloomTextures[b->target];
+		if ( !*program ) *program = CompileBloomProgram(gl,b->program);
+		if ( !*program ) return qfalse;
+		if ( !*dst ) {
+			gl->CreateTextures(GL_TEXTURE_2D_VALUE,1,dst);
+			gl->TextureStorage2D(*dst,1,GL_RGBA16F_VALUE,b->width,b->height);
+			gl->TextureParameteri(*dst,GL_TEXTURE_MIN_FILTER_VALUE,GL_LINEAR_VALUE);
+			gl->TextureParameteri(*dst,GL_TEXTURE_MAG_FILTER_VALUE,GL_LINEAR_VALUE);
+			gl->TextureParameteri(*dst,GL_TEXTURE_WRAP_S_VALUE,GL_CLAMP_TO_EDGE_VALUE);
+			gl->TextureParameteri(*dst,GL_TEXTURE_WRAP_T_VALUE,GL_CLAMP_TO_EDGE_VALUE);
+		}
+		gl->NamedFramebufferTexture(p->bloomFramebuffer,GL_COLOR_ATTACHMENT0_VALUE,*dst,0);
+		gl->Viewport(0,0,b->width,b->height);
+		gl->UseProgram(*program);
+		gl->BindTextureUnit(0,b->input == WIRED_BLOOM_SOURCE ? *scene : p->bloomTextures[b->input]);
+		gl->BindTextureUnit(1,b->extra == WIRED_BLOOM_SOURCE ? *scene : p->bloomTextures[b->extra]);
+		gl->BindTextureUnit(2,*scene);
+		gl->DrawArrays(GL_TRIANGLE_STRIP_VALUE,0,4);
+	}
+	*scene = p->bloomTextures[0];
+	return gl->GetError() == GL_NO_ERROR_VALUE;
+}
+
 static qboolean CompleteHdrScene( void *context ) {
 	productSceneComplete_t *frame = context;
 	ralOpenGlProduct_t *product = frame->product;
@@ -1389,6 +1668,8 @@ static qboolean CompleteHdrScene( void *context ) {
 		frame->receipt->aaDispatchCount = 2u;
 		sceneSource = (glName_t)resolved;
 	}
+	if ( frame->sceneRendered && product->optics.bloom.enabled
+			&& !EncodeBloom(product,&frame->frontend->flashBloom,&sceneSource) ) return qfalse;
 	block.exposure_bias = product->displayVisibility.exposureScale;
 	block.key = s->key; block.pctLow = s->pctLow; block.pctHigh = s->pctHigh;
 	block.rateUp = s->rateUp; block.rateDown = s->rateDown;
@@ -2338,6 +2619,9 @@ static qboolean EncodeSkyRadiance( ralOpenGlProduct_t *product,
 	 * material clock never trigger periodic GPU capture. */
 	request.refreshIntervalSeconds = product->skyMaterialUsesTime
 		&& frontend->worldSnapshot.timeMs != product->skyCaptureTimeMs ? 0.5f : 0.0f;
+	request.maxSlicesPerFrame = wired_sky_schedule( frontend, &product->skyWork, request.maxSlicesPerFrame,
+			product->skyTimingFrameGeneration[0], product->skyTimingDurationNanoseconds[0],
+			product->skyTimingFrameGeneration[1], product->skyTimingDurationNanoseconds[1] );
 	if ( !Ral_SkyRadianceAdvance( &product->skyRadiance, &request,
 			&product->skyRadianceReceipt ) ) return qfalse;
 	if ( product->skyRadianceReceipt.sourceChanged
@@ -3259,6 +3543,9 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 				taaFrame.current.projectionX = 1.0f / tanf( effectView.fovX * 0.00872664625997164788f );
 				taaFrame.current.projectionY = 1.0f / tanf( effectView.fovY * 0.00872664625997164788f );
 				taaFrame.previous = product->taaPreviousCamera;
+				wiredFlashBloom_t flash = frontend->flashBloom;
+				flash.centerScale[1] = 1.0f - flash.centerScale[1];
+				taaFrame.flashMask = wired_flash_temporal_mask( &flash );
 				taaFrame.width = product->outputWidth; taaFrame.height = product->outputHeight;
 				/* GL texture space has row 0 at NDC y = -1, so the image-space jitter maps to NDC and uv with the same sign. */
 				taaFrame.jitterNdc[0] = 2.0f * plan.sceneJitterPixels[0] / w;
@@ -3304,6 +3591,31 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 		if ( product->gl.GetError() != GL_NO_ERROR_VALUE || encoding != GL_SRGB_VALUE )
 			return qfalse;
 	}
+	if ( product->shadowPending ) {
+		glUInt64_t ready = 0, ns = 0;
+		product->gl.GetQueryObjectui64v( product->shadowTimer, 0x8867 /* GL_QUERY_RESULT_AVAILABLE */, &ready );
+		if ( ready ) {
+			product->gl.GetQueryObjectui64v( product->shadowTimer, GL_QUERY_RESULT_NO_WAIT_VALUE, &ns );
+			wired_gpu_pass( frontend, "shadow", "depth", "batch", ns );
+			product->shadowPending = qfalse;
+		}
+	}
+	const qboolean measureShadow = wired_profile_shadow( frontend ) && !product->shadowPending
+		&& (frontend->pointShadows.count || frontend->pointShadows.params.config[2]);
+	if ( measureShadow ) {
+		if ( !product->shadowTimer ) product->gl.GenQueries( 1, &product->shadowTimer );
+		if ( product->shadowTimer ) product->gl.BeginQuery( GL_TIME_ELAPSED_VALUE, product->shadowTimer );
+	}
+	const qboolean depthReady = wired_gl_point_depth(product, &frontend->pointShadows);
+	if ( measureShadow && product->shadowTimer ) {
+		product->gl.EndQuery( GL_TIME_ELAPSED_VALUE );
+		product->shadowPending = qtrue;
+	}
+	if (!depthReady) {
+		RestoreOutputFramebuffer(&sceneComplete);
+		return qfalse;
+	}
+	lower.pointDepthBufferName = product->pointBuffers[2];
 	product->gl.BindFramebuffer( GL_FRAMEBUFFER_VALUE, product->hdrFramebuffer );
 	product->gl.Disable( GL_FRAMEBUFFER_SRGB_VALUE );
 	lower.sceneComplete = CompleteHdrScene;
@@ -3348,4 +3660,85 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 	if ( receipt.aaDrawCount ) product->smaaFrames++;
 	*outReceipt					 = receipt;
 	return qtrue;
+}
+
+#include "light_page.inc"
+
+typedef struct {
+	glName_t program, buffers[2], timer;
+	glSync_t fence;
+	int capacity;
+} wiredGlPage_t;
+
+int wired_gl_page( void *owner, void **slot, const void *data, int bytes, const wiredPageTarget_t *out )
+{
+	ralOpenGlProduct_t *product = owner;
+	const productDispatch_t *gl = &product->gl;
+	wiredGlPage_t *job = *slot;
+	if ( !out ) {
+		if ( job->fence ) gl->DeleteSync( job->fence );
+		if ( job->timer ) gl->DeleteQueries( 1, &job->timer );
+		gl->DeleteBuffers( 2, job->buffers );
+		if ( job->program ) gl->DeleteProgram( job->program );
+		free( job );
+		*slot = NULL;
+		return 0;
+	}
+	if ( !data ) {
+		glEnum_t status = gl->ClientWaitSync( job->fence, 0, 0 );
+		if ( status == GL_TIMEOUT_EXPIRED_VALUE ) return 0;
+		gl->DeleteSync( job->fence );
+		job->fence = NULL;
+		if ( status != GL_ALREADY_SIGNALED_VALUE && status != GL_CONDITION_SATISFIED_VALUE ) return -1;
+		if ( job->timer && out->gpuNs ) {
+			glUInt64_t ns = 0;
+			gl->GetQueryObjectui64v( job->timer, GL_QUERY_RESULT_NO_WAIT_VALUE, &ns );
+			*out->gpuNs = ns;
+		}
+		return 1;
+	}
+	glName_t texture = 0;
+	for ( uint32_t i = 0; i < product->materialCount; ++i )
+		if ( product->materials[i].handle == out->handle ) {
+			texture = product->materialTextureNames[i];
+			break;
+		}
+	if ( !texture ) return -1;
+	if ( !job ) {
+		*slot = job = calloc( 1, sizeof(*job) );
+		if ( !job ) return -1;
+		glName_t shader = Compile( gl, GL_COMPUTE_SHADER_VALUE, (const unsigned char *)wired_page_shader, sizeof(wired_page_shader)-1 );
+		if ( !shader ) return -1;
+		job->program = LinkSingleStage( gl, shader );
+		gl->DeleteShader( shader );
+		if ( !job->program ) return -1;
+		gl->GenQueries( 1, &job->timer );
+		gl->CreateBuffers( 1, &job->buffers[1] );
+		gl->NamedBufferStorage( job->buffers[1], 65536 + WIRED_PAGE_RAW_BYTES, NULL, 0 );
+	}
+	if ( bytes > job->capacity ) {
+		if ( job->buffers[0] ) gl->DeleteBuffers( 1, job->buffers );
+		gl->CreateBuffers( 1, job->buffers );
+		gl->NamedBufferStorage( job->buffers[0], bytes, NULL, GL_DYNAMIC_STORAGE_BIT_VALUE );
+		job->capacity = bytes;
+	}
+	float row = out->firstRow;
+	if ( out->firstRow ) gl->NamedBufferSubData( job->buffers[0], 6*sizeof(float), sizeof(row), &row );
+	else gl->NamedBufferSubData( job->buffers[0], 0, bytes, data );
+	gl->UseProgram( job->program );
+	for ( int i=0; i<2; ++i ) gl->BindBufferBase( GL_SHADER_STORAGE_BUFFER_VALUE, i, job->buffers[i] );
+	if ( job->timer ) gl->BeginQuery( GL_TIME_ELAPSED_VALUE, job->timer );
+	gl->DispatchCompute( 16,out->rows/8,1 );
+	gl->MemoryBarrier( 0x80u | 0x2000u ); // Pixel unpack and shader storage reads
+	if ( out->publish ) {
+		glInt_t previous;
+		gl->GetIntegerv( 0x88ef, &previous ); // GL_PIXEL_UNPACK_BUFFER_BINDING
+		gl->BindBuffer( 0x88ec, job->buffers[1] );
+		gl->TextureSubImage2D( texture, 0, 0, 0, 128, 128, GL_RGBA_VALUE, GL_UNSIGNED_BYTE_VALUE, NULL );
+		gl->BindBuffer( 0x88ec, previous );
+	}
+	if ( job->timer ) gl->EndQuery( GL_TIME_ELAPSED_VALUE );
+	job->fence = gl->FenceSync( GL_SYNC_GPU_COMMANDS_COMPLETE_VALUE, 0 );
+	gl->UseProgram( 0 );
+	return job->fence ? 0 : -1;
 }

@@ -19,7 +19,7 @@ Architecture:
 
   ma_engine owns the playback device and mixes its own node graph (per-voice sfx
   + spatializer, loop registry, streaming music / cinematic rings) directly into
-  the device output. It calls S_EngineProcess (the onProcess tap) at the end of
+  the device output. Wired calls S_EngineProcess at the end of
   every mix pass for the snd_test sine + RMS capture. For offline AVI capture the
   engine runs read-driven (no device) and is pulled on the main thread.
 
@@ -39,6 +39,8 @@ This file is the SOLE place that defines MINIAUDIO_IMPLEMENTATION.
 #include "miniaudio.h"
 
 #include "snd_local.h"
+#include "snd_codec.h"
+#include "wired/ui/cl_wired_mix.h"
 #include "../qcommon/wired/stalltrace.h"
 LOG_DECLARE_CHANNEL( ch_sound, "sound" );
 
@@ -157,27 +159,88 @@ static int SNDDMA_KHzToHz( int khz )
 }
 
 
-/* ---- ma_engine output tap (RUNS ON AUDIO THREAD -- NO LOCKS, NO MALLOC) ---
- *
- * ma_engine mixes its node graph directly into the device output; there is no
- * user device callback to hook. Instead ma_engine calls this onProcess proc at
- * the end of every mix pass, handing us the just-produced output block as
- * interleaved f32. Two taps read it:
- *   - the snd_test sine (overwrites the block for the test window), and
- *   - the RMS level capture that feeds the waveform widget.
- *
- * Lock-free: two atomic loads + sinf per sample, one RMS pass, no allocation,
- * no logging, no blocking.
- */
-static void S_EngineProcess( void *pUserData, float *pFramesOut, ma_uint64 frameCount )
+// Decode once before starting the device. Clips remain immutable until
+// the device has joined, including across offline capture switches.
+static wiredClip_t wired_clips[WIRED_CLIP_COUNT];
+
+static void wired_free_clips( void ) {
+	for ( int i = 1; i < WIRED_CLIP_COUNT; ++i ) free( wired_clips[i].pcm );
+	memset( wired_clips, 0, sizeof( wired_clips ) );
+}
+
+static void wired_load_clips( unsigned rate ) {
+	static const char *const paths[WIRED_CLIP_COUNT] = {
+		[WIRED_CUE_FOCUS]  = "ui/sounds/focus.opus",
+		[WIRED_CUE_ACTION] = "ui/sounds/select.opus",
+		[WIRED_CUE_BACK]   = "ui/sounds/back.opus",
+		[WIRED_CUE_OPEN]   = "ui/sounds/open.opus",
+		[WIRED_SCORE]       = "ui/sounds/vault.opus",
+		[WIRED_CAMPAIGN_LAYER] = "ui/sounds/campaign.opus"
+	};
+	unsigned loaded = 0;
+	for ( int i = 1; i < WIRED_CLIP_COUNT; ++i ) {
+		snd_stream_t *stream = S_CodecOpenStream( paths[i] );
+		if ( !stream ) continue;
+		const snd_info_t *info = &stream->info;
+		// Limit replacement assets before allocating decoded PCM.
+		if ( info->width == 2 && info->rate == 48000 && info->channels > 0 && info->channels <= 2 &&
+		     info->samples > 0 && info->samples <= 48000 * (i < WIRED_SCORE ? 2 : 64) ) {
+			int bytes = info->samples * info->channels * 2;
+			int16_t *raw = malloc( bytes );
+			if ( raw && S_CodecReadStream( stream, bytes, raw ) == bytes ) {
+				wiredClip_t *clip = &wired_clips[i];
+				if ( rate == 48000 && info->channels == 1 ) {
+					clip->pcm = raw;
+					clip->frames = info->samples;
+					raw = NULL;
+				} else {
+					unsigned frames = ((uint64_t)info->samples * rate + 47999) / 48000;
+					clip->pcm = malloc( frames * sizeof( *clip->pcm ) );
+					if ( clip->pcm ) clip->frames = (unsigned)ma_convert_frames(
+						clip->pcm, frames, ma_format_s16, 1, rate,
+						raw, info->samples, ma_format_s16, info->channels, 48000 );
+				}
+				if ( clip->frames ) loaded++;
+			}
+			free( raw );
+		}
+		S_CodecCloseStream( stream );
+	}
+	Com_Log( loaded == WIRED_CLIP_COUNT - 1 ? SEV_INFO : SEV_WARN, LOG_CH(ch_sound),
+		"WiredUI: loaded %u/%d audio clips at %u Hz\n", loaded, WIRED_CLIP_COUNT - 1, rate );
+}
+
+// Only the audio thread mutates playback cursors and filter history.
+static ma_atomic_uint32 wired_mix, wired_trigger, wired_muted;
+static unsigned wired_sequence;
+
+static unsigned wired_gain_byte( float gain ) {
+	return gain > 0 ? (gain >= 1 ? 255 : (unsigned)(gain * 255 + 0.5f)) : 0;
+}
+
+void wired_audio_scene( wiredAudioScene_t scene, float gain, wiredCue_t cue ) {
+	if ( !s_maInitialized || !s_volume || !s_musicVolume ) return;
+	unsigned mix = scene | (wired_gain_byte( gain * s_musicVolume->value ) << 8)
+		| (wired_gain_byte( s_volume->value ) << 16);
+	ma_atomic_uint32_set( &wired_mix, mix );
+	if ( cue ) ma_atomic_uint32_set( &wired_trigger, (++wired_sequence << 8) | cue );
+}
+
+static wiredBus_t wired_bus;
+
+// Process the full device period, including silence after the last game voice.
+// The menu can be the only source of audio.
+static void S_EngineProcess( float *pFramesOut, ma_uint64 frameCount )
 {
 	ma_uint32 channels = s_engineChannels;
-	(void)pUserData;
 
 	if ( pFramesOut == NULL || channels == 0 )
 		return;
 	if ( channels > MA_MAX_CHANNELS )   /* bound the fixed per-channel level buffer */
 		channels = MA_MAX_CHANNELS;
+
+	wired_mix_frames( &wired_bus, wired_clips, pFramesOut, frameCount, channels, ma_engine_get_sample_rate( &s_maEngine ),
+		ma_atomic_uint32_get( &wired_mix ), ma_atomic_uint32_get( &wired_trigger ), ma_atomic_uint32_get( &wired_muted ) );
 
 	/* Advance the engine's sample clock so the main thread's S_GetSoundtime (via
 	 * SNDDMA_GetDMAPos) keeps progressing during normal playback. Wrap within the
@@ -257,6 +320,21 @@ static void S_EngineProcess( void *pUserData, float *pFramesOut, ma_uint64 frame
 			ma_atomic_uint32_set( &s_levelFixed[c], (ma_uint32)( rmsC * S_LEVELS_FIXED_SCALE ) );
 		}
 	}
+}
+
+// ma_engine zero-fills a short graph read, but its onProcess hook receives
+// only the graph's frame count (zero in an empty menu). Device and capture
+// must advance the UI and the sample clock by the entire requested period.
+static ma_result wired_read_output( float *out, ma_uint64 frames ) {
+	ma_result result = ma_engine_read_pcm_frames( &s_maEngine, out, frames, NULL );
+	if ( result == MA_SUCCESS ) S_EngineProcess( out, frames );
+	return result;
+}
+
+static void wired_device_output( ma_device *device, void *out, const void *input, ma_uint32 frames ) {
+	(void)input;
+	if ( wired_read_output( out, frames ) != MA_SUCCESS )
+		ma_silence_pcm_frames( out, frames, ma_format_f32, device->playback.channels );
 }
 
 /* ---- snd_test console command ---------------------------------------- */
@@ -362,6 +440,10 @@ void S_EngineLevels_f( void )
 		return;
 	}
 
+	unsigned mix = ma_atomic_uint32_get( &wired_mix );
+	Com_Log( SEV_INFO, LOG_CH(ch_sound), "WiredUI mix: scene=%u master=%u ambience=%u mute=%u cue=%u periods=%u\n",
+		mix & 255, mix >> 16, (mix >> 8) & 255, ma_atomic_uint32_get( &wired_muted ),
+		ma_atomic_uint32_get( &wired_trigger ) & 255, ma_atomic_uint32_get( &s_levelsRingPos ) );
 	n = S_GetRecentLevels( levels, S_LEVELS_RING_SIZE );
 	for ( i = 0; i < n; i++ )
 	{
@@ -881,6 +963,7 @@ void S_UpdateAutoMute( void )
 	if ( s_autoMuteApplied && wantMute == s_autoMuteLast )
 		return;   /* no change — leave the master volume as is */
 
+	ma_atomic_uint32_set( &wired_muted, wantMute );
 	ma_engine_set_volume( &s_maEngine, wantMute ? 0.0f : 1.0f );
 	s_autoMuteLast    = wantMute;
 	s_autoMuteApplied = qtrue;
@@ -1747,13 +1830,7 @@ S_EngineInit
 
 Bring up ma_engine as the audio mixer with an ENGINE-OWNED device: ma_engine
 creates and owns its playback device internally (native → WASAPI / CoreAudio /
-PulseAudio / ALSA; web → the WebAudio backend), wires its own audio-thread
-callback, and mixes directly. No sources are fed yet — feeding the sfx buffer
-chain through a custom data source is a later step — so output is near-silent;
-this establishes the device ownership + the output tap.
-
-The engine's post-mix output is tapped via the onProcess callback
-(S_EngineProcess), which carries the snd_test sine and the RMS waveform capture.
+PulseAudio / ALSA). The output callback handles game and UI audio together.
 
 Also populates the dma_t struct so the rest of the sound system (the sample
 clock) keeps running.
@@ -1774,8 +1851,8 @@ static qboolean S_EngineInit( qboolean offline )
 
 	engineConfig            = ma_engine_config_init();
 	engineConfig.sampleRate = sampleRate;   /* 0 would let the device decide; pin to s_khz */
-	engineConfig.onProcess  = S_EngineProcess;
-	engineConfig.pProcessUserData = NULL;
+	engineConfig.dataCallback = wired_device_output;
+	engineConfig.noAutoStart = MA_TRUE;
 
 	if ( offline )
 	{
@@ -1795,6 +1872,9 @@ static qboolean S_EngineInit( qboolean offline )
 
 	Com_Log( SEV_INFO, LOG_CH(ch_sound), "Opening ma_engine (%s)...\n",
 	         offline ? "read-driven, no device" : "engine-owned device" );
+	memset( &wired_bus, 0, sizeof( wired_bus ) );
+	ma_atomic_uint32_set( &wired_mix, 0 );
+	ma_atomic_uint32_set( &wired_trigger, 0 );
 	STALLTRACE( "ma_engine_init", result = ma_engine_init( &engineConfig, &s_maEngine ) );
 	if ( result != MA_SUCCESS )
 	{
@@ -1873,11 +1953,10 @@ static qboolean S_EngineInit( qboolean offline )
 			ma_atomic_uint32_set( &s_levelFixed[lc], 0 );
 	}
 
-	/* A device-backed engine auto-starts on init (noAutoStart defaults false), so
-	 * the device is already running here. A no-device engine has no thread and is
-	 * pulled by the host instead. */
+	// Publish channels, clips and mute state before the first callback.
 	s_engineOwned   = qtrue;
 	s_engineOffline = offline;
+	wired_load_clips( sampleRate );
 	s_maInitialized = qtrue;
 
 	/* The fresh engine's master volume is 1.0. Re-apply the current auto-mute
@@ -1886,6 +1965,11 @@ static qboolean S_EngineInit( qboolean offline )
 	 * per-frame applier's state would otherwise be stale against this new engine. */
 	S_ResetAutoMuteTracker();
 	S_UpdateAutoMute();
+	if ( !offline && ma_engine_start( &s_maEngine ) != MA_SUCCESS ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_sound), "miniaudio: failed to start device\n" );
+		SNDDMA_Shutdown();
+		return qfalse;
+	}
 
 	if ( !s_engineTestCmdAdded )
 	{
@@ -1934,6 +2018,7 @@ static qboolean S_EngineSwitchMode( qboolean offline )
 	Com_Log( SEV_INFO, LOG_CH(ch_sound), "Switching ma_engine to %s mode...\n",
 	         offline ? "read-driven (capture)" : "device" );
 	ma_engine_uninit( &s_maEngine );
+	wired_free_clips();
 
 	/* S_EngineInit re-allocates dma.buffer; free the old one so it does not leak
 	 * across the switch. dma.channels / dma.speed are preserved and pin the
@@ -2019,17 +2104,14 @@ int S_EngineReadCaptureFrames( short *out, int frames )
 	while ( done < frames )
 	{
 		ma_uint64 want = (ma_uint64)( frames - done );
-		ma_uint64 got  = 0;
 		ma_uint64 i;
 		if ( want > maxChunk )
 			want = maxChunk;
 
-		if ( ma_engine_read_pcm_frames( &s_maEngine, scratch, want, &got ) != MA_SUCCESS )
-			break;
-		if ( got == 0 )
+		if ( wired_read_output( scratch, want ) != MA_SUCCESS )
 			break;
 
-		for ( i = 0; i < got; i++ )
+		for ( i = 0; i < want; i++ )
 		{
 			const float *in = &scratch[ i * inCh ];
 			short       *o  = &out[ (size_t)( done + i ) * AVI_CAPTURE_CHANNELS ];
@@ -2062,7 +2144,7 @@ int S_EngineReadCaptureFrames( short *out, int frames )
 			o[0] = (short)( l * 32767.0f );
 			o[1] = (short)( r * 32767.0f );
 		}
-		done += (int)got;
+		done += (int)want;
 	}
 
 	return done;
@@ -2147,6 +2229,7 @@ void SNDDMA_Shutdown( void )
 	S_EngineStopAllVoices();
 	Com_Log( SEV_INFO, LOG_CH(ch_sound), "Closing ma_engine...\n" );
 	STALLTRACE( "ma_engine_uninit", ma_engine_uninit( &s_maEngine ) );
+	wired_free_clips();
 	s_engineOwned    = qfalse;
 	s_engineOffline  = qfalse;
 	s_engineChannels = 0;

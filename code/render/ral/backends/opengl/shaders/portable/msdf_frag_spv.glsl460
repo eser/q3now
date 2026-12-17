@@ -30,6 +30,12 @@ vec3 sRGBToLinear(inout vec3 c)
     return mix(hi, lo, vec3(cutoff));
 }
 
+float wired_ui_coverage(vec3 rgb)
+{
+    float d = max(min(rgb.x, rgb.y), min(max(rgb.x, rgb.y), rgb.z)) - 0.5;
+    return clamp((d / max(fwidth(d), 0.0009765625)) + 0.5, 0.0, 1.0);
+}
+
 float median(float r, float g, float b)
 {
     return max(min(r, g), min(max(r, g), b));
@@ -38,39 +44,64 @@ float median(float r, float g, float b)
 void main()
 {
     vec3 param = frag_color0.xyz;
-    vec3 _75 = sRGBToLinear(param);
-    vec3 fillColor = _75;
-    uint _94 = pc.bindless_packed_slot & 4095u;
-    uint _108 = (pc.bindless_packed_slot >> uint(12)) & 255u;
-    vec3 msd = texture(sampler2D(wired_bindless_images[_94], wired_bindless_samplers[_108]), frag_tex_coord0).xyz;
-    float param_1 = msd.x;
-    float param_2 = msd.y;
-    float param_3 = msd.z;
-    float sd = median(param_1, param_2, param_3);
-    uint _138 = pc.bindless_packed_slot & 4095u;
-    uint _145 = (pc.bindless_packed_slot >> uint(12)) & 255u;
-    vec2 atlasSize = vec2(textureSize(sampler2D(wired_bindless_images[_138], wired_bindless_samplers[_145]), 0));
+    vec3 _110 = sRGBToLinear(param);
+    vec3 fillColor = _110;
+    uint _128 = pc.bindless_packed_slot & 4095u;
+    uint _142 = (pc.bindless_packed_slot >> uint(12)) & 255u;
+    vec3 msd = texture(sampler2D(wired_bindless_images[_128], wired_bindless_samplers[_142]), frag_tex_coord0).xyz;
+    vec3 param_1 = msd;
+    float coverage = wired_ui_coverage(param_1);
+    bool _162 = pc.shadowColor.w == 0.0;
+    bool _169;
+    if (_162)
+    {
+        _169 = pc.outlineColor.w == 0.0;
+    }
+    else
+    {
+        _169 = _162;
+    }
+    bool _176;
+    if (_169)
+    {
+        _176 = pc.glowColor.w == 0.0;
+    }
+    else
+    {
+        _176 = _169;
+    }
+    if (_176)
+    {
+        out_color = vec4(fillColor, frag_color0.w * coverage);
+        return;
+    }
+    float param_2 = msd.x;
+    float param_3 = msd.y;
+    float param_4 = msd.z;
+    float sd = median(param_2, param_3, param_4);
+    uint _208 = pc.bindless_packed_slot & 4095u;
+    uint _215 = (pc.bindless_packed_slot >> uint(12)) & 255u;
+    vec2 atlasSize = vec2(textureSize(sampler2D(wired_bindless_images[_208], wired_bindless_samplers[_215]), 0));
     vec2 unitRange;
     unitRange.x = msdf_distance_range / atlasSize.x;
     unitRange.y = msdf_distance_range / atlasSize.y;
     vec2 screenTexSize = vec2(1.0) / fwidth(frag_tex_coord0);
     float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
-    float fillDist = screenPxRange * (sd - 0.5);
     float outlineDist = screenPxRange * ((sd - 0.5) + pc.outlineWidth);
     float glowDist = screenPxRange * (((sd - 0.5) + pc.outlineWidth) + pc.glowWidth);
-    float fillAlpha = clamp(fillDist + 0.5, 0.0, 1.0);
+    float fillAlpha = coverage;
     float outlineAlpha = clamp(outlineDist + 0.5, 0.0, 1.0);
     float glowAlpha = clamp(glowDist + 0.5, 0.0, 1.0);
-    uint _224 = pc.bindless_packed_slot & 4095u;
-    uint _231 = (pc.bindless_packed_slot >> uint(12)) & 255u;
-    vec2 shadowUV = frag_tex_coord0 - (pc.shadowOffset / vec2(textureSize(sampler2D(wired_bindless_images[_224], wired_bindless_samplers[_231]), 0)));
-    uint _244 = pc.bindless_packed_slot & 4095u;
-    uint _251 = (pc.bindless_packed_slot >> uint(12)) & 255u;
-    vec3 shadowMsd = texture(sampler2D(wired_bindless_images[_244], wired_bindless_samplers[_251]), shadowUV).xyz;
-    float param_4 = shadowMsd.x;
-    float param_5 = shadowMsd.y;
-    float param_6 = shadowMsd.z;
-    float shadowSd = median(param_4, param_5, param_6);
+    uint _285 = pc.bindless_packed_slot & 4095u;
+    uint _292 = (pc.bindless_packed_slot >> uint(12)) & 255u;
+    vec2 shadowUV = frag_tex_coord0 - (pc.shadowOffset / vec2(textureSize(sampler2D(wired_bindless_images[_285], wired_bindless_samplers[_292]), 0)));
+    uint _305 = pc.bindless_packed_slot & 4095u;
+    uint _312 = (pc.bindless_packed_slot >> uint(12)) & 255u;
+    vec3 shadowMsd = texture(sampler2D(wired_bindless_images[_305], wired_bindless_samplers[_312]), shadowUV).xyz;
+    float param_5 = shadowMsd.x;
+    float param_6 = shadowMsd.y;
+    float param_7 = shadowMsd.z;
+    float shadowSd = median(param_5, param_6, param_7);
     float shadowAlpha = clamp((screenPxRange * (shadowSd - 0.5)) + 0.5, 0.0, 1.0) * pc.shadowColor.w;
     vec4 fill = vec4(fillColor, frag_color0.w * fillAlpha);
     vec4 outline = vec4(pc.outlineColor.xyz, pc.outlineColor.w * outlineAlpha);
@@ -84,6 +115,15 @@ void main()
     a = (a * (1.0 - outline.w)) + outline.w;
     col = (col * (1.0 - fill.w)) + (fill.xyz * fill.w);
     a = (a * (1.0 - fill.w)) + fill.w;
-    out_color = vec4(col, a);
+    vec3 _456;
+    if (a > 0.0)
+    {
+        _456 = col / vec3(a);
+    }
+    else
+    {
+        _456 = vec3(0.0);
+    }
+    out_color = vec4(_456, a);
 }
 

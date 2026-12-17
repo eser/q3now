@@ -8,6 +8,7 @@
 #include "wired/core/logging/log.h"
 #include "wired/stalltrace.h"
 #include "wired/frame_interval_stats.h"
+#include "wired/frame_limiter.h"
 #include "wired/workload_stats.h"
 #include "wired/tasks/wired_tasks_engine.h"
 #include "wired/wired_build_stamp.h"
@@ -3106,14 +3107,14 @@ void Com_Init( char *commandLine ) {
 #endif
 
 	// com_busyWait: choose the frame limiter strategy.
-	//   0: sleep most of the frame then busy-wait the last 2 ms (default)
+	//   0: hybrid sleep and short busy-wait (default)
 	//   1: pure busy-wait (highest precision, pegs a CPU core)
 	// When enabled, overrides com_yieldCPU because busy-waiting implies we
 	// don't want to yield to the OS.
 	{
 		static const cvarDesc_t d = CVAR_BOOL( "com_busyWait", "0", CVAR_ARCHIVE | CVAR_NODEFAULT,
 			"Frame rate limiter strategy:\n"
-			" 0: hybrid sleep + 2 ms busy-wait (low CPU)\n"
+			" 0: hybrid sleep + short busy-wait (low CPU)\n"
 			" 1: pure busy-wait (highest precision, pegs a core)\n"
 			"Setting this to 1 overrides com_yieldCPU." );
 		com_busyWait = Cvar_Register( &d );
@@ -3420,9 +3421,18 @@ static int Com_TimeVal( int minMsec )
 }
 
 
+static int64_t wired_frame_clock_us( void ) {
+#if defined(__APPLE__) && !defined(HEADLESS)
+	/* Sys_Microseconds uses wall time on macOS. */
+	return Sys_NanoTime() / 1000;
+#else
+	return Sys_Microseconds();
+#endif
+}
+
 static int Com_TimeValUsec( int minUsec )
 {
-	int timeVal = (int)( Sys_Microseconds() - com_frameTimeUsec );
+	int64_t timeVal = wired_frame_clock_us() - com_frameTimeUsec;
 	if ( timeVal >= minUsec )
 		return 0;
 	return minUsec - timeVal;
@@ -3436,7 +3446,7 @@ Com_FrameInit
 void Com_FrameInit( void )
 {
 	lastTime = com_frameTime = Com_Milliseconds();
-	lastTimeUsec = com_frameTimeUsec = Sys_Microseconds();
+	lastTimeUsec = com_frameTimeUsec = wired_frame_clock_us();
 }
 
 static void Com_ViewlogChanged( cvar_t *self ) {
@@ -3446,6 +3456,18 @@ static void Com_ViewlogChanged( cvar_t *self ) {
 		Sys_ShowConsole( self->integer, qfalse );
 	}
 }
+
+#ifndef HEADLESS
+int wired_client_frame_limit( void ) {
+	if ( gw_minimized && com_maxfpsMinimized->integer > 0 )
+		return com_maxfpsMinimized->integer;
+	// Automated windows may start in the background.
+	if ( !gw_active && com_maxfpsUnfocused->integer > 0
+			&& !( com_automated && com_automated->integer ) )
+		return com_maxfpsUnfocused->integer;
+	return com_maxfps->integer;
+}
+#endif
 
 /*
 =================
@@ -3467,6 +3489,7 @@ void Com_Frame( qboolean noDelay ) {
 	static uint64_t diagMaxWorkUsec;
 	static qboolean diagActive;
 	static wired_frame_interval_stats_t diagIntervals;
+	static uint64_t diagSamples[200];
 
 #ifndef HEADLESS
 	static int biasUsec = 0;
@@ -3528,36 +3551,26 @@ void Com_Frame( qboolean noDelay ) {
 	} else {
 #ifndef HEADLESS
 		if ( noDelay ) {
+			wired_client_frame_start( 0, 0 );
 			minUsec = 0;
 			biasUsec = 0;
 		} else {
-			int targetUsec;
-			int elapsedUsec;
-			// Frame pacing priority:
-			//   1. Window minimized     -> com_maxfpsMinimized (default 5)
-			//   2. Window unfocused     -> com_maxfpsUnfocused (default 60)
-			//   3. Normal / focused     -> com_maxfps
-			//   4. No cap               -> minUsec = 1000 (1ms)
-			if ( gw_minimized && com_maxfpsMinimized->integer > 0 )
-				targetUsec = 1000000 / com_maxfpsMinimized->integer;
-			// An automated run is unfocused by design (its window opens in the background), so it is not throttled for it.
-			else if ( !gw_active && com_maxfpsUnfocused->integer > 0
-					&& !( com_automated && com_automated->integer ) )
-				targetUsec = 1000000 / com_maxfpsUnfocused->integer;
-			else if ( com_maxfps->integer > 0 )
-				targetUsec = 1000000 / com_maxfps->integer;
+			const int limit = wired_client_frame_limit();
+			const int targetUsec = limit > 0 ? 1000000 / limit : 1000;
+			int64_t elapsedUsec = com_frameTimeUsec - lastTimeUsec;
+			if ( elapsedUsec < 0 || elapsedUsec > 2 * targetUsec )
+				biasUsec = 0;
 			else
-				targetUsec = 1000;
-
-			elapsedUsec = (int)( com_frameTimeUsec - lastTimeUsec );
-			biasUsec += elapsedUsec - targetUsec;
+				biasUsec += (int)elapsedUsec - targetUsec;
 
 			if ( biasUsec > targetUsec )
 				biasUsec = targetUsec;
 
 			// Adjust minUsec if previous frame took too long to render so
 			// that framerate is stable at the requested value.
-			minUsec = targetUsec - biasUsec;
+			minUsec = wired_client_frame_start( targetUsec - biasUsec, limit > 0 ? targetUsec : 0 );
+			// Discard deferred catch-up instead of charging it again next frame.
+			biasUsec = targetUsec - minUsec;
 		}
 #endif
 	}
@@ -3565,20 +3578,23 @@ void Com_Frame( qboolean noDelay ) {
 	// waiting for incoming packets
 	//
 	// Frame limiter strategy, controlled by com_busyWait:
-	//   0: hybrid — sleep for (timeValUsec-2000) µs, busy-wait the final 2 ms
+	//   0: hybrid — sleep in bounded slices before a short busy-wait
 	//   1: pure busy-wait (highest precision, pegs a core)
 	// Busy-wait mode overrides com_yieldCPU because the whole point is to
 	// not yield to the OS.
 	int timeValUsec;
 	int timeValSV;
 	int sleepUsec;
+#ifdef __EMSCRIPTEN__
+	// Browser callbacks replace the native wait loop but must still flush
+	// queued packets once per frame on a listen server.
+	if ( noDelay && com_sv_running->integer ) SV_SendQueuedPackets();
+#endif
 	if ( noDelay == qfalse ) {
 		do {
 		if ( com_sv_running->integer ) {
 			timeValSV = SV_SendQueuedPackets();
-			timeValUsec = Com_TimeValUsec( minUsec );
-			if ( timeValSV * 1000 < timeValUsec )
-				timeValUsec = timeValSV * 1000;
+			timeValUsec = wired_frame_packet_wait_us( Com_TimeValUsec( minUsec ), timeValSV );
 		} else {
 			timeValUsec = Com_TimeValUsec( minUsec );
 		}
@@ -3592,6 +3608,29 @@ void Com_Frame( qboolean noDelay ) {
 			// without actually yielding for a measurable period.
 			NET_Sleep( 0 );
 		} else {
+#if defined(__APPLE__) && !defined(HEADLESS)
+			if ( !gw_minimized && com_cl_running->integer && com_yieldCPU->integer > 0 ) {
+				/* Avoid repeated zero-time select calls in the precision tail.
+				 * Keep the network pump and event loop live during longer waits. */
+				Com_EventLoop();
+				int remaining = Com_TimeValUsec( minUsec );
+				if ( remaining < timeValUsec ) timeValUsec = remaining;
+				static int reserve = WIRED_FRAME_SPIN_US;
+				const int wait = wired_frame_sleep_us( timeValUsec, com_yieldCPU->integer * 1000, reserve );
+				if ( wait > 0 ) {
+					const int64_t start = wired_frame_clock_us();
+					NET_Sleep( wait );
+					const int64_t late = wired_frame_clock_us() - start - wait;
+					if ( late >= 0 && late < 1000000 )
+						reserve = wired_frame_reserve_us( reserve, (int)late );
+				} else if ( timeValUsec == remaining ) {
+					while ( Com_TimeValUsec( minUsec ) > 0 ) {}
+				} else {
+					NET_Sleep( 0 );
+				}
+				continue;
+			}
+#endif
 			sleepUsec = timeValUsec;
 #ifndef HEADLESS
 			if ( !gw_minimized && timeValUsec > com_yieldCPU->integer * 1000 )
@@ -3613,7 +3652,7 @@ void Com_Frame( qboolean noDelay ) {
 	lastTime = com_frameTime;
 	lastTimeUsec = com_frameTimeUsec;
 	com_frameTime = Com_EventLoop();
-	com_frameTimeUsec = Sys_Microseconds();
+	com_frameTimeUsec = wired_frame_clock_us();
 	int realMsec = com_frameTime - lastTime;
 
 	Cbuf_Execute();
@@ -3776,7 +3815,10 @@ void Com_Frame( qboolean noDelay ) {
 			diagActive = qtrue;
 		}
 		frameWorkUsec = (uint64_t)( timeAfterNsec - timeBeforeServerNsec ) / 1000;
+		uint64_t previousTotal = diagIntervals.totalNs;
 		wired_frame_interval_record( &diagIntervals, (uint64_t)timeAfterNsec );
+		if ( diagIntervals.totalNs > previousTotal )
+			diagSamples[diagIntervals.count-1] = diagIntervals.totalNs - previousTotal;
 		diagWorkUsec += frameWorkUsec;
 		while ( workBin < ARRAY_LEN( workUpperUsec )
 				&& frameWorkUsec >= workUpperUsec[workBin] ) workBin++;
@@ -3832,6 +3874,16 @@ void Com_Frame( qboolean noDelay ) {
 			(unsigned long long)diagIntervals.totalNs,
 			(unsigned long long)diagIntervals.maxNs,
 			diagIntervals.overBudget, intervalBins );
+		// Keep exact intervals for whole-run percentiles, including the overflow bin.
+		for ( unsigned first = 0; first < diagIntervals.count; first += 40 ) {
+			char row[40 * 22];
+			size_t used = 0;
+			for ( unsigned i = first; i < first+40 && i < diagIntervals.count; ++i )
+				used += snprintf( row + used, sizeof(row) - used, "%s%llu",
+					i == first ? "" : ",", (unsigned long long)diagSamples[i] );
+			Com_Log( SEV_INFO, LOG_CH(ch_system),
+				"frame samples v1: bucket=%u first=%u ns=%s\n", diagBucket, first, row );
+		}
 		wired_frame_interval_clear_window( &diagIntervals );
 		Com_Log( SEV_INFO, LOG_CH(ch_system),
 			"frame window context v1: bucket=%u count=%u focused=%u minimized=%u automated=%d\n",

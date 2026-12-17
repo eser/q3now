@@ -6,7 +6,7 @@
 
 #include <stdint.h>
 
-#define RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION 12u
+#define RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION 15u
 #define RAL_WEBGPU_BROWSER_LENS_SOURCE_LIMIT 352u
 #define RAL_WEBGPU_BROWSER_ABI_NAME_BYTES 128u
 #define RAL_WEBGPU_BROWSER_ABI_REASON_BYTES 192u
@@ -51,7 +51,8 @@ typedef enum {
 	RAL_WEBGPU_BROWSER_OP_BEGIN_LENS_VISIBILITY,
 	RAL_WEBGPU_BROWSER_OP_POLL_LENS_VISIBILITY,
 	RAL_WEBGPU_BROWSER_OP_RELEASE_LENS_VISIBILITY,
-	RAL_WEBGPU_BROWSER_OP_RESET_LENS_VISIBILITY
+	RAL_WEBGPU_BROWSER_OP_RESET_LENS_VISIBILITY,
+	RAL_WEBGPU_BROWSER_OP_POINT_DEPTH
 } ralWebGpuBrowserOpcode_t;
 
 #pragma pack(push, 1)
@@ -62,6 +63,15 @@ uint32_t opcode;
 uint32_t byteCount;
 uint32_t reserved;
 } ralWebGpuBrowserAbiHeader_t;
+
+typedef struct {
+	ralWebGpuBrowserAbiHeader_t header;
+	uint64_t deviceIdentity, materials, entities, world;
+	uint64_t verticesOffset, indicesOffset, facesOffset;
+	uint32_t vertexCount, indexCount, faceCount, edge;
+	uint64_t posedOffset, elementsOffset;
+	uint32_t posedCount, elementCount;
+} ralWebGpuBrowserPointDepthRequest_t;
 
 typedef struct {
 	ralWebGpuBrowserAbiHeader_t header;
@@ -212,6 +222,8 @@ typedef struct {
 	uint32_t linearMagnification;
 	uint32_t clampToEdge;
 	uint32_t linearMipmapping;
+	uint32_t maxAnisotropy;
+	uint32_t baseLevelOnly;
 } ralWebGpuBrowserCreateSamplerRequest_t;
 
 typedef struct {
@@ -468,6 +480,7 @@ typedef struct {
 	uint32_t bindGroupCount;
 	uint32_t textureBindGroupSlot;
 	uint64_t bindGroupIdentities[8];
+	uint64_t layerTextureIdentity;
 } ralWebGpuBrowserIndexedDrawRequest_t;
 
 typedef struct {

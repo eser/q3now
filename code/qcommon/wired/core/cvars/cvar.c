@@ -1521,6 +1521,40 @@ static void Cvar_Func_f( void ) {
 }
 
 
+// A local session may temporarily override archived host preferences.
+// Index by the stable cvar slot, including while the game VM reloads.
+static char *wired_server_previous[MAX_CVARS];
+static char wired_inherit_default;
+
+void wired_server_override( const char *name, const char *value ) {
+	cvar_t *var = Cvar_FindVar( name );
+	if ( !var ) {
+		// Preserve VM adoption of the real default on first registration.
+		var = Cvar_Set2( name, value, qfalse );
+		if ( !var ) return;
+		wired_server_previous[var - cvar_indexes] = &wired_inherit_default;
+		return;
+	}
+	char **previous = &wired_server_previous[var - cvar_indexes];
+	if ( !*previous ) *previous = CopyString( var->latchedString ? var->latchedString : var->string );
+	Cvar_Set( name, value );
+}
+
+void wired_server_restore_overrides( void ) {
+	for ( int i = 0; i < MAX_CVARS; ++i ) {
+		char *previous = wired_server_previous[i];
+		if ( !previous ) continue;
+		wired_server_previous[i] = NULL;
+		if ( previous == &wired_inherit_default ) {
+			cvar_t *var = &cvar_indexes[i];
+			Cvar_Set( var->name, ( var->flags & CVAR_USER_CREATED ) ? "" : var->resetString );
+		} else {
+			Cvar_Set( cvar_indexes[i].name, previous );
+			Z_Free( previous );
+		}
+	}
+}
+
 /*
 ============
 Cvar_WriteVariables
@@ -1553,6 +1587,11 @@ void Cvar_WriteVariables( fileHandle_t f, qboolean writeAll )
 		if ( writeAll || (var->flags & CVAR_ARCHIVE) ) {
 			// write the latched value, even if it hasn't taken effect yet
 			const char *value = var->latchedString ? var->latchedString : var->string;
+			const char *previous = wired_server_previous[var - cvar_indexes];
+			if ( previous && !writeAll ) {
+				if ( previous == &wired_inherit_default ) continue;
+				value = previous;
+			}
 			char buffer[MAX_CMD_LINE];
 			if ( strlen( var->name ) + strlen( value ) + 10 > sizeof( buffer ) ) {
 				COM_WARN( LOG_CH(ch_system), "WARNING: %svalue of variable \"%s\" too long to write to file\n",
@@ -1830,6 +1869,11 @@ Unsets a cvar
 static cvar_t *Cvar_Unset( cvar_t *cv )
 {
 	cvar_t *next = cv->next;
+	char **previous = &wired_server_previous[cv - cvar_indexes];
+	if ( *previous ) {
+		if ( *previous != &wired_inherit_default ) Z_Free( *previous );
+		*previous = NULL;
+	}
 
 	// note what types of cvars have been modified (userinfo, archive, serverinfo, systeminfo)
 	cvar_modifiedFlags |= cv->flags;

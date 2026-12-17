@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // vk_image.c  (renamed from tr_image.c: backend code, TASK-231)
 #include "vk_local.h"
+#include "../../../../frontend/render_mipmap.h"
 #include "../../../../frontend/render_image_decode.h"
 #include "../../../../frontend/render_q1_miptex.h"
 #include "../../../../frontend/render_submission_material.h"
@@ -20,7 +21,7 @@ static unsigned char s_gammatable[256];
 static unsigned char s_gammatable_linear[256];
 #endif
 
-GLint	gl_filter_min = GL_LINEAR_MIPMAP_NEAREST;
+GLint	gl_filter_min = GL_LINEAR_MIPMAP_LINEAR;
 GLint	gl_filter_max = GL_LINEAR;
 
 #define FILE_HASH_SIZE		1024
@@ -193,6 +194,7 @@ void R_ImageList_f( void ) {
 				format = "BGRA ";
 				estSize *= 4;
 				break;
+			case VK_FORMAT_R8G8B8A8_SRGB:
 			case VK_FORMAT_R8G8B8A8_UNORM:
 				format = "RGBA ";
 				estSize *= 4;
@@ -460,44 +462,6 @@ static void R_LightScaleTexture( byte *in, int inwidth, int inheight, qboolean o
 }
 
 
-//
-// sRGB <-> linear lookup tables for gamma-correct
-// mipmap generation. Mipmap bytes are sRGB-encoded; naive byte-
-// space averaging compresses dark tones disproportionately,
-// producing chromatic shift in distant LODs. Decode -> linear-
-// average -> re-encode preserves authored mid-tone luminance.
-//
-// Approximate sRGB transfer (pow 2.2) chosen over the piecewise
-// sRGB OETF for the same reasons as gamma.frag Fix B: dark-end
-// error is small, and the LUT speedup vs. piecewise branching
-// matters when applied to every byte of every mip level of every
-// loaded texture.
-//
-// The decode LUT has 256 entries (one per byte value). The encode
-// LUT has 1024 entries (oversampled vs. the 256-byte output range)
-// so that closely-spaced linear averages don't collapse into the
-// same output bucket after the encode round-trip.
-//
-static float    s_srgb_to_linear_lut[256];     // sRGB byte -> linear [0,1]
-static byte     s_linear_to_srgb_lut[1024];    // quantised linear -> sRGB byte
-static qboolean s_mipmap_luts_initialized = qfalse;
-
-static void R_InitMipmapLUTs( void ) {
-	int i;
-	if ( s_mipmap_luts_initialized ) {
-		return;
-	}
-	for ( i = 0; i < 256; i++ ) {
-		s_srgb_to_linear_lut[i] = (float)pow( (double)i / 255.0, 2.2 );
-	}
-	for ( i = 0; i < 1024; i++ ) {
-		double linear = (double)i / 1023.0;
-		s_linear_to_srgb_lut[i] = (byte)( pow( linear, 1.0 / 2.2 ) * 255.0 + 0.5 );
-	}
-	s_mipmap_luts_initialized = qtrue;
-}
-
-
 /*
 ================
 R_SRGBToLinear / R_LinearToSRGB
@@ -568,7 +532,7 @@ static void R_MipMap2( unsigned * const out, unsigned * const in, int inWidth, i
 	inHeightMask = inHeight - 1;
 
 	if ( isSRGB ) {
-		R_InitMipmapLUTs();
+		wired_init_mipmap_luts();
 	}
 
 	// Sample helper: lifts the 4-fold byte-address arithmetic into
@@ -650,87 +614,11 @@ Operates in place, quartering the size of the texture
 ================
 */
 static void R_MipMap( byte *out, byte *in, int width, int height, qboolean isSRGB ) {
-	int		i, j;
-	int		row;
-	int		rowAdvance;
-
-	if ( in == NULL )
-		return;
-
-	if ( !r_simpleMipMaps->integer ) {
+	if ( !in ) return;
+	if ( r_simpleMipMaps->integer )
+		wired_mipmap_box( out, in, width, height, isSRGB );
+	else
 		R_MipMap2( (unsigned *)out, (unsigned *)in, width, height, isSRGB );
-		return;
-	}
-
-	if ( width == 1 && height == 1 ) {
-		return;
-	}
-
-	if ( isSRGB ) {
-		R_InitMipmapLUTs();
-	}
-
-	row = width * 4;
-	rowAdvance = row + ( width & 1 ) * 4;
-	width >>= 1;
-	height >>= 1;
-
-	// per-channel sRGB-aware averaging when isSRGB.
-	// RGB channels round-trip through the decode/encode LUTs; alpha
-	// stays in byte space. The encode LUT is 1024-entry so the
-	// (sum / 4) bucket index uses `* (1023.0f / 4.0f)` directly.
-	if ( width == 0 || height == 0 ) {
-		width += height;	// get largest
-		if ( isSRGB ) {
-			for ( i = 0 ; i < width ; i++, out += 4, in += 8 ) {
-				int kk;
-				for ( kk = 0 ; kk < 3 ; kk++ ) {
-					float ftotal = s_srgb_to_linear_lut[in[kk]] + s_srgb_to_linear_lut[in[kk+4]];
-					int idx = (int)( ftotal * ( 1023.0f / 2.0f ) + 0.5f );
-					if ( idx < 0 )    idx = 0;
-					if ( idx > 1023 ) idx = 1023;
-					out[kk] = s_linear_to_srgb_lut[idx];
-				}
-				out[3] = ( in[3] + in[7] ) >> 1;
-			}
-		} else {
-			for ( i = 0 ; i < width ; i++, out += 4, in += 8 ) {
-				out[0] = ( in[0] + in[4] ) >> 1;
-				out[1] = ( in[1] + in[5] ) >> 1;
-				out[2] = ( in[2] + in[6] ) >> 1;
-				out[3] = ( in[3] + in[7] ) >> 1;
-			}
-		}
-		return;
-	}
-
-	if ( isSRGB ) {
-		for ( i = 0 ; i < height ; i++, in += rowAdvance ) {
-			for ( j = 0 ; j < width ; j++, out += 4, in += 8 ) {
-				int kk;
-				for ( kk = 0 ; kk < 3 ; kk++ ) {
-					float ftotal = s_srgb_to_linear_lut[in[kk]]
-					             + s_srgb_to_linear_lut[in[kk + 4]]
-					             + s_srgb_to_linear_lut[in[row + kk]]
-					             + s_srgb_to_linear_lut[in[row + kk + 4]];
-					int idx = (int)( ftotal * ( 1023.0f / 4.0f ) + 0.5f );
-					if ( idx < 0 )    idx = 0;
-					if ( idx > 1023 ) idx = 1023;
-					out[kk] = s_linear_to_srgb_lut[idx];
-				}
-				out[3] = ( in[3] + in[7] + in[row+3] + in[row+7] ) >> 2;
-			}
-		}
-	} else {
-		for ( i = 0 ; i < height ; i++, in += rowAdvance ) {
-			for ( j = 0 ; j < width ; j++, out += 4, in += 8 ) {
-				out[0] = ( in[0] + in[4] + in[row+0] + in[row+4] ) >> 2;
-				out[1] = ( in[1] + in[5] + in[row+1] + in[row+5] ) >> 2;
-				out[2] = ( in[2] + in[6] + in[row+2] + in[row+6] ) >> 2;
-				out[3] = ( in[3] + in[7] + in[row+3] + in[row+7] ) >> 2;
-			}
-		}
-	}
 }
 
 
@@ -940,7 +828,7 @@ static void generate_image_upload_data( image_t *image, byte *data, Image_Upload
 	scaled_buffer = (unsigned int*) ri.Hunk_AllocateTempMemory( sizeof( unsigned ) * scaled_width * scaled_height );
 	memcpy(scaled_buffer, data, scaled_width * scaled_height * 4);
 
-	if ( !(image->flags & IMGFLAG_NOLIGHTSCALE ) ) {
+	if ( !( image->flags & ( IMGFLAG_NOLIGHTSCALE | IMGFLAG_UI_SRGB ) ) ) {
 		R_LightScaleTexture( (byte*)scaled_buffer, scaled_width, scaled_height, !mipmap );
 	}
 
@@ -998,7 +886,12 @@ static void upload_vk_image( image_t *image, byte *pic ) {
 	/* Linear (non-color) data — PBR ORM, normal maps, depth — must
 	 * preserve 8-bit/channel precision. 4-5 bit packed formats
 	 * destroy the scalar precision required by physical shading. */
-	if ( r_textureBits->integer > 16 || r_textureBits->integer == 0
+	if ( image->flags & IMGFLAG_UI_SRGB ) {
+		// Hardware decodes before bilinear/trilinear interpolation. The shader
+		// sees linear samples, while the asset key retains its sRGB encoding.
+		image->internalFormat = VK_FORMAT_R8G8B8A8_SRGB;
+		image->colorDomain = CD_LINEAR;
+	} else if ( r_textureBits->integer > 16 || r_textureBits->integer == 0
 		 || ( image->flags & IMGFLAG_LIGHTMAP )
 		 || !( image->flags & IMGFLAG_MIPMAP )
 		 || ( image->flags & IMGFLAG_NOLIGHTSCALE ) ) {
@@ -1715,7 +1608,7 @@ static void R_PublishMaterialTextureIdentity( image_t *image,
 			|| !sourceId || !byteSize || !filesystemGeneration
 			|| !Ral_MaterialRuntimeTextureKeyBuild( sourceId,
 				filesystemGeneration, pixels, width, height,
-				image->colorDomain == CD_SRGB ? qtrue : qfalse,
+				image->colorDomain == CD_SRGB || image->internalFormat == VK_FORMAT_R8G8B8A8_SRGB ? qtrue : qfalse,
 				( image->flags & IMGFLAG_MIPMAP ) ? qfalse : qtrue,
 				RAL_TEXTURE_RESIDENCY_STREAMED, &key ) ) return;
 	image->ralTextureCacheKey = key;

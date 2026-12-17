@@ -3,7 +3,9 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // tr_init.c -- functions that are not called every frame
 
+#include "../../../core/ral_optics.h"
 #include "vk_local.h"
+#include "../../../../frontend/render_texture_sampling.h"
 #include "../../../../frontend/render_dynamic_light_control.h"
 #include "maps/map_format_registry.h"
 #include "../../../../frontend/r_log.h" // rilog-channel-mechanism — R_LOG / R_LOG_DECLARE_CHANNEL
@@ -160,10 +162,12 @@ cvar_t *r_forwardPlus;
 cvar_t *r_unbakeStaticLights;
 #if FEAT_SHADOW_MAPPING
 cvar_t *r_dlightShadows;
+cvar_t *r_shadowModels, *r_dlightShadowTestHeight, *r_csm;
 cvar_t *r_dlightShadowK;
 cvar_t *r_dlightShadowTest;
 cvar_t *r_dlightShadowTestN;
 cvar_t *r_dlightShadowCount;
+cvar_t *r_shadowCasterCull;
 cvar_t *r_dlightShadowProfile;
 cvar_t *r_shadowAtestTest;
 cvar_t *r_shadowTranslucent;
@@ -191,6 +195,7 @@ cvar_t *r_vkApplePinkBarrier;
 #endif
 cvar_t *r_bloomThreshold;
 cvar_t *r_bloomIntensity;
+cvar_t *r_opticalSpread;
 cvar_t *r_bloomThresholdMode;
 cvar_t *r_renderWidth;
 cvar_t *r_renderHeight;
@@ -206,6 +211,8 @@ cvar_t *r_ao;
 cvar_t *r_aoRadius;
 cvar_t	*r_atmosphereAerialHaze;
 cvar_t	*r_skyPhysicalBlend; // physical sky relight strength of the authored composition (TASK-239, user-approved 0.6 on 2026-09-13)
+cvar_t *r_presentHz;
+cvar_t *r_asyncPresent;
 cvar_t	*r_vkSplitPresent;
 cvar_t *r_aoQuality;
 cvar_t *r_aoIntensity;
@@ -1180,6 +1187,11 @@ void RB_TakeScreenshotPNG( int x, int y, int width, int height, const char *file
 	// gamma correction (matches existing TGA/BMP path)
 	R_GammaCorrect( buffer, (size_t)width * 3 * height );
 
+	if ( !clipboardOnly ) {
+		R_SaveScreenshotPNG( fileName, buffer, width, height, "vulkan" );
+		ri.Hunk_FreeTempMemory( allbuf );
+		return;
+	}
 	if ( !R_EncodeScreenshotPNG( buffer, width, height, "vulkan",
 			&pngBytes, &pngLen ) ) {
 		R_LOG( rch_cmd, SEV_WARN, "RB_TakeScreenshotPNG: encode failed\n" );
@@ -1187,11 +1199,7 @@ void RB_TakeScreenshotPNG( int x, int y, int width, int height, const char *file
 		return;
 	}
 
-	if ( clipboardOnly ) {
-		ri.Sys_SetClipboardImagePNG( pngBytes, pngLen );
-	} else {
-		ri.FS_WriteFile( fileName, pngBytes, pngLen );
-	}
+	ri.Sys_SetClipboardImagePNG( pngBytes, pngLen );
 
 	ri.Free( pngBytes );
 	ri.Hunk_FreeTempMemory( allbuf );
@@ -1964,7 +1972,7 @@ static void R_Register( void )
 		"Whether or not dynamic lights should light up back-face culled geometry, affects only VQ3 dynamic lights." );
 	r_finish = ri.Cvar_Get( "r_finish", "0", CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_SetDescription( r_finish, "Force a glFinish call after rendering a scene." );
-	r_textureMode = ri.Cvar_Get( "r_textureMode", "GL_LINEAR_MIPMAP_NEAREST", CVAR_ARCHIVE );
+	r_textureMode = ri.Cvar_Get( "r_textureMode", WIRED_TEXTURE_MODE_DEFAULT, CVAR_ARCHIVE );
 	ri.Cvar_SetDescription(
 		r_textureMode,
 		"Texture interpolation mode:\n GL_NEAREST: Nearest neighbor interpolation and will therefore appear similar to "
@@ -2246,10 +2254,10 @@ static void R_Register( void )
 	// luma) that drives the subtraction. The legacy r_bloomModulate cvar
 	// and its bloom.frag `base_modulate` spec constant were both removed —
 	// the soft knee subsumes that post-tweak.
-	r_bloomThreshold = ri.Cvar_Get( "r_bloomThreshold", "0.32", CVAR_ARCHIVE | CVAR_NODEFAULT );
+	r_bloomThreshold = ri.Cvar_Get( "r_bloomThreshold", WIRED_BLOOM_THRESHOLD, CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_SetDescription( r_bloomThreshold,
 							"Linear-radiance knee below which a pixel contributes nothing to bloom; over-threshold "
-							"excess is extracted via a soft-knee subtraction. Default 0.32." );
+							"excess is extracted via a soft-knee subtraction. Default " WIRED_BLOOM_THRESHOLD "." );
 	ri.Cvar_SetGroup( r_bloomThreshold, CVG_RENDERER );
 
 	// Block 3 (colour closure): the three modes now select the *metric*
@@ -2267,9 +2275,12 @@ static void R_Register( void )
 	// factor × Σ(blurred bloom mips) into vk.color_image; additive bloom
 	// composites correctly in linear domain (it's the gamma-domain version
 	// that was wrong), so the factor's meaning is unchanged. Default unchanged.
-	r_bloomIntensity = ri.Cvar_Get( "r_bloomIntensity", "0.5", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_SetDescription( r_bloomIntensity, "Final bloom blend factor, default is 0.5." );
+	r_bloomIntensity = ri.Cvar_Get( "r_bloomIntensity", WIRED_BLOOM_INTENSITY, CVAR_ARCHIVE | CVAR_NODEFAULT );
+	ri.Cvar_SetDescription( r_bloomIntensity, "Final bloom blend factor." );
 	ri.Cvar_SetGroup( r_bloomIntensity, CVG_RENDERER );
+	r_opticalSpread = ri.Cvar_Get( "r_opticalSpread", WIRED_OPTICAL_SPREAD, CVAR_ARCHIVE | CVAR_NODEFAULT );
+	ri.Cvar_CheckRange( r_opticalSpread, "0", "1.5", CV_FLOAT );
+	ri.Cvar_SetGroup( r_opticalSpread, CVG_RENDERER );
 
 	// Block 3 (colour closure): r_bloomModulate removed — the bloom soft-
 	// knee in bloom.frag replaced its "emphasise the bright part" post-
@@ -2303,7 +2314,7 @@ static void R_Register( void )
 	ri.Cvar_CheckRange( r_ext_texture_filter_anisotropic, "0", "1", CV_INTEGER );
 	ri.Cvar_SetDescription( r_ext_texture_filter_anisotropic, "Allow anisotropic filtering." );
 
-	r_ext_max_anisotropy = ri.Cvar_Get( "r_ext_max_anisotropy", "8", CVAR_ARCHIVE | CVAR_NODEFAULT | CVAR_LATCH );
+	r_ext_max_anisotropy = ri.Cvar_Get( "r_ext_max_anisotropy", WIRED_TEXTURE_ANISOTROPY_DEFAULT, CVAR_ARCHIVE | CVAR_NODEFAULT | CVAR_LATCH );
 	ri.Cvar_CheckRange( r_ext_max_anisotropy, "1", NULL, CV_INTEGER );
 	ri.Cvar_SetDescription(
 		r_ext_max_anisotropy,
@@ -2356,15 +2367,13 @@ static void R_Register( void )
 	// now unconditional; see the cap-decline branch in vk.c:vk_initialize
 	// for the recoverable-failure path when bindless is unsupported.
 
-	r_hdr = ri.Cvar_Get( "r_hdr", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( r_hdr, "0", "2", CV_INTEGER );
+	r_hdr = ri.Cvar_Get( "r_hdr", WIRED_HDR_DEFAULT, CVAR_ARCHIVE | CVAR_NODEFAULT );
+	ri.Cvar_CheckRange( r_hdr, WIRED_HDR_RANGE, CV_INTEGER );
 	ri.Cvar_SetDescription( r_hdr, "High dynamic range frame buffer texture format. Requires \\r_fbo 1.\n"
-								   "  0: 8 bit BGRA, no HDR pipeline (legacy fallback)\n"
+								   "  0: 8 bit BGRA, bypass tone mapping, auto exposure and bloom\n"
 								   "  1: 16 bit SFLOAT, true HDR (default), supports values >1.0,\n"
 								   "     foundation for tonemap, auto-exposure, and PBR shading.\n"
-								   "  2: 16 bit UNORM, clamped HDR [0,1] range, enhanced precision\n"
-								   "     but no highlights above white. For GPUs lacking SFLOAT\n"
-								   "     storage / blend support — engine downgrades 1->2 automatically.\n"
+								   "     Uses LDR if the GPU lacks SFLOAT support.\n"
 								   "Live: takes effect on next frame via the renderer post-process\n"
 								   "pipeline group; expect a one-frame hitch on the change frame as\n"
 								   "the FBO color attachment + render passes + pipelines rebuild." );
@@ -2420,7 +2429,7 @@ static void R_Register( void )
 	ri.Cvar_SetDescription( r_hdrAutoExposure, "Histogram-based automatic scene exposure (eye adaptation).\n"
 											   "  0: off — exposure is the manual r_brightness value\n"
 											   "  1: on (default) — exposure adapts to scene luminance.\n"
-											   "Requires \\r_fbo 1 and \\r_hdr 1 or 2." );
+											   "Requires \\r_fbo 1 and \\r_hdr 1." );
 	ri.Cvar_SetGroup( r_hdrAutoExposure, CVG_RENDERER );
 
 #ifndef NDEBUG
@@ -2498,9 +2507,9 @@ static void R_Register( void )
 	ri.Cvar_SetDescription( r_hdrExposureMax, "Auto-exposure clamp ceiling (default 8.0): the highest exposure\n"
 											  "multiplier auto-exposure may apply. Live: next frame." );
 
-	r_bloom = ri.Cvar_Get( "r_bloom", "1", CVAR_ARCHIVE | CVAR_NODEFAULT | CVAR_LATCH );
+	r_bloom = ri.Cvar_Get( "r_bloom", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_CheckRange( r_bloom, "0", "1", CV_INTEGER );
-	ri.Cvar_SetDescription( r_bloom, "Enables bloom post-processing effect. Requires \\r_fbo 1." );
+	ri.Cvar_SetDescription( r_bloom, "Toggle bloom on the next frame. Requires \\r_hdr 1 and \\r_fbo 1." );
 	r_bloomPasses = ri.Cvar_Get( "r_bloomPasses", "2", CVAR_ARCHIVE | CVAR_NODEFAULT | CVAR_LATCH );
 	ri.Cvar_CheckRange( r_bloomPasses, "1", "4", CV_INTEGER );
 	ri.Cvar_SetDescription( r_bloomPasses, "Number of bloom pyramid levels (1-4). Lower = fewer GPU render passes = "
@@ -2578,6 +2587,17 @@ static void R_Register( void )
 	r_skyPhysicalBlend = ri.Cvar_Get( "r_skyPhysicalBlend", "0.6", CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_CheckRange( r_skyPhysicalBlend, "0", "1", CV_FLOAT );
 	ri.Cvar_SetDescription( r_skyPhysicalBlend, "0..1: how strongly the physical sky relights the authored sky in physical mode (1 = full relight, 0 = authored)." );
+	r_asyncPresent = ri.Cvar_Get( "r_asyncPresent", "0", CVAR_TEMP );
+#ifdef __APPLE__
+	ri.Cvar_CheckRange( r_asyncPresent, "0", "2", CV_INTEGER );
+	ri.Cvar_SetDescription( r_asyncPresent, "Vulkan IMMEDIATE presentation: 0 synchronous, 1 async, 2 async with two windowed drawables (experimental, vid_restart to change drawable count)." );
+#else
+	ri.Cvar_CheckRange( r_asyncPresent, "0", "1", CV_INTEGER );
+	ri.Cvar_SetDescription( r_asyncPresent, "Experimental latest-frame presentation on a Vulkan IMMEDIATE swapchain." );
+#endif
+	r_presentHz = ri.Cvar_Get( "r_presentHz", "0", CVAR_TEMP );
+	ri.Cvar_CheckRange( r_presentHz, "0", "1000", CV_INTEGER );
+	ri.Cvar_SetDescription( r_presentHz, "Experimental Vulkan IMMEDIATE presentation rate for offscreen rendering. 0 presents every frame." );
 	// Vulkan split-present: submit the offscreen scene before waiting on the swapchain acquire (TASK-86 pacing).
 	r_vkSplitPresent = ri.Cvar_Get( "r_vkSplitPresent", "1", CVAR_ARCHIVE );
 	ri.Cvar_CheckRange( r_vkSplitPresent, "0", "2", CV_INTEGER );
@@ -2687,10 +2707,10 @@ static void R_Register( void )
 	// the TONEMAP_VAR_BASE varIdx bit is unset and the gamma-with-
 	// tonemap pipeline isn't selected, so the exposure write
 	// doesn't reach a running shader.
-	r_tonemapExposure = ri.Cvar_Get( "r_tonemapExposure", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
+	r_tonemapExposure = ri.Cvar_Get( "r_tonemapExposure", WIRED_TONE_EXPOSURE, CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_CheckRange( r_tonemapExposure, "0.1", "8.0", CV_FLOAT );
 	ri.Cvar_SetDescription( r_tonemapExposure, "Pre-tonemap exposure multiplier.\n"
-											   "Range 0.1-8.0, default 1.0.\n"
+											   "Range 0.1-8.0, default " WIRED_TONE_EXPOSURE ".\n"
 											   "Multiplies HDR colour before the tonemap operator;\n"
 											   "values below 1.0 darken atmospherically (Doom-3-style\n"
 											   "shoulder compression), values above 1.0 brighten.\n"
@@ -2705,10 +2725,10 @@ static void R_Register( void )
 	// tweak rebakes the tonemap pipeline's spec constants on the
 	// next frame without vid_restart. Defaults match Timothy Lottes's
 	// GDC 2016 reference curve.
-	r_lottes_contrast = ri.Cvar_Get( "r_lottes_contrast", "1.6", CVAR_ARCHIVE | CVAR_NODEFAULT );
+	r_lottes_contrast = ri.Cvar_Get( "r_lottes_contrast", WIRED_LOTTES_CONTRAST, CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_CheckRange( r_lottes_contrast, "0.5", "3.0", CV_FLOAT );
 	ri.Cvar_SetDescription( r_lottes_contrast, "Lottes tonemap contrast parameter. Higher = steeper mid-tones.\n"
-											   "Default 1.6 (canonical Lottes 2016 reference).\n"
+											   "Default " WIRED_LOTTES_CONTRAST ".\n"
 											   "Effective only when r_tonemap 3 is active. Live cvar." );
 	ri.Cvar_SetGroup( r_lottes_contrast, CVG_RENDERER );
 
@@ -2733,10 +2753,10 @@ static void R_Register( void )
 											  "Effective only when r_tonemap 3 is active. Live cvar." );
 	ri.Cvar_SetGroup( r_lottes_mid_out, CVG_RENDERER );
 
-	r_lottes_hdr_max = ri.Cvar_Get( "r_lottes_hdr_max", "8.0", CVAR_ARCHIVE | CVAR_NODEFAULT );
+	r_lottes_hdr_max = ri.Cvar_Get( "r_lottes_hdr_max", WIRED_LOTTES_WHITE, CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_CheckRange( r_lottes_hdr_max, "1.0", "64.0", CV_FLOAT );
 	ri.Cvar_SetDescription( r_lottes_hdr_max, "Lottes tonemap maximum HDR input value (mapped to display white).\n"
-											  "Default 8.0 (canonical).\n"
+											  "Default " WIRED_LOTTES_WHITE ".\n"
 											  "Effective only when r_tonemap 3 is active. Live cvar." );
 	ri.Cvar_SetGroup( r_lottes_hdr_max, CVG_RENDERER );
 #endif
@@ -2856,6 +2876,13 @@ static void R_Register( void )
 	// walls), byte-identical to the pre-feature path. The shadowed-light budget is
 	// r_dlightShadowK (top-K brightest). Runtime dlights only (BSP static lights stay
 	// lightmap-baked).
+	r_shadowModels = ri.Cvar_Get("r_shadowModels","1",CVAR_ARCHIVE);
+	r_csm = ri.Cvar_Get("r_csm","1",CVAR_ARCHIVE);
+	r_dlightShadowTestHeight = ri.Cvar_Get("r_dlightShadowTestHeight","200",CVAR_CHEAT);
+	ri.Cvar_CheckRange(r_shadowModels,"0","1",CV_INTEGER);
+	ri.Cvar_CheckRange(r_csm,"0","1",CV_INTEGER);
+	r_shadowCasterCull = ri.Cvar_Get( "r_shadowCasterCull", "1", CVAR_ARCHIVE );
+	ri.Cvar_CheckRange( r_shadowCasterCull, "0", "1", CV_INTEGER );
 	r_dlightShadows = ri.Cvar_Get( "r_dlightShadows", "1", CVAR_ARCHIVE );
 	ri.Cvar_CheckRange( r_dlightShadows, "0", "1", CV_INTEGER );
 	ri.Cvar_SetDescription( r_dlightShadows,
@@ -2957,53 +2984,6 @@ static void R_Register( void )
 #endif
 
 #if FEAT_SHADOW_MAPPING
-	// r_shadows (registered above) and r_shadowMapSize are CVG_RENDERER: changing
-	// either rebuilds the FBO chain on the next frame, no vid_restart. CSM
-	// sun-shadows default on — the dynamic-light path (PMLIGHT + lightgrid ambient
-	// + sun-shadows) is the default lit pipeline; with r_fbo 1 and the engine's
-	// default sun direction it renders shadows out of the box.
-	// Deliver the per-entity model/MVP transform via a frame-wide storage buffer
-	// indexed by gl_InstanceIndex (one bind per frame), instead of the per-draw
-	// uniform-buffer ring (a dynamic-offset rebind per draw). Same matrices, same
-	// pixels — this is the portable-binding surface (a clone of the shadow depth
-	// pass), not a draw-count or speed change. Latched: the shader read site is
-	// selected at pipeline build, so the value cannot change mid-frame.
-	// Default 1 (2026-11-20): TAA (r_aa 1) needs this path, and paired A/B runs
-	// (8 rounds, default vs 1) showed no measurable CPU/GPU cost from it.
-	ri.Cvar_Get( "r_shadowPCF", "5", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( ri.Cvar_Get( "r_shadowPCF", "5", 0 ), "1", "9", CV_INTEGER );
-	ri.Cvar_Get( "r_shadowMapSize", "2048", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( ri.Cvar_Get( "r_shadowMapSize", "2048", 0 ), "512", "4096", CV_INTEGER );
-	ri.Cvar_SetDescription( ri.Cvar_Get( "r_shadowMapSize", "2048", 0 ),
-							"Shadow-map resolution (per cascade). Live: rebuilt on the next frame." );
-	ri.Cvar_SetGroup( ri.Cvar_Get( "r_shadowMapSize", "2048", 0 ), CVG_RENDERER );
-	ri.Cvar_Get( "r_csmCascades", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( ri.Cvar_Get( "r_csmCascades", "1", 0 ), "1", "4", CV_INTEGER ); // 4 == SHADOWMAP_MAX_CASCADES
-	ri.Cvar_SetDescription( ri.Cvar_Get( "r_csmCascades", "1", 0 ),
-							"Number of cascaded shadow-map cascades to render (1..4). Cascades beyond\n"
-							" this count are left fully lit. Live (re-read per frame)." );
-	ri.Cvar_SetGroup( ri.Cvar_Get( "r_csmCascades", "1", 0 ), CVG_RENDERER );
-
-	// CSM polish knobs (all live via CVG_RENDERER).
-	ri.Cvar_Get( "r_csmBias", "0.005", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( ri.Cvar_Get( "r_csmBias", "0.005", 0 ), "0", "0.1", CV_FLOAT );
-	ri.Cvar_SetDescription( ri.Cvar_Get( "r_csmBias", "0.005", 0 ),
-							"Shadow depth-bias intensity. Drives the depth pass's slope-scaled bias\n"
-							" (0.005 == the prior fixed conservative value). Lower → acne, higher → peter-panning." );
-	ri.Cvar_SetGroup( ri.Cvar_Get( "r_csmBias", "0.005", 0 ), CVG_RENDERER );
-
-	ri.Cvar_Get( "r_csmLambda", "0.5", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( ri.Cvar_Get( "r_csmLambda", "0.5", 0 ), "0", "1", CV_FLOAT );
-	ri.Cvar_SetDescription( ri.Cvar_Get( "r_csmLambda", "0.5", 0 ),
-							"Practical Split blend: 0 = uniform splits, 1 = logarithmic splits." );
-	ri.Cvar_SetGroup( ri.Cvar_Get( "r_csmLambda", "0.5", 0 ), CVG_RENDERER );
-
-	ri.Cvar_Get( "r_csmMaxDistance", "4096", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( ri.Cvar_Get( "r_csmMaxDistance", "4096", 0 ), "256", "16384", CV_FLOAT );
-	ri.Cvar_SetDescription( ri.Cvar_Get( "r_csmMaxDistance", "4096", 0 ),
-							"Far distance covered by the last cascade (clamps the view far plane for CSM)." );
-	ri.Cvar_SetGroup( ri.Cvar_Get( "r_csmMaxDistance", "4096", 0 ), CVG_RENDERER );
-
 	ri.Cvar_Get( "r_csmShowCascades", "0", CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_CheckRange( ri.Cvar_Get( "r_csmShowCascades", "0", 0 ), "0", "1", CV_INTEGER );
 	ri.Cvar_SetDescription( ri.Cvar_Get( "r_csmShowCascades", "0", 0 ),
@@ -3492,6 +3472,7 @@ static qboolean FrontendUploadDirectionalLighting( void ) {
 
 static void FrontendShutdown( refShutdownCode_t code )
 {
+	wired_light_editor_detach( &s_frontendSubmission );
 	s_frontendLoadedWorld = NULL;
 	s_frontendActiveWorldIndex = -1;
 	if ( s_frontendSubmission.frameOpen )
@@ -3500,6 +3481,7 @@ static void FrontendShutdown( refShutdownCode_t code )
 	(void)RenderSubmission_PublishMaterialFactors(
 		&s_frontendSubmission, 0u, NULL, 0u );
 	RenderMaterialRuntimeOwner_Destroy( &s_frontendMaterialRuntimeOwner );
+	wired_light_cache_shutdown( &s_frontendSubmission );
 	RE_Shutdown( code );
 	if ( code == REF_LEVEL_ONLY && !RenderSubmission_ResetEffectRegistries( &s_frontendSubmission ) )
 		R_LOG( rch_init, SEV_WARN, "RAL frontend effect registry reset failed during level shutdown\n" );
@@ -3917,6 +3899,7 @@ qhandle_t FrontendRegisterPrimitive( const char *name )
 {
 	return FrontendRegister( RENDER_ASSET_PRIMITIVE_MATERIAL, name, RE_RegisterPrimitiveShader( name ) );
 }
+#include "vk_light_page.inc"
 static void FrontendLoadWorld( const mapFile_t *bsp, int worldIndex )
 {
 	byte used[RENDER_SUBMISSION_MAX_MATERIALS];
@@ -3931,6 +3914,13 @@ static void FrontendLoadWorld( const mapFile_t *bsp, int worldIndex )
 			FrontendDecline( FrontendEnsureMaterial( RENDER_ASSET_MATERIAL,
 				bsp->shaders[shaderIndex].shader, 0 ) > 0, "world-material" );
 	s_frontendEmbeddedTextureWorld = NULL;
+	s_frontendSubmission.computePage = wired_vk_page;
+	s_frontendSubmission.retainPageLayers = qtrue;
+	s_frontendSubmission.pageOwner = vk_ral_get_backend();
+	s_frontendSubmission.pageLog = ri.Log;
+	s_frontendSubmission.pointShadows.profile = r_dlightShadowProfile;
+	wired_light_cache_configure( &s_frontendSubmission, ri.Cvar_Get, wired_vk_upload_light_page );
+	wired_light_editor_attach( &s_frontendSubmission, &ri );
 	FrontendDecline( RenderSubmission_LoadWorld( &s_frontendSubmission, bsp, worldIndex ), "world" );
 	FrontendSyncLegacyWorldMaterialState();
 	FrontendDecline( RenderLightingSidecar_LoadDirectional( &s_frontendSubmission,
@@ -4460,6 +4450,14 @@ static void FrontendAddAdditiveLight( const vec3_t origin, float intensity, floa
 	FrontendDecline( RenderSubmission_AddLight( &s_frontendSubmission, origin, NULL, intensity, red, green, blue ),
 					 "additive-light" );
 }
+static void FrontendAddHybridLight( const wiredHybridLight_t *light ) {
+	if ( !RenderSubmission_AddHybridLight( &s_frontendSubmission, light ) ) {
+		FrontendDecline( qfalse, "hybrid-light" );
+		return;
+	}
+	RE_AddHybridLightToScene( light );
+}
+
 static void FrontendAddLinearLight( const vec3_t start, const vec3_t end, float intensity, float red, float green,
 									float blue )
 {
@@ -4817,20 +4815,22 @@ static void FrontendSetUiTransform( const refUiTransform_t *transform )
 	FrontendDecline( RenderSubmission_SetUiTransform( &s_frontendSubmission, transform ),
 		"ui-transform" );
 }
+static void wired_submit_clip( const float *region )
+{
+	wired_set_ui_clip( &s_frontendSubmission, region );
+}
 static void FrontendStretchPic( float x, float y, float width, float height, float s1, float t1, float s2, float t2,
 								qhandle_t material )
 {
-	RE_StretchPic( x, y, width, height, s1, t1, s2, t2, material );
 	FrontendDecline(
-		RenderSubmission_AddUiQuad( &s_frontendSubmission, x, y, width, height, s1, t1, s2, t2, 0.0f, material ),
+		wired_submit_ui_pic( &s_frontendSubmission, x, y, width, height, s1, t1, s2, t2, material, RE_StretchPic ),
 		"ui-quad" );
 }
 static void FrontendStretchPicOverlay( float x, float y, float width, float height, float s1, float t1, float s2,
 									   float t2, qhandle_t material )
 {
-	RE_StretchPicOverlay( x, y, width, height, s1, t1, s2, t2, material );
 	FrontendDecline(
-		RenderSubmission_AddUiQuad( &s_frontendSubmission, x, y, width, height, s1, t1, s2, t2, 0.0f, material ),
+		wired_submit_ui_pic( &s_frontendSubmission, x, y, width, height, s1, t1, s2, t2, material, RE_StretchPicOverlay ),
 		"ui-overlay" );
 }
 static void FrontendRotatedPic( float x, float y, float width, float height, float s1, float t1, float s2, float t2,
@@ -4919,6 +4919,7 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp )
 	re.SelectWorld             = FrontendSelectWorld;
 	re.UnloadWorld             = FrontendUnloadWorld;
 	re.ResidentWorldCount      = FrontendResidentWorldCount;
+	re.LightEditor = wired_light_editor_access;
 	re.WorldContentIdentity    = FrontendWorldContentIdentity;
 	re.SetWorldVisData		   = RE_SetWorldVisData;
 	re.EndRegistration		   = RE_EndRegistration;
@@ -4926,6 +4927,7 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp )
 	re.BeginFrame		   = FrontendBeginFrame;
 	re.EndFrame			   = FrontendEndFrame;
 	re.PresentationChanged = RE_PresentationChanged;
+	re.FrameBacklog = wired_vk_frame_backlog;
 	re.GetGpuProfileSample = vk_gpu_profile_sample;
 
 	re.MarkFragments = R_MarkFragments;
@@ -4940,6 +4942,7 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp )
 	re.AddLightToScene				   = FrontendAddLight;
 	re.AddAdditiveLightToScene		   = FrontendAddAdditiveLight;
 	re.AddLinearLightToScene		   = FrontendAddLinearLight;
+	re.AddHybridLightToScene		   = FrontendAddHybridLight;
 	re.AddRibbonToScene				   = RE_AddRibbonToScene;
 	re.AddBeamToScene				   = RE_AddBeamToScene;
 	re.AddRailRibbonToScene			   = RE_AddRailRibbonToScene;
@@ -4966,7 +4969,7 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp )
 	re.RenderScene = FrontendRenderScene;
 
 	re.SetColor				 = FrontendSetColor;
-	re.SetClipRegion		 = RE_SetClipRegion;
+	re.SetClipRegion		 = wired_submit_clip;
 	re.SetUiTransform		 = FrontendSetUiTransform;
 	re.SetMSDFOutline		 = RE_SetMSDFOutline;
 	re.SetMSDFShadow		 = RE_SetMSDFShadow;

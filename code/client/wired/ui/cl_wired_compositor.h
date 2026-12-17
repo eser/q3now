@@ -121,6 +121,7 @@ qboolean WiredUI_IsClayInitialized( void );
  * A later stage retires the legacy walk and removes the switch.
  */
 void WiredUI_CompositorEmitFrame( void );
+void wired_reset_menu_motion( void );
 
 /* ── hit-test public entries ───────────────────────────────────────────
  * Clay-driven hover/click tracking runs IN PARALLEL with the

@@ -41,6 +41,7 @@ typedef struct {
 
 int WiredWeb_ClientStart( void );
 int WiredWeb_ClientFrame( double frameTimeMs );
+int WiredWeb_ClientFrameQueued( double frameTimeMs, int depth );
 void WiredWeb_ClientShutdown( void );
 int WiredWeb_ClientStatus( void );
 int WiredWeb_ClientPresentationChanged( void );

@@ -6,6 +6,7 @@
 
 #include "ral_opengl_world.h"
 #include "ral_exposure.h"
+#include "../../core/ral_optics.h"
 #include "ral_display_visibility.h"
 #include "render_material_package.h"
 #include "render_antialiasing.h"
@@ -16,8 +17,11 @@ extern "C" {
 
 #define RAL_OPENGL_PRODUCT_SCHEMA_VERSION 12u
 
+struct wiredPageTarget_s;
+int wired_gl_page( void *, void **, const void *, int, const struct wiredPageTarget_s * );
 typedef struct ralOpenGlProduct_s ralOpenGlProduct_t;
 
+qboolean RalOpenGl_ProductSetOptics( ralOpenGlProduct_t *product, const ralOptics_t *optics );
 qboolean RalOpenGl_ProductSetExposure( ralOpenGlProduct_t *product,
 	const ralExposureSettings_t *settings, uint32_t tonemapMode, float tonemapExposure );
 
@@ -65,6 +69,8 @@ typedef struct {
 qboolean RalOpenGl_ProductCreate( ralOpenGlCore_t *core,
 	const ralOpenGlCoreReceipt_t *coreReceipt, uint64_t generation,
 	ralOpenGlProduct_t **outProduct );
+int wired_gl_frame_backlog( ralOpenGlProduct_t *product );
+void wired_gl_frame_mark( ralOpenGlProduct_t *product );
 void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product );
 qboolean RalOpenGl_ProductSetOutputExtent( ralOpenGlProduct_t *product,
 	uint32_t width, uint32_t height );

@@ -90,6 +90,6 @@ load_menu("ui/end_scoreboard_ctf.wui")
 -- ── Attract panels ────────────────────────────────────────────────────
 
 load_menu("ui/attract_brand.wui")
+load_menu("ui/attract_arena.wui")
 load_menu("ui/attract_demo_overlay.wui")
-load_menu("ui/attract_leaderboard.wui")
 load_menu("ui/attract_cinematic.wui")

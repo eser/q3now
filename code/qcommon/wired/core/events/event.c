@@ -270,6 +270,22 @@ void Sys_QueEvent( uint64_t evTime, sysEventType_t evType, int value, int value2
 	lastEvent = ev;
 }
 
+#ifndef HEADLESS
+void wired_sample_late_motion( void ) {
+	// Journal playback and pushed events own their order. Leave buttons,
+	// console commands and all following motion to the regular event pump.
+	if ( com_journalFile != FS_INVALID_HANDLE || com_pushedEventsHead != com_pushedEventsTail )
+		return;
+	Sys_SendKeyEvents();
+	while ( eventTail != eventHead ) {
+		const sysEvent_t *event = &eventQue[eventTail & MASK_QUED_EVENTS];
+		if ( event->evType != SE_MOUSE || event->evPtr ) break;
+		++eventTail;
+		CL_MouseEvent( SE_MouseDec( event->evValue ), SE_MouseDec( event->evValue2 ) );
+	}
+}
+#endif
+
 static sysEvent_t Com_GetSystemEvent( void ) {
 	sysEvent_t  ev;
 	const char	*s;

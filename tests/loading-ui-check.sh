@@ -150,7 +150,7 @@ for backend in ("metal","vulkan"):
         raise SystemExit(f"FAIL: {backend} loading phase-text drifted across frames: {phase_samples}")
     frame,items,regions=candidates[-1]
     menus={e.get("menu") for e in items}
-    if "attract_brand" in menus or "attract_leaderboard" in menus:
+    if any(name and name.startswith("attract_") for name in menus):
         raise SystemExit(f"FAIL: {backend} loading frame {frame} also emitted attract UI: {sorted(menus)}")
     rootbox=regions["loading_root"]
     if abs(rootbox["w"]-width)>1 or abs(rootbox["h"]-height)>1:

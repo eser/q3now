@@ -1001,7 +1001,7 @@ void Ral_LoadPipelineCache( ralBackend_t *b, const char *path ) {
 	// backend init before the renderer kicks off). vkDeviceWaitIdle guards
 	// the corner case of an out-of-band live creation.
 	if ( b->pipelineCache != VK_NULL_HANDLE ) {
-		b->vk.DeviceWaitIdle( b->device );
+		wired_vk_device_idle( b );
 		b->vk.DestroyPipelineCache( b->device, b->pipelineCache, NULL );
 	}
 	b->pipelineCache = newCache;

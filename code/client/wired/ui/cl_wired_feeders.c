@@ -7,6 +7,7 @@ cl_wired_feeders.c — Wired UI feeder implementations
 
 #include "../../client.h"
 #include "cl_wired_ui.h"
+#include "../store/cl_wired_store.h"
 #include "cl_wired_ui_hud_state.h"
 #include "../../../qcommon/menudef.h"
 #include "../../../qcommon/maps/meta.h"
@@ -319,7 +320,8 @@ static const char *WiredFeeder_ServerItemText( int feederID, int index, int colu
 			}
 			return "?";
 		case 4:
-			// color-coded ping: green <200, yellow <400, red >=400
+			// A pending LAN probe has no latency sample yet.
+			if ( s->ping <= 0 ) return "-";
 			if ( s->ping < 200 )
 				Com_sprintf( buf, sizeof(buf), "^2%d", s->ping );
 			else if ( s->ping < 400 )
@@ -1223,7 +1225,14 @@ static int WiredFeeder_MapSortCompare( const void *a, const void *b ) {
 	return Q_stricmp( ma->mapLoadName, mb->mapLoadName );
 }
 
+// Invalidated with the catalog, including filesystem and renderer restarts.
+static char wired_plan_map[MAX_QPATH];
+static char wired_plan_title[128];
+static qhandle_t wired_plan_icon;
+static int wired_plan_generation;
+
 void WiredFeeder_LoadMaps( void ) {
+	wired_plan_map[0] = 0;
 	wui_mapCount = 0;
 
 	// Source of truth: maps_list[] (owned by code/qcommon/maps).
@@ -1278,9 +1287,6 @@ void WiredFeeder_LoadMaps( void ) {
 
 	if ( WiredFeeder_StateGetInt( "ui_netGameType", -1 ) < 0 ) {
 		WiredFeeder_StateSetString( "ui_netGameType", "0" );
-	}
-	if ( !Cvar_VariableString( "g_maprotation" )[0] ) {
-		Cvar_Set( "g_maprotation", "" );
 	}
 	WiredFeeder_StateSetString( "ui_mapPoolStatus", "Single map (no rotation)" );
 	WiredFeeder_StateSetString( "ui_mapPoolAction", "Add to Pool" );
@@ -1528,7 +1534,7 @@ static const char *WiredFeeder_ScoreItemText( int feederID, int index, int colum
 			Com_sprintf( buf, sizeof(buf), "%d", sc->score );
 			return buf;
 		case 2: // ping
-			if ( sc->ping == -1 ) return "...";
+			if ( sc->ping < 0 ) return "—";
 			Com_sprintf( buf, sizeof(buf), "%d", sc->ping );
 			return buf;
 		case 3: // time
@@ -1783,12 +1789,9 @@ static int WiredFeeder_PickSkinForChar( const clCharacterEntry_t *e ) {
 	if ( !e || e->manifest.numSkins <= 0 ) return -1;
 
 	Cvar_VariableStringBuffer( "skin", skinBuf, sizeof( skinBuf ) );
-	if ( skinBuf[0] ) {
-		for ( i = 0; i < e->manifest.numSkins; i++ ) {
-			if ( !Q_stricmp( e->manifest.skins[i].name, skinBuf ) ) {
-				return i;
-			}
-		}
+	if ( !skinBuf[0] ) Q_strncpyz( skinBuf, "default", sizeof( skinBuf ) );
+	for ( i = 0; i < e->manifest.numSkins; i++ ) {
+		if ( !Q_stricmp( e->manifest.skins[i].name, skinBuf ) ) return i;
 	}
 	return 0;
 }
@@ -1804,6 +1807,7 @@ void WiredFeeder_LoadCharacters( void ) {
 	// match current char cvar to selection (in the selectable subset)
 	char charBuf[64];
 	Cvar_VariableStringBuffer( "char", charBuf, sizeof( charBuf ) );
+	if ( !charBuf[0] ) Q_strncpyz( charBuf, "visor", sizeof( charBuf ) );
 	wui_charSelected = -1;
 	for ( int i = 0; i < count; i++ ) {
 		const clCharacterEntry_t *e = CL_Characters_SelectableAt( i );
@@ -1815,8 +1819,28 @@ void WiredFeeder_LoadCharacters( void ) {
 
 	// align the skin selection with whatever the current skin cvar is
 	wui_skinSelected = WiredFeeder_PickSkinForChar( CL_Characters_SelectableAt( wui_charSelected ) );
+}
 
-	Com_Log( SEV_DEBUG, LOG_CH(ch_ui), "WiredUI: found %d selectable characters\n", count );
+/* List focus and painting read the same cvars as the preview. Only an
+ * explicit selection may run the callbacks that write those cvars. */
+qboolean wired_sync_character_list( wiredItemDef_t *item ) {
+	int feeder = (int)item->feeder;
+	if ( feeder != FEEDER_CHARACTERS && feeder != FEEDER_SKINS ) return qfalse;
+
+	const clCharacterEntry_t *e = CL_Characters_SelectableAt( wui_charSelected );
+	const char *name = Cvar_VariableString( "char" );
+	if ( !e || Q_stricmp( e->dirname, *name ? name : "visor" ) ) {
+		WiredFeeder_LoadCharacters();
+	} else if ( feeder == FEEDER_SKINS ) {
+		wui_skinSelected = WiredFeeder_PickSkinForChar( e );
+	}
+
+	int row = feeder == FEEDER_CHARACTERS ? wui_charSelected : wui_skinSelected;
+	if ( item->listSelectedRow != row ) {
+		item->listSelectedRow = row;
+		item->listRevealSelection = qtrue;
+	}
+	return qtrue;
 }
 
 static int WiredFeeder_CharactersCount( int feederID ) {
@@ -1834,11 +1858,86 @@ static qhandle_t WiredFeeder_CharactersItemIcon( int feederID, int index ) {
 	return e ? e->iconHandle : 0;
 }
 
+static void wired_profile_image( const clCharacterEntry_t *character ) {
+	wuiStoreEntry_t *image = WiredStore_Set( "profile.portrait" );
+	if ( image ) image->icon = character ? character->iconHandle : 0;
+}
+
+static void wired_daily_plan( const map_meta_t *map ) {
+	wuiStoreEntry_t *image = WiredStore_Set( "arena.plan" );
+	if ( wired_plan_generation != cls.glconfigGeneration || Q_stricmp( wired_plan_map, map->mapname ) ) {
+		wired_plan_generation = cls.glconfigGeneration;
+		mapPreview_t *plan = Z_Malloc( sizeof( *plan ) );
+		wired_build_map_preview( map->mapname, plan, qtrue );
+		Q_strncpyz( wired_plan_map, map->mapname, sizeof( wired_plan_map ) );
+		Q_strncpyz( wired_plan_title, plan->title, sizeof( wired_plan_title ) );
+		Q_CleanStr( wired_plan_title );
+		wired_plan_icon = plan->texture;
+		Z_Free( plan );
+	}
+	if ( image ) image->icon = wired_plan_icon;
+	WiredUI_StateSetInt( "ui_dailyPlan", image && image->icon );
+}
+
+// Read the catalog once on open. Never disturb the host form's map selection.
+void wired_refresh_main_cards( void ) {
+	qtime_t now = { 0 };
+	const char *name = Cvar_VariableString( "char" );
+	const clCharacterEntry_t *character = NULL;
+	for ( int i = 0; i < CL_Characters_Count(); ++i ) {
+		const clCharacterEntry_t *entry = CL_Characters_At( i );
+		if ( !Q_stricmp( entry->dirname, name ) ) {
+			character = entry;
+			break;
+		}
+	}
+	wired_profile_image( character );
+
+	wuiStoreEntry_t *image = WiredStore_Set( "arena.levelshot" );
+	WiredUI_StateSetInt( "ui_dailyAvailable", 0 );
+	if ( !image ) return;
+	image->icon = 0;
+	Com_RealTime( &now );
+	// Match the host feeder's catalog limit before it sorts the entries.
+	const int count = MIN( maps_count, MAX_WIRED_MAPS );
+	for ( int i = 0; i < count; ++i ) {
+		const map_meta_t *map = &maps_list[(now.tm_yday + i) % count];
+		char details[128] = "";
+		if ( map->type.count && !Meta_HasGametype( map, "dm" ) ) continue;
+		image->icon = re.RegisterShaderNoMip( va( "levelshots/%s", map->mapname ) );
+		if ( !image->icon ) continue;
+		wired_daily_plan( map );
+		const char *title = map->longname;
+		if ( (!title[0] || !Q_stricmp( title, map->mapname )) && wired_plan_title[0] )
+			title = wired_plan_title;
+		if ( title[0] && Q_stricmp( title, map->mapname ) )
+			Q_strncpyz( details, map->mapname, sizeof( details ) );
+		if ( map->players_min > 0 && map->players_max >= map->players_min ) {
+			size_t used = strlen( details );
+			Com_sprintf( details + used, sizeof( details ) - used, "%s%d-%d PLAYERS",
+				used ? " / " : "", map->players_min, map->players_max );
+		}
+		for ( int j = 0; j < map->type.count; ++j ) {
+			size_t used = strlen( details );
+			Com_sprintf( details + used, sizeof( details ) - used, "%s%s",
+				used ? " / " : "", map->type.tokens[j] );
+		}
+		WiredUI_StateSetString( "ui_dailyMap", map->mapname );
+		WiredUI_StateSetString( "ui_dailyName", title[0] ? title : map->mapname );
+		WiredUI_StateSetString( "ui_dailyDetails", Q_strupr( details ) );
+		WiredUI_StateSetString( "ui_dailyAuthor", map->year > 0 && map->author[0] ?
+			va( "%s / %d", map->author, map->year ) : map->author );
+		WiredUI_StateSetInt( "ui_dailyAvailable", 1 );
+		break;
+	}
+}
+
 static void WiredFeeder_CharactersSelection( int feederID, int index ) {
 	const clCharacterEntry_t *e = CL_Characters_SelectableAt( index );
 	int skinIdx;
 	if ( !e ) return;
 	wui_charSelected = index;
+	wired_profile_image( e );
 	Cvar_Set( "char", e->dirname );
 
 	skinIdx = WiredFeeder_PickSkinForChar( e );

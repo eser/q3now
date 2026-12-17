@@ -57,7 +57,7 @@ try {
 			publish: event => publish("LOADING", event)
 		}),
 		gpu: navigator.gpu, canvas, statusElement: result, generation: 1, canvasIdentity: 0x7200,
-		launchArguments: "+log renderer.init info +set s_initsound 0 +set sv_cheats 1 +set r_aa 1 +set cg_drawGun 0 +set cg_draw2D 0 +map e1m5"
+		launchArguments: "+log renderer.init info +set s_initsound 0 +set sv_cheats 1 +set r_aa 1 +set cg_drawGun 0 +set cg_drawHUD 0 +map e1m5"
 	});
 	globalThis.wiredWebMoverProbe = { client, phase: "starting" };
 	let state = "starting";

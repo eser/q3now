@@ -1878,7 +1878,7 @@ void ralVk_RunAsyncTest( ralBackend_t *b ) {
 			// host wait until value ≥ 3 (compute completion), then host-side signal to 4 (exercises vkSignalSemaphore)
 			Ral_WaitTimeline( timeline, 3, ~0ull );
 			Ral_SignalTimeline( timeline, 4 );
-			b->vk.DeviceWaitIdle( b->device );   // guarantee the transfer-queue copy is host-visible before mapping
+			wired_vk_device_idle( b );   // guarantee the transfer-queue copy is host-visible before mapping
 			tv = Ral_GetTimelineValue( timeline );
 			m = (byte *)ralVk_MapReadbackBuffer( readback, &mapTicket );
 			RAL_VK_LOG( SEV_INFO, "  cross-queue (transfer→graphics→compute): timeline value=%llu (expect ≥4 after host signal); queue-ownership barriers (transfer fam %u → graphics fam %u) recorded\n",

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Wired Engine contributors
 #version 450
+#include "../../../../core/ral_hybrid_light.glsl"
+
 
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 
@@ -69,6 +71,12 @@ void main() {
 		float radius = max(l.positionRadius.w, 0.001);
 		float attenuation = max(1.0 - length(delta) / radius, 0.0);
 		attenuation *= attenuation;
+		if (l.endpointLinear.w < 0.0) {
+			float d2 = max(dot(delta,delta),1e-8);
+			attenuation = wired_hybrid_light(l.endpointLinear.w, l.endpointLinear.xyz,
+				delta * inversesqrt(d2), d2 * l.colorInvRadius2.w).x;
+			attenuation *= float((uint(-l.endpointLinear.w) - 1u) >> 22u) * 0.5;
+		}
 		illumination += l.colorInvRadius2.rgb * attenuation;
 	}
 	radianceExtinction[index] = vec4(medium.rgb * illumination, medium.a);

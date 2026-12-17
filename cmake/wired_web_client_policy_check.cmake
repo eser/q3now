@@ -137,7 +137,7 @@ foreach(NEEDLE IN ITEMS "--ui-dir" "--menu-manifest" "invalid authored source co
 	endif()
 endforeach()
 file(READ "${ROOT}/code/web/web_main.c" MAIN)
-foreach(NEEDLE IN ITEMS "Com_Init( commandLine )" "Com_Frame( qfalse )" "Com_Shutdown()"
+foreach(NEEDLE IN ITEMS "Com_Init( commandLine )" "wired_client_frame_limit()" "Com_Frame( qtrue )" "Com_Shutdown()"
 		"RalWebGpu_BrowserModuleBorrow" "WiredWeb_PublishPresentationResolution"
 		"WiredDisplay_PublishResolutionReceipt" "WiredWeb_ClientPresentationChanged"
 		"WiredWeb_ContentProbe" "gameclwasm32.wasm" "gamesvwasm32.wasm"

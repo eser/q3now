@@ -349,6 +349,7 @@ static void RE_AddDynamicLightToScene( const vec3_t org, float intensity, float 
 	dl->color[1] = g;
 	dl->color[2] = b;
 	dl->additive = additive;
+	dl->coneCode = 0;
 	dl->linear = qfalse;
 }
 
@@ -402,7 +403,23 @@ void RE_AddLinearLightToScene( const vec3_t start, const vec3_t end, float inten
 	dl->color[1] = g;
 	dl->color[2] = b;
 	dl->additive = 0;
+	dl->coneCode = 0;
 	dl->linear = qtrue;
+}
+
+void RE_AddHybridLightToScene( const wiredHybridLight_t *light ) {
+	int before = r_numdlights;
+	vec3_t end;
+	// Reuse the transformed line vector in the existing per-surface pipeline.
+	VectorMA( light->origin, 32.0f, light->direction, end );
+	RE_AddLinearLightToScene( light->origin, end, light->radius,
+		light->color[0], light->color[1], light->color[2] );
+	if ( r_numdlights > before ) {
+		dlight_t *dl = &backEndData->dlights[before];
+		dl->coneCode = light->coneCode;
+		dl->flashBloom = light->bloom;
+		dl->shadowPriority = light->shadowPriority;
+	}
 }
 
 
@@ -1563,9 +1580,10 @@ void RE_RenderScene( const refdef_t *fd, int worldIndex ) {
 				dl->origin[0] = fd->vieworg[0] + cos( ang ) * rad * 0.5f;
 				dl->origin[1] = fd->vieworg[1] + sin( ang ) * rad * 0.5f;
 			}
-			dl->origin[2] = fd->vieworg[2] + 200.0f;   // 200u above the eye
+			dl->origin[2] = fd->vieworg[2] + r_dlightShadowTestHeight->value;
 			dl->radius = rad;
 			dl->color[0] = 1.0f; dl->color[1] = 1.0f; dl->color[2] = 1.0f;
+			dl->coneCode = 0;
 			dl->linear = qfalse;
 		}
 		tr.refdef.num_dlights = r_numdlights - r_firstSceneDlight;

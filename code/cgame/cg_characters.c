@@ -65,6 +65,47 @@ qboolean CG_LoadCharacter( clientInfo_t *ci, const char *charName ) {
 		return qfalse;
 	}
 
+	// The optional IQM must preserve the manifest's fallback parts.
+#if FEAT_IQM
+	ci->bodyModel = ci->bodyShader = ci->bodySkin = 0;
+	ci->iqmSegmented = qfalse;
+	ci->iqmPaintable = qfalse;
+	ci->iqmModel = qfalse;
+	// A sole <character>_natural part opts into the segmented IQM contract.
+	// Visor additionally supports an optional IQM over its legacy MD3 manifest.
+	char naturalPart[MAX_QPATH];
+	Com_sprintf( naturalPart, sizeof( naturalPart ), "%s_natural", charName );
+	const qboolean natural = mf.partCount == 1 && !Q_stricmp( mf.partNames[0], naturalPart );
+	const qboolean visor = !Q_stricmp( charName, "visor" );
+	if ( natural || visor ) {
+		ci->headModel = ci->torsoModel = ci->legsModel = 0;
+		memset( ci->animations, 0, sizeof( ci->animations ) );
+		if ( natural || cg_visorIQM.integer ) {
+			char path[MAX_VFS_PATH];
+			if ( natural ) {
+				Com_sprintf( path, sizeof( path ), "%s.iqm", mf.partPaths[0] );
+			} else {
+				Q_strncpyz( path, "characters/visor/models/visor_natural.iqm", sizeof( path ) );
+			}
+			ci->bodyModel = trap_R_RegisterModel( path );
+			if ( ci->bodyModel && CG_ParseIQMAnimations( charName, ci )
+					&& ci->animations[LEGS_IDLE].numFrames && ci->animations[LEGS_RUN].numFrames ) {
+				ci->iqmModel = qtrue;
+				ci->iqmSegmented = qtrue;
+				ci->legsModel = ci->torsoModel = ci->headModel = ci->bodyModel;
+				mf.partCount = 0;
+			} else {
+				ci->bodyModel = 0;
+				if ( natural ) {
+					Com_Log( SEV_WARN, LOG_CH(ch_cgame), "Missing or invalid segmented IQM: %s\n", path );
+					return qfalse;
+				}
+			}
+		}
+		Com_Log( SEV_INFO, LOG_CH(ch_cgame), "%s model: %s\n",
+			visor ? "Visor" : charName, ci->iqmModel ? "IQM Natural" : "MD3" );
+	}
+#endif
 	// ── Model parts ──────────────────────────────────────────────────────────
 	// Each part entry in mf.partPaths is a path prefix without extension.
 	// Try {path}.iqm first (IQM single-mesh), then .md3, then .mdl (a Q1 model —
@@ -145,64 +186,52 @@ qboolean CG_LoadCharacter( clientInfo_t *ci, const char *charName ) {
 	ci->modelIcon = trap_R_RegisterShaderNoMip( mf.iconPath );
 
 	// ── Skin ────────────────────────────────────────────────────────────────
-	// Select the skin whose name matches ci->skinName; fall back to index 0.
-	// In team gamemodes, prefer a paintable skin.
+	// Prefer the requested skin outside team play. In team games select a
+	// paintable atlas, keeping MD3 surface overrides separate from IQM masks.
 	if ( mf.numSkins > 0 ) {
-		int chosen = 0;
-
-		if ( cgs.gametypeIsTeamGame && ci->team != TEAM_FREE ) {
-			// Find if the requested skin is paintable; also find first paintable.
-			int firstPaintable = -1;
-			qboolean requestedIsPaintable = qfalse;
-
-			for ( i = 0; i < mf.numSkins; i++ ) {
-				if ( mf.skins[i].paintable ) {
-					if ( firstPaintable < 0 ) firstPaintable = i;
-					if ( !Q_stricmp( mf.skins[i].name, ci->skinName ) ) {
-						requestedIsPaintable = qtrue;
-						chosen = i;
-					}
-				}
+		const qboolean teamPlay = cgs.gametypeIsTeamGame && ci->team != TEAM_FREE && ci->team != TEAM_SPECTATOR;
+		int requested = -1, fallback = 0, paintable = -1;
+		for ( i = 0; i < mf.numSkins; i++ ) {
+			const cmManifestSkin_t *skin = &mf.skins[i];
+			qboolean useMask = qfalse;
+			if ( !Q_stricmp( skin->name, "default" ) ) fallback = i;
+			if ( skin->paintable && !Q_stricmp( skin->name, "neutral" ) ) {
+#if FEAT_IQM
+				useMask = ci->iqmSegmented;
+#endif
+				if ( !useMask ) continue;
 			}
-
-			if ( firstPaintable >= 0 ) {
-				if ( !requestedIsPaintable ) {
-					// Override with the first paintable skin.
-					chosen = firstPaintable;
-					Q_strncpyz( ci->skinName, mf.skins[firstPaintable].name, sizeof( ci->skinName ) );
-				}
-			} else {
-				// No paintable skins — warn once per character.
-				static char warnedChars[CM_MAX_SKINS][64];
-				static int  warnedCount;
-				qboolean already = qfalse;
-				int w;
-				for ( w = 0; w < warnedCount; w++ ) {
-					if ( !Q_stricmp( warnedChars[w], charName ) ) { already = qtrue; break; }
-				}
-				if ( !already && warnedCount < CM_MAX_SKINS ) {
-					Com_Log( SEV_WARN, LOG_CH(ch_cgame), "Warning: character '%s' has no paintable skin; using non-tinted default in team play\n", charName );
-					Q_strncpyz( warnedChars[warnedCount++], charName, sizeof( warnedChars[0] ) );
-				}
-				// Fall through to normal skin selection (chosen stays 0).
-				for ( i = 0; i < mf.numSkins; i++ ) {
-					if ( !Q_stricmp( mf.skins[i].name, ci->skinName ) ) {
-						chosen = i; break;
-					}
-				}
+			if ( !Q_stricmp( skin->name, ci->skinName ) ) requested = i;
+			if ( skin->paintable && (paintable < 0 || useMask) ) paintable = i;
+		}
+		int chosen = requested >= 0 ? requested : fallback;
+		if ( teamPlay && paintable >= 0 ) {
+			if ( !mf.skins[chosen].paintable || !Q_stricmp( mf.skins[paintable].name, "neutral" ) )
+				chosen = paintable;
+		} else if ( teamPlay ) {
+			// No paintable skins — warn once per character.
+			static char warnedChars[CM_MAX_SKINS][64];
+			static int  warnedCount;
+			qboolean already = qfalse;
+			int w;
+			for ( w = 0; w < warnedCount; w++ ) {
+				if ( !Q_stricmp( warnedChars[w], charName ) ) { already = qtrue; break; }
 			}
-		} else {
-			for ( i = 0; i < mf.numSkins; i++ ) {
-				if ( !Q_stricmp( mf.skins[i].name, ci->skinName ) ) {
-					chosen = i; break;
-				}
+			if ( !already && warnedCount < CM_MAX_SKINS ) {
+				Com_Log( SEV_WARN, LOG_CH(ch_cgame), "Warning: character '%s' has no paintable skin; using non-tinted default in team play\n", charName );
+				Q_strncpyz( warnedChars[warnedCount++], charName, sizeof( warnedChars[0] ) );
 			}
 		}
 		const cmManifestSkin_t *sk = &mf.skins[chosen];
 		ci->skinHandle = sk->skinHandle;
 #if FEAT_IQM
-		if ( ci->iqmModel && !sk->paintable && sk->skinHandle == 0 ) {
-			/* IQM body with no skin handle: keep bodyShader/bodySkin unset — MD3 fallbacks apply. */
+		if ( ci->iqmSegmented ) {
+			// The natural default lives in the IQM. Alternate skins use the
+			// manifest's single-atlas override, including on full-body clips.
+			if ( !Q_stricmp( sk->name, "default" ) ) ci->skinHandle = 0;
+			ci->iqmPaintable = sk->paintable && ci->skinHandle != 0;
+			Com_Log( SEV_INFO, LOG_CH(ch_cgame), "IQM %s skin %s handle %d\n",
+				charName, sk->name, ci->skinHandle );
 		}
 #endif
 	}
@@ -218,7 +247,7 @@ qboolean CG_LoadCharacter( clientInfo_t *ci, const char *charName ) {
 	// animations.  The manifest table is an MD3/legacy fallback; copying it over
 	// an IQM body produces frame indices outside the IQM palette frame range.
 #if FEAT_IQM
-	if ( !ci->iqmModel || !CG_ParseIQMAnimations( charName, ci ) )
+	if ( !ci->iqmModel || ( mf.partCount && !CG_ParseIQMAnimations( charName, ci ) ) )
 #endif
 		memcpy( ci->animations, mf.animations, sizeof( ci->animations ) );
 

@@ -7,6 +7,7 @@ cl_wired_ownerdraw.c — TA ownerdraw dispatch table + rendering callbacks
 
 #include "../../client.h"
 #include "cl_wired_ui.h"
+#include "cl_wired_anim.h"
 #include "cl_wired_ui_hud_state.h"
 #include "cl_wired_text.h"
 #include "cl_wired_draw.h"
@@ -188,55 +189,95 @@ static void WiredOD_GameType( float x, float y, float w, float h, vec4_t itemCol
 		FONT_UI, charSize, color, TEXT_ALIGN_LEFT, 0 );
 }
 
-// ── background grid (scanlines) ──────────────────────────────────────
-
-static void WiredOD_BackgroundGrid( float x, float y, float w, float h, vec4_t itemColor ) {
-	vec4_t lineColor;
-	if ( itemColor && ( itemColor[0] > 0.0f || itemColor[1] > 0.0f || itemColor[2] > 0.0f ) ) {
-		Vector4Copy( itemColor, lineColor );
-	} else {
-		Vector4Set( lineColor, 1, 1, 1, 0.03f );
-	}
-	WUI_DrawScanlines( 0, 0, (float)cls.glconfig.vidWidth, (float)cls.glconfig.vidHeight,
-	                   lineColor, 48.0f );
-}
-
-// ── background full (3-layer) ─────────────────────────────────────────
-
 static void WiredOD_BackgroundFull( float x, float y, float w, float h, vec4_t itemColor ) {
 	WUI_DrawBackground( x, y, w, h );
 }
 
 // ── UI ownerdraw renderers ────────────────────────────────────────────
 
-static void WiredOD_NetMapPreview( float x, float y, float w, float h, vec4_t itemColor ) {
-	// Draw the levelshot for the currently selected server's map.
-	// The cvar ui_mapLevelshot is set by server selection in the feeder.
-	char lsBuf[MAX_QPATH];
-	qhandle_t shader = 0;
+// One host preview. Only an explicit request walks the map geometry.
+// The loading screen owns a separate preview, including its markers.
+static struct {
+	char map[MAX_QPATH];
+	int generation;
+	qhandle_t shot, plan;
+	float spanX, spanY;
+	qboolean showPlan, triedPlan;
+	wiredTween_t blend;
+} wired_host_view;
 
-	WiredUI_StateGetString( "ui_mapLevelshot", lsBuf, sizeof( lsBuf ) );
-	if ( lsBuf[0] ) {
-		shader = re.RegisterShaderNoMip( lsBuf );
+void wired_host_preview_reset( void ) {
+	memset( &wired_host_view, 0, sizeof( wired_host_view ) );
+	WiredUI_StateSetString( "ui_hostPreviewHint", "VIEW PLAN  >" );
+}
+
+static void wired_host_preview_sync( void ) {
+	char map[MAX_QPATH];
+	WiredUI_StateGetString( "ui_selectedMap", map, sizeof( map ) );
+	if ( wired_host_view.generation == cls.glconfigGeneration &&
+	     !Q_stricmp( map, wired_host_view.map ) ) return;
+
+	wired_host_preview_reset();
+	Q_strncpyz( wired_host_view.map, map, sizeof( wired_host_view.map ) );
+	wired_host_view.generation = cls.glconfigGeneration;
+	if ( map[0] )
+		wired_host_view.shot = re.RegisterShaderNoMip( va( "levelshots/%s", map ) );
+	else
+		WiredUI_StateSetString( "ui_hostPreviewHint", "" );
+}
+
+void wired_host_preview_toggle( void ) {
+	wired_host_preview_sync();
+	if ( !wired_host_view.map[0] ) return;
+	if ( !wired_host_view.triedPlan ) {
+		mapPreview_t preview;
+		wired_build_map_preview( wired_host_view.map, &preview, qfalse );
+		wired_host_view.plan = preview.texture;
+		float dx = preview.maxX - preview.minX, dy = preview.maxY - preview.minY;
+		float span = MAX( dx, dy );
+		if ( span > 0 ) {
+			// Keep the raster's transparent margin on both axes.
+			float margin = (float)WIRED_PLAN_MARGIN / WIRED_PLAN_SIZE;
+			wired_host_view.spanX = margin + (1 - margin) * (dx / span);
+			wired_host_view.spanY = margin + (1 - margin) * (dy / span);
+		}
+		wired_host_view.triedPlan = qtrue;
 	}
-
-	if ( shader ) {
-		re.SetColor( NULL );
-		WUI_DrawPic( x, y, w, h, shader );
+	if ( !wired_host_view.plan ) {
+		WiredUI_StateSetString( "ui_hostPreviewHint", "PLAN UNAVAILABLE" );
 		return;
 	}
+	wired_host_view.showPlan = !wired_host_view.showPlan || !wired_host_view.shot;
+	WiredUI_StateSetString( "ui_hostPreviewHint", !wired_host_view.showPlan ? "VIEW PLAN  >" :
+		wired_host_view.shot ? "<  LEVELSHOT" : "FLOOR PLAN" );
+}
 
-	// Graceful placeholder when no levelshot exists (missing shot / no map
-	// selected yet) — a dark inked panel with a centred label, never a broken
-	// or transparent box that reads as a render glitch over the parallax scene.
-	{
-		const vec4_t fill  = { 0.05f, 0.05f, 0.07f, 0.85f };
-		const vec4_t label = { 0.55f, 0.55f, 0.60f, 1.0f };
-		WUI_FillRect( x, y, w, h, fill );
+static void WiredOD_NetMapPreview( float x, float y, float w, float h, vec4_t itemColor ) {
+	wired_host_preview_sync();
+	float mix = wired_tween( &wired_host_view.blend, wired_host_view.showPlan ? 1 : 0,
+		cls.realtime, wired_reduced_motion() ? 0 : WIRED_FORWARD_MS );
+	vec4_t tint = { 1, 1, 1, 1 - mix };
+	if ( mix > 0 || !wired_host_view.shot ) WUI_FillRect( x, y, w, h, itemColor );
+	if ( mix < 1 && wired_host_view.shot ) {
+		re.SetColor( tint );
+		WUI_DrawPic( x, y, w, h, wired_host_view.shot );
+	} else if ( !wired_host_view.shot && !wired_host_view.showPlan ) {
 		Text_Draw( "NO PREVIEW", x + w * 0.5f, y + h * 0.5f,
-			FONT_MONO, h * 0.08f, label, TEXT_ALIGN_CENTER, TEXT_DROPSHADOW );
+			FONT_MONO, h * 0.08f, colorWhite, TEXT_ALIGN_CENTER, TEXT_DROPSHADOW );
 	}
-	(void)itemColor;
+	if ( mix > 0 && wired_host_view.plan ) {
+		// Fit the non-empty bounds. Keep the original orientation on ties.
+		float u = wired_host_view.spanX, v = wired_host_view.spanY;
+		float upright = MIN( w / u, h / v );
+		float turned = MIN( w / v, h / u );
+		float scale = MAX( upright, turned ) * (0.84f + 0.10f * mix);
+		tint[3] = mix;
+		re.SetColor( tint );
+		re.DrawRotatedPic( x + (w-scale*u)*0.5f, y + (h-scale*v)*0.5f, scale*u, scale*v,
+			(1-u)*0.5f, (1-v)*0.5f, (1+u)*0.5f, (1+v)*0.5f,
+			turned > upright ? 90.0f : 0.0f, wired_host_view.plan );
+	}
+	re.SetColor( NULL );
 }
 
 // ── player model preview ──────────────────────────────────────────────
@@ -252,6 +293,51 @@ static qhandle_t wui_previewLower = 0;   // legs part
 static qhandle_t wui_previewUpper = 0;   // torso part
 static qhandle_t wui_previewHead  = 0;   // head part
 static qhandle_t wui_previewSkinHandle = 0;
+#if FEAT_IQM
+static qhandle_t wui_previewBody;
+static iqmAnimInfo_t wui_previewIdle;
+static qboolean wui_previewPaint;
+
+// Follow the resolved asset root, including characters sharing another rig.
+static qhandle_t wired_preview_body( const characterManifest_t *mf ) {
+	char root[MAX_QPATH], path[MAX_QPATH], *slash;
+	iqmAnimInfo_t clips[MAX_IQM_ANIMS];
+	if ( !mf->partCount || !re.GetIQMAnimations ) return 0;
+	Q_strncpyz( root, mf->partPaths[0], sizeof( root ) );
+	slash = strrchr( root, '/' );
+	if ( !slash ) return 0;
+	*slash = 0;
+	slash = strrchr( root, '/' );
+	if ( !slash || Q_stricmp( slash, "/models" ) ) return 0;
+	*slash = 0;
+	Com_sprintf( path, sizeof( path ), "%s/models/%s_natural.iqm", root, COM_SkipPath( root ) );
+	if ( FS_ReadFile( path, NULL ) <= 0 ) return 0;
+	qhandle_t body = re.RegisterModel( path );
+	if ( !body ) return 0;
+	int count = re.GetIQMAnimations( body, clips, MAX_IQM_ANIMS );
+	for ( int i = 0; i < count; ++i ) {
+		if ( !Q_stricmp( clips[i].name, "LEGS_IDLE" ) && clips[i].num_frames > 0 ) {
+			wui_previewIdle = clips[i];
+			return body;
+		}
+	}
+	return 0;
+}
+
+static void wired_preview_tint( byte *rgb ) {
+	char buf[32];
+	WiredUI_StateGetString( "ui_playerColor", buf, sizeof( buf ) );
+	if ( strlen( buf ) == 6 ) {
+		unsigned long v = strtoul( buf, NULL, 16 );
+		rgb[0] = (byte)(v >> 16);
+		rgb[1] = (byte)(v >> 8);
+		rgb[2] = (byte)v;
+		return;
+	}
+	int color = atoi( buf );
+	for ( int i = 0; i < 3; ++i ) rgb[i] = ( color & (4 >> i) ) ? 255 : 0;
+}
+#endif
 // Copy of the selected character's animation table (LEGS_IDLE / TORSO_STAND
 // frame ranges) so the preview can loop a standing idle just like ui_players.c.
 static animation_t wui_previewAnims[MAX_TOTALANIMATIONS];
@@ -323,13 +409,15 @@ static void WiredOD_PlayerModel( float x, float y, float w, float h, vec4_t item
 	Cvar_VariableStringBuffer( "skin", skinNameBuf, sizeof( skinNameBuf ) );
 	if ( !skinNameBuf[0] ) Q_strncpyz( skinNameBuf, "default", sizeof( skinNameBuf ) );
 
-	// re-resolve the cached model + skin handles when either cvar changed
-	if ( Q_stricmp( charNameBuf, wui_previewChar ) || Q_stricmp( skinNameBuf, wui_previewSkin ) ) {
+	static unsigned int previewGeneration;
+	if ( previewGeneration != CL_Characters_Generation() ||
+		 Q_stricmp( charNameBuf, wui_previewChar ) || Q_stricmp( skinNameBuf, wui_previewSkin ) ) {
 		const characterManifest_t *mf = CL_Characters_Get( charNameBuf );
 		int i;
 		const char *resolvedPrefix = "(no manifest)";
 		int resolvedNumSkins = 0;
 
+		previewGeneration = CL_Characters_Generation();
 		Q_strncpyz( wui_previewChar, charNameBuf, sizeof( wui_previewChar ) );
 		Q_strncpyz( wui_previewSkin, skinNameBuf, sizeof( wui_previewSkin ) );
 		wui_previewLower = 0;
@@ -337,28 +425,39 @@ static void WiredOD_PlayerModel( float x, float y, float w, float h, vec4_t item
 		wui_previewHead  = 0;
 		wui_previewSkinHandle = 0;
 		wui_previewHaveAnims = qfalse;
+#if FEAT_IQM
+		wui_previewBody = mf ? wired_preview_body( mf ) : 0;
+		wui_previewPaint = qfalse;
+#endif
 
 		if ( mf ) {
-			// Register the three body parts. lower/upper/head are the classic
-			// Q3 tri-mesh names; the Wired manifest ships them under
-			// characters/<char>/models/{lower,upper,head}.md3.
-			wui_previewLower = WUI_RegisterPart( mf, "lower" );
-			wui_previewUpper = WUI_RegisterPart( mf, "upper" );
-			wui_previewHead  = WUI_RegisterPart( mf, "head" );
+#if FEAT_IQM
+			if ( wui_previewBody ) {
+				wui_previewLower = wui_previewBody;
+			} else
+#endif
+			{
+				wui_previewLower = WUI_RegisterPart( mf, "lower" );
+				wui_previewUpper = WUI_RegisterPart( mf, "upper" );
+				wui_previewHead  = WUI_RegisterPart( mf, "head" );
+				memcpy( wui_previewAnims, mf->animations, sizeof( wui_previewAnims ) );
+				wui_previewHaveAnims = qtrue;
+			}
 			resolvedPrefix   = mf->charRoot;
 
 			resolvedNumSkins = mf->numSkins;
 			for ( i = 0; i < mf->numSkins; i++ ) {
 				if ( !Q_stricmp( mf->skins[i].name, skinNameBuf ) ) {
 					wui_previewSkinHandle = mf->skins[i].skinHandle;
+#if FEAT_IQM
+					if ( wui_previewBody ) {
+						if ( !Q_stricmp( skinNameBuf, "default" ) ) wui_previewSkinHandle = 0;
+						wui_previewPaint = mf->skins[i].paintable && wui_previewSkinHandle;
+					}
+#endif
 					break;
 				}
 			}
-
-			// Animation frame ranges (LEGS_IDLE / TORSO_STAND) come from the
-			// manifest, which parses the same data animation.cfg carries.
-			memcpy( wui_previewAnims, mf->animations, sizeof( wui_previewAnims ) );
-			wui_previewHaveAnims = qtrue;
 		}
 
 		Com_Log( SEV_INFO, LOG_CH(ch_ui),
@@ -369,7 +468,6 @@ static void WiredOD_PlayerModel( float x, float y, float w, float h, vec4_t item
 			(int)wui_previewSkinHandle, (int)wui_previewHaveAnims );
 	}
 
-	// Need at least the legs (root) part to draw anything.
 	if ( !wui_previewLower && !wui_previewUpper && !wui_previewHead ) return;
 
 	// coordinates are already real screen pixels
@@ -385,24 +483,27 @@ static void WiredOD_PlayerModel( float x, float y, float w, float h, vec4_t item
 	refdef.time    = cls.realtime;
 
 	// Camera looks down -X toward the model, pulled back and raised to torso
-	// height so the whole standing figure (feet at z≈0, head at z≈72) fills the
+	// height so the whole standing figure (feet at z≈-24, head at z≈32) fills the
 	// pane. Q3's viewaxis[0] is FORWARD, so YAW 180 swings forward to -X.
 	{
 		vec3_t viewangles;
 		VectorSet( viewangles, 0, 180, 0 );
 		AnglesToAxis( viewangles, refdef.viewaxis );
 	}
-	VectorSet( refdef.vieworg, 130, 0, 34 );
+	VectorSet( refdef.vieworg, 130, 0, 4 );
 
 	// ── scene lighting ────────────────────────────────────────────────
-	// A worldless scene has only a flat default ambient; add a key light from
-	// the front-upper-left plus a softer fill so the model reads clearly and
-	// picks up form, like a character-select stage.
+	// IQM uses the shared preview light grid. Keep point lights for legacy parts.
 	re.ClearScene();
-	VectorSet( lightOrigin, 90, 60, 90 );        // front / left / above
-	re.AddLightToScene( lightOrigin, 300.0f, 1.0f, 0.96f, 0.88f );
-	VectorSet( lightOrigin, 60, -80, 40 );       // front / right / low fill
-	re.AddLightToScene( lightOrigin, 200.0f, 0.6f, 0.68f, 0.85f );
+#if FEAT_IQM
+	if ( !wui_previewBody )
+#endif
+	{
+		VectorSet( lightOrigin, 90, 60, 90 );
+		re.AddLightToScene( lightOrigin, 300.0f, 1.0f, 0.96f, 0.88f );
+		VectorSet( lightOrigin, 60, -80, 40 );
+		re.AddLightToScene( lightOrigin, 200.0f, 0.6f, 0.68f, 0.85f );
+	}
 
 	// ── assemble the multi-part model, spinning about Z ────────────────
 	angles[PITCH] = 0;
@@ -452,6 +553,23 @@ static void WiredOD_PlayerModel( float x, float y, float w, float h, vec4_t item
 	VectorCopy( legs.origin, legs.oldorigin );
 	VectorCopy( lightOrigin, legs.lightingOrigin );
 	legs.renderfx = RF_LIGHTING_ORIGIN | RF_NOSHADOW;
+#if FEAT_IQM
+	if ( wui_previewBody ) {
+		const iqmAnimInfo_t *idle = &wui_previewIdle;
+		double frame = cls.realtime * 0.001 * idle->framerate;
+		int index = (int)frame % idle->num_frames;
+		legs.oldframe = idle->first_frame + index;
+		legs.frame = idle->first_frame + ( index + 1 ) % idle->num_frames;
+		legs.backlerp = 1.0f - (float)(frame - (int)frame);
+		if ( wui_previewPaint ) {
+			legs.renderfx |= WIRED_RF_IQM_TINT;
+			wired_preview_tint( legs.shader.rgba );
+		}
+		re.AddRefEntityToScene( &legs, qfalse );
+		re.RenderScene( &refdef, 0 );
+		return;
+	}
+#endif
 
 	// torso / upper — attached to legs' tag_torso.
 	// The child axis MUST start as identity: WUI_PositionEntityOnTag composes
@@ -498,7 +616,7 @@ static void WiredOD_PlayerModel( float x, float y, float w, float h, vec4_t item
 
 // Display the player's effect (per-weapon player-effect tint) — cvar "color1", 1-7.
 static const char *wui_effectNames[] = {
-	"None", "Red", "Yellow", "Green", "Cyan", "Blue", "Magenta", "White"
+	"None", "Blue", "Green", "Cyan", "Red", "Magenta", "Yellow", "White"
 };
 
 static void WiredOD_Effects( float x, float y, float w, float h, vec4_t itemColor ) {
@@ -546,7 +664,6 @@ static const ownerDrawEntry_t ownerDrawTable[] = {
 	{ CG_GAME_TYPE,           WiredOD_GameType,         "game_type" },
 
 	// Wired UI extensions
-	{ UI_BACKGROUND_GRID,     WiredOD_BackgroundGrid,   "background_grid" },
 	{ UI_BACKGROUND_FULL,     WiredOD_BackgroundFull,   "background_full" },
 
 	// UI ownerdraw items (server browser, player setup, etc.)

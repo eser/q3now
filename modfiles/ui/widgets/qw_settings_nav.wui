@@ -1,61 +1,15 @@
-// qw_settings_nav — left-rail category row for the settings cluster (macro form)
-//
-// The settings equivalent of qw_menu_item: same main.wui nav DNA (big label,
-// leading chevron, solid focus-wash, row divider) but wired for section
-// switching. Clicking sets ui_settingsSection + does the `close ; open
-// <submenu>` transition the settings hub uses to swap the visible sub-menu.
-//
-// SELECTION vs FOCUS (kept distinct from qw_menu_item on purpose): here
-// `.active` = the currently-SELECTED section (persistent, cvar-driven via
-// `active ui_settingsSection SECTION`), so the selected row's label + chevron
-// stay $accent to mark the open tab — this is the settings-tab selection
-// indicator, not a hover cue. qw_menu_item's `.active` = transient FOCUS, so
-// there it switches to $bone. The two rails still share ONE chevron treatment.
-//
-// CHEVRON: resting is $boneDim (a warm mid-grey), and the SELECTED row's
-// chevron swaps to $accent via `forecolor.active` + the same
-// `active ui_settingsSection SECTION` predicate the label carries — so the
-// chevron marks the open tab alongside the label, matching the v2 artboard
-// (qw-screens.jsx ScreenOptions category rail: a trailing ▶ per row, accent
-// when active, boneDim otherwise).
-//
-// The BUG-2 class this file previously guarded against (2026-07-07) was a
-// near-black `0.1 0.05 0.03` resting rgb leaking through the solid accent
-// focus-wash on a hovered-but-unselected row as a stark black ">". $boneDim is
-// a warm neutral, so any leak reads as a faint grey instead. qw_menu_item.wui
-// uses the same resting colour, so the two rails render the chevron alike —
-// they differ only in what `.active` MEANS (persistent selection here,
-// transient focus there), which is why the active colours differ ($accent vs
-// $bone).
-//
-// NOTE (2026-08-17): the empty `text ""` above is DELIBERATE. Eser asked for
-// these rows to read as plain menu items / vertical tabs, so the glyph was
-// dropped on purpose; the open tab is marked by its fill and label colour
-// alone. Everything this block says about chevron colour is inherited prose
-// describing the treatment that WOULD apply if one came back — it is not a
-// description of what ships. Re-adding `text ">"` on the strength of it has
-// been tried once and reverted. Do not "fix" the empty string.
-//
-//   QW_SETTINGS_NAV("nav_video", "video", "Video", "video")
-// Args:
-//   ITEM_NAME  — unique itemDef name (string literal)
-//   SECTION    — ui_settingsSection value for this row (string literal)
-//   LABEL      — displayed label text
-//   SUBMENU    — .wui menu name to open on click
-// Tokens: $spacing_md, $line, $accent, $bone, $font_sans,
-//   $spacing_menu_row_padding_v, $spacing_menu_row_padding_h
+// Persistent selection follows the open section. Focus can move independently.
 #define QW_SETTINGS_NAV(ITEM_NAME, SECTION, LABEL, SUBMENU) \
 	itemDef { \
-		name ITEM_NAME \
+		name ITEM_NAME motion row \
 		type 1 \
-		width FIXED 1 height FIXED 6.5vh \
-		height FIXED 48px \
+		height FIXED 7vh \
 		width PERCENT 1 \
 		direction row \
 		alignY center \
 		gap $spacing_sm \
 		padding $spacing_menu_row_padding_v $spacing_menu_row_padding_h \
-		borderBottom 1px $line \
+		borderBottom 1px $menu_edge \
 		forecolor $bone \
 		forecolor.active $accent \
 		visible 1 \
@@ -63,6 +17,25 @@
 		active ui_settingsSection SECTION \
 		action { setstate ui_settingsSection SECTION ; close ; open SUBMENU scene } \
 		\
-		itemDef { type 0 width FIXED 1vw height FIXED 3vh height FIT width PERCENT 1vw text "" textalign 0 font $font_sans 24 forecolor $boneDim decoration visible 1 grow 0 } \
-		itemDef { type 0 width FIXED 16vw height FIXED 3vh height FIT width PERCENT 16vw text LABEL textalign 0 font $font_sans 22 forecolor $bone forecolor.active $accent active ui_settingsSection SECTION decoration visible 1 grow 0 } \
+		itemDef { type 0 width FIXED 1.5vw height FIT motion arrow text ">" textalign 0 font $font_sans_medium 18 forecolor $menu_muted forecolor.active $accent active ui_settingsSection SECTION decoration visible 1 grow 0 } \
+		itemDef { type 0 width GROW height FIT text LABEL textalign 0 font $font_sans_medium 19 forecolor $bone forecolor.active $bone active ui_settingsSection SECTION decoration visible 1 grow 1 } \
 	}
+
+
+itemDef {
+	name "settings_nav"
+	type container
+	width FIXED 0.22
+	height GROW
+	direction column
+	padding $spacing_card_padding_v $spacing_card_padding_h
+	background $menu_surface
+	itemDef { name "nav_label" type 0 height FIT text "Settings" textalign 0 font $font_sans_medium 24 forecolor $bone decoration visible 1 grow 0 }
+	QW_SETTINGS_NAV("nav_sound",       "sound",       "Sound",       "sound")
+	QW_SETTINGS_NAV("nav_video",       "video",       "Video",       "video")
+	QW_SETTINGS_NAV("nav_display",     "display",     "Display",     "display")
+	QW_SETTINGS_NAV("nav_controls",    "controls",    "Controls",    "controls")
+	QW_SETTINGS_NAV("nav_network",     "network",     "Network",     "network")
+	QW_SETTINGS_NAV("nav_player",      "player",      "Player",      "playersettings")
+	QW_SETTINGS_NAV("nav_preferences", "preferences", "Preferences", "preferences")
+}

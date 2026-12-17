@@ -2,7 +2,6 @@
 // Phase 4c settings panel pattern reuse (§6.1).
 // Connection: rate / cl_maxpackets / snaps / auto-download / predict items / delag hitscan / lagometer.
 
-#include "ui/widgets/qw_settings_nav.wui"
 #include "ui/widgets/qw_settings_chrome.wui"
 
 menuDef {
@@ -18,7 +17,7 @@ menuDef {
 		direction column
 		background "layered" effects "base+glow+noise+vignette"
 
-		QW_SETTINGS_TOPBAR("q3now / Settings / Network")
+		QW_TOPBAR("q3now / Settings / Network")
 
 		itemDef {
 			name "settings_content"
@@ -26,30 +25,15 @@ menuDef {
 			width FIXED 1 height FIXED 0.83
 			direction row
 			padding $content_padding_y $content_padding_x
-			gap $spacing_lg
+			gap $spacing_md
 			grow 1
 			height GROW
 
-			itemDef {
-				name "settings_nav"
-				type container
-				width FIXED 0.30 height FIXED 1
-				direction column
-				gap $spacing_sm
-
-				itemDef { name "nav_label" type 0 height FIT text "CATEGORIES" textalign 0 font $font_mono 10 forecolor $boneDim decoration visible 1 grow 0 }
-				QW_SETTINGS_NAV("nav_sound",       "sound",       "Sound",       "sound")
-				QW_SETTINGS_NAV("nav_video",       "video",       "Video",       "video")
-				QW_SETTINGS_NAV("nav_display",     "display",     "Display",     "display")
-				QW_SETTINGS_NAV("nav_controls",    "controls",    "Controls",    "controls")
-				QW_SETTINGS_NAV("nav_network",     "network",     "Network",     "network")
-				QW_SETTINGS_NAV("nav_player",      "player",      "Player",      "playersettings")
-				QW_SETTINGS_NAV("nav_preferences", "preferences", "Preferences", "preferences")
-				itemDef { name "nav_spacer" type container width FIXED 1 height FIXED 0 grow 1 }
-			}
+			#include "ui/widgets/qw_settings_nav.wui"
 
 			itemDef {
-				name "settings_panel"
+				name "settings_panel" motion content
+				background $menu_surface
 				type container
 				width FIXED 0.70 height FIXED 1
 				direction column
@@ -58,8 +42,7 @@ menuDef {
 				grow 1
 				width GROW
 
-				itemDef { name "panel_header" type 0 height FIT text "Network" textalign 0 font $font_sans_bold 22 forecolor $accent decoration visible 1 grow 0 }
-				itemDef { name "panel_subheader" type 0 height FIT text "Rate / packets / lag compensation" textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
+				itemDef { name "panel_header" type 0 height FIT text "Network" textalign 0 font $font_sans_medium 24 forecolor $accent decoration visible 1 grow 0 }
 
 				itemDef {
 					name "panel_content"
@@ -95,7 +78,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -118,17 +101,16 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
 
 						itemDef { name "group_compensation_hdr" type container height FIT direction row alignY center gap 0.006
 							itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
-							itemDef { type 0 width FIXED 20vw height FIXED 2vh height FIT width PERCENT 20vw text "COMPENSATION" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 } }
+							itemDef { type 0 width FIXED 20vw height FIXED 2vh height FIT width PERCENT 20vw text "OPTIONS" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 } }
 						itemDef { name "row_autodl" type checkbox height FIXED 38px width PERCENT 1 text "Auto Download" textalign 0 font $font_sans 13 forecolor $bone cvar "cl_allowDownload" visible 1 grow 0 }
 						itemDef { name "row_predict" type checkbox height FIXED 38px width PERCENT 1 text "Predict Items" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_predictItems" visible 1 grow 0 }
-						itemDef { name "row_delag" type checkbox height FIXED 38px width PERCENT 1 text "Delag Hitscan" textalign 0 font $font_sans 13 forecolor $bone cvar "g_delagHitscan" visible 1 grow 0 }
 						itemDef { name "row_lagometer" type checkbox height FIXED 38px width PERCENT 1 text "Network Graph" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_lagometer" visible 1 grow 0 }
 					}
 					}
@@ -143,14 +125,14 @@ menuDef {
 					alignY center
 					height FIT
 
-					QW_SETTINGS_BACK_BTN
-					QW_SETTINGS_FOOTER_SPACER
-					QW_SETTINGS_FOOTER_BTN("btn_apply",  "Apply",  $accent,  { exec "writeconfig wired-overrides.cfg" })
+					QW_BUTTON("nav_back", "Back", $menu_muted, { close }, $footer_button_w)
+					QW_FOOTER_SPACER
+					QW_BUTTON("btn_apply",  "Apply",  $accent,  { exec "writeconfig wired-overrides.cfg" }, $footer_button_w)
 				}
 			}
 		}
 
-		QW_SETTINGS_BOTTOMBAR("left/right to adjust")
+		QW_BOTTOMBAR("left/right to adjust")
 	}
 
 	// Regression sentinel for TASK-165: adjacent quoted arguments must remain

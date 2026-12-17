@@ -11,6 +11,7 @@
 #include "sv_wired_rcon_lua.h"
 #include "sv_lua.h"
 #include "../qcommon/net_transport.h"
+#include "sv_ping.h"
 
 //=============================================================================
 
@@ -104,8 +105,6 @@ typedef struct {
 										// the entities MUST be in increasing state number
 										// order, otherwise the delta compression will fail
 #endif
-	int				messageSent;		// time the message was transmitted
-	int				messageAcked;		// time the message was acked
 	int				messageSize;		// used to rate drop packets
 
 	int				frameNum;			// from snapshot storage to compare with last valid
@@ -195,6 +194,7 @@ typedef struct client_s {
 	qboolean		rateDelayed;		// true if nextSnapshotTime was set based on rate instead of snapshotMsec
 	int				timeoutCount;		// must timeout a few frames in a row so debugging doesn't break
 	clientSnapshot_t	frames[PACKET_BACKUP];	// updates can be delta'd from here
+	wiredPingWindow_t pingWindow;
 	int				ping;
 	int				rate;				// bytes / second, 0 - unlimited
 	int				snapshotMsec;		// requests a snapshot every snapshotMsec unless rate choked
@@ -258,7 +258,6 @@ typedef struct {
 	appMemory_t	memory;
 
 	int			time;						// will be strictly increasing across level changes
-	int			msgTime;					// will be used as precise sent time
 
 	int			snapFlagServerBit;			// ^= SNAPFLAG_SERVERCOUNT every SV_SpawnServer()
 

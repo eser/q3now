@@ -18,6 +18,8 @@ cl_wired_ui_hud_state.h — Wired UI HUD: state + receivers + tick.
 
 #if FEAT_WIRED_UI
 
+const char *wired_hud_placement( int teamFilter );
+
 // global HUD state — written by cgame trap handler, read by element routines
 extern wiredHudState_t  wired_hudStateStorage;
 extern wiredHudState_t *wiredHud;
@@ -29,9 +31,7 @@ extern wiredHudState_t *wiredHud;
  * preventing phantom predecorate+empty-text frames). */
 extern qboolean wiredHud_state_valid;
 
-// qfalse when the cl_drawHud cvar is 0 (HUD toggled off). The HUD-layer
-// activation predicate (policy/hud.c) ANDs this so cl_drawHud 0 hides the
-// HUD at the DRAW gate; the per-frame tick still runs so state stays fresh.
+// Both cl_drawHud and the game module’s cg_drawHUD must allow HUD drawing.
 qboolean WiredHud_DrawEnabled( void );
 
 // called from cl_cgame.c when cgame pushes state

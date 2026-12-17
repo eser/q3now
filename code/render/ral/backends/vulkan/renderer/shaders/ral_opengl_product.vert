@@ -9,6 +9,7 @@ layout(set = 2, binding = 1, std140) uniform ProductMaterialFactors {
 	vec4 beamEndColor;
 	vec4 beamScaleOffset;
 	uvec4 beamFlags;
+	vec4 directLights[12];
 } productMaterial;
 
 layout(push_constant) uniform ProductDraw {

@@ -60,4 +60,68 @@ assert.deepEqual(events, ["renderer-stop"]);
 assert.equal(listeners.size, 0);
 assert.equal(globalThis.wiredRalWebGpuDispatch, undefined);
 
+// A refresh that beats queue completion should still produce exactly one
+// frame, even when the completion happens between browser callbacks.
+let complete, submission;
+const queue = {
+  submit() {},
+  onSubmittedWorkDone() { return new Promise(resolve => { complete = resolve; }); }
+};
+const device = {
+  queue, lost: new Promise(() => {}),
+  createCommandEncoder() { return { finish() { return {}; } }; }
+};
+const gpu = { async requestAdapter() { return { async requestDevice() { return device; } }; } };
+const running = await createWiredWebClient({
+  moduleFactory: async () => ({
+    ...await factory(),
+    _WiredWebGpu_RendererPoll() {
+      if (!submission) return 2;
+      return running.aggregate.host.pollSubmission(1, submission).status === "pending" ? 1 : 2;
+    }
+  }),
+  gpu, canvas, statusElement, requestAnimationFrame: raf, cancelAnimationFrame: caf, eventTarget
+});
+for (let time = 1; running.state() === "starting" && time <= 8; time++) await step(time);
+assert.equal(running.state(), "running");
+let layoutReads = 0;
+canvas.getBoundingClientRect = () => {
+  layoutReads++;
+  return { left: 10, top: 20, width: 640, height: 360 };
+};
+canvas.width = 1280;
+canvas.height = 720;
+const pointer = { clientX: 40, clientY: 65, movementX: 3, movementY: -2, buttons: 0 };
+running.aggregate.module._WiredWeb_InputMouse = () => 1;
+listeners.get("pointermove")(pointer);
+assert.equal(layoutReads, 0);
+running.aggregate.module._WiredWeb_InputMouse = () => 0;
+running.aggregate.module._WiredWeb_InputPointer = (...args) => events.push(args);
+listeners.get("pointermove")(pointer);
+listeners.get("pointerdown")({ ...pointer, button: 2 });
+listeners.get("pointerdown")({ ...pointer, button: 0 });
+listeners.get("pointercancel")(pointer);
+assert.equal(layoutReads, 3);
+assert.deepEqual(events.slice(-3), [[60, 90, 0], [60, 90, 1], [60, 90, 0]]);
+const host = running.aggregate.host;
+const submit = () => host.submit(1, host.finishEncoder(1, host.createCommandEncoder(1)));
+submission = submit();
+events.length = 0;
+await step(10);
+assert.deepEqual(events, []);
+assert.equal(callbacks.size, 0);
+complete();
+await host.submissionCompletion();
+assert.deepEqual(events, [["frame", 10]]);
+assert.equal(callbacks.size, 1);
+
+submission = submit();
+await step(20);
+const pending = host.submissionCompletion();
+running.destroy();
+complete();
+await pending;
+assert.equal(callbacks.size, 0);
+assert.deepEqual(events, [["frame", 10], "client-stop", "renderer-stop"]);
+
 console.log("wired Web client browser ownership contract: PASS");

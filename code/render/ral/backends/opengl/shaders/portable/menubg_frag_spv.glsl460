@@ -63,28 +63,28 @@ float hash11(float n)
 
 void main()
 {
-    vec3 param = vec3(0.2269999980926513671875, 0.09399999678134918212890625, 0.0309999994933605194091796875);
+    vec3 param = vec3(0.1019999980926513671875, 0.1019999980926513671875, 0.1410000026226043701171875);
     vec3 SKY_TOP = srgbToLinear(param);
-    vec3 param_1 = vec3(0.1019999980926513671875, 0.0350000001490116119384765625, 0.0199999995529651641845703125);
+    vec3 param_1 = vec3(0.071000002324581146240234375, 0.071000002324581146240234375, 0.09399999678134918212890625);
     vec3 SKY_LOW = srgbToLinear(param_1);
-    vec3 param_2 = vec3(0.054999999701976776123046875, 0.026000000536441802978515625, 0.01600000075995922088623046875);
+    vec3 param_2 = vec3(0.046999998390674591064453125, 0.046999998390674591064453125, 0.063000001013278961181640625);
     vec3 FLOOR_COL = srgbToLinear(param_2);
-    vec3 param_3 = vec3(0.9570000171661376953125, 0.62699997425079345703125, 0.2269999980926513671875);
+    vec3 param_3 = vec3(0.783999979496002197265625, 0.250999987125396728515625, 0.1879999935626983642578125);
     vec3 EMBER = srgbToLinear(param_3);
     vec3 param_4 = vec3(0.783999979496002197265625, 0.250999987125396728515625, 0.1879999935626983642578125);
     vec3 STAR_COL = srgbToLinear(param_4);
     vec2 res = vec2(u.resX, u.resY);
-    bool _263 = res.x < 1.0;
-    bool _270;
-    if (!_263)
+    bool _258 = res.x < 1.0;
+    bool _265;
+    if (!_258)
     {
-        _270 = res.y < 1.0;
+        _265 = res.y < 1.0;
     }
     else
     {
-        _270 = _263;
+        _265 = _258;
     }
-    if (_270)
+    if (_265)
     {
         res = vec2(1280.0, 720.0);
     }
@@ -102,9 +102,12 @@ void main()
     float glow = exp((-dot(gp, gp)) * 6.5);
     glow += (0.3499999940395355224609375 * exp((-dot((guv - vec2(0.5, 0.300000011920928955078125)) * asp, (guv - vec2(0.5, 0.300000011920928955078125)) * asp)) * 9.0));
     glow *= (0.85000002384185791015625 + (0.1500000059604644775390625 * sin(u.time * 0.60000002384185791015625)));
-    col += ((EMBER * glow) * 0.10999999940395355224609375);
+    col += ((EMBER * glow) * 0.01400000043213367462158203125);
     vec2 suv = ((uv + (par * 1.0)) * asp) * 7.0;
+    float aa = 7.0 / res.y;
     vec2 cell = floor(suv);
+    vec2 param_5 = cell;
+    vec2 center = cellPoint(param_5);
     vec2 f = fract(suv);
     float lineAcc = 0.0;
     float dotAcc = 0.0;
@@ -113,16 +116,15 @@ void main()
         for (int ox = -1; ox <= 1; ox++)
         {
             vec2 nCell = cell + vec2(float(ox), float(oy));
-            vec2 param_5 = nCell;
-            vec2 pN = vec2(float(ox), float(oy)) + cellPoint(param_5);
+            vec2 param_6 = nCell;
+            vec2 pN = vec2(float(ox), float(oy)) + cellPoint(param_6);
             vec2 d = pN - f;
             float dist = length(d);
-            vec2 param_6 = nCell + vec2(3.1700000762939453125);
-            vec2 _455 = hash22(param_6);
-            vec2 hh = _455;
+            vec2 param_7 = nCell + vec2(3.1700000762939453125);
+            vec2 _458 = hash22(param_7);
+            vec2 hh = _458;
             float ptype = floor(hh.x * 3.0);
             float palpha = 0.3499999940395355224609375 + (0.449999988079071044921875 * hh.y);
-            float aa = fwidth(dist) + 9.9999997473787516355514526367188e-05;
             if (ptype < 0.5)
             {
                 float r = 0.04500000178813934326171875;
@@ -132,10 +134,10 @@ void main()
             {
                 if (ptype < 1.5)
                 {
-                    vec2 param_7 = d;
-                    float param_8 = 0.07500000298023223876953125;
-                    float _503 = sdTriangle(param_7, param_8);
-                    float td = abs(_503) - 0.006000000052154064178466796875;
+                    vec2 param_8 = d;
+                    float param_9 = 0.07500000298023223876953125;
+                    float _501 = sdTriangle(param_8, param_9);
+                    float td = abs(_501) - 0.006000000052154064178466796875;
                     dotAcc += (palpha * (1.0 - smoothstep(-aa, aa, td)));
                 }
                 else
@@ -146,20 +148,15 @@ void main()
             }
             if (!((ox == 0) && (oy == 0)))
             {
-                vec2 param_9 = cell;
-                vec2 pCenter = cellPoint(param_9);
-                vec2 param_10 = nCell;
-                vec2 pNbr = vec2(float(ox), float(oy)) + cellPoint(param_10);
-                float sep = length(pNbr - pCenter);
+                float sep = length(pN - center);
                 float fade = 1.0 - smoothstep(0.550000011920928955078125, 1.14999997615814208984375, sep);
                 if (fade > 0.001000000047497451305389404296875)
                 {
-                    vec2 param_11 = f;
-                    vec2 param_12 = pCenter;
-                    vec2 param_13 = pNbr;
-                    float ld = segDist(param_11, param_12, param_13);
-                    float law = fwidth(ld) + 9.9999997473787516355514526367188e-05;
-                    float line = 1.0 - smoothstep(0.0, 0.006000000052154064178466796875 + law, ld);
+                    vec2 param_10 = f;
+                    vec2 param_11 = center;
+                    vec2 param_12 = pN;
+                    float ld = segDist(param_10, param_11, param_12);
+                    float line = 1.0 - smoothstep(0.0, 0.006000000052154064178466796875 + aa, ld);
                     lineAcc += ((line * fade) * 0.5);
                 }
             }
@@ -170,8 +167,8 @@ void main()
     vec2 vp = (uv - vec2(0.5)) * asp;
     float vig = smoothstep(1.0499999523162841796875, 0.3499999940395355224609375, length(vp));
     col *= mix(0.550000011920928955078125, 1.0, vig);
-    float param_14 = dot(gl_FragCoord.xy, vec2(12.98980045318603515625, 78.233001708984375));
-    float dnoise = hash11(param_14);
+    float param_13 = dot(gl_FragCoord.xy, vec2(12.98980045318603515625, 78.233001708984375));
+    float dnoise = hash11(param_13);
     col += vec3((dnoise - 0.5) * 0.0039215688593685626983642578125);
     out_color = vec4(max(col, vec3(0.0)), 1.0);
 }

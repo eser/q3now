@@ -51,8 +51,43 @@ static void CG_CrosshairWeaponToken( int weapon, char *out, int outSize ) {
 	}
 }
 
+static void wired_stage_score_bar( const wiredHudState_t *state, int activePlayers ) {
+	static const char *const nameKeys[] = { "match.leader.name", "match.runnerup.name" };
+	static const char *const scoreKeys[] = { "match.leader.score", "match.runnerup.score" };
+	int seconds = abs( state->time - state->levelStartTime ) / 1000;
+	int cn = state->clientNum;
+	int slot = 0;
+	char clockText[16];
+
+	Com_sprintf( clockText, sizeof( clockText ), "%02d:%02d", seconds / 60, seconds % 60 );
+	WUI_Stage_SetString( "match.clock", clockText );
+
+	// A solo snapshot is authoritative even before the first score request.
+	if ( activePlayers == 1 && cn >= 0 && cn < WIRED_HUD_MAX_CLIENTS &&
+	     state->clients[cn].infoValid && state->clients[cn].team != TEAM_SPECTATOR ) {
+		WUI_Stage_SetString( nameKeys[0], state->clients[cn].name );
+		WUI_Stage_SetInt( scoreKeys[0], state->persistant[PERS_SCORE] );
+		slot = 1;
+	} else {
+		for ( int i = 0; i < state->numScores && slot < 2; ++i ) {
+			cn = state->scores[i].client;
+			if ( cn < 0 || cn >= WIRED_HUD_MAX_CLIENTS || !state->clients[cn].infoValid ||
+			     state->clients[cn].team == TEAM_SPECTATOR ) continue;
+			WUI_Stage_SetString( nameKeys[slot], state->clients[cn].name );
+			WUI_Stage_SetInt( scoreKeys[slot], state->scores[i].score );
+			++slot;
+		}
+	}
+	// Clear any previous occupant when the roster shrinks.
+	for ( ; slot < 2; ++slot ) {
+		WUI_Stage_SetString( nameKeys[slot], "" );
+		WUI_Stage_SetString( scoreKeys[slot], "" );
+	}
+}
+
 void CG_WiredHudPushState( void ) {
 	wiredHudState_t state;
+	int activePlayers = 0;
 	int i;
 
 	memset( &state, 0, sizeof( state ) );
@@ -67,7 +102,8 @@ void CG_WiredHudPushState( void ) {
 	state.weapon      = cg.snap->ps.weapon;
 	state.weaponstate = cg.snap->ps.weaponstate;
 	state.clientNum   = cg.snap->ps.clientNum;
-	state.ping        = cg.snap->ps.ping;
+	int encodedPing = cg.snap->ps.stats[STAT_PING_PLUS_ONE];
+	state.ping        = encodedPing > 0 ? encodedPing - 1 : WIRED_PING_UNKNOWN;
 	state.xyspeed     = cg.xyspeed;
 	state.health      = cg.snap->ps.stats[STAT_HEALTH];
 	state.armor       = cg.snap->ps.stats[STAT_ARMOR];
@@ -99,7 +135,7 @@ void CG_WiredHudPushState( void ) {
 		  ( cg.snap->ps.pm_flags & PMF_SCOREBOARD ) ) );
 	state.demoPlayback  = cg.demoPlayback;
 	state.intermission  = ( cg.snap->ps.pm_type == PM_INTERMISSION );
-	state.hud2DHidden   = (qboolean)( cg_draw2D.integer == 0 );
+	state.hudHidden     = (qboolean)( cg_drawHUD.integer == 0 );
 	// cinematic director: hide the entire game HUD while a scene is playing with
 	// its HUD flag off (the default). Client-view-only — re-derived each frame,
 	// so the HUD returns automatically on scene-end (a 'hud' event can opt it back
@@ -287,6 +323,7 @@ void CG_WiredHudPushState( void ) {
 			state.clients[i].curWeapon   = cgs.clientinfo[i].curWeapon;
 			state.clients[i].location    = cgs.clientinfo[i].location;
 			state.clients[i].infoValid   = qtrue;
+			if ( state.clients[i].team != TEAM_SPECTATOR ) ++activePlayers;
 		}
 	}
 
@@ -305,7 +342,8 @@ void CG_WiredHudPushState( void ) {
 	for ( i = 0; i < cg.numScores && i < WIRED_HUD_MAX_SCORES; i++ ) {
 		state.scores[i].client          = cg.scores[i].client;
 		state.scores[i].score           = cg.scores[i].score;
-		state.scores[i].ping            = cg.scores[i].ping;
+		// Score commands arrive less often than snapshots. Keep our own row live.
+		state.scores[i].ping            = cg.scores[i].client == cg.clientNum ? state.ping : cg.scores[i].ping;
 		state.scores[i].time            = cg.scores[i].time;
 		state.scores[i].scoreFlags      = cg.scores[i].scoreFlags;
 		state.scores[i].powerUps        = cg.scores[i].powerUps;
@@ -709,6 +747,7 @@ void CG_WiredHudPushState( void ) {
 		WUI_Stage_SetIcon( "player.weapon.icon", cg_weapons[wp].weaponIcon );
 
 		/* ── match.score ────────────────────────────────── */
+		wired_stage_score_bar( &state, activePlayers );
 		WUI_Stage_SetInt( "match.score.own", cg.snap->ps.persistant[PERS_SCORE] );
 		WUI_Stage_SetInt( "match.score.red", cgs.scores1 );
 		WUI_Stage_SetInt( "match.score.blue", cgs.scores2 );
@@ -830,8 +869,8 @@ void CG_WiredHudPushState( void ) {
 
 				/* ping */
 				Com_sprintf( key, sizeof(key), "game.scores.%d.ping", si );
-				if ( sc->ping == -1 ) {
-					WUI_Stage_SetString( key, "..." );
+				if ( sc->ping < 0 ) {
+					WUI_Stage_SetString( key, "—" );
 				} else {
 					Com_sprintf( buf, sizeof(buf), "%d", sc->ping );
 					WUI_Stage_SetString( key, buf );
@@ -839,7 +878,7 @@ void CG_WiredHudPushState( void ) {
 
 				Com_sprintf( key, sizeof(key), "game.scores.%d.pingcolor", si );
 				if ( sc->ping < 0 ) {
-					Vector4Set( color, 0.2f, 1.0f, 0.2f, 1.0f );
+					Vector4Set( color, 0.65f, 0.65f, 0.7f, 1.0f );
 				} else if ( sc->ping < 40 ) {
 					Vector4Set( color, 0.2f, 1.0f, 0.2f, 1.0f );
 				} else if ( sc->ping < 100 ) {

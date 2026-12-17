@@ -11,6 +11,8 @@
 extern "C" {
 #endif
 
+struct wiredPageTarget_s;
+int wired_web_page( void *, void **, const void *, int, const struct wiredPageTarget_s * );
 qboolean RalWebGpu_BrowserEmscriptenCreate( uint64_t generation,
 	uint64_t canvasIdentity, ralWebGpuBrowserBridge_t **outBridge );
 typedef struct {

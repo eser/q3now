@@ -26,6 +26,7 @@
 #endif
 #include "include/vulkan/vulkan.h"
 
+#include "../../core/ral_presentation_policy.h"
 #include "../../core/ral.h"                       // q_shared.h + the public RAL surface
 #include "../../core/ral_host.h"                  // backend-neutral host contract helpers
 #include "ral_vulkan_bridge.h"                // backend-native migration seam (not portable RAL)
@@ -565,6 +566,12 @@ typedef enum {
 } ralVkSwapchainImageState_t;
 
 struct ralSwapchain_s {
+#if defined(__APPLE__)
+	PFN_vkGetPastPresentationTimingGOOGLE pastTiming;
+	uint64_t displaySample, previousDisplay;
+	uint32_t requestId;
+	struct { uint32_t id; uint64_t ns; } requests[32];
+#endif
 	ralBackend_t    *backend;
 	uint64_t         generation;
 	VkSurfaceKHR     surface;          // borrowed from backend; backend owns its lifetime
@@ -705,6 +712,7 @@ typedef struct ralVkLegacyShaderModuleNode_s {
 
 // ── concrete backend object ─────────────────────────────────────────────
 struct ralBackend_s {
+	wired_ral_present_worker_t *presentWorker;
 	ralBackendType_t  type;            // always RAL_BACKEND_VULKAN for this implementation
 	uint32_t          flags;           // RAL_FLAG_DEBUG_LABELS
 	uint32_t          instanceApiVersion;   // version the VkInstance was created at
@@ -814,6 +822,13 @@ struct ralBackend_s {
 	void                 *pollThread;        // OS thread handle (HANDLE / boxed pthread_t); NULL when not running
 	volatile int          pollThreadStop;
 };
+
+/* Device idle requires external synchronization of every queue. */
+static inline VkResult wired_vk_device_idle( ralBackend_t *b ) {
+	wired_ral_present_drain( b->presentWorker );
+	return b->vk.DeviceWaitIdle( b->device );
+}
+
 
 static inline qboolean ralVk_BackendHasGpuExcludedBufferMaps(
 		const ralBackend_t *backend ) {

@@ -1,87 +1,21 @@
-// qw_profile_card — right-rail profile card widget
-// Interface (consumer): #include into the right_rail container body.
-// Tokens: $accent, $accentSoft, $bone, $boneDim, $panelDeep, $line,
-//         $font_icon, $font_mono, $font_sans, $spacing_sm, $spacing_md,
-//         $spacing_xs, $spacing_xxs
-// Cvar binds: `name` (player handle); falls back to LAROUX.POS literal
-//   when the cvar is empty.
-// Composition: column container with ◆ PROFILE header row + helmet/
-//   name/role row + experience footer. Card chrome = $panelDeep bg +
-//   1px $line border + $spacing_sm padding.
 itemDef {
-	name "card_profile"
-	type container
-	width FIXED 1 height FIXED 15vh
-	height FIT
-	direction column
-	padding $spacing_card_padding_v $spacing_card_padding_h
-	gap $spacing_xs
-	background $panelDeep
-	border 1px $line
-
-	// Header row: ◆ PROFILE
+	name "card_profile" motion card type container direction column
+	action { open "playersettings" scene }
+	width PERCENT 1 height FIXED 18vh
+	padding 2vh 1.4vw gap 1vh background $panelDeep border 1px $menu_edge
 	itemDef {
-		name "card_profile_header_row"
-		type container
-		width FIXED 1 height FIXED 2vh
-		height FIT
-		direction row
-		alignY center
-		gap 0.006
-		itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
-		itemDef { type 0 width FIXED 10vw height FIXED 2vh height FIT width PERCENT 10vw text "PROFILE" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 }
+		type container direction row width PERCENT 1 height FIT alignY center gap $spacing_xs
+		itemDef { type 0 width FIXED 1vw height FIT iconText "diamond" font $font_icon 10 forecolor $accent decoration visible 1 }
+		itemDef { type 0 width GROW grow 1 height FIT text "PROFILE" font $font_mono 13 forecolor $accent decoration visible 1 }
+		itemDef { type 0 width FIT height FIT text "EDIT  >" font $font_mono 12 forecolor $menu_muted forecolor.active $bone decoration visible 1 }
 	}
-
-	// Identity row: helmet + name+role column + level column
 	itemDef {
-		name "card_profile_row"
-		type container
-		width FIXED 1 height FIXED 6vh
-		height FIT
-		direction row
-		alignY center
-		gap $spacing_sm
-
-		itemDef { type 0 width FIXED 4vw height FIXED 6vh height FIT width PERCENT 4vw iconText "helmet" textalign 1 font $font_icon 42 forecolor $bone decoration visible 1 grow 0 }
-
+		type container direction row width PERCENT 1 height GROW grow 1 alignY center gap 1.2vw
+		itemDef { type 0 width FIXED 8vh height FIXED 8vh bindIcon "profile.portrait" decoration visible 1 }
 		itemDef {
-			name "card_profile_text"
-			type container
-			width FIXED 16vw height FIXED 6vh
-			height FIT
-			direction column
-			gap 0.002
-			grow 1
-
-			itemDef { type 0 height FIT width PERCENT 1.0 text "LAROUX.POS" textalign 0 font $font_mono 13 forecolor $bone cvar "name" decoration visible 1 grow 0 }
-			itemDef {
-				name "card_profile_role_row"
-				type container
-				width FIXED 1 height FIXED 1.8vh
-				height FIT
-				direction row
-				alignY center
-				gap 0.004
-				itemDef { type 0 width FIXED 1.2vw height FIXED 1.8vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
-				itemDef { type 0 width FIXED 10vw height FIXED 1.8vh height FIT width PERCENT 10vw text "VISOR" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 }
-			}
-		}
-
-		itemDef {
-			name "card_profile_level_col"
-			type container
-			width FIXED 4vw height FIXED 6vh
-			height FIT
-			direction column
-			alignX end
-			gap 0.001
-			grow 0
-
-			itemDef { type 0 width FIXED 4vw height FIXED 1.8vh height FIT width PERCENT 4vw text "level" textalign 2 font $font_mono 8 forecolor $boneDim decoration visible 1 grow 0 }
-			itemDef { type 0 width FIXED 4vw height FIXED 2.8vh height FIT width PERCENT 4vw text "14" textalign 2 font $font_sans 22 forecolor $accent decoration visible 1 grow 0 }
+			type container direction column width GROW height FIT grow 1 gap 1vh
+			itemDef { type 0 height FIT width PERCENT 1 text "UnnamedPlayer" cvar "name" font $font_sans_medium 22 fontMaxSize 3.3vh forecolor $bone decoration visible 1 }
+			itemDef { type 0 height FIT width PERCENT 1 text "" cvar "char" font $font_mono 14 forecolor $accent decoration visible 1 }
 		}
 	}
-
-	// Experience footer
-	itemDef { type 0 height FIT width PERCENT 1 text "experience                              1,248 / 2,000" textalign 0 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 0 }
 }

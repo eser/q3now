@@ -1856,6 +1856,9 @@ static qboolean WiredUI_ParseItemProperties( int handle,
 				WiredPC_Float( handle, &item->fontPointSize );
 			}
 		}
+		else if ( !Q_stricmp( token.string, "fontMaxSize" ) ) {
+			item->fontMaxSize = WiredPC_ParseValue( handle );
+		}
 		else if ( !Q_stricmp( token.string, "fontsize" ) ) {
 			WiredPC_Float( handle, &item->fontSize[0] );
 			WiredPC_Float( handle, &item->fontSize[1] );
@@ -2402,6 +2405,15 @@ static qboolean WiredUI_ParseItemProperties( int handle,
 		 * Stores the binding on the itemDef; the compositor lazily
 		 * creates the wuiAnim on first emit and reads its eased value
 		 * back per frame. */
+		else if ( !Q_stricmp( token.string, "motion" ) ) {
+			static const char *roles[] = { "none", "spine", "title", "row", "card", "content", "zoom", "arrow" };
+			if ( !WiredPC_String( handle, &str ) ) return qfalse;
+			int role;
+			for ( role = 0; role < ARRAY_LEN( roles ); ++role )
+				if ( !Q_stricmp( roles[role], str ) ) break;
+			if ( role == ARRAY_LEN( roles ) ) return qfalse;
+			item->motion = (wiredMotionRole_t)role;
+		}
 		else if ( !Q_stricmp( token.string, "animation" ) ) {
 			pc_token_t nameTok;
 			if ( WiredPC_ReadTokenEval( handle, &nameTok ) ) {
@@ -3286,6 +3298,38 @@ qboolean WiredUI_LoadMenuFile( const char *filename ) {
 
 // ── public accessors ──────────────────────────────────────────────────
 
+// Engine tools share the normal menu arena, layer walk and reload lifetime.
+// Register the two custom items even with older game theme packages.
+qboolean WiredUI_LoadLightTools( void ) {
+	wiredMenuDef_t *overlay = WiredUI_FindMenu("overlay");
+	if ( !overlay || overlay->itemCount >= WIRED_MAX_ITEMS_PER_MENU ||
+	     wui_menuCount >= WIRED_MAX_MENUS ) return qfalse;
+	wiredMenuDef_t *menu = WiredUI_Alloc(sizeof(*menu));
+	if ( !menu ) return qfalse;
+	Q_strncpyz(menu->name,"lighteditor",sizeof(menu->name));
+	menu->layer = WUI_LAYER_MENU;
+	menu->visible = menu->fullscreen = qtrue;
+	menu->bgPreset = WUI_BG_PRESET_NONE;
+	menu->cinematicHandle = -1;
+	for (int i=0; i<2; ++i) {
+		wiredItemDef_t *item = WiredUI_Alloc(sizeof(*item));
+		if ( !item ) return qfalse;
+		Q_strncpyz(item->name,i ? "light_tools" : "light_canvas",sizeof(item->name));
+		Com_sprintf(item->customDrawName,sizeof(item->customDrawName),"custom:%s",item->name);
+		item->visible = item->decoration = qtrue;
+		item->fadeAlphaItem = 1;
+		item->wuiRect.w.unit = item->wuiRect.h.unit = UNIT_PX;
+		item->wuiRect.w.value = item->wuiRect.h.value = 1;
+		item->rect.w = item->rect.h = 1;
+		wiredMenuDef_t *owner = i ? overlay : menu;
+		memmove(owner->items+1,owner->items,owner->itemCount*sizeof(*owner->items));
+		owner->items[0] = item;
+		++owner->itemCount;
+	}
+	wui_menus[wui_menuCount++] = menu;
+	return qtrue;
+}
+
 int WiredUI_GetMenuCount( void ) {
 	return wui_menuCount;
 }
@@ -3383,6 +3427,7 @@ void WiredUI_ClearMenus( void ) {
 	 * the single choke point every reload passes through, clears the dangling
 	 * refs. Declared in cl_wired_anim.h. */
 	WUI_AnimStopAll();
+	wired_reset_menu_motion();
 	WiredUI_PurgeMenuChunks();
 	wui_menuCount = 0;
 	WiredUI_ResetPool();
@@ -3513,6 +3558,7 @@ qboolean WiredUI_SafeReload( void ) {
 	 * repeat/if behavior even though its geometry was restored. */
 	WiredUI_ResetAssetGlobalsDefaults();
 	WUI_AnimStopAll();
+	wired_reset_menu_motion();
 	wui_menuCount = 0;
 	WiredUI_ResetPool();
 	qboolean ok = WiredUI_LoadMenusFromLua();

@@ -1030,8 +1030,8 @@ void SV_DrainUsercmds_Impl( void )
 			 * + reliable-ack each frame without sending usercmds. It still runs the
 			 * keep-alive + ack-update below; the decode + run loops are no-ops at
 			 * cmdCount==0 (cmds[cmdCount-1] is never evaluated when the run loop body
-			 * does not execute). Only an over-large count is rejected. */
-			if ( cmdCount > MAX_PACKET_USERCMDS ) {
+			 * does not execute). Reject truncated headers and invalid counts. */
+			if ( cmdCount < 0 || cmdCount > MAX_PACKET_USERCMDS || msg.readcount > msg.cursize ) {
 				dglen = (int)sizeof( dgbuf );
 				continue;
 			}
@@ -1041,6 +1041,7 @@ void SV_DrainUsercmds_Impl( void )
 			cl->lastPacketTime = svs.time;
 
 			/* update snapshot delta baseline — enables delta-compressed snapshots */
+			wired_ping_ack( &cl->pingWindow, snapshotAck, Sys_Milliseconds() );
 			cl->messageAcknowledge = snapshotAck;
 			cl->deltaMessage       = snapshotAck;
 
@@ -1509,6 +1510,8 @@ void SV_ClientEnterWorld( client_t *client ) {
 	}
 
 	client->state = CS_ACTIVE;
+	memset( &client->pingWindow, 0, sizeof( client->pingWindow ) );
+	client->ping = WIRED_PING_UNKNOWN;
 	client->gamestateAck = GSA_ACKED;
 
 	client->oldServerTime = 0;
@@ -1536,8 +1539,10 @@ void SV_ClientEnterWorld( client_t *client ) {
 	client->deltaMessage = client->wn_outgoing_sequence - (PACKET_BACKUP + 1);
 	client->lastSnapshotTime = svs.time - 9999; // generate a snapshot immediately
 
-	// call the game begin function
-	VM_Call( gvm, 1, GAME_CLIENT_BEGIN, clientNum );
+	// A local save restores absolute simulation timers before the first snapshot.
+	int restoredTime = VM_Call( gvm, 1, GAME_CLIENT_BEGIN, clientNum );
+	SV_GameClientNum( clientNum )->ping = WIRED_PING_UNKNOWN;
+	if ( restoredTime > 0 && sv.maxclients == 1 && !isBot ) sv.time = restoredTime;
 }
 
 
@@ -2573,10 +2578,7 @@ static void SV_UserMove( client_t *cl, msg_t *msg, qboolean delta ) {
 		oldcmd = cmd;
 	}
 
-	// save time for ping calculation
-	if ( cl->frames[ cl->messageAcknowledge & PACKET_MASK ].messageAcked == 0 ) {
-		cl->frames[ cl->messageAcknowledge & PACKET_MASK ].messageAcked = Sys_Milliseconds();
-	}
+	wired_ping_ack( &cl->pingWindow, cl->messageAcknowledge, Sys_Milliseconds() );
 
 	// if this is the first usercmd we have received
 	// this gamestate, put the client into the world

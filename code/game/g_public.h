@@ -563,7 +563,7 @@ typedef enum {
 	// return NULL if the client is allowed to connect, otherwise return
 	// a text string with the reason for denial
 
-	GAME_CLIENT_BEGIN,				// ( int clientNum );
+	GAME_CLIENT_BEGIN,				// ( int clientNum ) -> restored local simulation time, or 0
 
 	GAME_CLIENT_USERINFO_CHANGED,	// ( int clientNum );
 

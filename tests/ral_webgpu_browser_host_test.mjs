@@ -5,13 +5,39 @@ import assert from "node:assert/strict";
 import {
   RAL_WEBGPU_BROWSER_HOST_SCHEMA_VERSION,
   RalWebGpuBrowserHostError,
+  createCanvasPacing,
   createRalWebGpuBrowserHost
 } from "../code/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
 
+{
+  const pace = createCanvasPacing();
+  let now = 100;
+  const step = (ms, pending = false) => pace(now += ms, pending);
+  // A saturated queue with a regular cadence must retain two slots.
+  for (let i = 0; i < 60; ++i) assert.equal(step(8, true), false);
+  for (let i = 0; i < 6; ++i) {
+    assert.equal(step(16), false);
+    assert.equal(step(4, true), false);
+  }
+  assert.equal(step(16), true);
+  assert.equal(step(6), false);
+  assert.equal(step(14), true);
+  for (let i = 0; i < 10; ++i) {
+    step(10); step(10); step(6);
+    assert.equal(step(15), true);
+  }
+  for (let i = 0; i < 10; ++i) step(10);
+  assert.equal(step(20), false);
+  for (let i = 0; i < 10; ++i) { step(4, true); step(16); }
+  assert.equal(step(100), false);
+  assert.equal(step(4, true), false);
+  assert.equal(step(16), false);
+}
+
 const deferred = () => {
-  let resolve;
-  const promise = new Promise((done) => { resolve = done; });
-  return { promise, resolve };
+  let resolve, reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 };
 
 class FakePass {
@@ -109,7 +135,150 @@ function fakeBrowser() {
     getCurrentTexture() { return { kind: "canvas-texture", createView() { return { kind: "view" }; } }; }
   };
   const canvas = { width: 0, height: 0, style: {}, getContext(kind) { assert.equal(kind, "webgpu"); return context; } };
-  return { gpu, canvas, lost, host };
+  return { gpu, canvas, lost, host, device };
+}
+
+// A warm point atlas needs no uploads, passes or queue submissions.
+{
+  const fixture = fakeBrowser();
+  const draws = [], copies = [];
+  fixture.device.createRenderPipeline = desc => {
+    assert.equal(desc.depthStencil.format, "depth32float");
+    return {};
+  };
+  fixture.device.createCommandEncoder = () => ({
+    beginRenderPass(desc) {
+      assert.equal(desc.depthStencilAttachment.depthClearValue, 1);
+      return {setPipeline() {}, setVertexBuffer() {}, setIndexBuffer() {}, end() {},
+        drawIndexed(...args) { draws.push(args); }};
+    },
+    copyTextureToBuffer(src, dst, extent) {
+      assert.equal(src.aspect, "depth-only");
+      assert.equal(dst.bytesPerRow, 4 * extent[0]);
+      assert.equal(extent[0], extent[1]);
+      copies.push(dst.offset);
+    },
+    finish() { return {}; }
+  });
+  const host = createRalWebGpuBrowserHost(fixture);
+  await host.initialize(1);
+  const a = host.createBuffer(1, {size: 14155776 + 16, usage: 136});
+  const b = host.createBuffer(1, {size: 14155776 + 32, usage: 136});
+  const faces = new DataView(new ArrayBuffer(5400));
+  for (let i = 0; i < 6; ++i) faces.setUint32(i*100 + 96, 1, true);
+  faces.setUint32(268, 3, true);
+  const update = world => host.pointDepth(1, a, b, world, new Uint8Array(48), new Uint8Array(12), faces, 64, new Uint8Array(0), new Uint8Array(0));
+  update(1);
+  update(1);
+  assert.deepEqual(draws, [[3,1,0,0,2]]);
+  assert.deepEqual([copies.length, fixture.host.submits, fixture.host.writes], [12,1,3]);
+  faces.setUint32(296, 2, true);
+  update(1);
+  assert.deepEqual(copies.slice(12), [524304,524320]);
+  update(2);
+  assert.deepEqual([copies.length, fixture.host.submits, fixture.host.writes], [26,3,7]);
+  // Changing the pose must refresh only the model face and model cascade.
+  for (const revision of [3, 4]) {
+    for (const tile of [24, 48, 51]) {
+      faces.setUint32(tile*100 + 68, 3, true);
+      faces.setUint32(tile*100 + 96, tile === 48 ? 3 : revision, true);
+    }
+    host.pointDepth(1, a, b, 2, new Uint8Array(48), new Uint8Array(12), faces,
+      64, new Uint8Array(48), new Uint8Array(12));
+  }
+  assert.deepEqual(draws.slice(-5).map(draw => draw[4]), [24,48,51,24,51]);
+  assert.deepEqual(copies.slice(-4), [24,51].flatMap(tile => [16,32].map(b => b + tile*262144)));
+  host.destroy(1);
+}
+
+// Drive validation and GPU completion independently. A canvas command may
+// recycle after validation, but its fence must survive release of the ticket.
+async function queuedBrowser() {
+  const fixture = fakeBrowser();
+  const fences = [], checks = [];
+  fixture.device.pushErrorScope = () => {};
+  fixture.device.popErrorScope = () => {
+    const check = deferred(); checks.push(check); return check.promise;
+  };
+  fixture.device.queue.onSubmittedWorkDone = () => {
+    const fence = deferred(); fences.push(fence); return fence.promise;
+  };
+  const host = createRalWebGpuBrowserHost({ ...fixture, framesInFlight: 2 });
+  await host.initialize(1);
+  host.configureCanvas(1, { cssWidth: 1280, cssHeight: 720 });
+  const draw = () => {
+    const frame = host.acquireCanvasTexture(1);
+    const encoder = host.createCommandEncoder(1);
+    const pass = host.beginRenderPass(1, encoder, frame.viewHandle);
+    host.endRenderPass(1, pass);
+    return host.submit(1, host.finishEncoder(1, encoder));
+  };
+  const recycle = ticket => host.pollSubmission(1, ticket, { forRecycle: true }).status;
+  return { host, draw, checks, fences, recycle, fixture };
+}
+
+assert.throws(() => createRalWebGpuBrowserHost({ framesInFlight: 3 }), /frame limit/);
+{
+  const { host, checks, fences, draw, recycle } = await queuedBrowser();
+  const first = draw();
+  assert.equal(recycle(first), "pending");
+  checks[0].resolve(null);
+  await host.submissionCompletion();
+  assert.equal(recycle(first), "ready");
+  assert.equal(host.pollSubmission(1, first).status, "pending");
+  host.release(1, first);
+  const second = draw();
+  checks[1].resolve(null);
+  await Promise.resolve();
+  assert.equal(recycle(second), "pending");
+  assert.throws(draw, /queue is full/);
+  fences[0].resolve();
+  await host.submissionCompletion();
+  assert.equal(recycle(second), "ready");
+  assert.equal(host.pollSubmission(1, second).status, "pending");
+  const drain = host.canvasDrain();
+  fences[1].resolve();
+  await drain;
+  assert.equal(host.pollSubmission(1, second).status, "ready");
+  assert.equal(host.canvasDrain(), null);
+  host.destroy(1);
+}
+{
+  const { host, checks, fences, draw, recycle } = await queuedBrowser();
+  const ticket = draw();
+  checks[0].resolve(new Error("bad frame"));
+  await host.submissionCompletion();
+  assert.equal(recycle(ticket), "failed");
+  host.destroy(1);
+  fences[0].resolve();
+  assert.equal(host.canvasDrain(), null);
+}
+
+{
+  const { host, checks, fences, draw } = await queuedBrowser();
+  const first = draw();
+  checks[0].resolve(null);
+  await host.submissionCompletion();
+  host.release(1, first);
+  const drain = host.canvasDrain();
+  fences[0].reject(new Error("queue failed after recycle"));
+  await drain;
+  assert.equal(host.receipt(1).status, "failed");
+  assert.match(host.receipt(1).reason, /queue failed after recycle/);
+  assert.throws(draw, /queue failed after recycle/);
+  host.destroy(1);
+}
+{
+  const { host, checks, fences, draw, fixture } = await queuedBrowser();
+  draw();
+  checks[0].resolve(null);
+  await host.submissionCompletion();
+  fixture.lost.resolve({ reason: "unknown", message: "lost in flight" });
+  await Promise.resolve();
+  fences[0].resolve();
+  await host.canvasDrain();
+  assert.equal(host.receipt(1).status, "lost");
+  host.destroy(1);
 }
 
 const browser = fakeBrowser();
@@ -156,7 +325,7 @@ assert.equal(webgpu.recordIndexedDraw(7, pass, {
   textureHandle: texture, samplerHandle: sampler, textureBindGroupSlot: 2,
   bindGroups: [{ index: 0, handle: bindGroup }], indexCount: 3, firstInstance: 7
 }), true);
-assert.deepEqual(browser.host.bindGroupIndexes, [0, 1, 0]);
+assert.deepEqual(browser.host.bindGroupIndexes, [0, 1]);
 assert.equal(webgpu.endRenderPass(7, pass), true);
 const distantPass = webgpu.beginRenderPass(7, encoder, frame.viewHandle, {
   colorLoadOp: "load", depthEnabled: true, depthLoadOp: "clear",
@@ -191,6 +360,7 @@ assert.equal(browser.host.draws, 2); assert.equal(browser.host.submits, 1);
     bindGroups: [{ index: 0, handle: bindGroup }], indexCount: 3, firstInstance: 7 });
   const second = webgpu.createTexture(7, { size: { width: 2, height: 2 }, format: "rgba8unorm", usage: 3 });
   const built = browser.host.bindGroupsCreated;
+  const binds = browser.host.bindGroupIndexes.length;
   assert.equal(draw(texture), true); assert.equal(draw(texture), true);
   assert.equal(browser.host.bindGroupsCreated, built);
   assert.equal(draw(second), true); assert.equal(draw(second), true);
@@ -199,6 +369,16 @@ assert.equal(browser.host.draws, 2); assert.equal(browser.host.submits, 1);
   const third = webgpu.createTexture(7, { size: { width: 2, height: 2 }, format: "rgba8unorm", usage: 3 });
   assert.equal(draw(third), true);
   assert.equal(browser.host.bindGroupsCreated, built + 2);
+  assert.deepEqual(browser.host.bindGroupIndexes.slice(binds), [1, 0, 1, 1]);
+  // Dynamic offsets cannot be reused, and a subsequent static bind resets them.
+  const offsetDraw = offsets => webgpu.recordIndexedDraw(7, pass, {
+    pipelineHandle: pipeline, vertexBufferHandle: vertex, indexBufferHandle: index,
+    bindGroups: [{ index: 0, handle: bindGroup, offsets }], indexCount: 3, firstInstance: 7
+  });
+  const beforeOffsets = browser.host.bindGroupIndexes.length;
+  offsetDraw([256]); offsetDraw([512]); offsetDraw([]); offsetDraw([]);
+  assert.deepEqual(browser.host.bindGroupIndexes.slice(beforeOffsets), [0, 0, 0]);
+  browser.host.draws -= 4;
   assert.throws(() => draw(second), /unknown/);
   assert.equal(webgpu.endRenderPass(7, pass), true);
   browser.host.draws -= 5;

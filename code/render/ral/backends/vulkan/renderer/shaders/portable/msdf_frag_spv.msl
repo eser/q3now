@@ -68,6 +68,13 @@ float3 sRGBToLinear(thread float3& c)
 }
 
 static inline __attribute__((always_inline))
+float wired_ui_coverage(thread const float3& rgb)
+{
+    float d = fast::max(fast::min(rgb.x, rgb.y), fast::min(fast::max(rgb.x, rgb.y), rgb.z)) - 0.5;
+    return fast::clamp((d / fast::max(fwidth(d), 0.0009765625)) + 0.5, 0.0, 1.0);
+}
+
+static inline __attribute__((always_inline))
 float median(thread const float& r, thread const float& g, thread const float& b)
 {
     return fast::max(fast::min(r, g), fast::min(fast::max(r, g), b));
@@ -80,39 +87,64 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
 
     main0_out out = {};
     float3 param = in.frag_color0.xyz;
-    float3 _75 = sRGBToLinear(param);
-    float3 fillColor = _75;
-    uint _94 = (*spvDescriptorSet3.pc).bindless_packed_slot & 4095u;
-    uint _108 = ((*spvDescriptorSet3.pc).bindless_packed_slot >> uint(12)) & 255u;
-    float3 msd = wired_bindless_images[_94].sample(wired_bindless_samplers[_108], in.frag_tex_coord0).xyz;
-    float param_1 = msd.x;
-    float param_2 = msd.y;
-    float param_3 = msd.z;
-    float sd = median(param_1, param_2, param_3);
-    uint _138 = (*spvDescriptorSet3.pc).bindless_packed_slot & 4095u;
-    uint _145 = ((*spvDescriptorSet3.pc).bindless_packed_slot >> uint(12)) & 255u;
-    float2 atlasSize = float2(int2(wired_bindless_images[_138].get_width(), wired_bindless_images[_138].get_height()));
+    float3 _110 = sRGBToLinear(param);
+    float3 fillColor = _110;
+    uint _128 = (*spvDescriptorSet3.pc).bindless_packed_slot & 4095u;
+    uint _142 = ((*spvDescriptorSet3.pc).bindless_packed_slot >> uint(12)) & 255u;
+    float3 msd = wired_bindless_images[_128].sample(wired_bindless_samplers[_142], in.frag_tex_coord0).xyz;
+    float3 param_1 = msd;
+    float coverage = wired_ui_coverage(param_1);
+    bool _162 = (*spvDescriptorSet3.pc).shadowColor.w == 0.0;
+    bool _169;
+    if (_162)
+    {
+        _169 = (*spvDescriptorSet3.pc).outlineColor.w == 0.0;
+    }
+    else
+    {
+        _169 = _162;
+    }
+    bool _176;
+    if (_169)
+    {
+        _176 = (*spvDescriptorSet3.pc).glowColor.w == 0.0;
+    }
+    else
+    {
+        _176 = _169;
+    }
+    if (_176)
+    {
+        out.out_color = float4(fillColor, in.frag_color0.w * coverage);
+        return out;
+    }
+    float param_2 = msd.x;
+    float param_3 = msd.y;
+    float param_4 = msd.z;
+    float sd = median(param_2, param_3, param_4);
+    uint _208 = (*spvDescriptorSet3.pc).bindless_packed_slot & 4095u;
+    uint _215 = ((*spvDescriptorSet3.pc).bindless_packed_slot >> uint(12)) & 255u;
+    float2 atlasSize = float2(int2(wired_bindless_images[_208].get_width(), wired_bindless_images[_208].get_height()));
     float2 unitRange;
     unitRange.x = msdf_distance_range / atlasSize.x;
     unitRange.y = msdf_distance_range / atlasSize.y;
     float2 screenTexSize = float2(1.0) / fwidth(in.frag_tex_coord0);
     float screenPxRange = fast::max(0.5 * dot(unitRange, screenTexSize), 1.0);
-    float fillDist = screenPxRange * (sd - 0.5);
     float outlineDist = screenPxRange * ((sd - 0.5) + (*spvDescriptorSet3.pc).outlineWidth);
     float glowDist = screenPxRange * (((sd - 0.5) + (*spvDescriptorSet3.pc).outlineWidth) + (*spvDescriptorSet3.pc).glowWidth);
-    float fillAlpha = fast::clamp(fillDist + 0.5, 0.0, 1.0);
+    float fillAlpha = coverage;
     float outlineAlpha = fast::clamp(outlineDist + 0.5, 0.0, 1.0);
     float glowAlpha = fast::clamp(glowDist + 0.5, 0.0, 1.0);
-    uint _224 = (*spvDescriptorSet3.pc).bindless_packed_slot & 4095u;
-    uint _231 = ((*spvDescriptorSet3.pc).bindless_packed_slot >> uint(12)) & 255u;
-    float2 shadowUV = in.frag_tex_coord0 - ((*spvDescriptorSet3.pc).shadowOffset / float2(int2(wired_bindless_images[_224].get_width(), wired_bindless_images[_224].get_height())));
-    uint _244 = (*spvDescriptorSet3.pc).bindless_packed_slot & 4095u;
-    uint _251 = ((*spvDescriptorSet3.pc).bindless_packed_slot >> uint(12)) & 255u;
-    float3 shadowMsd = wired_bindless_images[_244].sample(wired_bindless_samplers[_251], shadowUV).xyz;
-    float param_4 = shadowMsd.x;
-    float param_5 = shadowMsd.y;
-    float param_6 = shadowMsd.z;
-    float shadowSd = median(param_4, param_5, param_6);
+    uint _285 = (*spvDescriptorSet3.pc).bindless_packed_slot & 4095u;
+    uint _292 = ((*spvDescriptorSet3.pc).bindless_packed_slot >> uint(12)) & 255u;
+    float2 shadowUV = in.frag_tex_coord0 - ((*spvDescriptorSet3.pc).shadowOffset / float2(int2(wired_bindless_images[_285].get_width(), wired_bindless_images[_285].get_height())));
+    uint _305 = (*spvDescriptorSet3.pc).bindless_packed_slot & 4095u;
+    uint _312 = ((*spvDescriptorSet3.pc).bindless_packed_slot >> uint(12)) & 255u;
+    float3 shadowMsd = wired_bindless_images[_305].sample(wired_bindless_samplers[_312], shadowUV).xyz;
+    float param_5 = shadowMsd.x;
+    float param_6 = shadowMsd.y;
+    float param_7 = shadowMsd.z;
+    float shadowSd = median(param_5, param_6, param_7);
     float shadowAlpha = fast::clamp((screenPxRange * (shadowSd - 0.5)) + 0.5, 0.0, 1.0) * (*spvDescriptorSet3.pc).shadowColor.w;
     float4 fill = float4(fillColor, in.frag_color0.w * fillAlpha);
     float4 outline = float4((*spvDescriptorSet3.pc).outlineColor.xyz, (*spvDescriptorSet3.pc).outlineColor.w * outlineAlpha);
@@ -126,7 +158,16 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     a = (a * (1.0 - outline.w)) + outline.w;
     col = (col * (1.0 - fill.w)) + (fill.xyz * fill.w);
     a = (a * (1.0 - fill.w)) + fill.w;
-    out.out_color = float4(col, a);
+    float3 _456;
+    if (a > 0.0)
+    {
+        _456 = col / float3(a);
+    }
+    else
+    {
+        _456 = float3(0.0);
+    }
+    out.out_color = float4(_456, a);
     return out;
 }
 

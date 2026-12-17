@@ -941,8 +941,11 @@ static qboolean ParseFile( renderMaterialScriptCatalog_t *catalog,
 					if ( !NextToken( &parser, destination ) ) return qfalse;
 					sourceBlend = BlendFactor( value );
 					destinationBlend = BlendFactor( destination );
-					if ( !strcasecmp( value, "GL_ONE" )
-							&& !strcasecmp( destination, "GL_ONE" ) )
+					if ( sourceBlend == RENDER_MATERIAL_BLEND_ONE
+							&& destinationBlend == RENDER_MATERIAL_BLEND_ZERO )
+						stageAlphaMode = RENDER_ALPHA_OPAQUE;
+					else if ( sourceBlend == RENDER_MATERIAL_BLEND_ONE
+							&& destinationBlend == RENDER_MATERIAL_BLEND_ONE )
 						stageAlphaMode = RENDER_ALPHA_ADDITIVE;
 					else if ( !strcasecmp( value, "GL_SRC_ALPHA" )
 							&& !strcasecmp( destination, "GL_ONE" ) )

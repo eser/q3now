@@ -127,7 +127,7 @@ static void CG_ScoresDown_f( void ) {
 #if FEAT_TA_UI
 		CG_BuildSpectatorString();
 #endif
-	if ( cg.scoresRequestTime + 2000 < cg.time ) {
+	if ( !cg.scoresRequestTime || cg.scoresRequestTime + 2000 < cg.time ) {
 		// the scores are more than two seconds out of data,
 		// so request new ones
 		cg.scoresRequestTime = cg.time;

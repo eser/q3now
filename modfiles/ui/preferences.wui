@@ -3,7 +3,6 @@
 // Gameplay basics (HUD on/off + visual prefs) + advanced (voice + brass + etc.).
 // Tabbed Basic/Advanced legacy structure folded into two category groups.
 
-#include "ui/widgets/qw_settings_nav.wui"
 #include "ui/widgets/qw_settings_chrome.wui"
 
 menuDef {
@@ -19,7 +18,7 @@ menuDef {
 		direction column
 		background "layered" effects "base+glow+noise+vignette"
 
-		QW_SETTINGS_TOPBAR("q3now / Settings / Preferences")
+		QW_TOPBAR("q3now / Settings / Preferences")
 
 		itemDef {
 			name "settings_content"
@@ -27,30 +26,15 @@ menuDef {
 			width FIXED 1 height FIXED 0.83
 			direction row
 			padding $content_padding_y $content_padding_x
-			gap $spacing_lg
+			gap $spacing_md
 			grow 1
 			height GROW
 
-			itemDef {
-				name "settings_nav"
-				type container
-				width FIXED 0.30 height FIXED 1
-				direction column
-				gap $spacing_sm
-
-				itemDef { name "nav_label" type 0 height FIT text "CATEGORIES" textalign 0 font $font_mono 10 forecolor $boneDim decoration visible 1 grow 0 }
-				QW_SETTINGS_NAV("nav_sound",       "sound",       "Sound",       "sound")
-				QW_SETTINGS_NAV("nav_video",       "video",       "Video",       "video")
-				QW_SETTINGS_NAV("nav_display",     "display",     "Display",     "display")
-				QW_SETTINGS_NAV("nav_controls",    "controls",    "Controls",    "controls")
-				QW_SETTINGS_NAV("nav_network",     "network",     "Network",     "network")
-				QW_SETTINGS_NAV("nav_player",      "player",      "Player",      "playersettings")
-				QW_SETTINGS_NAV("nav_preferences", "preferences", "Preferences", "preferences")
-				itemDef { name "nav_spacer" type container width FIXED 1 height FIXED 0 grow 1 }
-			}
+			#include "ui/widgets/qw_settings_nav.wui"
 
 			itemDef {
-				name "settings_panel"
+				name "settings_panel" motion content
+				background $menu_surface
 				type container
 				width FIXED 0.70 height FIXED 1
 				direction column
@@ -59,8 +43,7 @@ menuDef {
 				grow 1
 				width GROW
 
-				itemDef { name "panel_header" type 0 height FIT text "Preferences" textalign 0 font $font_sans_bold 22 forecolor $accent decoration visible 1 grow 0 }
-				itemDef { name "panel_subheader" type 0 height FIT text "Gameplay basics + advanced HUD/audio" textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
+				itemDef { name "panel_header" type 0 height FIT text "Preferences" textalign 0 font $font_sans_medium 24 forecolor $accent decoration visible 1 grow 0 }
 
 				itemDef {
 					name "panel_content"
@@ -96,7 +79,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -104,6 +87,7 @@ menuDef {
 						itemDef { name "group_basic_hdr" type container height FIT direction row alignY center gap 0.006
 							itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
 							itemDef { type 0 width FIXED 20vw height FIXED 2vh height FIT width PERCENT 20vw text "BASIC" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 } }
+						itemDef { name "row_reduced_motion" type checkbox height FIXED 38px width PERCENT 1 text "Reduced Motion" textalign 0 font $font_sans 13 forecolor $bone cvar "ui_reducedMotion" visible 1 grow 0 }
 						itemDef { name "row_simple_items" type checkbox height FIXED 38px width PERCENT 1 text "Simple Items" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_simpleItems" visible 1 grow 0 }
 						itemDef { name "row_score_plums" type checkbox height FIXED 38px width PERCENT 1 text "Floating Scores" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_scorePlums" visible 1 grow 0 }
 						itemDef { name "row_draw_gun" type checkbox height FIXED 38px width PERCENT 1 text "Draw Gun" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_drawGun" visible 1 grow 0 }
@@ -120,7 +104,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						alignY start
@@ -129,7 +113,6 @@ menuDef {
 							itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
 							itemDef { type 0 width FIXED 20vw height FIXED 2vh height FIT width PERCENT 20vw text "ADVANCED" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 } }
 						itemDef { name "row_dyn_lights" type checkbox height FIXED 38px width PERCENT 1 text "Dynamic Lights" textalign 0 font $font_sans 13 forecolor $bone cvar "r_dynamiclight" visible 1 grow 0 }
-						itemDef { name "row_brass" type segmented height FIXED 38px width PERCENT 1 text "Ejecting Brass" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_brassTime" cvarFloatList { "High" 2500 "Medium" 1250 "Off" 0 } visible 1 grow 0 }
 						itemDef { name "row_no_voice" type checkbox height FIXED 38px width PERCENT 1 text "Voices Off" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_noVoiceChats" visible 1 grow 0 }
 						itemDef { name "row_no_taunt" type checkbox height FIXED 38px width PERCENT 1 text "Taunts Off" textalign 0 font $font_sans 13 forecolor $bone cvar "cg_noTaunt" visible 1 grow 0 }
 					}
@@ -145,14 +128,14 @@ menuDef {
 					alignY center
 					height FIT
 
-					QW_SETTINGS_BACK_BTN
-					QW_SETTINGS_FOOTER_SPACER
-					QW_SETTINGS_FOOTER_BTN("btn_apply",  "Apply",  $accent,  { exec "writeconfig wired-overrides.cfg" })
+					QW_BUTTON("nav_back", "Back", $menu_muted, { close }, $footer_button_w)
+					QW_FOOTER_SPACER
+					QW_BUTTON("btn_apply",  "Apply",  $accent,  { exec "writeconfig wired-overrides.cfg" }, $footer_button_w)
 				}
 			}
 		}
 
-		QW_SETTINGS_BOTTOMBAR("click to toggle")
+		QW_BOTTOMBAR("click to toggle")
 	}
 
 	onOpen { setstate ui_settingsSection preferences }

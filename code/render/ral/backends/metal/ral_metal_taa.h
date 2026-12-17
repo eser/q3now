@@ -12,7 +12,7 @@
 typedef struct ralMetalTaa_s ralMetalTaa_t;
 
 typedef struct {
-	uint32_t width, height;
+	uint32_t width, height, flashMask;
 	float currentView[20];      /* ralMetalWorldViewParams_t of this frame, jitter-free (5 x float4) */
 	float previousView[20];     /* the previous frame's, valid only when historyValid */
 	float jitterNdc[2];         /* the sub-pixel jitter already applied to this frame's projection, NDC x right / y up */

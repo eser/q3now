@@ -11,6 +11,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_PORTABLE = join(HERE, 'portable');
 const DEFAULT_OUTPUT = join(HERE, '..', 'ral_opengl_product_shader_catalog.inc');
 const MODULES = [
+	{ symbol: 'shadow_depth_vert_spv', name: 'PointDepth' },
 	{ symbol: 'ral_opengl_product_vert_spv', name: 'Vertex' },
 	{ symbol: 'ral_opengl_product_frag_spv', name: 'Fragment' },
 	{ symbol: 'ral_sky_material_frag_spv', name: 'SkyMaterial' },

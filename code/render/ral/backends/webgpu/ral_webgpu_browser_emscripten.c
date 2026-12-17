@@ -8,6 +8,27 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "light_page.inc"
+#include "ral_webgpu_product.h"
+#include "render_submission.h"
+
+EM_JS( int, wired_page_import, ( void *id, const char *shader, const void *data, int bytes, int texture, uint64_t *ns, unsigned first, unsigned rows, unsigned rawBytes ), {
+	const page = globalThis.wiredRalWebGpuDispatch?.lightPage;
+	if (!page) return -1;
+	return page(id, data ? UTF8ToString(shader) : null,
+		data ? HEAPU8.subarray(data, data+bytes) : null,
+		texture, value => { if (ns) HEAPU64[ns >> 3] = value; }, first, rows, rawBytes);
+} );
+
+int wired_web_page( void *owner, void **slot, const void *data, int bytes, const wiredPageTarget_t *target )
+{
+	uint32_t texture = data ? wired_web_page_texture( owner, target->handle ) : 0;
+	if ( data && !texture ) return -1;
+	*slot = target ? slot : NULL;
+	if ( target && target->computeOnly ) *target->computeOnly = qtrue;
+	return wired_page_import( slot, wired_page_shader, data, bytes, target ? texture : -1,
+		target ? target->gpuNs : NULL, target ? target->firstRow : 0, target ? target->rows : 0, WIRED_PAGE_RAW_BYTES );
+}
 
 typedef struct {
 	ralWebGpuBrowserBridge_t *bridge;

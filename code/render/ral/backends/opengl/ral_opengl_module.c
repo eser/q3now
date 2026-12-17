@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "../../core/ral_optics.h"
+#include "../../core/ral_ui_policy.h"
 #include "ral_opengl_module.h"
 #include "render_pbr_control.h"
 #include "render_dynamic_light_control.h"
 #include "ral_opengl_lighting.h"
 #include "maps/map_format_registry.h"
 #include "render_image_decode.h"
+#include "render_iqm_atlas.h"
 #include "render_q1_miptex.h"
 #include "render_sky_atlas.h"
 #include "render_lighting_project_cook.h"
@@ -79,8 +82,8 @@ typedef struct {
 	cvar_t skyPhysicalBlendFallback;
 	cvar_t *lens;
 	cvar_t lensFallback;
-	cvar_t *exposureControls[10];
-	cvar_t exposureDefaults[10];
+	cvar_t *exposureControls[WIRED_OPTICAL_CONTROL_COUNT];
+	cvar_t exposureDefaults[WIRED_OPTICAL_CONTROL_COUNT];
 } wiredOpenGlModuleState_t;
 
 static wiredOpenGlModuleState_t s_module;
@@ -220,7 +223,8 @@ static qboolean PublishDecodedMaterialIdentity( qhandle_t handle,
 			&& snapshot.textureCacheKey.asset.height == snapshot.height;
 	if ( !Ral_MaterialRuntimeTextureKeyBuild( sourceId,
 			filesystemGeneration, snapshot.rgba8, snapshot.width, snapshot.height,
-			kind == RENDER_ASSET_MSDF ? qfalse : qtrue, noMipMaps,
+			kind == RENDER_ASSET_MSDF ? qfalse : qtrue,
+			wired_ui_base_level_only( kind == RENDER_ASSET_MSDF, noMipMaps ),
 			RAL_TEXTURE_RESIDENCY_STREAMED, &key ) ) return qfalse;
 	return RenderSubmission_SetTextureCacheKey( &s_module.frontend,
 		handle, &key );
@@ -318,10 +322,13 @@ static qboolean ApplyScriptedMaterial( renderAssetKind_t kind,
 	qhandle_t skyOuterTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	qhandle_t skyInnerTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	if ( !scripted || !scripted->name[0] ) return handle > 0;
+	renderAlphaMode_t alpha;
+	float cutoff;
+	qboolean writeDepth;
+	wired_script_raster_policy( scripted, &alpha, &cutoff, &writeDepth );
 	if ( !handle
 			|| !RenderSubmission_SetMaterialRasterPolicy( &s_module.frontend,
-				handle, scripted->alphaMode, scripted->alphaCutoff,
-				scripted->depthWrite )
+				handle, alpha, cutoff, writeDepth )
 			|| !RenderSubmission_SetMaterialSort( &s_module.frontend, handle,
 				scripted->sort )
 			|| !RenderSubmission_SetMaterialCullMode( &s_module.frontend, handle,
@@ -442,7 +449,7 @@ static qhandle_t RegisterModel( const char *name )
 		return 0;
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
 		qhandle_t material = RegisterImage( RENDER_ASSET_MATERIAL, model.batches[i].materialName, qfalse );
-		if ( !material || !RenderSubmission_SetModelBatchMaterial( &s_module.frontend, handle, i, material ) )
+		if ( !material || !wired_register_iqm_atlas( &s_module.frontend, &model, handle, i, material, ri.Free ) )
 			return 0;
 	}
 	return handle;
@@ -462,8 +469,7 @@ static qhandle_t RegisterShaderNoMip( const char *name )
 }
 static qhandle_t RegisterLightMap( const char *name, int lightmap )
 {
-	(void)lightmap;
-	return RegisterImage( RENDER_ASSET_LIGHTMAP, name, qtrue );
+	return RegisterImage( lightmap == LIGHTMAP_NONE ? RENDER_ASSET_MATERIAL : RENDER_ASSET_LIGHTMAP, name, qtrue );
 }
 static qhandle_t RegisterMsdf( const char *name, float range, int width, int height )
 {
@@ -633,6 +639,11 @@ static qboolean PublishMaterialRuntimeWorld( const mapFile_t *bsp,
 
 static void LoadWorld( const mapFile_t *bsp, int worldIndex )
 {
+	s_module.frontend.computePage = wired_gl_page;
+	s_module.frontend.pageOwner = s_module.product;
+	s_module.frontend.pageLog = ri.Log;
+	wired_light_cache_configure( &s_module.frontend, ri.Cvar_Get, NULL );
+	wired_light_editor_attach( &s_module.frontend, &ri );
 	RalOpenGl_ProductResetLensVisibility( s_module.product );
 	if ( !PrepareWorldMaterials( bsp ) )
 		LogFailure( "frontend-world-materials" );
@@ -794,6 +805,7 @@ static qboolean InitializeOwners( void )
 	s_module.config.numTextureUnits = (int)s_module.coreReceipt.caps.maxSampledTexturesPerShaderStage;
 	return qtrue;
 fail:
+	wired_light_cache_shutdown( &s_module.frontend );
 	RalOpenGl_ProductDestroy( s_module.product );
 	s_module.product = NULL;
 	RalOpenGl_CoreDestroy( s_module.core );
@@ -946,7 +958,7 @@ static void BeginRegistration( glconfig_t *config )
 	}
 	/* A failed registration may have populated only a prefix. Retry until
 	 * the last control is present before EndFrame can consume the array. */
-	if ( !s_module.exposureControls[9] ) {
+	if ( !s_module.exposureControls[WIRED_HDR_CONTROL] ) {
 		static const struct { const char *name, *value, *min, *max; } controls[] = {
 			{ "r_hdrAutoExposure", "1", "0", "1" },
 			{ "r_hdrExposureKey", "0.0123", "0.01", "1" },
@@ -957,7 +969,8 @@ static void BeginRegistration( glconfig_t *config )
 			{ "r_hdrExposureMin", "0.25", "0.01", "1" },
 			{ "r_hdrExposureMax", "8", "1", "64" },
 			{ "r_tonemap", "3", "0", "4" },
-			{ "r_tonemapExposure", "1", "0.1", "8" }
+			{ "r_tonemapExposure", WIRED_TONE_EXPOSURE, "0.1", "8" },
+        WIRED_OPTICAL_CONTROLS
 		};
 		for ( unsigned i = 0; i < ARRAY_LEN(controls); ++i ) {
 			cvar_t *cvar;
@@ -970,7 +983,7 @@ static void BeginRegistration( glconfig_t *config )
 					CVAR_ARCHIVE | CVAR_NODEFAULT );
 				if ( !cvar ) { LogFailure( "exposure-cvar" ); return; }
 				ri.Cvar_CheckRange( cvar, controls[i].min, controls[i].max,
-					(i == 0 || i == 8) ? CV_INTEGER : CV_FLOAT );
+					(i == WIRED_HDR_CONTROL || i == 0 ||  i == 8 || (i >= 12 && i <= 14)) ? CV_INTEGER : CV_FLOAT );
 				if ( ri.Cvar_SetGroup ) ri.Cvar_SetGroup( cvar, CVG_NONE );
 				if ( ri.Cvar_SetDescription ) ri.Cvar_SetDescription( cvar,
 					"GPU HDR exposure and tone mapping, applied before UI." );
@@ -1027,6 +1040,7 @@ static void BeginFrame( stereoFrame_t stereo )
 		LogFailure( "begin-frame-state" );
 		return;
 	}
+	wired_shadow_register( &s_module.frontend, &ri, s_module.coreReceipt.caps.maxStorageBufferRange );
 	s_module.currentFrameGeneration = generation;
 	s_module.frameOpen				= qtrue;
 	s_module.frontend.pbrEnabled = s_module.pbr && s_module.pbr->integer != 0 ? qtrue : qfalse;
@@ -1077,9 +1091,14 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		s_module.exposureControls[2]->value, s_module.exposureControls[3]->value,
 		s_module.exposureControls[4]->value, s_module.exposureControls[5]->value,
 		s_module.exposureControls[6]->value, s_module.exposureControls[7]->value };
-	if ( !RalOpenGl_ProductSetExposure( s_module.product, &exposure,
-			(uint32_t)s_module.exposureControls[8]->integer,
-			s_module.exposureControls[9]->value ) ) {
+	ralOptics_t optics = WIRED_OPTICS_FROM_CONTROLS(s_module.exposureControls);
+	const int hdr = s_module.exposureControls[WIRED_HDR_CONTROL]->integer;
+	exposure.enabled = wired_hdr_effect(hdr, exposure.enabled);
+	optics.bloom.enabled = wired_hdr_effect(hdr, optics.bloom.enabled);
+	if ( !RalOpenGl_ProductSetOptics( s_module.product, &optics )
+			|| !RalOpenGl_ProductSetExposure( s_module.product, &exposure,
+			(uint32_t)wired_hdr_effect(hdr, s_module.exposureControls[8]->integer),
+			wired_hdr_exposure(hdr, s_module.exposureControls[9]->value) ) ) {
 		s_module.frameOpen = qfalse; s_module.currentFrameGeneration = 0u;
 		LogFailure( "exposure-state" ); return;
 	}
@@ -1097,6 +1116,11 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		LogFailure( "screenshot-capture" );
 		return;
 	}
+	if ( s_module.imports.FrameStage ) {
+		s_module.imports.FrameStage( 0, WIRED_FRAME_SUBMITTED );
+		s_module.imports.FrameStage( 0, WIRED_FRAME_PRESENT_REQUESTED );
+	}
+	wired_gl_frame_mark( s_module.product );
 	s_module.imports.GLimp_EndFrame();
 	receipt.presentedFrames			= ++s_module.presentedFrames;
 	receipt.core					= s_module.coreReceipt;
@@ -1148,6 +1172,7 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 
 static void Shutdown( refShutdownCode_t code )
 {
+	wired_light_editor_detach( &s_module.frontend );
 	if ( !s_module.loaded )
 		return;
 	if ( s_module.frameOpen )
@@ -1175,6 +1200,7 @@ static void Shutdown( refShutdownCode_t code )
 	}
 	s_module.screenshotPending = qfalse;
 	s_module.screenshotName[0] = '\0';
+	wired_light_cache_shutdown( &s_module.frontend );
 	RalOpenGl_ProductDestroy( s_module.product );
 	s_module.product = NULL;
 	RalOpenGl_CoreDestroy( s_module.core );
@@ -1261,6 +1287,11 @@ static void AddLight( const vec3_t origin, float intensity, float red, float gre
 		 !RenderSubmission_AddLight( &s_module.frontend, origin, NULL, intensity, red, green, blue ) )
 		LogFailure( "light" );
 }
+static void AddHybridLight( const wiredHybridLight_t *light ) {
+	if ( !s_module.frameOpen || ( s_module.dynamicLight && !s_module.dynamicLight->integer ) ) return;
+	if ( !RenderSubmission_AddHybridLight( &s_module.frontend, light ) ) LogFailure( "hybrid-light" );
+}
+
 static void AddLinearLight( const vec3_t start, const vec3_t end, float intensity, float red, float green, float blue )
 {
 	if ( s_module.dynamicLight && !s_module.dynamicLight->integer ) return;
@@ -1404,9 +1435,9 @@ static void SetHeightgrid( const float *v, int c )
 	if ( !RenderSubmission_SetAtmosphereHeightgrid( &s_module.frontend, v, c ) )
 		LogFailure( "atmosphere-heightgrid" );
 }
-static void NoClip( const float *v )
+static void SubmitClip( const float *region )
 {
-	(void)v;
+	wired_set_ui_clip( &s_module.frontend, region );
 }
 static void NoOutline( float w, const float *c, float g, const float *gc )
 {
@@ -1458,6 +1489,12 @@ static int SubmitTag( orientation_t *t, qhandle_t m, int s, int e, float f, cons
 {
 	return RenderSubmission_LerpTag( &s_module.frontend, t, m, s, e, f, n );
 }
+#if FEAT_IQM
+static int wired_get_iqm_animations( qhandle_t model, iqmAnimInfo_t *animations, int count ) {
+	return wired_iqm_animations( &s_module.frontend, model, animations, count );
+}
+#endif
+
 static void ModelBounds( qhandle_t m, vec3_t mins, vec3_t maxs )
 {
 	RenderSubmission_ModelBounds( &s_module.frontend, m, mins, maxs );
@@ -1529,6 +1566,11 @@ static void NoLightstyle( int s, const char *p )
 	(void)s;
 	(void)p;
 }
+static int wired_gl_backlog( uint32_t *displayDelayUs, uint32_t *cadenceUs ) {
+	*displayDelayUs = *cadenceUs = 0;
+	return wired_gl_frame_backlog( s_module.product );
+}
+
 static qboolean NoGpuProfile( refGpuProfileSample_t *s )
 {
 	if ( s )
@@ -1562,6 +1604,7 @@ static void FillExports( refexport_t *e )
 	e->SelectWorld                  = SelectWorld;
 	e->UnloadWorld                  = UnloadWorld;
 	e->ResidentWorldCount           = ResidentWorldCount;
+	e->LightEditor = wired_light_editor_access;
 	e->WorldContentIdentity         = WorldContentIdentity;
 	e->SetWorldVisData				   = NoopBytes;
 	e->EndRegistration				   = EndRegistration;
@@ -1572,6 +1615,7 @@ static void FillExports( refexport_t *e )
 	e->AddLightToScene				   = AddLight;
 	e->AddAdditiveLightToScene		   = AddLight;
 	e->AddLinearLightToScene		   = AddLinearLight;
+	e->AddHybridLightToScene		   = AddHybridLight;
 	/* Advertise each effect family only after its product path consumes and
 	 * draws the canonical snapshot. General particle emitters and rail
 	 * ribbons remain fail-closed (NULL) until their complete native lowering
@@ -1591,7 +1635,7 @@ static void FillExports( refexport_t *e )
 	e->SetColor						   = SetColor;
 	e->SetMSDFOutline				   = NoOutline;
 	e->SetMSDFShadow				   = NoShadow;
-	e->SetClipRegion				   = NoClip;
+	e->SetClipRegion				   = SubmitClip;
 	e->SetUiTransform				   = SetUiTransform;
 	e->DrawStretchPic				   = DrawPic;
 	e->DrawMenuBackdrop				   = DrawBackdrop;
@@ -1603,6 +1647,9 @@ static void FillExports( refexport_t *e )
 	e->BeginFrame					   = BeginFrame;
 	e->EndFrame						   = EndFrame;
 	e->MarkFragments				   = NoFragments;
+#if FEAT_IQM
+	e->GetIQMAnimations = wired_get_iqm_animations;
+#endif
 	e->LerpTag						   = SubmitTag;
 	e->ModelBounds					   = ModelBounds;
 	e->RegisterFont					   = NoFont;
@@ -1620,6 +1667,7 @@ static void FillExports( refexport_t *e )
 	e->SyncRender					   = NoopVoid;
 	e->GetMDLAnimations				   = NoMdlAnimations;
 	e->SetLightstylePattern			   = NoLightstyle;
+	e->FrameBacklog = wired_gl_backlog;
 	e->GetGpuProfileSample			   = NoGpuProfile;
 	e->AddRefEntityToSceneTemporal	   = AddEntityTemporal;
 	e->PresentationChanged			   = PresentationChanged;

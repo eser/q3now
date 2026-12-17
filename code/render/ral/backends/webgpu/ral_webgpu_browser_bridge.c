@@ -16,7 +16,7 @@ _Static_assert( sizeof( ralWebGpuBrowserAdapterResponse_t ) == 376u,
 	"browser ABI adapter response layout drift" );
 _Static_assert( sizeof( ralWebGpuBrowserCanvasConfigureRequest_t ) == 56u,
 	"browser ABI canvas configure layout drift" );
-_Static_assert( sizeof( ralWebGpuBrowserIndexedDrawRequest_t ) == 176u,
+_Static_assert( sizeof( ralWebGpuBrowserIndexedDrawRequest_t ) == 184u,
 	"browser ABI indexed draw request layout drift" );
 _Static_assert( sizeof( ralWebGpuBrowserBindResourceAbi_t ) == 32u,
 	"browser ABI bind resource layout drift" );
@@ -335,6 +335,8 @@ static qboolean CreateSampler( void *userData, uintptr_t device,
 	request.linearMagnification = desc->linearMagnification;
 	request.clampToEdge = desc->clampToEdge;
 	request.linearMipmapping = desc->linearMipmapping;
+	request.maxAnisotropy = desc->maxAnisotropy;
+	request.baseLevelOnly = desc->baseLevelOnly;
 	return IdentityCall( bridge, RAL_WEBGPU_BROWSER_OP_CREATE_SAMPLER,
 		&request, sizeof( request ), outIdentity );
 }
@@ -721,6 +723,7 @@ static qboolean RecordIndexedDraw( void *userData, uintptr_t pass,
 	request.indexBufferIdentity = draw->indexBufferIdentity;
 	request.textureIdentity = draw->textureIdentity;
 	request.secondaryTextureIdentity = draw->secondaryTextureIdentity;
+	request.layerTextureIdentity = draw->layerTextureIdentity;
 	request.samplerIdentity = draw->samplerIdentity;
 	request.contentDigest = draw->contentDigest; request.drawKind = draw->kind;
 	request.textured = draw->textured; request.firstIndex = draw->firstIndex;
@@ -982,6 +985,36 @@ ralWebGpuAsyncStatus_t RalWebGpu_BrowserBridgePollLensVisibility(
         if ( !isfinite( candidate[i] ) || candidate[i] < 0.0f || candidate[i] > 1.0f )
             return RAL_WEBGPU_ASYNC_FAILED;
     memcpy( values, candidate, sizeof( candidate ) ); return RAL_WEBGPU_ASYNC_READY;
+}
+
+qboolean RalWebGpu_BrowserBridgePointDepth(ralWebGpuBrowserBridge_t *bridge,
+		uintptr_t materials, uintptr_t entities, uint64_t world, const void *vertices,
+		uint32_t vertexCount, const uint32_t *indices, uint32_t indexCount,
+		const void *faces, uint32_t faceCount, uint32_t edge,
+		const void *posed, uint32_t posedCount, const uint32_t *elements, uint32_t elementCount) {
+	ralWebGpuBrowserPointDepthRequest_t request = { 0 };
+	ralWebGpuBrowserStatusResponse_t response = { 0 };
+	_Static_assert(sizeof(request) == 112, "Browser point depth ABI");
+	if (!bridge || !bridge->deviceIdentity || !materials || !entities || !world ||
+			!vertices || !indices || !faces || !vertexCount || !indexCount || !faceCount) return qfalse;
+	Header(&request.header, RAL_WEBGPU_BROWSER_OP_POINT_DEPTH, sizeof(request));
+	request.deviceIdentity = bridge->deviceIdentity;
+	request.materials = materials;
+	request.entities = entities;
+	request.world = world;
+	request.verticesOffset = (uintptr_t)vertices;
+	request.indicesOffset = (uintptr_t)indices;
+	request.facesOffset = (uintptr_t)faces;
+	request.vertexCount = vertexCount;
+	request.indexCount = indexCount;
+	request.faceCount = faceCount;
+	request.edge = edge;
+	request.posedOffset = (uintptr_t)posed;
+	request.elementsOffset = (uintptr_t)elements;
+	request.posedCount = posedCount;
+	request.elementCount = elementCount;
+	return Call(bridge, RAL_WEBGPU_BROWSER_OP_POINT_DEPTH, &request, sizeof(request),
+		&response, sizeof(response)) && response.accepted == 1u && !response.reserved;
 }
 
 qboolean RalWebGpu_BrowserBridgeResetLensVisibility(

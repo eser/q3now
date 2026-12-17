@@ -12,6 +12,7 @@ cl_wired_ui.c — Wired UI: unified menu/HUD system implementation
 #include "cl_wired_lua_test.h"
 #include "cl_wired_customdraw.h"
 #include "cl_wired_attract.h"
+#include "cl_wired_audio.h"
 #include "cl_wired_ui_hud_state.h"
 #include "cl_wired_fonts.h"
 #include "cl_wired_text.h"
@@ -42,6 +43,7 @@ extern void WiredLoadingCustomDraws_RegisterAll( void );
 extern void WiredDebugOverlay_RegisterAll( void );
 #include "cl_wired_background.h"
 #include "cl_wired_store.h"
+#include "../../../qcommon/maps/meta.h"
 #include "cl_wired_theme.h"
 #include "cl_wired_palette.h"
 #include "../../../qcommon/menudef.h"
@@ -162,6 +164,7 @@ static const wiredUiStateDefault_t wui_uiStateDefaults[] = {
 	{ "ui_selectedMap", "" },
 	{ "ui_currentNetMap", "0" },
 	{ "ui_mapLevelshot", "" },
+	{ "ui_hostPreviewHint", "" },
 	{ "ui_mapPoolStatus", "Single map (no rotation)" },
 	{ "ui_mapPoolAction", "Add to Pool" },
 	{ "ui_favMapAction", "Favorite" },
@@ -192,7 +195,26 @@ static const wiredUiStateDefault_t wui_uiStateDefaults[] = {
 	{ "ui_settingsSection", "sound" },
 	{ "ui_voteTimelimit", "20" },
 	{ "ui_voteScorelimit", "0" },
-	{ "ui_botCount", "0" },
+	{ "ui_dailyAvailable", "0" },
+	{ "ui_dailyName", "" },
+	{ "ui_dailyMap", "" },
+	{ "ui_dailyAuthor", "" },
+	{ "ui_dailyPlan", "0" },
+	{ "ui_campaignChapter", "" },
+	{ "ui_campaignTime", "" },
+	{ "ui_campaignImage", "0" },
+	{ "ui_lastMatch", "0" },
+	{ "ui_matchMap", "" },
+	{ "ui_matchStats", "" },
+	{ "ui_reelName", "" },
+	{ "ui_reelAuthor", "" },
+	{ "ui_dailyDetails", "" },
+	{ "ui_campaignSaved", "0" },
+	{ "ui_campaignStatus", "" },
+	{ "ui_campaignCaption", "" },
+	{ "ui_campaignTitle", "" },
+	{ "ui_campaignHasShot", "0" },
+	{ "ui_hostSkill", "3" },
 	{ "ui_botProfile", "visor" },
 	{ "ui_botName", "" },
 	{ "ui_botTeam", "free" },
@@ -268,6 +290,10 @@ static qboolean WiredUI_IsPersistedStateKey( const char *key ) {
 	if ( !Q_stricmp( key, "ui_theme" ) ) {
 		return qfalse;
 	}
+	if ( !Q_stricmpn( key, "ui_campaign", 11 ) || !Q_stricmpn( key, "ui_daily", 8 ) ) return qfalse;
+	if ( !Q_stricmp( key, "ui_reelName" ) || !Q_stricmp( key, "ui_reelAuthor" ) ||
+	     !Q_stricmp( key, "ui_matchMap" ) || !Q_stricmp( key, "ui_matchStats" ) ||
+	     !Q_stricmp( key, "ui_lastMatch" ) ) return qfalse;
 	if ( !Q_stricmp( key, "ui_selectedServerAddr" )
 	  || !Q_stricmp( key, "ui_selectedServerName" )
 	  || !Q_stricmp( key, "ui_selectedDemo" )
@@ -543,6 +569,24 @@ void WiredUI_StateGetString( const char *key, char *out, int outSize ) {
 
 	out[0] = '\0';
 	if ( !key || !key[0] ) {
+		return;
+	}
+
+	/* The local RGB override takes precedence over the networked player
+	 * colour. Mirror the game's R=4, G=2, B=1 codes for legacy presets. */
+	if ( !Q_stricmp( key, "ui_playerColor" ) ) {
+		char buf[32];
+		const char *keys[] = { "cg_playerTint", "color1" };
+		for ( int i = 0; i < 2; ++i ) {
+			Cvar_VariableStringBuffer( keys[i], buf, sizeof( buf ) );
+			const char *hex = buf + ( buf[0] == '#' );
+			if ( strlen( hex ) == 6 && strspn( hex, "0123456789ABCDEFabcdef" ) == 6 ) {
+				Q_strncpyz( out, hex, outSize );
+				return;
+			}
+		}
+		int code = atoi( buf );
+		Com_sprintf( out, outSize, "%d", code >= 1 && code <= 7 ? code : 7 );
 		return;
 	}
 
@@ -830,6 +874,12 @@ static qboolean WiredUI_IsSafePasswordValue( const char *value ) {
 	return qtrue;
 }
 
+// Some cvars are first registered by the game VM. Reading a menu must
+// not create them or start adjustment from a fabricated zero.
+static float wired_slider_value( const wiredItemDef_t *item, const char *value ) {
+	return value[0] ? (float)atof( value ) : item->sliderData.defVal;
+}
+
 const char *WiredUI_BoundValueText( const wiredItemDef_t *item, char *out, int outSize ) {
 	char cvarBuf[256];
 
@@ -928,7 +978,7 @@ const char *WiredUI_BoundValueText( const wiredItemDef_t *item, char *out, int o
 		return out;
 
 	case ITEM_TYPE_SLIDER:
-		Com_sprintf( out, outSize, "%.1f", atof( cvarBuf ) );
+		Com_sprintf( out, outSize, "%.1f", wired_slider_value( item, cvarBuf ) );
 		return out;
 
 	case ITEM_TYPE_BIND:
@@ -1003,7 +1053,7 @@ float WiredUI_SliderFraction( const wiredItemDef_t *item ) {
 
 	if ( !item || !item->cvar[0] ) return 0.0f;
 	WiredUI_StateGetString( item->cvar, cvarBuf, sizeof( cvarBuf ) );
-	val   = atof( cvarBuf );
+	val   = wired_slider_value( item, cvarBuf );
 	range = item->sliderData.maxVal - item->sliderData.minVal;
 	frac  = ( range > 0 ) ? ( val - item->sliderData.minVal ) / range : 0.0f;
 	if ( frac < 0.0f ) frac = 0.0f;
@@ -1055,6 +1105,12 @@ float WiredUI_StateGetFloat( const char *key ) {
 
 void WiredUI_StateSetString( const char *key, const char *value ) {
 	if ( !key || !key[0] ) {
+		return;
+	}
+
+	if ( !Q_stricmp( key, "ui_playerColor" ) ) {
+		Cvar_Set( "color1", value ? value : "7" );
+		Cvar_Set( "cg_playerTint", "" );
 		return;
 	}
 
@@ -1226,7 +1282,7 @@ static qboolean WiredUI_ItemCanFocus( wiredItemDef_t *item ) {
  * cursor — including outer card containers and inner decoration labels
  * — and the legacy mouse path then flood-fills the focus highlight
  * gradient (cl_wired_clay.c WiredUI_GetFocusedItem branch) plus fires
- * wui_sfxFocus on every container traversal. */
+ * WIRED_CUE_FOCUS on every container traversal. */
 static qboolean WiredUI_ItemAcceptsMouseHover( wiredItemDef_t *item ) {
 	if ( !item ) return qfalse;
 	if ( !WiredUI_ItemCanFocus( item ) ) return qfalse;
@@ -1275,6 +1331,7 @@ static void wui_collect_focusable_recursive( wiredItemDef_t *item,
 	/* Containers without an action are pure layout — descend so the
 	 * focusable leaves they hold become reachable. */
 	if ( item->isFlexContainer || item->childCount > 0 ) {
+		if ( !WiredUI_ItemShouldRender( item ) ) return;
 		for ( i = 0; i < item->childCount; i++ ) {
 			wui_collect_focusable_recursive( item->children[ i ], flat, maxFlat, flatCount );
 		}
@@ -1336,6 +1393,7 @@ static void wui_set_focused( wiredMenuDef_t *menu, wiredItemDef_t *item )
 	 * this, a one-row list can never fire its callback via keyboard Down because
 	 * the clamped destination equals the pre-existing visual row. */
 	if ( item->type == ITEM_TYPE_LISTBOX && item->feeder > 0 ) {
+		if ( wired_sync_character_list( item ) ) return;
 		int total = WiredUI_FeederCount( (int)item->feeder );
 		if ( total > 0 ) {
 			int row = item->listSelectedRow;
@@ -1532,10 +1590,33 @@ static wiredFeeder_t  wui_feeders[WIRED_MAX_FEEDERS];
 static int            wui_numFeeders = 0;
 
 // ── menu interaction sounds ──────────────────────────────────────────
-static sfxHandle_t    wui_sfxFocus;     // item gains focus (hover/arrow key)
-static sfxHandle_t    wui_sfxAction;    // button click / action execution
-static sfxHandle_t    wui_sfxMenuOpen;  // menu push onto stack
-static sfxHandle_t    wui_sfxMenuClose; // menu pop from stack
+// A single input may focus a row, activate it and push a page. Deliver
+// only the most specific cue to the device at the next UI tick.
+static void wired_pop_menu( qboolean idle );
+static wiredCue_t wired_pending_cue;
+
+static void wired_menu_sound( wiredCue_t cue ) {
+	if ( cue > wired_pending_cue ) wired_pending_cue = cue;
+}
+
+static void wired_menu_mix( qboolean shutdown ) {
+#ifndef WIRED_WEB_UI_NATIVE
+	wiredAudioScene_t scene = WIRED_AUDIO_OFF;
+	float gain = 1;
+	if ( !shutdown ) {
+		wiredMenuDef_t *top = WiredUI_GetActiveMenu();
+		if ( clientActiveApp->state == CA_DISCONNECTED ) {
+			if ( top ) scene = !Q_stricmp( top->name, "campaign" ) ? WIRED_AUDIO_CAMPAIGN : WIRED_AUDIO_MENU;
+			else if ( WiredAttract_IsActive() ) {
+				scene = WIRED_AUDIO_MENU;
+				gain = Cvar_VariableValue( "attract_volume" );
+			}
+		} else if ( top && clientActiveApp->state == CA_ACTIVE ) scene = WIRED_AUDIO_PAUSE;
+	}
+	wired_audio_scene( scene, gain, shutdown ? WIRED_CUE_NONE : wired_pending_cue );
+#endif
+	wired_pending_cue = WIRED_CUE_NONE;
+}
 
 // ── cursor shader ────────────────────────────────────────────────────
 static qhandle_t      wui_cursorShader;
@@ -1906,6 +1987,8 @@ static void WiredUI_CustomDraw_Tooltip( float x, float y, float w, float h, vec4
 	Text_Draw( focus->tooltip, tx + 4.0f, ty + 4.0f, FONT_UI, 8.0f, tipFg, TEXT_ALIGN_LEFT, 0 );
 }
 
+#include "cl_wired_light_editor.inc"
+
 static void WiredUI_RegisterOverlayCustomDraws( void ) {
 	wuiCustomDrawDef_t def;
 
@@ -1920,6 +2003,12 @@ static void WiredUI_RegisterOverlayCustomDraws( void ) {
 	def.isStateful        = qfalse;
 	def.routine.stateless = WiredUI_CustomDraw_Tooltip;
 	WiredUI_RegisterCustomDraw( &def );
+	Q_strncpyz(def.name,"custom:light_canvas",sizeof(def.name));
+	def.routine.stateless = wired_light_canvas;
+	WiredUI_RegisterCustomDraw(&def);
+	Q_strncpyz(def.name,"custom:light_tools",sizeof(def.name));
+	def.routine.stateless = wired_light_tools;
+	WiredUI_RegisterCustomDraw(&def);
 }
 
 typedef struct {
@@ -2058,6 +2147,19 @@ void WiredUI_RadioSelectIndex( wiredItemDef_t *item, int index ) {
 	WiredUI_SetMultiOptionByIndex( item, &opts, index );
 }
 
+/* Keep the first visible option identical for painting and pointer input,
+ * including when the live option list shrinks while the popup is open. */
+static int wired_dropdown_rows( int count ) {
+	return Com_Clampi( 0, 10, count );
+}
+
+static int wired_dropdown_hit( float x, float y, float w, float h, float rowH, int rows ) {
+	if ( wui_cursorX < x || wui_cursorX >= x + w ||
+	     wui_cursorY < y || wui_cursorY >= y + h ) return -1;
+	int row = (int)( ( wui_cursorY - y ) / rowH );
+	return row < rows ? wui_multiDropdownScroll + row : -1;
+}
+
 /* Open the multi-select dropdown popup for `item`, seeding hover/scroll from
  * the item's current cvar value. This is the SINGLE source of the open
  * state-set — both the interactive click handler (ITEM_TYPE_MULTI mouse1) and
@@ -2076,8 +2178,8 @@ static qboolean WiredUI_OpenMultiDropdown( wiredItemDef_t *item ) {
 	wui_multiDropdownItem = item;
 	wui_multiDropdownHover = WiredUI_FindMultiOptionIndex( item, &opts, curBuf );
 	if ( wui_multiDropdownHover < 0 ) wui_multiDropdownHover = 0;
-	wui_multiDropdownScroll = wui_multiDropdownHover - 4;
-	if ( wui_multiDropdownScroll < 0 ) wui_multiDropdownScroll = 0;
+	wui_multiDropdownScroll = Com_Clampi( 0, opts.count - wired_dropdown_rows( opts.count ),
+		wui_multiDropdownHover - 4 );
 	return qtrue;
 }
 
@@ -2150,9 +2252,8 @@ static qboolean WiredUI_GetMultiDropdownRect( wiredMenuDef_t *menu, wiredItemDef
 	 * below keeps the right edge under the value and the screen-edge clamps
 	 * (further down) stop it from overflowing off-screen. */
 
-	rows = opts->count;
-	if ( rows > 10 ) rows = 10;
-	if ( rows < 1 ) rows = 1;
+	rows = wired_dropdown_rows( opts->count );
+	wui_multiDropdownScroll = Com_Clampi( 0, opts->count - rows, wui_multiDropdownScroll );
 
 	/* Right-align the popup under the VALUE field, not the row's left edge. The
 	 * value (and the dropdown's current text) hugs the row's right edge, so the
@@ -2402,12 +2503,6 @@ essentially free outside of hunk-clear-level transitions.
 =================
 */
 static void WiredUI_RegisterAssets( void ) {
-	// sounds
-	wui_sfxFocus     = S_RegisterSound( "sound/misc/menu2.opus", qfalse );
-	wui_sfxAction    = S_RegisterSound( "sound/misc/menu1.opus", qfalse );
-	wui_sfxMenuOpen  = S_RegisterSound( "sound/misc/menu3.opus", qfalse );
-	wui_sfxMenuClose = S_RegisterSound( "sound/misc/menu3.opus", qfalse );
-
 	// cursor shader — try cvar override, then assetGlobals, then legacy fallback
 	wui_cursorShader = 0;
 	{
@@ -3844,6 +3939,8 @@ qboolean WiredUI_LoadExplicitMenus( void ) {
 	 * — the parser does not dedupe by name, so a duplicate load_menu
 	 * entry there would register two copies. */
 	ok = WiredUI_LoadMenuFile( "ui/overlay.wui" ) && ok;
+	if ( !WiredUI_LoadLightTools() )
+		COM_WARN( LOG_CH(ch_ui), "WiredUI: light editor unavailable\n");
 
 	/* (debug-overlay-migration): the debug-overlay panels live
 	 * outside menus.lua for the same reason as overlay.wui — they must exist
@@ -3854,6 +3951,18 @@ qboolean WiredUI_LoadExplicitMenus( void ) {
 	ok = WiredUI_LoadMenuFile( "ui/debug_netstats.wui" ) && ok;
 	return ok;
 }
+
+static void wired_campaign_capture( void );
+
+#ifdef WIRED_WEB_UI_NATIVE
+static void wired_prepare_menu_fonts( const wiredItemDef_t *item ) {
+	if ( !item ) return;
+	if ( item->fontName[0] )
+		WiredFont_EnsureAtlas( WiredFont_ResolveByName( item->fontName ) );
+	for ( int i = 0; i < item->childCount; ++i )
+		wired_prepare_menu_fonts( item->children[i] );
+}
+#endif
 
 qboolean WiredUI_Init( qboolean inGameUI ) {
 	// ── longjmp self-healing ─────────────────────────────────────────────
@@ -4108,6 +4217,7 @@ qboolean WiredUI_Init( qboolean inGameUI ) {
 	// interactive proof. up/down/enter/back synthesize the corresponding
 	// key event via the same WiredUI_KeyEvent entry CL_KeyEvent uses;
 	// focus <name> walks the active menu's item tree recursively.
+	Cmd_AddCommand( "wui_campaign_capture", wired_campaign_capture );
 	Cmd_AddCommand( "wui_menu_nav",       WiredUI_MenuNav_f );
 	Cmd_AddCommand( "wui_pointer",        WiredUI_Pointer_f );
 	Cmd_AddCommand( "wui_hover_test",     WiredUI_HoverTest_f );
@@ -4127,6 +4237,19 @@ qboolean WiredUI_Init( qboolean inGameUI ) {
 #endif
 
 	WiredUI_RegisterAssets();
+#ifdef WIRED_WEB_UI_NATIVE
+	/* The browser runs asset decoding and UI input on the same thread.
+	 * Warm the main menu fonts and daily preview only after the initial map
+	 * restart. MainCards still checks the profile and date on open. */
+	if ( inGameUI ) {
+		const wiredMenuDef_t *mainMenu = WiredUI_FindMenu( "main" );
+		if ( mainMenu ) {
+			for ( int i = 0; i < mainMenu->itemCount; ++i )
+				wired_prepare_menu_fonts( mainMenu->items[i] );
+			wired_refresh_main_cards();
+		}
+	}
+#endif
 
 	wui_activeMenu = UIMENU_NONE;
 	wui_initialized = qtrue;
@@ -4259,6 +4382,7 @@ qboolean WiredUI_Init( qboolean inGameUI ) {
 }
 
 void WiredUI_Shutdown( void ) {
+	wired_menu_mix( qtrue );
 	Q_SecureZeroMemory( &wui_passwordPrompt, sizeof( wui_passwordPrompt ) );
 	WiredUI_StateSetString( "ui_joinPasswordError", "" );
 	WiredUI_StateSetString( "ui_password_server_name", "" );
@@ -4302,6 +4426,7 @@ void WiredUI_Shutdown( void ) {
 	WiredUITest_Shutdown();
 	Cmd_RemoveCommand( "ui_testall" );
 	Cmd_RemoveCommand( "wired_recover" );
+	Cmd_RemoveCommand( "wui_campaign_capture" );
 	Cmd_RemoveCommand( "wui_server_ping_tick" );
 	Cmd_RemoveCommand( "wui_ingame_trace" );
 	Cmd_RemoveCommand( "wui_test_keydown" );
@@ -4319,6 +4444,7 @@ void WiredUI_Shutdown( void ) {
 	/* wuiAnim pool reset so a hot-reload re-creates anims from
 	 * fresh itemDef state instead of dangling target_ref pointers. */
 	WUI_AnimStopAll();
+	wired_reset_menu_motion();
 
 	/* the compositor arena now lives at
 	 * process scope (CL_Init / CL_Shutdown), so WiredUI_Shutdown — which runs
@@ -4328,6 +4454,28 @@ void WiredUI_Shutdown( void ) {
 	 * CL_Shutdown only. */
 
 	Com_Log( SEV_INFO, LOG_CH(ch_ui), "WiredUI: shutdown\n" );
+}
+
+#define WIRED_CAMPAIGN_START_MAP "e1m1"
+static char wired_campaign_saved_map[MAX_QPATH - 24];
+static qboolean wired_campaign_preview_load;
+
+static void wired_campaign_preview( qboolean load ) {
+	const char *map = load ? wired_campaign_saved_map : WIRED_CAMPAIGN_START_MAP;
+	const map_meta_t *meta = Maps_FindByName( map );
+	const char *title = meta && meta->longname[0] ? meta->longname : NULL;
+	char code[MAX_QPATH];
+	wuiStoreEntry_t *shot = WiredStore_Set( "campaign.levelshot" );
+
+	// The original BSP supplies a worldspawn title but has no arena metadata.
+	if ( !Q_stricmp( map, "e1m1" ) ) title = "The Slipgate Complex";
+	Q_strncpyz( code, map, sizeof( code ) );
+	Q_strupr( code );
+	wired_campaign_preview_load = load;
+	if ( shot ) shot->icon = re.RegisterShaderNoMip( va( "levelshots/%s", map ) );
+	WiredUI_StateSetInt( "ui_campaignHasShot", shot && shot->icon );
+	WiredUI_StateSetString( "ui_campaignCaption", title ? va( "%s  /  %s", load ? "LOAD GAME" : "NEW GAME", code ) : "LOAD GAME" );
+	WiredUI_StateSetString( "ui_campaignTitle", title ? title : code );
 }
 
 void WiredUI_TickFrame( int realtime ) {
@@ -4384,12 +4532,15 @@ void WiredUI_TickFrame( int realtime ) {
 	 * wui_initialized which stays qfalse server-side). */
 	WUI_AnimTick( realtime );
 
-	// attract scheduler tick + transition overlay draw
+	if ( wired_attract_idle( wui_menuStackDepth == 1 && !Q_stricmp( wui_menuStack[0], "main" ) &&
+		!WiredUI_HasActivePopup() && !(Key_GetCatcher() & KEYCATCH_MESSAGE) ) )
+		wired_pop_menu( qtrue );
 	/* Skip the reel entirely while its layer is paused. Hiding it was never
 	 * the expensive part — advancing the schedule and playing a demo behind
 	 * an opaque backdrop is, and that is the work `paused` exists to skip. */
 	if ( !WiredUI_LayerPaused( WUI_LAYER_BG_ATTRACT ) )
 		WiredAttract_Frame( realtime );
+	wired_menu_mix( qfalse );
 
 	// delayed screenshot — fire once after N seconds
 	if ( wired_screenshotDelay && wired_screenshotDelay->integer > 0 && !wui_screenshotTaken ) {
@@ -4435,6 +4586,16 @@ void WiredUI_TickFrame( int realtime ) {
 
 	if ( !menu ) {
 		return;
+	}
+
+	// Keep the last map visible over Back and the gap between buttons.
+	if ( !Q_stricmp( menu->name, "campaign" ) ) {
+		const wiredItemDef_t *focus = WiredUI_GetFocusedItem();
+		if ( focus && wired_campaign_preview_load && !Q_stricmp( focus->name, "btn_new" ) )
+			wired_campaign_preview( qfalse );
+		else if ( focus && !wired_campaign_preview_load && wired_campaign_saved_map[0] &&
+		          !Q_stricmp( focus->name, "btn_load" ) )
+			wired_campaign_preview( qtrue );
 	}
 
 	// auto-refresh server pings when server browser is visible
@@ -4959,7 +5120,7 @@ static const wiredHostSettingField_t wui_hostSettings[] = {
 	{ "ui_hostAllowVote", "g_allowvote", qtrue },
 	{ "ui_hostTeamPref", "g_localTeamPref", qtrue },
 	{ "ui_hostMapRotation", "g_maprotation", qfalse },
-	{ "ui_botCount", NULL, qfalse },
+	{ "ui_hostSkill", "g_skill", qfalse },
 	{ "ui_hostListed", NULL, qfalse },
 	{ NULL, NULL, qfalse }
 };
@@ -5080,31 +5241,33 @@ static void WiredScript_UpdateGameType( wiredMenuDef_t *menu, wiredItemDef_t *it
 
 // ── map pool helpers ──────────────────────────────────────────────────
 
+// Match G_PeekRotationMap's tokenization. The current map may be outside
+// the pool, in which case advancing from -1 starts at the first entry.
+static int wired_pool_index( const char *rotation, const char *mapName, int *count ) {
+	ComParser parser = { 0 };
+	int index = -1;
+	*count = 0;
+	while ( *count < 64 ) {
+		const char *token = COM_Parse( &parser, &rotation );
+		if ( !token[0] ) break;
+		if ( index < 0 && !Q_stricmp( token, mapName ) ) index = *count;
+		++*count;
+	}
+	return index;
+}
+
 void WiredUI_UpdateMapPoolButton( void ) {
 	char mapName[MAX_QPATH];
 	char rotation[1024];
-	char token[MAX_QPATH];
-	const char *p;
-	qboolean inPool = qfalse;
-	int count = 0;
+	int count;
 
 	WiredUI_StateGetString( "ui_selectedMap", mapName, sizeof( mapName ) );
 	WiredUI_GetMapRotation( rotation, sizeof( rotation ) );
-
-	p = rotation;
-	while ( *p ) {
-		int ti = 0;
-		while ( *p == ' ' ) p++;
-		if ( !*p ) break;
-		while ( *p && *p != ' ' && ti < (int)sizeof(token) - 1 ) token[ti++] = *p++;
-		token[ti] = '\0';
-		count++;
-		if ( mapName[0] && !Q_stricmp( token, mapName ) ) inPool = qtrue;
-	}
+	qboolean inPool = wired_pool_index( rotation, mapName, &count ) >= 0;
 
 	WiredUI_StateSetString( "ui_mapPoolAction", inPool ? "Remove from Pool" : "Add to Pool" );
 	WiredUI_StateSetString( "ui_mapPoolStatus", count > 0
-		? va( "^2%d maps in pool", count )
+		? va( "%d %s in pool", count, count == 1 ? "map" : "maps" )
 		: "Single map (no rotation)" );
 }
 
@@ -5299,23 +5462,15 @@ static void WiredScript_StartServer( wiredMenuDef_t *menu, wiredItemDef_t *item,
 	int minPlayers;
 	int teamPref;
 
-	// use first map from rotation pool if set, otherwise selected map
-	{
-		WiredUI_GetMapRotation( rotation, sizeof( rotation ) );
-		if ( rotation[0] ) {
-			// extract first map from rotation for initial launch
-			int k = 0;
-			const char *r = rotation;
-			while ( *r == ' ' ) r++;
-			while ( *r && *r != ' ' && k < (int)sizeof(mapName) - 1 ) mapName[k++] = *r++;
-			mapName[k] = '\0';
-			Cvar_Set( "g_maprotationIndex", "0" );
-		} else {
-			WiredUI_StateGetString( "ui_selectedMap", mapName, sizeof( mapName ) );
-		}
-	}
-	if ( !mapName[0] ) {
-		COM_WARN( LOG_CH(ch_ui), "WiredUI: no map selected\n" );
+	// Start the map shown in the preview. The pool only controls later rounds.
+	WiredUI_StateGetString( "ui_selectedMap", mapName, sizeof( mapName ) );
+	WiredUI_GetMapRotation( rotation, sizeof( rotation ) );
+	int poolCount;
+	int poolIndex = wired_pool_index( rotation, mapName, &poolCount );
+	fsResolvedResource_t resolved;
+	if ( !mapName[0] || strpbrk( mapName, ";\r\n\"" ) ||
+		 !FS_ResolveResource( va( "maps/%s.bsp", mapName ), &resolved ) ) {
+		COM_WARN( LOG_CH(ch_ui), "WiredUI: no playable map selected\n" );
 		return;
 	}
 
@@ -5333,6 +5488,13 @@ static void WiredScript_StartServer( wiredMenuDef_t *menu, wiredItemDef_t *item,
 	teamPref = WiredUI_ClampInt( WiredUI_StateGetInt( "ui_hostTeamPref" ), 0, 2 );
 	WiredUI_StateGetString( "ui_hostName", hostName, sizeof( hostName ) );
 
+	wired_server_restore_overrides();
+	Cvar_SetIntegerValue( "g_skill", WiredUI_ClampInt( WiredUI_StateGetInt( "ui_hostSkill" ), 1, 5 ) );
+	if ( Cvar_VariableIntegerValue( "g_gameflags" ) & GF_CAMPAIGN ) {
+		Cvar_SetIntegerValue( "g_gameflags", Cvar_VariableIntegerValue( "g_gameflags" ) & ~GF_CAMPAIGN );
+		Cvar_SetIntegerValue( "sv_cheats", 0 );
+	}
+	Cvar_Set( "g_resumeCampaign", "" );
 	Cvar_SetIntegerValue( "g_gametype", gameType );
 	Cvar_Set( "sv_hostname", hostName );
 	Cvar_SetIntegerValue( "sv_maxclients", maxClients );
@@ -5347,7 +5509,7 @@ static void WiredScript_StartServer( wiredMenuDef_t *menu, wiredItemDef_t *item,
 	Cvar_SetIntegerValue( "g_allowvote", WiredUI_StateGetInt( "ui_hostAllowVote" ) ? 1 : 0 );
 	Cvar_SetIntegerValue( "g_localTeamPref", teamPref );
 	Cvar_Set( "g_maprotation", rotation );
-	Cvar_SetIntegerValue( "g_maprotationIndex", 0 );
+	Cvar_SetIntegerValue( "g_maprotationIndex", poolCount ? poolIndex : 0 );
 
 	// server listing policy: private (unlisted) vs public (announced to masters).
 	// The server always runs in-process (the 'map' command below starts it);
@@ -5360,7 +5522,7 @@ static void WiredScript_StartServer( wiredMenuDef_t *menu, wiredItemDef_t *item,
 	WiredUI_CloseAllMenus();
 
 	// launch map — g_autoBots will handle bot population server-side
-	Cbuf_ExecuteText( EXEC_APPEND, va( "wait ; wait ; map %s\n", mapName ) );
+	Cbuf_ExecuteText( EXEC_INSERT, va( "map %s\n", mapName ) );
 
 	// team preference for human player in team modes
 	{
@@ -5575,6 +5737,169 @@ static void WiredScript_RunDemo( wiredMenuDef_t *menu, wiredItemDef_t *item, int
 		"WiredUI: queued validated demo playback name=%s\n", demoName );
 	WiredUI_CloseAllMenus();
 	Cbuf_ExecuteText( EXEC_INSERT, va( "demo_ui \"%s\"\n", demoName ) );
+}
+
+typedef struct {
+	char map[MAX_QPATH - 24], title[128], capture[MAX_QPATH];
+	int seconds;
+} wiredCampaignIndex_t;
+
+static char wired_last_capture[MAX_QPATH];
+
+// The first line alone is a valid legacy index. Never interpolate an
+// untrusted path or title into the command buffer.
+static qboolean wired_campaign_index( wiredCampaignIndex_t *slot ) {
+	char data[256];
+	fileHandle_t file;
+	int len = FS_Home_FOpenFileRead( "save/campaign.map", &file );
+	if ( !file ) return qfalse;
+	qboolean ok = len > 0 && len < sizeof( data ) && FS_Read( data, len, file ) == len;
+	FS_FCloseFile( file );
+	if ( !ok || memchr( data, 0, len ) ) return qfalse;
+	data[len] = 0;
+	memset( slot, 0, sizeof( *slot ) );
+	slot->seconds = -1;
+	char *info = strchr( data, '\n' );
+	if ( info ) *info++ = 0;
+	if ( !data[0] || strlen( data ) >= sizeof( slot->map ) ) return qfalse;
+	for ( const char *c = data; *c; ++c ) {
+		if ( !Q_isalpha( *c ) && !( *c >= '0' && *c <= '9' ) && *c != '_' ) return qfalse;
+	}
+	if ( !FS_FileExists( va( "save/campaign_%s.svg", data ) ) ) return qfalse;
+	Q_strncpyz( slot->map, data, sizeof( slot->map ) );
+	if ( info ) {
+		int seconds, stamp, tick;
+		char *title = strchr( info, '\n' );
+		if ( title ) *title++ = 0;
+		if ( sscanf( info, "%9d %10d %10d", &seconds, &stamp, &tick ) == 3 &&
+		     seconds >= 0 && stamp > 0 && tick >= 0 ) {
+			slot->seconds = seconds;
+			Com_sprintf( slot->capture, sizeof( slot->capture ), "thumb_campaign_%d_%d", stamp, tick );
+		}
+		if ( title ) {
+			Q_strncpyz( slot->title, title, sizeof( slot->title ) );
+			Q_CleanStr( slot->title );
+		}
+	}
+	return qtrue;
+}
+
+// Called only after the game commits a local snapshot. The pause menu has
+// closed by the time the renderer presents this frame.
+static void wired_campaign_capture( void ) {
+	wiredCampaignIndex_t slot;
+	if ( !clientActiveApp || clientActiveApp->state != CA_ACTIVE || !com_sv_running->integer ||
+	     !wired_campaign_index( &slot ) || !slot.capture[0] ||
+	     !strcmp( wired_last_capture, slot.capture ) ) return;
+	if ( wired_last_capture[0] )
+		FS_HomeRemove( va( "screenshots/%s.png", wired_last_capture ) );
+	Q_strncpyz( wired_last_capture, slot.capture, sizeof( wired_last_capture ) );
+	Cbuf_ExecuteText( EXEC_NOW, va( "screenshot %s png silent", slot.capture ) );
+}
+
+static void wired_campaign_card( const wiredCampaignIndex_t *slot ) {
+	wuiStoreEntry_t *image = WiredStore_Set( "campaign.capture" );
+	const map_meta_t *meta = Maps_FindByName( slot->map );
+	const char *title = slot->title[0] ? slot->title : meta && meta->longname[0] ? meta->longname : slot->map;
+	if ( !slot->title[0] && !Q_stricmp( slot->map, WIRED_CAMPAIGN_START_MAP ) ) title = "The Slipgate Complex";
+	Q_strncpyz( wired_last_capture, slot->capture, sizeof( wired_last_capture ) );
+	if ( image ) {
+		image->icon = 0;
+		if ( slot->capture[0] ) {
+			const char *path = va( "screenshots/%s.png", slot->capture );
+			if ( FS_FileExists( path ) ) image->icon = re.RegisterShaderNoMip( path );
+		}
+	}
+	WiredUI_StateSetInt( "ui_campaignImage", image && image->icon );
+	WiredUI_StateSetString( "ui_campaignChapter", title );
+	int t = slot->seconds;
+	WiredUI_StateSetString( "ui_campaignTime", t < 0 ? "" : va( "%02d:%02d:%02d", t/3600, t/60%60, t%60 ) );
+}
+
+static void wired_leave_game( wiredMenuDef_t *menu, wiredItemDef_t *item, int numArgs, const char **args ) {
+	// A multiplayer host may leave the match without shutting down the server.
+	qboolean local = com_sv_running && com_sv_running->integer &&
+		Cvar_VariableIntegerValue( "sv_maxclients" ) == 1 &&
+		( Cvar_VariableIntegerValue( "g_gameflags" ) & GF_CAMPAIGN ) &&
+		Cvar_VariableIntegerValue( "ui_localCampaign" );
+	Cbuf_ExecuteText( EXEC_INSERT, local ? "stopserver\n" : "disconnect\n" );
+}
+
+static void wired_preview_action( wiredMenuDef_t *menu, wiredItemDef_t *item, int numArgs, const char **args ) {
+	if ( numArgs && !Q_stricmp( args[0], "reset" ) ) wired_host_preview_reset();
+	else wired_host_preview_toggle();
+}
+
+// Choose the map in the filtered, sorted feeder after the host form loads
+// its settings. Only the draft changes here. StartServer owns the launch.
+static void wired_host_daily( wiredMenuDef_t *menu, wiredItemDef_t *item, int numArgs, const char **args ) {
+	char name[MAX_QPATH];
+	WiredUI_StateGetString( "ui_dailyMap", name, sizeof( name ) );
+	if ( !name[0] || !Maps_FindByName( name ) ) return;
+	WiredUI_StateSetInt( "ui_netGameType", 0 );
+	WiredUI_PushMenu( "startserver" );
+	menu = WiredUI_GetActiveMenu();
+	if ( !menu || Q_stricmp( menu->name, "startserver" ) ) return;
+	wiredItemDef_t *list = NULL;
+	for ( int i = 0; !list && i < menu->itemCount; ++i )
+		list = wui_find_item_recursive( menu->items[i], "maplist" );
+	if ( !list ) return;
+	int total = WiredUI_FeederCount( FEEDER_ALLMAPS );
+	for ( int row = 0; row < total; ++row ) {
+		const char *map = WiredUI_FeederItemText( FEEDER_ALLMAPS, row, 1 );
+		if ( !map || Q_stricmp( map, name ) ) continue;
+		list->listSelectedRow = row;
+		list->listScrollOffset = MAX( 0, row - 1 );
+		wui_set_focused( menu, list );
+		return;
+	}
+}
+
+static void wired_main_cards( wiredMenuDef_t *menu, wiredItemDef_t *item, int numArgs, const char **args ) {
+	wired_refresh_main_cards();
+}
+
+static void wired_campaign_menu( wiredMenuDef_t *menu, wiredItemDef_t *item, int numArgs, const char **args ) {
+	if ( numArgs && !Q_stricmp( args[0], "save" ) ) {
+		Cbuf_ExecuteText( EXEC_INSERT, "savecampaign\n" );
+		return;
+	}
+	if ( numArgs && Q_stricmp( args[0], "new" ) && Q_stricmp( args[0], "load" ) ) return;
+	char map[ MAX_QPATH - 24 ] = WIRED_CAMPAIGN_START_MAP;
+	qboolean resume = numArgs && !Q_stricmp( args[0], "load" );
+	if ( !numArgs || resume ) {
+		wiredCampaignIndex_t slot;
+		qboolean saved = wired_campaign_index( &slot );
+		if ( saved ) {
+			Q_strncpyz( map, slot.map, sizeof( map ) );
+			if ( !resume && menu && !Q_stricmp( menu->name, "main" ) ) wired_campaign_card( &slot );
+		}
+		WiredUI_StateSetInt( "ui_campaignSaved", saved );
+		WiredUI_StateSetString( "ui_campaignStatus", saved ? va( "Saved game: %s", map ) : "No saved game" );
+		if ( !resume || !saved ) {
+			Q_strncpyz( wired_campaign_saved_map, saved ? map : "", sizeof( wired_campaign_saved_map ) );
+			if ( menu && !Q_stricmp( menu->name, "campaign" ) ) wired_campaign_preview( qfalse );
+			return;
+		}
+	}
+	fsResolvedResource_t resolved;
+	if ( !FS_ResolveResource( va( "maps/%s.bsp", map ), &resolved ) ) {
+		WiredUI_StateSetString( "ui_campaignStatus", va( "Map unavailable: %s", map ) );
+		return;
+	}
+	wired_server_override( "sv_hostListed", "0" );
+	wired_server_override( "sv_maxclients", "1" );
+	wired_server_override( "sv_cheats", "1" );
+	wired_server_override( "g_gameflags", va( "%d", GF_CAMPAIGN ) );
+	wired_server_override( "g_gametype", "0" );
+	wired_server_override( "g_autoBots", "0" );
+	wired_server_override( "g_minPlayers", "0" );
+	wired_server_override( "g_scorelimit", "0" );
+	wired_server_override( "g_timelimit", "0" );
+	wired_server_override( "g_maprotation", "" );
+	wired_server_override( "g_resumeCampaign", resume ? map : "" );
+	WiredUI_CloseAllMenus();
+	Cbuf_ExecuteText( EXEC_INSERT, va( "map %s\n", map ) );
 }
 
 static void WiredScript_LoadDemos( wiredMenuDef_t *menu, wiredItemDef_t *item,
@@ -5896,6 +6221,11 @@ static const wiredUiScriptEntry_t wiredUiScripts[] = {
 	{ "rundemo",          WiredScript_RunDemo },
 	{ "RunMod",           WiredScript_RunMod },
 	{ "runmod",           WiredScript_RunMod },
+	{ "MainCards",        wired_main_cards },
+	{ "HostDaily",        wired_host_daily },
+	{ "HostPreview",      wired_preview_action },
+	{ "Campaign",         wired_campaign_menu },
+	{ "LeaveGame",        wired_leave_game },
 	{ "LoadDemos",        WiredScript_LoadDemos },
 	{ "LoadMods",         NULL },
 	{ "LoadMovies",       NULL },
@@ -6153,6 +6483,7 @@ static void WiredUI_RunScript( wiredMenuDef_t *menu, wiredItemDef_t *item, const
 void WiredUI_PushMenu( const char *name ) {
 	if ( !name || !name[0] ) return;
 
+	if ( !Q_stricmp(name,"lighteditor") ) wired_light_open();
 	// check if menu exists
 	if ( !WiredUI_FindMenu( name ) ) {
 		COM_WARN( LOG_CH(ch_ui), "WiredUI: cannot open menu '%s' — not found (loaded %d menus)\n", name, WiredUI_GetMenuCount() );
@@ -6236,7 +6567,7 @@ void WiredUI_PushMenu( const char *name ) {
 	wui_tooltipStartTime = 0;
 	wui_tooltipFocusItem = -1;
 	WiredUI_CloseMultiDropdown();
-	if ( wui_sfxMenuOpen ) S_StartLocalSound( wui_sfxMenuOpen, CHAN_LOCAL_SOUND );
+	wired_menu_sound( WIRED_CUE_OPEN );
 
 	// reset fade animation for the new menu
 	{
@@ -6292,6 +6623,10 @@ void WiredUI_PushMenu( const char *name ) {
 }
 
 void WiredUI_PopMenu( void ) {
+	wired_pop_menu( qfalse );
+}
+
+static void wired_pop_menu( qboolean idle ) {
 	WiredUI_ResetListboxDoubleClick( "pop" );
 	WiredUI_ReleaseCompositorPointer( "pop" );
 	if ( wui_menuStackDepth <= 0 ) {
@@ -6339,7 +6674,7 @@ void WiredUI_PopMenu( void ) {
 	wui_tooltipStartTime = 0;
 	wui_tooltipFocusItem = -1;
 	WiredUI_CloseMultiDropdown();
-	if ( wui_sfxMenuClose ) S_StartLocalSound( wui_sfxMenuClose, CHAN_LOCAL_SOUND );
+	if ( !idle ) wired_menu_sound( WIRED_CUE_BACK );
 
 	/* WiredUI F4 (return-focus): restore the control that had focus on the menu
 	 * we just uncovered — the caret returns to the button/row that opened the
@@ -6381,7 +6716,7 @@ void WiredUI_PopMenu( void ) {
 			Key_SetCatcher( Key_GetCatcher() | KEYCATCH_UI );
 			Cvar_Set( "cl_paused", "1" );
 		}
-		else if ( wui_activeMenu == UIMENU_MAIN && CL_ActiveApp()->state == CA_DISCONNECTED ) {
+		else if ( (wui_activeMenu == UIMENU_MAIN || idle) && CL_ActiveApp()->state == CA_DISCONNECTED ) {
 			// Reaching depth 0 with main as the active root means MAIN ITSELF was
 			// just dismissed — main is now a real depth-1 stack entry (see the
 			// SetActiveMenu(MAIN) promotion), so a sub-menu pop lands at depth>=1 and
@@ -6399,10 +6734,13 @@ void WiredUI_PopMenu( void ) {
 			// was up, so returning to it warrants a fresh demo. (Contrast: closing
 			// the console over attract does NOT restart — attract kept running under
 			// the console the whole time; see cl_keys.c K_CONSOLE handling.)
-			Cbuf_ExecuteText( EXEC_APPEND, "attract_restart\n" );
+			WiredAttract_Start();
 		}
-		// (in-game root without the disconnected guard: main menu is not a valid
-		//  root while connected, so no other close path is needed.)
+		else if ( wui_activeMenu == UIMENU_NONE ) {
+			// A standalone dialog can be the only owner above the attract reel.
+			// Leaving the UI catcher set here swallows the next promotion key.
+			Key_SetCatcher( Key_GetCatcher() & ~KEYCATCH_UI );
+		}
 	}
 
 	Com_Log( SEV_DEBUG, LOG_CH(ch_ui), "WiredUI: pop menu (depth %d)\n", wui_menuStackDepth );
@@ -6712,6 +7050,7 @@ static wiredItemDef_t *wui_find_item_at_cursor_recursive(
 	 * the flex-container 0,0 case which the Clay compositor hover
 	 * path covers via Clay_GetPointerOverIds). */
 	if ( ( item->isFlexContainer || item->childCount > 0 ) && !item->action[0] ) {
+		if ( !WiredUI_ItemShouldRender( item ) ) return NULL;
 		for ( i = item->childCount - 1; i >= 0; i-- ) {
 			wiredItemDef_t *hit = wui_find_item_at_cursor_recursive(
 				item->children[ i ], cx, cy, sy, clipTop, clipBottom );
@@ -6799,7 +7138,7 @@ static void wui_listbox_set_selection( wiredItemDef_t *item, int sel )
 	if ( sel != item->listSelectedRow ) {
 		item->listSelectedRow = sel;
 		WiredUI_FeederSelection( (int)item->feeder, sel );
-		if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+		wired_menu_sound( WIRED_CUE_FOCUS );
 	}
 
 	/* keep the selection visible: scroll if it left the window */
@@ -6880,6 +7219,7 @@ void WiredUI_KeyEvent( int key, qboolean down ) {
 
 	// notify attract scheduler — any key stops attract
 	if ( down ) WiredAttract_NoteInput( key );
+	if ( wired_light_key(key,down) ) return;
 
 	/* forward mouse-button + wheel +
 	 * Tab events to the compositor's hit-test layer so it can track down-
@@ -6890,6 +7230,14 @@ void WiredUI_KeyEvent( int key, qboolean down ) {
 	if ( key == K_MOUSE1 ) {
 		(void) WiredUI_CompositorMouseButton( down );
 		wui_compositorPointerDown = down;
+		if ( !down ) {
+			wui_spinnerHoldItem = NULL;
+			wui_spinnerHoldDir = 0;
+			if ( wui_ix.pressKey == key ) {
+				wui_ix.pressTarget = NULL;
+				wui_ix.pressKey = 0;
+			}
+		}
 	} else if ( down && key == K_MWHEELUP ) {
 		/* Consume the wheel when it lands on a scroll viewport so it scrolls
 		 * the content instead of falling through to legacy menu nav. */
@@ -6928,31 +7276,21 @@ void WiredUI_KeyEvent( int key, qboolean down ) {
 			return;
 		}
 
-		if ( key == K_MWHEELUP ) {
-			if ( wui_multiDropdownScroll > 0 ) wui_multiDropdownScroll--;
-			return;
-		}
-		if ( key == K_MWHEELDOWN ) {
-			int maxScroll = opts.count - visibleRows;
-			if ( maxScroll < 0 ) maxScroll = 0;
-			if ( wui_multiDropdownScroll < maxScroll ) wui_multiDropdownScroll++;
+		if ( key == K_MWHEELUP || key == K_MWHEELDOWN ) {
+			int previous = wui_multiDropdownScroll;
+			wui_multiDropdownScroll = Com_Clampi( 0, opts.count - visibleRows,
+				previous + ( key == K_MWHEELUP ? -1 : 1 ) );
+			if ( previous != wui_multiDropdownScroll )
+				wui_multiDropdownHover = wired_dropdown_hit( ddX, ddY, ddW, ddH, rowH, visibleRows );
 			return;
 		}
 
-		if ( key == K_UPARROW || key == K_KP_UPARROW ) {
+		if ( key == K_UPARROW || key == K_KP_UPARROW || key == K_DOWNARROW || key == K_KP_DOWNARROW ) {
+			int step = ( key == K_UPARROW || key == K_KP_UPARROW ) ? -1 : 1;
 			if ( wui_multiDropdownHover < 0 ) wui_multiDropdownHover = 0;
-			wui_multiDropdownHover = ( wui_multiDropdownHover - 1 + opts.count ) % opts.count;
-			if ( wui_multiDropdownHover < wui_multiDropdownScroll ) {
-				wui_multiDropdownScroll = wui_multiDropdownHover;
-			}
-			return;
-		}
-		if ( key == K_DOWNARROW || key == K_KP_DOWNARROW ) {
-			if ( wui_multiDropdownHover < 0 ) wui_multiDropdownHover = 0;
-			wui_multiDropdownHover = ( wui_multiDropdownHover + 1 ) % opts.count;
-			if ( wui_multiDropdownHover >= wui_multiDropdownScroll + visibleRows ) {
-				wui_multiDropdownScroll = wui_multiDropdownHover - visibleRows + 1;
-			}
+			wui_multiDropdownHover = ( wui_multiDropdownHover + step + opts.count ) % opts.count;
+			wui_multiDropdownScroll = Com_Clampi( wui_multiDropdownHover - visibleRows + 1,
+				wui_multiDropdownHover, wui_multiDropdownScroll );
 			return;
 		}
 
@@ -6974,15 +7312,11 @@ void WiredUI_KeyEvent( int key, qboolean down ) {
 			srcRect.w = wui_multiDropdownItem->resolvedRect.w;
 			srcRect.h = wui_multiDropdownItem->resolvedRect.h;
 
-			if ( wui_cursorX >= ddX && wui_cursorX < ddX + ddW &&
-			     wui_cursorY >= ddY && wui_cursorY < ddY + ddH ) {
-				int row = (int)( ( wui_cursorY - ddY ) / rowH );
-				int idx = wui_multiDropdownScroll + row;
-				if ( idx >= 0 && idx < opts.count ) {
-					WiredUI_SetMultiOptionByIndex( wui_multiDropdownItem, &opts, idx );
-					if ( wui_multiDropdownItem->action[0] ) {
-						WiredUI_RunScript( menu, wui_multiDropdownItem, wui_multiDropdownItem->action );
-					}
+			int idx = wired_dropdown_hit( ddX, ddY, ddW, ddH, rowH, visibleRows );
+			if ( idx >= 0 ) {
+				WiredUI_SetMultiOptionByIndex( wui_multiDropdownItem, &opts, idx );
+				if ( wui_multiDropdownItem->action[0] ) {
+					WiredUI_RunScript( menu, wui_multiDropdownItem, wui_multiDropdownItem->action );
 				}
 				WiredUI_CloseMultiDropdown();
 				return;
@@ -7267,16 +7601,6 @@ password_edit_pointer_fallthrough:
 		if ( wui_listScrollDragItem ) wui_listScrollDragItem = NULL;
 	}
 
-	// spinner click-and-hold: release ends the auto-repeat + clears press paint
-	if ( !down && ( key == K_MOUSE1 ) && wui_spinnerHoldItem ) {
-		wui_spinnerHoldItem = NULL;
-		wui_spinnerHoldDir  = 0;
-		if ( wui_ix.pressTarget && wui_ix.pressKey == K_MOUSE1 ) {
-			wui_ix.pressTarget = NULL;
-			wui_ix.pressKey    = 0;
-		}
-	}
-
 	// only process key-down for most actions
 	if ( !down ) return;
 
@@ -7391,6 +7715,12 @@ password_edit_pointer_fallthrough:
 				break;
 			}
 
+			if ( key == K_MOUSE1 ) {
+				wui_ix.pressTarget = focusedItem;
+				wui_ix.pressKey = key;
+			}
+			if ( focusedItem->type != ITEM_TYPE_LISTBOX ) wired_menu_sound( WIRED_CUE_ACTION );
+
 			// EDITFIELD items: click to start editing
 			if ( ( focusedItem->type == ITEM_TYPE_EDITFIELD || focusedItem->type == ITEM_TYPE_NUMERICFIELD )
 			     && focusedItem->cvar[0] ) {
@@ -7423,7 +7753,7 @@ password_edit_pointer_fallthrough:
 						(int)focusedItem->feeder, focusedItem->listSelectedRow );
 					if ( focusedItem->action[0]
 					     && ( key == K_ENTER || key == K_KP_ENTER ) ) {
-						if ( wui_sfxAction ) S_StartLocalSound( wui_sfxAction, CHAN_LOCAL_SOUND );
+						wired_menu_sound( WIRED_CUE_ACTION );
 						WiredUI_RunScript( menu, focusedItem, focusedItem->action );
 					}
 					break;
@@ -7491,7 +7821,7 @@ password_edit_pointer_fallthrough:
 							int hcol = WiredUI_ListboxHeaderColumnAtX( focusedItem,
 							                                           listAbsX, listW, wui_cursorX );
 							if ( hcol >= 0 ) {
-								if ( wui_sfxAction ) S_StartLocalSound( wui_sfxAction, CHAN_LOCAL_SOUND );
+								wired_menu_sound( WIRED_CUE_ACTION );
 								/* MapSort/ServerSort are WiredUI script commands (not console
 								 * cmds), so dispatch through the wui script runner. */
 								WiredUI_RunScript( menu, focusedItem,
@@ -7574,7 +7904,7 @@ password_edit_pointer_fallthrough:
 					WiredUI_ResetListboxDoubleClick( "invalid-row" );
 				}
 				if ( focusedItem->action[0] && ( key == K_MOUSE1 || key == K_ENTER || key == K_KP_ENTER ) ) {
-					if ( wui_sfxAction ) S_StartLocalSound( wui_sfxAction, CHAN_LOCAL_SOUND );
+					wired_menu_sound( WIRED_CUE_ACTION );
 					WiredUI_RunScript( menu, focusedItem, focusedItem->action );
 				}
 				break;
@@ -7677,7 +8007,7 @@ password_edit_pointer_fallthrough:
 							}
 						} else {
 							// right-click / enter / kp_enter: step value
-							float val = atof( cvarBuf );
+							float val = wired_slider_value( focusedItem, cvarBuf );
 							float step = ( focusedItem->sliderData.maxVal - focusedItem->sliderData.minVal ) / 20.0f;
 							if ( step < 0.01f ) step = 0.01f;
 							if ( key == K_MOUSE2 ) step = -step;
@@ -7824,6 +8154,28 @@ password_edit_pointer_fallthrough:
 				}
 				break;
 			}
+			// A horizontal step stays on the same visible row, even when the
+			// two buttons live inside separate layout containers.
+			if ( focusedItem && focusedItem->type == ITEM_TYPE_BUTTON && focusedItem->motion == WIRED_MOTION_ROW ) {
+				wiredItemDef_t *flat[128], *next = NULL;
+				int count, dir = ( key == K_LEFTARROW || key == K_KP_LEFTARROW ) ? -1 : 1;
+				wuiPixelRect_t box = focusedItem->resolvedRect;
+				wui_collect_focusable( menu, flat, ARRAY_LEN( flat ), &count );
+				for ( int i = 0; i < count; ++i ) {
+					wiredItemDef_t *candidate = flat[i];
+					wuiPixelRect_t other = candidate->resolvedRect;
+					if ( candidate->type != ITEM_TYPE_BUTTON || candidate->motion != WIRED_MOTION_ROW ||
+					     other.w <= 0 || other.y != box.y || (other.x - box.x) * dir <= 0 ) continue;
+					if ( !next || (other.x - next->resolvedRect.x) * dir < 0 ) next = candidate;
+				}
+				if ( next ) {
+					wui_set_focused( menu, next );
+					wui_focusFromMouse = qfalse;
+					wui_ix.focusFromKeyboard = qtrue;
+					wired_menu_sound( WIRED_CUE_FOCUS );
+				}
+				break;
+			}
 			if ( focusedItem && focusedItem->type == ITEM_TYPE_LISTBOX
 			     && focusedItem->horizontalScroll && focusedItem->feeder != 0 ) {
 				/* horizontal listbox: left/right moves the selection.
@@ -7845,7 +8197,7 @@ password_edit_pointer_fallthrough:
 				if ( sel != focusedItem->listSelectedRow ) {
 					focusedItem->listSelectedRow = sel;
 					WiredUI_FeederSelection( (int)focusedItem->feeder, sel );
-					if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+					wired_menu_sound( WIRED_CUE_FOCUS );
 				}
 
 				/* keep the selection visible: scroll if it left the window */
@@ -7865,7 +8217,7 @@ password_edit_pointer_fallthrough:
 				WiredUI_StateGetString( focusedItem->cvar, cvarBuf, sizeof( cvarBuf ) );
 
 				if ( focusedItem->type == ITEM_TYPE_SLIDER ) {
-					float val = atof( cvarBuf );
+					float val = wired_slider_value( focusedItem, cvarBuf );
 					float step = ( focusedItem->sliderData.maxVal - focusedItem->sliderData.minVal ) / 20.0f;
 					if ( step < 0.01f ) step = 0.01f;
 					val += step * dir;
@@ -7958,7 +8310,7 @@ password_edit_pointer_fallthrough:
 				if ( sel != focusedItem->listSelectedRow ) {
 					focusedItem->listSelectedRow = sel;
 					WiredUI_FeederSelection( (int)focusedItem->feeder, sel );
-					if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+					wired_menu_sound( WIRED_CUE_FOCUS );
 				}
 				/* keep selection visible */
 				if ( sel < focusedItem->listScrollOffset ) {
@@ -7977,11 +8329,11 @@ password_edit_pointer_fallthrough:
 				if ( key == K_HOME ) {
 					WiredUI_StateSetString( focusedItem->cvar,
 						va( "%g", focusedItem->sliderData.minVal ) );
-					if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+					wired_menu_sound( WIRED_CUE_FOCUS );
 				} else if ( key == K_END ) {
 					WiredUI_StateSetString( focusedItem->cvar,
 						va( "%g", focusedItem->sliderData.maxVal ) );
-					if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+					wired_menu_sound( WIRED_CUE_FOCUS );
 				}
 			}
 			else if ( focusedItem && focusedItem->type == ITEM_TYPE_SPINNER
@@ -7991,10 +8343,10 @@ password_edit_pointer_fallthrough:
 				 * All routes share WiredUI_Spinner* so keyboard/button/wheel agree. */
 				if ( key == K_HOME ) {
 					WiredUI_SpinnerSetExtreme( focusedItem, qfalse );
-					if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+					wired_menu_sound( WIRED_CUE_FOCUS );
 				} else if ( key == K_END ) {
 					WiredUI_SpinnerSetExtreme( focusedItem, qtrue );
-					if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+					wired_menu_sound( WIRED_CUE_FOCUS );
 				} else if ( key == K_PGUP ) {
 					WiredUI_SpinnerAdjust( focusedItem, +1, 10.0f );
 				} else if ( key == K_PGDN ) {
@@ -8047,7 +8399,7 @@ password_edit_pointer_fallthrough:
 				wui_set_focused( menu, flat[ target ] );
 				wui_focusFromMouse = qfalse;
 				wui_ix.focusFromKeyboard = qtrue;   /* keyboard nav => draw ring */
-				if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+				wired_menu_sound( WIRED_CUE_FOCUS );
 			}
 			break;
 
@@ -8089,7 +8441,7 @@ password_edit_pointer_fallthrough:
 				wui_set_focused( menu, flat[ target ] );
 				wui_focusFromMouse = qfalse;
 				wui_ix.focusFromKeyboard = qtrue;   /* keyboard nav => draw ring */
-				if ( wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+				wired_menu_sound( WIRED_CUE_FOCUS );
 			}
 			break;
 	}
@@ -8125,6 +8477,7 @@ void WiredUI_MouseEvent( float dx, float dy ) {
 	 * — the compositor's tracking runs in parallel with the legacy focus
 	 * machinery below. */
 	WiredUI_CompositorPointerMoved( wui_cursorX, wui_cursorY );
+	if ( wired_light_mouse() ) return;
 
 	/* scrollbar thumb drag: while a thumb is held, map the cursor Y to the
 	 * scroll position and skip focus/hover churn (mirrors the slider-drag early
@@ -8212,16 +8565,7 @@ void WiredUI_MouseEvent( float dx, float dy ) {
 			WiredUI_CloseMultiDropdown();
 		} else if ( WiredUI_GetMultiDropdownRect( menu, wui_multiDropdownItem, &opts,
 			&ddX, &ddY, &ddW, &ddH, &rowH, &visibleRows ) ) {
-			if ( wui_cursorX >= ddX && wui_cursorX < ddX + ddW &&
-			     wui_cursorY >= ddY && wui_cursorY < ddY + ddH ) {
-				int row = (int)( ( wui_cursorY - ddY ) / rowH );
-				int idx = wui_multiDropdownScroll + row;
-				if ( idx >= 0 && idx < opts.count ) {
-					wui_multiDropdownHover = idx;
-				}
-			} else {
-				wui_multiDropdownHover = -1;
-			}
+			wui_multiDropdownHover = wired_dropdown_hit( ddX, ddY, ddW, ddH, rowH, visibleRows );
 		}
 		/* The dropdown is MODAL: while it is open it captures the pointer.
 		 * The main settings panels still run their own Clay_SetPointerState +
@@ -8254,6 +8598,11 @@ void WiredUI_MouseEvent( float dx, float dy ) {
 		extern const wiredItemDef_t *WiredUI_CompositorHoveredItem( void );
 		extern uint32_t WiredUI_CompositorGetHoveredId( void );
 		const wiredItemDef_t *clayHit = WiredUI_CompositorHoveredItem();
+		// Clay reports the preceding pointer sample. For navigation rows use the
+		// current cursor against the last completed layout, including group gates.
+		wiredItemDef_t *row = WiredUI_FindItemAtCursor( menu, wui_cursorX, wui_cursorY );
+		if ( row && row->motion == WIRED_MOTION_ROW ) clayHit = row;
+		else if ( clayHit && clayHit->motion == WIRED_MOTION_ROW ) clayHit = NULL;
 		newHover = NULL;
 		/* Clay returns whatever element sits topmost under the cursor —
 		 * including pure layout containers (cards, rails, top/bottom bars)
@@ -8276,7 +8625,7 @@ void WiredUI_MouseEvent( float dx, float dy ) {
 			 * resolvedRect.{x,y} diverge from where Clay actually paints them
 			 * (same divergence the dropdown-anchor fix documents), so the
 			 * highlight landed one row off from the cursor. */
-			newHover = WiredUI_FindItemAtCursor( menu, wui_cursorX, wui_cursorY );
+			newHover = row;
 			if ( newHover && !WiredUI_ItemAcceptsMouseHover( newHover ) ) {
 				newHover = NULL;
 			}
@@ -8338,7 +8687,7 @@ void WiredUI_MouseEvent( float dx, float dy ) {
 				if ( menu->items[ i ] == newHover ) { wui_focusItem = i; break; }
 			}
 		}
-		if ( newHover && wui_sfxFocus ) S_StartLocalSound( wui_sfxFocus, CHAN_LOCAL_SOUND );
+		if ( newHover ) wired_menu_sound( WIRED_CUE_FOCUS );
 	}
 }
 

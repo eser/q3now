@@ -28,6 +28,7 @@ struct ProductMaterialFactors
     float4 beamEndColor;
     float4 beamScaleOffset;
     uint4 beamFlags;
+    float4 directLights[12];
 };
 
 struct spvDescriptorSetBuffer2
@@ -71,16 +72,16 @@ vertex main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBu
     out.lightmapCoord = in.in_lightmap_coord;
     out.color = in.in_color;
     bool _118 = productDraw.atmosphereHeightSky.w < 0.5;
-    bool _128;
+    bool _130;
     if (_118)
     {
-        _128 = (*spvDescriptorSet2.productMaterial).beamFlags.x != 0u;
+        _130 = (*spvDescriptorSet2.productMaterial).beamFlags.x != 0u;
     }
     else
     {
-        _128 = _118;
+        _130 = _118;
     }
-    if (_128)
+    if (_130)
     {
         out.color = mix((*spvDescriptorSet2.productMaterial).beamStartColor, (*spvDescriptorSet2.productMaterial).beamEndColor, float4(in.in_tex_coord.x));
         out.texCoord = (in.in_tex_coord * (*spvDescriptorSet2.productMaterial).beamScaleOffset.xy) + (*spvDescriptorSet2.productMaterial).beamScaleOffset.zw;

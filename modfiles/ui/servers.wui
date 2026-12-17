@@ -41,7 +41,7 @@ menuDef {
 			padding 0.006 $content_padding_x
 			textalign 0
 			font $font_mono 10
-			forecolor $boneDim
+			forecolor $menu_muted
 			cvar "cl_motdString"
 			decoration
 			visible 1
@@ -124,7 +124,7 @@ menuDef {
 					text "Apply Filter"
 					textalign 1
 					font $font_sans 13
-					forecolor $boneDim
+					forecolor $menu_muted
 					forecolor.active $accent
 					visible 1
 					grow 0
@@ -203,7 +203,7 @@ menuDef {
 					text "Last refreshed"
 					textalign 2
 					font $font_mono 10
-					forecolor $boneDim
+					forecolor $menu_muted
 					decoration
 					visible 1
 				}
@@ -251,7 +251,7 @@ menuDef {
 					grow 1
 					font $font_sans 12
 					forecolor $bone
-					backcolor $panelDeep
+					backcolor $menu_surface
 					style 1
 					feeder "servers"
 					elementheight 24
@@ -276,10 +276,10 @@ menuDef {
 				height FIT
 				padding 0.005 0
 
-				QW_BUTTON("btn_specify", "Specify...", $boneDim, { open "specifyserver" scene }, 0.12)
-				QW_BUTTON("btn_info", "Server Info", $boneDim, { serverstatusopen }, 0.13)
+				QW_BUTTON("btn_specify", "Specify...", $menu_muted, { open "specifyserver" scene }, 0.12)
+				QW_BUTTON("btn_info", "Server Info", $menu_muted, { serverstatusopen }, 0.13)
 				QW_FOOTER_SPACER
-				QW_BUTTON("btn_cancel", "Cancel", $boneDim, { close ; open "main" scene }, 0.10)
+				QW_BUTTON("btn_cancel", "Cancel", $menu_muted, { close ; open "main" scene }, 0.10)
 				QW_BUTTON("btn_connect", "Connect", $accent, { joinserver }, 0.12)
 			}
 		}

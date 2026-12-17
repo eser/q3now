@@ -170,8 +170,9 @@ const layout = {
   right: [contentPadding[1], topBarHeight + contentPadding[0],
     size(right, "width", "vw", "right width")]
 };
-const cardNames = ["card_profile", "card_last_match", "card_global_feed", "card_arena"];
-const cards = cardNames.map(name => {
+const cardNames = [...right.matchAll(/\bname\s+"(card_[^"]+)"/g)].map(match => match[1]);
+// The web preview has no game store to evaluate conditional cards.
+const cards = cardNames.filter(name => !/\bstateTest\b/.test(namedBlock(menuSource, name))).map(name => {
   const block = namedBlock(menuSource, name);
   const lines = [...block.matchAll(/\btext\s+"([^"]+)"/g)]
     .map(match => {

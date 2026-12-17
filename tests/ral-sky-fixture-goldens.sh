@@ -50,7 +50,7 @@ for backend in $BACKENDS; do
     cfg="$home/base/capture.cfg"
     printf '%s\n' 'set sv_cheats 1' 'set sv_pure 0' 'set g_spawnProtect 0' 'set fixedtime 8' 'set r_pinShaderTime 1.0' 'set r_pinFrameTime 0' \
       'set r_textureMode GL_LINEAR_MIPMAP_LINEAR' 'set r_ext_texture_filter_anisotropic 1' 'set r_ext_max_anisotropy 8' \
-      "set g_envSkyMode $mode" "set g_envWeather $weather" "set g_envSunElevation $elevation" 'set r_particles 1' 'set r_atmosphericGPU 1' 'set cg_draw2D 0' 'set cg_drawGun 0' \
+      "set g_envSkyMode $mode" "set g_envWeather $weather" "set g_envSunElevation $elevation" 'set r_particles 1' 'set r_atmosphericGPU 1' 'set cg_drawHUD 0' 'set cg_drawGun 0' \
       'set s_volume 0' 'set con_notifytime 0' "map $MAP" 'waitForMap' 'wait 60' "set g_envSkyMode $mode" "set g_envWeather $weather" "set g_envSunElevation $elevation" 'wait 300' \
       'cmd noclip' 'wait 20' "cmd setviewpos $X $Y $Z $YAW $PITCH" 'wait 60' "cmd setviewpos $X $Y $Z $YAW $PITCH" 'wait 60' 'set r_pinFrameTime 1.0' 'wait 40' \
       'cvarlist r_skyPhysicalBlend' "screenshot ${tag} png silent" 'wait 30' 'quit' > "$cfg"

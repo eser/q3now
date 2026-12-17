@@ -36,6 +36,7 @@ static cvar_t *ui_palette_accent_cvar;
  * the pointer; both arrays are file-static so they outlive the register
  * call without copy. */
 static const char *s_palette_modes[]   = { "dark", "light", NULL };
+#define WIRED_DEFAULT_ACCENT "blood"
 static const char *s_palette_accents[] = { "amber", "blood", "toxic", "cyan", "violet", NULL };
 
 static void wired_palette_on_change( cvar_t *self ) {
@@ -56,7 +57,7 @@ void WiredPalette_ApplyOverlays( void ) {
 	if ( !s_palette_init_complete ) return;
 
 	mode   = ui_palette_mode_cvar   ? ui_palette_mode_cvar->string   : "dark";
-	accent = ui_palette_accent_cvar ? ui_palette_accent_cvar->string : "amber";
+	accent = ui_palette_accent_cvar ? ui_palette_accent_cvar->string : WIRED_DEFAULT_ACCENT;
 
 	Com_sprintf( path, sizeof( path ), "ui/themes/%s/_tokens.wui", mode );
 	if ( !WiredUI_LoadMenuFile( path ) ) {
@@ -74,7 +75,7 @@ void WiredPalette_ApplyOverlays( void ) {
 
 void WiredPalette_Reload( void ) {
 	const char *mode   = ui_palette_mode_cvar   ? ui_palette_mode_cvar->string   : "dark";
-	const char *accent = ui_palette_accent_cvar ? ui_palette_accent_cvar->string : "amber";
+	const char *accent = ui_palette_accent_cvar ? ui_palette_accent_cvar->string : WIRED_DEFAULT_ACCENT;
 
 	WiredPalette_ApplyOverlays();
 
@@ -130,7 +131,7 @@ void WiredPalette_Init( void ) {
 		"UI palette mode: dark or light", s_palette_modes,
 		wired_palette_on_change );
 	static const cvarDesc_t d_accent = CVAR_ENUM_CB(
-		"ui_palette_accent", "amber", CVAR_ARCHIVE,
+		"ui_palette_accent", WIRED_DEFAULT_ACCENT, CVAR_ARCHIVE,
 		"UI palette accent: amber, blood, toxic, cyan, violet", s_palette_accents,
 		wired_palette_on_change );
 
@@ -150,7 +151,7 @@ const char *WiredPalette_CurrentMode( void ) {
 }
 
 const char *WiredPalette_CurrentAccent( void ) {
-	return ui_palette_accent_cvar ? ui_palette_accent_cvar->string : "amber";
+	return ui_palette_accent_cvar ? ui_palette_accent_cvar->string : WIRED_DEFAULT_ACCENT;
 }
 
 #endif /* FEAT_WIRED_UI */

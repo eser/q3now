@@ -209,6 +209,8 @@ void CG_ParseServerinfo( void ) {
 	cgs.scorelimit = atoi( Info_ValueForKey( info, "g_scorelimit" ) );
 	cgs.timelimit = atoi( Info_ValueForKey( info, "g_timelimit" ) );
 	cgs.maxclients = atoi( Info_ValueForKey( info, "sv_maxclients" ) );
+	trap_Cvar_Set( "ui_localCampaign", cgs.localServer && cgs.maxclients == 1 &&
+		( cgs.gameflags & GF_CAMPAIGN ) ? "1" : "0" );
 	mapname = Info_ValueForKey( info, "mapname" );
 	Com_sprintf( cgs.mapname, sizeof( cgs.mapname ), "maps/%s.bsp", mapname );
 #if FEAT_ATMOSPHERIC

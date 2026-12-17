@@ -24,7 +24,7 @@ cvars:
   s_initsound: 0
   r_brightness: 1
   r_tonemap: 1
-  # cg_draw2D 1 / cg_drawFPS 1 etc. could be pinned here if a specific HUD
+  # cg_drawHUD 1 / cg_drawFPS 1 etc. could be pinned here if a specific HUD
   # element needs to be guaranteed visible at the captured frame.
 
 map: arena1             # load the level (renderdoccmd: `+map arena1`)

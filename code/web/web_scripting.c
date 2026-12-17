@@ -133,6 +133,10 @@ const char *WiredL10n_Get( const char *key ) {
 void WiredAttract_LuaInit( void ) {}
 void WiredAttract_Init( void ) {}
 void WiredAttract_Shutdown( void ) {}
+qboolean wired_attract_idle( qboolean mainReady ) { (void)mainReady; return qfalse; }
+float wired_idle_opacity( void ) { return 1; }
+float wired_reel_opacity( void ) { return 1; }
+float wired_reel_crop( void ) { return 0; }
 void WiredAttract_Frame( int msec ) { (void)msec; }
 void WiredAttract_NoteInput( int key ) { (void)key; }
 void WiredAttract_NoteMouse( int dx, int dy ) { (void)dx; (void)dy; }
@@ -219,28 +223,26 @@ qboolean WiredCrosshair_Eval( cgCrosshairDrawSpec_t *out ) {
 
 #endif /* WIRED_WEB_UI_NATIVE */
 
-void CL_Characters_Init( void ) {}
-void CL_Characters_Reload( void ) {}
-void CL_Characters_Shutdown( void ) {}
-void CL_Characters_RegisterIcons( void ) {}
-void CL_Characters_RegisterShaders( void ) {}
-const characterManifest_t *CL_Characters_Get( const char *name ) {
-	(void)name; return NULL;
+LOG_DECLARE_CHANNEL( ch_client, "client" );
+#include "../client/cl_character_registry.inc"
+
+void CL_Characters_Shutdown( void ) {
+	s_clCharacterCount = s_characterSkinCount = 0;
+	CL_Characters_BumpGeneration();
 }
-int CL_Characters_Count( void ) { return 0; }
-const clCharacterEntry_t *CL_Characters_At( int index ) { (void)index; return NULL; }
-int CL_Characters_SelectableCount( void ) { return 0; }
-const clCharacterEntry_t *CL_Characters_SelectableAt( int index ) {
-	(void)index; return NULL;
+
+void CL_Characters_Init( void ) {
+	CL_Characters_Shutdown();
+#ifdef WIRED_WEB_FX
+	// The shared registration pass resolves shader handles after renderer startup.
+#include "wired_web_characters.inc"
+#endif
 }
-qboolean CL_Characters_IsBotEligible( const char *name ) {
-	(void)name; return qfalse;
+
+void CL_Characters_Reload( void ) {
+	CL_Characters_Init();
+	if ( re.RegisterShaderLightMap && re.RegisterShaderNoMip ) CL_Characters_RegisterIcons();
 }
-unsigned int CL_Characters_Generation( void ) { return 0u; }
-qboolean CL_Characters_GetManifest( const char *name, char *out, int size ) {
-	(void)name; WiredWeb_Clear( out, size > 0 ? (size_t)size : 0u ); return qfalse;
-}
-const cmSkin_t *CL_GetCharacterSkin( qhandle_t handle ) { (void)handle; return NULL; }
 
 void SV_Lua_Init( void ) {}
 void SV_Lua_Shutdown( void ) {}
@@ -307,9 +309,20 @@ qboolean SV_Lua_GetCharacterCanActivate( const char *name, char *out, int size )
 qboolean SV_Lua_GetCharacterPrimaryModel( const char *name, char *out, int size ) {
 	return SV_Lua_GetCharacterDisplayName( name, out, size );
 }
-/* No Lua alias catalog exists in the browser build: a mount has no aliases to
- * rebuild, so the reload is a successful no-op rather than a mount failure. */
-qboolean WiredScript_ReloadFileAliases( void ) { return qtrue; }
+LOG_DECLARE_CHANNEL( ch_web_catalog, "web-catalog" );
+qboolean WiredScript_ReloadFileAliases( void ) {
+#ifdef WIRED_WEB_FX
+	static const wired_fs_alias_pair_t pairs[] = {
+#include "wired_web_aliases.inc"
+	};
+	char error[192];
+	if ( !FS_InstallFileAliases( pairs, ARRAY_LEN( pairs ), error, sizeof( error ) ) ) {
+		Com_Log( SEV_ERROR, LOG_CH(ch_web_catalog), "Web file aliases: %s\n", error );
+		return qfalse;
+	}
+#endif
+	return qtrue;
+}
 int SV_Lua_GetCharacterCount( void ) { return 0; }
 qboolean SV_Lua_GetCharacterAt( int index, char *out, int size ) {
 	(void)index; WiredWeb_Clear( out, size > 0 ? (size_t)size : 0u ); return qfalse;

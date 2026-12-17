@@ -289,3 +289,89 @@ and `make test-ping-owner-expired-offscreen-self`
 and `make test-ping-owner-capacity-self`
 and `make test-lan-discovery-timeout-self`
 and the corresponding scripts' `--self-test` modes.
+
+### Fixed-camera GPU comparison
+
+After building the native client and renderer modules and staging the full
+browser client with the same Arena17 assets, run the opt-in comparison on macOS.
+Use `--scale 2` for Retina displays and `--scale 1` for 1× displays.
+
+```sh
+python3 tests/ral-gpu-benchmark.py --scale 2 --chrome /path/to/chrome-headless-shell
+```
+
+The default run captures a static view and a continuous FX sequence on each
+backend. It checks the reported camera pose, 1280×720 output, FX submissions
+and timestamp coverage. Results go to `build/ral-gpu-benchmark/` with a log
+and PNG per view and backend. Choose separate `--out` directories for A/B runs.
+Compare repeated runs on the same device and backend with identical settings.
+The screenshots are outside the timing window. Animation phases may differ.
+
+`gpu.json` records 200-frame blocks and a sample-weighted GPU duration.
+Metal samples command-buffer execution excluding the drawable wait. Vulkan
+reports the full timestamp span as `span_ms` when split timestamps are available.
+Its `gpu_ms` then excludes `submit_gap_ms`, the interval from the last scene
+timestamp to the first present command timestamp. This gap includes scheduling
+and can include drawable waits. The final draw is in `present_prep_ms`.
+Without split timestamps, Vulkan reports the full span in `gpu_ms`. Check
+`split_timestamps` before comparing older runs. WebGPU requires timestamp-query and measures from
+the first pass to the final pass in the canvas encoder. FPS includes pacing
+and CPU work and uses native frame intervals or browser submission intervals.
+These timings have different scopes. Check the sample count, hybrid light
+count and dropped events before interpreting differences.
+
+WebGPU also records the number of client animation callbacks consumed by
+the sampled frames. `client_to_submit_ms` starts at entry to the WASM client
+frame and ends at queue submission, including JavaScript dispatch.
+`p95_interval_ms` reports the 95th percentile of submission intervals.
+A sustained ratio of two callbacks per submission can
+indicate skipped refreshes while the renderer awaits queue completion.
+`tick_to_submit_ms` includes any wait inside that callback before submitting.
+`timestamp_readback_ms` measures asynchronous query readback after submission.
+Both measurements can overlap work on other frames. Do not add them to GPU time.
+
+For compositor presentation timing on macOS, use Node 22+ and a desktop
+Chromium browser. Keep the benchmark window visible on the display being
+measured. Each scene opens a temporary browser profile with normal vsync.
+The benchmark ignores keyboard and pointer input.
+
+```sh
+python3 tests/ral-gpu-benchmark.py --apis webgpu --webgpu-windowed \
+  --chrome "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" \
+  --out build/webgpu-windowed
+```
+
+`submission_fps` counts WebGPU submissions. `presented_fps` counts distinct
+Chromium compositor presentation feedback timestamps during the marked
+sampling interval for the renderer process that ran the benchmark.
+This is browser feedback, not a physical scanout measurement. `presentation.json`
+contains the filtered trace. Compare `p95_present_ms`, `max_present_ms` and
+`long_intervals` (over 1.5 times the median gap). Use `--webgpu-fps-limit 60`
+to exercise nonblocking frame limiting. The default limit is zero. Headless
+results use a different scheduler and cannot establish display cadence.
+
+Compare WebGPU with `--apis webgpu --webgpu-frames-in-flight 1` and
+`--apis webgpu --webgpu-frames-in-flight 2` (the browser client default).
+Use separate output directories. `peak_in_flight` and `overlap_samples`
+count outstanding canvas submissions at submit time, based on observed
+queue completion callbacks. They do not imply simultaneous GPU execution.
+Validation still gates command reuse. The second frame waits for the first
+fence before freeing a slot, while captures, timing readbacks and compute
+submissions retain their own completion waits. Resizing drains the queue.
+
+For a separate throughput comparison, add `--webgpu-throughput` to both
+runs. This uses a detached OffscreenCanvas and browser tasks instead of
+animation callbacks. The same client, scene, resolution and GPU timestamps
+are used. `offscreen_submits_per_second` measures rendering capacity without
+the display compositor. Never report it as displayed FPS. In either mode
+`p95_interval_ms` measures submission intervals, not scanout timing.
+
+For Vulkan presentation A/B tests, run with `--apis vulkan --vk-split 0`
+(single submission) and `--apis vulkan --vk-split 1` (split submission).
+Use distinct output directories in 0/1/1/0 order to check for drift.
+`main_slot_wait_ms` is the main thread's mean wait for a reusable frame slot
+when diagnostics cover every sample. This wait can overlap GPU work.
+Compare FPS and slot waits across modes. The two modes place the drawable
+wait on different sides of the first GPU timestamp, so their `gpu_ms`
+values alone cannot establish a speedup. On macOS, check for compositor
+pacing before interpreting a flat FPS result.

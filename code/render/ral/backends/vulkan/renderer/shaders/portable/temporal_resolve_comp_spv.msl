@@ -934,6 +934,15 @@ kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buff
             {
                 float3 clampedPrior = fast::clamp(prior.xyz, clipMin, clipMax);
                 float confidence = fast::clamp(valid, 0.0, 1.0);
+                if ((pc.qualityFlags >> 24u) != 0u)
+                {
+                    float2 center = float2(float((pc.qualityFlags >> 8u) & 255u), float((pc.qualityFlags >> 16u) & 255u));
+                    float2 delta = spvFSub(spvFAdd(float2(pixel), float2(0.5)), spvFMul(center, float2(pc.extent) / float2(255.0)));
+                    float radius = spvFMul(float(pc.qualityFlags >> 24u), float(pc.extent.y) / 255.0);
+                    float mask = fast::max(spvFSub(1.0, dot(delta, delta) / spvFMul(radius, radius)), 0.0);
+                    float3 change = abs(spvFSub(current.xyz, prior.xyz));
+                    confidence = spvFMul(confidence, spvFSub(1.0, spvFMul(mask, fast::min(1.0, spvFMul(4.0, fast::max(change.x, fast::max(change.y, change.z)))))));
+                }
                 float param_25 = centreCount;
                 float param_26 = fast::clamp(pc.historyWeight, 0.0, 1.0);
                 float2 param_27 = motionTexel;
@@ -959,10 +968,10 @@ kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buff
                     float2 param_37 = previousTexel;
                     float3 param_38 = tapMin;
                     float3 param_39 = tapMax;
-                    float3 _2181 = samplePreviousBlur(param_37, param_38, param_39, pc, spvDescriptorSet0.nearestSampler, spvDescriptorSet0.previousColor);
+                    float3 _2259 = samplePreviousBlur(param_37, param_38, param_39, pc, spvDescriptorSet0.nearestSampler, spvDescriptorSet0.previousColor);
                     tapMin = param_38;
                     tapMax = param_39;
-                    float3 detail = prior.xyz - _2181;
+                    float3 detail = prior.xyz - _2259;
                     float param_40 = length(motionTexel);
                     displayed = float4(fast::clamp(resolvedRgb + (detail * ((1.10000002384185791015625 * confidence) * movingSpeedScale(param_40))), fast::min(resolvedRgb, tapMin), fast::max(resolvedRgb, tapMax)), current.w);
                 }
@@ -970,27 +979,27 @@ kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buff
             }
         }
     }
-    bool _2212 = !usedHistory;
-    bool _2218;
-    if (_2212)
+    bool _2290 = !usedHistory;
+    bool _2296;
+    if (_2290)
     {
         float4 param_41 = current;
-        _2218 = finite4(param_41);
+        _2296 = finite4(param_41);
     }
     else
     {
-        _2218 = _2212;
+        _2296 = _2290;
     }
-    bool _2226;
-    if (_2218)
+    bool _2304;
+    if (_2296)
     {
-        _2226 = (pc.qualityFlags & 4u) != 0u;
+        _2304 = (pc.qualityFlags & 4u) != 0u;
     }
     else
     {
-        _2226 = _2218;
+        _2304 = _2296;
     }
-    if (_2226)
+    if (_2304)
     {
         int2 param_42 = pixel;
         float4 param_43 = current;
@@ -1001,18 +1010,18 @@ kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buff
     {
         result = float4(0.0);
     }
-    bool _2241 = !usedHistory;
-    bool _2249;
-    if (!_2241)
+    bool _2319 = !usedHistory;
+    bool _2327;
+    if (!_2319)
     {
         float4 param_45 = displayed;
-        _2249 = !finite4(param_45);
+        _2327 = !finite4(param_45);
     }
     else
     {
-        _2249 = _2241;
+        _2327 = _2319;
     }
-    if (_2249)
+    if (_2327)
     {
         displayed = result;
     }

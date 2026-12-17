@@ -16,9 +16,9 @@
 #include <lauxlib.h>
 #include <lualib.h>
 
-static uint32_t Resolve( wiredFxResourceType_t type, const char *name, void *userData ) {
+static uint32_t Resolve( wiredFxResourceType_t type, const char *name, void *userData, const uint32_t *field ) {
 	uint32_t *calls = (uint32_t *)userData;
-	assert( name && *name );
+	assert( name && *name && field );
 	( *calls )++;
 	return 100u + (uint32_t)type;
 }
@@ -97,7 +97,8 @@ int main( void ) {
 		"weapon-water-splash.lua", "grenade-bounce.lua", "rocket-flight.lua",
 		"shotgun-smoke.lua", "shotgun-smoke-wide.lua",
 		"rocket-layered-explosion.lua", "rocket-layered-detonation.lua",
-		"rocket-layered-underwater.lua", "cinematic-lens-flare.lua"
+		"rocket-layered-underwater.lua", "cinematic-lens-flare.lua", "energy-flash.lua",
+		"plasma-flash.lua", "gauntlet-flash.lua", "lightning-flash.lua"
 	};
 	uint32_t profileIndex;
 	char profilePath[512];
@@ -239,8 +240,14 @@ int main( void ) {
 			 !strcmp( partOneProfiles[profileIndex], "shotgun-fire.lua" ) ||
 			 !strcmp( partOneProfiles[profileIndex], "shotgun-fire-wide.lua" ) ||
 			 !strcmp( partOneProfiles[profileIndex], "grenade-fire.lua" ) ||
-			 !strcmp( partOneProfiles[profileIndex], "rocket-fire.lua" ) ) {
-			uint32_t actionIndex;
+			 !strcmp( partOneProfiles[profileIndex], "rocket-fire.lua" ) ||
+			 !strcmp( partOneProfiles[profileIndex], "energy-flash.lua" ) ||
+			 !strcmp( partOneProfiles[profileIndex], "plasma-flash.lua" ) ||
+			 !strcmp( partOneProfiles[profileIndex], "gauntlet-flash.lua" ) ||
+			 !strcmp( partOneProfiles[profileIndex], "lightning-flash.lua" ) ) {
+			int continuous = !strcmp( partOneProfiles[profileIndex], "gauntlet-flash.lua" ) ||
+				!strcmp( partOneProfiles[profileIndex], "lightning-flash.lua" );
+			uint32_t actionIndex, lightCount = 0;
 			for ( actionIndex = 0u; actionIndex < profile.actionCount; ++actionIndex ) {
 				if ( profile.actions[actionIndex].type == WIRED_FX_ACTION_SOUND ) {
 					assert( profile.actions[actionIndex].payload.sound.sourceBound == 1u );
@@ -249,16 +256,29 @@ int main( void ) {
 				}
 				if ( profile.actions[actionIndex].type != WIRED_FX_ACTION_LIGHT )
 					continue;
-				assert( profile.actions[actionIndex].payload.light.radius[0] == 300.0f );
-				assert( profile.actions[actionIndex].duration == 0.001f );
-				assert( profile.actions[actionIndex].payload.light.radiusJitter == 31.0f );
-				assert( profile.actions[actionIndex].payload.light.radiusJitterSteps == 32u );
-				assert( profile.actions[actionIndex].payload.light.lifetime == 0.0f );
-				assert( profile.actions[actionIndex].fadeOutTime == 0.0f );
-				assert( ( profile.actions[actionIndex].flags & WIRED_FX_ACTION_LOOP ) != 0u );
+				const wiredFxAction_t *action = &profile.actions[actionIndex];
+				const wiredFxLightAction_t *light = &action->payload.light;
+				++lightCount;
+				assert( light->forwardReach > 0 && light->radius[0] > 0 );
+				assert( light->coneInner > 0 && light->coneInner < light->coneOuter );
+				assert( light->fill > 0 && light->fill < 1 && light->volume > 0 );
+				assert( light->bloomGain > 1 && light->bloomRadius > 0 && light->bloomPower >= 1 );
+				assert( light->radius[0] + light->forwardReach + light->radiusJitter <= profile.boundsRadius );
+				assert( light->radiusEnd[0] + light->forwardReach + light->radiusJitter <= profile.boundsRadius );
+				assert( light->intensity == 1 && light->lifetime == 0 );
+				if ( continuous ) {
+					assert( !( action->flags & WIRED_FX_ACTION_LOOP ) );
+					assert( action->fadeOutTime == 0 && light->radiusJitter == 0 );
+				} else {
+					assert( action->flags & WIRED_FX_ACTION_LOOP );
+					assert( action->duration == 0.001f );
+					assert( action->fadeOutTime > 0 && action->fadeOutTime < profile.duration );
+					assert( light->radius[0] != light->radiusEnd[0] );
+				}
 				assert( profile.actions[actionIndex].startConditionMask ==
 					WIRED_FX_CONDITION_MUZZLE_PRESENT );
 			}
+			assert( lightCount == 1u );
 		}
 		if ( !strcmp( partOneProfiles[profileIndex], "shotgun-fire-wide.lua" ) ) {
 			assert( profile.actionCount == 4u );
@@ -396,7 +416,19 @@ int main( void ) {
 	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/modfiles/scripts/effects/manifest.lua" ) == 0 );
 	assert( lua_pcall( L, 0, 1, 0 ) == 0 );
 	assert( lua_istable( L, -1 ) );
-	assert( lua_objlen( L, -1 ) == 29u );
+	const char *const flashes[] = { "energy-flash", "plasma-flash", "gauntlet-flash", "lightning-flash" };
+	assert( lua_objlen( L, -1 ) == WIRED_FX_PROFILE_LIGHTNING_FLASH );
+	for ( unsigned i = 0; i < sizeof( flashes ) / sizeof( flashes[0] ); ++i ) {
+		unsigned handle = WIRED_FX_PROFILE_ENERGY_FLASH + i;
+		lua_rawgeti( L, -1, handle );
+		lua_getfield( L, -1, "handle" );
+		assert( (uint32_t)lua_tointeger( L, -1 ) == handle );
+		lua_pop( L, 1 );
+		lua_getfield( L, -1, "path" );
+		snprintf( profilePath, sizeof( profilePath ), "scripts/effects/%s.lua", flashes[i] );
+		assert( !strcmp( lua_tostring( L, -1 ), profilePath ) );
+		lua_pop( L, 2 );
+	}
 	lua_rawgeti( L, -1, 29 );
 	assert( lua_istable( L, -1 ) );
 	lua_getfield( L, -1, "handle" );

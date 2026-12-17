@@ -207,7 +207,7 @@ kernel void main0(device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]
         }
         float3 center = lp;
         float radius = lr;
-        if (((device float*)&(*spvDescriptorSet0.m_419).lights[li].posRadius2)[3u] != 0.0)
+        if (((device float*)&(*spvDescriptorSet0.m_419).lights[li].posRadius2)[3u] > 0.5)
         {
             float3 lp2 = (*spvDescriptorSet0.m_419).lights[li].posRadius2.xyz;
             center = (lp + lp2) * 0.5;

@@ -46,6 +46,10 @@ void WiredAttract_Init( void );
 void WiredAttract_Shutdown( void );
 
 // ── per-frame tick (called from WiredUI_Refresh) ─────────────────────
+qboolean wired_attract_idle( qboolean mainReady );
+float wired_idle_opacity( void );
+float wired_reel_opacity( void );
+float wired_reel_crop( void );
 void WiredAttract_Frame( int msec );
 
 // ── input / state hooks ──────────────────────────────────────────────

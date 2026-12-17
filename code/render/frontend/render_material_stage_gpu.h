@@ -100,6 +100,18 @@ typedef struct {
 } renderProductDrawGpuParams_t;
 typedef char wired_product_draw_gpu_layout[(sizeof(renderProductDrawGpuParams_t) == 256u) ? 1 : -1];
 
+static inline qhandle_t wired_stage_image(const renderMaterialStageSnapshot_t *stage, double seconds) {
+	if (!stage || !isfinite(seconds)) return 0;
+	if (!stage->animationFrameCount) return stage->material;
+	if (stage->animationFrameCount > RENDER_MATERIAL_MAX_ANIMATION_FRAMES ||
+			!isfinite(stage->animationFrequency) || stage->animationFrequency <= 0) return 0;
+	const double frame = fmax(floor(seconds * stage->animationFrequency), 0.0);
+	const uint32_t index = stage->animationLooping
+		? (uint32_t)fmod(frame, (double)stage->animationFrameCount)
+		: (uint32_t)fmin(frame, (double)stage->animationFrameCount - 1.0);
+	return stage->animationMaterials[index];
+}
+
 // Resolve semantic stage handles, never native resources. Shared clock and
 // loop/clamp rules; texture residency stays backend-owned. Outputs are valid
 // only on success, so callers must not submit a rejected packet.
@@ -124,16 +136,8 @@ static inline qboolean wired_sky_material_pack(const renderMaterialSnapshot_t *m
 		// imageSource: IMAGE=0, LIGHTMAP=1, WHITE=2 in the public stage schema.
 		if (stage->imageSource == 2u) continue;
 		images[i] = stage->imageSource == 1u ? lightmap : stage->material;
-		if (stage->imageSource == 0u && stage->animationFrameCount) {
-			if (stage->animationFrameCount > RENDER_MATERIAL_MAX_ANIMATION_FRAMES
-					|| !isfinite(stage->animationFrequency) || stage->animationFrequency <= 0)
-				return qfalse;
-			const double frame = fmax(floor((double)params->timeHeight[0] * stage->animationFrequency), 0.0);
-			const uint32_t index = stage->animationLooping
-				? (uint32_t)fmod(frame, (double)stage->animationFrameCount)
-				: (uint32_t)fmin(frame, (double)stage->animationFrameCount - 1.0);
-			images[i] = stage->animationMaterials[index];
-		}
+		if (stage->imageSource == 0u)
+			images[i] = wired_stage_image(stage, params->timeHeight[0]);
 		if (images[i] <= 0) return qfalse;
 	}
 	return qtrue;

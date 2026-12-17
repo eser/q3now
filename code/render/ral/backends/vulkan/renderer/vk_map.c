@@ -519,6 +519,13 @@ static float R_ProcessLightmap( byte *image, const byte *buf_p, float maxIntensi
 }
 
 
+// Streamed asset chunks are immutable. Mutable atlases need graphics ownership
+// and tracked sampled state for the lifetime of the world.
+static imgFlags_t wired_lightmap_upload_flags( void )
+{
+	return ri.Cvar_Get( "r_lightCache", "0", CVAR_TEMP )->value > 0 ? 0 : IMGFLAG_STREAM_ASSET_CHUNK;
+}
+
 static int SetLightmapParams( int numLightmaps, int maxTextureSize )
 {
 	lightmapWidth = log2pad( LIGHTMAP_LEN, 1 );
@@ -624,7 +631,7 @@ static void R_LoadMergedLightmaps( const mapFile_t *bsp, byte *image, qboolean i
 		}
 		tr.lightmaps[ i ] = R_CreateImage( va( "*mergedLightmap%d", i ), NULL,
 			atlasData, lightmapWidth, lightmapHeight,
-			lightmapFlags | IMGFLAG_CLAMPTOBORDER | IMGFLAG_STREAM_ASSET_CHUNK );
+			lightmapFlags | IMGFLAG_CLAMPTOBORDER | wired_lightmap_upload_flags() );
 		ri.Hunk_FreeTempMemory( atlasData );
 
 		// NOSCALE → 1:1 with the lightmap atlas; DOMAIN_LINEAR → mask byte raw.
@@ -995,7 +1002,7 @@ static void R_LoadLightmaps( const mapFile_t *bsp, qboolean isQ1Lightmap ) {
 	for ( i = 0 ; i < tr.numLightmaps ; i++ ) {
 		maxIntensity = R_ProcessLightmap( image, buf + i * LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3, maxIntensity, isQ1Lightmap );
 		tr.lightmaps[i] = R_CreateImage( va( "*lightmap%d", i ), NULL, image, LIGHTMAP_SIZE, LIGHTMAP_SIZE,
-			lightmapFlags | IMGFLAG_CLAMPTOEDGE | IMGFLAG_STREAM_ASSET_CHUNK );
+			lightmapFlags | IMGFLAG_CLAMPTOEDGE | wired_lightmap_upload_flags() );
 	}
 
 	//if ( r_lightmap->integer == 2 )	{
@@ -4181,4 +4188,51 @@ qhandle_t R_RegisterBSP( const char *name, model_t *mod ) {
 
 	R_LOG( rch_assets, SEV_INFO, "R_RegisterBSP: '%s' loaded (%d faces)\n", name, bmodel->numSurfaces );
 	return mod->index;
+}
+
+// The frontend addresses original BSP pages, even when this world packs them.
+qboolean wired_vk_page_region( int page, ralTexture_t **texture, ralBufferTextureCopy_t *region )
+{
+	int x = 0, y = 0, edge = LIGHTMAP_SIZE, index = page;
+	if ( !tr.lightmaps || page < 0 || r_lightmap->integer == 2 ) return qfalse;
+	if ( tr.mergeLightmaps ) {
+		if ( tr.lightmapMod <= 0 ) return qfalse;
+		index = page / tr.lightmapMod;
+		edge = LIGHTMAP_LEN;
+	}
+	if ( index >= tr.numLightmaps || !tr.lightmaps[index] ) return qfalse;
+	image_t *atlas = tr.lightmaps[index];
+	if ( tr.mergeLightmaps ) {
+		int cols = atlas->uploadWidth / edge;
+		if ( !cols ) return qfalse;
+		x = (page % tr.lightmapMod) % cols * edge;
+		y = (page % tr.lightmapMod) / cols * edge;
+	}
+	if ( x + edge > atlas->uploadWidth || y + edge > atlas->uploadHeight ) return qfalse;
+	ralResourceState_t state;
+	ralQueueType_t owner;
+	// The streamed base atlas may still be in flight. Retry after residency.
+	if ( !Ral_TextureGetResourceState( atlas->ral, &state, &owner ) ||
+		 owner != RAL_QUEUE_GRAPHICS || state.usage != RAL_RESOURCE_USAGE_SAMPLED_TEXTURE )
+		return qfalse;
+	*texture = atlas->ral;
+	memset( region, 0, sizeof(*region) );
+	region->aspects = RAL_TEXTURE_ASPECT_COLOR;
+	region->imageRect.x = x;
+	region->imageRect.y = y;
+	region->imageRect.width = region->imageRect.height = edge;
+	return qtrue;
+}
+
+qboolean wired_vk_upload_light_page( int page, const byte *rgb )
+{
+	byte rgba[LIGHTMAP_LEN * LIGHTMAP_LEN * 4];
+	ralTexture_t *texture;
+	ralBufferTextureCopy_t region;
+	if ( !wired_vk_page_region( page, &texture, &region ) ) return qfalse;
+	image_t *atlas = tr.lightmaps[tr.mergeLightmaps ? page/tr.lightmapMod : page];
+	int edge = region.imageRect.width;
+	int x = region.imageRect.x, y = region.imageRect.y;
+	R_ProcessLightmap( rgba, rgb, 0, qfalse );
+	return vk_upload_image_data( atlas, x, y, edge, edge, 1, rgba, edge * edge * 4, qtrue, 0 );
 }

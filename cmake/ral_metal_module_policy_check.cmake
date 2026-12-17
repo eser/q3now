@@ -25,10 +25,10 @@ file(READ "${P}" PUBLIC_ABI)
 file(READ "${I}" IMAGE_SOURCE)
 file(READ "${M}" MODEL_HEADER)
 file(READ "${MS}" MODEL_SOURCE)
-string(REGEX MATCH "#[ \t]*define[ \t]+REF_API_VERSION[ \t]+32([^0-9]|$)"
-	ref_api_32 "${PUBLIC_ABI}")
-if(NOT ref_api_32)
-	message(FATAL_ERROR "Metal renderer module no longer targets REF_API_VERSION 32")
+string(REGEX MATCH "#[ \t]*define[ \t]+REF_API_VERSION[ \t]+38([^0-9]|$)"
+	ref_api_38 "${PUBLIC_ABI}")
+if(NOT ref_api_38)
+	message(FATAL_ERROR "Metal renderer module no longer targets REF_API_VERSION 38")
 endif()
 
 foreach(forbidden IN ITEMS "CAMetalLayer" "MTLDevice" "SDL_Window" "SDL_MetalView"
@@ -60,7 +60,7 @@ foreach(needle IN ITEMS
 	"PrepareWorldMaterials" "RenderSubmission_LightmapMaterialName"
 	"RenderSubmission_RegisterModelData" "RenderSubmission_RegisterBspModel"
 	"RenderSubmission_ModelBounds" "RenderSubmission_SetAtmosphereHeightgrid"
-	"RenderSubmission_SetModelBatchMaterial" "RenderSubmission_ModelSnapshot"
+	"wired_model_batch_maps" "wired_iqm_animations" "RenderSubmission_ModelSnapshot"
 	"RENDER_ASSET_LIGHTMAP" "_atlas" ".png"
 	"Ral_FrameShellComplete"
 	"Ral_FrameShellCancel" "Ral_FrameShellShutdown"

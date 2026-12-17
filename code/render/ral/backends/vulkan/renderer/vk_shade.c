@@ -1160,15 +1160,7 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 #endif
 
 #if FEAT_SHADOW_MAPPING
-		// sun-shadow receiver swap. For a lightmapped
-		// world-modulate surface with r_shadows on, route the draw
-		// through the USE_SHADOWMAP gen variant: it samples the load-time
-		// sun-mask atlas (bindless role 7) and modulates the baked lightmap by
-		// the runtime CSM sun term. Mirrors the PBR swap idiom. Q1-lightstyle
-		// surfaces fall through the switch default (pipeline is q1ls here);
-		// bmodel / non-merged-map lightmap surfaces sample a zero sun-mask
-		// (the sun-mask is baked for merged-lightmap worldspawn surfaces only) so
-		// wired_apply_sun_shadow is a no-op there — correct by construction.
+		// The world and model layers both reach indoor lightmaps.
 		// Sun-shadow receiver swap. The lightmap may be the operand in bundle[1] (the
 		// collapsed-lightmap MUL2/MUL3 case) OR bundle[0] of a lone single-texture pass
 		// (a separate-lightmap-pass surface — the inset/circuit floor, shader.separate-
@@ -1177,8 +1169,7 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 		// operand-keyed apply (gen_frag wired_apply_sun_shadow_operand, lightmap_slot)
 		// then samples the sun shadow on whichever slot is the lightmap. Mirrors the
 		// #215 operand-is-lightmap unification (whiten + boost + sun shadow, one path).
-		if ( r_shadows->integer == 1 && vk.shadowMap.active
-		     && tr.sunMaskAtlas != NULL
+		if ( r_shadows->integer == 1 && r_csm->integer && vk.shadowMap.active
 		     && ( pStage->bundle[0].lightmap != LIGHTMAP_INDEX_NONE
 		          || pStage->bundle[1].lightmap != LIGHTMAP_INDEX_NONE ) ) {
 			Vk_Pipeline_Def sdef;
@@ -1202,11 +1193,7 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 				default: break;   // _ENV / MUL3-variant lightmap types — no shadow-receiver variant for these
 			}
 			if ( sdef.shader_type != sbase ) {
-				const int smPage = tess.shader->lightmapIndex;
 				pipeline = vk_find_pipeline_ext( 0, &sdef, qtrue );
-				// F-1 — publish the sun-mask atlas page at bindless role 7.
-				if ( smPage >= 0 && smPage < tr.numLightmaps && tr.sunMaskAtlas[smPage] != NULL )
-					vk_bindless_track( 7 /* role: sun-mask */, tr.sunMaskAtlas[smPage] );
 				// F-2 — the main world pass never populates the CSM cascades
 				// (only VK_LightingPass does, ~tr_shade.c:1452); copy them into
 				// the UBO here and push so gen_frag's sampleShadow reads them.
@@ -1364,7 +1351,10 @@ static void VK_SetLightParams( vkUniform_t *uniform, const dlight_t *dl ) {
 	{
 		vec4_t ab;
 		VectorSubtract( dl->transformed2, dl->transformed, ab );
-		ab[3] = 1.0f / DotProduct( ab, ab );
+		if ( dl->coneCode < 0 ) {
+			VectorNormalize( ab );
+			ab[3] = dl->coneCode;
+		} else ab[3] = 1.0f / DotProduct( ab, ab );
 		Vector4Copy( ab, uniform->light.vector );
 	}
 }

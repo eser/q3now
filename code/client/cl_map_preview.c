@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-// cl_bsp_preview.c -- extract simplified 2D wireframe from BSP for loading screen
+// Shared geometry projection for the loading screen and arena card.
 
 #include "client.h"
 #include "../qcommon/qfiles.h"
+#include "../qcommon/surfaceflags.h"
 LOG_DECLARE_CHANNEL( ch_client, "client" );
 
 mapPreview_t cl_mapPreview;
@@ -17,28 +18,179 @@ void CL_ClearMapPreview( void ) {
 	memset( &cl_mapPreview, 0, sizeof( cl_mapPreview ) );
 }
 
-/*
-================
-CL_MapPreview_AddEdge
-================
-*/
-static void CL_MapPreview_AddEdge( float x1, float y1, float z1,
-								   float x2, float y2, float z2, int type ) {
-	mapPreviewEdge_t *edge;
+// All formats supply surface-local indices. A sorted undirected pair occurs
+// once on the boundary and twice on a triangulation seam.
+typedef struct { int a, b; } wiredPlanPair_t;
+typedef struct {
+	mapPreview_t *plan;
+	int side;
+	float scale;
+	byte *pixels;
+} wiredPlanRaster_t;
 
-	if ( cl_mapPreview.numEdges >= MAP_PREVIEW_MAX_EDGES ) {
+static int wired_plan_compare( const void *left, const void *right ) {
+	const wiredPlanPair_t *a = left, *b = right;
+	return a->a == b->a ? a->b - b->b : a->a - b->a;
+}
+
+static void wired_plan_line( wiredPlanRaster_t *r, const vec3_t a, const vec3_t b ) {
+	mapPreview_t *p = r->plan;
+	if ( a[0] == b[0] && a[1] == b[1] ) return;
+	p->numEdges++;
+	if ( !r->pixels ) return;
+	float x = (r->side-1)*0.5f + (a[0] - (p->minX+p->maxX)*0.5f) * r->scale;
+	float y = (r->side-1)*0.5f + (a[1] - (p->minY+p->maxY)*0.5f) * r->scale;
+	float u = (b[0]-a[0]) * r->scale, v = (b[1]-a[1]) * r->scale;
+	float extent = fmaxf( fabsf( u ), fabsf( v ) );
+	if ( !(extent <= r->side) ) return;
+	int steps = MAX( 1, (int)ceilf( extent ) );
+	float z = (a[2]*0.5f + b[2]*0.5f - p->minZ) / MAX( 1.0f, p->maxZ-p->minZ );
+	// Preserve dim lower floors under bright upper edges, independently of
+	// face ordering. Bilinear coverage keeps thin diagonals continuous.
+	float opacity = 0.48f + 0.52f * z;
+	for ( int j = 0; j <= steps; ++j ) {
+		float px = x + u * j / steps, py = y + v * j / steps;
+		if ( !(px >= 0 && px < r->side-1 && py >= 0 && py < r->side-1) ) continue;
+		int ix = (int)px, iy = (int)py;
+		float fx = px-ix, fy = py-iy;
+		for ( int k = 0; k < 4; ++k ) {
+			float coverage = (k & 1 ? fx : 1-fx) * (k & 2 ? fy : 1-fy);
+			byte *alpha = r->pixels + 4 * ((iy+(k>>1))*r->side + ix+(k&1)) + 3;
+			int value = (int)(opacity * coverage * 355);
+			*alpha = MAX( *alpha, MIN( value, 255 ) );
+		}
+	}
+}
+
+// Trace quadratic Bezier boundaries without drawing the control cage.
+static void wired_plan_curve( wiredPlanRaster_t *r, const drawVert_t *v, int stride, int count ) {
+	for ( int i = 0; i + 2 < count; i += 2 ) {
+		const drawVert_t *a = v + i * stride;
+		vec3_t prev, pt;
+		VectorCopy( a->xyz, prev );
+		for ( int j = 1; j <= 8; ++j ) {
+			float t = j * 0.125f, s = 1-t;
+			for ( int k = 0; k < 3; ++k )
+				pt[k] = s*s*a->xyz[k] + 2*s*t*a[stride].xyz[k] + t*t*a[2*stride].xyz[k];
+			wired_plan_line( r, prev, pt );
+			VectorCopy( pt, prev );
+		}
+	}
+}
+
+static qboolean wired_plan_surface( const mapFile_t *map, const dsurface_t *s ) {
+	if ( s->surfaceType != MST_PLANAR && s->surfaceType != MST_TRIANGLE_SOUP &&
+	     s->surfaceType != MST_PATCH ) return qfalse;
+	if ( s->shaderNum >= 0 && s->shaderNum < map->numShaders &&
+	     (map->shaders[s->shaderNum].surfaceFlags & (SURF_SKY | SURF_NODRAW)) ) return qfalse;
+	if ( s->firstVert < 0 || s->numVerts < 3 || s->numVerts > map->numDrawVerts ||
+	     s->firstVert > map->numDrawVerts - s->numVerts ) return qfalse;
+	if ( s->surfaceType == MST_PATCH ) {
+		int w = s->patchWidth, h = s->patchHeight;
+		return w >= 3 && h >= 3 && (w & 1) && (h & 1) && w <= s->numVerts / h;
+	}
+	return map->drawIndexes && s->firstIndex >= 0 && s->numIndexes >= 3 &&
+	       s->numIndexes <= MAX_MAP_DRAW_INDEXES && s->numIndexes <= map->numDrawIndexes &&
+	       s->firstIndex <= map->numDrawIndexes - s->numIndexes;
+}
+
+static void wired_plan_geometry( const mapFile_t *map, mapPreview_t *plan, int side ) {
+	int largest = 0;
+	qboolean *use = Z_Malloc( map->numSurfaces * sizeof( *use ) );
+	for ( int i = 0; i < map->numSurfaces; ++i ) {
+		const dsurface_t *s = &map->surfaces[i];
+		use[i] = wired_plan_surface( map, s );
+		if ( !use[i] ) continue;
+		const drawVert_t *verts = map->drawVerts + s->firstVert;
+		for ( int j = 0; j < s->numVerts; ++j ) {
+			const float *v = verts[j].xyz;
+			if ( !isfinite( v[0] ) || !isfinite( v[1] ) || !isfinite( v[2] ) ) {
+				use[i] = qfalse;
+				break;
+			}
+		}
+		if ( !use[i] ) continue;
+		if ( s->surfaceType != MST_PATCH ) largest = MAX( largest, s->numIndexes );
+		for ( int j = 0; j < s->numVerts; ++j ) {
+			const float *v = verts[j].xyz;
+			if ( !plan->numSurfaces && !j ) {
+				plan->minX = plan->maxX = v[0];
+				plan->minY = plan->maxY = v[1];
+				plan->minZ = plan->maxZ = v[2];
+			}
+			plan->minX = MIN( plan->minX, v[0] ); plan->maxX = MAX( plan->maxX, v[0] );
+			plan->minY = MIN( plan->minY, v[1] ); plan->maxY = MAX( plan->maxY, v[1] );
+			plan->minZ = MIN( plan->minZ, v[2] ); plan->maxZ = MAX( plan->maxZ, v[2] );
+		}
+		plan->numSurfaces++;
+	}
+	float span = MAX( plan->maxX-plan->minX, plan->maxY-plan->minY );
+	if ( !(span > 0 && isfinite( span ) && isfinite( plan->maxZ-plan->minZ )) ) {
+		Z_Free( use );
 		return;
 	}
-
-	edge = &cl_mapPreview.edges[cl_mapPreview.numEdges];
-	edge->x1 = x1;
-	edge->y1 = y1;
-	edge->z1 = z1;
-	edge->x2 = x2;
-	edge->y2 = y2;
-	edge->z2 = z2;
-	edge->type = type;
-	cl_mapPreview.numEdges++;
+	// TGA uses a bottom-left origin, as does projected world XY.
+	char path[MAX_QPATH];
+	Com_sprintf( path, sizeof( path ), "cache/plan_v2_%08x_%d.tga", (unsigned)map->checksum, side );
+	const int bytes = 18 + 4 * side * side;
+	byte *tga = NULL;
+	if ( !map->checksum || FS_ReadFile( path, NULL ) != bytes ) {
+		tga = Z_Malloc( bytes );
+		memset( tga, 0, 18 );
+		tga[2] = 2;
+		tga[12] = tga[14] = side & 255;
+		tga[13] = tga[15] = side >> 8;
+		tga[16] = 32;
+		tga[17] = 8;
+		for ( int i = 18; i < bytes; i += 4 ) {
+			tga[i] = tga[i+1] = tga[i+2] = 255;
+			tga[i+3] = 0;
+		}
+	}
+	wiredPlanRaster_t raster = { plan, side, (side - WIRED_PLAN_MARGIN) / span, tga ? tga+18 : NULL };
+	wiredPlanPair_t *pairs = largest ? Z_Malloc( largest * sizeof( *pairs ) ) : NULL;
+	for ( int i = 0; i < map->numSurfaces; ++i ) {
+		if ( !use[i] ) continue;
+		const dsurface_t *s = &map->surfaces[i];
+		const drawVert_t *v = map->drawVerts + s->firstVert;
+		if ( s->surfaceType == MST_PATCH ) {
+			int w = s->patchWidth, h = s->patchHeight;
+			wired_plan_curve( &raster, v, 1, w );
+			wired_plan_curve( &raster, v + (h-1)*w, 1, w );
+			wired_plan_curve( &raster, v, w, h );
+			wired_plan_curve( &raster, v + w-1, w, h );
+			continue;
+		}
+		int count = 0;
+		for ( int j = 0; j + 2 < s->numIndexes; j += 3 ) {
+			const int *tri = map->drawIndexes + s->firstIndex + j;
+			if ( (unsigned)tri[0] >= (unsigned)s->numVerts || (unsigned)tri[1] >= (unsigned)s->numVerts ||
+			     (unsigned)tri[2] >= (unsigned)s->numVerts ) continue;
+			if ( tri[0] == tri[1] || tri[1] == tri[2] || tri[0] == tri[2] ) continue;
+			for ( int k = 0; k < 3; ++k ) {
+				int a = tri[k], b = tri[(k+1)%3];
+				pairs[count++] = (wiredPlanPair_t){ MIN( a,b ), MAX( a,b ) };
+			}
+		}
+		qsort( pairs, count, sizeof( *pairs ), wired_plan_compare );
+		for ( int j = 0; j < count; ) {
+			int first = j++;
+			while ( j < count && !wired_plan_compare( pairs+first, pairs+j ) ) ++j;
+			if ( j == first+1 )
+				wired_plan_line( &raster, v[pairs[first].a].xyz, v[pairs[first].b].xyz );
+		}
+	}
+	if ( pairs ) Z_Free( pairs );
+	Z_Free( use );
+	if ( tga ) {
+		if ( plan->numEdges ) FS_WriteFile( path, tga, bytes );
+		Z_Free( tga );
+	}
+	if ( plan->numEdges ) {
+		Q_strncpyz( plan->texturePath, path, sizeof( plan->texturePath ) );
+		plan->textureGeneration = cls.glconfigGeneration;
+		plan->texture = re.RegisterShaderNoMip( path );
+	}
 }
 
 /*
@@ -46,38 +198,18 @@ static void CL_MapPreview_AddEdge( float x1, float y1, float z1,
 CL_MapPreview_AddMarker
 ================
 */
-static void CL_MapPreview_AddMarker( float x, float y, int type ) {
+static void CL_MapPreview_AddMarker( mapPreview_t *preview, float x, float y, int type ) {
 	mapPreviewMarker_t *marker;
 
-	if ( cl_mapPreview.numMarkers >= MAP_PREVIEW_MAX_MARKERS ) {
+	if ( preview->numMarkers >= MAP_PREVIEW_MAX_MARKERS ) {
 		return;
 	}
 
-	marker = &cl_mapPreview.markers[cl_mapPreview.numMarkers];
+	marker = &preview->markers[preview->numMarkers];
 	marker->x = x;
 	marker->y = y;
 	marker->type = type;
-	cl_mapPreview.numMarkers++;
-}
-
-/*
-================
-CL_MapPreview_UpdateBounds
-================
-*/
-static void CL_MapPreview_UpdateBounds( float x, float y ) {
-	if ( cl_mapPreview.numEdges == 1 && cl_mapPreview.numMarkers == 0 ) {
-		// First point — initialize bounds
-		cl_mapPreview.minX = x;
-		cl_mapPreview.maxX = x;
-		cl_mapPreview.minY = y;
-		cl_mapPreview.maxY = y;
-	} else {
-		if ( x < cl_mapPreview.minX ) cl_mapPreview.minX = x;
-		if ( x > cl_mapPreview.maxX ) cl_mapPreview.maxX = x;
-		if ( y < cl_mapPreview.minY ) cl_mapPreview.minY = y;
-		if ( y > cl_mapPreview.maxY ) cl_mapPreview.maxY = y;
-	}
+	preview->numMarkers++;
 }
 
 /*
@@ -88,7 +220,7 @@ Parse the entity text lump for spawn points, items, and flags.
 Entity format: { "key" "value" ... }
 ================
 */
-static void CL_MapPreview_ParseEntities( const char *entityString, int entityLen ) {
+static void CL_MapPreview_ParseEntities( mapPreview_t *preview, const char *entityString, int entityLen ) {
 	const char *p;
 	char key[MAX_VALUE];
 	char value[MAX_VALUE];
@@ -101,6 +233,7 @@ static void CL_MapPreview_ParseEntities( const char *entityString, int entityLen
 		return;
 	}
 
+	qboolean world = qtrue;
 	p = entityString;
 
 	while ( p && *p ) {
@@ -168,9 +301,13 @@ static void CL_MapPreview_ParseEntities( const char *entityString, int entityLen
 			}
 			if ( *p == '"' ) p++; // skip closing quote
 
+			if ( world && !Q_stricmp( key, "message" ) )
+				Q_strncpyz( preview->title, value, sizeof( preview->title ) );
 			// Process key-value pair
 			if ( !Q_stricmp( key, "classname" ) ) {
-				Q_strncpyz( classname, value, sizeof( classname ) );
+				// The shared loader namespaces Quake 1 entities.
+				const char *name = !Q_stricmpn( value, "q1_", 3 ) ? value + 3 : value;
+				Q_strncpyz( classname, name, sizeof( classname ) );
 			} else if ( !Q_stricmp( key, "origin" ) ) {
 				if ( sscanf( value, "%f %f %f", &origin[0], &origin[1], &origin[2] ) == 3 ) {
 					hasOrigin = qtrue;
@@ -178,6 +315,7 @@ static void CL_MapPreview_ParseEntities( const char *entityString, int entityLen
 			}
 		}
 
+		world = qfalse;
 		// Determine marker type from classname
 		if ( classname[0] && hasOrigin ) {
 			markerType = -1;
@@ -195,7 +333,7 @@ static void CL_MapPreview_ParseEntities( const char *entityString, int entityLen
 			}
 
 			if ( markerType >= 0 ) {
-				CL_MapPreview_AddMarker( origin[0], origin[1], markerType );
+				CL_MapPreview_AddMarker( preview, origin[0], origin[1], markerType );
 			}
 		}
 	}
@@ -205,12 +343,15 @@ static void CL_MapPreview_ParseEntities( const char *entityString, int entityLen
 ================
 CL_BuildMapPreview
 
-Open the BSP file and extract a simplified 2D wireframe for the
-loading screen preview.  Only MST_PLANAR surfaces are included.
+Project the shared map loader's render geometry for the loading screen.
 ================
 */
 void CL_BuildMapPreview( const char *mapname ) {
-	CL_ClearMapPreview();
+	wired_build_map_preview( mapname, &cl_mapPreview, qfalse );
+}
+
+void wired_build_map_preview( const char *mapname, mapPreview_t *preview, qboolean thumbnail ) {
+	memset( preview, 0, sizeof( *preview ) );
 
 	if ( !mapname || !mapname[0] ) {
 		return;
@@ -226,185 +367,22 @@ void CL_BuildMapPreview( const char *mapname ) {
 		return;
 	}
 
-	drawVert_t *drawVerts = bsp->drawVerts;
-	int numDrawVerts = bsp->numDrawVerts;
-	dsurface_t *surfaces = bsp->surfaces;
-	int numSurfaces = bsp->numSurfaces;
-	const char *entityString = bsp->entityString;
-
-	if ( numDrawVerts <= 0 || !drawVerts ) {
-		Map_Free( bsp );
-		Com_Log( SEV_DEBUG, LOG_CH(ch_client), "CL_BuildMapPreview: no draw verts in %s\n", bspPath );
-		return;
+	if ( bsp->drawVerts && bsp->surfaces && bsp->numSurfaces > 0 && bsp->numSurfaces <= MAX_MAP_DRAW_SURFS )
+		wired_plan_geometry( bsp, preview, thumbnail ? 128 : WIRED_PLAN_SIZE );
+	if ( bsp->entityString && bsp->entityStringLength > 0 ) {
+		// Bound the parser even for a lump without a trailing terminator.
+		int len = bsp->entityStringLength;
+		char *entities = Z_Malloc( len + 1 );
+		memcpy( entities, bsp->entityString, len );
+		entities[len] = 0;
+		CL_MapPreview_ParseEntities( preview, entities, len );
+		Z_Free( entities );
 	}
-
-	if ( numSurfaces <= 0 || !surfaces ) {
-		Map_Free( bsp );
-		Com_Log( SEV_DEBUG, LOG_CH(ch_client), "CL_BuildMapPreview: no surfaces in %s\n", bspPath );
-		return;
-	}
-
-	// --- Pass 1: Compute total XY bounds across all planar surfaces ---
-	qboolean boundsInit = qfalse;
-	cl_mapPreview.numSurfaces = 0;
-	{
-		float totalMinX = 0, totalMinY = 0, totalMaxX = 0, totalMaxY = 0;
-		float totalRangeX, totalRangeY;
-
-		for ( int i = 0; i < numSurfaces; i++ ) {
-			int firstVert, numVerts;
-			if ( surfaces[i].surfaceType != MST_PLANAR ) continue;
-			firstVert = surfaces[i].firstVert;
-			numVerts = surfaces[i].numVerts;
-			/* Overflow-safe bound check: `firstVert + numVerts > numDrawVerts`
-			 * would overflow signed int for file-controlled lump values near
-			 * INT_MAX and wrap negative, passing the guard. Compare via
-			 * subtraction instead (numVerts already >0 and numDrawVerts >0, so
-			 * numDrawVerts - numVerts cannot overflow). */
-			if ( numVerts < 3 || firstVert < 0
-			  || numVerts > numDrawVerts || firstVert > numDrawVerts - numVerts ) continue;
-			for ( int j = 0; j < numVerts; j++ ) {
-				float vx = drawVerts[firstVert + j].xyz[0];
-				float vy = drawVerts[firstVert + j].xyz[1];
-				if ( !boundsInit ) {
-					totalMinX = totalMaxX = vx;
-					totalMinY = totalMaxY = vy;
-					boundsInit = qtrue;
-				} else {
-					if ( vx < totalMinX ) totalMinX = vx;
-					if ( vx > totalMaxX ) totalMaxX = vx;
-					if ( vy < totalMinY ) totalMinY = vy;
-					if ( vy > totalMaxY ) totalMaxY = vy;
-				}
-			}
-		}
-		totalRangeX = totalMaxX - totalMinX;
-		totalRangeY = totalMaxY - totalMinY;
-		if ( totalRangeX < 1.0f ) totalRangeX = 1.0f;
-		if ( totalRangeY < 1.0f ) totalRangeY = 1.0f;
-
-		// --- Pass 2: Build edges, skipping oversized surfaces (skybox/void) ---
-		boundsInit = qfalse;
-
-		for ( int i = 0; i < numSurfaces; i++ ) {
-			int firstVert, numVerts;
-			float sMinX, sMinY, sMaxX, sMaxY;
-
-			if ( surfaces[i].surfaceType != MST_PLANAR ) {
-				continue;
-			}
-
-			cl_mapPreview.numSurfaces++;
-
-			firstVert = surfaces[i].firstVert;
-			numVerts = surfaces[i].numVerts;
-
-			if ( numVerts < 3 ) {
-				continue;
-			}
-			/* Overflow-safe bound check (see the matching guard above). */
-			if ( firstVert < 0
-			  || numVerts > numDrawVerts || firstVert > numDrawVerts - numVerts ) {
-				continue;
-			}
-
-			// Compute this surface's XY extent
-			sMinX = sMaxX = drawVerts[firstVert].xyz[0];
-			sMinY = sMaxY = drawVerts[firstVert].xyz[1];
-			for ( int j = 1; j < numVerts; j++ ) {
-				float vx = drawVerts[firstVert + j].xyz[0];
-				float vy = drawVerts[firstVert + j].xyz[1];
-				if ( vx < sMinX ) sMinX = vx;
-				if ( vx > sMaxX ) sMaxX = vx;
-				if ( vy < sMinY ) sMinY = vy;
-				if ( vy > sMaxY ) sMaxY = vy;
-			}
-
-			// Skip surfaces spanning >50% of the total map in both axes
-			// (skybox/void brushes)
-			if ( ( sMaxX - sMinX ) > totalRangeX * 0.5f &&
-				 ( sMaxY - sMinY ) > totalRangeY * 0.5f ) {
-				continue;
-			}
-
-			// Add edges between consecutive vertices (top-down XY, preserve Z)
-			for ( int j = 0; j < numVerts; j++ ) {
-				int v0 = firstVert + j;
-				int v1 = firstVert + ( ( j + 1 ) % numVerts );
-				float x1 = drawVerts[v0].xyz[0];
-				float y1 = drawVerts[v0].xyz[1];
-				float z1 = drawVerts[v0].xyz[2];
-				float x2 = drawVerts[v1].xyz[0];
-				float y2 = drawVerts[v1].xyz[1];
-				float z2 = drawVerts[v1].xyz[2];
-
-				if ( x1 == x2 && y1 == y2 ) {
-					continue;
-				}
-
-				CL_MapPreview_AddEdge( x1, y1, z1, x2, y2, z2, 1 );
-
-				// Update XY bounding box
-				if ( !boundsInit ) {
-					cl_mapPreview.minX = x1; cl_mapPreview.maxX = x1;
-					cl_mapPreview.minY = y1; cl_mapPreview.maxY = y1;
-					cl_mapPreview.minZ = z1; cl_mapPreview.maxZ = z1;
-					boundsInit = qtrue;
-				}
-				if ( x1 < cl_mapPreview.minX ) cl_mapPreview.minX = x1;
-				if ( x1 > cl_mapPreview.maxX ) cl_mapPreview.maxX = x1;
-				if ( y1 < cl_mapPreview.minY ) cl_mapPreview.minY = y1;
-				if ( y1 > cl_mapPreview.maxY ) cl_mapPreview.maxY = y1;
-				if ( x2 < cl_mapPreview.minX ) cl_mapPreview.minX = x2;
-				if ( x2 > cl_mapPreview.maxX ) cl_mapPreview.maxX = x2;
-				if ( y2 < cl_mapPreview.minY ) cl_mapPreview.minY = y2;
-				if ( y2 > cl_mapPreview.maxY ) cl_mapPreview.maxY = y2;
-				// Update Z range
-				if ( z1 < cl_mapPreview.minZ ) cl_mapPreview.minZ = z1;
-				if ( z1 > cl_mapPreview.maxZ ) cl_mapPreview.maxZ = z1;
-				if ( z2 < cl_mapPreview.minZ ) cl_mapPreview.minZ = z2;
-				if ( z2 > cl_mapPreview.maxZ ) cl_mapPreview.maxZ = z2;
-
-				if ( cl_mapPreview.numEdges >= MAP_PREVIEW_MAX_EDGES ) {
-					break;
-				}
-			}
-
-			if ( cl_mapPreview.numEdges >= MAP_PREVIEW_MAX_EDGES ) {
-				break;
-			}
-		}
-	}
-
-	// --- Read LUMP_ENTITIES ---
-	if ( entityString && bsp->entityStringLength > 0 ) {
-		CL_MapPreview_ParseEntities( entityString, bsp->entityStringLength );
-	}
-
-	// Expand bounds to include markers
-	for ( int i = 0; i < cl_mapPreview.numMarkers; i++ ) {
-		float mx = cl_mapPreview.markers[i].x;
-		float my = cl_mapPreview.markers[i].y;
-
-		if ( !boundsInit ) {
-			cl_mapPreview.minX = mx;
-			cl_mapPreview.maxX = mx;
-			cl_mapPreview.minY = my;
-			cl_mapPreview.maxY = my;
-			boundsInit = qtrue;
-		} else {
-			if ( mx < cl_mapPreview.minX ) cl_mapPreview.minX = mx;
-			if ( mx > cl_mapPreview.maxX ) cl_mapPreview.maxX = mx;
-			if ( my < cl_mapPreview.minY ) cl_mapPreview.minY = my;
-			if ( my > cl_mapPreview.maxY ) cl_mapPreview.maxY = my;
-		}
-	}
-
 	Map_Free( bsp );
 
-	if ( cl_mapPreview.numEdges > 0 || cl_mapPreview.numMarkers > 0 ) {
-		cl_mapPreview.valid = qtrue;
+	if ( preview->numEdges > 0 || preview->numMarkers > 0 ) {
+		preview->valid = qtrue;
 		Com_Log( SEV_DEBUG, LOG_CH(ch_client), "CL_BuildMapPreview: %s -> %d edges, %d markers\n",
-			bspPath, cl_mapPreview.numEdges, cl_mapPreview.numMarkers );
+			bspPath, preview->numEdges, preview->numMarkers );
 	}
 }

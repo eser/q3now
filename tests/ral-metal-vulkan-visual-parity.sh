@@ -160,7 +160,7 @@ capture() {
 	"log renderer.hdr info" \
     "set r_flares $FLARES" \
     "set r_drawSky $DRAW_SKY" \
-    "set cg_draw2D $DRAW_2D" \
+    "set cg_drawHUD $DRAW_2D" \
 	"set cg_powerupFlares $POWERUP_FLARES" \
 	"set cg_halo $HALOS" \
     "${filter_commands[@]}" \

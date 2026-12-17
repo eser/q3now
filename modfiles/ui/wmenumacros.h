@@ -75,22 +75,6 @@
 		visible 1 \
 	}
 
-// ── background scanline grid ──────────────────────────────────────
-// Overlay horizontal scanlines via ownerdraw. Place after WFULLSCREEN_BACKGROUND.
-// No parameters.
-//
-// Example:
-//   WFULLSCREEN_BACKGROUND
-//   WBACKGROUND_GRID
-
-#define WBACKGROUND_GRID \
-	itemDef { \
-		width FIXED 1 height FIXED 1 \
-		ownerdraw "background_grid" \
-		visible 1 \
-		decoration \
-	}
-
 // ── static text label ──────────────────────────────────────────────
 // Decoration only, no interaction.
 //

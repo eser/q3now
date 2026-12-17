@@ -11,9 +11,7 @@
 
 #include <string.h>
 
-static float s_pointerX;
-static float s_pointerY;
-static qboolean s_pointerValid;
+static qboolean s_pointerDown;
 static qboolean s_loadingFixture;
 static qboolean s_serverScrolled;
 static qboolean s_serverClicked;
@@ -30,9 +28,7 @@ static wiredItemDef_t *WiredWebUi_FindItem( wiredItemDef_t *item, const char *na
 }
 
 void WiredWebUi_ResetBridge( void ) {
-	s_pointerX = 0.0f;
-	s_pointerY = 0.0f;
-	s_pointerValid = qfalse;
+	s_pointerDown = qfalse;
 	s_loadingFixture = qfalse;
 	s_serverScrolled = qfalse;
 	s_serverClicked = qfalse;
@@ -167,18 +163,25 @@ uint32_t WiredWebUi_LayerReceipt( void ) {
 	return receipt;
 }
 
+qboolean WiredWebUi_CapturesPointer( void ) {
+	return ( Key_GetCatcher() & KEYCATCH_UI ) || WiredUI_GetMenuStackTop()[0] || WiredUI_HasActivePopup();
+}
+
 void WiredWebUi_Pointer( float x, float y, int down ) {
 	const char *top = WiredUI_GetMenuStackTop();
 	char selected[256];
-	if ( !s_pointerValid ) {
-		float nx = 0.0f, ny = 0.0f;
-		WiredUI_GetCursorNorm( &nx, &ny );
-		s_pointerX = ( nx + 1.0f ) * 0.5f * (float)cls.glconfig.vidWidth;
-		s_pointerY = ( ny + 1.0f ) * 0.5f * (float)cls.glconfig.vidHeight;
-	}
-	WiredUI_MouseEvent( x - s_pointerX, y - s_pointerY );
-	s_pointerX = x; s_pointerY = y; s_pointerValid = qtrue;
-	WiredUI_KeyEvent( K_MOUSE1, down ? qtrue : qfalse );
+	float nx, ny;
+	const qboolean pressed = down ? qtrue : qfalse;
+	const qboolean changed = pressed != s_pointerDown;
+	s_pointerDown = pressed;
+	if ( !WiredWebUi_CapturesPointer() ) return;
+
+	/* Menus can warp the cursor or change scale between browser events. */
+	WiredUI_GetCursorNorm( &nx, &ny );
+	WiredUI_MouseEvent( x - ( nx + 1.0f ) * 0.5f * cls.glconfig.vidWidth,
+		y - ( ny + 1.0f ) * 0.5f * cls.glconfig.vidHeight );
+	if ( !changed ) return;
+	WiredUI_KeyEvent( K_MOUSE1, pressed );
 	if ( !down && top && !strcmp( top, "servers" )
 		&& WiredFeeder_GetSelectedServerAddress( selected, sizeof( selected ) ) )
 		s_serverClicked = qtrue;

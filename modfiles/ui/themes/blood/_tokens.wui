@@ -1,10 +1,10 @@
-// Blood accent overlay — qw-shared.jsx QW_ACCENTS.blood.
-token accent                "#ff4a30"
-token accentDim             "#8a2818"
-token accentSoft            "#c8341c"
+// Default accent from launcher/frontend/src/styles/global.css.
+token accent                "#c84030"
+token accentDim             "#8a3028"
+token accentSoft            "#e04838"
 // Low-alpha accent wash — equipped weapon-carousel slot FILL (see amber/_tokens.wui).
-token accentWash            "rgba(255,74,48,0.34)"
+token accentWash            "rgba(200,64,48,0.34)"
 // Loading-screen accent-derived tints (see base ui/_tokens.wui).
-token loading_glow          "rgba(255,74,48,0.05)"
-token loading_divider_hi    "rgba(255,74,48,0.90)"
-token loading_bar_fill      "rgba(255,74,48,1.0)"
+token loading_glow          "rgba(200,64,48,0.05)"
+token loading_divider_hi    "rgba(200,64,48,0.90)"
+token loading_bar_fill      "rgba(200,64,48,1.0)"

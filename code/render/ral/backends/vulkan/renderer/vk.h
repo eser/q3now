@@ -4,11 +4,13 @@
 
 #pragma once
 
+#include "../../../../frontend/render_work_budget.h"
 #include "../include/vulkan/vulkan.h"
 #include "../../../../renderer/tr_common.h"
 #include "../../../../renderer/tr_temporal_batch_request.h"
 #include "../../../../../qcommon/q_feats.h"
 #include "../../../core/ral_types.h"   // ralFormat_t (renderer attachment-format helpers)
+#include "../../../core/ral_command.h"
 #include "../../../core/ral_presentation_policy.h"
 #include "../../../core/ral_color_output.h"
 #include "../../../core/ral_exposure.h"
@@ -716,14 +718,17 @@ void vk_shadow_capture_mesh( int firstVert, int numVerts, int firstIdx, int numI
 void vk_shadow_capture_iqm( struct ralBuffer_s *vertBuffer,
 	struct ralBuffer_s *idxBuffer,
 	int firstIndex, int numIndexes, const float *boneMats, int numBones,
-	const float *modelMatrix, const float *modelBounds );
+	const float *modelBounds );
 #endif
 
 //
 // Resources allocation.
 //
 void vk_create_image( image_t *image, int width, int height, int mip_levels );
-void vk_upload_image_data( image_t *image, int x, int y, int width, int height, int miplevels, byte *pixels, int size, qboolean update, uint32_t baseArrayLayer );
+qboolean wired_vk_page_region( int page, ralTexture_t **texture, ralBufferTextureCopy_t *region );
+qboolean vk_ral_copy_buffer_to_texture_exact( ralCommandBuffer_t *, ralBuffer_t *, ralTexture_t *,
+	qboolean, uint32_t, const ralBufferTextureCopy_t * );
+qboolean vk_upload_image_data( image_t *image, int x, int y, int width, int height, int miplevels, byte *pixels, int size, qboolean update, uint32_t baseArrayLayer );
 
 // BC* compressed mip-chain upload. Caller passes the full
 // concatenated mip data (as returned by R_LoadDDS) and the format /
@@ -794,6 +799,7 @@ void vk_temporal_resolve_readback_arm( void );
 void vk_end_frame( void );
 void vk_profile_markers_arm( void );
 void vk_gpu_profile_dump( void );
+int wired_vk_frame_backlog( uint32_t *displayDelayUs, uint32_t *cadenceUs );
 qboolean vk_gpu_profile_sample( refGpuProfileSample_t *out );
 void vk_request_swapchain_recreate( void );
 void vk_present_frame( void );
@@ -824,6 +830,7 @@ void vk_bind_lighting( int stage, int bundle );
 // bindless draw's item. Defined in tr_shade.c alongside VK_PushUniform.
 uint32_t VK_PushUniformScratch( void );
 void vk_draw_geometry( Vk_Depth_Range depth_range, qboolean indexed );
+void wired_forwardplus_bias( qboolean active );
 void vk_draw_forwardplus( Vk_Depth_Range depth_range );
 
 void vk_read_pixels( byte* buffer, uint32_t width, uint32_t height ); // screenshots
@@ -871,7 +878,6 @@ void vk_update_mvp( const float *m );
 void vk_update_fog_uniform( const vec4_t color, int fogType, float density, float farClip, qboolean enabled );
 // Set a 2D scissor rect on the current command buffer. Pass NULL to restore
 // the fullscreen scissor (equivalent to "no clip region").
-void vk_set_2d_scissor( const int *rect );
 void vk_update_msdf_outline( float outlineWidth, const float *outlineColor,
                               float glowWidth, const float *glowColor,
                               const float *shadowOffset, const float *shadowColor );
@@ -966,7 +972,6 @@ void vk_forwardplus_init( ralBackend_t *backend );
 void vk_forwardplus_capture_dlights( void ); // snapshot the live dlights at RB_DrawSurfs (seam-order workaround)
 void vk_forwardplus_dispatch( void );
 void vk_forwardplus_shutdown( void );
-void vk_forwardplus_depth_copy( void );   // frame-end: copy depth → the fp SAMPLED depth copy (next-frame reduce source)
 // Forward+ lit consumer — the world-space lit pass that reads the tile light list.
 void vk_forwardplus_lit_init( ralBackend_t *backend );
 void vk_forwardplus_lit_shutdown( void );
@@ -982,7 +987,7 @@ qboolean vk_cull_host_derive_visible( const cplane_t frustum[4], const vec3_t vi
 #define IQM_GPU_MAX_JOINTS 128
 #define IQM_BONE_UBO_SIZE (IQM_GPU_MAX_JOINTS * 3 * sizeof(vec4_t))
 #define IQM_MVP_UBO_OFFSET IQM_BONE_UBO_SIZE
-#define IQM_UBO_TOTAL_SIZE (IQM_BONE_UBO_SIZE + 64)
+#define IQM_UBO_TOTAL_SIZE (IQM_BONE_UBO_SIZE + 64 + (4 + 12) * sizeof(vec4_t))
 struct drawSurf_s;
 void vk_init_iqm_gpu_skinning( void );
 void vk_shutdown_iqm_gpu_skinning( void );
@@ -996,8 +1001,9 @@ void vk_draw_iqm_gpu( struct ralBuffer_s *vertBuffer,
 	struct ralBuffer_s *idxBuffer,
 	int firstIndex, int numIndexes,
 	const float *boneMats, int numBones,
-	struct ralBindGroup_s *textureGroup,
-	const float *mvp );
+	struct ralBindGroup_s *textureGroup, struct ralBindGroup_s *normalGroup,
+	struct ralBindGroup_s *ormGroup,
+	const float *mvp, const float *bounds );
 qboolean vk_temporal_iqm_prescan_primary_command(
 	const struct drawSurf_s *drawSurfs, int numDrawSurfs );
 qboolean vk_temporal_iqm_bind_primary_command( void );
@@ -1043,6 +1049,7 @@ typedef struct vk_tess_s {
 	struct ralSemaphore_s *ral_image_acquired;  // adopted sibling for typed Ral_AcquireNextImage's signalSem arg
 	uint32_t	swapchain_image_index;
 	struct ralTexture_s *swapchain_image;        // borrowed canonical image returned by Ral_AcquireNextImage; valid until swapchain recreation
+	qboolean	offscreen_only;
 	qboolean	swapchain_image_acquired;
 	qboolean	swapchain_image_prepared;
 	qboolean	swapchain_recreate_after_present;
@@ -2201,6 +2208,7 @@ typedef struct {
 		ralSkyEnvironmentRuntimeState_t skyRuntimeState;
 		ralSkyEnvironmentRuntimeReceipt_t skyRuntimeReceipt;
 		uint64_t skyPlanFrameGeneration;
+		wiredSkyWork_t skyWork;
 		ralSkyRadianceState_t skyRadianceState;
 		ralSkyRadianceReceipt_t skyRadianceReceipt;
 		ralSkyRadianceConsumerReceipt_t skyRadianceConsumer;
@@ -2513,7 +2521,7 @@ typedef struct {
 	struct ralBindGroupLayout_s *ral_fp_bgl;             // set 0: lights + tiledepth + tilelights (STORAGE, COMPUTE)
 	struct ralBindGroup_s       *ral_fp_descriptor[NUM_COMMAND_BUFFERS]; // bound set per frame
 	struct ralPipeline_s        *ral_fp_pipeline;        // the tile-classification compute pipeline
-	void                        *fpLightsPtr[NUM_COMMAND_BUFFERS];       // persistent mapping of ral_fp_lights (host writes dlights)
+	void                        *fpLightsPtr[NUM_COMMAND_BUFFERS];       // CPU mirror of dynamic and static lights for this slot
 	void                        *fpTileDepthPtr[NUM_COMMAND_BUFFERS];    // persistent mapping of ral_fp_tiledepth
 	int                          fpTilesX, fpTilesY;     // current tile grid dims (render extent / TILE_SIZE)
 	int                          fpTileCapacity;         // tiles the buffers were sized for (grow on resize)
@@ -2538,19 +2546,12 @@ typedef struct {
 			float color[3];
 			float origin2[3];
 			int   linear;
+			float coneCode;
 		} lights[ 256 /* FP_MAX_LIGHTS */ ];
 	} fpCapture;
 
-	// Forward+ depth source for the per-tile depth-cull tightening (depthValid=1).
-	// The live depth attachment (vk.depth_image) is attachment-only (no SAMPLED
-	// usage) so it cannot be sampled in the reduce compute. Mirror the depthFade
-	// idiom: a dedicated SAMPLED depth copy (TRANSFER_DST|SAMPLED), filled at frame
-	// END from the just-written depth, then sampled NEXT frame in the no-render-pass
-	// seam by the reduce (a 1-frame lag — conservative: a stale-by-one-frame bound
-	// only loosens which lights a tile considers, never drops a valid light).
-	// r_forwardPlus-gated (no allocation when off → byte-identical OFF path).
+	// Forward+ owns its reduce view, sceneDepth owns the sampled texture.
 	struct ralSampler_s         *ral_fpDepthSampler;    // nearest, clamp (reduce reads exact texels)
-	struct ralTexture_s         *ral_fpDepthImage;      // direct copy dst + transition owner
 	struct ralTextureView_s     *ral_fpDepthView;       // RAL sampling view for the reduce compute
 	struct ralBindGroupLayout_s *ral_fpReduceBgl;       // set 0: sceneDepth(0)+sampler(1)+tileDepth(2)
 	struct ralBindGroup_s       *ral_fpReduceDescriptor[NUM_COMMAND_BUFFERS];

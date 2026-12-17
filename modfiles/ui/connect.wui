@@ -10,7 +10,7 @@ menuDef {
 	style 1
 	// Transparent menu fill: connect is a progress OVERLAY on the "loading"
 	// layer, composited on top of loading_screen.wui's fullScreen backdrop
-	// (grid + glow + divider). An opaque backcolor here would fully occlude
+	// (glow + divider). An opaque backcolor here would fully occlude
 	// that backdrop (both menus are fullScreen on the same layer and connect
 	// registers later → emits on top). Alpha 0 → the compositor's
 	// color[3]<=0 gate drops the panel fill, so only connect's text/button

@@ -2,14 +2,12 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 /*
-cl_wired_bg.c — Wired UI 6-layered background extension.
+cl_wired_bg.c — Wired UI layered background extension.
 
-All six layers emit as Clay primitives so the existing dispatch (rect /
+All five layers emit as Clay primitives so the existing dispatch (rect /
 border / image) handles them without renderer-side additions. Layer
 shapes:
   base        — solid colour fill (token $bg)
-  grid        — double-stride $accent grid (120 px major + 24 px minor),
-                breathing drift offset driven by a LOOP_LINEAR anim
   scanlines   — single 2 px horizontal $accent line sweeping top-to-bottom
                 via a LOOP_LINEAR anim
   glow_rays   — 4 corner radial-feel rectangles tinted $accent
@@ -84,39 +82,18 @@ static Clay_Color wui_bg_resolve( const char *name, Clay_Color fallback ) {
 	return fallback;
 }
 
-/* Stride values intentionally coarse so the ambient pattern density
- * stays low enough for foreground UI text to read across all target
- * resolutions. The grid emits a double pass: a major stride for the
- * primary weave, a minor stride at one-fifth the size for fine
- * detail. */
-#define WUI_BG_GRID_STRIDE_MAJOR_PX  120
-#define WUI_BG_GRID_STRIDE_MINOR_PX   24
-#define WUI_BG_GRID_THICK_PX           1
 #define WUI_BG_SCANLINE_THICK_PX       2
 #define WUI_BG_GLOW_CORNER_FRACTION    0.22f   /* fraction of min(w,h) */
 #define WUI_BG_NOISE_DOT_COUNT        64
 #define WUI_BG_VIGNETTE_FRACTION       0.30f   /* corner quad reach toward centre */
 
-/* Drift amplitude as fraction of min(w,h). Keeps motion subtle at every
- * viewport size; clamped to ±1.5%. */
-#define WUI_BG_GRID_DRIFT_FRACTION     0.015f
-#define WUI_BG_GRID_DRIFT_DURATION_MS  20000
 #define WUI_BG_SCANLINE_DURATION_MS     5000
 
 // ── Canonical layer colours ─────────────────────────────────────────
-/* Layer alphas kept low so foreground cyan/white text reads cleanly
- * over the composed background even when grid + scanlines are both
- * enabled. The major grid carries the visible weave; the minor grid
- * is a fine high-frequency overlay that adds texture without
- * dominating. Scanline alpha is bumped relative to the legacy
- * many-rows implementation since a single sweeping line is far less
- * visually dense than a static stripe field. */
 static const Clay_Color WUI_BG_COLOR_BASE        = {   8,  12,  16, 255 };  /* #080c10 — opaque base */
 /* RGB here is only the fallback when the `accent` token is missing; the live
  * value is resolved per frame by wui_bg_resolve. Baked to the shipped amber
  * default (#f4a03a) as of 2026-08-17 — these were v1 cyan (0,180,216). */
-static const Clay_Color WUI_BG_COLOR_GRID_MAJOR  = { 244, 160,  58,  12 };  /* $accent @ ~5% */
-static const Clay_Color WUI_BG_COLOR_GRID_MINOR  = { 244, 160,  58,   0 };  /* minor stride disabled — single weave reads cleaner than overlapped double stride */
 static const Clay_Color WUI_BG_COLOR_SCANLINES   = { 244, 160,  58,  20 };  /* $accent @ ~8% */
 static const Clay_Color WUI_BG_COLOR_GLOW        = { 244, 160,  58,   8 };  /* $accent @ ~3% */
 static const Clay_Color WUI_BG_COLOR_NOISE       = { 232, 244, 253,   4 };  /* text @ ~1.5% */
@@ -151,7 +128,7 @@ static const Clay_Color WUI_BG_V2_PLASMA_COOL    = {  40,  16,   8,  60 };  /* p
  * backmost layer.)
  *
  * EVERY background quad has to carry it, not only the v2 layers that route
- * through wui_bg_emit_rect. The legacy six (base / grid / scanlines / glow_rays /
+ * through wui_bg_emit_rect. The legacy five (base / scanlines / glow_rays /
  * noise / vignette) open CLAY() inline and used to leave .zIndex at its 0
  * default. Clay sorts floating roots by zIndex before painting, so those legacy
  * quads sorted IN FRONT of the entire zIndex -10 v2 stack no matter which order
@@ -163,15 +140,8 @@ static const Clay_Color WUI_BG_V2_PLASMA_COOL    = {  40,  16,   8,  60 };  /* p
  * one. Emit order is the intended painter's order here, so one shared zIndex is
  * what lets the stable sort preserve it. */
 
-/* Anim state. `grid_drift_t` and `scanline_sweep_t` are written by
- * WUI_AnimTick each frame (LOOP_LINEAR sweep across [0, 1)). The bg
- * emit reads them per call. Both are registered once via lazy init —
- * the WUI_AnimStopAll path (shutdown / menu hot-reload) clears the
- * registration, so we re-arm on the next emit. The id values are
- * tracked so we don't double-register on every frame. */
-static float wui_bg_grid_drift_t      = 0.0f;
+/* Re-arm the sweep after a menu reload clears the animation pool. */
 static float wui_bg_scanline_sweep_t  = 0.0f;
-static int   wui_bg_grid_drift_id     = 0;
 static int   wui_bg_scanline_sweep_id = 0;
 
 /* v2 DemoBackdrop layer state. `parallax_t` LOOP_LINEAR over 12 s
@@ -194,7 +164,7 @@ static int   wui_bg_parallax_id       = 0;
 #define WUI_BG_SCENE_AMBIENT_AMP_FRAC  0.018f  /* idle breathing, ±1.8% width */
 #define WUI_BG_MOUSE_PARALLAX_AMP_X    0.040f  /* ±4.0% width at screen edge */
 #define WUI_BG_MOUSE_PARALLAX_AMP_Y    0.025f  /* ±2.5% height at screen edge */
-#define WUI_BG_MOUSE_SMOOTH            0.12f   /* lerp toward target / frame (glide) */
+#define WIRED_MOUSE_GLIDE_MS 130.0f
 #define WUI_BG_TRANSITION_AMP_FRAC     0.035f  /* menu-change nudge, ±3.5% width */
 #define WUI_BG_TRANSITION_DURATION_MS  320     /* ease-out settle time */
 
@@ -256,12 +226,6 @@ static void wui_bg_init_embers( void ) {
 }
 
 static void wui_bg_ensure_anims( void ) {
-	if ( !WUI_AnimIsLive( wui_bg_grid_drift_id ) ) {
-		wui_bg_grid_drift_id = WUI_AnimCreate(
-			"bg_grid_drift", &wui_bg_grid_drift_t,
-			0.0f, 1.0f, WUI_BG_GRID_DRIFT_DURATION_MS,
-			WUI_ANIM_CURVE_LOOP_LINEAR, WUI_ANIM_FLAG_LOOP );
-	}
 	if ( !WUI_AnimIsLive( wui_bg_scanline_sweep_id ) ) {
 		wui_bg_scanline_sweep_id = WUI_AnimCreate(
 			"bg_scanline_sweep", &wui_bg_scanline_sweep_t,
@@ -283,85 +247,6 @@ static void wui_bg_emit_base( float x, float y, float w, float h ) {
 		},
 		.backgroundColor = wui_bg_resolve( "bg", WUI_BG_COLOR_BASE )
 	}) {}
-}
-
-/* Emit one full grid pass at the given stride + colour, shifted by
- * (offX, offY). The shift is applied to every line so the whole
- * lattice breathes. Lines crossing the panel boundary are clipped by
- * Clay's emit (we just don't bother to skip them — empty regions
- * cost nothing). */
-static void wui_bg_emit_grid_pass( float x, float y, float w, float h,
-                                    int stride, int thick, Clay_Color col,
-                                    float offX, float offY )
-{
-	int cols = (int) ( w / stride ) + 2;
-	int rows = (int) ( h / stride ) + 2;
-	int i;
-	/* Vertical lines — each a thin tall rectangle at column boundaries.
-	 * Range extends one stride beyond the panel so the drift offset
-	 * never reveals a bare edge. */
-	for ( i = 0; i <= cols; i++ ) {
-		float gx = x + i * stride + offX;
-		CLAY({
-			.layout = { .sizing = { CLAY_SIZING_FIXED( (float) thick ), CLAY_SIZING_FIXED( h ) } },
-			.floating = {
-				.attachTo    = CLAY_ATTACH_TO_ROOT,
-				.offset      = { gx, y },
-				.attachPoints = { CLAY_ATTACH_POINT_LEFT_TOP, CLAY_ATTACH_POINT_LEFT_TOP },
-				.zIndex      = WUI_BG_SCENE_ZINDEX
-			},
-			.backgroundColor = col
-		}) {}
-	}
-	for ( i = 0; i <= rows; i++ ) {
-		float gy = y + i * stride + offY;
-		CLAY({
-			.layout = { .sizing = { CLAY_SIZING_FIXED( w ), CLAY_SIZING_FIXED( (float) thick ) } },
-			.floating = {
-				.attachTo    = CLAY_ATTACH_TO_ROOT,
-				.offset      = { x, gy },
-				.attachPoints = { CLAY_ATTACH_POINT_LEFT_TOP, CLAY_ATTACH_POINT_LEFT_TOP },
-				.zIndex      = WUI_BG_SCENE_ZINDEX
-			},
-			.backgroundColor = col
-		}) {}
-	}
-}
-
-static void wui_bg_emit_grid( float x, float y, float w, float h ) {
-	float minDim = ( w < h ) ? w : h;
-	float amp    = minDim * WUI_BG_GRID_DRIFT_FRACTION;
-	/* Two-axis breathing via sin/cos of the anim phase. The phase
-	 * ramps linearly 0 → 1 over WUI_BG_GRID_DRIFT_DURATION_MS, then
-	 * wraps; sin(2πt) gives smooth back-and-forth. */
-	float phase = wui_bg_grid_drift_t * 2.0f * (float) M_PI;
-	float offX  = sinf( phase ) * amp;
-	float offY  = cosf( phase ) * amp;
-
-	/* Resolve the grid tint from the live `accent` token so it follows
-	 * ui_palette_accent, but keep each layer's baked alpha (the #rrggbb token
-	 * form is opaque; wui_bg_resolve would clobber a→255).
-	 *
-	 * FIX 2026-08-17: this named `primary_cyan` while the comment claimed it
-	 * followed ui_palette_accent. It did not — the v2 accent overlays only
-	 * rewrite accent/accentDim/accentSoft/accentWash, so the grid weave stayed
-	 * v1 cyan under every accent. */
-	Clay_Color major = wui_bg_resolve( "accent", WUI_BG_COLOR_GRID_MAJOR );
-	Clay_Color minor = wui_bg_resolve( "accent", WUI_BG_COLOR_GRID_MINOR );
-	major.a = WUI_BG_COLOR_GRID_MAJOR.a;
-	minor.a = WUI_BG_COLOR_GRID_MINOR.a;
-
-	/* Minor pass first (denser, fainter) then major on top so the
-	 * primary weave wins at intersections. Skip the minor pass when
-	 * its alpha is 0 to avoid emitting hundreds of invisible rects. */
-	if ( minor.a > 0.0f ) {
-		wui_bg_emit_grid_pass( x, y, w, h,
-			WUI_BG_GRID_STRIDE_MINOR_PX, WUI_BG_GRID_THICK_PX,
-			minor, offX, offY );
-	}
-	wui_bg_emit_grid_pass( x, y, w, h,
-		WUI_BG_GRID_STRIDE_MAJOR_PX, WUI_BG_GRID_THICK_PX,
-		major, offX, offY );
 }
 
 static void wui_bg_emit_scanlines( float x, float y, float w, float h ) {
@@ -480,7 +365,7 @@ static void wui_bg_emit_vignette( float x, float y, float w, float h ) {
 // ── v2 layer emit helpers ───────────────────────────────────────────
 
 /* Floating rectangle helper — reduces emit boilerplate for v2 layers
- * (the legacy six each open this inline; the v2 layers stack many
+ * (the legacy five each open this inline; the v2 layers stack many
  * small emits and benefit from the shorter call). */
 static void wui_bg_emit_rect( float x, float y, float w, float h, Clay_Color c ) {
 	if ( w <= 0.0f || h <= 0.0f ) return;
@@ -712,7 +597,7 @@ void WUI_DrawBackgroundLayered( float x, float y, float w, float h, int flags ) 
 	/* Lazy-arm anim slots on first emit. WUI_AnimStopAll clears the pool but
 	 * not the trackers below, so liveness is asked of the pool rather than
 	 * inferred from a remembered id. */
-	if ( ( flags & WUI_BG_LAYER_GRID ) || ( flags & WUI_BG_LAYER_SCANLINES ) ) {
+	if ( flags & WUI_BG_LAYER_SCANLINES ) {
 		wui_bg_ensure_anims();
 	}
 
@@ -750,7 +635,7 @@ void WUI_DrawBackgroundLayered( float x, float y, float w, float h, int flags ) 
 
 	/* Painter's order, back to front:
 	 *   1. v2 sky / arena_silhouette / embers / fog (DemoBackdrop stack)
-	 *   2. legacy base / grid / scanlines / glow_rays / noise / vignette
+	 *   2. legacy base / scanlines / glow_rays / noise / vignette
 	 *   3. v2 plasma overlay (on top — bright bloom over everything) */
 	if ( flags & WUI_BG_LAYER_SKY              ) wui_bg_emit_v2_sky              ( x, y, w, h, px );
 	if ( flags & WUI_BG_LAYER_ARENA_SILHOUETTE ) wui_bg_emit_v2_arena_silhouette ( x, y, w, h, px );
@@ -758,7 +643,6 @@ void WUI_DrawBackgroundLayered( float x, float y, float w, float h, int flags ) 
 	if ( flags & WUI_BG_LAYER_FOG              ) wui_bg_emit_v2_fog              ( x, y, w, h );
 
 	if ( flags & WUI_BG_LAYER_BASE      ) wui_bg_emit_base     ( x, y, w, h );
-	if ( flags & WUI_BG_LAYER_GRID      ) wui_bg_emit_grid     ( x, y, w, h );
 	if ( flags & WUI_BG_LAYER_SCANLINES ) wui_bg_emit_scanlines( x, y, w, h );
 	if ( flags & WUI_BG_LAYER_GLOW_RAYS ) wui_bg_emit_glow_rays( x, y, w, h );
 	if ( flags & WUI_BG_LAYER_NOISE     ) wui_bg_emit_noise    ( x, y, w, h );
@@ -826,26 +710,28 @@ void WiredUI_NotifyBgTransition( void ) {
  * exports the per-frame scene params it reads at dispatch time. */
 void WUI_SceneBackdropParams( float *outTime, float *outMouseX,
                               float *outMouseY, float *outTransition ) {
-	float nx = 0.0f, ny = 0.0f;
-
-	/* Glide the smoothed cursor toward the live normalized position each frame.
-	 * This runs every SCENE frame regardless of the anim pool, so the parallax
-	 * keeps responding across menu changes (bug-a) and on the loading screen. */
-	WiredUI_GetCursorNorm( &nx, &ny );
-	wui_bg_mouse_x_smoothed += ( nx - wui_bg_mouse_x_smoothed ) * WUI_BG_MOUSE_SMOOTH;
-	wui_bg_mouse_y_smoothed += ( ny - wui_bg_mouse_y_smoothed ) * WUI_BG_MOUSE_SMOOTH;
-
-	/* Continuous wallclock seconds. cls.realtime accumulates monotonically and
-	 * is zeroed ONLY in CL_Init (never per-menu / per-map), so the shader clock
-	 * advances smoothly across menu changes AND on the loading screen — this is
-	 * what fixes the frozen-clock loading scene (bug-c) by construction. It is
-	 * immune to WUI_AnimStopAll / the resettable anim pool. */
-	if ( outTime )       *outTime       = (float) cls.realtime * 0.001f;
-	if ( outMouseX )     *outMouseX     = wui_bg_mouse_x_smoothed;
-	if ( outMouseY )     *outMouseY     = wui_bg_mouse_y_smoothed;
-	/* Signed one-shot menu-change nudge, eased 1→0 by WiredUI_NotifyBgTransition;
-	 * the shader offsets the field by it (does NOT hard-reset the scene). */
-	if ( outTransition ) *outTransition = wui_bg_transition_sign * wui_bg_transition_t;
+	static unsigned previous, sceneClock;
+	static qboolean started;
+	unsigned now = cls.realtime;
+	unsigned delta = started ? now - previous : 0;
+	qboolean reduce = wired_reduced_motion();
+	previous = now;
+	if ( !started ) sceneClock = now;
+	started = qtrue;
+	if ( !reduce ) {
+		float nx, ny;
+		float glide = 1.0f - expf( -(float)delta / WIRED_MOUSE_GLIDE_MS );
+		WiredUI_GetCursorNorm( &nx, &ny );
+		wui_bg_mouse_x_smoothed += ( nx - wui_bg_mouse_x_smoothed ) * glide;
+		wui_bg_mouse_y_smoothed += ( ny - wui_bg_mouse_y_smoothed ) * glide;
+		sceneClock += delta;
+	}
+	float seconds = (float)sceneClock * 0.001f;
+	if ( outTime ) *outTime = seconds;
+	if ( outMouseX ) *outMouseX = reduce ? 0 : wui_bg_mouse_x_smoothed;
+	if ( outMouseY ) *outMouseY = reduce ? 0 : wui_bg_mouse_y_smoothed;
+	if ( outTransition ) *outTransition = reduce ? 0 :
+		wui_bg_transition_sign * wui_bg_transition_t + 0.25f * sinf( seconds * 0.31f );
 }
 
 void WUI_DrawBackgroundScene( float x, float y, float w, float h ) {
@@ -880,7 +766,6 @@ int WUI_BackgroundParseFlags( const char *spec ) {
 		if ( !token[ 0 ] ) break;
 
 		if      ( !Q_stricmp( token, "base"      ) ) flags |= WUI_BG_LAYER_BASE;
-		else if ( !Q_stricmp( token, "grid"      ) ) flags |= WUI_BG_LAYER_GRID;
 		else if ( !Q_stricmp( token, "scanlines" ) ) flags |= WUI_BG_LAYER_SCANLINES;
 		else if ( !Q_stricmp( token, "glow"      )
 		       || !Q_stricmp( token, "glow_rays" ) ) flags |= WUI_BG_LAYER_GLOW_RAYS;
@@ -901,7 +786,7 @@ int WUI_BackgroundParseFlags( const char *spec ) {
 		       || !Q_stricmp( token, "demo_backdrop"   ) ) flags |= WUI_BG_DEMO_BACKDROP;
 		else {
 			Com_Log( SEV_WARN, LOG_CH(ch_ui),
-				"WUI/bg: unknown layer flag '%s' (accept: base, grid, "
+				"WUI/bg: unknown layer flag '%s' (accept: base, "
 				"scanlines, glow, noise/grain, vignette, sky, arena, "
 				"embers, fog, plasma, parallax, animated, full, "
 				"minimal, demo)\n", token );

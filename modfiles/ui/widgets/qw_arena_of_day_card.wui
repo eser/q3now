@@ -1,59 +1,24 @@
-// qw_arena_of_day_card — right-rail featured arena card widget
-// Interface (consumer): #include into the right_rail container body.
-// Tokens: $accent, $accentDim, $bone, $boneDim, $panelDeep, $line,
-//         $font_icon, $font_mono, $font_sans,
-//         $spacing_sm, $spacing_xs, $spacing_xxs
-// Store binds (placeholder until cgame stages): arena_of_day.title,
-//   arena_of_day.desc, arena_of_day.mode, arena_of_day.thumb.
-// Composition: header row (◆ ARENA OF THE DAY + mode label) +
-//   thumbnail tile (levelshots/q3dm0 fallback) + arena title + desc.
 itemDef {
-	name "card_arena"
-	type container
-	width FIXED 1 height FIXED 22vh
-	height FIT
-	direction column
-	padding $spacing_card_padding_v $spacing_card_padding_h
-	gap $spacing_xs
-	background $panelDeep
-	border 1px $line
-
-	// Header row
+	name "card_arena" motion card type container direction column
+	stateTest "ui_dailyAvailable" showState { "1" }
+	width PERCENT 1 height FIXED 43vh
+	action { uiScript HostDaily }
+	padding 1.5vh 1.15vw gap 1vh background $panelDeep border 1px $menu_edge
 	itemDef {
-		name "card_arena_header"
-		type container
-		width FIXED 1 height FIXED 2vh
-		height FIT
-		direction row
-		alignY center
-		gap 0.006
-
-		itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
-		itemDef { type 0 width FIXED 18vw height FIXED 2vh height FIT width PERCENT 18vw text "ARENA OF THE DAY" textalign 0 font $font_mono 10 forecolor $accent  decoration visible 1 grow 0 }
-		itemDef { type container grow 1 decoration visible 1 }
-		itemDef { type 0 width FIXED 6vw height FIXED 2vh height FIT width PERCENT 6vw text "DM · 2-8" textalign 2 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 0 }
+		type container direction row width PERCENT 1 height FIT alignY center gap $spacing_xs
+		itemDef { type 0 width FIXED 1vw height FIT iconText "diamond" font $font_icon 10 forecolor $accent decoration visible 1 }
+		itemDef { type 0 width GROW grow 1 height FIT text "ARENA OF THE DAY" font $font_mono 13 forecolor $accent decoration visible 1 }
+		itemDef { type 0 width FIT height FIT text "HOST  >" font $font_mono 12 forecolor $menu_muted forecolor.active $bone decoration visible 1 }
 	}
-
-	// Thumbnail tile — uses background shader if a levelshot is present
-	// in the store/asset chain, otherwise the bordered backcolor + label
-	// give the slot visible chrome instead of an empty gap.
+	itemDef { type 0 width PERCENT 1 height GROW grow 1 motion zoom bindIcon "arena.levelshot" decoration visible 1 }
 	itemDef {
-		name "card_arena_thumb"
-		type container
-		width FIXED 1 height FIXED 10vh
-		height FIXED 88px
-		width PERCENT 1
-		background "levelshots/q3dm0"
-		backcolor $panel
-		bordercolor $accentDim
-		bordersize 2
-		decoration
-		visible 1
-
-		itemDef { type 0 height FIT width PERCENT 1 text "▌ ▌ ▌▌  ▌  ▌▌▌" textalign 1 font $font_mono 14 forecolor $accentDim decoration visible 1 grow 0 }
+		type container direction row width PERCENT 1 height FIXED 9vh alignY center gap 0.7vw
+		itemDef {
+			type container direction column width GROW grow 1 height FIT gap 0.4vh
+			itemDef { type 0 width PERCENT 1 height FIT text "" bind "ui_dailyName" font $font_sans_medium 21 fontMaxSize 3vh forecolor $bone decoration visible 1 }
+			itemDef { type 0 width PERCENT 1 height FIT text "" bind "ui_dailyDetails" font $font_mono 11 fontMaxSize 1.6vh forecolor $menu_muted decoration visible 1 }
+			itemDef { type 0 width PERCENT 1 height FIT text "" bind "ui_dailyAuthor" font $font_mono 11 fontMaxSize 1.6vh forecolor $menu_muted decoration visible 1 }
+		}
+		itemDef { name "arena_plan" type 0 width FIXED 9vh height FIXED 9vh stateTest "ui_dailyPlan" showState { "1" } bindIcon "arena.plan" decoration visible 1 }
 	}
-
-	// Title + description
-	itemDef { type 0 height FIT width PERCENT 1 text "CAMPGROUNDS" textalign 0 font $font_sans 16 forecolor $bone decoration visible 1 grow 0 }
-	itemDef { type 0 height FIT width PERCENT 1 text "vertical geometry · central atrium · brutal sightlines" textalign 0 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 0 }
 }

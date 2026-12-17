@@ -102,12 +102,15 @@ void WiredHud_ShutdownArena( void )
 
 // ── element registry ─────────────────────────────────────────────────
 
+typedef void (*wiredHudLayoutFn)( void *context, const vec4_t rect );
+
 typedef struct {
 	const char *name;
 	int         defaultVisibility;
 	void*       (*create)(const modernhudConfig_t*);
 	void        (*routine)(void*);
 	void        (*destroy)(void*);
+	wiredHudLayoutFn layout;
 } wiredHudElementDef_t;
 
 static const wiredHudElementDef_t wiredHudElementDefs[] = {
@@ -120,7 +123,7 @@ static const wiredHudElementDef_t wiredHudElementDefs[] = {
 	{ "flagstatus_own", SE_SIDES_ONLY, CG_ModernHUDElementFlagStatusOWNCreate, CG_ModernHUDElementFlagStatusRoutine, NULL },
 	{ "followmessage", 0, CG_ModernHUDElementFollowMessageCreate, CG_ModernHUDElementFollowMessageRoutine, NULL },
 	{ "disconnect", SE_IM | SE_SPECT | SE_DEAD, CG_ModernHUDElementDisconnectCreate, CG_ModernHUDElementDisconnectRoutine, NULL },
-	{ "fps", SE_IM | SE_SPECT | SE_DEAD, CG_ModernHUDElementFPSCreate, CG_ModernHUDElementFPSRoutine, NULL },
+	{ "fps", SE_IM | SE_SPECT | SE_DEAD, CG_ModernHUDElementFPSCreate, CG_ModernHUDElementFPSRoutine, NULL, wired_hud_layout_fps },
 	{ "fragmessage", 0, CG_ModernHUDElementFragMessageCreate, CG_ModernHUDElementFragMessageRoutine, NULL },
 	{ "gametime", SE_IM | SE_SPECT | SE_DEAD, CG_ModernHUDElementGameTimeCreate, CG_ModernHUDElementGameTimeRoutine, NULL },
 	{ "gametype", 0, CG_ModernHUDElementGameTypeCreate, CG_ModernHUDElementGameTypeRoutine, NULL },
@@ -202,9 +205,9 @@ static const wiredHudElementDef_t wiredHudElementDefs[] = {
 	{ "awards", 0, CG_ModernHUDElementAwardsCreate, CG_ModernHUDElementAwardsRoutine, NULL },
 	{ "crosshair", 0, CG_ModernHUDElementCrosshairCreate, CG_ModernHUDElementCrosshairRoutine, NULL },
 	{ "markerlist", 0, CG_ModernHUDElementMarkerListCreate, CG_ModernHUDElementMarkerListRoutine, NULL },
-	{ "statusbar_value", 0, CG_ModernHUDElementStatusbarValueCreate, CG_ModernHUDElementStatusbarValueRoutine, NULL },
-	{ "statusbar_icon", 0, CG_ModernHUDElementStatusbarIconCreate, CG_ModernHUDElementStatusbarIconRoutine, NULL },
-	{ "statusbar_bar", 0, CG_ModernHUDElementStatusbarBarCreate, CG_ModernHUDElementStatusbarBarRoutine, NULL },
+	{ "statusbar_value", 0, CG_ModernHUDElementStatusbarValueCreate, CG_ModernHUDElementStatusbarValueRoutine, NULL, wired_hud_layout_statusbar_value },
+	{ "statusbar_icon", 0, CG_ModernHUDElementStatusbarIconCreate, CG_ModernHUDElementStatusbarIconRoutine, NULL, wired_hud_layout_statusbar_icon },
+	{ "statusbar_bar", 0, CG_ModernHUDElementStatusbarBarCreate, CG_ModernHUDElementStatusbarBarRoutine, NULL, wired_hud_layout_statusbar_bar },
 	{ "location", 0, CG_ModernHUDElementLocationCreate, CG_ModernHUDElementLocationRoutine, NULL },
 	{ "tempAcc_current", SE_IM | SE_DEAD, CG_ModernHUDElementTempAccTextCreate, CG_ModernHUDElementTempAccRoutine, NULL },
 	{ "tempAcc_icon", SE_IM | SE_DEAD, CG_ModernHUDElementTempAccIconCreate, CG_ModernHUDElementTempAccRoutine, NULL },
@@ -231,7 +234,7 @@ static const wiredHudElementDef_t wiredHudElementDefs[] = {
 	{ "playerStats_damageRatio", SE_IM, CG_ModernHUDElementCreatePlayerStatsDamageRatio, CG_ModernHUDElementPlayerStatsRoutine, NULL },
 	{ "player_name", 0, CG_ModernHUDElementPlayerNameCreate, CG_ModernHUDElementPlayerNameRoutine, NULL },
 	{ "postdecorate", 0, CG_ModernHUDElementDecorCreate, CG_ModernHUDElementDecorRoutine, NULL },
-	{ "netstats", SE_IM | SE_SPECT | SE_DEAD, CG_ModernHUDElementNetStatsCreate, CG_ModernHUDElementNetStatsRoutine, NULL },
+	{ "netstats", SE_IM | SE_SPECT | SE_DEAD, CG_ModernHUDElementNetStatsCreate, CG_ModernHUDElementNetStatsRoutine, NULL, wired_hud_layout_netstats },
 	{ NULL, 0, NULL, NULL, NULL }
 };
 
@@ -391,7 +394,7 @@ qboolean WiredHud_SE_Visible( int vflags ) {
 	   (every element, regardless of SE_* flags) — the Wired-UI equivalent of the
 	   legacy 2D suppress. Pushed by cgame each frame, so the HUD returns on
 	   scene-end automatically. */
-	if ( wiredHud->hud2DHidden || wiredHud->sceneHudHidden ) return qfalse;
+	if ( wiredHud->hudHidden || wiredHud->sceneHudHidden ) return qfalse;
 
 	is_dead         = wiredHud->predictedPlayerState.pm_type == PM_DEAD;
 	is_intermission = wiredHud->predictedPlayerState.pm_type == PM_INTERMISSION;
@@ -431,6 +434,8 @@ typedef struct {
 	void  (*legacyRoutine)( void *context );
 	void  (*legacyDestroy)( void *context );
 	void   *legacyContext;
+	wiredHudLayoutFn layout;
+	vec4_t rect;
 } wuiHudEnvelope_t;
 
 /* Rect-less native WiredUI authoring gets its geometry from Clay, not from the
@@ -475,10 +480,15 @@ static void *wui_hud_unified_create( const wuiCustomDrawConfig_t *cfg )
 
 	memset( &hudCfg, 0, sizeof( hudCfg ) );
 	WiredHud_ItemToConfig( cfg->item, &hudCfg );
+	const qboolean flex = !hudCfg.rect.isSet;
 	wui_hud_apply_resolved_rect( cfg, &hudCfg );
 
 	env = (wuiHudEnvelope_t *) WiredHud_ArenaAlloc( (int) sizeof( *env ) );
 	if ( !env ) return NULL;
+	/* Keep authored legacy rects fixed. Only Clay-sized elements follow
+	 * the final box, without allocating a new arena context on resize. */
+	env->layout = flex ? def->layout : NULL;
+	Vector4Copy( cfg->rect, env->rect );
 	env->legacyRoutine = def->routine;
 	env->legacyDestroy = def->destroy;
 	env->legacyContext = def->create( &hudCfg );
@@ -515,6 +525,7 @@ static void *wui_hud_unified_create_family( const wuiCustomDrawConfig_t *cfg )
 
 	env = (wuiHudEnvelope_t *) WiredHud_ArenaAlloc( (int) sizeof( *env ) );
 	if ( !env ) return NULL;
+	env->layout = NULL;
 	env->legacyRoutine = fam->routine;
 	env->legacyDestroy = fam->destroy;
 	env->legacyContext = fam->createIndexed( &hudCfg, idx );
@@ -525,8 +536,13 @@ static void *wui_hud_unified_create_family( const wuiCustomDrawConfig_t *cfg )
 static void wui_hud_unified_routine( void *envPtr, float x, float y, float w, float h, vec4_t color )
 {
 	wuiHudEnvelope_t *env = (wuiHudEnvelope_t *) envPtr;
-	(void) x; (void) y; (void) w; (void) h; (void) color;
+	(void)color;
 	if ( env && env->legacyRoutine ) {
+		if ( env->layout && ( x != env->rect[0] || y != env->rect[1] ||
+				w != env->rect[2] || h != env->rect[3] ) ) {
+			Vector4Set( env->rect, x, y, w, h );
+			env->layout( env->legacyContext, env->rect );
+		}
 		env->legacyRoutine( env->legacyContext );
 	}
 }

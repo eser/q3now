@@ -209,15 +209,16 @@ qboolean RalWebGpu_FrontendPlanBuild( ralWebGpuRuntime_t *runtime,
 					|| (uint32_t)entity->frame >= model.frameCount
 					|| (uint32_t)entity->oldframe >= model.frameCount
 					|| !isfinite( entity->backlerp ) || entity->backlerp < 0.0f
-					|| entity->backlerp > 1.0f
-					|| !AddU32( &candidate.entityIndexCount, model.indexCount )
-					|| !AddU32( &candidate.entityBatchCount, model.batchCount ) ) {
+					|| entity->backlerp > 1.0f ) {
 				PLAN_STAGE( 9u ); candidate.unresolvedCount++; continue;
 			}
 			for ( uint32_t batch = 0u; batch < model.batchCount; ++batch ) {
+				if ( !wired_model_surface_selected( &model, entity, batch ) ) continue;
 				qhandle_t material = RenderSubmission_EntityBatchMaterial(
 					frontend, &entities[i], &model.batches[batch] );
-				if ( !MaterialReady( frontend, material, NULL ) )
+				if ( !MaterialReady( frontend, material, NULL )
+						|| !AddU32( &candidate.entityIndexCount, model.batches[batch].indexCount )
+						|| !AddU32( &candidate.entityBatchCount, 1u ) )
 					{ PLAN_STAGE( 10u ); candidate.unresolvedCount++; }
 			}
 			candidate.modelEntityCount++;
@@ -246,6 +247,10 @@ qboolean RalWebGpu_FrontendPlanBuild( ralWebGpuRuntime_t *runtime,
 	}
 	for ( uint32_t i = 0u; ui && i < uiCount; ++i ) {
 		renderMaterialSnapshot_t material;
+		if ( ui[i].kind == RENDER_UI_QUAD && ui[i].material == WIRED_UI_BACKDROP_MATERIAL ) {
+			candidate.uiPrimitiveCount++;
+			continue;
+		}
 		if ( ( ui[i].kind != RENDER_UI_QUAD && ui[i].kind != RENDER_UI_LINE )
 				|| !MaterialReady( frontend, ui[i].material, &material ) ) {
 			PLAN_STAGE( 15u ); candidate.unresolvedCount++; continue;
@@ -383,7 +388,6 @@ qboolean RalWebGpu_FrontendPlanBuild( ralWebGpuRuntime_t *runtime,
 	if ( !AddU32( &candidate.drawCount, candidate.worldBatchCount )
 			|| !AddU32( &candidate.drawCount, candidate.entityBatchCount )
 			|| !AddU32( &candidate.drawCount, candidate.polygonBatchCount )
-			|| !AddU32( &candidate.drawCount, candidate.lightCount )
 			|| !AddU32( &candidate.drawCount, candidate.effectBatchCount )
 			|| !AddU32( &candidate.drawCount, candidate.uiPrimitiveCount ) ) {
 		PLAN_STAGE( 21u );

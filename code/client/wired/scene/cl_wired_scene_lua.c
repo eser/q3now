@@ -34,6 +34,8 @@ LOG_DECLARE_CHANNEL( ch_client, "client" );
 
 #if FEAT_WIRED_UI
 
+#include <math.h>
+#include <stdio.h>
 #include <lua.h>
 #include <lualib.h>
 #include <lauxlib.h>
@@ -83,6 +85,41 @@ static int WiredSceneLua_Skip( lua_State *L ) {
 	return 0;
 }
 
+// Match the scene bindings: enqueue edits on the main command buffer.
+// Only fixed verbs and numeric arguments cross the console boundary.
+static int WiredLightLua_Edit( lua_State *L ) {
+	const char *verb = lua_tostring(L,lua_upvalueindex(1));
+	int count = (int)lua_tointeger(L,lua_upvalueindex(2));
+	if ( lua_gettop(L) != count ) return luaL_error(L,"light.%s expects %d arguments",verb,count);
+	char line[320];
+	int used = snprintf(line,sizeof(line),"lightEdit %s",verb);
+	for ( int i=1; i<=count; ++i ) {
+		double value = luaL_checknumber(L,i);
+		if ( !isfinite(value) ) return luaL_error(L,"expected finite light parameter");
+		int n = snprintf(line+used,sizeof(line)-used," %.9g",value);
+		if ( n < 0 || n >= (int)sizeof(line)-used-1 ) return luaL_error(L,"light command too long");
+		used += n;
+	}
+	line[used++] = '\n';
+	line[used] = '\0';
+	Cbuf_ExecuteText(EXEC_APPEND,line);
+	return 0;
+}
+
+static void WiredLightLua_Register( lua_State *L ) {
+	static const struct { const char *verb; int count; } ops[] = {
+		{"create",7}, {"move",4}, {"rgb",4}, {"power",2}, {"delete",1}, {"reload",0}, {"list",0}
+	};
+	lua_newtable(L);
+	for (unsigned i=0; i<sizeof(ops)/sizeof(ops[0]); ++i) {
+		lua_pushstring(L,ops[i].verb);
+		lua_pushinteger(L,ops[i].count);
+		lua_pushcclosure(L,WiredLightLua_Edit,2);
+		lua_setfield(L,-2,ops[i].verb);
+	}
+	lua_setglobal(L,"light");
+}
+
 /* Register the global `scene` table on the System VM. Queued via
    WiredScript_RegisterBindings, invoked at PostInit. */
 static void WiredSceneLua_Register( lua_State *L ) {
@@ -96,6 +133,7 @@ static void WiredSceneLua_Register( lua_State *L ) {
 	lua_setfield( L, -2, "skip" );
 
 	lua_setglobal( L, "scene" );
+	WiredLightLua_Register(L);
 
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "WiredScene: scene.play/stop/skip registered\n" );
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "render_effect_profile.h"
+#include "render_effect_flash.h"
 
 #include <math.h>
 #include <string.h>
@@ -42,6 +42,19 @@ static qboolean WiredFx_ResourcePresent( const wiredFxAction_t *action, uint32_t
 	return handle != 0u || ( action->flags & WIRED_FX_ACTION_OPTIONAL_RESOURCE ) != 0u;
 }
 
+static qboolean wired_valid_light_profile( const wiredFxLightAction_t *l ) {
+	if ( !( l->coneInner >= 0 && l->coneOuter <= 90 &&
+			( l->coneInner < l->coneOuter || ( l->coneInner == 0 && l->coneOuter == 0 ) ) &&
+			l->fill >= 0 && l->fill <= 1 && l->bounce >= 0 && l->bounce <= 0.15f &&
+			l->volume >= 0 && l->volume <= 1.5f && l->cookie <= 3 && l->attenuation <= 3 &&
+			l->bloomGain >= 0 && l->bloomGain <= 4 && ( l->bloomRadius == 0 || l->bloomRadius >= 1.0f / 255 ) && l->bloomRadius <= 1 &&
+			l->bloomPower >= 0 && l->bloomPower <= 8 && ( !l->bloomRadius || l->bloomPower >= 1 ) ) )
+		return qfalse;
+	for ( int i = 0; i < 3; ++i )
+		if ( !( l->bloomTint[i] >= 0 && l->bloomTint[i] <= 2 ) ) return qfalse;
+	return qtrue;
+}
+
 static wiredFxValidationError_t WiredFx_ValidatePayload( const wiredFxAction_t *action ) {
 	uint32_t i;
 
@@ -53,6 +66,11 @@ static wiredFxValidationError_t WiredFx_ValidatePayload( const wiredFxAction_t *
 			 !WiredFx_FiniteArray( action->payload.light.radiusEnd, 3u ) ||
 			 !WiredFx_Finite( action->payload.light.intensity ) ||
 			 !WiredFx_Finite( action->payload.light.radiusJitter ) ||
+			 !wired_valid_light_profile( &action->payload.light ) ||
+			 !WiredFx_Finite( action->payload.light.forwardReach ) ||
+			 action->payload.light.forwardReach < 0.0f ||
+			 ( ( action->payload.light.forwardReach > 0.0f || action->payload.light.coneOuter > 0 ) &&
+			   !( action->startConditionMask & WIRED_FX_CONDITION_MUZZLE_PRESENT ) ) ||
 			 !WiredFx_Finite( action->payload.light.lifetime ) ||
 			 !WiredFx_Finite( action->payload.light.startTimeJitter ) ||
 			 action->payload.light.radius[0] < 0.0f || action->payload.light.radius[1] < 0.0f ||
@@ -364,6 +382,11 @@ qboolean WiredFx_RegisterProfile( wiredFxRegistry_t *registry, uint32_t handle,
 	}
 
 	registry->profiles[slot] = resolved;
+	for ( uint32_t i = 0; i < resolved.actionCount; ++i ) {
+		const wiredFxAction_t *action = &resolved.actions[i];
+		if ( action->type == WIRED_FX_ACTION_LIGHT && action->payload.light.coneOuter > 0 )
+			registry->coneCodes[slot][i] = wired_flash_code( &action->payload.light );
+	}
 	registry->registered[slot] = qtrue;
 	registry->count++;
 	registry->generation++;

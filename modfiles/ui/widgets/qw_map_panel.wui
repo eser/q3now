@@ -1,19 +1,5 @@
-// qw_map_panel — scene-content "MAP" card: levelshot preview + map info.
-//
-// The reusable scene-content panel pattern (shared with qw_last_match_card /
-// qw_profile_card): a titled, token-driven card — an OPAQUE $panelDeep fill +
-// 1px $line border + a header eyebrow (◆ + mono label in $accent) + body. The
-// opaque backing is what keeps the text legible over the moving F2 parallax
-// scene: the scene shows at the card's EDGES, never through its text.
-//
-// Interface (consumer): #include into a SCENE menu's content column.
-// Tokens: $accent $bone $boneDim $panelDeep $line $font_icon $font_mono
-//         $font_sans $spacing_card_padding_v $spacing_card_padding_h
-//         $spacing_xs $spacing_sm
-// State (fed by cl_wired_feeders.c — real data only, no invented fields):
-//   ownerdraw "net_map_preview" reads ui_mapLevelshot (graceful "NO PREVIEW"
-//     placeholder when the levelshot is absent — see WiredOD_NetMapPreview),
-//   ui_selectedMap (map load name), ui_netGameType, ui_mapPoolStatus.
+// Selected host map. The preview switches between the levelshot and
+// the shared top-down projection without changing the host draft.
 itemDef {
 	name "card_map"
 	type container
@@ -21,7 +7,7 @@ itemDef {
 	direction column
 	padding $spacing_card_padding_v $spacing_card_padding_h
 	gap $spacing_xs
-	background $panelDeep
+	background $menu_surface
 	border 1px $line
 
 	// Header row: ◆ MAP
@@ -35,21 +21,22 @@ itemDef {
 		gap 0.006
 		itemDef { type 0 width FIXED 1.2vw height FIXED 2vh height FIT width PERCENT 1.2vw iconText "diamond" textalign 1 font $font_icon 10 forecolor $accent decoration visible 1 grow 0 }
 		itemDef { type 0 width FIXED 14vw height FIXED 2vh height FIT width PERCENT 14vw text "MAP" textalign 0 font $font_mono 10 forecolor $accent decoration visible 1 grow 0 }
+		itemDef { type 0 width GROW height FIT grow 1 bind "ui_hostPreviewHint" text "" textalign 2 font $font_mono 10 forecolor $menu_muted decoration visible 1 }
 	}
 
-	// Levelshot preview — the existing net_map_preview ownerdraw. It draws the
-	// selected map's levelshot, or a "NO PREVIEW" placeholder panel when none
-	// exists (never a broken/transparent box).
 	itemDef {
 		name "card_map_preview"
-		type 0
-		ownerdraw "net_map_preview"
-		width PERCENT 1
-		height FIXED 150px
-		backcolor $ink
-		decoration
-		visible 1
-		grow 0
+		type container direction column
+		width PERCENT 1 height FIXED 150px grow 0
+		padding 1px 1px
+		border 1px $menu_edge bordercolor.active $accent
+		action { uiScript HostPreview }
+		itemDef {
+			type 0 ownerdraw "net_map_preview"
+			width PERCENT 1 height GROW grow 1
+			forecolor $ink
+			decoration visible 1
+		}
 	}
 
 	// Map name (ui_selectedMap — the load name). type-0 TEXT items display a
@@ -67,7 +54,7 @@ itemDef {
 		direction row
 		alignY center
 		gap $spacing_sm
-		itemDef { type 0 width FIXED 20vw height FIXED 1.8vh height FIT width PERCENT 20vw bind "ui_netGameType"   text "" textalign 0 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 0 }
-		itemDef { type 0 width FIXED 24vw height FIXED 1.8vh height FIT width PERCENT 24vw bind "ui_mapPoolStatus"  text "" textalign 2 font $font_mono 9 forecolor $boneDim decoration visible 1 grow 1 }
+		itemDef { type 0 width FIXED 20vw height FIXED 1.8vh height FIT width PERCENT 20vw bind "ui_netGameType"   text "" textalign 0 font $font_mono 9 forecolor $menu_muted decoration visible 1 grow 0 }
+		itemDef { type 0 width FIXED 24vw height FIXED 1.8vh height FIT width PERCENT 24vw bind "ui_mapPoolStatus"  text "" textalign 2 font $font_mono 9 forecolor $menu_muted decoration visible 1 grow 1 }
 	}
 }

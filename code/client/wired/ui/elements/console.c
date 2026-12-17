@@ -714,28 +714,6 @@ static void Con_DrawNotify( void )
 
 /* ── Status bar (FPS + clock) ───────────────────────────────────────── */
 
-static int Con_ComputeFPS( void ) {
-	enum { CON_FPS_FRAMES = 4 };
-	static int      samples[4];
-	static int      head;
-	static int      previous;
-	static qboolean seeded;
-
-	int now = Sys_Milliseconds();
-	if ( !seeded ) {
-		previous = now;
-		seeded   = qtrue;
-		return 0;
-	}
-	int dt = now - previous;
-	previous = now;
-	samples[ head++ % CON_FPS_FRAMES ] = dt;
-	int total = 0;
-	for ( int i = 0; i < CON_FPS_FRAMES; i++ ) total += samples[i];
-	if ( total <= 0 ) total = 1;
-	return 1000 * CON_FPS_FRAMES / total;
-}
-
 static void Con_DrawStatus( void ) {
 	const float     y    = Con_NativeToVirtualY( 2.0f );
 	const float     gap  = con_textNativeCharW * 2.0f;
@@ -747,8 +725,8 @@ static void Con_DrawStatus( void ) {
 	char  buf[32];
 	float x = (float)cls.glconfig.vidWidth - con_textNativeCharW;
 
-	if ( con_fps->integer ) {
-		int fps = Con_ComputeFPS();
+	if ( con_fps->integer && cls.frameRate.fps ) {
+		const int fps = cls.frameRate.fps;
 		Com_sprintf( buf, sizeof(buf), "%d fps", fps );
 		x -= Text_Measure( buf, FONT_MONO, con_textPointSize );
 		Text_Draw( buf, Con_NativeToVirtualX( x ), y, FONT_MONO,

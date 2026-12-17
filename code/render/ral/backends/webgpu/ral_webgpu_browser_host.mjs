@@ -41,7 +41,44 @@ function normalizedAdapterInfo(info = {}) {
     device: text(info.device), description: text(info.description) });
 }
 
-export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRatio = () => 1 } = {}) {
+// Some compositors deliver refreshes in pairs. If a short interval repeatedly
+// overlaps pending GPU work after a long gap, use completion of the first
+// draw in each pair as backpressure. Never sleep or wait on the JS thread.
+export function createCanvasPacing() {
+  const threshold = 6;
+  let last = 0, gap = 0, bursts = 0, paired = false;
+  return (now, pending) => {
+    const elapsed = now - last;
+    last = now;
+    if (elapsed <= 0 || elapsed > 50) {
+      bursts = gap = 0;
+      paired = false;
+      return false;
+    }
+    // Enter only on repeated contention. Allow smaller differences once
+    // paced, then restore full overlap when the refresh cadence stabilizes.
+    const similar = Math.max(gap, elapsed) < 1.5 * Math.min(gap, elapsed);
+    if (paired) {
+      // Require a sustained recovery. A single balanced pair is common
+      // when the browser is also processing input or readback callbacks.
+      bursts = similar ? bursts - 1 : threshold;
+      if (!bursts) paired = false;
+    } else if (gap > 2 * elapsed && pending) {
+      paired = ++bursts === threshold;
+    } else if (similar || elapsed < gap) {
+      bursts = 0;
+    }
+    const hold = paired && !pending && elapsed > gap;
+    gap = elapsed;
+    return hold;
+  };
+}
+
+export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRatio = () => 1,
+    frameProbe, framesInFlight = 1 } = {}) {
+  if (framesInFlight !== 1 && framesInFlight !== 2) throw new RangeError("invalid WebGPU frame limit");
+  const canvasFences = new Set();
+  const paceCanvas = createCanvasPacing();
   let generation = 0;
   let nextHandle = 1;
   let status = "idle";
@@ -55,14 +92,17 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
   let configured = null;
   let canvasDepthTexture = null;
   let lensOracle = null;
+  let pointAtlas = null;
+  let sampleDepth = false, depthNs = 0;
   let pendingCanvasCapture = null;
+  let lastSubmission = null;
   const canvasFrames = new Map();
   const encoderCanvasFrames = new Map();
   const passEncoders = new Map();
   const encoderDrawCounts = new Map();
   const canvasCaptureCandidates = [];
   const entries = new Map();
-  const order = [];
+  let adapterHandle = 0, deviceHandle = 0, queueHandle = 0;
   /* Material bind groups (texture @0, sampler @1, optional secondary texture @2), keyed by the handles they are built from. A
    * frame's world, entity and effect draws reuse a few hundred of them; building one (and two texture views) per draw cost about
    * 13 us each over ~1300 draws a frame. Handles are never reused, so an entry stays valid until one of its handles is released,
@@ -87,7 +127,6 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
     entries.set(handle, { kind, object, generation,
       metadata: options.metadata ?? null,
       destroyable: options.destroyable !== false });
-    order.push(handle);
     return handle;
   };
   const get = (handle, kind, expectedGeneration = generation) => {
@@ -103,9 +142,23 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
   const release = (handle) => {
     const entry = entries.get(handle);
     if (!entry) return false;
+    if (pointAtlas?.uses(entry.object)) {
+      pointAtlas.destroy();
+      pointAtlas = null;
+    }
     entries.delete(handle); evictMaterialGroups(handle);
     if (entry.destroyable && typeof entry.object.destroy === "function") entry.object.destroy();
     return true;
+  };
+  // A dynamic offset belongs to a particular draw. Only reuse static bindings.
+  const bindGroup = (pass, state, index, group, offsets) => {
+    if (offsets?.length) {
+      pass.setBindGroup(index, group, offsets);
+      state.groups[index] = null;
+    } else if (state.groups[index] !== group) {
+      pass.setBindGroup(index, group);
+      state.groups[index] = group;
+    }
   };
   const currentReceipt = () => Object.freeze({
     schemaVersion: RAL_WEBGPU_BROWSER_HOST_SCHEMA_VERSION,
@@ -113,9 +166,9 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
     status,
     reason,
     error: uncapturedError,
-    adapterHandle: [...entries].find(([, value]) => value.kind === "adapter")?.[0] ?? 0,
-    deviceHandle: [...entries].find(([, value]) => value.kind === "device")?.[0] ?? 0,
-    queueHandle: [...entries].find(([, value]) => value.kind === "queue")?.[0] ?? 0,
+    adapterHandle: entries.has(adapterHandle) ? adapterHandle : 0,
+    deviceHandle: entries.has(deviceHandle) ? deviceHandle : 0,
+    queueHandle: entries.has(queueHandle) ? queueHandle : 0,
     canvasFormat,
     adapterInfo,
     limits,
@@ -123,12 +176,12 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
     ready: status === "ready"
   });
   const getDevice = (required = true) => {
-    const entry = [...entries.values()].find((value) => value.kind === "device");
+    const entry = entries.get(deviceHandle);
     if (!entry && required) throw new RalWebGpuBrowserHostError("not-ready", "WebGPU device is not ready");
     return entry?.object ?? null;
   };
   const getQueue = () => {
-    const entry = [...entries.values()].find((value) => value.kind === "queue");
+    const entry = entries.get(queueHandle);
     if (!entry) throw new RalWebGpuBrowserHostError("not-ready", "WebGPU queue is not ready");
     return entry.object;
   };
@@ -136,11 +189,115 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
     if (expectedGeneration !== generation) get(0, null, expectedGeneration);
     if (status !== "ready" || lostInfo) {
       throw new RalWebGpuBrowserHostError(lostInfo ? "device-lost" : "not-ready",
-        lostInfo?.message ?? "WebGPU host is not ready");
+        lostInfo?.message || reason || "WebGPU host is not ready");
     }
   };
 
+  // Keep the mapped result in JS until the next frontend poll. WASM memory
+  // may grow or the world may be destroyed before mapAsync resolves.
+  const lightPages = new Map();
+  const pageOutputs = new Map();
+  let lightPipeline;
+  function lightPage(id, shader, input, textureHandle, report, first = 0, rows = 128, rawBytes = 0) {
+    const prior = lightPages.get(id);
+    if (textureHandle < 0) {
+      pageOutputs.get(id)?.destroy();
+      pageOutputs.delete(id);
+      if (prior?.done) prior.release();
+      lightPages.delete(id);
+      return 0;
+    }
+    if (!input) {
+      if (!prior) return -1;
+      if (!prior.done) return 0;
+      if (prior.publish || !prior.success) {
+        prior.release();
+        lightPages.delete(id);
+      }
+      if (prior.ns) report?.(prior.ns);
+      return prior.success ? 1 : -1;
+    }
+    const device = getDevice();
+    if (prior && !prior.done) return -1;
+    if (first && (!prior || prior.next !== first)) return -1;
+    if (!first) {
+      prior?.release();
+      lightPages.delete(id);
+    }
+    if (input.byteLength > device.limits.maxStorageBufferBindingSize) return -1;
+    const job = first ? prior : {resources: []};
+    job.next = first + rows;
+    job.publish = job.next === 128;
+    job.done = false;
+    job.ns = null;
+    const resources = job.resources;
+    const buffer = (size, usage) => {
+      const b = device.createBuffer({size, usage});
+      resources.push(b);
+      return b;
+    };
+    const release = job.release = () => resources.splice(0).forEach(b => b.destroy());
+    try {
+      lightPipeline ??= device.createComputePipeline({layout: "auto",
+        compute: {module: device.createShaderModule({code: shader}), entryPoint: "main"}});
+      const usage = GPUBufferUsage;
+      const source = job.source ??= buffer(input.byteLength, usage.STORAGE | usage.COPY_DST);
+      // The output bank belongs to the flight, not to an individual dispatch.
+      let target = pageOutputs.get(id);
+      if (!target) {
+        target = device.createBuffer({size: 65536 + rawBytes, usage: usage.STORAGE | usage.COPY_SRC});
+        pageOutputs.set(id, target);
+      }
+      const texture = get(textureHandle, "texture");
+      if (first) device.queue.writeBuffer(source, 24, new Float32Array([first]));
+      else device.queue.writeBuffer(source, 0, input);
+      const group = device.createBindGroup({layout: lightPipeline.getBindGroupLayout(0),
+        entries: [source, target].map((buffer, binding) => ({binding, resource: {buffer}}))});
+      const encoder = device.createCommandEncoder();
+      let timing = job.timing;
+      if (!timing && limits.timestampQueries) {
+        const querySet = device.createQuerySet({type: "timestamp", count: 2});
+        resources.push(querySet);
+        timing = job.timing = {querySet, resolve: buffer(16, usage.QUERY_RESOLVE | usage.COPY_SRC),
+          read: buffer(16, usage.MAP_READ | usage.COPY_DST)};
+      }
+      const pass = encoder.beginComputePass(timing ? {timestampWrites: {
+        querySet: timing.querySet, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1
+      }} : {});
+      pass.setPipeline(lightPipeline);
+      pass.setBindGroup(0, group);
+      pass.dispatchWorkgroups(16,rows / 8);
+      pass.end();
+      if (job.publish) encoder.copyBufferToTexture({buffer: target, bytesPerRow: 512}, {texture}, [128,128,1]);
+      if (timing) {
+        encoder.resolveQuerySet(timing.querySet, 0, 2, timing.resolve, 0);
+        encoder.copyBufferToBuffer(timing.resolve, 0, timing.read, 0, 16);
+      }
+      device.queue.submit([encoder.finish()]);
+      lightPages.set(id, job);
+      const measured = timing ? timing.read.mapAsync(GPUMapMode.READ).then(() => {
+        const [a, b] = new BigUint64Array(timing.read.getMappedRange());
+        if (b > a) job.ns = b - a;
+        timing.read.unmap();
+      }).catch(() => { job.timing = null; }) : null;
+      Promise.all([device.queue.onSubmittedWorkDone(), measured]).then(() => { job.success = true; })
+        .catch(() => { job.success = false; }).finally(() => {
+          job.done = true;
+          if (lightPages.get(id) !== job) release();
+        });
+      return 0;
+    } catch (error) {
+      lightPages.delete(id);
+      release();
+      return -1;
+    }
+  }
+
   return Object.freeze({
+    lightPage,
+    submissionCompletion() { return lastSubmission; },
+    canvasDepth() { return canvasFences.size; },
+    canvasDrain() { return canvasFences.size ? Promise.all(canvasFences) : null; },
     async initialize(requestedGeneration, options = {}) {
       if (!Number.isSafeInteger(requestedGeneration) || requestedGeneration <= 0 || generation !== 0) {
         throw new RalWebGpuBrowserHostError("invalid-generation", "initial generation must be a positive safe integer");
@@ -154,7 +311,7 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       try { adapter = await gpu.requestAdapter(options.adapter ?? {}); } catch { adapter = null; }
       if (!adapter) { status = "unsupported"; reason = ADAPTER_UNAVAILABLE; return currentReceipt(); }
       adapterInfo = normalizedAdapterInfo(adapter.info);
-      put("adapter", adapter, { destroyable: false });
+      adapterHandle = put("adapter", adapter, { destroyable: false });
       status = "requesting-device";
       const deviceOptions = { ...(options.device ?? {}) };
       if ( adapter.features?.has?.("timestamp-query") === true ) {
@@ -172,13 +329,14 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
           uncapturedError = `${uncapturedError}\n${message}`.slice(0, 2048);
       });
       limits = normalizedLimits(device.limits, device.features);
-      put("device", device); put("queue", device.queue, { destroyable: false });
+      deviceHandle = put("device", device); queueHandle = put("queue", device.queue, { destroyable: false });
       canvasFormat = typeof gpu.getPreferredCanvasFormat === "function"
         ? gpu.getPreferredCanvasFormat() : "bgra8unorm";
       status = "ready"; reason = "";
       Promise.resolve(device.lost).then((info) => {
         if (status === "destroyed") return;
         lensOracle?.destroy(); lensOracle = null;
+        pointAtlas?.destroy(); pointAtlas = null;
         lostInfo = { reason: String(info?.reason ?? "unknown"), message: String(info?.message ?? "WebGPU device lost") };
         status = "lost"; reason = lostInfo.message;
       });
@@ -373,7 +531,7 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       const textureHandle = put("canvas-texture", texture, { destroyable: false });
       const view = configured.viewFormat !== configured.format
         ? texture.createView({ format: configured.viewFormat }) : texture.createView();
-      const viewHandle = put("texture-view", view, { destroyable: false });
+      const viewHandle = put("texture-view", view, { destroyable: false, metadata: { textureHandle } });
       canvasFrames.set(textureHandle, viewHandle);
       return Object.freeze({ generation, textureHandle, viewHandle, ...configured });
     },
@@ -387,9 +545,9 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       assertReady(expectedGeneration);
       const viewHandle = canvasFrames.get(textureHandle);
       if (!viewHandle) throw new RalWebGpuBrowserHostError("unknown-handle", "unknown canvas frame");
-      const candidates = canvasCaptureCandidates.filter((candidate) =>
+      const candidates = pendingCanvasCapture && canvasCaptureCandidates.filter((candidate) =>
         candidate.textureHandle === textureHandle);
-      if (pendingCanvasCapture && candidates.length > 0) {
+      if (candidates?.length) {
         const request = pendingCanvasCapture;
         pendingCanvasCapture = null;
         const selected = candidates.at(-1);
@@ -433,6 +591,25 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       if (pendingCanvasCapture) throw new RalWebGpuBrowserHostError("capture-pending", "WebGPU canvas capture is already pending");
       return new Promise((resolve, reject) => { pendingCanvasCapture = { resolve, reject }; });
     },
+    shadowTiming(sample) {
+      sampleDepth = sample && limits.timestampQueries;
+      const ns = depthNs;
+      depthNs = 0;
+      return ns;
+    },
+    pointDepth(expectedGeneration, materials, entities, world, vertices, indices, faces, edge, posed, elements) {
+      assertReady(expectedGeneration);
+      const a = get(materials, "buffer"), b = get(entities, "buffer");
+      if (!pointAtlas?.matches(world, a, b)) {
+        pointAtlas?.destroy();
+        pointAtlas = createPointAtlas(getDevice(), world, a, b, vertices, indices);
+      }
+      const atlas = pointAtlas;
+      atlas.update(faces,edge,posed,elements, sampleDepth ? ns => {
+        if (pointAtlas === atlas) depthNs = ns;
+      } : null);
+      sampleDepth = false;
+    },
     beginLensVisibility(expectedGeneration, frameGeneration, params, sources) {
       assertReady(expectedGeneration);
       if (!configured || configured.suspended || !canvasDepthTexture)
@@ -461,8 +638,9 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
     beginRenderPass(expectedGeneration, encoderHandle, viewHandle, descriptor = {}) {
       assertReady(expectedGeneration);
       const encoder = get(encoderHandle, "encoder");
-      const canvasTextureHandle = canvasFrames.has(viewHandle) ? viewHandle
-        : [...canvasFrames].find(([, candidateView]) => candidateView === viewHandle)?.[0];
+      const target = entries.get(viewHandle);
+      const canvasTextureHandle = target?.kind === "texture-view"
+        ? target.metadata?.textureHandle : canvasFrames.has(viewHandle) ? viewHandle : undefined;
       let resolvedView;
       const mip = descriptor.targetMipLevel ?? 0, layer = descriptor.targetArrayLayer ?? 0;
       if (!Number.isInteger(mip) || !Number.isInteger(layer) || mip < 0 || layer < 0)
@@ -470,7 +648,6 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       // Owned render textures use their resource identity, just like sampled
       // textures. Keep the view cached on that resource; no extra handle or
       // hidden allocation per frame, and no canvas substitution on failure.
-      const target = entries.get(viewHandle);
       if (target?.kind === "texture") {
         const texture = get(viewHandle, "texture");
         const metadata = target.metadata;
@@ -510,9 +687,12 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
           depthClearValue: descriptor.clearDepth ?? 1
         };
       }
+      if (frameProbe && limits.timestampQueries)
+        frameProbe.pass(getDevice(), encoder, passDescriptor);
       const passHandle = put("render-pass",
         encoder.beginRenderPass(passDescriptor),
-        { destroyable: false });
+        { destroyable: false, metadata: { pipeline: null, groups: [],
+          vertex: null, vertexSlot: 0, vertexOffset: 0, index: null, indexFormat: "", indexOffset: 0 } });
       if (canvasTextureHandle) encoderCanvasFrames.set(encoderHandle, canvasTextureHandle);
       passEncoders.set(passHandle, encoderHandle);
       if (!encoderDrawCounts.has(encoderHandle)) encoderDrawCounts.set(encoderHandle, 0);
@@ -546,6 +726,8 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
           throw error;
         }
       }
+      if (frameProbe && limits.timestampQueries && !timing)
+        frameProbe.pass(getDevice(), encoder, passDescriptor);
       return put("compute-pass", encoder.beginComputePass(passDescriptor),
         { destroyable: false });
     },
@@ -559,12 +741,28 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       const secondary = draw.secondaryTextureHandle ? get(draw.secondaryTextureHandle, "texture") : null;
 	  const sampler = draw.samplerHandle ? get(draw.samplerHandle, "sampler") : null;
       finitePositive(draw.indexCount, "index count");
-      pass.setPipeline(pipeline); pass.setVertexBuffer(draw.vertexSlot ?? 0, vertex, draw.vertexOffset ?? 0);
-      pass.setIndexBuffer(index, draw.indexFormat ?? "uint32", draw.indexOffset ?? 0);
+      // Still resolve every handle above so a released resource fails even on a cache hit.
+      const state = entries.get(passHandle).metadata;
+      if (state.pipeline !== pipeline) {
+        pass.setPipeline(pipeline);
+        state.pipeline = pipeline;
+        state.groups.length = 0;
+      }
+      const slot = draw.vertexSlot ?? 0, vertexOffset = draw.vertexOffset ?? 0;
+      if (state.vertex !== vertex || state.vertexSlot !== slot || state.vertexOffset !== vertexOffset) {
+        pass.setVertexBuffer(slot, vertex, vertexOffset);
+        state.vertex = vertex; state.vertexSlot = slot; state.vertexOffset = vertexOffset;
+      }
+      const format = draw.indexFormat ?? "uint32", indexOffset = draw.indexOffset ?? 0;
+      if (state.index !== index || state.indexFormat !== format || state.indexOffset !== indexOffset) {
+        pass.setIndexBuffer(index, format, indexOffset);
+        state.index = index; state.indexFormat = format; state.indexOffset = indexOffset;
+      }
 	  if (draw.textureBindGroupSlot && texture && sampler) {
 		const materialGroup = draw.textureBindGroupSlot - 1;
 		const secondaryHandle = secondary ? draw.secondaryTextureHandle : 0;
-		const key = `${draw.pipelineHandle}/${materialGroup}/${draw.textureHandle}/${secondaryHandle}/${draw.samplerHandle}`;
+		const layerHandle = draw.layerTextureHandle || 0;
+		const key = `${draw.pipelineHandle}/${materialGroup}/${draw.textureHandle}/${secondaryHandle}/${layerHandle}/${draw.samplerHandle}`;
 		let group = materialGroups.get(key)?.group;
 		if (!group) {
 		  /* The implicit material group is texture @0 + sampler @1; a draw that
@@ -573,8 +771,9 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
 		    { binding: 0, resource: texture.createView() }, { binding: 1, resource: sampler }
 		  ];
 		  if (secondary) entries.push({ binding: 2, resource: secondary.createView() });
+		  if (layerHandle) entries.push({ binding: 3, resource: get(layerHandle, "texture").createView() });
 		  group = getDevice().createBindGroup({ layout: pipeline.getBindGroupLayout(materialGroup), entries });
-		  const handles = [draw.pipelineHandle, draw.textureHandle, secondaryHandle, draw.samplerHandle].filter(Boolean);
+		  const handles = [draw.pipelineHandle, draw.textureHandle, secondaryHandle, layerHandle, draw.samplerHandle].filter(Boolean);
 		  materialGroups.set(key, { group, handles });
 		  for (const handle of handles) {
 		    let keys = materialGroupKeys.get(handle);
@@ -582,9 +781,10 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
 		    keys.add(key);
 		  }
 		}
-		pass.setBindGroup(materialGroup, group);
+		bindGroup(pass, state, materialGroup, group);
 	  }
-      for (const binding of draw.bindGroups ?? []) pass.setBindGroup(binding.index, get(binding.handle, "bind-group"), binding.offsets ?? []);
+      for (const binding of draw.bindGroups ?? [])
+        bindGroup(pass, state, binding.index, get(binding.handle, "bind-group"), binding.offsets);
       pass.drawIndexed(draw.indexCount, draw.instanceCount ?? 1, draw.firstIndex ?? 0,
         draw.baseVertex ?? 0, draw.firstInstance ?? 0);
       const encoderHandle = passEncoders.get(passHandle);
@@ -637,11 +837,12 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
         encoder.resolveQuerySet(timing.querySet, 0, 2, timing.resolve, 0);
         encoder.copyBufferToBuffer(timing.resolve, 0, timing.readback, 0, 16);
       }
+      const measured = frameProbe?.finish(encoder, !!textureHandle);
       const commandBuffer = encoder.finish(descriptor);
       encoderCanvasFrames.delete(encoderHandle); encoderDrawCounts.delete(encoderHandle);
       release(encoderHandle);
       return put("command-buffer", commandBuffer, { destroyable: false,
-        metadata: { canvasCapture, validationScope, timing } });
+        metadata: { canvasCapture, validationScope, timing, measured, textureHandle } });
     },
     submit(expectedGeneration, commandBufferHandle) {
       assertReady(expectedGeneration);
@@ -649,7 +850,13 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       const commandMetadata = entries.get(commandBufferHandle)?.metadata;
       const canvasCapture = commandMetadata?.canvasCapture;
       const timing = commandMetadata?.timing ?? null;
+      const canvas = !!commandMetadata?.textureHandle;
+      const overlap = canvas && framesInFlight === 2 && commandMetadata.validationScope
+        && !canvasCapture && !timing;
+      if (canvas && canvasFences.size >= framesInFlight)
+        throw new RalWebGpuBrowserHostError("frame-limit", "WebGPU canvas queue is full");
       queue.submit([commandBuffer]); release(commandBufferHandle);
+      commandMetadata?.measured?.();
       if (canvasCapture) canvasCaptureCandidates.push(canvasCapture);
       const submission = { status: "pending", error: "",
         timingState: timing ? "pending" : "unavailable",
@@ -660,7 +867,23 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       };
       const validation = commandMetadata?.validationScope
         ? Promise.resolve(getDevice().popErrorScope()) : Promise.resolve(null);
-      Promise.all([validation, Promise.resolve(queue.onSubmittedWorkDone())]).then(async ([error]) => {
+      const done = Promise.resolve(queue.onSubmittedWorkDone());
+      let recyclable = done, fence = null;
+      if (canvas) {
+        // WebGPU takes ownership at submit. All writes and draws use this
+        // queue, so a validated command can be recycled behind its predecessor.
+        // Keep the actual fence independent of the short-lived RAL ticket.
+        const previous = canvasFences.values().next().value;
+        fence = done.catch(error => {
+          if (!canvasFences.has(fence) || status !== "ready") return;
+          status = "failed";
+          reason = uncapturedError = String(error?.message ?? error);
+        }).finally(() => canvasFences.delete(fence));
+        canvasFences.add(fence);
+        frameProbe?.canvasDepth?.(canvasFences.size);
+        if (overlap && !paceCanvas(performance.now(), !!previous)) recyclable = previous;
+      }
+      lastSubmission = Promise.all([validation, recyclable]).then(async ([error]) => {
         if (error) throw error;
         if (timing) {
           await timing.readback.mapAsync(globalThis.GPUMapMode?.READ ?? 1, 0, 16);
@@ -682,28 +905,166 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
         submission.gpuDurationNanoseconds = 0;
         submission.error = String(error?.message ?? error ?? uncapturedError); destroyTiming();
       });
-      return put("submission", submission, { destroyable: false });
+      return put("submission", submission, { destroyable: false, metadata: { fence } });
     },
-    pollSubmission(expectedGeneration, submissionHandle) {
-      assertReady(expectedGeneration); return Object.freeze({ ...get(submissionHandle, "submission") });
+    pollSubmission(expectedGeneration, submissionHandle, { forRecycle = false } = {}) {
+      assertReady(expectedGeneration);
+      const result = get(submissionHandle, "submission");
+      // External completion observers still require the actual GPU fence.
+      if (!forRecycle && result.status === "ready"
+          && canvasFences.has(entries.get(submissionHandle).metadata.fence))
+        return Object.freeze({ ...result, status: "pending" });
+      return Object.freeze({ ...result });
     },
     release(expectedGeneration, handle) { assertReady(expectedGeneration); return release(handle); },
     destroy(expectedGeneration) {
       if (expectedGeneration !== generation || generation === 0) get(0, null, expectedGeneration);
       pendingCanvasCapture?.reject(new RalWebGpuBrowserHostError("destroyed", "WebGPU host was destroyed during capture"));
       pendingCanvasCapture = null;
+      lastSubmission = null;
+      canvasFences.clear();
+      paceCanvas(0, false);
       canvasContext?.unconfigure?.(); canvasDepthTexture?.destroy?.();
       canvasDepthTexture = null; configured = null;
       canvasFrames.clear();
       lensOracle?.destroy(); lensOracle = null;
+      pointAtlas?.destroy(); pointAtlas = null;
       encoderCanvasFrames.clear();
       passEncoders.clear(); encoderDrawCounts.clear();
       for (const candidate of canvasCaptureCandidates) candidate.readback.destroy?.();
       canvasCaptureCandidates.length = 0;
-      for (let i = order.length - 1; i >= 0; --i) release(order[i]);
-      entries.clear(); order.length = 0; materialGroups.clear(); materialGroupKeys.clear(); limits = Object.freeze({}); uncapturedError = "";
+      // Map preserves creation order without retaining retired frame handles.
+      for (const handle of [...entries.keys()].reverse()) release(handle);
+      adapterHandle = deviceHandle = queueHandle = 0;
+      entries.clear(); materialGroups.clear(); materialGroupKeys.clear(); limits = Object.freeze({}); uncapturedError = "";
       status = "destroyed"; reason = ""; generation = 0;
       return true;
     }
   });
+}
+
+// One scratch attachment per active resolution. The two lighting tables each reserve their last
+// 54 tiles for GPU copies, so neither a host readback nor a new binding is needed.
+function createPointAtlas(device, world, materials, entities, vertices, indices) {
+  const tileBytes = 256 * 256 * 4, revisions = new Uint32Array(54);
+  const atlasBytes = revisions.length * tileBytes;
+  if (materials.size < atlasBytes || entities.size < atlasBytes) throw new RangeError("point atlas");
+  const module = device.createShaderModule({code: `
+    @vertex fn vs(@location(0) v: vec4f, @location(1) a: vec4f, @location(2) b: vec4f,
+                   @location(3) c: vec4f, @location(4) d: vec4f) -> @builtin(position) vec4f {
+      return mat4x4f(a,b,c,d) * v;
+    }`});
+  const pipeline = device.createRenderPipeline({
+    layout: "auto",
+    vertex: {module, entryPoint: "vs", buffers: [
+      {arrayStride: 16, attributes: [{shaderLocation: 0, format: "float32x4", offset: 0}]},
+      {arrayStride: 100, stepMode: "instance", attributes: [0,1,2,3].map(i =>
+        ({shaderLocation: i+1, format: "float32x4", offset: i*16}))}
+    ]},
+    depthStencil: {format: "depth32float", depthWriteEnabled: true, depthCompare: "less"}
+  });
+  const textureUsage = globalThis.GPUTextureUsage ?? {RENDER_ATTACHMENT: 16, COPY_SRC: 1};
+  const bufferUsage = globalThis.GPUBufferUsage ?? {COPY_DST: 8, INDEX: 16, VERTEX: 32};
+  const scratch = new Map();
+  let modelVertices, modelIndices, timer;
+  const upload = (size, usage) => device.createBuffer({size, usage: usage | bufferUsage.COPY_DST});
+  const position = upload(vertices.byteLength, bufferUsage.VERTEX);
+  const index = upload(indices.byteLength, bufferUsage.INDEX);
+  const transforms = upload(100 * revisions.length, bufferUsage.VERTEX);
+  device.queue.writeBuffer(position, 0, vertices);
+  device.queue.writeBuffer(index, 0, indices);
+  const indexCount = indices.byteLength / 4;
+  return {
+    uses: buffer => buffer === materials || buffer === entities,
+    matches: (id, a, b) => id === world && a === materials && b === entities,
+    destroy() {
+      for (const resource of [position,index,transforms,modelVertices,modelIndices]) resource?.destroy();
+      for (const {texture} of scratch.values()) texture.destroy();
+      timer?.querySet.destroy();
+      timer?.resolve.destroy();
+      timer?.read.destroy();
+    },
+    update(faces,pointEdge,posed,elements,report) {
+      let first = -1, last = -1;
+      if (report && !timer?.pending) {
+        for (let i = 0; i < revisions.length; i++) {
+          const rev = faces.getUint32(i*100+96,true);
+          if (!rev || rev === revisions[i]) continue;
+          if (first === -1) first = i;
+          last = i;
+        }
+        if (first !== -1) timer ??= {
+          querySet: device.createQuerySet({type:"timestamp",count:2}),
+          resolve: device.createBuffer({size:16,usage:bufferUsage.QUERY_RESOLVE | bufferUsage.COPY_SRC}),
+          read: device.createBuffer({size:16,usage:bufferUsage.COPY_DST | bufferUsage.MAP_READ})
+        };
+      }
+      if (elements.byteLength) {
+        const stream = (old,data,usage) => {
+          if (!old || old.size < data.byteLength) {
+            old?.destroy();
+            old = upload(data.byteLength,usage);
+          }
+          device.queue.writeBuffer(old,0,data);
+          return old;
+        };
+        modelVertices = stream(modelVertices,posed,bufferUsage.VERTEX);
+        modelIndices = stream(modelIndices,elements,bufferUsage.INDEX);
+      }
+      let encoder;
+      for (let i = 0; i < faces.byteLength / 100; ++i) {
+        const offset = i * 100;
+        const revision = faces.getUint32(offset+96,true);
+        if (!revision || revision === revisions[i]) continue;
+        const model = (i>=24 && i<48) || i>=51;
+        const edge = i<48 ? pointEdge : 256;
+        if (!scratch.has(edge)) {
+          const texture = device.createTexture({size:[edge,edge],format:"depth32float",
+            usage:textureUsage.RENDER_ATTACHMENT | textureUsage.COPY_SRC});
+          scratch.set(edge,{texture,view:texture.createView()});
+        }
+        const {texture,view} = scratch.get(edge);
+        if (!encoder) {
+          encoder = device.createCommandEncoder();
+          device.queue.writeBuffer(transforms, 0, faces);
+        }
+        const timestampWrites = i === first || i === last ? {
+          querySet: timer.querySet,
+          beginningOfPassWriteIndex: i === first ? 0 : undefined,
+          endOfPassWriteIndex: i === last ? 1 : undefined
+        } : undefined;
+        const pass = encoder.beginRenderPass({timestampWrites, colorAttachments: [], depthStencilAttachment:
+          {view, depthLoadOp: "clear", depthClearValue: 1, depthStoreOp: "store"}});
+        pass.setPipeline(pipeline);
+        pass.setVertexBuffer(0, model ? modelVertices : position);
+        pass.setVertexBuffer(1, transforms);
+        pass.setIndexBuffer(model ? modelIndices : index, "uint32");
+        for (let p = offset + 64; p < offset + 96; p += 8) {
+          const first = faces.getUint32(p, true), end = faces.getUint32(p + 4, true);
+          if (end < first || end > (model ? elements.byteLength/4 : indexCount)) throw new RangeError("point depth range");
+          if (end > first) pass.drawIndexed(end-first, 1, first, 0, i);
+        }
+        pass.end();
+        for (const buffer of [materials, entities]) {
+          encoder.copyTextureToBuffer({texture, aspect: "depth-only"},
+            {buffer, offset: buffer.size - atlasBytes + i*tileBytes, bytesPerRow: edge*4}, [edge, edge]);
+        }
+      }
+      if (!encoder) return;
+      if (first !== -1) {
+        encoder.resolveQuerySet(timer.querySet,0,2,timer.resolve,0);
+        encoder.copyBufferToBuffer(timer.resolve,0,timer.read,0,16);
+      }
+      device.queue.submit([encoder.finish()]);
+      if (first !== -1) {
+        timer.pending = true;
+        timer.read.mapAsync(GPUMapMode.READ).then(() => {
+          const [a,b] = new BigUint64Array(timer.read.getMappedRange());
+          report(b > a ? Number(b-a) : -1);
+          timer.read.unmap();
+        }).catch(() => report(-1)).finally(() => { timer.pending = false; });
+      }
+      for (let i = 0; i < faces.byteLength / 100; ++i) revisions[i] = faces.getUint32(i*100 + 96, true);
+    }
+  };
 }

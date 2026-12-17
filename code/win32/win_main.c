@@ -244,6 +244,10 @@ FILE *Sys_FOpen( const char *ospath, const char *mode )
 }
 
 
+qboolean wired_win_replace_file( const char *src, const char *dest ) {
+	return MoveFileExA(src,dest,MOVEFILE_REPLACE_EXISTING) ? qtrue : qfalse;
+}
+
 /*
 ==============
 Sys_ResetReadOnlyAttribute

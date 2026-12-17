@@ -376,7 +376,7 @@ Q_EXPORT intptr_t vmMain( int command, int arg0, int arg1, int arg2, int arg3, i
 		return 0;
 	case GAME_CLIENT_BEGIN:
 		ClientBegin( arg0 );
-		return 0;
+		return wired_resume_campaign( arg0 );
 	case GAME_CLIENT_COMMAND:
 		ClientCommand( arg0 );
 		return 0;
@@ -1546,7 +1546,7 @@ void LogExit( const char *string ) {
 			continue;
 		}
 
-		ping = cl->ps.ping < 999 ? cl->ps.ping : 999;
+		ping = cl->ps.ping;
 
 		G_LogPrintf( "score: %i  ping: %i  client: %i %s\n", cl->ps.persistant[PERS_SCORE], ping, level.sortedClients[i],	cl->pers.netname );
 		if (!g_gametypeIsTeamGame && (g_gameflags.integer & GF_CAMPAIGN)) {

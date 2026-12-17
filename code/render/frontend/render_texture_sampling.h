@@ -8,6 +8,9 @@
 #include <string.h>
 #include <ctype.h>
 
+#define WIRED_TEXTURE_MODE_DEFAULT "GL_LINEAR_MIPMAP_LINEAR"
+#define WIRED_TEXTURE_ANISOTROPY_DEFAULT "8"
+
 /* Compatibility cvar names end here: adapters consume a portable descriptor.
  * Match Vulkan's existing no-anisotropy policy for nearest mip/mag filtering.
  * Device-specific anisotropy limits are applied by the adapter. */

@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,binding=0) readonly buffer Inputs { vec4 data[]; };
+layout(std430,binding=1) buffer OutputPage { uint pixels[]; };
+
+// Preorder tree. A box miss skips its entire subtree, without a shader stack.
+// Segment parameter is in [0,1], independent of the emitter radius.
+bool blocked(vec3 origin, vec3 dir) {
+    vec3 inv = 1.0 / mix(dir, vec3(1e-19), lessThan(abs(dir),vec3(1e-19)));
+    uint i = uint(data[0].y);
+    uint end = uint(data[0].z);
+    while (i < end) {
+        vec4 a = data[i], b = data[i+1u];
+        if (a.w > 0.0) {
+            vec3 t = (a.xyz-origin)*inv, u = (b.xyz-origin)*inv;
+            vec3 l = min(t,u), h = max(t,u);
+            float nearT = max(0.0,max(l.x,max(l.y,l.z)));
+            float farT = min(1.0,min(h.x,min(h.y,h.z)));
+            i = nearT > farT ? uint(a.w) : i+2u;
+        } else {
+            vec3 e2 = data[i+2u].xyz;
+            vec3 p = cross(dir,e2);
+            float det = dot(b.xyz,p);
+            if (abs(det)>1e-7) {
+                vec3 s = origin-a.xyz, q = cross(s,b.xyz);
+                float u = dot(s,p)/det, v = dot(dir,q)/det, t = dot(e2,q)/det;
+                if (u>=0.0 && v>=0.0 && u+v<=1.0 && t>0.00001 && t<0.99999) return true;
+            }
+            i += 3u;
+        }
+    }
+    return false;
+}
+
+vec3 unpackRGB(uint base, uint index) {
+    uint v = uint(data[base+index/4u][index%4u]);
+    return vec3(uvec3(v, v>>8u, v>>16u) & 255u);
+}
+
+vec3 ambient(vec3 pos, uint base) {
+    uvec3 dims = uvec3(data[base+2u].xyz);
+    if (dims.x == 0u) return vec3(0.012);
+    vec3 cell = clamp((pos-data[base].xyz)/data[base+1u].xyz, vec3(0), vec3(dims-1u));
+    vec3 sum = vec3(0);
+    float total = 0.0;
+    for (uint i=0u; i<8u; ++i) {
+        uvec3 corner = uvec3(i,i>>1u,i>>2u)&1u;
+        vec3 w = mix(1.0-fract(cell),fract(cell),vec3(corner));
+        float weight = w.x*w.y*w.z;
+        if (weight<=0.0) continue;
+        uvec3 q = uvec3(cell)+corner;
+        vec4 probe = data[uint(data[0].z)+q.x+dims.x*(q.y+dims.y*q.z)];
+        sum += weight*probe.rgb;
+        total += weight*probe.a;
+    }
+    return total>0.0 ? vec3(0.003)+sum/total : vec3(0.012);
+}
+
+vec3 shade(vec3 pos, vec3 normal, vec4 patches) {
+    vec3 rgb = ambient(pos+4.0*normal,uint(data[0].w));
+    for (uint k=0u; k<4u; ++k) {
+        uint j = uint(patches[k]);
+        if (j==0u) continue;
+        vec4 patchPos = data[j];
+        vec3 d = patchPos.xyz-pos;
+        float r = dot(d,d), a = dot(d,normal), b = -dot(d,data[j+1u].xyz);
+        if (r>=65536.0 || a<=0.0 || b<=0.0 || r<1e-6) continue;
+        vec3 bias = normal*min(0.5,sqrt(r)*0.1);
+        if (blocked(pos+bias,d-bias)) continue;
+        rgb += data[j+2u].xyz*(a*b/r*(1.0-r/65536.0)/(r+patchPos.w));
+    }
+    for (uint i=257u; i<uint(data[0].x); i+=2u) {
+        vec4 l = data[i];
+        vec3 d = l.xyz-pos;
+        float r = dot(d,d), cosine = dot(d,normal);
+        if (cosine<=0.0 || r>=l.w*1024.0 || r<=0.0) continue;
+        vec3 bias = normal*min(0.5,sqrt(r)*0.1);
+        if (blocked(pos+bias,d-bias)) continue;
+        float falloff = l.w/(r+256.0)-l.w/(1024.0*l.w+256.0);
+        rgb += data[i+1u].xyz*(8.0*falloff*cosine*inversesqrt(r));
+    }
+    rgb = clamp(rgb,0.0,1.0);
+    vec3 s = mix(1.055*pow(rgb,vec3(1.0/2.4))-0.055,12.92*rgb,lessThanEqual(rgb,vec3(0.0031308)));
+    return floor(s*255.0+0.5);
+}
+
+void main() {
+    uint base = uint(data[0].w);
+    uint border = uint(data[base+1u].w);
+    uint edge = 128u+2u*border;
+    // The first tile's spare component carries the beginning of this strip.
+    uvec2 dst = gl_GlobalInvocationID.xy + uvec2(0u,uint(data[1].z));
+    if (any(greaterThanEqual(dst,uvec2(edge)))) return;
+    uvec2 xy = clamp(dst,uvec2(border),uvec2(border+127u))-border;
+    vec3 color = unpackRGB(base+3u, xy.y*128u+xy.x);
+    float blend = data[base].w;
+    vec4 tile = data[1u+(xy.y/8u)*16u+xy.x/8u];
+    uint index = dst.y*edge+dst.x;
+    float raw = data[1].w;
+    uint slot = uint(abs(raw))+index;
+    vec3 lit = color;
+    if (raw<0.0) {
+        uint cached = pixels[slot];
+        lit = vec3(uvec3(cached, cached>>8u, cached>>16u) & 255u);
+    } else if (blend>0.0) for (uint k=uint(tile.x); k<uint(tile.y); ++k) {
+        uint i = uint(data[k].x);
+        vec4 a=data[i], b=data[i+1u], c=data[i+2u];
+        vec4 na=data[i+3u], nb=data[i+4u], nc=data[i+5u];
+        vec2 u=vec2(a.w,na.w), v=vec2(b.w,nb.w)-u, w=vec2(c.w,nc.w)-u;
+        vec2 delta=vec2(xy)-u;
+        float det=v.x*w.y-v.y*w.x;
+        if (abs(det)<1e-6) continue;
+        float t=(delta.x*w.y-delta.y*w.x)/det;
+        float s=(delta.y*v.x-delta.x*v.y)/det;
+        float r=1.0-t-s;
+        if (min(r,min(t,s)) < -0.0001) continue;
+        vec3 n=r*na.xyz+t*nb.xyz+s*nc.xyz;
+        if (dot(n,n)<1e-12) continue;
+        lit=shade(r*a.xyz+t*b.xyz+s*c.xyz,normalize(n),data[i+6u]);
+        break;
+    }
+    if (raw>0.0) {
+        uvec3 rgb = uvec3(lit);
+        pixels[slot] = rgb.x | (rgb.y<<8u) | (rgb.z<<16u);
+    }
+    uvec3 c = uvec3(mix(color,lit,blend)+0.5);
+    pixels[uint(data[base+2u].w)+dst.y*edge+dst.x] = c.x | (c.y<<8u) | (c.z<<16u) | 0xff000000u;
+}

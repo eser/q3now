@@ -143,6 +143,7 @@ static void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 	int64_t scr_t0 = Sys_Microseconds();
 	int scr_buckets_begin = cl_prof.cgr + cl_prof.whud + cl_prof.wui + cl_prof.cons;
 
+	wired_client_render_start();
 	re.BeginFrame( stereoFrame );
 
 #if FEAT_WIRED_UI
@@ -251,6 +252,7 @@ void SCR_UpdateScreen( void ) {
 		} else {
 			CL_PROF(endframe, re.EndFrame( NULL, NULL ));
 		}
+		wired_client_render_end();
 		CL_ProfileTelemetry_AfterEndFrame( &re );
 	}
 

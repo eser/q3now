@@ -107,7 +107,7 @@ vmCvar_t cg_crosshairSize;
 vmCvar_t cg_crosshairAlpha;
 vmCvar_t cg_crosshairHealth;
 vmCvar_t cg_crosshairColor;
-vmCvar_t cg_draw2D;
+vmCvar_t cg_drawHUD;
 vmCvar_t cg_animSpeed;
 vmCvar_t cg_debugAnim;
 vmCvar_t cg_debugPosition;
@@ -165,6 +165,8 @@ vmCvar_t cg_teamChatHeight;
 vmCvar_t cg_stats;
 vmCvar_t cg_buildScript;
 vmCvar_t cg_forceSameCharacter;
+vmCvar_t cg_visorIQM;
+vmCvar_t cg_playerTint, cg_teamTint[TEAM_NUM_TEAMS];
 vmCvar_t cg_paused;
 vmCvar_t cg_blood;
 vmCvar_t cg_predictItems;
@@ -255,7 +257,7 @@ static cvarTable_t cvarTable[] = {
 #if FEAT_MUSIC_PLAYLIST
 	{ &cg_music, "cg_music", "0", CVAR_ARCHIVE },
 #endif
-	{ &cg_draw2D, "cg_draw2D", "1", CVAR_ARCHIVE },
+	{ &cg_drawHUD, "cg_drawHUD", "1", CVAR_ARCHIVE },
 	{ &cg_drawSnapshot, "cg_drawSnapshot", "0", CVAR_ARCHIVE },
 	{ &cg_draw3dIcons, "cg_draw3dIcons", "1", CVAR_ARCHIVE },
 	{ &cg_drawIcons, "cg_drawIcons", "1", CVAR_ARCHIVE },
@@ -336,6 +338,14 @@ static cvarTable_t cvarTable[] = {
 #endif
 	{ &cg_teamChatTime, "cg_teamChatTime", "3000", CVAR_ARCHIVE },
 	{ &cg_teamChatHeight, "cg_teamChatHeight", "0", CVAR_ARCHIVE },
+	{ &cg_visorIQM, "cg_visorIQM", "1", CVAR_ARCHIVE },
+	{ &cg_playerTint, "cg_playerTint", "", CVAR_ARCHIVE },
+	{ &cg_teamTint[TEAM_RED], "cg_teamTint1", "ff3030", CVAR_ARCHIVE },
+	{ &cg_teamTint[TEAM_BLUE], "cg_teamTint2", "3070ff", CVAR_ARCHIVE },
+	{ &cg_teamTint[TEAM_4], "cg_teamTint4", "", CVAR_ARCHIVE },
+	{ &cg_teamTint[TEAM_5], "cg_teamTint5", "", CVAR_ARCHIVE },
+	{ &cg_teamTint[TEAM_6], "cg_teamTint6", "", CVAR_ARCHIVE },
+	{ &cg_teamTint[TEAM_7], "cg_teamTint7", "", CVAR_ARCHIVE },
 	{ &cg_forceSameCharacter, "cg_forceSameCharacter", "0", CVAR_ARCHIVE },
 	{ &cg_predictItems, "cg_predictItems", "1", CVAR_ARCHIVE },
 	{ &cg_deferPlayers, "cg_deferPlayers", "0", CVAR_ARCHIVE },
@@ -492,7 +502,12 @@ void CG_UpdateCvars( void )
 		trap_Cvar_Update( cv->vmCvar );
 	}
 
-	// check for modications here
+	// Reload only affected clients when changing the local model preference.
+	static int visorGeneration = -1;
+	if ( visorGeneration != cg_visorIQM.modificationCount ) {
+		if ( visorGeneration >= 0 ) wired_reload_visor();
+		visorGeneration = cg_visorIQM.modificationCount;
+	}
 
 	// if force same model changed
 	if ( forceSameCharacterModificationCount != cg_forceSameCharacter.modificationCount ) {

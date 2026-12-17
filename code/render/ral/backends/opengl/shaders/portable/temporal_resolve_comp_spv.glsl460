@@ -814,15 +814,38 @@ void main()
             {
                 vec3 clampedPrior = clamp(prior.xyz, clipMin, clipMax);
                 float confidence = clamp(valid, 0.0, 1.0);
+                if ((pc.qualityFlags >> 24u) != 0u)
+                {
+                    vec2 center = vec2(float((pc.qualityFlags >> 8u) & 255u), float((pc.qualityFlags >> 16u) & 255u));
+                    precise vec2 _2136 = vec2(pixel) + vec2(0.5);
+                    precise vec2 _2143 = vec2(pc.extent) / vec2(255.0);
+                    precise vec2 _2144 = center * _2143;
+                    precise vec2 _2145 = _2136 - _2144;
+                    vec2 delta = _2145;
+                    precise float _2154 = float(pc.extent.y) / 255.0;
+                    precise float _2155 = float(pc.qualityFlags >> 24u) * _2154;
+                    float radius = _2155;
+                    precise float _2162 = radius * radius;
+                    precise float _2163 = dot(delta, delta) / _2162;
+                    precise float _2164 = 1.0 - _2163;
+                    float mask = max(_2164, 0.0);
+                    precise vec3 _2171 = current.xyz - prior.xyz;
+                    vec3 change = abs(_2171);
+                    precise float _2183 = 4.0 * max(change.x, max(change.y, change.z));
+                    precise float _2185 = mask * min(1.0, _2183);
+                    precise float _2186 = 1.0 - _2185;
+                    precise float _2188 = confidence * _2186;
+                    confidence = _2188;
+                }
                 float param_25 = centreCount;
                 float param_26 = clamp(pc.historyWeight, 0.0, 1.0);
                 vec2 param_27 = motionTexel;
                 float priorCount = accumulatedHistoryCount(param_25, param_26, param_27);
-                precise vec3 _2124 = prior.xyz - clampedPrior;
-                precise vec3 _2127 = clipMax - clipMin;
+                precise vec3 _2203 = prior.xyz - clampedPrior;
+                precise vec3 _2206 = clipMax - clipMin;
                 float param_28 = priorCount;
-                vec3 param_29 = _2124;
-                vec3 param_30 = _2127;
+                vec3 param_29 = _2203;
+                vec3 param_30 = _2206;
                 priorCount = rectifiedHistoryCount(param_28, param_29, param_30);
                 float param_31 = priorCount;
                 float baseWeight = historyWeightForCount(param_31);
@@ -841,10 +864,10 @@ void main()
                     vec2 param_37 = previousTexel;
                     vec3 param_38 = tapMin;
                     vec3 param_39 = tapMax;
-                    vec3 _2181 = samplePreviousBlur(param_37, param_38, param_39);
+                    vec3 _2259 = samplePreviousBlur(param_37, param_38, param_39);
                     tapMin = param_38;
                     tapMax = param_39;
-                    vec3 detail = prior.xyz - _2181;
+                    vec3 detail = prior.xyz - _2259;
                     float param_40 = length(motionTexel);
                     displayed = vec4(clamp(resolvedRgb + (detail * ((1.10000002384185791015625 * confidence) * movingSpeedScale(param_40))), min(resolvedRgb, tapMin), max(resolvedRgb, tapMax)), current.w);
                 }
@@ -852,27 +875,27 @@ void main()
             }
         }
     }
-    bool _2212 = !usedHistory;
-    bool _2218;
-    if (_2212)
+    bool _2290 = !usedHistory;
+    bool _2296;
+    if (_2290)
     {
         vec4 param_41 = current;
-        _2218 = finite4(param_41);
+        _2296 = finite4(param_41);
     }
     else
     {
-        _2218 = _2212;
+        _2296 = _2290;
     }
-    bool _2226;
-    if (_2218)
+    bool _2304;
+    if (_2296)
     {
-        _2226 = (pc.qualityFlags & 4u) != 0u;
+        _2304 = (pc.qualityFlags & 4u) != 0u;
     }
     else
     {
-        _2226 = _2218;
+        _2304 = _2296;
     }
-    if (_2226)
+    if (_2304)
     {
         ivec2 param_42 = pixel;
         vec4 param_43 = current;
@@ -883,18 +906,18 @@ void main()
     {
         result = vec4(0.0);
     }
-    bool _2241 = !usedHistory;
-    bool _2249;
-    if (!_2241)
+    bool _2319 = !usedHistory;
+    bool _2327;
+    if (!_2319)
     {
         vec4 param_45 = displayed;
-        _2249 = !finite4(param_45);
+        _2327 = !finite4(param_45);
     }
     else
     {
-        _2249 = _2241;
+        _2327 = _2319;
     }
-    if (_2249)
+    if (_2327)
     {
         displayed = result;
     }

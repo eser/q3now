@@ -7,6 +7,11 @@ cl_wired_attract.c — Wired Attract scheduler
 
 #include "../../client.h"
 #include "cl_wired_ui.h"
+#include "cl_wired_anim.h"
+#include "cl_wired_motion.h"
+#include "../store/cl_wired_store.h"
+#include "../../../qcommon/maps/meta.h"
+#include "../../../qcommon/wired/core/console/con_public.h"
 #include "cl_wired_attract.h"
 #include "cl_wired_attract_policy.h"
 #include "../../../qcommon/wired/core/scripting/wired_scripting.h"
@@ -32,7 +37,13 @@ static struct {
 	int                   currentIndex;
 	int                   itemStartTime;
 	int                   transitionStartTime;
-	int                   transitionEndTime;
+	cvar_t               *menuDelay;
+	float                 menuFade;
+	qboolean              mainReady;
+	int                   arenaPool[META_MAX_MAPS];
+	int                   arenaRemaining, catalogSize;
+	cvar_t               *lastArena;
+	int                   mouseX, mouseY;
 	int                   lastInputTime;
 	int                   disconnectTime;
 	int                   prevClientState;
@@ -142,6 +153,57 @@ static void Attract_Teardown( void ) {
 }
 
 /* ── dispatch current playlist item → PLAYING ────────────────────────── */
+// Build the reel independently of the host selection and daily card.
+// Several formats may exist for one map. Give each arena one slot per round.
+static void wired_refill_arenas( void ) {
+	static const char *const formats[] = { ".jpg", ".png", ".tga", ".jpeg", ".webp", ".dds" };
+	byte seen[META_MAX_MAPS] = { 0 };
+	wui_attract.catalogSize = maps_count;
+	wui_attract.arenaRemaining = 0;
+	for ( int i = 0; i < ARRAY_LEN( formats ); ++i ) {
+		int count = 0;
+		char **files = FS_ListFiles( "levelshots", formats[i], &count );
+		for ( int j = 0; j < count; ++j ) {
+			char name[MAX_QPATH];
+			COM_StripExtension( files[j], name, sizeof( name ) );
+			const map_meta_t *map = Maps_FindByName( name );
+			if ( !map ) continue;
+			int index = (int)(map - maps_list);
+			if ( seen[index] ) continue;
+			seen[index] = 1;
+			wui_attract.arenaPool[wui_attract.arenaRemaining++] = index;
+		}
+		FS_FreeFileList( files );
+	}
+}
+
+static qboolean wired_next_arena( void ) {
+	wuiStoreEntry_t *shot = WiredStore_Set( "reel.shot" );
+	if ( !shot || !maps_count ) return qfalse;
+	if ( !wui_attract.arenaRemaining || wui_attract.catalogSize != maps_count )
+		wired_refill_arenas();
+	// Draw without replacement. Keep the previous card across UI restarts.
+	for ( int i = 0; i < 12 && wui_attract.arenaRemaining; ++i ) {
+		unsigned random;
+		Com_RandomBytes( (byte *)&random, sizeof( random ) );
+		int remaining = wui_attract.arenaRemaining;
+		int pick = random % remaining;
+		int *pool = wui_attract.arenaPool;
+		if ( remaining > 1 && !Q_stricmp( maps_list[pool[pick]].mapname, wui_attract.lastArena->string ) )
+			pick = (pick + 1) % remaining;
+		const map_meta_t *map = &maps_list[pool[pick]];
+		pool[pick] = pool[--wui_attract.arenaRemaining];
+		shot->icon = re.RegisterShaderNoMip( va( "levelshots/%s", map->mapname ) );
+		if ( !shot->icon ) continue;
+		Cvar_Set( "attract_lastArena", map->mapname );
+		Com_Log( SEV_DEBUG, LOG_CH(ch_ui), "attract: arena %s (%d remaining)\n", map->mapname, wui_attract.arenaRemaining );
+		WiredUI_StateSetString( "ui_reelName", map->longname[0] ? map->longname : map->mapname );
+		WiredUI_StateSetString( "ui_reelAuthor", map->author );
+		return qtrue;
+	}
+	return qfalse;
+}
+
 static void Attract_DispatchCurrent( void ) {
 	if ( wui_attract.playlistCount == 0 ) {
 		wui_attract.state = ATTRACT_STATE_IDLE;
@@ -156,6 +218,10 @@ static void Attract_DispatchCurrent( void ) {
 	switch ( item->kind ) {
 	case ATTRACT_ITEM_PANEL: {
 		wiredMenuDef_t *panel = WiredUI_FindMenu( item->source );
+		if ( panel && !Q_stricmp( item->source, "attract_arena" ) && !wired_next_arena() ) {
+			Attract_Advance();
+			return;
+		}
 		if ( panel == NULL ) {
 			Com_Log( SEV_INFO, LOG_CH(ch_ui), "attract: panel '%s' not found, skipping\n", item->source );
 			Attract_Advance();
@@ -235,10 +301,10 @@ static void Attract_Advance( void ) {
 		}
 	}
 
-	/* Kick off transition — frame tick will draw the black fade */
+	/* Defer dispatch so failed demos cannot recurse through the playlist. */
 	wui_attract.state = ATTRACT_STATE_TRANSITIONING;
 	wui_attract.transitionStartTime = cls.realtime;
-	wui_attract.transitionEndTime   = cls.realtime + wui_attract.transitionMs;
+
 }
 
 /* ── console commands ────────────────────────────────────────────────── */
@@ -282,7 +348,7 @@ static void Attract_Status_f( void ) {
 	            WiredUI_GetLastRecoveryFailTime() != 0
 	            ? (int)( cls.realtime - WiredUI_GetLastRecoveryFailTime() ) : -1 );
 	Com_Log( SEV_INFO, LOG_CH(ch_ui), "  prevHadError  : %d\n", wui_attract.prevHadError );
-	Com_Log( SEV_INFO, LOG_CH(ch_ui), "  idle-detect   : keyboard only (mouse gated on KEYCATCH_UI)\n" );
+	Com_Log( SEV_INFO, LOG_CH(ch_ui), "  menu delay    : %d s (keyboard and mouse)\n", wui_attract.menuDelay->integer );
 }
 
 /* ── Lua bindings ────────────────────────────────────────────────────── */
@@ -369,11 +435,13 @@ void WiredAttract_LuaInit( void ) {
 
 void WiredAttract_Init( void ) {
 	memset( &wui_attract, 0, sizeof( wui_attract ) );
+	wui_attract.lastArena = Cvar_Get( "attract_lastArena", "", CVAR_ARCHIVE );
 
 	wui_attract.transitionMs = 500; /* 250ms out + 250ms in */
 	wui_attract.loop         = qtrue;
 	wui_attract.prevClientState = clientActiveApp->state;
 
+	wui_attract.menuDelay = Cvar_Get( "attract_menuDelay", "30", CVAR_ARCHIVE );
 	wui_attract.cvEnabled = Cvar_Get( "attract_enabled", "1", CVAR_ARCHIVE );
 	/* Zero-delay default: attract surface up from boot. Modders raise
 	 * attract_delay to restore the legacy "wait N seconds of idle
@@ -399,8 +467,7 @@ void WiredAttract_Init( void ) {
 	 * on the first frame with attract_delay=0. WAITING (not STARTING)
 	 * preserves the existing elapsed-vs-delay authority; raising
 	 * attract_delay restores the boot delay naturally. */
-	if ( wui_attract.cvEnabled && wui_attract.cvEnabled->integer
-	  && wui_attract.playlistCount > 0
+	if ( wui_attract.playlistCount > 0
 	  && clientActiveApp->state < CA_ACTIVE ) {
 		wui_attract.disconnectTime = cls.realtime;
 		wui_attract.lastInputTime  = cls.realtime;
@@ -423,11 +490,56 @@ void WiredAttract_Shutdown( void ) {
 }
 
 /* ── per-frame tick ──────────────────────────────────────────────────── */
+qboolean wired_attract_idle( qboolean mainReady ) {
+	if ( !wui_attract.initialized ) return qfalse;
+	if ( mainReady && !wui_attract.mainReady ) wui_attract.lastInputTime = cls.realtime;
+	wui_attract.mainReady = mainReady;
+	int seconds = wui_attract.menuDelay->integer;
+	wui_attract.menuFade = 0;
+	if ( !mainReady || seconds <= 0 || !wui_attract.cvEnabled->integer ||
+	     !wui_attract.playlistCount || wui_attract.suspendCause == WIRED_ATTRACT_SUSPEND_USER ||
+	     clientActiveApp->state != CA_DISCONNECTED || Com_HasLastError() || Con_GetDisplayFrac() > 0 ) {
+		if ( mainReady ) wui_attract.lastInputTime = cls.realtime;
+		return qfalse;
+	}
+	unsigned elapsed = (unsigned)cls.realtime - wui_attract.lastInputTime;
+	if ( elapsed / 1000 < (unsigned)seconds ) return qfalse;
+	wui_attract.menuFade = wired_page_progress( elapsed - seconds * 1000u, wired_reduced_motion() ? 0 : 480 );
+	return wui_attract.menuFade >= 1;
+}
+
+float wired_idle_opacity( void ) { return 1 - wui_attract.menuFade; }
+
+float wired_reel_opacity( void ) {
+	if ( wired_reduced_motion() || wui_attract.state != ATTRACT_STATE_PLAYING ) return 1;
+	unsigned age = (unsigned)cls.realtime - wui_attract.itemStartTime;
+	int duration = wui_attract.playlist[wui_attract.currentIndex].durationMs;
+	unsigned fade = wui_attract.transitionMs / 2;
+	if ( duration > 0 ) {
+		if ( age >= (unsigned)duration ) return 0;
+		if ( fade > duration / 2u ) fade = duration / 2u;
+		if ( age > duration / 2u ) age = duration - age;
+	}
+	return wired_page_progress( age, fade );
+}
+
+float wired_reel_crop( void ) {
+	if ( wired_reduced_motion() || wui_attract.state != ATTRACT_STATE_PLAYING ) return 0;
+	int duration = wui_attract.playlist[wui_attract.currentIndex].durationMs;
+	return duration > 0 ? 0.045f * wired_page_progress( (unsigned)cls.realtime - wui_attract.itemStartTime, duration ) : 0;
+}
+
 void WiredAttract_Frame( int msec ) {
 	(void)msec;
 
 	if ( !wui_attract.initialized ) return;
-	if ( !wui_attract.cvEnabled || !wui_attract.cvEnabled->integer ) return;
+	if ( !wui_attract.cvEnabled || !wui_attract.cvEnabled->integer ) {
+		if ( WiredAttract_IsActive() ) {
+			Attract_Teardown();
+			wui_attract.state = ATTRACT_STATE_WAITING;
+		}
+		return;
+	}
 
 	/* ── edge detect cls.state (connect / disconnect) ─────────────── */
 	if ( wui_attract.prevClientState == CA_ACTIVE && clientActiveApp->state < CA_ACTIVE ) {
@@ -508,7 +620,8 @@ void WiredAttract_Frame( int msec ) {
 		break;
 
 	case ATTRACT_STATE_TRANSITIONING:
-		if ( (int)( cls.realtime - wui_attract.transitionStartTime ) >= wui_attract.transitionMs ) {
+		if ( wui_attract.playlist[wui_attract.currentIndex].kind == ATTRACT_ITEM_PANEL ||
+		     (unsigned)cls.realtime - wui_attract.transitionStartTime >= (unsigned)wui_attract.transitionMs ) {
 			wui_attract.state = ATTRACT_STATE_STARTING;
 		}
 		break;
@@ -518,33 +631,7 @@ void WiredAttract_Frame( int msec ) {
 		break;
 	}
 
-draw_transition:
-	/* ── draw transition overlay ─────────────────────────────────────── */
-	if ( wui_attract.state == ATTRACT_STATE_TRANSITIONING ) {
-		int   halfMs   = wui_attract.transitionMs / 2;
-		int   elapsed  = (int)( cls.realtime - wui_attract.transitionStartTime );
-		float alpha;
 
-		if ( elapsed < halfMs ) {
-			/* Fade out: 0 → 1 */
-			alpha = halfMs > 0 ? (float)elapsed / (float)halfMs : 1.0f;
-		} else {
-			/* Fade in: 1 → 0 */
-			int inElapsed = elapsed - halfMs;
-			alpha = halfMs > 0 ? 1.0f - (float)inElapsed / (float)halfMs : 0.0f;
-		}
-		if ( alpha < 0.0f ) alpha = 0.0f;
-		if ( alpha > 1.0f ) alpha = 1.0f;
-
-		vec4_t c;
-		c[0] = 0.0f; c[1] = 0.0f; c[2] = 0.0f; c[3] = alpha;
-		re.SetColor( c );
-		re.DrawStretchPic( 0, 0,
-		                   (float)cls.glconfig.vidWidth,
-		                   (float)cls.glconfig.vidHeight,
-		                   0, 0, 0, 0, cls.whiteShader );
-		re.SetColor( NULL );
-	}
 }
 
 /* ── input taps ──────────────────────────────────────────────────────── */
@@ -564,8 +651,11 @@ void WiredAttract_NoteInput( int key ) {
 }
 
 void WiredAttract_NoteMouse( int dx, int dy ) {
-	/* 64 squared = 8px threshold — filters optical-mouse jitter */
-	if ( dx * dx + dy * dy <= 64 ) return;
+	/* Accumulate slow movement while ignoring small optical jitter. */
+	wui_attract.mouseX += dx;
+	wui_attract.mouseY += dy;
+	if ( abs( wui_attract.mouseX ) <= 8 && abs( wui_attract.mouseY ) <= 8 ) return;
+	wui_attract.mouseX = wui_attract.mouseY = 0;
 
 	wui_attract.lastInputTime = cls.realtime;
 	/* Stop semantics retired — see WiredAttract_NoteInput. */
@@ -586,10 +676,12 @@ void WiredAttract_OnMenuReload( void ) {
 /* ── control ─────────────────────────────────────────────────────────── */
 void WiredAttract_Start( void ) {
 	if ( !wui_attract.initialized ) return;
+	if ( !wui_attract.cvEnabled->integer ) return;
 	if ( wui_attract.playlistCount == 0 ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_ui), "attract: playlist is empty\n" );
 		return;
 	}
+	Attract_Teardown();
 	wui_attract.currentIndex  = 0;
 	wui_attract.lastInputTime = cls.realtime;
 	wui_attract.suspendCause  = WIRED_ATTRACT_SUSPEND_NONE;

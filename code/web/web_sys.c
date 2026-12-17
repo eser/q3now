@@ -304,6 +304,9 @@ void Sys_UnloadLibrary( void *handle ) { if ( handle ) dlclose( handle ); }
 
 void Nav_Frame( void ) {}
 
+#ifdef WIRED_WEB_UI_NATIVE
+qboolean WiredWebUi_CapturesPointer( void );
+#endif
 void WiredWebUi_Pointer( float x, float y, int down );
 void WiredWebUi_Wheel( float deltaY );
 
@@ -341,9 +344,14 @@ EMSCRIPTEN_KEEPALIVE void WiredWeb_InputChar( int codepoint ) {
 		Sys_QueEvent( (uint64_t)Sys_NanoTime(), SE_CHAR, codepoint, 0, 0, NULL );
 }
 
-EMSCRIPTEN_KEEPALIVE void WiredWeb_InputMouse( float dx, float dy ) {
+EMSCRIPTEN_KEEPALIVE int WiredWeb_InputMouse( float dx, float dy ) {
+#ifdef WIRED_WEB_UI_NATIVE
+	/* The same DOM event supplies absolute canvas coordinates for WiredUI. */
+	if ( WiredWebUi_CapturesPointer() ) return 0;
+#endif
 	Sys_QueEvent( (uint64_t)Sys_NanoTime(), SE_MOUSE,
 		SE_MouseEnc( dx ), SE_MouseEnc( dy ), 0, NULL );
+	return 1;
 }
 
 EMSCRIPTEN_KEEPALIVE void WiredWeb_InputPointer( float x, float y, int down ) {

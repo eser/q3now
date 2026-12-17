@@ -34,7 +34,7 @@ typedef struct {
 } ralOpenGlAaCamera_t;
 
 typedef struct {
-	uint32_t width, height;
+	uint32_t width, height, flashMask;
 	ralOpenGlAaCamera_t current, previous;
 	float jitterNdc[2];                       /* applied to the world geometry this frame */
 	float currentJitterUv[2], previousJitterUv[2];

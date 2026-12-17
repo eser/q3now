@@ -7,12 +7,19 @@ cl_wired_anim.c — Wired UI animation primitive implementation.
 
 #include "../../client.h"
 #include "cl_wired_anim.h"
+#include "cl_wired_motion.h"
 
 #if FEAT_WIRED_UI
 
 #include <math.h>
 
 LOG_DECLARE_CHANNEL( ch_ui, "ui" );
+
+qboolean wired_reduced_motion( void ) {
+	static cvar_t *setting;
+	if ( !setting ) setting = Cvar_Get( "ui_reducedMotion", "0", CVAR_ARCHIVE );
+	return setting->integer != 0;
+}
 
 // ── Pool storage ────────────────────────────────────────────────────
 static wuiAnim_t s_anims[ WUI_ANIM_POOL_MAX ];
@@ -27,8 +34,7 @@ static float wui_curve_apply( wuiAnimCurve_t curve, float t ) {
 	case WUI_ANIM_CURVE_EASE_IN:
 		return t * t;
 	case WUI_ANIM_CURVE_EASE_OUT: {
-		float u = 1.0f - t;
-		return 1.0f - u * u;
+		return wired_ease_out( t );
 	}
 	case WUI_ANIM_CURVE_EASE_IN_OUT:
 		return ( t < 0.5f ) ? ( 2.0f * t * t )

@@ -2,11 +2,10 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 /*
-cl_wired_background.c -- Shared 3-layer background: base fill, radial glows, grid lines.
+cl_wired_background.c -- Shared background with base fill and radial glows.
 */
 
 #include "../../client.h"
-#include "cl_wired_draw.h"
 #include "cl_wired_background.h"
 
 #if FEAT_WIRED_UI
@@ -44,7 +43,6 @@ void WUI_BackgroundInit( void ) {
 }
 
 void WUI_DrawBackground( float x, float y, float w, float h ) {
-	float vpH = (float)cls.glconfig.vidHeight;
 
 	/* Layer 1: dark base fill */
 	{
@@ -67,11 +65,6 @@ void WUI_DrawBackground( float x, float y, float w, float h ) {
 		re.SetColor( NULL );
 	}
 
-	/* Layer 3: horizontal grid lines */
-	{
-		vec4_t gridColor = { 0.118f, 0.227f, 0.290f, 0.15f };
-		WUI_DrawScanlines( x, y, w, h, gridColor, vpH * 0.04f );
-	}
 }
 
 #endif // FEAT_WIRED_UI

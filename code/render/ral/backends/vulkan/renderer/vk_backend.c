@@ -1385,6 +1385,7 @@ static void RB_RenderForwardPlusUnion( void )
 	oldShader = NULL;
 	oldSort = MAX_UINT;
 
+	wired_forwardplus_bias( qtrue );
 	tess.forwardPlusPass = qtrue;
 
 	for ( i = 0; i < tr.refdef.numFpUnionSurfs; i++ ) {
@@ -1441,6 +1442,7 @@ static void RB_RenderForwardPlusUnion( void )
 		RB_EndSurface();
 	R_FogOff();
 
+	wired_forwardplus_bias( qfalse );
 	tess.forwardPlusPass = qfalse;
 	backEnd.refdef.floatTime = originalTime;
 
@@ -1601,10 +1603,10 @@ static const void *RB_SetColor( const void *data ) {
 
 	cmd = (const setColorCommand_t *)data;
 
-	backEnd.color2D.rgba[0] = cmd->color[0] * 255;
-	backEnd.color2D.rgba[1] = cmd->color[1] * 255;
-	backEnd.color2D.rgba[2] = cmd->color[2] * 255;
-	backEnd.color2D.rgba[3] = cmd->color[3] * 255;
+	for ( int i = 0; i < 4; ++i ) {
+		const float value = cmd->color[i];
+		backEnd.color2D.rgba[i] = value >= 1.0f ? 255 : value > 0.0f ? (byte)(value * 255.0f + 0.5f) : 0;
+	}
 
 	return (const void *)(cmd + 1);
 }
@@ -1660,8 +1662,7 @@ static void RB_TransitionToUI( void )
 		vk_atmosphere_fixture_smoke_receipt();
 		vk_temporal_recursive_record();
 	}
-	if ( r_bloom->integer )
-		vk_bloom();
+	vk_bloom();
 	vk_tonemap();
 	if ( R_AntialiasingSmaaQuality() > 0 )
 		vk_smaa();
@@ -1864,60 +1865,6 @@ static const void *RB_RotatedPic( const void *data ) {
 
 	RB_AddQuadStamp2D( cmd->positions, cmd->s1, cmd->t1, cmd->s2, cmd->t2,
 		backEnd.color2D );
-
-	return (const void *)( cmd + 1 );
-}
-
-
-/*
-=============
-RB_SetClipRegion
-=============
-*/
-static const void *RB_SetClipRegion( const void *data ) {
-	const setClipRegionCommand_t *cmd = (const setClipRegionCommand_t *)data;
-
-	if ( tess.numIndexes ) {
-		RB_EndSurface();
-		RB_BeginSurface( tess.shader, tess.fogNum );
-	}
-
-#ifdef USE_VULKAN
-	if ( !cmd->hasRegion ) {
-		vk_set_2d_scissor( NULL );
-	} else {
-		/* The clip region arrives in physical framebuffer-pixel space: the
-		 * sole caller (WiredUI/Clay backend, cl_wired_clay.c) feeds Clay
-		 * layout coordinates, and Clay is driven at physical resolution via
-		 * Clay_SetLayoutDimensions(vidWidth, vidHeight). RB_SetGL2D's ortho
-		 * is likewise 0..vidWidth / 0..vidHeight, so 2D draws and the scissor
-		 * share the same pixel space — pass the rect straight through. The
-		 * legacy 640x480-virtual scale here mismatched that space and pushed
-		 * the scissor off-screen, hiding every clipped child. */
-		int rect[4];
-		rect[0] = (int)( cmd->x );
-		rect[1] = (int)( cmd->y );
-		rect[2] = (int)( cmd->w );
-		rect[3] = (int)( cmd->h );
-		vk_set_2d_scissor( rect );
-	}
-#else
-	if ( !cmd->hasRegion ) {
-		qglDisable( GL_SCISSOR_TEST );
-	} else {
-		int sx, sy, sw, sh;
-		float xScale = (float)glConfig.vidWidth / 640.0f;
-		float yScale = (float)glConfig.vidHeight / 480.0f;
-		sx = (int)( cmd->x * xScale );
-		sy = glConfig.vidHeight - (int)( ( cmd->y + cmd->h ) * yScale );
-		sw = (int)( cmd->w * xScale );
-		sh = (int)( cmd->h * yScale );
-		if ( sw < 0 ) sw = 0;
-		if ( sh < 0 ) sh = 0;
-		qglScissor( sx, sy, sw, sh );
-		qglEnable( GL_SCISSOR_TEST );
-	}
-#endif
 
 	return (const void *)( cmd + 1 );
 }
@@ -2958,9 +2905,6 @@ void RB_ExecuteRenderCommands( const void *data,
 			break;
 		case RC_ROTATED_PIC:
 			data = RB_RotatedPic( data );
-			break;
-		case RC_SET_CLIP_REGION:
-			data = RB_SetClipRegion( data );
 			break;
 		case RC_DRAW_LINE:
 			data = RB_DrawLine( data );

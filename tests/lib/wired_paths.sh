@@ -286,7 +286,7 @@ wired_link_content_into_home() {
 #
 #   1. It deletes config.cfg before a launch to force a known starting state.
 #      In the player's home that silently erases their settings.
-#   2. It passes CVAR_ARCHIVE cvars (cg_draw2D, cg_drawGun, r_*) as +set. A
+#   2. It passes CVAR_ARCHIVE cvars (cg_drawHUD, cg_drawGun, r_*) as +set. A
 #      CLEAN EXIT WRITES THOSE BACK to config.cfg — so the harness leaves the
 #      game with the HUD and weapon switched off and nothing on screen saying
 #      why. This actually happened, and it is the reason this helper exists.

@@ -2,6 +2,10 @@
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from render_profile import gpu_passes, page_costs, metrics, regressions, verify_sweep
+from lib.frame_interval_evidence import exact_frame_intervals
 
 from lib.frame_interval_evidence import EvidenceError, completed_frame_intervals
 
@@ -30,6 +34,58 @@ def epoch(counts, interval_ns=3_000_000, tail_hitch=False):
 
 
 class CompletedFrameEpochTests(unittest.TestCase):
+    def test_exact_intervals(self):
+        rows = epoch([101], 9_000_000)
+        rows.insert(1, "frame samples v1: bucket=7 first=0 ns=" + ",".join(["9000000"] * 100))
+        samples = exact_frame_intervals(rows)
+        self.assertEqual(metrics(samples)["p99_ms"], 9)
+        pairs = [4_000_000, 16_000_000] * 50
+        self.assertEqual(metrics(pairs)["median_step_ms"], 12)
+        self.assertEqual(metrics(sorted(pairs))["median_step_ms"], 0)
+        baseline = {"scene": metrics(samples)}
+        samples[-2:] = [10_000_000] * 2
+        self.assertEqual(len(regressions(baseline, {"scene": metrics(samples)})), 1)
+        self.assertFalse(regressions(baseline, baseline))
+        for bad in (rows[:1] + rows[2:], rows[:2] + rows[1:], [r.replace("first=0", "first=1") for r in rows]):
+            with self.assertRaises(EvidenceError):
+                exact_frame_intervals(bad)
+
+    def test_sweep_work_inside_window(self):
+        page = "gpu-pass v1: pass=irradiance work=strip scope=compute_copy valid=1 ns=500\n"
+        verify_sweep("refill_run1", "START_BENCH\n" + page * 45 + "END_BENCH")
+        with self.assertRaises(ValueError):
+            verify_sweep("refill_run1", page + "START_BENCH\n" + page * 44 + "END_BENCH")
+        sample = "shadow-work backend=Metal faces=24 hits=0\n"
+        verify_sweep("moving4_run2", "START_BENCH\n" + sample + "END_BENCH")
+        with self.assertRaises(ValueError):
+            verify_sweep("moving4_run2", "START_BENCH\n" + sample.replace("hits=0", "hits=1") + sample + "END_BENCH")
+
+    def test_page_costs_separate_remix_and_shading(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            log = root / "refill_run0.log"
+            page = "gpu-pass v1: pass=irradiance work=strip scope=compute_copy valid=1 ns=500000\n"
+            cold = (page.replace("compute_copy", "compute") + page) * 9
+            warm = page.replace("strip", "remix") * 45
+            log.write_text(cold + "START_BENCH\n" + warm + "END_BENCH")
+            costs = page_costs(root)
+            self.assertEqual(costs["initial"][0]["gpu_ms_per_page"], 1)
+            self.assertEqual(costs["mix"][0]["remixes"], 45)
+            log.write_text(cold.replace("valid=1", "valid=0", 1) + "START_BENCH\n" + warm + "END_BENCH")
+            self.assertIsNone(page_costs(root)["initial"][0]["gpu_ms_per_page"])
+
+    def test_gpu_pass_scopes_and_missing_samples(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'moving1_run0.log').write_text(
+                'gpu-pass v1: pass=shadow work=depth scope=stages valid=1 ns=500000\n'
+                'gpu-pass v1: pass=shadow work=depth scope=stages valid=0 ns=0\n'
+                'gpu-pass v1: pass=shadow work=depth scope=window_mean valid=1 ns=900000\n')
+            passes = gpu_passes(root)
+            self.assertEqual(passes['shadow/depth/stages'],
+                             dict(samples=1, unavailable=1, median_ms=0.5))
+            self.assertEqual(passes['shadow/depth/window_mean']['median_ms'], 0.9)
+
     def test_full_and_partial_epochs(self):
         for counts in ([200, 200], [200, 37], [200, 1], [37]):
             with self.subTest(counts=counts):

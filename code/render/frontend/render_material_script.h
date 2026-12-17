@@ -128,6 +128,42 @@ typedef struct {
 	uint32_t deformCount;
 } renderMaterialScriptEntry_t;
 
+static inline void wired_script_raster_policy(
+		const renderMaterialScriptEntry_t *scripted,
+		renderAlphaMode_t *alphaMode, float *alphaCutoff,
+		qboolean *depthWrite ) {
+	const renderMaterialScriptStage_t *first;
+	if ( !scripted || !alphaMode || !alphaCutoff || !depthWrite ) return;
+	*alphaMode = scripted->alphaMode;
+	*alphaCutoff = scripted->alphaCutoff;
+	*depthWrite = scripted->depthWrite;
+	if ( scripted->sky || !scripted->stageCount ) return;
+	first = &scripted->stages[0];
+	if ( first->alphaTest != RAL_MATERIAL_ALPHA_TEST_NONE ) {
+		*alphaMode = RENDER_ALPHA_MASK;
+		*alphaCutoff = first->alphaCutoff;
+		*depthWrite = qtrue;
+	} else if ( first->sourceBlend == RENDER_MATERIAL_BLEND_ONE
+			&& first->destinationBlend == RENDER_MATERIAL_BLEND_ZERO ) {
+		/* Later stages are composited into this established coverage in the
+		 * fragment program. They must not turn the entire surface into a
+		 * framebuffer blend (the previous Metal regression). */
+		*alphaMode = RENDER_ALPHA_OPAQUE;
+		*depthWrite = qtrue;
+	} else if ( first->sourceBlend == RENDER_MATERIAL_BLEND_ONE
+			&& first->destinationBlend == RENDER_MATERIAL_BLEND_ONE ) {
+		*alphaMode = RENDER_ALPHA_ADDITIVE;
+		*depthWrite = first->depthWrite;
+	} else if ( first->sourceBlend == RENDER_MATERIAL_BLEND_SRC_ALPHA
+			&& first->destinationBlend == RENDER_MATERIAL_BLEND_ONE ) {
+		*alphaMode = RENDER_ALPHA_ALPHA_ADDITIVE;
+		*depthWrite = first->depthWrite;
+	} else {
+		*alphaMode = RENDER_ALPHA_BLEND;
+		*depthWrite = first->depthWrite;
+	}
+}
+
 typedef struct {
 	renderMaterialScriptEntry_t entries[RENDER_MATERIAL_SCRIPT_MAX_ENTRIES];
 	uint32_t count;

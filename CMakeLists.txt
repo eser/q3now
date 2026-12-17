@@ -1457,6 +1457,7 @@ ADD_EXECUTABLE(ral_presentation_policy_test
 	code/render/ral/core/ral_presentation_policy.c)
 TARGET_INCLUDE_DIRECTORIES(ral_presentation_policy_test PRIVATE
 	code/qcommon code/render/ral/core code/render/frontend)
+TARGET_LINK_LIBRARIES(ral_presentation_policy_test PRIVATE Threads::Threads)
 TARGET_COMPILE_OPTIONS(ral_presentation_policy_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_presentation_policy_contract COMMAND ral_presentation_policy_test)
 SET_TESTS_PROPERTIES(ral_presentation_policy_contract PROPERTIES
@@ -1904,7 +1905,7 @@ SET_TESTS_PROPERTIES(ral_material_runtime_source_policy_contract PROPERTIES
 SET(VK_MIP_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/vulkan/renderer/vk_image.c")
 SET_PROPERTY(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${VK_MIP_SOURCE}")
 FILE(READ "${VK_MIP_SOURCE}" VK_MIP_TEXT)
-STRING(FIND "${VK_MIP_TEXT}" "static float    s_srgb_to_linear_lut" VK_MIP_BEGIN)
+STRING(FIND "${VK_MIP_TEXT}" "float R_SRGBToLinear( float c ) {" VK_MIP_BEGIN)
 STRING(FIND "${VK_MIP_TEXT}" "static qboolean RawImage_HasAlpha" VK_MIP_END)
 MATH(EXPR VK_MIP_LENGTH "${VK_MIP_END} - ${VK_MIP_BEGIN}")
 STRING(SUBSTRING "${VK_MIP_TEXT}" ${VK_MIP_BEGIN} ${VK_MIP_LENGTH} VK_MIP_FILTERS)
@@ -2449,7 +2450,15 @@ FOREACH(RAL_WEBGPU_SKY_SHADER IN ITEMS source project_sh irradiance prefilter)
 		DEPENDS ${RAL_WEBGPU_SKY_${RAL_WEBGPU_SKY_SHADER_UPPER}_WGSL}
 			${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake VERBATIM)
 ENDFOREACH()
+SET(RAL_WEBGPU_MENU_INPUT "${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/vulkan/renderer/shaders/portable/menubg_frag_spv.wgsl")
+SET(RAL_WEBGPU_MENU_HEADER "${RAL_WEBGPU_SKY_SHADER_DIR}/ral_webgpu_menu.h")
+ADD_CUSTOM_COMMAND(OUTPUT ${RAL_WEBGPU_MENU_HEADER}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${RAL_WEBGPU_SKY_SHADER_DIR}
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${RAL_WEBGPU_MENU_INPUT} -DOUTPUT=${RAL_WEBGPU_MENU_HEADER}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_webgpu_menu.cmake
+    DEPENDS ${RAL_WEBGPU_MENU_INPUT} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_webgpu_menu.cmake VERBATIM)
 ADD_CUSTOM_TARGET(ral_webgpu_sky_shaders DEPENDS
+    ${RAL_WEBGPU_MENU_HEADER}
 	${RAL_WEBGPU_SKY_SOURCE_HEADER}
 	${RAL_WEBGPU_SKY_PROJECT_SH_HEADER}
 	${RAL_WEBGPU_SKY_IRRADIANCE_HEADER}
@@ -3254,8 +3263,10 @@ IF(APPLE)
 			-DOUTPUT=${RAL_METAL_UI_SHADER_HEADER} -DSYMBOL=ral_metal_ui_metallib
 			-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake
 		DEPENDS ${RAL_METAL_UI_SHADER_SOURCE}
+			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_hybrid_light.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend/render_material_noise.h
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_sky_cube.glsl
+			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_ui_msdf.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_material_stage.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake
 		VERBATIM)
@@ -3538,6 +3549,7 @@ IF(APPLE)
 			DEPENDS tests/ral_sky_cube_probe.metal ${RAL_METAL_UI_SHADER_SOURCE}
 				code/render/frontend/render_material_noise.h
 				code/render/ral/core/ral_sky_cube.glsl
+				code/render/ral/core/ral_ui_msdf.glsl
 				code/render/ral/core/ral_material_stage.glsl
 				code/render/ral/backends/vulkan/renderer/shaders/portable/ral_opengl_product_frag_spv.msl
 			VERBATIM)
@@ -3997,6 +4009,8 @@ IF(WIRED_NODE_EXECUTABLE)
 		LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always"
 		TIMEOUT 30
 	)
+	ADD_TEST(NAME ral_bloom_shader_generation_contract
+		COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/generate_bloom.py --check)
 	ADD_TEST(NAME ral_shader_portable_manifest_contract
 		COMMAND ${WIRED_NODE_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/ral_shader_portable_manifest_test.mjs)
 	SET_TESTS_PROPERTIES(ral_shader_portable_manifest_contract PROPERTIES
@@ -4196,6 +4210,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 		DEPENDS
 			ral_webgpu_smoke_assets
 			ral_webgpu_sky_shaders
+			${RAL_WEBGPU_MENU_HEADER}
 			${RAL_WEBGPU_SKY_SOURCE_HEADER}
 			${RAL_WEBGPU_SKY_PROJECT_SH_HEADER}
 			${RAL_WEBGPU_SKY_IRRADIANCE_HEADER}
@@ -4248,6 +4263,15 @@ IF(WIRED_NODE_EXECUTABLE)
 	SET_TESTS_PROPERTIES(wired_web_client_module_contract PROPERTIES
 		LABELS "host-only;subsystem;owner.client;owner.ral;failure.contract;backend.webgpu"
 		TIMEOUT 30)
+	# Standalone editor dependencies are optional on runtime-only builds.
+	IF(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/wired-assets/node_modules/@gltf-transform/core/package.json")
+		ADD_TEST(NAME wired_glb_iqm_contract
+			COMMAND ${WIRED_NODE_EXECUTABLE} --test
+				${CMAKE_CURRENT_SOURCE_DIR}/tools/wired-assets/test.mjs)
+		SET_TESTS_PROPERTIES(wired_glb_iqm_contract PROPERTIES
+			LABELS "host-only;subsystem;owner.renderer;failure.contract;feature.iqm"
+			TIMEOUT 30)
+	ENDIF()
 	ADD_TEST(NAME wired_web_content_contract
 		COMMAND ${WIRED_NODE_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/wired_web_content_test.mjs)
@@ -6136,6 +6160,15 @@ WIRED_CONFIGURE_HOST_TEST(cl_ping_queue_test cl_ping_queue_contract)
 # Ping transaction ownership. Compiles the exact dependency-free production
 # seam that keeps direct/local/global/favorites consumers and cache effects
 # source-scoped while the existing queue capacity remains shared.
+ADD_EXECUTABLE(cl_frame_rate_test tests/cl_frame_rate_test.c)
+TARGET_INCLUDE_DIRECTORIES(cl_frame_rate_test PRIVATE code/client)
+ADD_TEST(NAME cl_frame_rate_contract COMMAND cl_frame_rate_test)
+SET_TESTS_PROPERTIES(cl_frame_rate_contract PROPERTIES
+	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
+	TIMEOUT 30
+)
+WIRED_CONFIGURE_HOST_TEST(cl_frame_rate_test cl_frame_rate_contract)
+
 ADD_EXECUTABLE(cl_ping_owner_test
 	tests/cl_ping_owner_test.c
 	code/client/cl_ping_owner.c
@@ -6147,6 +6180,14 @@ SET_TESTS_PROPERTIES(cl_ping_owner_contract PROPERTIES
 	TIMEOUT 30
 )
 WIRED_CONFIGURE_HOST_TEST(cl_ping_owner_test cl_ping_owner_contract)
+
+ADD_EXECUTABLE(sv_ping_test tests/sv_ping_test.c)
+ADD_TEST(NAME sv_ping_contract COMMAND sv_ping_test)
+SET_TESTS_PROPERTIES(sv_ping_contract PROPERTIES
+	LABELS "host-only;subsystem;owner.q3now-server;failure.contract;feature.always"
+	TIMEOUT 30
+)
+WIRED_CONFIGURE_HOST_TEST(sv_ping_test sv_ping_contract)
 
 # Current-protocol demo framing.  The exact production reader distinguishes
 # the canonical <-1,-1> terminator from truncated/invalid envelopes and never
@@ -6353,6 +6394,25 @@ SET_TESTS_PROPERTIES(anim_rearm_contract PROPERTIES
 	TIMEOUT 30
 )
 WIRED_CONFIGURE_HOST_TEST(anim_rearm_test anim_rearm_contract)
+
+ADD_EXECUTABLE(wiredui_motion_test tests/wiredui-motion-test.c)
+ADD_TEST(NAME wiredui_motion_contract COMMAND wiredui_motion_test)
+SET_TESTS_PROPERTIES(wiredui_motion_contract PROPERTIES
+	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
+	TIMEOUT 30
+)
+WIRED_CONFIGURE_HOST_TEST(wiredui_motion_test wiredui_motion_contract)
+
+ADD_EXECUTABLE(wiredui_audio_test tests/wiredui-audio-test.c)
+IF(NOT WIN32)
+	TARGET_LINK_LIBRARIES(wiredui_audio_test PRIVATE m)
+ENDIF()
+ADD_TEST(NAME wiredui_audio_contract COMMAND wiredui_audio_test)
+SET_TESTS_PROPERTIES(wiredui_audio_contract PROPERTIES
+	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
+	TIMEOUT 30
+)
+WIRED_CONFIGURE_HOST_TEST(wiredui_audio_test wiredui_audio_contract)
 
 
 # Local bot-slot allocation identity. Compiles the exact production parser and
@@ -7866,6 +7926,7 @@ IF(APPLE AND BUILD_TESTING AND TARGET shader_xlate)
 				-o "${STAGE_PROBE_BASE}_native.air"
 			COMMAND xcrun -sdk macosx metallib "${STAGE_PROBE_BASE}_native.air" -o "${STAGE_PROBE_BASE}_native.metallib"
 			DEPENDS shader_xlate tests/ral_material_stage_probe.comp tests/ral_material_stage_probe.metal
+				code/render/ral/core/ral_ui_msdf.glsl
 				code/render/ral/core/ral_material_stage.glsl code/render/ral/core/ral_sky_cube.glsl
 				code/render/frontend/render_material_noise.h code/render/ral/backends/metal/shaders/ui_solid.msl
 			VERBATIM)
@@ -8700,6 +8761,37 @@ IF(WIRED_EMCC_EXECUTABLE)
 	ELSE()
 		SET(WIRED_WEB_CLIENT_EMCC_CONFIG -O3)
 	ENDIF()
+	IF(TARGET luajit AND NOT CMAKE_CROSSCOMPILING)
+		ADD_EXECUTABLE(wired_character_cook EXCLUDE_FROM_ALL code/client/cl_characters.c)
+		TARGET_INCLUDE_DIRECTORIES(wired_character_cook PRIVATE ${LUAJIT_DIR}/src code/qcommon code/render/frontend)
+		TARGET_COMPILE_DEFINITIONS(wired_character_cook PRIVATE WIRED_CHARACTER_COOK=1)
+		TARGET_LINK_LIBRARIES(wired_character_cook PRIVATE luajit ${CMAKE_DL_LIBS})
+		IF(NOT WIN32)
+			TARGET_LINK_LIBRARIES(wired_character_cook PRIVATE m)
+		ENDIF()
+		FILE(GLOB CHARACTER_MANIFESTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/modfiles"
+			modfiles/characters/*/main.lua)
+		FILE(GLOB_RECURSE CHARACTER_INPUTS CONFIGURE_DEPENDS modfiles/characters/*.lua)
+		SET(WIRED_CHARACTERS_OUTPUT ${CMAKE_BINARY_DIR}/wired_web_characters.inc)
+		ADD_CUSTOM_COMMAND(OUTPUT ${WIRED_CHARACTERS_OUTPUT}
+			COMMAND wired_character_cook ${WIRED_CHARACTERS_OUTPUT} ${CHARACTER_MANIFESTS}
+			WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/modfiles
+			DEPENDS wired_character_cook ${CHARACTER_INPUTS} VERBATIM)
+		ADD_EXECUTABLE(wired_web_fx_compiler EXCLUDE_FROM_ALL tools/wired_web_fx.c
+			code/qcommon/wired/core/scripting/wired_fx_authoring.c)
+		TARGET_INCLUDE_DIRECTORIES(wired_web_fx_compiler PRIVATE ${LUAJIT_DIR}/src)
+		TARGET_LINK_LIBRARIES(wired_web_fx_compiler PRIVATE luajit ${CMAKE_DL_LIBS})
+		IF(NOT WIN32)
+			TARGET_LINK_LIBRARIES(wired_web_fx_compiler PRIVATE m)
+		ENDIF()
+		FILE(GLOB WIRED_WEB_FX_INPUTS CONFIGURE_DEPENDS modfiles/scripts/effects/*.lua)
+		SET(WIRED_WEB_FX_OUTPUT ${CMAKE_BINARY_DIR}/wired_web_fx.inc ${CMAKE_BINARY_DIR}/wired_web_aliases.inc)
+		ADD_CUSTOM_COMMAND(OUTPUT ${WIRED_WEB_FX_OUTPUT}
+			COMMAND wired_web_fx_compiler ${WIRED_WEB_FX_OUTPUT}
+			WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/modfiles
+			DEPENDS wired_web_fx_compiler modfiles/fs-aliases.lua ${WIRED_WEB_FX_INPUTS} VERBATIM)
+		SET(WIRED_WEB_CATALOG_FLAGS -DWIRED_WEB_FX=1 -I${CMAKE_BINARY_DIR})
+	ENDIF()
 	ADD_CUSTOM_TARGET(wired_web_full_client_wasm_module
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=gnu11 -Wall -Wextra
@@ -8746,7 +8838,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/recastnavigation/Detour/Include
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/recastnavigation/DetourCrowd/Include
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/luajit/src
-			${WIRED_WEB_CLIENT_EMCC_CONFIG}
+			${WIRED_WEB_CLIENT_EMCC_CONFIG} ${WIRED_WEB_CATALOG_FLAGS}
 			@${CMAKE_BINARY_DIR}/wired_web_full_client_sources.rsp
 			-sUSE_ZLIB=1 -sUSE_LIBJPEG=1 -sALLOW_MEMORY_GROWTH=1
 			-sSTACK_SIZE=5242880
@@ -8759,7 +8851,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 			"-sEXPORTED_FUNCTIONS=['___stack_pointer','___errno_location','_stderr','___assert_fail','_acos','_atan2','_atan2f','_atof','_atoi','_cos','_cosf','_exit','_fiprintf','_qsort','_rand','_sin','_sinf','_snprintf','_srand','_sscanf','_strcat','_strchr','_strcmp','_strcpy','_strlen','_strncmp','_strncpy','_strrchr','_strstr','_strtof','_strtok','_strtol','_tan','_tolower','_toupper','_vsnprintf','_WiredWeb_ClientStart','_WiredWeb_CommandBuffer','_WiredWeb_CommandBufferSize','_WiredWeb_ExecuteCommandBuffer','_WiredWeb_ClientFrame','_WiredWeb_ClientShutdown','_WiredWeb_ClientStatus','_WiredWeb_ClientPresentationChanged','_WiredWeb_ContentProbe','_WiredWeb_ArenaReceiptProbe','_WiredWeb_AuthoredReceiptProbe','_WiredWeb_UiTextReceiptProbe','_WiredWeb_UiMenuReceiptProbe','_WiredWeb_UiHudReceiptProbe','_WiredWeb_UiHudExtentProbe','_WiredWeb_UiEnableServerFixture','_WiredWeb_UiServerReceiptProbe','_WiredWeb_UiServerRowCenterProbe','_WiredWeb_UiServerP99MicrosProbe','_WiredWeb_UiLayerReceiptProbe','_WiredWeb_UiActivateLayerFixture','_WiredWeb_UiRootCount','_WiredWeb_UiActivateRoot','_WiredWeb_UiRootReceiptProbe','_WiredWeb_InputKey','_WiredWeb_InputBrowserKey','_WiredWeb_InputChar','_WiredWeb_InputMouse','_WiredWeb_InputPointer','_WiredWeb_InputWheel','_RalWebGpu_BrowserModuleStart','_RalWebGpu_BrowserModulePoll','_RalWebGpu_BrowserModuleResize','_RalWebGpu_BrowserModuleStop','_GetRefAPI','_WiredWebGpu_RendererPoll','_WiredWebGpu_RendererResize','_WiredWebGpu_RendererFailureStage']"
 			"-sEXPORTED_RUNTIME_METHODS=['FS','wasmMemory']"
 			-o ${CMAKE_BINARY_DIR}/wired_web_client.mjs
-		DEPENDS ral_webgpu_sky_shaders
+		DEPENDS ral_webgpu_sky_shaders ${RAL_WEBGPU_MENU_HEADER} ${WIRED_WEB_FX_OUTPUT} ${WIRED_CHARACTERS_OUTPUT}
 		VERBATIM)
 ELSE()
 	ADD_CUSTOM_TARGET(wired_web_full_client_wasm_module

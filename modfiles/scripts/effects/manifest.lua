@@ -34,4 +34,8 @@ return {
     -- and feature gate while sharing the accepted explosion composition.
     { handle = 28, path = "scripts/effects/rocket-layered-explosion.lua" },
     { handle = 29, path = "scripts/effects/cinematic-lens-flare.lua" },
+    { handle = 30, path = "scripts/effects/energy-flash.lua" },
+    { handle = 31, path = "scripts/effects/plasma-flash.lua" },
+    { handle = 32, path = "scripts/effects/gauntlet-flash.lua" },
+    { handle = 33, path = "scripts/effects/lightning-flash.lua" },
 }

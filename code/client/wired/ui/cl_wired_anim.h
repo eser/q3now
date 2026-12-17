@@ -29,6 +29,8 @@ named-anim registry.
 
 #include "../../../qcommon/q_shared.h"
 
+qboolean wired_reduced_motion( void );
+
 // ── Curves ──────────────────────────────────────────────────────────
 typedef enum {
 	WUI_ANIM_CURVE_LINEAR        = 0,

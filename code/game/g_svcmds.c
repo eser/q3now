@@ -582,7 +582,7 @@ qboolean	ConsoleCommand( void ) {
 		return G_Objectives_Command();
 	}
 
-	if ( Q_stricmp (cmd, "savegame") == 0 || Q_stricmp (cmd, "loadgame") == 0 ||
+	if ( !Q_stricmp( cmd, "savecampaign" ) || Q_stricmp (cmd, "savegame") == 0 || Q_stricmp (cmd, "loadgame") == 0 ||
 	     Q_stricmp (cmd, "savepersistent") == 0 || Q_stricmp (cmd, "loadpersistent") == 0 ) {
 		return G_Save_Command( cmd );
 	}

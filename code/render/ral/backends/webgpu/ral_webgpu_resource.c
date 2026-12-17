@@ -3,6 +3,9 @@
 
 #include "ral_webgpu_resource.h"
 
+#define XXH_INLINE_ALL
+#include "../../../../../src/libs/lz4/xxhash.h"
+
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -70,11 +73,9 @@ static qboolean LayerReady( const ralWebGpuResourceLayer_t *layer ) {
 }
 
 static uint64_t HashBytes( const void *bytes, uint64_t byteSize ) {
-	const unsigned char *source = (const unsigned char *)bytes;
-	uint64_t digest = UINT64_C(1469598103934665603);
-	for ( uint64_t i = 0u; i < byteSize; ++i ) {
-		digest ^= source[i]; digest *= UINT64_C(1099511628211);
-	}
+	/* Local write receipts cover every byte. Keep the conformance
+	 * readback digest below independent of this hot upload path. */
+	const uint64_t digest = XXH64( bytes, (size_t)byteSize, 0 );
 	return digest ? digest : 1u;
 }
 
@@ -301,6 +302,10 @@ qboolean RalWebGpu_CreateSampler( ralWebGpuResourceLayer_t *layer,
 			|| ( desc->linearMipmapping != qfalse
 				&& desc->linearMipmapping != qtrue )
 			|| ( desc->clampToEdge != qfalse && desc->clampToEdge != qtrue )
+			|| desc->maxAnisotropy > 16u
+			|| ( desc->maxAnisotropy > 1u && ( !desc->linearMinification
+				|| !desc->linearMagnification || !desc->linearMipmapping ) )
+			|| ( desc->baseLevelOnly != qfalse && desc->baseLevelOnly != qtrue )
 			|| !layer->host.createSampler( layer->userData,
 				layer->coreReceipt.deviceIdentity, desc, &identity )
 			|| !identity ) return qfalse;
@@ -358,7 +363,7 @@ qboolean RalWebGpu_WriteBuffer( ralWebGpuResourceLayer_t *layer,
 			|| !authority || !RalWebGpu_ResourceReceiptExact( authority, authority )
 			|| authority->resourceGeneration != resource->generation
 			|| authority->resourceIdentity != resource->identity || !bytes
-			|| !byteSize || ( byteOffset & 3u ) || ( byteSize & 3u )
+			|| !byteSize || byteSize > SIZE_MAX || ( byteOffset & 3u ) || ( byteSize & 3u )
 			|| byteOffset > resource->byteSize
 			|| byteSize > resource->byteSize - byteOffset || !outReceipt
 			|| layer->writeGeneration == UINT64_MAX ) return qfalse;
@@ -384,7 +389,7 @@ qboolean RalWebGpu_WriteTextureMip( ralWebGpuResourceLayer_t *layer,
 			|| !authority || !RalWebGpu_ResourceReceiptExact( authority, authority )
 			|| authority->resourceGeneration != resource->generation
 			|| authority->resourceIdentity != resource->identity || !bytes
-			|| !byteSize || !bytesPerRow
+			|| !byteSize || byteSize > SIZE_MAX || !bytesPerRow
 			|| mipLevel >= resource->mipLevelCount
 			|| !rowsPerImage || rowsPerImage != height
 			|| !resource->depth || !resource->width || !resource->bytesPerTexel

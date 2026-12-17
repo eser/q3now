@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 1999-2005 Id Software, Inc.
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #include "vk_local.h"
+#include "../../../core/ral_ui_policy.h"
+#include "../../../../frontend/render_iqm_material.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.shaders
 #include "../../../../../qcommon/maps/meta.h"
 
@@ -537,6 +539,19 @@ static void ParseTexMod( ComParser *parser, const char *_text, shaderStage_t *st
 }
 
 
+// Resolve the role before image creation. Atlas samples are linear distance
+// data, whereas display artwork requires sRGB decoding before filtering.
+static imgFlags_t wired_ui_image_flags( imgFlags_t flags ) {
+	if ( shader.lightmapIndex != LIGHTMAP_2D || ( flags & IMGFLAG_DOMAIN_LINEAR ) )
+		return flags;
+	flags &= ~( IMGFLAG_PICMIP | IMGFLAG_MIPMAP );
+	if ( shader.msdf )
+		return flags | IMGFLAG_DOMAIN_LINEAR | IMGFLAG_NOLIGHTSCALE | IMGFLAG_CLAMPTOEDGE;
+	if ( !wired_ui_base_level_only( shader.msdf, shader.noMipMaps ? qtrue : qfalse ) )
+		flags |= IMGFLAG_MIPMAP;
+	return flags | IMGFLAG_UI_SRGB;
+}
+
 /*
 ===================
 ParseStage
@@ -623,7 +638,7 @@ static qboolean ParseStage( ComParser *parser, shaderStage_t *stage, const char 
 			if ( shader.noLightScale )
 				flags |= IMGFLAG_NOLIGHTSCALE;
 
-			stage->bundle[0].image[0] = R_FindImageFile( token, flags );
+			stage->bundle[0].image[0] = R_FindImageFile( token, wired_ui_image_flags( flags ) );
 
 			if ( !stage->bundle[0].image[0] ) {
 				R_LOG( rch_shaders, SEV_WARN, "WARNING: R_FindImageFile could not find '%s' in shader '%s'\n", token, shader.name );
@@ -663,7 +678,8 @@ static qboolean ParseStage( ComParser *parser, shaderStage_t *stage, const char 
 			if ( shader.noLightScale )
 				flags |= IMGFLAG_NOLIGHTSCALE;
 
-			stage->bundle[0].image[0] = R_FindImageFile( token, flags );
+			stage->bundle[0].image[0] = R_FindImageFile( token,
+				stage->bundle[0].isScreenMap ? flags : wired_ui_image_flags( flags ) );
 			if ( !stage->bundle[0].image[0] ) {
 				R_LOG( rch_shaders, SEV_WARN, "WARNING: R_FindImageFile could not find '%s' in shader '%s'\n", token, shader.name );
 				return qfalse;
@@ -3997,7 +4013,7 @@ most world construction surfaces.
 
 ===============
 */
-shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImage ) {
+static shader_t *wired_find_shader( const char *name, int lightmapIndex, qboolean mipRawImage, qboolean msdf ) {
 	char		strippedName[MAX_QPATH];
 	unsigned long hash;
 	const char	*shaderText;
@@ -4045,6 +4061,7 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 	}
 
 	InitShader( strippedName, lightmapIndex );
+	shader.msdf = msdf;
 
 	// FIXME: set these "need" values appropriately
 	//shader.needsNormal = qtrue;
@@ -4078,25 +4095,15 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 	{
 		imgFlags_t flags;
 
-		flags = IMGFLAG_NONE;
-
-		if (mipRawImage)
-		{
-			flags |= IMGFLAG_MIPMAP | IMGFLAG_PICMIP;
-		}
-		else
-		{
-			flags |= IMGFLAG_CLAMPTOEDGE;
-		}
-
-		image = R_FindImageFile( name, flags );
+		flags = mipRawImage ? IMGFLAG_MIPMAP | IMGFLAG_PICMIP : IMGFLAG_CLAMPTOEDGE;
+		image = R_FindImageFile( name, wired_ui_image_flags( flags ) );
 		if ( !image ) {
 			// q3now meta-remap fallback (see code/renderer/tr_shader.c
 			// for the full rationale). Recursion-guarded.
 			const char *remapped = R_TryRemapShader( name );
 			if ( remapped && Q_stricmp( remapped, name ) != 0 ) {
 				R_PushNullRemap();
-				shader_t *result = R_FindShader( remapped, lightmapIndex, mipRawImage );
+				shader_t *result = wired_find_shader( remapped, lightmapIndex, mipRawImage, msdf );
 				R_PopRemap();
 				if ( result && !result->defaultShader && result != tr.defaultShader ) {
 					return result;
@@ -4114,10 +4121,27 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 	// create the default shading commands
 	//
 	R_CreateDefaultShading( image );
-
+#if FEAT_PBR
+	char normal[MAX_QPATH], orm[MAX_QPATH];
+	if ( lightmapIndex == LIGHTMAP_NONE && wired_iqm_maps(name,normal,orm) ) {
+		const int dataFlags = IMGFLAG_MIPMAP | IMGFLAG_NOLIGHTSCALE
+			| IMGFLAG_NO_COMPRESSION | IMGFLAG_DOMAIN_LINEAR;
+		image_t *normalImage = R_FindImageFile(normal,dataFlags);
+		image_t *ormImage = R_FindImageFile(orm,dataFlags);
+		if ( normalImage && ormImage ) {
+			stages[0].bundle[2].image[0] = normalImage;
+			stages[0].bundle[3].image[0] = ormImage;
+			R_LOG(rch_shaders,SEV_INFO,"IQM PBR: %s + %s\n",normal,orm);
+		}
+	}
+#endif
 	return FinishShader();
 }
 
+
+shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImage ) {
+	return wired_find_shader( name, lightmapIndex, mipRawImage, qfalse );
+}
 
 qhandle_t RE_RegisterShaderFromImage(const char *name, int lightmapIndex, image_t *image, qboolean mipRawImage) {
 	unsigned long hash;
@@ -4288,29 +4312,21 @@ qhandle_t RE_RegisterShaderNoMip( const char *name ) {
 ====================
 RE_RegisterMSDFShader
 
-Register a shader as an MSDF atlas.  This calls RegisterShaderNoMip
-internally, then stamps the MSDF metadata onto the resulting shader_t
-so the backend knows to use the MSDF fragment program.
+Pass the atlas role through shader parsing, including remapped images.
 ====================
 */
 qhandle_t RE_RegisterMSDFShader( const char *name, float distanceRange, int atlasWidth, int atlasHeight )
 {
-	qhandle_t h;
 	shader_t *sh;
-
-	h = RE_RegisterShaderNoMip( name );
-	if ( h ) {
-		sh = R_GetShaderByHandle( h );
-		if ( sh != tr.defaultShader ) {
-			sh->msdf = qtrue;
-			sh->msdfDistanceRange = distanceRange;
-			sh->msdfAtlasWidth = atlasWidth;
-			sh->msdfAtlasHeight = atlasHeight;
-		}
-	}
-	return h;
+	if ( !name || strlen( name ) >= MAX_QPATH ) return 0;
+	sh = wired_find_shader( name, LIGHTMAP_2D, qfalse, qtrue );
+	if ( sh == tr.defaultShader || sh->defaultShader ) return 0;
+	sh->msdf = qtrue;
+	sh->msdfDistanceRange = distanceRange;
+	sh->msdfAtlasWidth = atlasWidth;
+	sh->msdfAtlasHeight = atlasHeight;
+	return sh->index;
 }
-
 
 /*
 ====================

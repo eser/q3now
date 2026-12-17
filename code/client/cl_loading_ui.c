@@ -48,7 +48,6 @@ LOG_DECLARE_CHANNEL( ch_client, "client" );
 // Remove or set to 0 once debugging is complete.
 #define LOADING_DIAG 0
 
-#define LOADING_WIREFRAME_MAX_DRAW_EDGES    4096
 #define LOADING_WIREFRAME_MAX_DRAW_MARKERS   128
 
 // Diagnostic frame counter — print only on first 3 frames per map load
@@ -250,7 +249,6 @@ Loading_DrawBackground
 
 1. Full-screen filled rect in bgColor.
 2. Two radial glow overlays (left-center and right-center).
-3. Horizontal grid lines at ~4% viewport height spacing.
 All coordinates are viewport-relative (real screen pixels).
 ================
 */
@@ -368,7 +366,7 @@ Three segments: top (#1e3a4a, 50% alpha), accent center (#00b4d8,
 Loading_DrawWireframe
 
 Left panel (52% of viewport width):
-If cl_mapPreview.valid, draw all edges using lines in accent color.
+The projected outline is one cached, rotating texture.
 Scale edges to fit within a centered area in the panel.
 Entity markers: spawn=diamond, item=filled square, flag=outlined square.
 Animated: 2D rotation (360deg/12s) and gentle Y float.
@@ -387,7 +385,7 @@ static void Loading_DrawWireframe( float rx, float ry, float rw, float rh ) {
 	const float panelH = rh;
 	const float panelY = ry;
 	// Center a fit area in the panel (~58% of viewport height)
-	const float fitSize = vpH * 0.583f;   // vp-relative, ~280/480
+	const float fitSize = MIN( vpH * 0.583f, 0.69f * MIN( panelW, panelH ) );   // vp-relative, ~280/480
 	const float fitX = rx + ( panelW - fitSize ) * 0.5f;
 	const float fitY = panelY + ( panelH - fitSize ) * 0.5f;
 	float scaleX, scaleY, scale, offX, offY;
@@ -416,7 +414,13 @@ static void Loading_DrawWireframe( float rx, float ry, float rw, float rh ) {
 			cl_mapPreview.minX, cl_mapPreview.minY,
 			cl_mapPreview.maxX, cl_mapPreview.maxY );
 #endif
-	if ( !cl_mapPreview.valid || cl_mapPreview.numEdges == 0 ) {
+	// BeginRegistration can occur between the initial map request and the
+	// loading frame. A handle from the old renderer may now mean white.
+	if ( cl_mapPreview.texturePath[0] && cl_mapPreview.textureGeneration != cls.glconfigGeneration ) {
+		cl_mapPreview.texture = re.RegisterShaderNoMip( cl_mapPreview.texturePath );
+		cl_mapPreview.textureGeneration = cls.glconfigGeneration;
+	}
+	if ( !cl_mapPreview.valid || !cl_mapPreview.texture ) {
 		// No preview data — draw placeholder text
 		vec4_t muted = { 1.0f, 1.0f, 1.0f, 0.25f };
 		Loading_DrawStringFaded( (int)( rx + panelW * 0.5f - vpW * 0.0625f ),
@@ -435,55 +439,14 @@ static void Loading_DrawWireframe( float rx, float ry, float rw, float rh ) {
 	scaleY = fitSize / rangeY;
 	scale = ( scaleX < scaleY ) ? scaleX : scaleY;
 
-	// Center offset within the fit area
-	offX = fitX + ( fitSize - rangeX * scale ) * 0.5f;
-	offY = fitY + ( fitSize - rangeY * scale ) * 0.5f;
-
-	// Height coloring: lerp per-edge color based on average Z
-	// t=0.0 (floor): #1a3a5a  →  t=0.5 (mid): #00b4d8  →  t=1.0 (top): #80e0f0
-	{
-		float zRange = cl_mapPreview.maxZ - cl_mapPreview.minZ;
-		int edgeStep = 1;
-		if ( zRange < 1.0f ) zRange = 1.0f;
-		if ( cl_mapPreview.numEdges > LOADING_WIREFRAME_MAX_DRAW_EDGES ) {
-			edgeStep = ( cl_mapPreview.numEdges + LOADING_WIREFRAME_MAX_DRAW_EDGES - 1 ) /
-				LOADING_WIREFRAME_MAX_DRAW_EDGES;
-		}
-
-		for ( int i = 0; i < cl_mapPreview.numEdges; i += edgeStep ) {
-			const mapPreviewEdge_t *e = &cl_mapPreview.edges[i];
-			float ex1 = offX + ( e->x1 - cl_mapPreview.minX ) * scale;
-			float ey1 = offY + ( e->y1 - cl_mapPreview.minY ) * scale;
-			float ex2 = offX + ( e->x2 - cl_mapPreview.minX ) * scale;
-			float ey2 = offY + ( e->y2 - cl_mapPreview.minY ) * scale;
-			float rx1 = pivotX + ( ex1 - pivotX ) * cosA - ( ey1 - pivotY ) * sinA;
-			float ry1 = pivotY + ( ex1 - pivotX ) * sinA + ( ey1 - pivotY ) * cosA + floatY;
-			float rx2 = pivotX + ( ex2 - pivotX ) * cosA - ( ey2 - pivotY ) * sinA;
-			float ry2 = pivotY + ( ex2 - pivotX ) * sinA + ( ey2 - pivotY ) * cosA + floatY;
-			// Height parameter from average Z of both vertices
-			float avgZ = ( e->z1 + e->z2 ) * 0.5f;
-			float t = ( avgZ - cl_mapPreview.minZ ) / zRange;
-			vec4_t edgeColor;
-
-			// 3-stop gradient: floor → mid → top
-			if ( t < 0.5f ) {
-				float s = t * 2.0f;  // 0..1 within first half
-				edgeColor[0] = 0.102f + s * ( 0.000f - 0.102f );  // 1a → 00
-				edgeColor[1] = 0.227f + s * ( 0.706f - 0.227f );  // 3a → b4
-				edgeColor[2] = 0.353f + s * ( 0.847f - 0.353f );  // 5a → d8
-			} else {
-				float s = ( t - 0.5f ) * 2.0f;  // 0..1 within second half
-				edgeColor[0] = 0.000f + s * ( 0.502f - 0.000f );  // 00 → 80
-				edgeColor[1] = 0.706f + s * ( 0.878f - 0.706f );  // b4 → e0
-				edgeColor[2] = 0.847f + s * ( 0.941f - 0.847f );  // d8 → f0
-			}
-			edgeColor[3] = 1.0f;
-
-			Loading_SetColor( edgeColor );
-			Loading_DrawLine( rx1, ry1, rx2, ry2, 1.0f, cls.whiteShader );
-		}
-		Loading_SetColor( NULL );
-	}
+	// The same projection as the cached 512px texture, including its margin.
+	scale *= (float)(WIRED_PLAN_SIZE - WIRED_PLAN_MARGIN) / WIRED_PLAN_SIZE;
+	offX = pivotX - rangeX * scale * 0.5f;
+	offY = pivotY + rangeY * scale * 0.5f;
+	Loading_SetColor( colorWhite );
+	re.DrawRotatedPic( fitX, fitY + floatY, fitSize, fitSize, 0, 0, 1, 1,
+		angle * (180.0f / M_PI), cl_mapPreview.texture );
+	Loading_SetColor( NULL );
 
 	// Draw markers: apply rotation first, then float offset
 	{
@@ -498,7 +461,7 @@ static void Loading_DrawWireframe( float rx, float ry, float rw, float rh ) {
 	for ( int i = 0; i < cl_mapPreview.numMarkers; i += markerStep ) {
 		const mapPreviewMarker_t *m = &cl_mapPreview.markers[i];
 		float rawX = offX + ( m->x - cl_mapPreview.minX ) * scale;
-		float rawY = offY + ( m->y - cl_mapPreview.minY ) * scale;
+		float rawY = offY - ( m->y - cl_mapPreview.minY ) * scale;
 		float mx = pivotX + ( rawX - pivotX ) * cosA - ( rawY - pivotY ) * sinA;
 		float my = pivotY + ( rawX - pivotX ) * sinA + ( rawY - pivotY ) * cosA + floatY;
 
@@ -1186,19 +1149,13 @@ static void Loading_CustomDraw_Backdrop( float x, float y, float w, float h, vec
 	vec4_t glow;
 	( void ) color;
 
-	/* Preserve the inexpensive authored atmosphere without 27 independently
-	 * positioned WUI leaves: two translucent washes and the 4%-spaced grid are
-	 * one decoration command sourced from the live map theme. */
+	/* Draw the two translucent washes from the live map theme. */
 	Vector4Copy( cl_loadingTheme.primaryGlow, glow );
 	glow[ 3 ] *= 0.18f;
 	Loading_FillRect( x + w * 0.10f, y + h * 0.30f, w * 0.40f, h * 0.40f, glow );
 	Vector4Copy( cl_loadingTheme.secondaryGlow, glow );
 	glow[ 3 ] *= 0.18f;
 	Loading_FillRect( x + w * 0.50f, y + h * 0.30f, w * 0.40f, h * 0.40f, glow );
-	for ( int i = 1; i <= 23; i++ ) {
-		Loading_FillRect( x, y + h * ( 0.04f * (float) i ), w, h * 0.0015f,
-		                  cl_loadingTheme.gridColor );
-	}
 }
 
 static void Loading_CustomDraw_Wireframe( float x, float y, float w, float h, vec4_t color )

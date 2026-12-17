@@ -654,10 +654,12 @@ static void CL_CreateNewCommands( void ) {
 	old_com_frameTime = com_frameTime;
 
 
+	wired_client_sample_input();
 	// generate a command for this frame
 	clientActiveApp->cl.cmdNumber++;
 	int cmdNum = clientActiveApp->cl.cmdNumber & CMD_MASK;
 	clientActiveApp->cl.cmds[cmdNum] = CL_CreateCmd();
+	wired_client_command_ready();
 }
 
 

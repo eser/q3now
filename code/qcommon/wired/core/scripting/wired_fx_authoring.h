@@ -20,7 +20,7 @@ typedef enum {
 } wiredFxResourceType_t;
 
 typedef uint32_t ( *wiredFxResolveResourceFn )( wiredFxResourceType_t type,
-	const char *name, void *userData );
+	const char *name, void *userData, const uint32_t *field );
 
 typedef struct {
 	wiredFxResolveResourceFn resolveResource;

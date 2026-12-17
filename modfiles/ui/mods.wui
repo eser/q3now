@@ -5,6 +5,7 @@
 // Load Mod / Back footer. Reached from main menu → Mods.
 
 #include "ui/widgets/qw_button.wui"
+#include "ui/widgets/qw_chrome.wui"
 
 menuDef {
 	name "mods"
@@ -19,20 +20,7 @@ menuDef {
 		direction column
 		background "layered" effects "base+glow+noise+vignette"
 
-		itemDef {
-			name "top_bar"
-			type container
-			width FIXED 1 height FIXED $top_bar_height
-			direction row
-			padding 0.005 0.02
-			alignY center
-			background $panel
-			borderY 1px $line
-
-			itemDef { name "brand" type 0 width FIXED 0.22 height FIXED 0.04 height FIT text "q3now / Mods" textalign 0 font $font_sans_bold 14 forecolor $accent decoration visible 1 grow 0 }
-			itemDef { name "top_bar_spacer" type container grow 1 }
-			itemDef { name "hint" type 0 width FIXED 0.2 height FIXED 0.04 height FIT text "double-click to load" textalign 2 font $font_mono 10 forecolor $boneDim decoration visible 1 grow 0 }
-		}
+		QW_TOPBAR("q3now / Mods")
 
 		itemDef {
 			name "browser_content"
@@ -44,8 +32,7 @@ menuDef {
 			grow 1
 			height GROW
 
-			itemDef { name "header"    type 0 height FIT text "Installed Mods" textalign 0 font $font_sans_bold 22 forecolor $accent decoration visible 1 grow 0 }
-			itemDef { name "subheader" type 0 height FIT text "Select an alternate game module to load." textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
+			itemDef { name "header"    type 0 height FIT text "Installed Mods" textalign 0 font $font_sans_medium 24 forecolor $accent decoration visible 1 grow 0 }
 
 			itemDef {
 				name "list_header"
@@ -58,8 +45,8 @@ menuDef {
 				borderY 0 1px $line
 				padding 0.005 0.01
 
-				itemDef { name "h_dir"  type 0 height FIT width PERCENT 0.25 text "DIR"         textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
-				itemDef { name "h_name" type 0 height FIT width PERCENT 0.70 text "DESCRIPTION" textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
+				itemDef { name "h_dir"  type 0 height FIT width PERCENT 0.25 text "DIR"         textalign 0 font $font_mono 11 forecolor $menu_muted decoration visible 1 grow 0 }
+				itemDef { name "h_name" type 0 height FIT width PERCENT 0.70 text "DESCRIPTION" textalign 0 font $font_mono 11 forecolor $menu_muted decoration visible 1 grow 0 }
 			}
 
 			itemDef {
@@ -70,7 +57,7 @@ menuDef {
 				height GROW
 				font $font_sans 12
 				forecolor $bone
-				backcolor $panelDeep
+				backcolor $menu_surface
 				style 1
 				feeder "mods"
 				elementheight 24
@@ -90,23 +77,12 @@ menuDef {
 				height FIT
 				padding 0.005 0
 
-				itemDef { type 1 width FIXED 0.14 height FIXED 0.04 height FIT text "Back"     textalign 1 font $font_sans 13       forecolor $boneDim forecolor.active $accent visible 1 grow 0 action { close } }
+				itemDef { type 1 width FIXED 0.14 height FIXED 0.04 height FIT text "Back"     textalign 1 font $font_sans 13       forecolor $menu_muted forecolor.active $accent visible 1 grow 0 action { close } }
 				QW_BUTTON("btn_load_mod", "Load Mod", $accent, { runmod }, 0.14)
 			}
 		}
 
-		itemDef {
-			name "bottom_bar"
-			type container
-			width FIXED 1 height FIXED $bottom_bar_height
-			direction row
-			padding 0 0.02
-			alignY center
-			alignX end
-			gap $spacing_md
-
-			itemDef { name "hint_back" type 0 width FIXED 0.1 height FIXED 0.025 height FIT text "ESC back" textalign 2 font $font_mono 10 forecolor $boneDim decoration visible 1 grow 0 }
-		}
+		QW_BOTTOMBAR("Double-click to load")
 	}
 
 	onESC { close }

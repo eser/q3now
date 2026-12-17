@@ -202,6 +202,9 @@ int main( void )
 		static char frag[ MAX_SRC ];
 		size_t      fragLen = ReadAll( WUI_MENUBG_SHADER, frag, sizeof( frag ) );
 		Check( "menubg shader is non-empty", fragLen > 512, 1 );
+		Check( "cell boundaries cannot inflate point or line coverage",
+			!strstr( frag, "fwidth( dist )" ) && !strstr( frag, "fwidth( ld )" ), 1 );
+		Check( "layered backgrounds have no grid pass", !strstr( bg, "wui_bg_emit_grid" ), 1 );
 		Check( "menubg shader decodes its sRGB palette to linear",
 			strstr( frag, "srgbToLinear" ) != NULL, 1 );
 	}

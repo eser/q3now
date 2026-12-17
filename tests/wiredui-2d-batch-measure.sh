@@ -41,9 +41,9 @@ phase() {
     'set r_halos 0' 'set r_sunRayIntensity 0' 'set cg_lensFlare 0' \
     'set cg_missileFlare 0' 'set hud classic' 'map arena1' 'waitForMap' \
     'wait 100' 'cmd noclip' 'cmd setviewpos 1052 1432 50 135' \
-    'log renderer.cmd info' 'set cg_draw2D 0' 'set cg_crosshairAlpha 0' 'wait 20'
+    'log renderer.cmd info' 'set cg_drawHUD 0' 'set cg_crosshairAlpha 0' 'wait 20'
   phase BASE
-  printf '%s\n' 'set cg_draw2D 1' 'set cg_crosshairAlpha 0' 'wait 20'
+  printf '%s\n' 'set cg_drawHUD 1' 'set cg_crosshairAlpha 0' 'wait 20'
   phase HUD
   printf '%s\n' 'set cg_crosshairAlpha 1' 'wait 20'
   phase CROSSHAIR
@@ -81,7 +81,7 @@ for p in phases:
     if len(rows[p])<8: raise SystemExit(f"FAIL: {p} has only {len(rows[p])} 2D samples")
 med={p:tuple(int(statistics.median(v[i] for v in rows[p])) for i in range(5)) for p in phases}
 base,hud,cross,score=(med[p] for p in phases)
-# cg_draw2D=0 removes Wired's game HUD, but r_speeds itself and the common
+# cg_drawHUD=0 removes Wired's game HUD, but r_speeds itself and the common
 # presentation path still emit measurable 2D work.  Treat this phase as the
 # empirical non-HUD baseline; the contract is about bounded incremental cost.
 if hud[0]<=base[0] or hud[2]<=0: raise SystemExit(f"FAIL: HUD phase has no measurable MSDF UI work: {hud}")
@@ -95,7 +95,7 @@ decision="negligible-close" if increment<=64 and transitions<=32 else "optimizat
 data={"schemaVersion":1,"renderer":"vulkan","map":"arena1","logicalExtent":[1280,720],
       "columns":["total","white","msdf","other","whiteMsdfTransitions"],
       "samplesPerPhase":{p:len(rows[p]) for p in phases},"median":med,
-      "baseline":"cg_draw2D=0 with r_speeds instrumentation still active",
+      "baseline":"cg_drawHUD=0 with r_speeds instrumentation still active",
       "hudIncrementVsUiOff":increment,"hudWhiteMsdfTransitions":transitions,"decision":decision}
 out.write_text(json.dumps(data,indent=2,sort_keys=True)+"\n")
 for p in phases: print(f"  {p:10s} total/white/msdf/other/transitions = {med[p]}")

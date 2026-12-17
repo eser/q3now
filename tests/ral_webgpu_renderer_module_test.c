@@ -3,6 +3,14 @@
 
 #include "ral_webgpu_renderer_module.h"
 #include "render_pbr_control.h"
+#include "render_image_decode.h"
+
+// The host fixture has no browser filesystem or image loaders.
+qboolean RenderImage_DecodeRgba8( const char *name, byte **pixels,
+        uint32_t *width, uint32_t *height, char resolved[MAX_QPATH] ) {
+    (void)name; (void)pixels; (void)width; (void)height; (void)resolved;
+    return qfalse;
+}
 
 #include <stdio.h>
 #include <string.h>

@@ -73,7 +73,7 @@ generateProductShaderCatalog({ portable: root, output: productCatalogPath, check
 const beamVertex = readFileSync(join(root, 'ral_opengl_product_vert_spv.glsl460'), 'utf8');
 const beamFragment = readFileSync(join(root, 'ral_opengl_product_frag_spv.glsl460'), 'utf8');
 const materialBlock = /layout\(binding = 2, std140\) uniform ProductMaterialFactors\s*\{([^}]+)\}/;
-const materialFields = 'vec4 baseColor; vec4 factors; vec4 beamStartColor; vec4 beamEndColor; vec4 beamScaleOffset; uvec4 beamFlags;';
+const materialFields = 'vec4 baseColor; vec4 factors; vec4 beamStartColor; vec4 beamEndColor; vec4 beamScaleOffset; uvec4 beamFlags; vec4 directLights[12];';
 for (const source of [beamVertex, beamFragment]) {
 	assert.match(source, materialBlock);
 	assert.equal(source.match(materialBlock)[1].trim().replace(/\s+/g, ' '), materialFields);

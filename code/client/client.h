@@ -19,6 +19,7 @@
 #include "snd_public.h"
 #include "keys.h"
 #include "cl_ping_owner.h"
+#include "cl_frame_rate.h"
 
 
 #define	RECONNECT_TIMEOUT	3000	// time between packet retransmits at CA_CONNECTING / CA_CHALLENGING
@@ -350,6 +351,7 @@ typedef struct {
 	qboolean	soundRegistered;
 	qboolean	uiStarted;
 
+	wiredFrameRate_t frameRate;
 	int			framecount;
 	int			frametime;			// msec since last frame
 
@@ -683,6 +685,10 @@ qboolean CL_GetModeInfo( int *width, int *height, float *windowAspect, int mode,
 //
 void CL_InitInput( void );
 void CL_ClearInput( void );
+void wired_client_sample_input( void );
+void wired_client_command_ready( void );
+void wired_client_render_start( void );
+void wired_client_render_end( void );
 void CL_SendCmd( void );
 void CL_WritePacket( clientApp_t *app, int repeat );
 void CL_SendAckOnly( clientApp_t *app );	// per-app ack-only datagram (in-process-queue L5)
@@ -884,16 +890,11 @@ void	CL_LoadJPG( const char *filename, unsigned char **pic, int *width, int *hei
 
 
 //
-// cl_bsp_preview.c
+// cl_map_preview.c
 //
-#define MAP_PREVIEW_MAX_EDGES    8192
+#define WIRED_PLAN_SIZE 512
+#define WIRED_PLAN_MARGIN 5 // two transparent pixels per side plus one pixel for bilinear coverage
 #define MAP_PREVIEW_MAX_MARKERS  256
-
-typedef struct {
-	float x1, y1, x2, y2;  // 2D projected edge (top-down XY)
-	float z1, z2;           // original Z height per vertex (for height coloring)
-	int   type;             // 0=outer hull, 1=internal, 2=floor
-} mapPreviewEdge_t;
 
 typedef struct {
 	float x, y;             // 2D position
@@ -901,17 +902,21 @@ typedef struct {
 } mapPreviewMarker_t;
 
 typedef struct {
-	mapPreviewEdge_t  edges[MAP_PREVIEW_MAX_EDGES];
+	qhandle_t texture;
+	int textureGeneration;
+	char texturePath[MAX_QPATH];
+	char title[128];
 	int               numEdges;
 	mapPreviewMarker_t markers[MAP_PREVIEW_MAX_MARKERS];
 	int               numMarkers;
 	float             minX, minY, maxX, maxY;  // XY bounding box
 	float             minZ, maxZ;              // Z height range (for height coloring)
-	int               numSurfaces;  // planar surfaces parsed from BSP
+	int               numSurfaces;  // projected surfaces across all supported map formats
 	qboolean          valid;
 } mapPreview_t;
 
 extern mapPreview_t cl_mapPreview;
+void wired_build_map_preview( const char *mapname, mapPreview_t *preview, qboolean thumbnail );
 
 void CL_BuildMapPreview( const char *mapname );
 void CL_ClearMapPreview( void );
@@ -956,7 +961,6 @@ typedef struct {
 	vec4_t			primaryGlow;	// background radial gradient center
 	vec4_t			secondaryGlow;	// background radial gradient edge
 	vec4_t			accentColor;	// progress bars, wireframe, text accents
-	vec4_t			gridColor;		// horizontal grid overlay (accent at 10% opacity)
 } clLoadingTheme_t;
 
 extern clLoadingTheme_t cl_loadingTheme;

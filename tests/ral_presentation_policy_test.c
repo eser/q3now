@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "ral_frame_timeline.h"
+#include "ral_display_feedback.h"
 #include "ral_presentation_policy.h"
 
 #include <stdio.h>
@@ -11,7 +13,208 @@
 	return 1; \
 } } while ( 0 )
 
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+#include <pthread.h>
+
+typedef struct {
+	pthread_mutex_t lock;
+	uint32_t index;
+} presentProbe_t;
+
+static ralResult_t probe_present( ralBackend_t *backend, const ralPresentInfo_t *info ) {
+	presentProbe_t *probe = (presentProbe_t *)backend;
+	pthread_mutex_lock( &probe->lock );
+	probe->index = *info->imageIndices;
+	pthread_mutex_unlock( &probe->lock );
+	return probe->index == 3 ? ralOutOfDate : ralSuccess;
+}
+
+static int test_present_worker( void ) {
+	presentProbe_t probe = { PTHREAD_MUTEX_INITIALIZER, 0 };
+	wired_ral_present_worker_t *w = wired_ral_present_start( (ralBackend_t *)&probe, probe_present );
+	ralSwapchain_t *chain = (ralSwapchain_t *)&probe;
+	ralSemaphore_t *sem = (ralSemaphore_t *)&probe;
+	uint32_t index = 1;
+	ralPresentInfo_t info = { &chain, 1, &index, &sem, 1 };
+	ralResult_t result;
+	CHECK( w );
+	pthread_mutex_lock( &probe.lock );
+	CHECK( wired_ral_present_send( w, &info ) );
+	index = 2;
+	CHECK( !wired_ral_present_poll( w, qfalse, &result ) );
+	CHECK( !wired_ral_present_send( w, &info ) );
+	pthread_mutex_unlock( &probe.lock );
+	CHECK( wired_ral_present_poll( w, qtrue, &result ) );
+	CHECK( result == ralSuccess && probe.index == 1 );
+	index = 3;
+	CHECK( wired_ral_present_send( w, &info ) );
+	wired_ral_present_drain( w );
+	CHECK( !wired_ral_present_send( w, &info ) );
+	CHECK( wired_ral_present_poll( w, qfalse, &result ) && result == ralOutOfDate );
+	index = 4;
+	CHECK( wired_ral_present_send( w, &info ) );
+	wired_ral_present_stop( w );
+	CHECK( probe.index == 4 );
+	pthread_mutex_destroy( &probe.lock );
+	return 0;
+}
+#endif
+
+static int test_cadence( void ) {
+	ralPresentCadence_t clock = {0};
+	unsigned presented = 0;
+	/* 250 renders in one second. Keep the fractional part between
+	 * presentation deadlines instead of rounding to a frame divisor. */
+	for ( unsigned i = 0; i < 250; ++i ) {
+		if ( wired_ral_present_due( &clock, 1, 4000u*i, 105 ) )
+			++presented;
+	}
+	CHECK( presented == 105 );
+	CHECK( wired_ral_present_due( &clock, 1, 1000000, 105 ) );
+	CHECK( !wired_ral_present_due( &clock, 1, 1000010, 105 ) );
+	CHECK( wired_ral_present_due( &clock, 2, 1000020, 105 ) );
+	CHECK( wired_ral_present_due( &clock, 2, 1000021, 120 ) );
+	CHECK( wired_ral_present_due( &clock, 2, 3000000, 120 ) );
+	CHECK( !wired_ral_present_due( &clock, 2, 3000010, 120 ) );
+	CHECK( wired_ral_present_due( &clock, 2, 1, 120 ) );
+	CHECK( wired_ral_present_due( &clock, 2, 2, 0 ) );
+	CHECK( wired_ral_present_due( &clock, 2, 2, 0 ) );
+	return 0;
+}
+
+static int test_frame_pressure( void ) {
+	wired_ral_frame_pressure_t state = { 0 };
+	wired_ral_frame_pressure_sample( &state, 4000000, 2500000, 0 );
+	CHECK( !state.limited );
+	wired_ral_frame_pressure_sample( &state, 4000000, 0, 0 );
+	wired_ral_frame_pressure_sample( &state, 4000000, 0, 2000000 );
+	CHECK( !state.limited );
+	wired_ral_frame_pressure_sample( &state, 4000000, 2000000, 0 );
+	CHECK( wired_ral_frame_pressure_limit( &state, 3u, qfalse ) );
+	CHECK( !wired_ral_frame_pressure_limit( &state, 2u, qfalse ) );
+	CHECK( !wired_ral_frame_pressure_limit( &state, 3u, qtrue ) );
+	for ( int i = 0; i < 5; ++i )
+		wired_ral_frame_pressure_sample( &state, 4000000, 100000, 0 );
+	wired_ral_frame_pressure_sample( &state, 0, 0, 0 );
+	CHECK( state.limited );
+	wired_ral_frame_pressure_sample( &state, 4000000, 0, 0 );
+	CHECK( !state.limited );
+	wired_ral_frame_pressure_sample( &state, 4000000, 1400000, 0 );
+	wired_ral_frame_pressure_sample( &state, 4000000, 1400000, 0 );
+	CHECK( state.limited && state.waitUs == 4000 );
+	wired_ral_frame_pressure_sample( &state, 8500000, 3000000, 0 );
+	CHECK( state.waitUs == 4000 );
+	return 0;
+}
+
+static int test_frame_timeline( void ) {
+	wired_ral_frame_timeline_t timeline = { 0 };
+	wired_ral_frame_t *first = wired_ral_open_frame( &timeline, 100, -1 );
+	CHECK( first->id == 1 && first->limiterNs == 100 && first->backlog == -1 );
+	first->submitNs = 120;
+	for ( int i = 1; i < WIRED_FRAME_HISTORY; ++i )
+		wired_ral_open_frame( &timeline, 1000 + i, 0 );
+	CHECK( wired_ral_find_frame( &timeline, 1 ) == first );
+	wired_ral_frame_t *next = wired_ral_open_frame( &timeline, 2000, 1 );
+	CHECK( !wired_ral_find_frame( &timeline, 1 ) && !wired_ral_find_frame( &timeline, 0 ) );
+	CHECK( !next->submitNs && !next->endNs && next->backlog == 1 );
+	CHECK( wired_ral_frame_interval_us( 3000, 4000, -1 ) == 3000 );
+	CHECK( wired_ral_frame_interval_us( 3000, 4000, 0 ) == 3000 );
+	CHECK( wired_ral_frame_interval_us( 3000, 4000, 1 ) == 4000 );
+	CHECK( wired_ral_frame_interval_us( 4100, 4000, 1 ) == 4100 );
+	CHECK( wired_ral_frame_interval_us( 0, 0, 1 ) == 0 );
+
+	wired_ral_frame_t prev = { 0 };
+	prev.inputNs = 1000000;
+	prev.presentNs = 2000000;
+	prev.endNs = next->limiterNs = 4000000;
+	wired_ral_deadline_t *d = &timeline.deadline;
+	CHECK( wired_ral_plan_interval( d, &prev, next, 3000, 4000 ) == 4000 );
+	CHECK( wired_ral_plan_interval( d, &prev, next, 3000, 4000 ) == 3875 );
+	CHECK( next->predictedRequestNs == 6000000 && d->leadUs == 1000 );
+	CHECK( wired_ral_plan_interval( d, &prev, next, 3990, 4000 ) == 3990 );
+	CHECK( wired_ral_plan_interval( d, &prev, next, 4100, 4000 ) == 4100 );
+	next->displayDelayUs = 4100;
+	CHECK( wired_ral_plan_interval( d, &prev, next, 3000, 4000 ) == 3875 );
+	CHECK( next->predictedDisplayNs == 10100000 );
+	next->displayDelayUs = 5100;
+	CHECK( wired_ral_plan_interval( d, &prev, next, 3000, 4000 ) == 4000 );
+	CHECK( next->predictedDisplayNs == 10225000 );
+	next->displayDelayUs = 0;
+	for ( int i = 0; i < 4; ++i )
+		CHECK( wired_ral_plan_interval( d, &prev, next, 3990, 4000 ) == 3990 );
+	CHECK( !next->predictedDisplayNs && !d->displayUs );
+	d->pressure = 0;
+	next->displayDelayUs = 7800;
+	for ( int i = 0; i < 3; ++i ) {
+		wired_ral_plan_interval( d, &prev, next, 4000, 4000 );
+		CHECK( wired_ral_admit_interval( d, next, 4000, 4800, 1 ) == ( i == 2 ? 4062 : 4000 ) );
+	}
+	for ( int i = 0; i < 128; ++i )
+		CHECK( wired_ral_admit_interval( d, next, 4000, 7600, 1 ) <= 7000 );
+	CHECK( d->extraUs == 3000 );
+	CHECK( wired_ral_admit_interval( d, next, 7100, 7600, 1 ) == 7100 );
+	next->backlog = 0;
+	d->pressure = 0;
+	CHECK( wired_ral_admit_interval( d, next, 4000, 0, 1 ) == 6938 );
+	next->backlog = 1;
+	CHECK( wired_ral_admit_interval( d, next, 4000, 7600, 0 ) == 4000 );
+	CHECK( !d->extraUs && !d->cadenceUs && !next->admissionUs );
+	next->displayDelayUs = 0;
+	const uint64_t wrap = (1ull << 32) * 1000;
+	const uint64_t shown = wired_ral_display_sample( wrap - 5000000, wrap - 1000000 );
+	const uint64_t tagged = shown | (32767ull << 17);
+	const uint64_t later = wired_ral_display_sample( wrap, wrap + 7000000 ) | (1ull << 17);
+	CHECK( wired_ral_display_delay( tagged, wrap + 1000000 ) == 4000 );
+	CHECK( wired_ral_display_cadence( tagged, later ) == 4000 );
+	CHECK( !wired_ral_display_cadence( later, tagged ) );
+	CHECK( !wired_ral_display_cadence( later, later ) );
+	CHECK( !wired_ral_display_cadence( 0, later ) );
+	CHECK( !wired_ral_display_delay( shown, wrap + 50000000 ) );
+	CHECK( !wired_ral_display_sample( 0, 2000 ) );
+	CHECK( !wired_ral_display_sample( 4000, 2000 ) );
+	CHECK( !wired_ral_display_sample( 1000, 200000000 ) );
+	prev.presentNs = 3900000;
+	CHECK( wired_ral_plan_interval( d, &prev, next, 3000, 4000 ) == 4000 );
+	CHECK( d->leadUs == 1062 );
+	prev.presentNs = 1200000;
+	CHECK( wired_ral_plan_interval( d, &prev, next, 3000, 4000 ) == 3750 );
+	next->limiterNs = 11000000;
+	CHECK( wired_ral_plan_interval( d, &prev, next, 3000, 4000 ) == 4000 );
+	CHECK( !d->leadUs && !next->predictedRequestNs );
+	CHECK( wired_ral_plan_interval( d, NULL, next, 0, 0 ) == 0 );
+	return 0;
+}
+
+static int test_frame_lead( void ) {
+	wired_ral_frame_lead_t lead = { 0 };
+	CHECK( !wired_ral_frame_lead_budget_us( &lead, 1, 4000, 3, 0, 0 ) );
+	CHECK( !wired_ral_frame_lead_budget_us( &lead, 1, 4000, 3, 2000, 0 ) );
+	CHECK( wired_ral_frame_lead_budget_us( &lead, 1, 4000, 3, 0, 2200 ) == 4000 );
+	for ( int i = 0; i < 8; ++i ) {
+		lead.earlyWaitUs = 1900;
+		CHECK( wired_ral_frame_lead_budget_us( &lead, 1, 4000, 3, 200, 0 ) == 4000 );
+		CHECK( !lead.earlyWaitUs );
+	}
+	CHECK( !wired_ral_frame_lead_budget_us( &lead, 1, 4000, 2, 3000, 0 ) );
+	CHECK( !wired_ral_frame_lead_budget_us( &lead, 2, 4000, 3, 3000, 0 ) );
+	CHECK( !lead.pressure.limited );
+	CHECK( !wired_ral_frame_lead_budget_us( &lead, 2, 2000, 3, 0, 0 ) );
+	CHECK( !wired_ral_frame_lead_budget_us( &lead, 2, 2000, 3, 1500, 0 ) );
+	CHECK( wired_ral_frame_lead_budget_us( &lead, 2, 2000, 3, 1500, 0 ) == 2000 );
+	CHECK( !wired_ral_frame_lead_budget_us( &lead, 2, 0, 3, 5000, 0 ) );
+	CHECK( !lead.pressure.limited );
+	return 0;
+}
+
 int main( void ) {
+	CHECK( test_frame_timeline() == 0 );
+	CHECK( test_frame_lead() == 0 );
+	CHECK( test_frame_pressure() == 0 );
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+	CHECK( test_present_worker() == 0 );
+#endif
+	CHECK( test_cadence() == 0 );
 	ralPresentationPolicyRequest_t request, requestBefore;
 	ralPresentationPolicy_t policy, policyBefore;
 	ralPresentationPolicyReceipt_t receipt, receiptBefore, exact;

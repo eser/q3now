@@ -6,6 +6,7 @@
 #include "ral_webgpu_runtime.h"
 #include "ral_display_visibility.h"
 #include "ral_exposure.h"
+#include "../../core/ral_optics.h"
 typedef struct ralWebGpuExposure_s ralWebGpuExposure_t;
 qboolean RalWebGpu_ExposureCreate( ralWebGpuRuntime_t *runtime,
     ralWebGpuRuntimeReceipt_t *rr, ralWebGpuBrowserBridge_t *bridge,
@@ -17,7 +18,7 @@ qboolean RalWebGpu_ExposurePrepare( ralWebGpuExposure_t *e,
     const ralWebGpuRuntimeReceipt_t *rr, uint32_t width, uint32_t height,
     uint64_t worldGeneration, int timeMs, qboolean cameraCut,
     const ralExposureSettings_t *settings,
-    const ralDisplayVisibilityPlan_t *visibility, uintptr_t *outHdr );
+    const ralDisplayVisibilityPlan_t *v, const float *centerScale, const float *tintPower, uintptr_t *outHdr );
 /* `source` 0 (or the scene HDR) meters and tonemaps the scene; another texture of the same extent (the TAA output) replaces it. */
 qboolean RalWebGpu_ExposureRecord( ralWebGpuExposure_t *e,
     ralWebGpuCommand_t *command, ralWebGpuCommandReceipt_t *recording,
@@ -32,5 +33,5 @@ qboolean RalWebGpu_ExposureRecordCopy( ralWebGpuExposure_t *e, ralWebGpuCommand_
 void RalWebGpu_ExposureComplete( ralWebGpuExposure_t *e, qboolean success );
 void RalWebGpu_ExposureReset( ralWebGpuExposure_t *e );
 qboolean RalWebGpu_ExposureSetToneMap(ralWebGpuExposure_t *e,
-    int mode, float exposure);
+    int mode, float exposure, const ralOptics_t *optics);
 #endif

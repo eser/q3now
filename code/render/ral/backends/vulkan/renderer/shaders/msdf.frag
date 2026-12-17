@@ -50,6 +50,8 @@ layout(location = 0) out vec4 out_color;
 // MSDF distance range passed via specialization constant
 layout (constant_id = 0) const float msdf_distance_range = 8.0;
 
+#include "../../../../core/ral_ui_msdf.glsl"
+
 float median(float r, float g, float b) {
     return max(min(r, g), min(max(r, g), b));
 }
@@ -89,6 +91,11 @@ void main() {
     vec3 fillColor = sRGBToLinear( frag_color0.rgb );
 
     vec3 msd = texture(WIRED_MSDF_ATLAS, frag_tex_coord0).rgb;
+    float coverage = wired_ui_coverage(msd);
+    if (pc.shadowColor.a == 0.0 && pc.outlineColor.a == 0.0 && pc.glowColor.a == 0.0) {
+        out_color = vec4(fillColor, frag_color0.a * coverage);
+        return;
+    }
     float sd = median(msd.r, msd.g, msd.b);
 
     // screenPxRange: official msdf-atlas-gen formula
@@ -100,11 +107,10 @@ void main() {
     float screenPxRange = max(0.5 * dot(unitRange, screenTexSize), 1.0);
 
     // Three layers: glow (outermost) -> outline -> fill (innermost)
-    float fillDist    = screenPxRange * (sd - 0.5);
     float outlineDist = screenPxRange * (sd - 0.5 + pc.outlineWidth);
     float glowDist    = screenPxRange * (sd - 0.5 + pc.outlineWidth + pc.glowWidth);
 
-    float fillAlpha    = clamp(fillDist + 0.5, 0.0, 1.0);
+    float fillAlpha    = coverage;
     float outlineAlpha = clamp(outlineDist + 0.5, 0.0, 1.0);
     float glowAlpha    = clamp(glowDist + 0.5, 0.0, 1.0);
 
@@ -134,5 +140,6 @@ void main() {
     col = col * (1.0 - fill.a) + fill.rgb * fill.a;
     a   = a   * (1.0 - fill.a) + fill.a;
 
-    out_color = vec4(col, a);
+    // The pipeline applies SRC_ALPHA once, after layer composition.
+    out_color = vec4(a > 0.0 ? col / a : vec3(0.0), a);
 }

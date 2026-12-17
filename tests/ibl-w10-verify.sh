@@ -32,7 +32,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PNG2RAW="${PNG2RAW:-$REPO_ROOT/tools/png2raw/png2raw}"
 [ -x "$PNG2RAW" ] || { [ -x "$PNG2RAW.exe" ] && PNG2RAW="$PNG2RAW.exe"; }
 # Isolated capture home, NOT the player's: this script writes
-# "set cg_draw2D 0" / "set cg_drawGun 0" into its cfgs, and a clean exit
+# "set cg_drawHUD 0" / "set cg_drawGun 0" into its cfgs, and a clean exit
 # persists those CVAR_ARCHIVE values — which is exactly how a capture run
 # once left the real game with no HUD and no weapon. The restore lines
 # below are kept, but they only help when a run reaches them; an isolated
@@ -100,7 +100,7 @@ nullab)
     rm -f "$SHOT_DIR"/w10_n0.png "$SHOT_DIR"/w10_n1.png
     write="$BASE_DIR/w10null.cfg"
     {
-      echo "set cg_draw2D 0"; echo "set cg_drawGun 0"; echo "set r_hdrAutoExposure 0"
+      echo "set cg_drawHUD 0"; echo "set cg_drawGun 0"; echo "set r_hdrAutoExposure 0"
       echo "set r_dynamiclight 0"; echo "set r_pbr 0"
       for fl in \
         textures/gothic_floor/largerblock3b textures/gothic_floor/largerblock3b_ow \
@@ -118,7 +118,7 @@ wait 1
 screenshot w10_n1 png silent
 wait 3
 set r_hdrAutoExposure $HDR_RESTORE
-set cg_draw2D 1
+set cg_drawHUD 1
 set cg_drawGun 1
 wait 5
 quit
@@ -153,7 +153,7 @@ capture)
       cat <<CFG
 // kill HUD + weapon + drift sources; pitch view down so the frame is almost
 // entirely the remapped floor (no sky / no animated entities in view).
-set cg_draw2D 0
+set cg_drawHUD 0
 set cg_drawGun 0
 set cg_thirdPerson 0
 set r_hdrAutoExposure 0
@@ -171,7 +171,7 @@ screenshot w10_pbr1 png silent
 wait 3
 set r_pbr 0
 set r_hdrAutoExposure $HDR_RESTORE
-set cg_draw2D 1
+set cg_drawHUD 1
 set cg_drawGun 1
 wait 5
 quit
@@ -192,7 +192,7 @@ profile)
     x="$1"; y="$2"; z="$3"; yaw="$4"
     write="$BASE_DIR/w10prof.cfg"
     {
-      echo "set cg_draw2D 0"; echo "set cg_drawGun 0"; echo "set r_hdrAutoExposure 0"
+      echo "set cg_drawHUD 0"; echo "set cg_drawGun 0"; echo "set r_hdrAutoExposure 0"
       echo "set r_dynamiclight 0"
       for fl in \
         textures/gothic_floor/largerblock3b textures/gothic_floor/largerblock3b_ow \
@@ -217,7 +217,7 @@ set r_gpuSpeeds 0
 set r_pbr 0
 set r_hdrAutoExposure $HDR_RESTORE
 set r_dynamiclight 1
-set cg_draw2D 1
+set cg_drawHUD 1
 set cg_drawGun 1
 wait 5
 quit
@@ -242,7 +242,7 @@ scout)
     rm -f "$SHOT_DIR"/w10_scout_*.png
     write="$BASE_DIR/w10scout.cfg"
     {
-      echo "set cg_draw2D 0"; echo "set cg_drawGun 0"; echo "set r_hdrAutoExposure 0"
+      echo "set cg_drawHUD 0"; echo "set cg_drawGun 0"; echo "set r_hdrAutoExposure 0"
       echo "set r_dynamiclight 0"; echo "set r_pbr 1"
       for fl in \
         textures/gothic_floor/largerblock3b textures/gothic_floor/largerblock3b_ow \
@@ -260,7 +260,7 @@ scout)
         echo "setviewpos $vp"; echo "wait 12"; echo "screenshot w10_scout_$i png silent"; echo "wait 4"
         i=$((i+1))
       done
-      echo "set r_pbr 0"; echo "set r_hdrAutoExposure $HDR_RESTORE"; echo "set cg_draw2D 1"; echo "set cg_drawGun 1"
+      echo "set r_pbr 0"; echo "set r_hdrAutoExposure $HDR_RESTORE"; echo "set cg_drawHUD 1"; echo "set cg_drawGun 1"
       echo "wait 5"; echo "quit"
     } > "$write"
     run_game "+map $MAP +waitForMap +wait 80 +exec w10scout.cfg" scout

@@ -8,6 +8,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openWebGpuShaderCatalog } from '../code/render/ral/core/ral_webgpu_shader_catalog.mjs';
 
+import { generateSurfaceLight } from '../code/render/ral/backends/webgpu/generate_surface_light.mjs';
+
+generateSurfaceLight(true);
 const root = fileURLToPath(new URL('..', import.meta.url));
 const source = join(root, 'code/render/ral/backends/vulkan/renderer/shaders/portable');
 const catalog = openWebGpuShaderCatalog(source);

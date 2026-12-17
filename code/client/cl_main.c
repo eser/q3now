@@ -4,6 +4,7 @@
 // cl_main.c  -- client main loop
 
 #include "client.h"
+#include "../render/ral/core/ral_frame_timeline.h"
 #include "cl_console_close_policy.h"
 #include "cl_demo_frame.h"
 #include "cl_info_challenge.h"
@@ -280,6 +281,75 @@ static void CL_GlobalServers_f( void );
 static void CL_Ping_f( void );
 
 static void CL_InitRef( void );
+static cvar_t *cl_frameAdmission;
+static wired_ral_frame_timeline_t frameTimeline;
+static wired_ral_frame_t *activeFrame;
+
+static uint64_t wired_client_frame_stage( uint64_t id, wiredFrameStage_t stage ) {
+	wired_ral_frame_t *f = id ? wired_ral_find_frame( &frameTimeline, id ) : activeFrame;
+	if ( !f ) return 0;
+	if ( stage == WIRED_FRAME_SUBMITTED ) f->submitNs = Sys_NanoTime();
+	if ( stage == WIRED_FRAME_PRESENT_REQUESTED ) f->presentNs = Sys_NanoTime();
+	return f->id;
+}
+
+int wired_client_frame_start( int intervalUs, int periodUs ) {
+	int backlog = -1;
+	uint32_t displayDelayUs = 0, cadenceUs = 0;
+	const uint64_t now = Sys_NanoTime();
+	if ( cls.rendererStarted && re.FrameBacklog && gw_active && !gw_minimized )
+		backlog = re.FrameBacklog( &displayDelayUs, &cadenceUs );
+	const wired_ral_frame_t *prev = wired_ral_find_frame( &frameTimeline, frameTimeline.serial );
+	activeFrame = wired_ral_open_frame( &frameTimeline, now, backlog );
+	activeFrame->displayDelayUs = displayDelayUs;
+	const int base = wired_ral_plan_interval( &frameTimeline.deadline, prev, activeFrame, intervalUs, periodUs );
+	const int interactive = cl_frameAdmission && cl_frameAdmission->integer && gw_active &&
+		!gw_minimized && clientActiveApp && clientActiveApp->state == CA_ACTIVE &&
+		!clientActiveApp->clc.demoplaying && !Key_GetCatcher();
+	const int paced = wired_ral_admit_interval( &frameTimeline.deadline, activeFrame, base,
+		cadenceUs, interactive );
+	activeFrame->deferredUs = base - intervalUs;
+	return paced;
+}
+
+void wired_client_sample_input( void ) {
+	if ( gw_active && !gw_minimized && clientActiveApp->state == CA_ACTIVE &&
+			!clientActiveApp->clc.demoplaying && !Key_GetCatcher() ) {
+		wired_sample_late_motion();
+	}
+	if ( activeFrame ) activeFrame->inputNs = Sys_NanoTime();
+}
+
+void wired_client_command_ready( void ) {
+	if ( activeFrame ) activeFrame->commandNs = Sys_NanoTime();
+}
+
+void wired_client_render_start( void ) {
+	if ( activeFrame && !activeFrame->renderNs ) activeFrame->renderNs = Sys_NanoTime();
+}
+
+void wired_client_render_end( void ) {
+	if ( activeFrame ) activeFrame->endNs = Sys_NanoTime();
+	activeFrame = NULL;
+}
+
+static void wired_frame_timeline_f( void ) {
+	uint64_t first = frameTimeline.serial >= WIRED_FRAME_HISTORY
+		? frameTimeline.serial - WIRED_FRAME_HISTORY + 1 : 1;
+	for ( uint64_t i = first; i <= frameTimeline.serial; ++i ) {
+		const wired_ral_frame_t *f = &frameTimeline.frames[i % WIRED_FRAME_HISTORY];
+		if ( !f->endNs ) continue;
+		Com_Log( SEV_INFO, LOG_CH(ch_client),
+			"frame=%llu limiter_ns=%llu input_ns=%llu cmd_ns=%llu render_ns=%llu submit_ns=%llu present_request_ns=%llu end_ns=%llu backlog=%d deferred_us=%d admission_us=%d predicted_request_ns=%llu display_delay_us=%u predicted_display_ns=%llu\n",
+			(unsigned long long)f->id, (unsigned long long)f->limiterNs,
+			(unsigned long long)f->inputNs, (unsigned long long)f->commandNs,
+			(unsigned long long)f->renderNs, (unsigned long long)f->submitNs, (unsigned long long)f->presentNs,
+			(unsigned long long)f->endNs, f->backlog, f->deferredUs, f->admissionUs,
+			(unsigned long long)f->predictedRequestNs, f->displayDelayUs,
+			(unsigned long long)f->predictedDisplayNs );
+	}
+}
+
 static void CL_ShutdownRef( refShutdownCode_t code );
 static void CL_InitGLimp_Cvars( void );
 static void CL_GpuMemReport( void );
@@ -4223,6 +4293,7 @@ void CL_Frame( int msec, int realMsec ) {
 		return;
 	}
 
+	wired_frame_rate_sample( &cls.frameRate, com_frameTimeUsec );
 	CL_SyncPresentationResolution( qfalse );
 
 #if FEAT_WIRED_UI
@@ -4400,6 +4471,8 @@ CL_ShutdownRef
 ============
 */
 static void CL_ShutdownRef( refShutdownCode_t code ) {
+	frameTimeline.deadline.periodUs = 0;
+	activeFrame = NULL;
 
 	// Drop the /meminfo GPU hook before the renderer tears down — re.GetMemoryBudget
 	// would dangle once the DLL unloads. Re-registered by the next CL_InitRenderer.
@@ -4935,6 +5008,7 @@ static void CL_InitRef( void ) {
 	}
 	rimp.Terminate = Com_Terminate;
 	rimp.Milliseconds = CL_ScaledMilliseconds;
+	rimp.FrameStage = wired_client_frame_stage;
 	rimp.Microseconds = Sys_Microseconds;
 	rimp.Malloc = CL_RefMalloc;
 	rimp.FreeAll = CL_RefFreeAll;
@@ -5402,6 +5476,8 @@ static const cvarDesc_t clInitDescs[] = {
 	/* 22 */ CVAR_BOOL(   "cl_guidServerUniq",        "1",   CVAR_ARCHIVE | CVAR_NODEFAULT,               "Makes cl_guid unique for each server." ),
 	/* 23 */ CVAR_STRING( "cl_dlURL",                 "http://ws.q3df.org/maps/download/%1", CVAR_ARCHIVE | CVAR_NODEFAULT, "Cvar must point to download location." ),
 	/* 25 */ CVAR_STRING( "cl_wiredRconPassword",     "",    CVAR_TEMP,                     "Wired RCON password used for challenge-response authentication." ),
+	/* 26 */ CVAR_BOOL( "cl_frameAdmission", "0", CVAR_TEMP,
+		"Use measured display cadence to regulate GPU queue depth on macOS Metal and Vulkan." ),
 };
 
 enum {
@@ -5413,7 +5489,7 @@ enum {
 	CLI_CONXOFFSET, CLI_CONYOFFSET, CLI_CONCOLOR,
 	CLI_MATCHALERTS, CLI_SERVERSTATUSRESENDTIME,
 	CLI_MOTDSTRING, CLI_LANFORCEPACKETS, CLI_GUIDSERVERUNIQ,
-	CLI_DLURL, CLI_WIREDRCONPASSWORD,
+	CLI_DLURL, CLI_WIREDRCONPASSWORD, CLI_FRAMEADMISSION,
 	CLI_CVAR_COUNT
 };
 
@@ -5714,6 +5790,7 @@ void CL_Init( void ) {
 	cl_guidServerUniq         = clInitHandles[CLI_GUIDSERVERUNIQ];
 	cl_dlURL                  = clInitHandles[CLI_DLURL];
 	cl_wiredRconPassword      = clInitHandles[CLI_WIREDRCONPASSWORD];
+	cl_frameAdmission         = clInitHandles[CLI_FRAMEADMISSION];
 
 	// Cold-menu master queries run before cgame has published its per-game
 	// identity.  PRODUCT_NAME is the packaged product authority at that point;
@@ -5809,6 +5886,7 @@ void CL_Init( void ) {
 	Cmd_AddCommand( "projectCookLighting", CL_ProjectCookLighting_f ); // explicit editor/project lighting cook
 	Cmd_AddCommand( "projectCookMaterials", CL_ProjectCookMaterials_f ); // explicit map material corpus cook
 	Cmd_AddCommand( "waitForMap", CL_WaitForMap_f );     // yield Cbuf until map fully loaded
+	Cmd_AddCommand( "frameTimeline", wired_frame_timeline_f );
 	Cmd_AddCommand( "wiredFxStats", CL_WiredFx_Stats_f );
 	Cbuf_RegisterWaitForMapCheck( CL_WaitForMap_Ready );
 
@@ -5902,6 +5980,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	Cmd_RemoveCommand ("modelist");
 	Cmd_RemoveCommand( "projectCookLighting" );
 	Cmd_RemoveCommand( "projectCookMaterials" );
+	Cmd_RemoveCommand( "frameTimeline" );
 	Cmd_RemoveCommand( "wiredFxStats" );
 
 #ifndef NDEBUG
@@ -6440,7 +6519,7 @@ CL_LocalServers_f
 ==================
 */
 static void CL_LocalServers_f( void ) {
-	Com_Log( SEV_INFO, LOG_CH(ch_client), "Scanning for servers on the local network...\n");
+	Com_Log( SEV_INFO, LOG_CH(ch_client), "[skipnotify]Scanning for servers on the local network...\n");
 
 	// A new local generation owns only local-browser transactions. Manual,
 	// global and favorite requests share capacity but are independent lifecycles.

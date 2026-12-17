@@ -83,6 +83,8 @@ struct ralWebGpuSky_s {
 	qboolean active;
 	ralWebGpuPipeline_t *radiancePipelines[WEBGPU_SKY_RADIANCE_PIPELINE_COUNT];
 	ralWebGpuPipelineReceipt_t radiancePipelineReceipts[WEBGPU_SKY_RADIANCE_PIPELINE_COUNT];
+	wiredSkyWork_t skyWork;
+	uint64_t physicalSampleFrame, radianceSampleFrame;
 	ralSkyRadianceState_t radianceState;
 	ralSkyRadianceReceipt_t radiancePlan;
 	uint64_t radianceFrameGeneration;
@@ -585,6 +587,7 @@ qboolean RalWebGpu_SkyUnloadWorld( ralWebGpuSky_t *sky,
 	DestroyWorldResources( sky, resources );
 	sky->completedRadianceSliceMask = 0u;
 	sky->completedRadianceRevision = 0u;
+	memset( &sky->skyWork, 0, sizeof(sky->skyWork) );
 	sky->radianceFrameGeneration = 0u;
 	sky->radianceTimeline = 0.0f;
 	sky->materialUsesTime = qfalse;
@@ -752,6 +755,7 @@ ralWebGpuAsyncStatus_t RalWebGpu_SkyPoll( ralWebGpuSky_t *sky,
 				&sky->physicalTimingState,
 				&sky->physicalGpuDurationNanoseconds ) )
 			return RAL_WEBGPU_ASYNC_FAILED;
+		sky->physicalSampleFrame = receipt->frameGeneration;
 		*outCompletedWorkMask = receipt->workMask;
 		sky->active = qfalse;
 		memset( &sky->inFlight, 0, sizeof( sky->inFlight ) );
@@ -902,6 +906,9 @@ qboolean RalWebGpu_SkyRadianceBegin( ralWebGpuSky_t *sky,
 		&& frontend->worldSnapshot.timeMs != sky->captureTimeMs ? 0.5f : 0.0f;
 	sky->completedRadianceSliceMask = 0u;
 	sky->completedRadianceRevision = 0u;
+	request.maxSlicesPerFrame = wired_sky_schedule( frontend, &sky->skyWork, request.maxSlicesPerFrame,
+			sky->physicalSampleFrame, sky->physicalGpuDurationNanoseconds,
+			sky->radianceSampleFrame, sky->radianceGpuDurationNanoseconds );
 	if ( !Ral_SkyRadianceAdvance( &sky->radianceState, &request,
 			&sky->radiancePlan ) ) return qfalse;
 	if ( sky->radiancePlan.sourceChanged || sky->radiancePlan.refreshStarted || eventMask )
@@ -1125,6 +1132,7 @@ ralWebGpuAsyncStatus_t RalWebGpu_SkyRadiancePoll( ralWebGpuSky_t *sky,
 				status = RAL_WEBGPU_ASYNC_FAILED;
 		}
 		if ( status == RAL_WEBGPU_ASYNC_READY ) {
+			sky->radianceSampleFrame = receipt->frameGeneration;
 			*outCompletedSliceMask = receipt->sliceMask;
 			*outCompletedRevision = receipt->productRevision;
 			sky->completedRadianceSliceMask = receipt->sliceMask;

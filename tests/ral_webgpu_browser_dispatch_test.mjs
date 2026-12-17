@@ -9,9 +9,9 @@ import { RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION as ABI,
 const memory = new WebAssembly.Memory({ initial: 4 });
 const REQUEST = 0x1000, RESPONSE = 0x3000, DATA = 0x5000;
 const sizes = { 1:24,2:24,3:32,4:24,5:32,6:24,7:24,8:56,9:24,10:32,11:48,
-  12:40,13:56,14:40,15:32,16:56,17:72,18:72,19:48,20:24,21:120,22:40,
-  23:40,24:1608,25:32,26:24,27:72,28:176,29:24,30:24,31:40,32:32,33:32,
-  34:48,35:24,36:120,37:64,38:64,39:32,40:32 };
+  12:40,13:56,14:48,15:32,16:56,17:72,18:72,19:48,20:24,21:120,22:40,
+  23:40,24:1608,25:32,26:24,27:72,28:184,29:24,30:24,31:40,32:32,33:32,
+  34:48,35:24,36:120,37:64,38:64,39:32,40:32,41:112 };
 const responseSizes = { 2:376,4:40,7:224,10:32,12:32,13:32,14:32,18:32,19:32,
   21:32,22:32,23:32,24:32,26:32,27:32,30:32,31:32,32:32,34:32,37:32,38:32 };
 const seen = new Set();
@@ -34,7 +34,7 @@ class FakeHost {
       minStorageBufferOffsetAlignment:256 }, lost: null }; }
   createBuffer(g, desc) { assert.equal(g,7); assert.ok(desc.size && desc.usage); return this.put("buffer"); }
   createTexture(g, desc) { assert.equal(g,7); assert.equal(desc.size.width,64); assert.equal(desc.usage,this.textureUsage ?? 7); return this.put("texture"); }
-  createSampler(g, desc) { assert.equal(g,7); assert.ok(desc); return this.put("sampler"); }
+  createSampler(g, desc) { assert.equal(g,7); assert.equal(desc.maxAnisotropy,8); assert.equal(desc.lodMaxClamp,32); return this.put("sampler"); }
   writeBuffer(g,id,offset,data) { assert.equal(g,7); this.need(id,"buffer"); assert.equal(offset,0); assert.ok(data.length); this.log.push("write:buffer"); }
   writeTexture(g,id,data,layout,size) { assert.equal(g,7); this.need(id,"texture"); assert.ok(data.length && layout.bytesPerRow && size.height); this.log.push("write:texture"); }
   async roundTrip(g,upload,readback,data) { assert.equal(g,7); this.need(upload,"buffer"); this.need(readback,"buffer");
@@ -64,7 +64,7 @@ class FakeHost {
   recordIndexedDraw(g,pass,draw) { assert.equal(g,7); this.need(pass,"render-pass"); this.need(draw.pipelineHandle,"pipeline");
     this.need(draw.vertexBufferHandle,"buffer"); this.need(draw.indexBufferHandle,"buffer"); this.need(draw.textureHandle,"texture");
     this.need(draw.samplerHandle,"sampler"); assert.equal(draw.indexCount,3); assert.equal(draw.bindGroups.length,1);
-    assert.equal(draw.firstInstance,7); assert.equal(draw.textureBindGroupSlot,0);
+    this.need(draw.layerTextureHandle,"texture"); assert.equal(draw.firstInstance,7); assert.equal(draw.textureBindGroupSlot,0);
     this.need(draw.bindGroups[0].handle,"bind-group"); this.log.push("draw"); }
   recordComputeDispatch(g,pass,dispatch) { assert.equal(g,7); this.need(pass,"compute-pass");
     this.need(dispatch.pipelineHandle,"pipeline"); assert.equal(dispatch.bindGroups.length,1);
@@ -76,6 +76,10 @@ class FakeHost {
   submit(g,id) { assert.equal(g,7); this.need(id,"command-buffer"); this.release(g,id); const result=this.put("submission");
     const state={status:"pending"}; this.submissions.set(result,state); Promise.resolve().then(()=>{state.status="ready";}); return result; }
   pollSubmission(g,id) { assert.equal(g,7); return this.submissions.get(id); }
+  pointDepth(g, a, b, world, positions, indices, faces) {
+    assert.deepEqual([g,a,b,world,positions.byteLength,indices.byteLength,faces.byteLength],
+      [7,vertex,index,3,48,12,5400]);
+  }
   beginLensVisibility(g,frame,params,sources) {
     assert.equal(g,7); this.lensInputs={params,sources};
     if(this.lensBusy)return 0;
@@ -105,6 +109,10 @@ let out=call(OP.POLL_ADAPTER,(v)=>put64(v,16,7)); const adapter=get64(out,24); a
 call(OP.BEGIN_DEVICE,(v)=>{put64(v,16,adapter);put64(v,24,8);});
 out=call(OP.POLL_DEVICE,(v)=>put64(v,16,8)); const device=get64(out,24),queue=get64(out,32);
 call(OP.POLL_DEVICE_LOSS,(v)=>put64(v,16,7));
+call(OP.POLL_DEVICE_LOSS,v=>v.setBigUint64(16,0x20000000000007n,true),0);
+assert.match(bridge.lastError(), /safe integer/);
+call(OP.POLL_DEVICE_LOSS,v=>v.setBigUint64(16,0x1fffffffffffffn,true),0);
+assert.match(bridge.lastError(), /stale generation/);
 call(OP.CANVAS_CONFIGURE,(v)=>{put64(v,16,0x7000);put64(v,24,device);v.setUint32(32,1280,true);v.setUint32(36,720,true);v.setUint32(40,5,true);v.setUint32(48,1,true);});
 out=call(OP.CANVAS_ACQUIRE,(v)=>{put64(v,16,0x7000);put64(v,24,1);}); const frame=get64(out,24);
 const createBuffer=(usage,size=64)=>{const r=call(OP.CREATE_BUFFER,(v)=>{put64(v,16,device);put64(v,24,size);v.setUint32(32,usage,true);v.setUint32(36,1,true);});return get64(r,24);};
@@ -113,7 +121,7 @@ out=call(OP.CREATE_TEXTURE,(v)=>{put64(v,16,device);v.setUint32(24,64,true);v.se
 host.textureUsage=20;
 out=call(OP.CREATE_TEXTURE,(v)=>{put64(v,16,device);v.setUint32(24,64,true);v.setUint32(28,1,true);v.setUint32(32,1,true);v.setUint32(36,8,true);v.setUint32(40,14,true);v.setUint32(44,1,true);v.setUint32(48,20,true);});
 assert.ok(get64(out,24)>0); delete host.textureUsage;
-out=call(OP.CREATE_SAMPLER,(v)=>{put64(v,16,device);v.setUint32(24,1,true);v.setUint32(28,1,true);v.setUint32(32,1,true);}); const sampler=get64(out,24);
+out=call(OP.CREATE_SAMPLER,(v)=>{put64(v,16,device);v.setUint32(24,1,true);v.setUint32(28,1,true);v.setUint32(32,1,true);v.setUint32(36,1,true);v.setUint32(40,8,true);}); const sampler=get64(out,24);
 new Uint8Array(memory.buffer,DATA,256).fill(7);
 call(OP.WRITE_BUFFER,(v)=>{put64(v,16,queue);put64(v,24,vertex);put64(v,32,0);put64(v,40,DATA);put64(v,48,64);});
 call(OP.WRITE_TEXTURE,(v)=>{put64(v,16,queue);put64(v,24,texture);put64(v,32,DATA);put64(v,40,256);v.setUint32(48,256,true);v.setUint32(52,1,true);v.setUint32(56,0,true);v.setUint32(60,64,true);v.setUint32(64,1,true);v.setUint32(68,1,true);});
@@ -174,7 +182,7 @@ await Promise.resolve(); out=call(OP.POLL_SUBMISSION,(v)=>{put64(v,16,computeSub
 out=call(OP.BEGIN_ENCODER,(v)=>put64(v,16,device)); const commandEncoder=get64(out,24);
 out=call(OP.BEGIN_PASS,(v)=>{put64(v,16,commandEncoder);put64(v,24,frame);v.setUint32(32,1,true);
   v.setUint32(36,1,true);v.setUint32(40,1,true);v.setUint32(44,1,true);v.setUint32(48,1,true);v.setFloat32(52,1,true);}); const pass=get64(out,24);
-call(OP.RECORD_INDEXED_DRAW,(v)=>{put64(v,16,pass);put64(v,24,pipeline);put64(v,32,vertex);put64(v,40,index);put64(v,48,texture);put64(v,64,sampler);v.setBigUint64(72,0xfedcba9876543210n,true);v.setUint32(80,1,true);v.setUint32(84,1,true);v.setUint32(92,3,true);v.setUint32(96,1,true);v.setUint32(100,7,true);v.setUint32(104,1,true);put64(v,112,bindGroup);});
+call(OP.RECORD_INDEXED_DRAW,(v)=>{put64(v,16,pass);put64(v,24,pipeline);put64(v,32,vertex);put64(v,40,index);put64(v,48,texture);put64(v,64,sampler);v.setBigUint64(72,0xfedcba9876543210n,true);v.setUint32(80,1,true);v.setUint32(84,1,true);v.setUint32(92,3,true);v.setUint32(96,1,true);v.setUint32(100,7,true);v.setUint32(104,1,true);put64(v,112,bindGroup);put64(v,176,texture);});
 call(OP.END_PASS,(v)=>put64(v,16,pass));
 // Output/UI has no depth attachment. Zero depth fields are not load-op enums.
 const depthless = (v) => { put64(v,16,commandEncoder); put64(v,24,frame);
@@ -197,15 +205,25 @@ for (const at of [60,64]) {
 call(OP.BEGIN_PASS,v=>{depthless(v);v.setUint32(68,1,true);},0);
 out=call(OP.FINISH_ENCODER,(v)=>put64(v,16,commandEncoder)); const commandBuffer=get64(out,24);
 out=call(OP.SUBMIT,(v)=>{put64(v,16,queue);put64(v,24,commandBuffer);put64(v,32,3);}); const submission=get64(out,24);
-call(OP.CANVAS_PRESENT,(v)=>{put64(v,16,0x7000);put64(v,24,frame);put64(v,32,1);put64(v,40,3);});
 await Promise.resolve(); out=call(OP.POLL_SUBMISSION,(v)=>{put64(v,16,submission);put64(v,24,3);}); assert.equal(out.getUint32(16,true),2);
 call(OP.RELEASE_OPERATION,(v)=>put64(v,16,operation));
 call(OP.RELEASE_BIND_GROUP,(v)=>put64(v,16,bindGroup));
 for(const [kind,id] of [[1,vertex],[1,index],[1,upload],[1,readback],[1,uniform],[2,texture],[3,sampler]]) call(OP.DESTROY_RESOURCE,(v)=>{v.setUint32(16,kind,true);put64(v,24,id);});
 for(const [kind,id] of [[4,pipeline],[3,layout],[2,bgl],[1,fs],[1,vs]]) call(OP.DESTROY_PIPELINE_OBJECT,(v)=>{v.setUint32(16,kind,true);put64(v,24,id);});
 call(OP.RELEASE_COMMAND_OBJECT,(v)=>{v.setUint32(16,4,true);put64(v,24,submission);});
+// Reject a valid compute submission for this canvas. Its own submission
+// remains presentable even after the renderer retires the polling ticket.
+call(OP.CANVAS_PRESENT,v=>{put64(v,16,0x7000);put64(v,24,frame);put64(v,32,1);put64(v,40,4);},0);
+call(OP.CANVAS_PRESENT,(v)=>{put64(v,16,0x7000);put64(v,24,frame);put64(v,32,1);put64(v,40,3);});
 call(OP.RELEASE_COMMAND_OBJECT,(v)=>{v.setUint32(16,4,true);put64(v,24,computeSubmission);});
+call(OP.POLL_SUBMISSION, v => { put64(v,16,submission); put64(v,24,3); }, 0);
 // Lens results belong to an exact scope/frame, never the next map's reused ID.
+const depth = (count, expected) => call(OP.POINT_DEPTH, v => {
+  put64(v,16,device); put64(v,24,vertex); put64(v,32,index); put64(v,40,3);
+  put64(v,48,DATA); put64(v,56,DATA+48); put64(v,64,DATA+60);
+  v.setUint32(72,3,true); v.setUint32(76,3,true); v.setUint32(80,count,true); v.setUint32(84,64,true);
+}, expected);
+depth(54,1); depth(5,0); depth(30,0);
 const lensParams=DATA+4096, lensSources=DATA+4352, lensOutput=DATA+8192;
 const resetLens=scope=>call(OP.RESET_LENS_VISIBILITY,v=>{put64(v,16,device);put64(v,24,scope);});
 const beginLens=(scope=10,frame=1,expect=1)=>call(OP.BEGIN_LENS_VISIBILITY,v=>{
@@ -245,6 +263,6 @@ const sentinel=new Uint8Array(memory.buffer,RESPONSE,24); call(OP.WRITE_BUFFER,(
 assert.equal(bridge.dispatch(OP.BEGIN_ADAPTER,memory.buffer.byteLength-8,24,RESPONSE,24),0);
 call(OP.RELEASE_DEVICE,(v)=>{put64(v,16,device);put64(v,24,queue);});
 call(OP.RELEASE_ADAPTER,(v)=>put64(v,16,adapter));
-assert.deepEqual([...seen].sort((a,b)=>a-b),Array.from({length:40},(_,i)=>i+1));
+assert.deepEqual([...seen].sort((a,b)=>a-b),Array.from({length:41},(_,i)=>i+1));
 assert.equal(host.log.at(-1),"destroy");
 console.log("ral WebGPU browser linear-memory dispatch contract: PASS");

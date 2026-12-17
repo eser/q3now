@@ -124,6 +124,10 @@ void MSDF_DrawStringBytes( msdfFont_t *font, float x, float y,
  *   skipping Q3 color codes.  `maxChars` limits visible chars counted
  *   (-1 = no limit).  `letterSpacing` matches the draw call spacing.
  */
+// One pass for dynamic, single-line labels. centerY is relative to line top.
+float wired_msdf_measure_line( msdfFont_t *font, const char *text, float size,
+                               float spacing, float *centerY );
+
 float MSDF_MeasureString( msdfFont_t *font, float size,
                           const char *str, int maxChars, float letterSpacing );
 

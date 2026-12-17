@@ -46,6 +46,8 @@ typedef struct {
 	float	 intensity;
 	float	 color[3];
 	qboolean hasEnd;
+	uint32_t shadowSlot; // 1-based point depth cube, zero for unshadowed lights.
+	float coneCode; // Negative selects a hybrid light. end then stores its unit axis.
 	uint64_t emissiveAuthorityHash;
 	uint32_t sourceFlags;
 	uint32_t shadowPriority;

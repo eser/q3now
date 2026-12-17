@@ -63,7 +63,7 @@ VRF_TMP="${VRF_TMP:-$WIRED_TMP}"
 
 # ── The capture home is ISOLATED, and must stay that way ────────────────────
 # capture_fixed_cam deletes config.cfg before every launch so each capture starts
-# from a known state, and the capture recipes pass CVAR_ARCHIVE cvars (cg_draw2D,
+# from a known state, and the capture recipes pass CVAR_ARCHIVE cvars (cg_drawHUD,
 # cg_drawGun, …) which a clean exit WRITES BACK into config.cfg. Both behaviours
 # are fine in a scratch home and destructive in the player's: pointing this at
 # ~/wired/<product>/ deletes the player's settings on every run and leaves the HUD
@@ -765,9 +765,9 @@ gtao)
     # grayscale or the normal-vs-isolated comparison. Shadows are pinned equally
     # in dynamic and flat captures; only r_aoIntensity changes.
     set -- ${VPS[0]}; iso_map="$1"; iso_pos="$2 $3 $4 $5"
-    iso_normal="$(capture_fixed_cam "$iso_map" "$iso_pos" "gtao_iso_normal" +set r_ao 1 +set r_showAO 0 +set r_shadows 0 +set cg_draw2D 0 +set cg_drawGun 0)" || FAIL=1
-    iso_ao="$(capture_fixed_cam "$iso_map" "$iso_pos" "gtao_iso_ao" +set r_ao 1 +set r_showAO 1 +set r_aoIntensity 1 +set r_shadows 0 +set cg_draw2D 0 +set cg_drawGun 0)" || FAIL=1
-    iso_flat="$(capture_fixed_cam "$iso_map" "$iso_pos" "gtao_iso_flat" +set r_ao 1 +set r_showAO 1 +set r_aoIntensity 0 +set r_shadows 0 +set cg_draw2D 0 +set cg_drawGun 0)" || FAIL=1
+    iso_normal="$(capture_fixed_cam "$iso_map" "$iso_pos" "gtao_iso_normal" +set r_ao 1 +set r_showAO 0 +set r_shadows 0 +set cg_drawHUD 0 +set cg_drawGun 0)" || FAIL=1
+    iso_ao="$(capture_fixed_cam "$iso_map" "$iso_pos" "gtao_iso_ao" +set r_ao 1 +set r_showAO 1 +set r_aoIntensity 1 +set r_shadows 0 +set cg_drawHUD 0 +set cg_drawGun 0)" || FAIL=1
+    iso_flat="$(capture_fixed_cam "$iso_map" "$iso_pos" "gtao_iso_flat" +set r_ao 1 +set r_showAO 1 +set r_aoIntensity 0 +set r_shadows 0 +set cg_drawHUD 0 +set cg_drawGun 0)" || FAIL=1
     if [ "$FAIL" = 0 ]; then
         iso_gray="$(max_channel_delta "$iso_ao")"
         iso_scene_diff="$(worst_tile_diff "$iso_ao" "$iso_normal")"
@@ -803,9 +803,9 @@ gtao)
         fi
 
         # (2) r_ao 1 final-frame golden.
-        on_shot="$(capture "$map" "$x" "$y" "$z" "$yaw" "gtao_on_$id" +set r_ao 1 +set r_showAO 0 +set cg_draw2D 0 +set cg_drawGun 0)" || { FAIL=1; continue; }
+        on_shot="$(capture "$map" "$x" "$y" "$z" "$yaw" "gtao_on_$id" +set r_ao 1 +set r_showAO 0 +set cg_drawHUD 0 +set cg_drawGun 0)" || { FAIL=1; continue; }
         # (3) r_showAO 1 isolated AO buffer.
-        ao_shot="$(capture "$map" "$x" "$y" "$z" "$yaw" "gtao_ao_$id" +set r_ao 1 +set r_showAO 1 +set cg_draw2D 0 +set cg_drawGun 0)" || { FAIL=1; continue; }
+        ao_shot="$(capture "$map" "$x" "$y" "$z" "$yaw" "gtao_ao_$id" +set r_ao 1 +set r_showAO 1 +set cg_drawHUD 0 +set cg_drawGun 0)" || { FAIL=1; continue; }
 
         # ── COMPUTED AO assertion (the direct gate — no image-to-eyeball) ──
         stats="$(tile_means "$ao_shot" | awk '
@@ -1078,14 +1078,14 @@ viewport)
     VPP_FLOOR="${VPP_FLOOR:-60.0}"           # above the AO noise band (~23), below a 5px shift (~64)
     VPP_CEIL="${VPP_CEIL:-35.0}"             # exclude a tile too AO-jittery to gate (none at this camera)
     golden="$GOLDEN_DIR/viewport_${VPP_MAP}.png"
-    # r_ao 1 overrides capture_fixed_cam's default-off (last-wins). cg_draw2D 0 +
+    # r_ao 1 overrides capture_fixed_cam's default-off (last-wins). cg_drawHUD 0 +
     # cg_drawGun 0 match what --mode gtao already captures with, and they are not
     # cosmetic here: this gate measures WHERE THE WORLD IS FRAMED, so every 2D layer
     # drawn on top is noise it must not be sensitive to. The golden this replaced was
     # captured before the WiredUI render-frame unification landed, so it predates the
     # HUD being drawn at all — leaving 2D on would have pinned health/armor/ammo/fps
     # readouts into a placement reference and made every HUD edit fail this gate.
-    SSHIP="+set r_ao 1 +set cg_draw2D 0 +set cg_drawGun 0 +set g_crowdPromoteAim 1"
+    SSHIP="+set r_ao 1 +set cg_drawHUD 0 +set cg_drawGun 0 +set g_crowdPromoteAim 1"
 
     # Cache-warmup throwaway: the FIRST capture in a fresh home renders a marginally
     # different frame (cold lighting/resource state + AO pipeline compile), independent
@@ -1964,16 +1964,16 @@ entity-occlusion)
     echo "==> entity-occlusion: $EO_MAP @ $EO_POS"
 
     # Cheats are required for r_drawWorld; g_gametype 6 (1FCTF) is what spawns the
-    # neutral flag at all. cg_draw2D/cg_drawGun off so no HUD element can counterfeit
+    # neutral flag at all. cg_drawHUD/cg_drawGun off so no HUD element can counterfeit
     # a "present" tile — the crosshair sits dead center, exactly where the model is.
     #
-    # cg_draw2D and cg_drawGun are CVAR_ARCHIVE (cg_main.c:242,249), so passing them
+    # cg_drawHUD and cg_drawGun are CVAR_ARCHIVE (cg_main.c:242,249), so passing them
     # as "+set" is NOT confined to the run: a clean exit writes them into the
     # player's config.cfg and the game stays that way afterwards — HUD and weapon
     # gone, with nothing to point at why. A harness must leave the game configured
     # as it found it, so the values are restored on the way out below. (This is the
     # same hazard tests/visual/scripts/capture_v2_impl.sh already documents.)
-    EO_COMMON="+set sv_cheats 1 +set g_gametype 6 +set cg_draw2D 0 +set cg_drawGun 0 +set g_crowdPromoteAim 1"
+    EO_COMMON="+set sv_cheats 1 +set g_gametype 6 +set cg_drawHUD 0 +set cg_drawGun 0 +set g_crowdPromoteAim 1"
     # `viewpos` (CG_Viewpos_f) logs the ACHIEVED camera origin at INFO on the cgame
     # channel; see the camera assertion below for why this is not optional.
     #
@@ -2162,7 +2162,7 @@ particles)
     while [ "$attempt" -le "$PT_ATTEMPTS" ]; do
         rm -f "$on" "$off" 2>/dev/null
         CAP_POST_CMD="$PT_CMDS" capture_fixed_cam "$PT_MAP" "$PT_POS" "particles_probe" \
-            "+set sv_cheats 1" "+set cg_draw2D 0" "+set cg_drawGun 0 +set g_crowdPromoteAim 1" "+set r_particles 1" || rc=1
+            "+set sv_cheats 1" "+set cg_drawHUD 0" "+set cg_drawGun 0 +set g_crowdPromoteAim 1" "+set r_particles 1" || rc=1
 
         if [ ! -s "$on" ] || [ ! -s "$off" ]; then
             echo "  attempt $attempt: one or both shots missing"
@@ -2428,7 +2428,7 @@ capturenoise)
             extra=""; [ "$cfg" = fixedtime ] && extra="+set fixedtime 8"
             ref=""; refms=""
             for (( i=1; i<=CN_N; i++ )); do
-                cs="$(capture "$map" "$x" "$y" "$z" "$yaw" "cn${cfg}${i}_$id" +set cg_drawGun 0 +set cg_draw2D 0 $extra $CN_EXTRA)" || { FAIL=1; continue; }
+                cs="$(capture "$map" "$x" "$y" "$z" "$yaw" "cn${cfg}${i}_$id" +set cg_drawGun 0 +set cg_drawHUD 0 $extra $CN_EXTRA)" || { FAIL=1; continue; }
                 ms="$(capture_state_ms "cn${cfg}${i}_$id")"
                 if [ -z "$ref" ]; then ref="$cs"; refms="$ms"; printf "  capturenoise %s %s %s #%s: state=%sms (reference)\n" "$cfg" "$map" "$id" "$i" "$ms"; continue; fi
                 d="$(worst_tile_diff "$ref" "$cs")"
@@ -2480,7 +2480,7 @@ worlddecal)
     # more of them make "+screenshot" swallow "+quit".
     wd() {
         local tag="$1"; shift
-        { printf 'set cg_draw2D 0\nset cg_drawGun 1\nset fixedtime 8\n'   # the gun stays visible: seeing the shot is part of the proof
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 1\nset fixedtime 8\n'   # the gun stays visible: seeing the shot is part of the proof
           while [ $# -gt 0 ]; do printf 'set %s %s\n' "$1" "$2"; shift 2; done
           # capture_fixed_cam enters noclip, and a noclipping player cannot fire: leave it, stay alive (god), land, arm the
           # rocket launcher (its splash would otherwise hurt at this range) and shoot the wall in front. 'weapon N' only works once the
@@ -2525,7 +2525,7 @@ exacthold)
     EH_FLOOR="${EH_FLOOR:-2.0}"; EH_POS="${EH_POS:-1052 1432 50 135}"
     eh() {
         local tag="$1" hold="$2" yaw="$3"
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nset r_dbgExactHold %s\n' "$hold"
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nset r_dbgExactHold %s\n' "$hold"
           if [ "$yaw" = 1 ]; then printf 'cl_yawspeed 60\n+right\nwait 24\n-right\nwait 40\n'; else printf 'wait 40\n'; fi; } > "$SMOKE_HOME/base/vrf_eh.cfg"
         CAP_POST_CMD="exec vrf_eh.cfg" capture_fixed_cam arena1 "$EH_POS" "$tag" +set r_aa 1 >/dev/null || return 1
         echo "$SHOTDIR/vrf_$tag.png"
@@ -2558,7 +2558,7 @@ aacompare)
     AC_POS="${AC_POS:-1052 1432 50 135}"; AC_CUT_POS="${AC_CUT_POS:-300 300 200 45}"
     ac() {
         local case_="$1"
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\n'
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\n'
           case "$case_" in
             0) ;;
             1) printf 'cl_yawspeed 60\n+right\nwait 24\n-right\n' ;;
@@ -2613,7 +2613,7 @@ aalatency)
     AL_POS="${AL_POS:-1052 1432 50 135}"; AL_DEST="${AL_DEST:-300 300 200 45}"
     al() {
         local tag="$1" aa="$2" n="$3" hold="${4:-1}"
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nset r_dbgExactHold %s\nwait 40\nsetviewpos %s 0\nwait %s\nscreenshot vrf_%s_n\nwait 40\n' "$hold" "$AL_DEST" "$n" "$tag"; } > "$SMOKE_HOME/base/vrf_al.cfg"
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nset r_dbgExactHold %s\nwait 40\nsetviewpos %s 0\nwait %s\nscreenshot vrf_%s_n\nwait 40\n' "$hold" "$AL_DEST" "$n" "$tag"; } > "$SMOKE_HOME/base/vrf_al.cfg"
         CAP_POST_CMD="exec vrf_al.cfg" capture_fixed_cam arena1 "$AL_POS" "$tag" +set r_aa "$aa" >/dev/null || return 1
     }
     while read -r -u 3 cfg; do
@@ -2637,7 +2637,7 @@ temporalfold)
     TF_FLOOR="${TF_FLOOR:-2.0}"; TF_POS="${TF_POS:-1052 1432 50 135}"
     tf() {
         local tag="$1" fold="$2" yaw="$3" skip="${4:-1}"
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nset r_dbgTemporalFold %s\nset r_dbgTemporalRepeatResolve %s\n' "$fold" "$skip"
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nset r_dbgTemporalFold %s\nset r_dbgTemporalRepeatResolve %s\n' "$fold" "$skip"
           case "$yaw" in
             0) printf 'wait 60\n' ;;
             1) printf 'cl_yawspeed 60\n+right\nwait 24\n-right\nwait 12\n+left\nwait 30\n-left\nwait 40\n' ;;
@@ -2668,7 +2668,7 @@ aaportal)
     AP_VIEWS="${AP_VIEWS:-1082 -700 -395 270 0}"   # "x y z yaw pitch" per view, separated by |
     ap() {
         local tag="$1" aa="$2" pos="$3"
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nwait 60\n'
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nwait 60\n'
           # AP_YAW=1: a short yaw sweep so a portal view reprojected with the wrong velocity shows as ghosting.
           [ "${AP_YAW:-0}" = 1 ] && printf 'cl_yawspeed 30\n+left\nwait 14\n-left\nwait 2\n'; } > "$SMOKE_HOME/base/vrf_ap.cfg"
         CAP_POST_CMD="exec vrf_ap.cfg" capture_fixed_cam "$AP_MAP" "$pos" "$tag" +set r_aa "$aa" ${AP_EXTRA:-} >/dev/null || return 1
@@ -2697,7 +2697,7 @@ portalworld)
     PNG2RAW_BIN="${PNG2RAW:-$WIRED_SOURCE/tools/png2raw/png2raw}"
     pw() {
         local tag="$1"; shift
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nwait 60\n'; } > "$SMOKE_HOME/base/vrf_pw.cfg"
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nwait 60\n'; } > "$SMOKE_HOME/base/vrf_pw.cfg"
         CAP_POST_CMD="exec vrf_pw.cfg" capture_fixed_cam "$PW_MAP" "$PW_POS" "$tag" +set r_aa 0 "$@" >/dev/null || return 1
     }
     pw pw_on || FAIL=1
@@ -2726,7 +2726,7 @@ bootstrapaa)
     BA_POS="${BA_POS:-1052 1432 50 135}"
     ba() {
         local tag="$1" boot="$2"
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nset r_dbgTemporalBootstrap %s\nset r_aa 0\nwait 40\n' "$boot"
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nset r_dbgTemporalBootstrap %s\nset r_aa 0\nwait 40\n' "$boot"
           printf 'set r_aa 1\nscreenshot vrf_%s_a0\nwait 1\nscreenshot vrf_%s_a1\nwait 1\nscreenshot vrf_%s_a2\nwait 60\n' "$tag" "$tag" "$tag"; } > "$SMOKE_HOME/base/vrf_ba.cfg"
         CAP_POST_CMD="exec vrf_ba.cfg" capture_fixed_cam arena1 "$BA_POS" "$tag" +set r_aa 0 >/dev/null || return 1
     }
@@ -2791,7 +2791,7 @@ gunsmear)
     GS_POS="${GS_POS:-1052 1432 50 135}"
     gs() {
         local tag="$1" aa="$2" mask="$3"
-        { printf 'set cg_draw2D 0\nset cg_drawGun 1\nset fixedtime 8\nset r_dbgTemporalEffectMask %s\nwait 60\ncl_yawspeed 120\n+right\nwait 24\n-right\nwait 1\nscreenshot vrf_%s_mid\nwait 30\n' "$mask" "$tag"; } > "$SMOKE_HOME/base/vrf_gs.cfg"
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 1\nset fixedtime 8\nset r_dbgTemporalEffectMask %s\nwait 60\ncl_yawspeed 120\n+right\nwait 24\n-right\nwait 1\nscreenshot vrf_%s_mid\nwait 30\n' "$mask" "$tag"; } > "$SMOKE_HOME/base/vrf_gs.cfg"
         CAP_POST_CMD="exec vrf_gs.cfg" capture_fixed_cam arena1 "$GS_POS" "$tag" +set r_aa "$aa" >/dev/null || return 1
     }
     gs gs_off 0 1 || FAIL=1
@@ -2855,7 +2855,7 @@ tcmodghost)
     TG_DT="${TG_DT:-0.05}"
     tg() {  # tag pos aa mask
         local tag="$1" pos="$2" aa="$3" mask="$4" k n=84
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nset r_pinFrameTime 1.0\nset r_dbgTemporalEffectMask %s\n' "$mask"
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nset r_pinFrameTime 1.0\nset r_dbgTemporalEffectMask %s\n' "$mask"
           for (( k = 0; k <= n + TG_FRAMES; k++ )); do
               printf 'set r_pinShaderTime %s\nwait 1\n' "$(awk -v k="$k" -v dt="$TG_DT" 'BEGIN{printf "%.4f", 2.0 + k * dt}')"
               [ "$k" = "$n" ] && printf 'screenshot vrf_%s_f0\n' "$tag"
@@ -2916,7 +2916,7 @@ beamghost)
     BG_POS="${BG_POS:-1052 1432 50 135}"; BG_FRAMES="${BG_FRAMES:-3}"; BG_DT="${BG_DT:-0.05}"
     bgh() {  # tag aa beam(0/1)
         local tag="$1" aa="$2" beam="$3" k n=84
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nset r_pinFrameTime 1.0\n'
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nset r_pinFrameTime 1.0\n'
           [ "$beam" = 1 ] && printf 'testbeam 1\n'
           for (( k = 0; k <= n + BG_FRAMES; k++ )); do
               printf 'set r_pinShaderTime %s\nwait 1\n' "$(awk -v k="$k" -v dt="$BG_DT" 'BEGIN{printf "%.4f", 2.0 + k * dt}')"
@@ -2966,7 +2966,7 @@ rocketghost)
     RG_POS="${RG_POS:-400 2096 40 180}"; RG_AFTER="${RG_AFTER:-16}"; RG_FRAMES="${RG_FRAMES:-3}"; RG_DT="${RG_DT:-0.05}"
     rg() {  # tag aa mask fire(0/1)
         local tag="$1" aa="$2" mask="$3" fire="$4" k n=100
-        { printf 'set cg_draw2D 0\nset cg_drawGun 0\nset fixedtime 8\nset r_pinFrameTime 1.0\nset r_dbgTemporalEffectMask %s\ncmd noclip\ncmd give all\n' "$mask"
+        { printf 'set cg_drawHUD 0\nset cg_drawGun 0\nset fixedtime 8\nset r_pinFrameTime 1.0\nset r_dbgTemporalEffectMask %s\ncmd noclip\ncmd give all\n' "$mask"
           for (( k = 0; k <= n + RG_FRAMES; k++ )); do
               printf 'set r_pinShaderTime %s\n' "$(awk -v k="$k" -v dt="$RG_DT" 'BEGIN{printf "%.4f", 2.0 + k * dt}')"
               [ "$k" = 40 ] && printf 'weapon 5\n'
@@ -3073,7 +3073,7 @@ competitive)
         for arm in ${CP_MOTION_ARMS:-cpm_off_a:0:1 cpm_off_b:0:1}; do
             IFS=: read -r tag aa mask extra <<< "$arm"   # extra: one more cfg line, '@' for spaces
             { printf '%s\n' "${CP_EXTRA_CFG:-}"
-              printf 'set cg_draw2D 0\nset cg_drawGun 1\nset r_pinFrameTime 0\nset r_pinShaderTime 0\nset r_dbgTemporalEffectMask %s\ncmd noclip\ncmd give all\nwait 40\nweapon 5\nwait 160\n' "${mask:-1}"
+              printf 'set cg_drawHUD 0\nset cg_drawGun 1\nset r_pinFrameTime 0\nset r_pinShaderTime 0\nset r_dbgTemporalEffectMask %s\ncmd noclip\ncmd give all\nwait 40\nweapon 5\nwait 160\n' "${mask:-1}"
               [ -n "${extra:-}" ] && printf '%s\n' "${extra//@/ }"
               printf '+attack\nwait 1\n-attack\nwait %s\n' "$CP_FLIGHT"
               for (( k = 0; k < CP_MOTION_FRAMES; k++ )); do printf 'screenshot vrf_%s_m%s\nwait 1\n' "$tag" "$k"; done
@@ -3112,7 +3112,7 @@ PYEOF2
     fi
     if [ "$CP_STAGE" = freeze ]; then
         # The screenshot that shares a frame with `pause 0` is rendered after the unpause, so the last one waits a frame.
-        { printf '%s\n' "${CP_EXTRA_CFG:-}"; printf 'set cg_draw2D 0\nset cg_drawGun 1\nset r_pinFrameTime 0\nwait 160\nscreenshot vrf_cpq_run0\nwait 30\nscreenshot vrf_cpq_run1\n'
+        { printf '%s\n' "${CP_EXTRA_CFG:-}"; printf 'set cg_drawHUD 0\nset cg_drawGun 1\nset r_pinFrameTime 0\nwait 160\nscreenshot vrf_cpq_run0\nwait 30\nscreenshot vrf_cpq_run1\n'
           printf 'pause 1\nwait 4\nscreenshot vrf_cpq_pz0\nwait 90\nscreenshot vrf_cpq_pz1\nwait 1\npause 0\nwait 4\n'; } > "$SMOKE_HOME/base/vrf_cp.cfg"
         # shellcheck disable=SC2086
         CAP_POST_CMD="exec vrf_cp.cfg" capture_fixed_cam "$CP_MAP" "$CP_POS" cpq +set r_aa 0 $CP_LAUNCH >/dev/null || FAIL=1
@@ -3137,7 +3137,7 @@ PYEOF2
         }
         cp_arm() {  # tag mask
             local tag="$1" mask="$2"
-            { printf 'set cg_draw2D 0\nset cg_drawGun 1\nset r_pinFrameTime 0\nset r_pinShaderTime 0\nset r_dbgTemporalEffectMask %s\ncmd noclip\ncmd give all\nwait 40\nweapon 5\nwait 160\n' "$mask"
+            { printf 'set cg_drawHUD 0\nset cg_drawGun 1\nset r_pinFrameTime 0\nset r_pinShaderTime 0\nset r_dbgTemporalEffectMask %s\ncmd noclip\ncmd give all\nwait 40\nweapon 5\nwait 160\n' "$mask"
               printf '+attack\nwait 1\n-attack\nwait %s\n' "$CP_FLIGHT"; cp_set "${tag}_fly"
               printf 'wait %s\n' "$CP_BOOM"; cp_set "${tag}_boom"
               printf 'wait 4\n'; } > "$SMOKE_HOME/base/vrf_cp.cfg"
@@ -3193,18 +3193,18 @@ worldphase)
     WP_REPLAY="${WP_REPLAY:-1}"
     WP_INFORMATIVE=0
     # WP_EXTRA adds launch cvars to every capture (e.g. '+set r_aa 1' for the temporal exact route,
-    # '+set r_forwardPlus 1' for the fp-lit route); cg_draw2D 0 also removes the HUD fps counter.
+    # '+set r_forwardPlus 1' for the fp-lit route); cg_drawHUD 0 also removes the HUD fps counter.
     WP_EXTRA="${WP_EXTRA:-}"
-    set -- ${VPS[0]}; capture "$1" "$2" "$3" "$4" "$5" "wp_warm" +set cg_drawGun 0 +set cg_draw2D 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase 0 >/dev/null 2>&1 || true
+    set -- ${VPS[0]}; capture "$1" "$2" "$3" "$4" "$5" "wp_warm" +set cg_drawGun 0 +set cg_drawHUD 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase 0 >/dev/null 2>&1 || true
     detect_sample_dimensions "$SHOTDIR/vrf_wp_warm.png" || exit 1
     for entry in "${VPS[@]}"; do
         set -- $entry; map="$1" x="$2" y="$3" z="$4" yaw="$5" id="$6"
-        p0a="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp0a_$id" +set cg_drawGun 0 +set cg_draw2D 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase 0)" || { FAIL=1; continue; }
-        p0b="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp0b_$id" +set cg_drawGun 0 +set cg_draw2D 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase 0)" || { FAIL=1; continue; }
+        p0a="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp0a_$id" +set cg_drawGun 0 +set cg_drawHUD 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase 0)" || { FAIL=1; continue; }
+        p0b="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp0b_$id" +set cg_drawGun 0 +set cg_drawHUD 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase 0)" || { FAIL=1; continue; }
         noise="$(worst_tile_diff_nohud "$p0a" "$p0b")"
         need="$(awk -v n="$noise" -v r="$WP_RATIO" -v m="$WP_MARGIN" -v f="$WP_FLOOR" 'BEGIN{x=n*r+m; print (x>f)?x:f}')"
         for pm in 1 2 3; do
-            pa="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp${pm}_$id" +set r_dbgWorldReplay "$WP_REPLAY" +set cg_drawGun 0 +set cg_draw2D 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase "$pm")" || { FAIL=1; continue; }
+            pa="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp${pm}_$id" +set r_dbgWorldReplay "$WP_REPLAY" +set cg_drawGun 0 +set cg_drawHUD 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase "$pm")" || { FAIL=1; continue; }
             sig="$(worst_tile_diff_nohud "$p0a" "$pa")"
             v="$(awk -v s="$sig" -v need="$need" 'BEGIN{print (s<=need)?"OK":"FAIL(phased frame differs from the single-phase frame beyond the noise bound)"}')"
             [ "${v:0:2}" = "OK" ] || FAIL=1
@@ -3229,7 +3229,7 @@ worldphase)
         # with at most N indexes). Report the smallest N whose loss this viewpoint's check detects.
         smallest="none"
         for sz in 3000 300 30 6; do
-            ps="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp5_${sz}_$id" +set cg_drawGun 0 +set cg_draw2D 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldReplay "$WP_REPLAY" +set r_dbgWorldPhase 5 +set r_dbgWorldDropIdx "$sz")" || { FAIL=1; continue; }
+            ps="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp5_${sz}_$id" +set cg_drawGun 0 +set cg_drawHUD 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldReplay "$WP_REPLAY" +set r_dbgWorldPhase 5 +set r_dbgWorldDropIdx "$sz")" || { FAIL=1; continue; }
             sg="$(worst_tile_diff_nohud "$p0a" "$ps")"
             dl="$(grep -o 'world drop control: item [0-9]* ([0-9]* indexes)' "$VRF_TMP/vrf-wp5_${sz}_$id.log" | head -1)"
             det="$(awk -v s="$sg" -v need="$need" 'BEGIN{print (s>need)?"detected":"not-detected"}')"
@@ -3239,7 +3239,7 @@ worldphase)
         printf "  worldphase sensitivity %s %s: smallest single-item loss detected = items of <= %s indexes\n" "$map" "$id" "$smallest"
         # Negative control: mode 4 skips the second phase, so half of the opaque world items are
         # never drawn. The identity check above must be able to see that; if it cannot, it proves nothing.
-        pn="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp4_$id" +set r_dbgWorldReplay "$WP_REPLAY" +set cg_drawGun 0 +set cg_draw2D 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase 4)" || { FAIL=1; continue; }
+        pn="$(capture "$map" "$x" "$y" "$z" "$yaw" "wp4_$id" +set r_dbgWorldReplay "$WP_REPLAY" +set cg_drawGun 0 +set cg_drawHUD 0 +set fixedtime 8 $WP_EXTRA +set r_dbgWorldPhase 4)" || { FAIL=1; continue; }
         sigN="$(worst_tile_diff_nohud "$p0a" "$pn")"
         vN="$(awk -v s="$sigN" -v need="$need" 'BEGIN{print (s>need)?"OK":"UNINFORMATIVE(the check cannot see missing world geometry from this viewpoint; its identity result is excluded)"}')"
         [ "${vN:0:2}" = "OK" ] && WP_INFORMATIVE=$(( WP_INFORMATIVE + 1 ))

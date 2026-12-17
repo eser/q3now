@@ -74,10 +74,12 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL ralVk_DebugCallback(
 // + shuts those down.
 static void ralVk_DestroyBackendInternal( ralBackend_t *b ) {
 	if ( !b ) return;
+	wired_ral_present_stop( b->presentWorker );
+	b->presentWorker = NULL;
 	// Drain GPU work on this device before destroying cmd pools / fences /
 	// descriptor pool. Idempotent and cheap.
 	if ( b->device != VK_NULL_HANDLE && b->vk.DeviceWaitIdle )
-		b->vk.DeviceWaitIdle( b->device );
+		wired_vk_device_idle( b );
 	ralVk_DestroyLegacyShaderModules( b );
 	ralVk_DrainPendingDestroy( b, ~0ull );   // drain everything still queued
 	ralVk_ShutdownPipelineLayer( b );        // VkPipelineCache + layout cache
@@ -1487,7 +1489,7 @@ void Ral_DestroyBackend( ralBackend_t *b ) {
 	if ( !b ) return;
 	ralVk_StopPollThread( b );
 	if ( b->device != VK_NULL_HANDLE && b->vk.DeviceWaitIdle )
-		b->vk.DeviceWaitIdle( b->device );
+		wired_vk_device_idle( b );
 	ralVk_DestroyBackendInternal( b );
 }
 
@@ -1597,13 +1599,13 @@ void ralVk_DeferDestroy( ralBackend_t *b, ralResourceKind_t kind, uint64_t h1, u
 	ralVkPendingDestroy_t e;
 	e.kind = kind; e.h1 = h1; e.h2 = h2; e.alloc = alloc; e.owner = NULL; e.gen = 0u;
 	if ( !b->pendingDestroy ) {                 // frame layer not up — destroy now (drain the GPU first)
-		if ( b->device != VK_NULL_HANDLE && b->vk.DeviceWaitIdle ) b->vk.DeviceWaitIdle( b->device );
+		if ( b->device != VK_NULL_HANDLE && b->vk.DeviceWaitIdle ) wired_vk_device_idle( b );
 		e.destroyedAtFrame = 0;
 		ralVk_DoDestroyEntry( b, &e );
 		return;
 	}
 	if ( b->numPendingDestroy >= RAL_VK_PENDING_DESTROY_MAX ) {   // ring full — force a full synchronous drain
-		if ( b->vk.DeviceWaitIdle ) b->vk.DeviceWaitIdle( b->device );
+		if ( b->vk.DeviceWaitIdle ) wired_vk_device_idle( b );
 		ralVk_DrainPendingDestroy( b, ~0ull );
 	}
 	e.destroyedAtFrame = b->currentFrame;
@@ -1615,13 +1617,13 @@ void ralVk_DeferFreeArenaSet( ralBackend_t *b, VkDescriptorSet set, const ralBin
 	if ( !b || !arena || set == VK_NULL_HANDLE ) return;
 	e.kind = RAL_RES_ARENA_DESC_SET; e.h1 = RAL_VK_H2U( set ); e.h2 = 0; e.alloc = NULL; e.owner = arena; e.gen = generation;
 	if ( !b->pendingDestroy ) {                 // frame layer not up: nothing can still use the set after an idle wait
-		if ( b->device != VK_NULL_HANDLE && b->vk.DeviceWaitIdle ) b->vk.DeviceWaitIdle( b->device );
+		if ( b->device != VK_NULL_HANDLE && b->vk.DeviceWaitIdle ) wired_vk_device_idle( b );
 		e.destroyedAtFrame = 0;
 		ralVk_DoDestroyEntry( b, &e );
 		return;
 	}
 	if ( b->numPendingDestroy >= RAL_VK_PENDING_DESTROY_MAX ) {
-		if ( b->vk.DeviceWaitIdle ) b->vk.DeviceWaitIdle( b->device );
+		if ( b->vk.DeviceWaitIdle ) wired_vk_device_idle( b );
 		ralVk_DrainPendingDestroy( b, ~0ull );
 	}
 	e.destroyedAtFrame = b->currentFrame;
@@ -1673,11 +1675,29 @@ void Ral_DrainDeferred( ralBackend_t *b ) {
 	                              ? ( b->currentFrame - RAL_VK_MAX_FRAMES_IN_FLIGHT + 1 ) : 1ull );
 }
 
+/* Some implementations expose only one queue per family. Synchronize
+ * with every RAL queue alias in fixed order, leaving recording concurrent. */
+static ralResult_t wired_vk_worker_present( ralBackend_t *b, const ralPresentInfo_t *info ) {
+	for ( int q = RAL_QUEUE_GRAPHICS; q <= RAL_QUEUE_TRANSFER; ++q )
+		if ( b->queues[q] == b->presentQueue ) ralVk_QueueLock( b, q );
+	ralResult_t result = Ral_Present( b, info );
+	for ( int q = RAL_QUEUE_TRANSFER; q >= RAL_QUEUE_GRAPHICS; --q )
+		if ( b->queues[q] == b->presentQueue ) ralVk_QueueUnlock( b, q );
+	return result;
+}
+
+wired_ral_present_worker_t *wired_vk_present_worker( ralBackend_t *b, qboolean create ) {
+	if ( !b || !b->ownsDevice || !b->presentQueue ) return NULL;
+	if ( create && !b->presentWorker )
+		b->presentWorker = wired_ral_present_start( b, wired_vk_worker_present );
+	return b->presentWorker;
+}
+
 ralResult_t Ral_WaitIdleAndDrainDeferred( ralBackend_t *b ) {
 	VkResult result;
 	if ( !b || b->device == VK_NULL_HANDLE || !b->vk.DeviceWaitIdle )
 		return ralErrorInvalidArgument;
-	result = b->vk.DeviceWaitIdle( b->device );
+	result = wired_vk_device_idle( b );
 	if ( result != VK_SUCCESS )
 		return ( result == VK_ERROR_DEVICE_LOST ) ? ralErrorDeviceLost : ralErrorUnknown;
 	ralVk_DrainPendingDestroy( b, ~0ull );

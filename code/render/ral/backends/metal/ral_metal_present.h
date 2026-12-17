@@ -20,6 +20,8 @@ extern "C" {
 
 #define RAL_METAL_PRESENT_SCHEMA_VERSION 23u
 
+struct wiredPageTarget_s;
+int wired_metal_page( void *, void **, const void *, int, const struct wiredPageTarget_s * );
 typedef struct ralMetalPresent_s ralMetalPresent_t;
 typedef struct renderSubmissionState_s renderSubmissionState_t;
 
@@ -197,6 +199,7 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 	const ralMetalPresentLayerReceipt_t *currentReceipt,
 	const ralSwapchainCreateInfo_t *createInfo, uint64_t presentationGeneration,
 	ralMetalPresentLayerReceipt_t *outReceipt );
+int wired_metal_frame_backlog( ralMetalPresent_t *present, uint32_t *displayDelayUs, uint32_t *cadenceUs );
 void RalMetal_PresentDestroy( ralMetalPresent_t *present );
 qboolean RalMetal_PresentUnloadWorld( ralMetalPresent_t *present,
 	int worldIndex );
@@ -218,7 +221,7 @@ qboolean RalMetal_PresentSetToneMap( ralMetalPresent_t *present,
 	float lottesHdrMax );
 #include "../../core/ral_bloom.h"
 qboolean RalMetal_PresentSetBloom( ralMetalPresent_t *present,
-	const ralBloomSettings_t *settings );
+	const ralBloomSettings_t *settings, float opticalSpread );
 /* SMAA preset 1..4 applied to the offscreen scene after bloom and before exposure/tone mapping; 0 = off. */
 qboolean RalMetal_PresentSetSmaaQuality( ralMetalPresent_t *present, int quality );
 /* Temporal anti-aliasing (r_aa 1) on 3D scene frames: jitters the projection, rebuilds camera motion from the depth buffer and resolves

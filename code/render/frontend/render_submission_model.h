@@ -4,6 +4,8 @@
 #ifndef WIRED_RENDER_FRONTEND_SUBMISSION_MODEL_H
 #define WIRED_RENDER_FRONTEND_SUBMISSION_MODEL_H
 
+#include <math.h>
+#include <string.h>
 #include "q_shared.h"
 #include "tr_types.h"
 #include "../ral/core/ral_irradiance_runtime.h"
@@ -34,6 +36,7 @@ typedef struct {
 	uint32_t firstIndex;
 	uint32_t indexCount;
 	qhandle_t material;
+	qhandle_t normalMap, ormMap;
 	char surfaceName[CM_SURFACE_NAME_LEN];
 	char materialName[MAX_QPATH];
 } renderModelBatch_t;
@@ -43,6 +46,9 @@ typedef struct {
 	vec3_t origin;
 	vec3_t axis[3];
 } renderModelTag_t;
+
+typedef struct { float m[3][4]; } wired_iqm_matrix_t;
+typedef struct { byte ids[4], weights[4]; } wired_iqm_weights_t;
 
 typedef struct {
 	qhandle_t handle;
@@ -54,6 +60,9 @@ typedef struct {
 	uint32_t indexCount;
 	uint32_t batchCount;
 	uint32_t tagCount;
+	/* Animated IQM only. Each frame has tagCount skin matrices. */
+	const wired_iqm_matrix_t *palette;
+	const wired_iqm_weights_t *influences;
 	const float *positions;
 	const float *normals;
 	const float *texCoords;
@@ -62,10 +71,74 @@ typedef struct {
 	const color4ub_t *colors;
 	const uint32_t *indices;
 	const renderModelBatch_t *batches;
-	/* Frame-major MD3 tags: frame * tagCount + tag index. */
+	uint32_t animCount;
+	iqmAnimInfo_t *animations;
+	/* Frame-major MD3 tags or IQM joints: frame * tagCount + tag index. */
 	const renderModelTag_t *tags;
 	qboolean ready;
 } renderModelSnapshot_t;
+
+void wired_model_free_snapshot( renderModelSnapshot_t *snapshot );
+
+/* Callers validate frame and vertex ranges once per draw. IQM holds a single
+ * bind mesh. MD3 and static models keep their direct vertex streams. */
+static inline void wired_model_sample( const renderModelSnapshot_t *s, uint32_t frame,
+		uint32_t vertex, float *position, float *normal ) {
+	if ( !s->palette ) {
+		size_t offset = ((size_t)frame * s->vertexCount + vertex) * 3;
+		memcpy( position, s->positions + offset, sizeof(vec3_t) );
+		if ( normal ) memcpy( normal, s->normals + offset, sizeof(vec3_t) );
+		return;
+	}
+	const wired_iqm_matrix_t *bones = s->palette + frame * s->tagCount;
+	const wired_iqm_weights_t *w = &s->influences[vertex];
+	const wired_iqm_matrix_t *matrix = bones + w->ids[0];
+	wired_iqm_matrix_t blend;
+	if ( w->weights[1] ) {
+		memset( &blend, 0, sizeof(blend) );
+		unsigned sum = 0;
+		for ( int k = 0; k < 4 && w->weights[k]; ++k ) {
+			sum += w->weights[k];
+			for ( int r = 0; r < 3; ++r )
+				for ( int d = 0; d < 4; ++d )
+					blend.m[r][d] += bones[w->ids[k]].m[r][d] * w->weights[k];
+		}
+		const float scale = 1.0f / sum;
+		for ( int r = 0; r < 3; ++r )
+			for ( int d = 0; d < 4; ++d ) blend.m[r][d] *= scale;
+		matrix = &blend;
+	}
+	const float *p = s->positions + 3 * vertex;
+	for ( int r = 0; r < 3; ++r )
+		position[r] = DotProduct(matrix->m[r],p) + matrix->m[r][3];
+	if ( !normal ) return;
+	const float *n = s->normals + 3 * vertex;
+	for ( int r = 0; r < 3; ++r ) {
+		vec3_t cofactor;
+		CrossProduct(matrix->m[(r+1)%3],matrix->m[(r+2)%3],cofactor);
+		normal[r] = DotProduct(cofactor,n);
+	}
+	float len = sqrtf( DotProduct(normal,normal) );
+	if ( len > 0 ) for ( int r = 0; r < 3; ++r ) normal[r] /= len;
+}
+
+static inline void wired_model_lerp( const renderModelSnapshot_t *s, uint32_t frame,
+		uint32_t oldFrame, float backlerp, uint32_t vertex, float *position, float *normal ) {
+	vec3_t oldPosition, oldNormal;
+	wired_model_sample( s, frame, vertex, position, normal );
+	if ( frame == oldFrame || !backlerp ) return;
+	wired_model_sample( s, oldFrame, vertex, oldPosition, normal ? oldNormal : NULL );
+	for ( int i = 0; i < 3; ++i ) {
+		position[i] = position[i] * (1 - backlerp) + oldPosition[i] * backlerp;
+		if ( normal ) normal[i] = normal[i] * (1 - backlerp) + oldNormal[i] * backlerp;
+	}
+}
+
+/* Entity tint is an input to material generators, never the default mesh colour. */
+static inline color4ub_t wired_model_vertex_color( const renderModelSnapshot_t *model, uint32_t vertex ) {
+	const color4ub_t white = { { 255, 255, 255, 255 } };
+	return model->colors ? model->colors[vertex] : white;
+}
 
 typedef struct {
 	qhandle_t handle;
@@ -105,10 +178,35 @@ qhandle_t RenderSubmission_RegisterBspModel( renderSubmissionState_t *state,
 void RenderSubmission_ModelBounds( const renderSubmissionState_t *state,
 	qhandle_t handle, vec3_t mins, vec3_t maxs );
 void RenderSubmission_ReleaseWorldModels( renderSubmissionState_t *state, int worldIndex );
+qboolean wired_model_batch_maps( renderSubmissionState_t *state, qhandle_t model,
+	uint32_t batchIndex, qhandle_t material, qhandle_t normal, qhandle_t orm );
 qboolean RenderSubmission_SetModelBatchMaterial( renderSubmissionState_t *state,
 	qhandle_t model, uint32_t batchIndex, qhandle_t material );
 qboolean RenderSubmission_ModelSnapshot( const renderSubmissionState_t *state,
 	qhandle_t handle, renderModelSnapshot_t *outSnapshot );
+#if FEAT_IQM
+int wired_iqm_animations( const renderSubmissionState_t *state, qhandle_t model,
+	iqmAnimInfo_t *animations, int count );
+#endif
+
+static inline qboolean wired_model_surface_selected( const renderModelSnapshot_t *model,
+		const refEntity_t *entity, uint32_t batch ) {
+	return model->format != RENDER_MODEL_IQM || !( entity->renderfx & WIRED_RF_IQM_SURFACE )
+		|| batch == (uint32_t)entity->skinNum ? qtrue : qfalse;
+}
+
+static inline qboolean wired_iqm_paint( const renderModelSnapshot_t *model, const refEntity_t *entity ) {
+	return model->format == RENDER_MODEL_IQM && !entity->customShader
+		&& ( entity->renderfx & WIRED_RF_IQM_TINT ) ? qtrue : qfalse;
+}
+
+static inline qboolean wired_model_uses_maps( const renderModelSnapshot_t *model,
+		const refEntity_t *entity, const renderModelBatch_t *batch, qhandle_t material ) {
+	return batch->normalMap && batch->ormMap && !entity->customShader
+		&& ( material == batch->material || ( model->format == RENDER_MODEL_IQM && entity->characterSkin ) )
+		? qtrue : qfalse;
+}
+
 int RenderSubmission_LerpTag( const renderSubmissionState_t *state,
 	orientation_t *tag, qhandle_t model, int startFrame, int endFrame,
 	float fraction, const char *name );

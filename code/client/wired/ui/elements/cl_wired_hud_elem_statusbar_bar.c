@@ -18,11 +18,17 @@ typedef struct {
 	modernhudBarContext_t ctx;
 } modernHudElementStatusbarBar_t;
 
+void wired_hud_layout_statusbar_bar( void *context, const vec4_t rect ) {
+	modernHudElementStatusbarBar_t *element = context;
+	Vector4Copy( rect, element->config.rect.value );
+	CG_ModernHUDBarMakeContext( &element->config, &element->ctx, 100 );
+}
+
 void *CG_ModernHUDElementStatusbarBarCreate( const modernhudConfig_t *config ) {
 	modernHudElementStatusbarBar_t *element;
 
 	ModernHUD_ELEMENT_INIT( element, config );
-	CG_ModernHUDBarMakeContext( &element->config, &element->ctx, 100 );
+	wired_hud_layout_statusbar_bar( element, config->rect.value );
 
 	return element;
 }

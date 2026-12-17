@@ -20,7 +20,6 @@
 // cvars (texture filter, picmip, lodbias, vertex light, fastsky) bind
 // live through the engine cvar system without a restart.
 
-#include "ui/widgets/qw_settings_nav.wui"
 #include "ui/widgets/qw_settings_chrome.wui"
 
 menuDef {
@@ -37,7 +36,7 @@ menuDef {
 		background "layered" effects "base+glow+noise+vignette"
 
 		// ── Top bar ────────────────────────────────────────────────
-		QW_SETTINGS_TOPBAR("q3now / Settings / Video")
+		QW_TOPBAR("q3now / Settings / Video")
 
 		// ── Settings content row (LEFT settings_nav + RIGHT panel)
 		itemDef {
@@ -46,50 +45,16 @@ menuDef {
 			width FIXED 1 height FIXED 0.83
 			direction row
 			padding $content_padding_y $content_padding_x
-			gap $spacing_lg
+			gap $spacing_md
 			grow 1
 			height GROW
 
 			// ── LEFT nav column (canonical settings nav set) ───
+			#include "ui/widgets/qw_settings_nav.wui"
+
 			itemDef {
-				name "settings_nav"
-				type container
-				width FIXED 0.30 height FIXED 1
-				direction column
-				gap $spacing_sm
-
-				itemDef {
-					name "nav_label"
-					type 0
-					width FIXED 1 height FIXED 0.025
-					height FIT
-					text "CATEGORIES"
-					textalign 0
-					font $font_mono 10
-					forecolor $boneDim
-					decoration
-					visible 1
-					grow 0
-				}
-
-				QW_SETTINGS_NAV("nav_sound",       "sound",       "Sound",       "sound")
-				QW_SETTINGS_NAV("nav_video",       "video",       "Video",       "video")
-				QW_SETTINGS_NAV("nav_display",     "display",     "Display",     "display")
-				QW_SETTINGS_NAV("nav_controls",    "controls",    "Controls",    "controls")
-				QW_SETTINGS_NAV("nav_network",     "network",     "Network",     "network")
-				QW_SETTINGS_NAV("nav_player",      "player",      "Player",      "playersettings")
-				QW_SETTINGS_NAV("nav_preferences", "preferences", "Preferences", "preferences")
-
-				itemDef {
-					name "nav_spacer"
-					type container
-					grow 1
-				}
-			}
-
-			// ── RIGHT settings panel (video-specific widget rows) ─
-			itemDef {
-				name "settings_panel"
+				name "settings_panel" motion content
+				background $menu_surface
 				type container
 				width FIXED 0.70 height FIXED 1
 				direction column
@@ -98,8 +63,7 @@ menuDef {
 				grow 1
 				width GROW
 
-				itemDef { name "panel_header" type 0 height FIT text "Video" textalign 0 font $font_sans_bold 22 forecolor $accent decoration visible 1 grow 0 }
-				itemDef { name "panel_subheader" type 0 height FIT text "Display mode / quality / lighting" textalign 0 font $font_mono 11 forecolor $boneDim decoration visible 1 grow 0 }
+				itemDef { name "panel_header" type 0 height FIT text "Video" textalign 0 font $font_sans_medium 24 forecolor $accent decoration visible 1 grow 0 }
 
 				// ── Widget rows ─────────────────────────────────
 				itemDef {
@@ -137,7 +101,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						itemDef { name "grp_hdr_display_mode" type container height FIT direction row alignY center gap 0.006
@@ -275,7 +239,7 @@ menuDef {
 							text "Anti-Aliasing: not available on this renderer"
 							textalign 0
 							font $font_sans 13
-							forecolor $boneDim
+							forecolor $menu_muted
 							decoration
 							visible 1
 							grow 0
@@ -295,7 +259,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						itemDef { name "grp_hdr_quality" type container height FIT direction row alignY center gap 0.006
@@ -382,7 +346,7 @@ menuDef {
 						direction column
 						padding $spacing_card_padding_v $spacing_card_padding_h
 						gap $spacing_sm
-						background $panelDeep
+						background $menu_scrim
 						border 1px $line
 						radius $radius_md
 						itemDef { name "grp_hdr_lighting" type container height FIT direction row alignY center gap 0.006
@@ -458,14 +422,14 @@ menuDef {
 					alignY center
 					height FIT
 
-					QW_SETTINGS_BACK_BTN
-					QW_SETTINGS_FOOTER_SPACER
-					QW_SETTINGS_FOOTER_BTN("btn_apply",  "Apply",  $accent,  { exec "vid_restart" })
+					QW_BUTTON("nav_back", "Back", $menu_muted, { close }, $footer_button_w)
+					QW_FOOTER_SPACER
+					QW_BUTTON("btn_apply",  "Apply",  $accent,  { exec "vid_restart" }, $footer_button_w)
 				}
 			}
 		}
 
-		QW_SETTINGS_BOTTOMBAR("left/right to adjust")
+		QW_BOTTOMBAR("left/right to adjust")
 
 	}
 

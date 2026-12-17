@@ -10,6 +10,7 @@ cl_wired_hud_elem_statusbar_value.c — Generic bound text-value element.
 #include "cl_wired_ui_hud_private.h"
 #include "cl_wired_ui_hud_state.h"
 #include "cl_wired_store.h"
+#include "cl_wired_text.h"
 
 #if FEAT_WIRED_UI
 
@@ -17,6 +18,26 @@ typedef struct {
 	modernhudConfig_t    config;
 	modernhudTextContext_t ctx;
 } modernHudElementStatusbarValue_t;
+
+void wired_hud_layout_statusbar_value( void *context, const vec4_t rect ) {
+	modernHudElementStatusbarValue_t *element = context;
+	Vector4Copy( rect, element->config.rect.value );
+	CG_ModernHUDTextMakeContext( &element->config, &element->ctx );
+	CG_ModernHUDFillAndFrameForText( &element->config, &element->ctx );
+	element->ctx.flags |= DS_FORCE_COLOR;
+
+	/* Reserve a stable three-digit field in centered status cards. Fit once
+	 * per resolved layout so changing the value never changes the type size. */
+	if ( ( element->ctx.flags & DS_VCENTER ) && element->config.rect.isSet ) {
+		const float width = element->config.rect.value[2];
+		const float height = element->config.rect.value[3];
+		if ( width > 0 && height > 0 ) {
+			const float size = MIN( element->ctx.coord.named.h, height );
+			const float digits = Text_Measure( "000", element->ctx.fontId, size );
+			element->ctx.coord.named.h = digits > width ? size * width / digits : size;
+		}
+	}
+}
 
 void *CG_ModernHUDElementStatusbarValueCreate( const modernhudConfig_t *config ) {
 	modernHudElementStatusbarValue_t *element;
@@ -27,9 +48,7 @@ void *CG_ModernHUDElementStatusbarValueCreate( const modernhudConfig_t *config )
 		Q_strncpyz( element->config.text.value, "%s", sizeof( element->config.text.value ) );
 	}
 
-	CG_ModernHUDTextMakeContext( &element->config, &element->ctx );
-	CG_ModernHUDFillAndFrameForText( &element->config, &element->ctx );
-	element->ctx.flags |= DS_FORCE_COLOR;
+	wired_hud_layout_statusbar_value( element, config->rect.value );
 
 	return element;
 }

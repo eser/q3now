@@ -13,6 +13,42 @@
 // this backend consumes unchanged.
 
 #include "ral_vulkan_internal.h"
+#include "../../core/ral_display_feedback.h"
+
+uint32_t wired_vk_display_delay( ralSwapchain_t *sc, uint32_t *cadenceUs ) {
+	*cadenceUs = 0;
+#if defined(__APPLE__)
+	return sc ? wired_ral_take_display( &sc->displaySample, &sc->previousDisplay, cadenceUs ) : 0;
+#else
+	(void)sc;
+	return 0;
+#endif
+}
+
+#if defined(__APPLE__)
+/* Owned by the queue submission thread. Poll only completed records,
+ * correlating by presentID rather than swapchain image or arrival order. */
+static void wired_vk_record_display( ralSwapchain_t *sc, VkPresentTimeGOOGLE *request ) {
+	VkPastPresentationTimingGOOGLE history[32];
+	uint32_t count = 32;
+	const VkResult status = sc->pastTiming( sc->backend->device, sc->swapchain, &count, history );
+	if ( status == VK_SUCCESS || status == VK_INCOMPLETE ) {
+		for ( uint32_t i = 0; i < count; ++i ) {
+			const uint32_t id = history[i].presentID;
+			const uint32_t slot = id % 32;
+			if ( !id || sc->requests[slot].id != id ) continue;
+			wired_ral_publish_display( &sc->displaySample, id, sc->requests[slot].ns,
+				history[i].actualPresentTime );
+			sc->requests[slot].id = 0;
+		}
+	}
+	if ( !++sc->requestId ) ++sc->requestId;
+	request->presentID = sc->requestId;
+	request->desiredPresentTime = 0;
+	sc->requests[sc->requestId % 32].id = sc->requestId;
+	sc->requests[sc->requestId % 32].ns = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+}
+#endif
 
 static ralResult_t ralVk_SwapchainResult( VkResult result ) {
 	switch ( result ) {
@@ -413,6 +449,15 @@ ralResult_t Ral_CreateOrRecreateSwapchain( ralBackend_t *b,
 	sc->vkFormat = selectedFormat.format;
 	sc->vkColorSpace = selectedFormat.colorSpace;
 	sc->vkPresentMode = selectedMode;
+#if defined(__APPLE__)
+	if ( selectedMode == VK_PRESENT_MODE_IMMEDIATE_KHR && b->vk.GetDeviceProcAddr ) {
+		for ( uint32_t i = 0; i < b->enabledDeviceExtensionCount; ++i ) {
+			if ( !strcmp( b->enabledDeviceExtensions[i], VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME ) )
+				sc->pastTiming = (PFN_vkGetPastPresentationTimingGOOGLE)
+					b->vk.GetDeviceProcAddr( b->device, "vkGetPastPresentationTimingGOOGLE" );
+		}
+	}
+#endif
 	sc->usage = ci->requiredUsage;
 	if ( caps.currentExtent.width != UINT32_MAX ) sc->extent = caps.currentExtent;
 	else {
@@ -458,7 +503,7 @@ ralResult_t Ral_CreateOrRecreateSwapchain( ralBackend_t *b,
 	// converge on an explicit no-current-swapchain state.
 	if ( recreate ) {
 		if ( !b->vk.DeviceWaitIdle ) { free( sc ); return ralUnsupported; }
-		r = b->vk.DeviceWaitIdle( b->device );
+		r = wired_vk_device_idle( b );
 		if ( r != VK_SUCCESS ) { free( sc ); return ralVk_SwapchainResult( r ); }
 		*inOut = NULL;
 	}
@@ -497,6 +542,7 @@ ralResult_t Ral_CreateOrRecreateSwapchain( ralBackend_t *b,
 // ════════════════════════════════════════════════════════════════════════
 void Ral_DestroySwapchain( ralSwapchain_t *sc ) {
 	if ( !sc ) return;
+	wired_ral_present_drain( sc->backend->presentWorker );
 	ralVk_DestroySwapchainContents( sc );
 	free( sc );
 }
@@ -632,6 +678,14 @@ ralResult_t Ral_Present( ralBackend_t *b, const ralPresentInfo_t *info ) {
 	 * RAL owns it solely for present so that display pacing cannot serialize
 	 * the following frame's graphics submit.  Single-queue devices retain the
 	 * exact established alias path. */
+#if defined(__APPLE__)
+	VkPresentTimeGOOGLE request;
+	VkPresentTimesInfoGOOGLE timing = { VK_STRUCTURE_TYPE_PRESENT_TIMES_INFO_GOOGLE, pi.pNext, 1, &request };
+	if ( pi.swapchainCount == 1 && info->swapchains[0]->pastTiming ) {
+		wired_vk_record_display( info->swapchains[0], &request );
+		pi.pNext = &timing;
+	}
+#endif
 	res = b->vk.QueuePresentKHR( b->presentQueue, &pi );
 	for ( i = 0; i < info->numSwapchains; i++ )
 		info->swapchains[i]->imageStates[info->imageIndices[i]] = RAL_VK_SWAPCHAIN_IMAGE_AVAILABLE;

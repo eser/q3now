@@ -35,6 +35,7 @@ together with the modality + loading-screen migration.
 #include "policy/wui_bg_preset.h"
 #include "cl_wired_widget_core.h"   /* 5-state resolver, focus-ring, state colours */
 #include "cl_wired_anim.h"
+#include "cl_wired_attract.h"
 #include "cl_wired_bg.h"
 #include "cl_wired_msdf.h"
 #include "cl_wired_fonts.h"
@@ -554,11 +555,10 @@ void WiredUI_ClayFrame( int widthPx, int heightPx )
  * risking the renderer scope violation. */
 static qboolean wui_compositor_emit_to_swapchain = qtrue;
 
-/* Panel-alpha pass-through hook. Currently always 1.0 (no fade); a later
- * step wires this to the modality state machine as a one-line
- * change at the point where wui_compositor_panel_alpha gets multiplied
- * into emitted colors below. */
-static float wui_compositor_panel_alpha = 1.0f;
+// Layout uses authored opacity. Transition opacity is applied once at dispatch.
+static const float wui_compositor_panel_alpha = 1.0f;
+static qboolean wired_reduce;
+
 
 /* Scissor stack. Clay emits SCISSOR_START/END pairs around clip elements;
  * the backend pushes/pops a Wired-side stack so we can intersect nested
@@ -896,9 +896,10 @@ static Clay_Color wui_clay_color_of( const vec4_t v, float alphaMul )
 /* Bit flags packed into a Clay element's .userData and forwarded verbatim onto
    the render command's rc->userData (clay.h propagates it through layout). The
    dispatch reads these back to vary how the command is drawn. TEXT commands use
-   the shadow bit; RECTANGLE commands use the overlay bit; they never collide on
-   the same command type, but distinct bits keep a future combined use safe. */
+   shadow and title flags. RECTANGLE commands use the overlay flag. */
 #define WUI_TEXT_TAG_SHADOW   ((uintptr_t)0x1)
+// Bit 1 is type-specific, keeping the pointer alignment contract on 32-bit.
+#define WUI_TEXT_TAG_TITLE    ((uintptr_t)0x2)
 #define WUI_RECT_TAG_OVERLAY  ((uintptr_t)0x2)
 #define WUI_COMMAND_TAG_MASK  ( WUI_TEXT_TAG_SHADOW | WUI_RECT_TAG_OVERLAY )
 
@@ -1725,7 +1726,7 @@ static void wui_clay_emit_radio( const wiredItemDef_t *item,
 	float        labelPct   = item->text[0] ? ( 1.0f - WUI_RADIO_BAND_FRACTION ) : 0.0f;
 	float        bandPct    = item->text[0] ? WUI_RADIO_BAND_FRACTION : 1.0f;
 
-	vec4_t   accentVec = { 0.957f, 0.627f, 0.227f, 1.0f };  /* $accent #f4a03a fallback */
+	vec4_t   accentVec = { 0.784f, 0.251f, 0.188f, 1.0f };
 	vec4_t   restVec   = { 0.16f, 0.16f, 0.18f, 0.85f };
 	vec4_t   hoverVec  = { 0.28f, 0.28f, 0.32f, 0.9f };
 	vec4_t   segBdVec  = { 0.45f, 0.45f, 0.5f, 0.9f };
@@ -1737,17 +1738,10 @@ static void wui_clay_emit_radio( const wiredItemDef_t *item,
 	float      ringPx    = 0.0f;
 	qboolean   haveRing;
 
-	/* Selected-segment pill fill = the live theme accent; re-read per frame so
-	 * it follows ui_palette_accent.
-	 *
-	 * FIX 2026-08-17: this read "primary_cyan" while the comment claimed it
-	 * followed ui_palette_accent. It did not — the v2 accent overlays
-	 * (ui/themes/<accent>/_tokens.wui) only rewrite accent/accentDim/
-	 * accentSoft/accentWash, so primary_cyan stayed v1 #00b4d8 under every
-	 * accent and the selected pill rendered cyan even on amber. Read `accent`,
-	 * the token the overlay chain actually rewrites, and fall back to the
-	 * shipped amber default rather than back to v1 cyan. */
+	// Use light labels on dark accents and dark ink on bright ones.
 	wui_clay_token_rgb( "accent", accentVec );
+	if ( 0.299f * accentVec[0] + 0.587f * accentVec[1] + 0.114f * accentVec[2] < 0.5f )
+		VectorSet( selFgVec, 1, 1, 1 );
 	uint16_t   ringW     = 0;
 	Clay_Color ringColor = borderColor;
 
@@ -2241,11 +2235,12 @@ static float wui_clay_listbox_fade_alpha( int fadeTimeMs )
 	int   elapsed;
 	float alpha;
 
+	if ( wired_reduce ) return 0.65f;
 	if ( fadeTimeMs <= 0 ) return 0.0f;
 	elapsed = cls.realtime - fadeTimeMs;
 	if ( elapsed < WUI_LISTBOX_SCROLL_HOLD_MS ) return 1.0f;
 	alpha = 1.0f - (float)( elapsed - WUI_LISTBOX_SCROLL_HOLD_MS ) / (float) WUI_LISTBOX_SCROLL_FADE_MS;
-	return alpha < 0.0f ? 0.0f : alpha;
+	return alpha < 0.0f ? 0.0f : alpha * alpha * (3.0f - 2.0f * alpha);
 }
 
 static void wui_clay_emit_floating_rect( float ox, float oy, float w, float h, Clay_Color color )
@@ -2479,7 +2474,7 @@ static void wui_clay_emit_flex_scrollbar( uint32_t clayId, float x, float y, flo
 	e->trackH = trackH;
 }
 
-static void wui_clay_emit_listbox( const wiredItemDef_t *item,
+static void wui_clay_emit_listbox( wiredItemDef_t *item,
                                     uint32_t clayId,
                                     float x, float y, float w, float h,
                                     Clay_Color bg, Clay_Color borderColor,
@@ -2786,6 +2781,12 @@ static void wui_clay_emit_listbox( const wiredItemDef_t *item,
 
 			maxScrollI = totalItems - visibleRows;
 			if ( maxScrollI < 0 ) maxScrollI = 0;
+			if ( item->listRevealSelection && contentH >= rowH ) {
+				if ( selectedRow >= 0 )
+					scrollOff = Com_Clampi( selectedRow - visibleRows + 1, selectedRow, scrollOff );
+				item->listScrollOffset = Com_Clampi( 0, maxScrollI, scrollOff );
+				item->listRevealSelection = qfalse;
+			}
 			scrollOff = Com_Clampi( 0, maxScrollI, scrollOff );
 			firstVis  = scrollOff;
 			lastVis   = firstVis + visibleRows;
@@ -3585,7 +3586,9 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 	borderW     = ( item->border != WINDOW_BORDER_NONE && item->bordersize > 0.0f )
 	            ? (uint16_t) ( item->bordersize * WiredUI_GetDpiScale() )
 	            : 0;
-	hasBackground = ( item->background[0] != '\0' );
+	const wuiStoreEntry_t *icon = item->storeBindIcon[0] ? WiredStore_Get( item->storeBindIcon ) : NULL;
+	qhandle_t boundIcon = icon ? icon->icon : 0;
+	hasBackground = boundIcon || ( item->background[0] != '\0' );
 
 	/* The focused item paints the highlight gradient as its own background
 	 * (image + tint), behind its children — see wui_clay_focus_gradient_for. */
@@ -3713,7 +3716,7 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 	 * read the eased value the per-frame tick has already written. Use
 	 * a const-cast to write the latch + scalar outputs (the rest of
 	 * emit_item treats item as read-only). */
-	if ( item->animationName[ 0 ] && item->animationId == 0 ) {
+	if ( !wired_reduce && item->animationName[ 0 ] && item->animationId == 0 ) {
 		const wuiAnimBuiltin_t *bi = WUI_AnimFindBuiltin( item->animationName );
 		if ( bi ) {
 			wiredItemDef_t *mut = (wiredItemDef_t *) item;
@@ -3758,7 +3761,14 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 	/* storeBindColor: replace forecolor for this frame.
 	 * Apply forecolor.active variant before storeBindColor
 	 * so explicit per-cell colours from the store still win. */
-	if ( isActive && item->hasActiveForecolor ) {
+	float emphasis = isActive ? 1.0f : 0.0f;
+	wiredItemDef_t *visual = (wiredItemDef_t *)item;
+	if ( item->hasActiveForecolor && panel->layer == WUI_LAYER_MENU ) {
+		emphasis = wired_tween( &visual->emphasis, emphasis, cls.realtime, wired_reduce ? 0 : WIRED_FOCUS_MS );
+		for ( int channel = 0; channel < 4; ++channel )
+			effectiveFg[channel] = item->forecolor[channel] +
+				(item->forecolorActive[channel] - item->forecolor[channel]) * emphasis;
+	} else if ( isActive && item->hasActiveForecolor ) {
 		Vector4Copy( item->forecolorActive, effectiveFg );
 	} else {
 		Vector4Copy( item->forecolor, effectiveFg );
@@ -3792,7 +3802,7 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 	 * to text dispatch. Lower bound is >=0 so blink's 0.0-opacity half
 	 * actually hides the element; upper bound <1 skips the no-op case
 	 * when the multiplier has settled at full opacity. */
-	if ( item->animAlphaMul >= 0.0f && item->animAlphaMul < 1.0f
+	if ( !wired_reduce && item->animAlphaMul >= 0.0f && item->animAlphaMul < 1.0f
 	  && ( !Q_stricmp( item->animationName, "fade-in" )
 	    || !Q_stricmp( item->animationName, "fade-out" )
 	    || !Q_stricmp( item->animationName, "pulse" )
@@ -3823,7 +3833,8 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 	 * startserver, serverinfo, removebots. Returns early — the listbox
 	 * encapsulates its own outer box / border / content. */
 	if ( item->type == ITEM_TYPE_LISTBOX && item->feeder != 0 ) {
-		wui_clay_emit_listbox( item, clayId, x, y, w, h, bg, borderColor, borderW, parentIsContainer );
+		wired_sync_character_list( visual );
+		wui_clay_emit_listbox( visual, clayId, x, y, w, h, bg, borderColor, borderW, parentIsContainer );
 		return;
 	}
 
@@ -3991,7 +4002,8 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 			 * and ATTACH_TO_ROOT (legacy) widget wrappers. */
 			if ( item->type == ITEM_TYPE_SLIDER ) {
 				float      dpi       = WiredUI_GetDpiScale();
-				float      frac      = WiredUI_SliderFraction( item );
+				float      frac      = wired_tween( &visual->control, WiredUI_SliderFraction( item ),
+					cls.realtime, wired_reduce || vstate == WUI_STATE_PRESSED ? 0 : WIRED_CONTROL_MS );
 				float      thumbWpx  = WUI_SLIDER_THUMB_W_PX * dpi;
 				float      thumbHpx  = WUI_SLIDER_THUMB_H_PX * dpi;
 				float      trackHpx  = WUI_SLIDER_TRACK_H_PX * dpi;
@@ -4135,7 +4147,11 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 					/* Checked: a filled inner square (the check glyph). A solid square
 					 * is atlas-independent (a unicode check may not be in the MSDF
 					 * font) and reads crisply at every dpiScale. */
-					if ( on ) {
+					float mark = wired_tween( &visual->control, on ? 1.0f : 0.0f, cls.realtime,
+						wired_reduce ? 0 : WIRED_CONTROL_MS );
+					if ( mark > 0.0f ) {
+						markBg.a *= mark;
+						cbg.checkPx *= mark;
 						CLAY({
 							.layout = { .sizing = { CLAY_SIZING_FIXED( cbg.checkPx ),
 							                        CLAY_SIZING_FIXED( cbg.checkPx ) } },
@@ -4369,6 +4385,12 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 		float    effectiveFontPointSize = ( isActive && item->hasActiveFontSize && item->fontPointSizeActive > 0.0f )
 		                                ? item->fontPointSizeActive
 		                                : ( item->fontPointSize > 0.0f ? item->fontPointSize : (float) WUI_DEFAULT_FONT_SIZE );
+		// Clay text takes logical points. Unit resolution returns physical pixels.
+		if ( item->fontMaxSize.value > 0 ) {
+			float limit = wui_resolve_unit( item->fontMaxSize, wui_clay_lastHeight ) / WiredUI_GetDpiScale();
+			if ( limit > 0 && limit < effectiveFontPointSize )
+				effectiveFontPointSize = limit < 1 ? 1 : limit;
+		}
 		float    textCharSize = effectiveFontPointSize;
 		qboolean textHasShadow = wui_textstyle_has_dropshadow( item->textstyle );
 		Clay_TextAlignment textHAlign = wui_clay_textalign_from_item( item->textalign );
@@ -4653,9 +4675,11 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 		 * slide-up/down the y offset is normalized against viewport height
 		 * — sufficient for the marquee/transition canary; modder can
 		 * refine via `speed` / `duration` overrides. */
+		if ( item->motion == WIRED_MOTION_ARROW )
+			layoutCfg.padding.left += (uint16_t)( 4 * emphasis * WiredUI_GetDpiScale() );
 		float animX = x;
 		float animY = y;
-		if ( item->animationName[ 0 ] ) {
+		if ( !wired_reduce && item->animationName[ 0 ] ) {
 			if ( !Q_stricmp( item->animationName, "scroll-x" ) ) {
 				/* Use the parent panel width (last-resolved viewport
 				 * width is good enough; the marquee container is
@@ -4701,7 +4725,7 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 				}
 			}) {
 				if ( hasBackground ) {
-					qhandle_t hShader = re.RegisterShader( item->background );
+					qhandle_t hShader = boundIcon ? boundIcon : re.RegisterShader( item->background );
 					if ( hShader ) {
 						CLAY({
 							.layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } },
@@ -4751,6 +4775,7 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 						 * downstream and a plain qboolean is cheaper to
 						 * round-trip through void*. */
 						.userData      = wui_clay_command_tag( perspectiveOwner,
+							item->motion == WIRED_MOTION_TITLE ? WUI_TEXT_TAG_TITLE :
 							textHasShadow ? WUI_TEXT_TAG_SHADOW : 0u ),
 						.fontId        = fontSlot,
 						.fontSize      = (uint16_t) effectiveFontPointSize,
@@ -4807,7 +4832,7 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 				}
 			}) {
 				if ( hasBackground ) {
-					qhandle_t hShader = re.RegisterShader( item->background );
+					qhandle_t hShader = boundIcon ? boundIcon : re.RegisterShader( item->background );
 					if ( hShader ) {
 						CLAY({
 							.layout = { .sizing = { CLAY_SIZING_GROW(0), CLAY_SIZING_GROW(0) } },
@@ -4857,6 +4882,7 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 						 * downstream and a plain qboolean is cheaper to
 						 * round-trip through void*. */
 						.userData      = wui_clay_command_tag( perspectiveOwner,
+							item->motion == WIRED_MOTION_TITLE ? WUI_TEXT_TAG_TITLE :
 							textHasShadow ? WUI_TEXT_TAG_SHADOW : 0u ),
 						.fontId        = fontSlot,
 						.fontSize      = (uint16_t) effectiveFontPointSize,
@@ -5635,8 +5661,112 @@ static void wui_clay_apply_perspective_owner( const wiredItemDef_t *owner ) {
 	wui_clay_apply_perspective_paint( &paint );
 }
 
+// The authored wordmark uses ASCII glyphs. All other text, including translated
+// labels, stays on the normal UTF-8 path. No layout or hit-box changes.
+static struct {
+	unsigned start;
+	qboolean visible, painted, settled, loaded;
+	qhandle_t outline;
+	vec3_t muted;
+} wired_title;
+
+static qboolean wired_paint_title( const Clay_TextRenderData *td, const Clay_BoundingBox *box,
+		msdfFont_t *font, float em, const vec4_t color ) {
+	const char *word = td->stringContents.chars;
+	// The numeric prefix carries the accent. Keep one measured text run
+	// so tracking, masking and the highlight cross the colour boundary.
+	int length = td->stringContents.length, split = length;
+	for ( int i = 0; i < length; ++i ) {
+		if ( word[i] >= '0' && word[i] <= '9' ) split = i + 1;
+		else if ( !Q_isalpha( word[i] ) ) return qfalse;
+	}
+
+	unsigned now = cls.realtime;
+	if ( !wired_title.visible ) {
+		wired_title.start = now;
+		wired_title.visible = qtrue;
+		wired_title.settled = qfalse;
+	}
+	wired_title.painted = qtrue;
+	unsigned age = now - wired_title.start;
+	if ( wired_reduce || age >= WIRED_TITLE_SETTLE_MS ) wired_title.settled = qtrue;
+	float settle = wired_title.settled ? 1 : wired_progress( age, WIRED_TITLE_SETTLE_MS );
+	float depth = wired_reduce ? 0 : sinf( (age % 12000) * (2 * M_PI / 12000) );
+	float x = box->x + depth * em * 0.009f;
+	float y = box->y;
+	float spacing = td->letterSpacing;
+
+	// Oxanium Medium contour, 1024 x 384 at 320 pixels per em.
+	// One quad, including on backends without MSDF outline support.
+	if ( !wired_title.loaded ) {
+		wired_title.outline = re.RegisterShaderNoMip( "ui/wordmark.png" );
+		VectorCopy( color, wired_title.muted );
+		wui_clay_token_rgb( "menu_muted", wired_title.muted );
+		wired_title.loaded = qtrue;
+	}
+	vec4_t muted = { wired_title.muted[0], wired_title.muted[1], wired_title.muted[2], color[3] };
+	if ( wired_title.outline ) {
+		vec4_t ink = { color[0], color[1], color[2], color[3] * 0.052f * settle };
+		float h = em * 1.49f;
+		re.SetColor( ink );
+		re.DrawStretchPic( box->x - em * (0.24f + depth * 0.035f), y - em * 0.32f,
+			h * (1024.0f / 384.0f), h, 0, 0, 1, 1, wired_title.outline );
+		re.SetColor( NULL );
+	}
+
+	if ( !wired_title.settled && wui_scissor_depth < WUI_COMPOSITOR_SCISSOR_DEPTH ) {
+		Clay_BoundingBox mask = { x, y, box->width + em * 0.55f, em * 1.05f };
+		wui_clay_scissor_push( &mask );
+		float pen = x;
+		for ( int i = 0; i < length; ++i ) {
+			float t = wired_title_reveal( age, i );
+			if ( t > 0 ) {
+				const float *base = i < split ? color : muted;
+				vec4_t ink = { base[0], base[1], base[2], base[3] * t };
+				MSDF_DrawChar( font, pen, y + em * (1-t) * 0.95f, em, ink, word[i] );
+			}
+			pen += MSDF_MeasureStringBytes( font, em, word+i, 1, spacing ) + em * 0.105f * (1-settle);
+		}
+		re.SetColor( NULL );
+		wui_clay_scissor_pop();
+		return qtrue;
+	}
+
+	MSDF_DrawStringBytes( font, x, y, em, color, word, split, spacing, qtrue );
+	if ( split < length ) {
+		float offset = MSDF_MeasureStringBytes( font, em, word, split, spacing );
+		MSDF_DrawStringBytes( font, x + offset, y, em, muted, word + split, length - split, spacing, qtrue );
+	}
+	float sweep = !wired_reduce ? wired_title_sweep( age ) : -1;
+	if ( sweep >= 0 && wui_scissor_depth < WUI_COMPOSITOR_SCISSOR_DEPTH ) {
+		// Tint only the intersecting glyphs. Keep the original opacity so the
+		// light does not depend on blending multiple translucent MSDF passes.
+		float center = x - em * 0.15f + sweep * (box->width + em * 0.3f);
+		float pen = x;
+		for ( int i = 0; i < length; ++i ) {
+			float next = pen + MSDF_MeasureStringBytes( font, em, word+i, 1, spacing );
+			if ( center >= pen - em * 0.2f && center <= next + em * 0.2f ) {
+				for ( int band = 0; band < 5; ++band ) {
+					float half = em * (0.14f - 0.03f * band);
+					float mix = 0.055f + 0.026f * band * band;
+					Clay_BoundingBox clip = { center - half, y, 2 * half, em * 1.05f };
+					const float *base = i < split ? color : muted;
+					vec4_t light = { base[0] + (1-base[0]) * mix, base[1] + (1-base[1]) * mix,
+						base[2] + (1-base[2]) * mix, base[3] };
+					wui_clay_scissor_push( &clip );
+					MSDF_DrawChar( font, pen, y, em, light, word[i] );
+					wui_clay_scissor_pop();
+				}
+			}
+			pen = next;
+		}
+		re.SetColor( NULL );
+	}
+	return qtrue;
+}
+
 /* Dispatch a single Clay render command. */
-static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
+static void wui_clay_dispatch_command( Clay_RenderCommand *rc, float opacity, float scale, float inset )
 {
 	Clay_BoundingBox *bb = &rc->boundingBox;
 	vec4_t            color;
@@ -5652,7 +5782,7 @@ static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
 	switch ( rc->commandType ) {
 	case CLAY_RENDER_COMMAND_TYPE_RECTANGLE: {
 		Clay_RectangleRenderData *rd = &rc->renderData.rectangle;
-		wui_clay_color_to_vec4( &rd->backgroundColor, color, wui_compositor_panel_alpha );
+		wui_clay_color_to_vec4( &rd->backgroundColor, color, opacity );
 		wui_compositor_rect_emitted++;
 		if ( !wui_compositor_emit_to_swapchain ) break;
 		if ( color[3] <= 0.0f ) break;
@@ -5688,7 +5818,10 @@ static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
 		if ( !font || !font->loaded ) break;
 		if ( !td->stringContents.chars || td->stringContents.length <= 0 ) break;
 
-		wui_clay_color_to_vec4( &td->textColor, color, wui_compositor_panel_alpha );
+		wui_clay_color_to_vec4( &td->textColor, color, opacity );
+		// Skip sub-byte alpha before submitting glyphs and their shadows.
+		// The first frame of a page transition has fully transparent text.
+		if ( color[3] < 1.0f / 255.0f ) break;
 
 		if ( !wui_compositor_emit_to_swapchain ) break;
 
@@ -5703,9 +5836,11 @@ static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
 		 * the rendered glyphs fill the layout box Clay computed. The glyph
 		 * positions (bb->x/y) are already in physical-pixel space (Clay laid
 		 * out at the physical canvas size). dpiScale is 1.0 on non-HiDPI. */
-		float pxFontSize = (float) td->fontSize * WiredUI_GetDpiScale();
+		float pxFontSize = (float) td->fontSize * WiredUI_GetDpiScale() * scale;
 
-		wantShadow = ( rc->userData != NULL ) && Text_ShadowEnabled();
+		if ( ((uintptr_t)rc->userData & WUI_TEXT_TAG_TITLE) &&
+		     wired_paint_title( td, bb, font, pxFontSize, color ) ) break;
+		wantShadow = ((uintptr_t)rc->userData & WUI_TEXT_TAG_SHADOW) && Text_ShadowEnabled();
 		if ( wantShadow ) {
 			vec4_t shadowColor = { 0.0f, 0.0f, 0.0f, color[3] * 0.8f };
 			float  offset      = pxFontSize * 0.06f;
@@ -5741,12 +5876,19 @@ static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
 		wui_compositor_image_emitted++;
 
 		if ( !hShader ) break;
-		wui_clay_color_to_vec4( &id->backgroundColor, color, wui_compositor_panel_alpha );
+		wui_clay_color_to_vec4( &id->backgroundColor, color, opacity );
 
 		if ( !wui_compositor_emit_to_swapchain ) break;
+		// Drift inside the crop margin only. UVs never cross the image edge.
+		float panX = 0, panY = 0;
+		if ( inset > 0 && !wired_reduce ) {
+			float phase = (unsigned)cls.realtime % 24000 * (2.0f * M_PI / 24000);
+			panX = inset * 0.85f * sinf( phase );
+			panY = inset * 0.48f * cosf( phase );
+		}
 		re.SetColor( color );
 		re.DrawStretchPic( bb->x, bb->y, bb->width, bb->height,
-		                   0.0f, 0.0f, 1.0f, 1.0f, hShader );
+		                   inset + panX, inset + panY, 1.0f - inset + panX, 1.0f - inset + panY, hShader );
 		re.SetColor( NULL );
 		break;
 	}
@@ -5759,7 +5901,7 @@ static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
 		float left   = bd->width.left;
 
 		wui_compositor_border_emitted++;
-		wui_clay_color_to_vec4( &bd->color, color, wui_compositor_panel_alpha );
+		wui_clay_color_to_vec4( &bd->color, color, opacity );
 		if ( color[3] > 0.0f && wui_compositor_emit_to_swapchain ) {
 			re.SetColor( color );
 		/* Up to 4 strip draws — one per non-zero edge. */
@@ -5900,7 +6042,7 @@ static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
 		if ( cmd->ownerdrawFlag != 0 && !WiredUI_OwnerDrawVisible( cmd->ownerdrawFlag ) ) {
 			break;
 		}
-		/* cg_draw2D is the master game-HUD visibility switch. Hide every
+		/* cg_drawHUD is the master game-HUD visibility switch. Hide every
 		   hud:<name> custom draw, including subtitles, while it is disabled.
 
 		   Cinematic director: hide EVERY game-HUD element (hud:<name>) while a
@@ -5915,7 +6057,7 @@ static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
 		   active-caption state instead. */
 		if ( wiredHud && wiredHud_state_valid
 		  && cmd->name[0] == 'h' && cmd->name[1] == 'u' && cmd->name[2] == 'd' && cmd->name[3] == ':' ) {
-			if ( wiredHud->hud2DHidden ) {
+			if ( wiredHud->hudHidden ) {
 				break;
 			}
 			if ( wiredHud->sceneHudHidden
@@ -5968,25 +6110,242 @@ static void wui_clay_dispatch_command( Clay_RenderCommand *rc )
 	}
 }
 
-/* WiredUI F4 (consistent backdrop dim): draw a full-viewport dim scrim behind a
- * modal dialog that does NOT already paint its own full-screen backdrop overlay.
- * The centered dialogs (confirm/callvote/error_popup) are authored `fullScreen 1`
- * with a `popup_overlay` container that fills the screen and carries the layered
- * vignette — those already dim the backdrop, so re-scrimming them would double-
- * darken. The small `fullScreen 0` popups (popup_message) have no backdrop of
- * their own; this gives them the same dimmed backing so every modal reads with a
- * consistent scrim. The backend performs the shared sRGB-to-linear decode. */
+// Paint-only motion. Clay's boxes, hit tests and scroll offsets stay in layout
+// coordinates. A departing menu is paint data only: no input or script replay.
+typedef struct {
+	Clay_RenderCommand commands[512];
+	char text[16384];
+	int count;
+	Clay_BoundingBox content;
+} wiredMenuPaint_t;
+
+static wiredMenuPaint_t wired_pages[2];
+static struct {
+	const wiredMenuDef_t *page, *popup, *previous;
+	const wiredItemDef_t *dropdown;
+	unsigned change, popupStart, dropdownStart, duration, introStart;
+	int index, depth, direction;
+	qboolean intro;
+	wiredFocusMotion_t focus;
+	wiredTween_t press;
+	float width, height;
+} wired_motion;
+static qboolean wired_intro_seen;
+
+void wired_reset_menu_motion( void ) {
+	memset( &wired_motion, 0, sizeof( wired_motion ) );
+	memset( &wired_title, 0, sizeof( wired_title ) );
+	wired_pages[0].count = wired_pages[1].count = 0;
+}
+
+static void wired_motion_frame( void ) {
+	const wiredMenuDef_t *menu = NULL, *popup = NULL;
+	const wiredItemDef_t *dropdown = WiredUI_GetMultiDropdownItem();
+	unsigned now = cls.realtime;
+	for ( int i = 0; i < wui_visible_panel_count; ++i ) {
+		const wiredMenuDef_t *p = wui_visible_panels[i];
+		if ( p->layer == WUI_LAYER_BG_ATTRACT && !WiredUI_GetActiveMenu() ) wired_intro_seen = qfalse;
+		if ( p->layer == WUI_LAYER_MENU ) menu = p;
+		if ( p->layer == WUI_LAYER_POPUP ) popup = p;
+	}
+	if ( wired_motion.width != wui_clay_lastWidth || wired_motion.height != wui_clay_lastHeight ) {
+		wired_reset_menu_motion();
+		wired_motion.width = wui_clay_lastWidth;
+		wired_motion.height = wui_clay_lastHeight;
+	}
+	// Re-arm after an attract slide, but not when returning from a submenu.
+	if ( !menu && (wired_motion.page || !wired_title.painted) ) wired_title.visible = qfalse;
+	wired_title.painted = qfalse;
+	if ( popup != wired_motion.popup ) wired_motion.popupStart = now;
+	if ( dropdown != wired_motion.dropdown ) wired_motion.dropdownStart = now;
+	wired_motion.popup = popup;
+	wired_motion.dropdown = dropdown;
+	if ( menu != wired_motion.page ) {
+		int depth = WiredUI_GetMenuStackDepth();
+		unsigned elapsed = now - wired_motion.change;
+		unsigned prior = wired_motion.duration;
+		qboolean reverse = menu && menu == wired_motion.previous && elapsed < prior;
+		wired_motion.direction = depth < wired_motion.depth ? -1 : 1;
+		wired_motion.depth = depth;
+		wired_motion.index ^= 1;
+		wired_pages[wired_motion.index].count = 0;
+		wired_motion.duration = menu && wired_motion.page ?
+			(wired_motion.direction < 0 ? WIRED_BACK_MS : WIRED_FORWARD_MS) : 0;
+		if ( reverse && prior == WIRED_TAB_MS ) wired_motion.duration = WIRED_TAB_MS;
+		wired_motion.change = reverse ? now - wired_reverse_elapsed( elapsed, prior, wired_motion.duration ) : now;
+		wired_motion.previous = wired_motion.page;
+		wired_motion.intro = qfalse;
+		wired_motion.page = menu;
+		wired_motion.focus = (wiredFocusMotion_t){0};
+		wired_motion.press.duration = 0;
+	}
+	if ( wired_reduce ) {
+		wired_motion.duration = 0;
+		wired_motion.intro = qfalse;
+	}
+}
+
+static float wired_popup_progress( void ) {
+	return wired_reduce ? 1 : wired_progress( cls.realtime - wired_motion.popupStart, WIRED_POPUP_MS );
+}
+
+static qboolean wired_inside( Clay_BoundingBox area, Clay_BoundingBox box ) {
+	float x = box.x + box.width * 0.5f, y = box.y + box.height * 0.5f;
+	return area.width > 0 && x >= area.x && x < area.x + area.width &&
+		y >= area.y && y < area.y + area.height;
+}
+
+static void wired_paint_command( const Clay_RenderCommand *source, float alpha, float dx, float dy, float scale, float inset ) {
+	Clay_RenderCommand cmd = *source;
+	Clay_BoundingBox *box = &cmd.boundingBox;
+	if ( scale != 1 ) {
+		box->x += (wired_motion.width * 0.5f - box->x) * (1 - scale);
+		box->y += (wired_motion.height * 0.5f - box->y) * (1 - scale);
+		box->width *= scale;
+		box->height *= scale;
+	}
+	box->x += dx;
+	box->y += dy;
+	wui_clay_dispatch_command( &cmd, alpha, scale, inset );
+}
+
+// Own text bytes across Clay arena resets. Never retain custom callbacks,
+// perspective owners or partial lists with unmatched scissor commands.
+static void wired_capture_page( wiredMenuPaint_t *page, Clay_RenderCommandArray cmds ) {
+	size_t used = 0;
+	int count = 0;
+	page->count = 0;
+	if ( cmds.length > ARRAY_LEN( page->commands ) ) return;
+	for ( int i = 0; i < cmds.length; ++i ) {
+		const Clay_RenderCommand *src = &cmds.internalArray[i];
+		if ( src->commandType == CLAY_RENDER_COMMAND_TYPE_CUSTOM ) continue;
+		if ( wui_clay_command_perspective_owner( src->userData ) ) return;
+		Clay_RenderCommand *dst = &page->commands[count++];
+		*dst = *src;
+		if ( dst->commandType == CLAY_RENDER_COMMAND_TYPE_TEXT ) {
+			Clay_StringSlice *s = &dst->renderData.text.stringContents;
+			if ( !s->chars || (size_t)s->length > sizeof( page->text ) - used ) return;
+			memcpy( page->text + used, s->chars, s->length );
+			s->chars = s->baseChars = page->text + used;
+			used += s->length;
+		}
+	}
+	page->count = count;
+}
+
+typedef struct {
+	Clay_BoundingBox box;
+	float alpha, x, y;
+} wiredEntrance_t;
+
+static void wired_paint_menu( const wiredMenuDef_t *menu, Clay_RenderCommandArray cmds ) {
+	unsigned now = cls.realtime;
+	wiredMenuPaint_t *page = &wired_pages[wired_motion.index];
+	wiredMenuPaint_t *old = &wired_pages[1 - wired_motion.index];
+	const wiredItemDef_t *focus = WiredUI_GetFocusedItem();
+	wiredEntrance_t entrances[24];
+	float idleOpacity = wired_idle_opacity();
+	int count = 0, rows = 0, cards = 0;
+	uint32_t focusId = 0;
+	Clay_BoundingBox focusBox = {0};
+	float press = 0;
+	Clay_BoundingBox zoom = {0};
+	page->content = (Clay_BoundingBox){0};
+	if ( wired_motion.intro && now - wired_motion.introStart >= WIRED_INTRO_MS )
+		wired_motion.intro = qfalse;
+	for ( int k = 0; k < wui_id_map_count; ++k ) {
+		const wiredItemDef_t *item = wui_id_map[k].item;
+		if ( wui_id_map[k].panel != menu ) continue;
+		Clay_BoundingBox box = { item->resolvedRect.x, item->resolvedRect.y, item->resolvedRect.w, item->resolvedRect.h };
+		if ( item == focus ) {
+			focusId = wui_id_map[k].clayId;
+			focusBox = box;
+			wired_focus_bounds( &wired_motion.focus, now,
+				!wired_reduce && item->motion == WIRED_MOTION_ROW ? WIRED_FOCUS_MS : 0,
+				&focusBox.x, &focusBox.y, &focusBox.width, &focusBox.height );
+			press = wired_tween( &wired_motion.press, WiredUI_ItemVisualState( menu, item ) == WUI_STATE_PRESSED,
+				now, wired_reduce ? 0 : WIRED_PRESS_MS );
+		}
+		if ( item->motion == WIRED_MOTION_CONTENT ) page->content = box;
+		if ( item->motion == WIRED_MOTION_ZOOM ) zoom = box;
+		if ( item->motion == WIRED_MOTION_SPINE && !wired_intro_seen ) {
+			wired_intro_seen = qtrue;
+			wired_title.visible = qfalse;
+			wired_motion.intro = !wired_reduce;
+			wired_motion.introStart = now;
+		}
+		if ( !wired_motion.intro || count >= ARRAY_LEN( entrances ) ) continue;
+		unsigned delay;
+		float x = 0, y = 0;
+		switch ( item->motion ) {
+		case WIRED_MOTION_ROW: delay = 130 + WIRED_STAGGER_MS * rows++; x = -0.012f; break;
+		case WIRED_MOTION_CARD: delay = 190 + 45 * cards++; x = 0.023f; break;
+		default: continue;
+		}
+		unsigned age = now - wired_motion.introStart;
+		float t = age < delay ? 0 : wired_progress( age - delay, 210 );
+		entrances[count++] = (wiredEntrance_t){ box, t, x * (1-t) * wired_motion.width, y * (1-t) * wired_motion.height };
+	}
+	qboolean tabs = page->content.width > 0 && old->content.width > 0;
+	if ( wired_motion.duration && tabs ) wired_motion.duration = WIRED_TAB_MS;
+	float t = wired_page_progress( now - wired_motion.change, wired_motion.duration );
+	float distance = tabs ? 0 : wired_motion.direction * wired_motion.width * 0.035f;
+	if ( t < 1 ) {
+		for ( int i = 0; i < old->count; ++i ) {
+			const Clay_RenderCommand *cmd = &old->commands[i];
+			if ( tabs && cmd->commandType != CLAY_RENDER_COMMAND_TYPE_SCISSOR_START &&
+				cmd->commandType != CLAY_RENDER_COMMAND_TYPE_SCISSOR_END &&
+				!wired_inside( old->content, cmd->boundingBox ) ) continue;
+			// Separate the two text runs at the midpoint to avoid double lettering.
+			float alpha = 1 - t;
+			if ( cmd->commandType == CLAY_RENDER_COMMAND_TYPE_TEXT ) alpha *= alpha;
+			wired_paint_command( cmd, alpha, -distance * t, 0, 1, 0 );
+		}
+	} else wired_motion.duration = 0;
+	if ( !wired_reduce ) wired_capture_page( page, cmds );
+	else page->count = 0;
+	float inset = !wired_reduce && zoom.width > 0 ? 0.045f - 0.031f * cosf( (now % 24000) * (2.0f * M_PI / 24000) ) : 0;
+	for ( int i = 0; i < cmds.length; ++i ) {
+		Clay_RenderCommand *cmd = &cmds.internalArray[i];
+		Clay_BoundingBox box = cmd->boundingBox;
+		float alpha = tabs && !wired_inside( page->content, box ) ? 1 : t;
+		alpha *= idleOpacity;
+		float x = distance * (1 - t), y = 0;
+		if ( cmd->commandType == CLAY_RENDER_COMMAND_TYPE_TEXT ) alpha *= alpha;
+		Clay_RenderCommand highlight;
+		if ( focusId && cmd->commandType == CLAY_RENDER_COMMAND_TYPE_RECTANGLE && cmd->id == focusId ) {
+			// Keep the capture, label, hit test and focus ring in layout coordinates.
+			highlight = *cmd;
+			highlight.boundingBox = focusBox;
+			cmd = &highlight;
+			alpha *= 1 - 0.25f * press;
+		}
+		float crop = cmd->commandType == CLAY_RENDER_COMMAND_TYPE_IMAGE && wired_inside( zoom, box ) ? inset : 0;
+		if ( wired_motion.intro && cmd->commandType == CLAY_RENDER_COMMAND_TYPE_BORDER &&
+			box.height >= wired_motion.height && cmd->renderData.border.width.left )
+			cmd->boundingBox.height *= wired_progress( now - wired_motion.introStart, 260 );
+		for ( int j = 0; j < count; ++j ) {
+			if ( !wired_inside( entrances[j].box, box ) ) continue;
+			alpha *= entrances[j].alpha;
+			x += entrances[j].x;
+			y += entrances[j].y;
+			break;
+		}
+		if ( x == 0 && y == 0 ) wui_clay_dispatch_command( cmd, alpha, 1, crop );
+		else wired_paint_command( cmd, alpha, x, y, 1, crop );
+	}
+}
+
 static void wui_clay_emit_modal_scrim( const wiredMenuDef_t *menu )
 {
 	vec4_t col;
-	if ( !menu || !menu->modal || menu->fullscreen ) return;
+	if ( !menu || !menu->modal || menu->layer != WUI_LAYER_POPUP ) return;
 	if ( !wui_compositor_emit_to_swapchain ) return;
-	/* ~55% black — enough to separate the dialog from the surface behind it
-	 * without hiding it, matching the vignette weight the fullscreen dialogs use. */
+	// Fullscreen popup roots also share the backdrop with the underlying menu.
 	col[0] = 0.0f;
 	col[1] = 0.0f;
 	col[2] = 0.0f;
-	col[3] = 0.55f;
+	col[3] = 0.55f * wired_popup_progress();
 	re.SetColor( col );
 	re.DrawStretchPic( 0.0f, 0.0f,
 		(float) cls.glconfig.vidWidth, (float) cls.glconfig.vidHeight,
@@ -6045,6 +6404,11 @@ static void wui_clay_resolve_layer_states( void )
 	 * scattered onOpen writes did. The attract wordmark hides on it. */
 	WiredUI_StateSetString( "ui_menuUp", top ? "1" : "0" );
 
+	// The poster and map captions share the menu scene. A demo or loading
+	// screen already owns its background and must never get this pass.
+	if ( !top && !isLoading && bg.attractVisible && clientActiveApp->state == CA_DISCONNECTED &&
+	     WiredAttract_IsActive() && !WiredAttract_IsDemoOverlayActive() )
+		bg.animatedVisible = qtrue;
 	wui_clay_menu_scrim  = bg.menuScrim;
 	wui_clay_scrim_drawn    = qfalse;
 	wui_clay_dropdown_drawn = qfalse;
@@ -6081,18 +6445,24 @@ static void wui_clay_dispatch_multidropdown( void )
 		s_wui_emit_menu  = "multidropdown";
 		s_wui_emit_layer = (int) WUI_LAYER_OVERLAY;
 		s_wui_emit_item  = NULL;
-		wui_compositor_panel_alpha = 1.0f;
 
 		Clay_BeginLayout();
 		wui_clay_emit_multidropdown();
 		ddCmds = Clay_EndLayout();
 
 		wui_scissor_depth = 0;
+		float t = wired_reduce ? 1 : wired_progress( cls.realtime - wired_motion.dropdownStart, WIRED_DROPDOWN_MS );
+		if ( t < 1 && ddCmds.length ) {
+			Clay_BoundingBox reveal = ddCmds.internalArray[0].boundingBox;
+			reveal.height *= t;
+			wui_clay_scissor_push( &reveal );
+		}
 		for ( j = 0; j < ddCmds.length; j++ ) {
 			Clay_RenderCommand *rc = Clay_RenderCommandArray_Get( &ddCmds, j );
 			if ( !rc ) continue;
-			wui_clay_dispatch_command( rc );
+			wired_paint_command( rc, t, 0, 0, 1, 0 );
 		}
+		if ( t < 1 && ddCmds.length ) wui_clay_scissor_pop();
 		if ( wui_scissor_depth > 0 && wui_compositor_emit_to_swapchain ) {
 			re.SetClipRegion( NULL );
 			wui_scissor_depth = 0;
@@ -6117,6 +6487,7 @@ void WiredUI_CompositorEmitFrame( void )
 	 * predicate. Asking here, once, is what replaces the old write-on-push
 	 * intent slot — there is no transition to miss because there is no
 	 * transition, only a fresh answer each frame. */
+	wired_reduce = wired_reduced_motion();
 	wui_clay_resolve_layer_states();
 
 	/* (1) Build the visible-panels list. This replaces the
@@ -6275,6 +6646,7 @@ void WiredUI_CompositorEmitFrame( void )
 	 * non-supersample case (1280 == 1280). Must run BEFORE Clay_BeginLayout below —
 	 * Clay_SetLayoutDimensions inside an open layout bracket would not re-resolve. */
 	WiredUI_ClayFrame( cls.glconfig.vidWidth, cls.glconfig.vidHeight );
+	wired_motion_frame();
 
 	/* (2c) Background layers, in a layout pass of their own, before any panel.
 	 *
@@ -6324,7 +6696,7 @@ void WiredUI_CompositorEmitFrame( void )
 		wui_scissor_depth = 0;
 		for ( j = 0; j < bgCmds.length; j++ ) {
 			Clay_RenderCommand *rc = Clay_RenderCommandArray_Get( &bgCmds, j );
-			if ( rc ) wui_clay_dispatch_command( rc );
+			if ( rc ) wui_clay_dispatch_command( rc, 1, 1, 0 );
 		}
 	}
 
@@ -6358,7 +6730,10 @@ void WiredUI_CompositorEmitFrame( void )
 			wui_scissor_depth = 0;
 			for ( k = 0; k < scrimCmds.length; k++ ) {
 				Clay_RenderCommand *rc = Clay_RenderCommandArray_Get( &scrimCmds, k );
-				if ( rc ) wui_clay_dispatch_command( rc );
+				if ( rc ) {
+					float fade = wired_reduce ? 1 : wired_progress( cls.realtime - wired_motion.change, WIRED_DIM_MS );
+					wired_paint_command( rc, fade, 0, 0, 1, 0 );
+				}
 			}
 		}
 
@@ -6369,9 +6744,7 @@ void WiredUI_CompositorEmitFrame( void )
 		s_wui_emit_layer = menu ? (int) menu->layer : -1;
 		s_wui_emit_item  = NULL;
 
-		/* Panel alpha — always 1.0 for now; a later change reads from the
-		 * per-menu fade state machine here. */
-		wui_compositor_panel_alpha = 1.0f;
+
 
 		/* (3a) Pointer state — feeds the global cursor; per-panel
 		 * localPointer differs only if the panel has a non-identity
@@ -6564,10 +6937,17 @@ void WiredUI_CompositorEmitFrame( void )
 
 		/* (3d) Dispatch render commands. */
 		wui_scissor_depth = 0;
-		for ( j = 0; j < cmds.length; j++ ) {
-			Clay_RenderCommand *rc = Clay_RenderCommandArray_Get( &cmds, j );
-			if ( !rc ) continue;
-			wui_clay_dispatch_command( rc );
+		if ( menu->layer == WUI_LAYER_MENU ) {
+			wired_paint_menu( menu, cmds );
+		} else {
+			qboolean reel = menu->layer == WUI_LAYER_BG_ATTRACT;
+			float t = reel ? wired_reel_opacity() : menu->layer == WUI_LAYER_POPUP ? wired_popup_progress() : 1;
+			float crop = reel && !Q_stricmp( menu->name, "attract_arena" ) ? wired_reel_crop() : 0;
+			for ( j = 0; j < cmds.length; ++j ) {
+				Clay_RenderCommand *rc = &cmds.internalArray[j];
+				if ( reel || t == 1 ) wui_clay_dispatch_command( rc, t, 1, crop );
+				else wired_paint_command( rc, t, 0, 0, 0.97f + 0.03f*t, 0 );
+			}
 		}
 
 #ifdef _DEBUG
@@ -6710,7 +7090,7 @@ qboolean WiredUI_CompositorMouseWheel( float deltaY )
 			char  sbuf[64];
 			float val, step;
 			WiredUI_StateGetString( hov->cvar, sbuf, sizeof( sbuf ) );
-			val  = atof( sbuf );
+			val  = sbuf[0] ? (float)atof( sbuf ) : hov->sliderData.defVal;
 			step = ( hov->sliderData.maxVal - hov->sliderData.minVal ) / 20.0f;
 			if ( step < 0.01f ) step = 0.01f;
 			if ( deltaY < 0.0f ) val += step;   /* MWHEELUP   -> increment */

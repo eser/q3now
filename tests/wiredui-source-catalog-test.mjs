@@ -51,6 +51,9 @@ for (const path of [
 ]) loaded.add(path);
 
 const failures = [];
+if (!/^\s*backdrop\s+animated\s*$/m.test(sources.get("ui/main.wui") ?? "")) {
+  failures.push("main must request the animated background without a wui_push override");
+}
 for (const path of loaded) {
   if (!sources.has(path)) failures.push(`manifest/system root does not exist: ${path}`);
 }

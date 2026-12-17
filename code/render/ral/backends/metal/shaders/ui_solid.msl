@@ -5,7 +5,9 @@
 #include "../../../../frontend/render_material_noise.h"
 
 using namespace metal;
+#include "../../../core/ral_ui_msdf.glsl"
 #include "../../../core/ral_sky_cube.glsl"
+#include "../../../core/ral_hybrid_light.glsl"
 #include "../../../core/ral_material_stage.glsl"
 
 struct UiVertexIn {
@@ -43,17 +45,11 @@ fragment float4 wired_ui_fragment(UiVertexOut in [[stage_in]],
     return image.sample(imageSampler, in.uv) * tint;
 }
 
-static float median3(float3 value) {
-    return max(min(value.r, value.g), min(max(value.r, value.g), value.b));
-}
-
 fragment float4 wired_ui_msdf_fragment(UiVertexOut in [[stage_in]],
                                        texture2d<float> image [[texture(0)]],
                                        sampler imageSampler [[sampler(0)]]) {
     float3 sampleValue = image.sample(imageSampler, in.uv).rgb;
-    float signedDistance = median3(sampleValue) - 0.5;
-    float screenWidth = max(fwidth(signedDistance), 1.0 / 1024.0);
-    float coverage = saturate(signedDistance / screenWidth + 0.5);
+    float coverage = wired_ui_coverage(sampleValue);
     return float4(wired_srgb_to_linear(in.color.rgb), in.color.a * coverage);
 }
 
@@ -223,10 +219,10 @@ static float menu_triangle_distance(float2 p, float radius) {
 
 fragment float4 wired_menu_bg_fragment(UiVertexOut in [[stage_in]],
                                         constant MenuBgParams& u [[buffer(0)]]) {
-    const float3 skyTopS = float3(0.227, 0.094, 0.031);
-    const float3 skyLowS = float3(0.102, 0.035, 0.020);
-    const float3 floorS = float3(0.055, 0.026, 0.016);
-    const float3 emberS = float3(0.957, 0.627, 0.227);
+    const float3 skyTopS = float3(0.102, 0.102, 0.141);
+    const float3 skyLowS = float3(0.071, 0.071, 0.094);
+    const float3 floorS = float3(0.047, 0.047, 0.063);
+    const float3 emberS = float3(0.784, 0.251, 0.188);
     const float3 starS = float3(0.784, 0.251, 0.188);
     float3 skyTop = wired_srgb_to_linear(skyTopS);
     float3 skyLow = wired_srgb_to_linear(skyLowS);
@@ -252,10 +248,14 @@ fragment float4 wired_menu_bg_fragment(UiVertexOut in [[stage_in]],
     float2 upperGlow = (glowUv - float2(0.5, 0.30)) * aspectScale;
     glow += 0.35 * exp(-dot(upperGlow, upperGlow) * 9.0);
     glow *= 0.85 + 0.15 * sin(u.time * 0.6);
-    color += ember * glow * 0.11;
+    color += ember * glow * 0.014;
 
-    float2 constellation = (uv + parallax) * aspectScale * 7.0;
+    // Match menubg.frag. Cell-local distances jump at neighborhood edges.
+    const float cells = 7.0;
+    float aa = cells / resolution.y;
+    float2 constellation = (uv + parallax) * aspectScale * cells;
     float2 cell = floor(constellation);
+    float2 center = menu_cell_point(cell, u);
     float2 local = fract(constellation);
     float lineCoverage = 0.0, pointCoverage = 0.0;
     for (int oy = -1; oy <= 1; ++oy) {
@@ -268,7 +268,6 @@ fragment float4 wired_menu_bg_fragment(UiVertexOut in [[stage_in]],
             float2 identity = menu_hash22(neighborCell + 3.17);
             float kind = floor(identity.x * 3.0);
             float alpha = 0.35 + 0.45 * identity.y;
-            float aa = fwidth(distance) + 1e-4;
             if (kind < 0.5) {
                 pointCoverage += alpha
                     * (1.0 - smoothstep(0.045 - aa, 0.045 + aa, distance));
@@ -281,13 +280,11 @@ fragment float4 wired_menu_bg_fragment(UiVertexOut in [[stage_in]],
                 pointCoverage += alpha * (1.0 - smoothstep(-aa, aa, bar));
             }
             if (ox != 0 || oy != 0) {
-                float2 center = menu_cell_point(cell, u);
                 float separation = length(neighbor - center);
                 float fade = 1.0 - smoothstep(0.55, 1.15, separation);
                 if (fade > 0.001) {
                     float lineDistance = menu_segment_distance(local, center, neighbor);
-                    float lineAa = fwidth(lineDistance) + 1e-4;
-                    lineCoverage += (1.0 - smoothstep(0.0, 0.006 + lineAa,
+                    lineCoverage += (1.0 - smoothstep(0.0, 0.006 + aa,
                                                      lineDistance)) * fade * 0.5;
                 }
             }
@@ -1142,6 +1139,8 @@ static inline float4 wired_world_out(float4 c) {
     return wired_trust_out ? float4(saturate(max(c.r, max(c.g, c.b))), 0.0, 0.0, saturate(c.a)) : c;
 }
 
+struct WiredShadowParams { float4 config; float4x4 cascade[3]; };
+
 fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
                                      texture2d<float> baseImage [[texture(0)]],
                                      texture2d<float> lightmapImage [[texture(1)]],
@@ -1181,6 +1180,8 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
                                      constant WorldMaterialParams &material [[buffer(0)]],
                                      constant WorldAtmosphereParams &atmosphere [[buffer(1)]],
                                      device const float4 *atmosphereArena [[buffer(2)]],
+                                     constant WiredShadowParams &shadows [[buffer(4)]],
+                                     depth2d_array<float, access::read> pointDepth [[texture(20)]],
 					 /* x near plane, yz viewport, w 1 = fog at the opaque scene depth
 					  * behind the fragment (translucent entity batches drawn after the
 					  * opaque scene), 0 = fog at the surface itself. */
@@ -1217,6 +1218,10 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         base = sky && (material.hasLightmap & 16u) != 0u
             ? baseImage.sample(baseSampler, baseUv, level(0.0))
             : baseImage.sample(baseSampler, baseUv);
+	if ((material.hasLocalIrradiance & 16u) != 0u) {
+		base.rgb *= mix(float3(1.0), wired_srgb_to_linear(material.entityColor.rgb), base.a);
+		base.a = 1.0;
+	}
 	if (primitiveBeam && material.stageProgram.x == 0u) {
 		float coverage = base.a * in.color.a;
 		float transmission = wired_atmosphere_sample(in, atmosphere, atmosphereArena).w;
@@ -1416,7 +1421,24 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		vertexColor = float3(1.0);
 	}
 	float3 directLighting = float3(0.0);
-	const float3 surfaceNormal = normalize(in.normal);
+	float3 surfaceNormal = normalize(in.normal);
+	const bool iqmPbr = (material.hasLocalIrradiance & 8u) != 0u;
+	float3 orm = float3(1.0,1.0,0.0);
+	if (iqmPbr) {
+		float3 dx = dfdx(in.worldPosition), dy = dfdy(in.worldPosition);
+		float2 du = dfdx(baseUv), dv = dfdy(baseUv);
+		float det = du.x*dv.y-du.y*dv.x;
+		float3 tangent = (dx*dv.y-dy*du.y)*sign(det);
+		tangent -= surfaceNormal*dot(surfaceNormal,tangent);
+		float3 mapped = stageImage6.sample(stageSampler6,baseUv).rgb*2.0-1.0;
+		orm = stageImage7.sample(stageSampler7,baseUv).rgb;
+		if (dot(tangent,tangent) > 1e-16) {
+			tangent = normalize(tangent);
+			float3 bitangent = cross(surfaceNormal,tangent);
+			bitangent *= -sign(dot(bitangent,(dy*du.x-dx*dv.x)*sign(det)));
+			surfaceNormal = normalize(tangent*mapped.x+bitangent*mapped.y+surfaceNormal*mapped.z);
+		}
+	}
 	const float3 viewDirection = normalize(atmosphere.eyeDensity.xyz
 		- in.worldPosition);
 	for (uint lightIndex = 0u;
@@ -1425,30 +1447,40 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 			material.directLightPositionRadius[lightIndex];
 		const float4 colorFalloff = material.directLightColorFalloff[lightIndex];
 		const float4 endLinear = material.directLightEndLinear[lightIndex];
-		float3 lightPosition = positionRadius.xyz;
-		if (endLinear.w > 0.5) {
-			const float3 segment = endLinear.xyz - positionRadius.xyz;
-			const float denominator = dot(segment, segment);
-			if (denominator > 1e-6) {
-				const float along = clamp(dot(in.worldPosition
-					- positionRadius.xyz, segment) / denominator, 0.0, 1.0);
-				lightPosition += segment * along;
-			}
+		if (endLinear.w == 0 && endLinear.x > 0) {
+			float4 q = wired_shadow_texel(in.worldPosition - positionRadius.xyz,
+				endLinear.x - 1.0f, float(shadows.config.x));
+			uint2 xy = uint2(q.xy);
+			uint layer = uint(q.z);
+			if (pointDepth.read(xy, layer) < q.w ||
+				(shadows.config.y > 0 && pointDepth.read(xy,24+layer) < q.w)) continue;
 		}
-		const float3 lightVector = lightPosition - in.worldPosition;
-		const float intensity = 1.0 - dot(lightVector, lightVector)
-			* colorFalloff.w;
-		if (intensity <= 0.0) continue;
-		const float3 lightDirection = normalize(lightVector);
-		const float diffuse = max(dot(surfaceNormal, lightDirection), 0.0);
-		const float specularResponse = max(dot(surfaceNormal,
-			normalize(lightDirection + viewDirection)), 0.0);
-		const float3 specular = pow(specularResponse, 10.0) * 0.2 * base.rgb;
-		directLighting += (base.rgb * diffuse + specular)
-			* colorFalloff.rgb * intensity;
+		directLighting += wired_surface_light(positionRadius, colorFalloff, endLinear,
+			in.worldPosition, surfaceNormal, viewDirection, base.rgb, iqmPbr ? orm : float3(-1.0));
 	}
     float3 lit = base.rgb * lighting * vertexColor
-		+ base.rgb * material.emissiveRadiance.rgb + directLighting;
+		+ base.rgb * material.emissiveRadiance.rgb;
+	if (iqmPbr) {
+		float3 f0 = mix(float3(0.04),base.rgb,orm.b);
+		float3 ambient = lighting, direct = float3(0.0);
+		float3 direction = float3(0.0);
+		if ((material.hasLocalIrradiance & 1u) != 0u) {
+			float3 luma = float3(0.2126,0.7152,0.0722);
+			direction = float3(dot(material.localSh[1].rgb,luma),dot(material.localSh[2].rgb,luma),
+				dot(material.localSh[3].rgb,luma));
+			ambient = max(material.localSh[0].rgb,float3(0.0));
+			float3 projected = max(material.localSh[1].rgb*surfaceNormal.x
+				+ material.localSh[2].rgb*surfaceNormal.y+material.localSh[3].rgb*surfaceNormal.z,float3(0.0));
+			if ((material.hasLocalIrradiance & 4u) != 0u) {
+				direct = wired_srgb_to_linear(saturate(ambient+projected));
+				ambient = wired_srgb_to_linear(saturate(ambient));
+				direct -= ambient;
+			} else direct = projected;
+		}
+		lit = (base.rgb*(1.0-orm.b)+f0*(1.0-orm.g*0.5))*ambient*orm.r;
+		if (dot(direction,direction)>1e-10)
+			lit += wired_iqm_brdf(surfaceNormal,viewDirection,normalize(direction),base.rgb,orm)*direct;
+	}
 	if (material.materialFactors.x >= 0.0) {
 		const float metallic = clamp(material.materialFactors.x, 0.0, 1.0);
 		const float roughness = clamp(material.materialFactors.y, 0.0, 1.0);
@@ -1474,6 +1506,18 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		// diffuse bounce from sky irradiance; environment is specular-only.
 		lit += specularIbl * occlusion;
 	}
+    if ((material.hasLightmap & 64u) != 0u && shadows.config.z > 0) {
+        for (uint c=0; c<3; ++c) {
+            float3 p = (shadows.cascade[c]*float4(in.worldPosition,1)).xyz;
+            if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0 || p.z >= 1) continue;
+            uint2 xy = uint2(float2(p.x,-p.y)*128.0f + 128.0f);
+            float z = p.z - (1.5f+float(c*c)*2.0f)/8192.0f;
+            if (pointDepth.read(xy,48+c) < z) lit *= 0.88f;
+            if (shadows.config.y > 0 && pointDepth.read(xy,51+c) < z) lit *= 0.48f;
+            break;
+        }
+    }
+    lit += directLighting;
     if ((material.hasLightmap & 4u) != 0u) {
         return wired_world_out(float4(lit, base.a));
     }
@@ -1606,4 +1650,9 @@ kernel void wired_taa_motion_compute(
     const float trust = saturate(mask.r);
     validity.write(float4((ok || object) ? trust : 0.0, 0.0, 0.0, 0.0), gid);
     reverseDepth.write(float4(rd, 0.0, 0.0, 0.0), gid);
+}
+
+vertex float4 wired_point_depth(uint i [[vertex_id]], device const float4 *vertices [[buffer(0)]],
+        constant float4x4 &projection [[buffer(1)]]) {
+    return projection * vertices[i];
 }

@@ -30,7 +30,7 @@ typedef struct {
 	void *sceneCompleteContext;
 	const uint32_t *materialTextureNames;
 	uint32_t materialTextureCount;
-	uint32_t atmosphereBufferName;
+	uint32_t atmosphereBufferName, pointDepthBufferName;
 	uint32_t physicalSkyTextureName;
 	uint32_t currentSkyIrradianceTextureName;
 	uint32_t previousSkyIrradianceTextureName;

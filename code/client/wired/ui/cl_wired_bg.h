@@ -2,18 +2,18 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 /*
-cl_wired_bg.h — Wired UI 6-layered background compositor extension
+cl_wired_bg.h — Wired UI layered background compositor extension
 
 Author-driven background composition: each container can request a
-subset of six layers (base/grid/scanlines/glow_rays/noise/vignette)
+subset of five layers (base/scanlines/glow_rays/noise/vignette)
 via the modder-facing `background "layered" effects "<flags>"` keyword.
 Compositor emit walks the active layer bitmask in painter's order and
 issues primitive draws into the surrounding Clay tree. Each layer is a
 fixed-shape pattern; modders cannot author new layer types — they
-opt-in to subsets of the canonical six.
+opt-in to subsets of the canonical five.
 
 Performance budget: aggregate per-frame ≤0.5ms on Tier 1 GPU. Most
-layers reduce to a handful of CLAY rectangles (grid lines, scanlines,
+layers reduce to a handful of CLAY rectangles (scanlines,
 corner glows, vignette gradient quads). Noise + scanlines pre-bake on
 first call; subsequent frames just re-issue the cached CLAY blocks.
 */
@@ -29,14 +29,13 @@ first call; subsequent frames just re-issue the cached CLAY blocks.
 
 // ── Layer bitmask ───────────────────────────────────────────────────
 #define WUI_BG_LAYER_BASE              0x001
-#define WUI_BG_LAYER_GRID              0x002
 #define WUI_BG_LAYER_SCANLINES         0x004
 #define WUI_BG_LAYER_GLOW_RAYS         0x008
 #define WUI_BG_LAYER_NOISE             0x010
 #define WUI_BG_LAYER_VIGNETTE          0x020
 
 /* v2 design DemoBackdrop layers — composable additive painter's order
- * after the legacy six. Per-layer renderers consume the 15.2-LANDED v2
+ * after the legacy five. Per-layer renderers consume the 15.2-LANDED v2
  * palette token values baked into the file-static colour table; the
  * dynamic mode/accent swap path stays as a future extension (current
  * cl_wired_palette overlay rewrites `_tokens.wui` for the parser but
@@ -55,7 +54,6 @@ first call; subsequent frames just re-issue the cached CLAY blocks.
 #define WUI_BG_MODIFIER_ANIMATED       0x2000
 
 #define WUI_BG_LAYER_ALL        ( WUI_BG_LAYER_BASE      \
-                                | WUI_BG_LAYER_GRID      \
                                 | WUI_BG_LAYER_SCANLINES \
                                 | WUI_BG_LAYER_GLOW_RAYS \
                                 | WUI_BG_LAYER_NOISE     \
@@ -88,7 +86,7 @@ typedef enum {
  * parent block. `xy_wh_pixels` is the viewport-pixel rect the background
  * covers (typically the menu's resolvedRect); `flags` selects layers
  * from the WUI_BG_LAYER_* bitmask. Sequential painter's order: base →
- * grid → scanlines → glow_rays → noise → vignette. */
+ * scanlines → glow_rays → noise → vignette. */
 void WUI_DrawBackgroundLayered( float x, float y, float w, float h, int flags );
 
 /* DIM intent overlay: a single dark alpha wash covering (x,y,w,h),
@@ -126,7 +124,7 @@ void WUI_SceneBackdropParams( float *outTime, float *outMouseX,
 void WiredUI_NotifyBgTransition( void );
 
 /* Parse a comma-or-plus separated flag string from the modder-facing
- * keyword (`"base+grid+scanlines+..."` or just `"full"`/`"minimal"`).
+ * keyword (`"base+scanlines+..."` or just `"full"`/`"minimal"`).
  * Returns the OR'd bitmask. Unknown flag names log SEV_WARN once. */
 int  WUI_BackgroundParseFlags( const char *spec );
 

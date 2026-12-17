@@ -285,7 +285,6 @@ typedef enum {
 #define UI_MAPS_SELECTION 256
 
 // Wired UI ownerdraw extensions (260+)
-#define UI_BACKGROUND_GRID 260          // horizontal scanline overlay for menu backgrounds
 #define UI_BACKGROUND_FULL 261          // full 3-layer background: base fill + radial glows + grid lines
 
 #define VOICECHAT_GETFLAG			"getflag"				// command someone to get the flag

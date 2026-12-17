@@ -13,7 +13,7 @@ const capability = (generation, status, reason = "") => Object.freeze({
 });
 
 export async function createRalWebGpuBrowserModule({ moduleFactory, gpu, canvas,
-    devicePixelRatio = () => 1, generation = 1, canvasIdentity = 1,
+    devicePixelRatio = () => 1, frameProbe, framesInFlight = 1, generation = 1, canvasIdentity = 1,
     displayMode = RAL_WEBGPU_BROWSER_DEFAULT_MODE } = {}) {
   if (typeof moduleFactory !== "function" || !canvas
       || !Number.isSafeInteger(generation) || generation <= 0
@@ -25,7 +25,7 @@ export async function createRalWebGpuBrowserModule({ moduleFactory, gpu, canvas,
     throw new TypeError("display mode must contain a positive integer extent");
   }
   canvas.width = width; canvas.height = height;
-  const host = createRalWebGpuBrowserHost({ gpu, canvas, devicePixelRatio });
+  const host = createRalWebGpuBrowserHost({ gpu, canvas, devicePixelRatio, frameProbe, framesInFlight });
 	const moduleLog = [];
 	const captureLog = (stream, value) => {
 		moduleLog.push(`${stream}: ${String(value ?? "")}`);

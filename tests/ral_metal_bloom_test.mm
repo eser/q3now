@@ -60,6 +60,45 @@ int main() {
                     }
                 }
             }
+            if (shape == 0) {
+                // Neutralize only red highlights near the center. A subsequent
+                // unmasked frame must recover the original extraction.
+                wiredFlashBloom_t flash = {{.5f,.5f,1,1},{0,1,1,1}};
+                float red[4], green[4];
+                // Toggle optical scatter for one frame and verify that the baseline returns.
+                for (unsigned i=0; i<4; ++i) {
+                    [scene replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0
+                        withBytes:input.data() bytesPerRow:w*8];
+                    id<MTLCommandBuffer> cb=[queue commandBuffer];
+                    CHECK(RalMetal_BloomEncode(bloom,cb,scene,&s,i ? nullptr : &flash, i == 2 ? 1.0f : 0.0f));
+                    [cb commit]; [cb waitUntilCompleted]; CHECK(cb.status==MTLCommandBufferStatusCompleted);
+                    [scene getBytes:output.data() bytesPerRow:w*8 fromRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0];
+                    unsigned center = (h/2*w + w/2)*4;
+                    red[i] = wired_half(output[center]); green[i] = wired_half(output[center+1]);
+                }
+                CHECK(red[1] > red[0] + .01f && green[1] == green[0]);
+                CHECK(red[2] > red[1] && green[2] > green[1]);
+                CHECK(red[3] == red[1] && green[3] == green[1]);
+            }
+            [scene release];
+        }
+        // One isolated highlight must not produce horizontal copies at wide resolutions.
+        {
+            constexpr unsigned w=2048, h=64;
+            id<MTLTexture> scene=wired_scene(device,w,h); CHECK(scene);
+            std::vector<uint16_t> pixels(w*h*4,0);
+            for (unsigned y=30;y<34;++y) for (unsigned x=1022;x<1026;++x)
+                for (unsigned ch=0;ch<3;++ch) pixels[(y*w+x)*4+ch]=0x4800;
+            [scene replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0
+                withBytes:pixels.data() bytesPerRow:w*8];
+            s={1u,2u,0u,.32f,.5f};
+            id<MTLCommandBuffer> cb=[queue commandBuffer];
+            CHECK(RalMetal_BloomEncode(bloom,cb,scene,&s,nullptr,1.0f));
+            [cb commit]; [cb waitUntilCompleted]; CHECK(cb.status==MTLCommandBufferStatusCompleted);
+            [scene getBytes:pixels.data() bytesPerRow:w*8 fromRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0];
+            CHECK(wired_half(pixels[(32*w+1028)*4]) > .01f);
+            for (unsigned x=0;x<w;++x) if (x<984 || x>=1064)
+                CHECK(wired_half(pixels[(32*w+x)*4+2]) < .0001f);
             [scene release];
         }
         /* Nonuniform, asymmetric bright patch: spread must stay near the source,

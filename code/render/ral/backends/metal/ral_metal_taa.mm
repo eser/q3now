@@ -210,7 +210,7 @@ bool RalMetal_TaaEncode(ralMetalTaa_t *s, id<MTLCommandBuffer> command, id<MTLTe
 			push.zNear = zNear; push.zFar = zNear * WIRED_TAA_FAR_SCALE;
 			push.depthAbsolute = WIRED_TAA_DEPTH_ABSOLUTE; push.depthRelative = WIRED_TAA_DEPTH_RELATIVE;
 			push.historyWeight = WIRED_TAA_HISTORY_WEIGHT;
-			push.historyReadIndex = frame->readIndex; push.qualityFlags = WIRED_TAA_QUALITY_FLAGS;
+			push.historyReadIndex = frame->readIndex; push.qualityFlags = WIRED_TAA_QUALITY_FLAGS | frame->flashMask;
 			id<MTLBuffer> args = c->resolveArgs[frame->readIndex];
 			e.label = @"wired.taa.resolve";
 			[e setComputePipelineState:s->resolve];

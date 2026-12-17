@@ -269,6 +269,14 @@ int main( void ) {
 	CHECK( RalWebGpu_WriteBuffer( layer, buffer, &bufferReceipt, 0u,
 		bufferBytes, sizeof( bufferBytes ), &write ) );
 	writeExact = write; CHECK( RalWebGpu_WriteReceiptExact( &write, &writeExact ) );
+	bufferBytes[sizeof( bufferBytes ) - 1u] = 1u;
+	CHECK( RalWebGpu_WriteBuffer( layer, buffer, &bufferReceipt, 0u,
+		bufferBytes, sizeof( bufferBytes ), &write ) );
+	CHECK( write.contentDigest != writeExact.contentDigest );
+	bufferBytes[sizeof( bufferBytes ) - 1u] = 0u;
+	CHECK( RalWebGpu_WriteBuffer( layer, buffer, &bufferReceipt, 0u,
+		bufferBytes, sizeof( bufferBytes ), &write ) );
+	CHECK( write.contentDigest == writeExact.contentDigest );
 	memset( &unchangedWrite, 0xa5, sizeof( unchangedWrite ) ); write = unchangedWrite;
 	host.failWrite = qtrue;
 	CHECK( !RalWebGpu_WriteBuffer( layer, buffer, &bufferReceipt, 0u,
@@ -289,7 +297,7 @@ int main( void ) {
 	CHECK( RalWebGpu_CreateTexture( layer, &textureDesc, &texture, &textureReceipt ) );
 	CHECK( RalWebGpu_WriteTexture( layer, texture, &textureReceipt, textureBytes,
 		sizeof( textureBytes ), 256u, 4u, &write ) );
-	CHECK( write.kind == RAL_WEBGPU_WRITE_TEXTURE && host.writeBufferCount == 1u );
+	CHECK( write.kind == RAL_WEBGPU_WRITE_TEXTURE && host.writeBufferCount == 3u );
 	{
 		ralWebGpuTextureDesc_t hdr = textureDesc;
 		ralWebGpuResource_t *target = NULL;

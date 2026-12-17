@@ -1,48 +1,4 @@
-// ingame.wui -- q3now In-Game ESC menu (Phase 5d canonical)
-//
-// Reached by pressing ESC during gameplay (parent of Phase 5b
-// addbots/removebots/callvote popups). Centered overlay — header
-// + a primary action stack + an "IN-MATCH" group that reaches the
-// mid-match sub-menus (team / orders / bots / server info / player).
-// ESC closes (resumes match).
-//
-// Legibility refactor (2026-07-05): over live gameplay the flat text buttons
-// were barely visible and there was no dim backing, so the menu read as "can't
-// get into it". Fix is purely visual: a subtle full-rect dim backdrop (plain
-// semi-transparent rect — NOT corner quads; cornerRadius is unimplemented in the
-// rect backend, which is why the old vignette was removed) + the shared
-// QW_BUTTON_BLOCK pill chrome on the primary actions.
-//
-// In-match tab bar (2026-07-06): mirrors Team Arena's ingame.menu tab strip —
-// the mid-match sub-menus (team.wui / teamorders.wui / addbots.wui /
-// removebots.wui / serverinfo.wui / playersettings.wui) already exist; the ESC
-// menu just needed to reach them. `open "<menuname>"` layers the sub-menu popup
-// over this one (same verb the existing Options/Call Vote rows use); the
-// sub-menu's own Close/Cancel pops back here. These live in a secondary
-// "IN-MATCH" group under the primary stack, laid out as a 2-column grid of
-// slimmer pills so the panel does not overflow 720p.
-//
-// Gametype gating (RESOLVED 2026-08-21 — the follow-up below was done).
-//
-// The old note deferred this because there was no menu-readable cvar for the
-// CURRENT in-match gametype: the client reads it into cgs.gametype from
-// CS_SERVERINFO, and gating on the local g_gametype would act on a stale value
-// on a remote-connect client. That gap is now filled — CG_ParseServerinfo
-// publishes `ui_isTeamGame` right where cgs.gametypeIsTeamGame is computed
-// (cg_servercmds.c), so it is authoritative for host and remote client alike and
-// re-published whenever serverinfo changes.
-//
-// Only TEAM ORDERS is gated. Join Team is NOT, and deliberately: team.wui also
-// offers Spectator and Auto Join, which are meaningful in FFA and Duel — it is
-// not a team-only control despite the name.
-//
-// The old note also worried that gating would wrongly HIDE a needed button.
-// `enableMode dim` does not hide: the button stays visible, renders greyed and
-// stops accepting input. "Inert but visible" was exactly the outcome that note
-// called acceptable, so the objection no longer applies.
-// The two rows are still hand-inlined (not QW_BUTTON_BLOCK) to sit in the
-// 2-column grid; the chrome is copied from QW_BUTTON_BLOCK so the language matches.
-
+// Match actions use the active serverinfo published by cgame.
 #include "ui/widgets/qw_button.wui"
 
 menuDef {
@@ -61,20 +17,6 @@ menuDef {
 		direction column
 		alignX center
 		alignY center
-		// Subtle full-rect dim backdrop over live gameplay so the centered panel
-		// reads as a real reachable menu. A PLAIN semi-transparent rect (0,0,0,0.55)
-		// — decoration, no border, no radius — NOT the old four corner quads
-		// (cornerRadius is unimplemented in the rect backend, which rendered them as
-		// hard opaque squares). It sits first so the panel + buttons draw over it.
-		itemDef {
-			name "dim_backdrop"
-			type 0
-			backcolor 0 0 0 0.55
-			decoration
-			visible 1
-			grow 0
-		}
-
 		// Panel hugs its content. The rect h is 0 so `height FIT` actually
 		// applies — authoring a non-zero rect h pins the box tall and makes FIT a
 		// no-op (known height-FIT trap). With h=0 the panel sizes to header +
@@ -86,14 +28,14 @@ menuDef {
 			direction column
 			padding 0.022 0.02
 			gap $spacing_md
-			background $panel
+			background $menu_surface
 			border 1px $lineBright
 			radius $radius_md
 			width PERCENT 0.30
 			height FIT
 
-			itemDef { name "header"    type 0 height FIT text "PAUSED" textalign 0 font $font_sans_bold 20 forecolor $accent letterspacing 3 decoration visible 1 grow 0 }
-			itemDef { name "subheader" type 0 height FIT text "Pick an action, or press ESC to resume." textalign 0 font $font_mono 10 forecolor $boneDim decoration visible 1 grow 0 }
+			itemDef { name "header"    type 0 height FIT text "Game menu" textalign 0 font $font_sans_medium 24 forecolor $accent decoration visible 1 grow 0 }
+			itemDef { name "subheader" type 0 height FIT text "Esc  Resume" textalign 0 font $font_mono 10 forecolor $menu_muted decoration visible 1 grow 0 }
 
 			itemDef {
 				name "form_content"
@@ -104,22 +46,32 @@ menuDef {
 				padding 0.006 0
 
 				QW_BUTTON_BLOCK("btn_resume",   "Resume",      $accent,  { close })
-				QW_BUTTON_BLOCK("btn_options",  "Options",     $bone,    { open "sound" scene })
-				QW_BUTTON_BLOCK("btn_callvote", "Call Vote",   $bone,    { open "callvote" dim })
-				QW_BUTTON_BLOCK("btn_leave",    "Leave Match", $boneDim, { exec "disconnect" })
-				QW_BUTTON_BLOCK("btn_quit",     "Quit",        $boneDim, { exec "quit" })
+				QW_BUTTON_BLOCK("btn_options",  "Settings",     $bone,    { open "sound" scene })
+				itemDef {
+					type container height FIT direction column
+					cvarTest "ui_localCampaign" showCvar { "1" }
+					QW_BUTTON_BLOCK("btn_save", "Save Game", $bone, { uiScript Campaign save ; close })
+				}
+				itemDef {
+					type container height FIT direction column
+					cvarTest "ui_localCampaign" hideCvar { "1" }
+					QW_BUTTON_BLOCK("btn_callvote", "Call Vote", $bone, { open "callvote" dim })
+				}
+				QW_BUTTON_BLOCK("btn_leave",    "Leave Game",  $menu_muted, { uiScript LeaveGame })
+				QW_BUTTON_BLOCK("btn_quit",     "Quit",        $menu_muted, { exec "quit" })
 			}
 
 			// ── IN-MATCH group ──────────────────────────────────────────────────
 			// Reaches the mid-match sub-menus that already exist. Laid out as a
 			// 2-column grid of slimmer (36px) pills so six actions fit without
 			// overflowing the panel. Pill chrome copied from QW_BUTTON_BLOCK
-			// ($lineBright fill / $boneDim border / $accent on hover) so the group
+			// ($lineBright fill / $menu_muted border / $accent on hover) so the group
 			// reads in the same visual language as the primary stack above.
-			itemDef { name "cat_inmatch" type 0 height FIT text "IN-MATCH" textalign 0 font $font_mono 10 forecolor $boneDim letterspacing 2 decoration visible 1 grow 0 }
+			itemDef { name "cat_inmatch" cvarTest "ui_localCampaign" hideCvar { "1" } type 0 height FIT text "IN-MATCH" textalign 0 font $font_mono 10 forecolor $menu_muted letterspacing 2 decoration visible 1 grow 0 }
 
 			itemDef {
 				name "inmatch_content"
+				cvarTest "ui_localCampaign" hideCvar { "1" }
 				type container
 				direction column
 				gap $spacing_sm
@@ -133,8 +85,8 @@ menuDef {
 					direction row
 					gap $spacing_sm
 					height FIT
-					itemDef { name "btn_team"    type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Join Team"   textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $accent backcolor $lineBright backcolor.active $accentWash border 1px $boneDim bordercolor.active $accent radius $radius_md grow 0 visible 1 action { open "team" dim } }
-					itemDef { name "btn_orders"  type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Team Orders" textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $accent backcolor $lineBright backcolor.active $accentWash border 1px $boneDim bordercolor.active $accent radius $radius_md grow 0 visible 1 cvarTest "ui_isTeamGame" enableCvar { "1" } enableMode dim action { open "teamorders" dim } }
+					itemDef { name "btn_team"    motion row type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Join Team"   textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $bone backcolor $menu_surface backcolor.active $accentWash border 1px $menu_edge bordercolor.active $accent radius $radius_md grow 0 visible 1 action { open "team" dim } }
+					itemDef { name "btn_orders"  motion row type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Team Orders" textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $bone backcolor $menu_surface backcolor.active $accentWash border 1px $menu_edge bordercolor.active $accent radius $radius_md grow 0 visible 1 cvarTest "ui_isTeamGame" enableCvar { "1" } enableMode dim action { open "teamorders" dim } }
 				}
 
 				// Row 2 — bot management (available in every gametype).
@@ -144,8 +96,8 @@ menuDef {
 					direction row
 					gap $spacing_sm
 					height FIT
-					itemDef { name "btn_addbot"    type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Add Bot"    textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $accent backcolor $lineBright backcolor.active $accentWash border 1px $boneDim bordercolor.active $accent radius $radius_md grow 0 visible 1 action { open "addbots" dim } }
-					itemDef { name "btn_removebot" type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Remove Bot" textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $accent backcolor $lineBright backcolor.active $accentWash border 1px $boneDim bordercolor.active $accent radius $radius_md grow 0 visible 1 action { open "removebots" dim } }
+					itemDef { name "btn_addbot"    motion row type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Add Bot"    textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $bone backcolor $menu_surface backcolor.active $accentWash border 1px $menu_edge bordercolor.active $accent radius $radius_md grow 0 visible 1 action { open "addbots" dim } }
+					itemDef { name "btn_removebot" motion row type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Remove Bot" textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $bone backcolor $menu_surface backcolor.active $accentWash border 1px $menu_edge bordercolor.active $accent radius $radius_md grow 0 visible 1 action { open "removebots" dim } }
 				}
 
 				// Row 3 — info / player (available in every gametype).
@@ -155,8 +107,8 @@ menuDef {
 					direction row
 					gap $spacing_sm
 					height FIT
-					itemDef { name "btn_serverinfo" type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Server Info"     textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $accent backcolor $lineBright backcolor.active $accentWash border 1px $boneDim bordercolor.active $accent radius $radius_md grow 0 visible 1 action { serverstatusopenconnected } }
-					itemDef { name "btn_player"     type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Player Settings" textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $accent backcolor $lineBright backcolor.active $accentWash border 1px $boneDim bordercolor.active $accent radius $radius_md grow 0 visible 1 action { open "playersettings" scene } }
+					itemDef { name "btn_serverinfo" motion row type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Server Info"     textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $bone backcolor $menu_surface backcolor.active $accentWash border 1px $menu_edge bordercolor.active $accent radius $radius_md grow 0 visible 1 action { serverstatusopenconnected } }
+					itemDef { name "btn_player"     motion row type 1 height FIXED 36px width PERCENT 0.5 alignX center alignY center padding 0 $spacing_sm text "Player Settings" textalign 1 font $font_sans_medium 13 forecolor $bone forecolor.active $bone backcolor $menu_surface backcolor.active $accentWash border 1px $menu_edge bordercolor.active $accent radius $radius_md grow 0 visible 1 action { open "playersettings" scene } }
 				}
 			}
 		}

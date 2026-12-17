@@ -7,7 +7,9 @@
 #include "../../../../core/ral_sky_cube.glsl"
 
 #include "ral_product_draw.glsl"
+#include "../../../../core/ral_hybrid_light.glsl"
 
+layout(set = 2, binding = 2, std430) readonly buffer PointDepth { vec4 config; mat4 cascade[3]; float data[]; } pointDepth;
 layout(set = 2, binding = 1, std140) uniform ProductMaterialFactors {
 	vec4 baseColor;
 	vec4 factors;
@@ -15,6 +17,7 @@ layout(set = 2, binding = 1, std140) uniform ProductMaterialFactors {
 	vec4 beamEndColor;
 	vec4 beamScaleOffset;
 	uvec4 beamFlags; // x: beam draw, y: MSDF text (the base texture is a multi-channel distance atlas), z: TAA coverage
+	vec4 directLights[12];
 } productMaterial;
 
 layout(set = 1, binding = 0) uniform texture2D baseTexture;
@@ -141,14 +144,33 @@ void wiredWriteTrust(vec4 sceneColor) {
 	else outCoverage = vec4(0.0);
 }
 
+vec3 wired_iqm_linear(vec3 c) {
+	return mix(pow((c+0.055)/1.055,vec3(2.4)),c/12.92,lessThanEqual(c,vec3(0.04045)));
+}
+
+// These pure functions also generate the WebGPU entity shader via generate_surface_light.mjs.
+vec3 wired_iqm_paint(vec4 texel, vec3 tint) {
+	return texel.rgb*mix(vec3(1.0),wired_iqm_linear(tint),texel.a);
+}
+
+vec3 wired_iqm_normal(vec3 n, vec3 mapped, vec3 dx, vec3 dy, vec2 du, vec2 dv) {
+	float orient = sign(du.x*dv.y-du.y*dv.x);
+	vec3 t = (dx*dv.y-dy*du.y)*orient;
+	t -= n*dot(n,t);
+	if (dot(t,t)<=1e-16) return n;
+	t = normalize(t);
+	vec3 b = cross(n,t);
+	b *= -sign(dot(b,(dy*du.x-dx*dv.x)*orient));
+	return normalize(t*mapped.x+b*mapped.y+n*mapped.z);
+}
+
+#include "iqm_light.glsl"
+#include "../../../../core/ral_ui_msdf.glsl"
+
 void main() {
 	vec4 base = texture(sampler2D(baseTexture, baseSampler), texCoord);
 	if (productMaterial.beamFlags.y != 0u) {
-		// MSDF text, as the Metal UI MSDF fragment: the median of the three channels is the signed distance; coverage is its
-		// screen-space anti-aliased step. The flag is per draw, so the derivative stays in uniform control flow.
-		float signedDistance = max(min(base.r, base.g), min(max(base.r, base.g), base.b)) - 0.5;
-		float screenWidth = max(fwidth(signedDistance), 1.0 / 1024.0);
-		base = vec4(1.0, 1.0, 1.0, clamp(signedDistance / screenWidth + 0.5, 0.0, 1.0));
+		base = vec4(1.0, 1.0, 1.0, wired_ui_coverage(base.rgb));
 	}
 	if (productMaterial.beamFlags.x != 0u) {
 		// Canonical beam.frag: interpolate authored colour first; apply
@@ -193,7 +215,11 @@ void main() {
 		return;
 	}
 	int alphaMode = int(productDraw.viewportAlpha.z + 0.5);
-	base *= productMaterial.baseColor;
+	uint iqmFlags = uint(productDraw.localSh[0].w);
+	if ((iqmFlags & 65536u) != 0u) {
+		vec3 tint = vec3(productDraw.localSh[1].w,productDraw.localSh[2].w,productDraw.localSh[3].w);
+		base = vec4(wired_iqm_paint(base,tint),1.0);
+	} else base *= productMaterial.baseColor;
 	if (alphaMode == 1 && base.a < productDraw.viewportAlpha.w) discard;
 	vec3 localSh = max(productDraw.localSh[0].rgb
 		+ productDraw.localSh[1].rgb * worldNormal.x
@@ -225,6 +251,20 @@ void main() {
 		? localSh : vec3(1.0);
 	vec3 lit = base.rgb * lighting * color.rgb
 		+ base.rgb * productDraw.emissiveRadiance.rgb;
+	vec3 surfaceNormal = normalize(worldNormal);
+	vec3 orm = vec3(-1.0);
+	if ((iqmFlags & 262144u) != 0u) {
+		if ((iqmFlags & 131072u) != 0u) {
+			vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
+			vec2 scale = vec2(0.5,1.0);
+			vec2 uv = fract(texCoord)*scale;
+			vec3 mapped = textureGrad(sampler2D(lightmapTexture,lightmapSampler),uv,du*scale,dv*scale).rgb*2.0-1.0;
+			orm = textureGrad(sampler2D(lightmapTexture,lightmapSampler),uv+vec2(0.5,0.0),du*scale,dv*scale).rgb;
+			surfaceNormal = wired_iqm_normal(surfaceNormal,mapped,dFdx(worldPosition),dFdy(worldPosition),du,dv);
+		}
+		lit = wired_iqm_light(base.rgb,iqmFlags,surfaceNormal,normalize(productDraw.viewOriginDrawSpace.xyz-worldPosition),
+			orm,productDraw.localSh[0].rgb,productDraw.localSh[1].rgb,productDraw.localSh[2].rgb,productDraw.localSh[3].rgb);
+	}
 	if (productMaterial.factors.x >= 0.0) {
 		float metallic = clamp(productMaterial.factors.x, 0.0, 1.0);
 		float roughness = clamp(productMaterial.factors.y, 0.0, 1.0);
@@ -251,10 +291,38 @@ void main() {
 		// contributes only the independent view-dependent reflection term.
 		lit += specularIbl * occlusion;
 	}
+	if (productDraw.viewOriginDrawSpace.w < 0.5 && pointDepth.config.z > 0.0) {
+		for (int c=0; c<3; ++c) {
+			vec3 p = (pointDepth.cascade[c]*vec4(worldPosition,1.0)).xyz;
+			if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0.0 || p.z >= 1.0) continue;
+			uvec2 xy = uvec2(vec2(p.x,-p.y)*128.0 + 128.0);
+			uint ix = (48u+uint(c))*65536u + xy.y*256u + xy.x;
+			float z = p.z - (1.5 + float(c*c)*2.0)/8192.0;
+			if (pointDepth.data[ix] < z) lit *= 0.88;
+			if (pointDepth.config.y > 0.0 && pointDepth.data[ix+196608u] < z) lit *= 0.48;
+			break;
+		}
+	}
+	if (productMaterial.directLights[0].w > 0.0) {
+		vec3 viewDir = normalize(productDraw.viewOriginDrawSpace.xyz - worldPosition);
+		vec3 n = surfaceNormal;
+		for (int i = 0; i < 12; i += 3) {
+			vec4 source = productMaterial.directLights[i];
+			if (source.w <= 0.0) break;
+			vec4 endpoint = productMaterial.directLights[i+2];
+			if (endpoint.w == 0.0 && endpoint.x > 0.0) {
+				vec2 q = wired_shadow_lookup(worldPosition-source.xyz, endpoint.x-1.0, pointDepth.config.x);
+				if (pointDepth.data[uint(q.x)] < q.y ||
+					(pointDepth.config.y > 0.0 && pointDepth.data[1572864u+uint(q.x)] < q.y)) continue;
+			}
+			lit += wired_surface_light(source, productMaterial.directLights[i+1],
+				productMaterial.directLights[i+2], worldPosition, n, viewDir, base.rgb, orm);
+		}
+	}
 	vec4 media = wired_atmosphere_sample();
 	lit = lit * media.w + ((alphaMode == 3 || alphaMode == 4) ? vec3(0.0) : media.rgb);
 	if (productDraw.viewOriginDrawSpace.w < 0.5)
 		lit = wired_display_visibility(lit);
-	outColor = vec4(lit, base.a * color.a);
+	outColor = vec4(lit, (iqmFlags & 65536u) != 0u ? 1.0 : base.a * color.a);
 	wiredWriteTrust(outColor);
 }

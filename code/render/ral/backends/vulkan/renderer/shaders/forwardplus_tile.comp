@@ -172,7 +172,7 @@ void main() {
 		// sphere around the segment midpoint with radius = lr + half-length.
 		vec3  center = lp;
 		float radius = lr;
-		if (lights[li].posRadius2.w != 0.0) {
+		if (lights[li].posRadius2.w > 0.5) {
 			vec3 lp2 = lights[li].posRadius2.xyz;
 			center = 0.5 * (lp + lp2);
 			radius = lr + 0.5 * length(lp2 - lp);

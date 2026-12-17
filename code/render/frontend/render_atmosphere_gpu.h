@@ -133,7 +133,7 @@ static inline qboolean RenderAtmosphereGpu_Build(const renderSubmissionState_t *
         renderAtmosphereLocalLightGpu_t *p=&out->lights[admitted++];
         memcpy(p->origin,v->origin,3*sizeof(float));p->origin[3]=v->intensity;
         memcpy(p->color,v->color,3*sizeof(float));p->color[3]=v->intensity>0 ? 1/(v->intensity*v->intensity) : 0;
-        memcpy(p->endpoint,v->end,3*sizeof(float));p->endpoint[3]=v->hasEnd ? 1 : 0;
+        memcpy(p->endpoint,v->end,3*sizeof(float));p->endpoint[3]=v->coneCode < 0 ? v->coneCode : v->hasEnd ? 1 : 0;
     }
     return admitted==plan->admittedLightCount ? qtrue : qfalse;
 }

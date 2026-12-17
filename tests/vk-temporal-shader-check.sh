@@ -24,9 +24,14 @@ awk 'NR==1 { print; print "#extension GL_GOOGLE_include_directive : require"; ne
 glslangValidator -S vert -V -DUSE_TX1 -DUSE_TEMPORAL_MOTION -o "$tmp/v.spv" "$shader_dir/gen_vert.tmpl" >/dev/null
 glslangValidator -I"$shader_dir" -S frag -V -DUSE_TX1 -DUSE_TEMPORAL_MOTION -o "$tmp/f.spv" "$tmp/gen_frag.glsl" >/dev/null
 glslangValidator -I"$shader_dir" -S frag -V -DUSE_TX1 -DUSE_TEMPORAL_MOTION -DUSE_TEMPORAL_INVALIDATE -o "$tmp/i.spv" "$tmp/gen_frag.glsl" >/dev/null
-glslangValidator -S frag -V -DUSE_TEMPORAL_INVALIDATE -o "$tmp/q.spv" "$shader_dir/iqm_skinning.frag" >/dev/null
+awk '{ print } /^#version/ { print "#extension GL_GOOGLE_include_directive : require" }' \
+	"$shader_dir/iqm_skinning.frag" > "$tmp/iqm_skinning.glsl"
+glslangValidator -I"$shader_dir" -S frag -V -DUSE_TEMPORAL_INVALIDATE -o "$tmp/q.spv" "$tmp/iqm_skinning.glsl" >/dev/null
 for spv in "$tmp"/*.spv; do spirv-val "$spv"; spirv-dis "$spv" -o "$spv.dis"; done
 vert="$tmp/v.spv.dis"; frag="$tmp/f.spv.dis"; inv="$tmp/i.spv.dis"; iqm="$tmp/q.spv.dis"
+# Fragment lights share the dynamic bone item. The twelve vec4s start
+# immediately after 384 bone rows, MVP and four grid vectors.
+grep -Eq 'OpMemberDecorate %CharacterLights 6 Offset 6272' "$iqm"
 grep -Eq 'OpDecorate %_runtimearr_TemporalPayloadRecord[^ ]* ArrayStride 144' "$vert"
 grep -Eq '%_runtimearr_TemporalPayloadRecord[^ ]* = OpTypeRuntimeArray %TemporalPayloadRecord[^ ]*' "$vert"
 grep -Eq 'OpMemberDecorate %TemporalPayloadRecord[^ ]* 0 Offset 0' "$vert"

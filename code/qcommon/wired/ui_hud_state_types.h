@@ -122,7 +122,7 @@ typedef struct {
 	int         warmup, levelStartTime;
 	qboolean    showScores, demoPlayback, intermission;
 	qboolean    connectionInterrupted; // client commands fell past CMD_BACKUP without ack
-	qboolean    hud2DHidden;           // cg_draw2D == 0: hide WiredUI HUD as well as legacy 2D
+	qboolean    hudHidden;             // cg_drawHUD == 0: hide WiredUI HUD as well as legacy 2D
 	qboolean    sceneHudHidden;        // cinematic director active + HUD off: hide the whole game HUD
 
 	// team

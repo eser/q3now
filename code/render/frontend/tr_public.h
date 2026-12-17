@@ -19,7 +19,30 @@ typedef struct mapFile_s mapFile_t;
  * (wired.x64). The renderer DLL only sees the opaque pointer. */
 typedef struct arena_s arena_t;
 
-#define	REF_API_VERSION		32	/* exact renderer-world content identity query */
+#define WIRED_LIGHT_LIMIT 512
+typedef struct {
+	float pos[3], color[3], power;
+} wiredStaticLight_t;
+
+typedef struct {
+	int x, y, width, height;
+	float fovX, fovY;
+	vec3_t origin, axis[3];
+} wiredLightView_t;
+
+typedef struct {
+	wiredLightView_t view;
+	char path[MAX_QPATH];
+	int count, pending;
+	byte deleted[WIRED_LIGHT_LIMIT];
+	wiredStaticLight_t lights[WIRED_LIGHT_LIMIT];
+} wiredLightSnapshot_t;
+
+typedef enum {
+	WIRED_FRAME_CURRENT, WIRED_FRAME_SUBMITTED, WIRED_FRAME_PRESENT_REQUESTED
+} wiredFrameStage_t;
+
+#define	REF_API_VERSION		38	/* measured presentation cadence */
 
 #define REF_UI_TRANSFORM_SCHEMA_VERSION 1u
 typedef struct {
@@ -332,7 +355,15 @@ typedef struct {
 	qboolean (*UnloadWorld)( int worldIndex );
 	int (*ResidentWorldCount)( void );
 	qboolean (*WorldContentIdentity)( int worldIndex, uint64_t *outIdentity );
+	void (*AddHybridLightToScene)( const wiredHybridLight_t *light );
 
+	// Optional synchronous editor access. No references into renderer storage escape.
+	qboolean (*LightEditor)( wiredLightSnapshot_t *out, int argc, const char *const *argv );
+
+	/* Poll the oldest in-flight slot without consuming its completion.
+	 * -1 unknown, 0 ready, 1 GPU work still outstanding. */
+	/* Nonblocking. Return presentation delay and cadence in microseconds, zero if unavailable. */
+	int (*FrameBacklog)( uint32_t *displayDelayUs, uint32_t *cadenceUs );
 } refexport_t;
 
 //
@@ -512,6 +543,9 @@ typedef struct {
 	void *(*WorldLevelAlloc)( int worldIndex, size_t size, size_t alignment );
 	size_t (*WorldLevelUsed)( int worldIndex );
 
+	/* Main thread only. Capture the ID before asynchronous renderer work.
+	 * Present records the CPU handoff, never physical display time. */
+	uint64_t (*FrameStage)( uint64_t id, wiredFrameStage_t stage );
 } refimport_t;
 
 extern	refimport_t	ri;

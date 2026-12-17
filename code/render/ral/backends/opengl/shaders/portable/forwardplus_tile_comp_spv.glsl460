@@ -152,7 +152,7 @@ void main()
         }
         vec3 center = lp;
         float radius = lr;
-        if (_419.lights[li].posRadius2.w != 0.0)
+        if (_419.lights[li].posRadius2.w > 0.5)
         {
             vec3 lp2 = _419.lights[li].posRadius2.xyz;
             center = (lp + lp2) * 0.5;

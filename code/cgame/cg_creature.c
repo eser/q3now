@@ -187,6 +187,7 @@ void CG_Creature( centity_t *cent ) {
 
 	CG_CharacterMesh( cent, &body, ci->bodyModel,
 		ci->bodyShader, ci->bodyShader ? 0 : ci->bodySkin,
+		ci->iqmSegmented ? ci->skinHandle : 0,
 		frame, oldframe, backlerp, axis,
 		0 /*renderfx*/, 0 /*alpha*/, TEAM_FREE,
 		REF_ENTITY_MOTION_ROLE_CREATURE_BODY );

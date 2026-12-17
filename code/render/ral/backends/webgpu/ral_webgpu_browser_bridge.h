@@ -82,6 +82,12 @@ qboolean RalWebGpu_BrowserBridgeBeginLensVisibility(
 ralWebGpuAsyncStatus_t RalWebGpu_BrowserBridgePollLensVisibility(
 	ralWebGpuBrowserBridge_t *bridge, uint64_t scope, uint64_t frame,
 	uintptr_t query, float values[RAL_WEBGPU_BROWSER_LENS_SOURCE_LIMIT] );
+qboolean RalWebGpu_BrowserBridgePointDepth(ralWebGpuBrowserBridge_t *bridge,
+		uintptr_t materials, uintptr_t entities, uint64_t world, const void *vertices,
+		uint32_t vertexCount, const uint32_t *indices, uint32_t indexCount,
+		const void *faces, uint32_t faceCount, uint32_t edge,
+		const void *posed, uint32_t posedCount, const uint32_t *elements, uint32_t elementCount);
+
 qboolean RalWebGpu_BrowserBridgeResetLensVisibility(
 	ralWebGpuBrowserBridge_t *bridge, uint64_t scope );
 void RalWebGpu_BrowserBridgeReleaseLensVisibility(

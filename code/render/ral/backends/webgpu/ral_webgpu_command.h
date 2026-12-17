@@ -75,6 +75,7 @@ typedef struct {
 	uintptr_t indexBufferIdentity;
 	uintptr_t textureIdentity;
 	uintptr_t secondaryTextureIdentity;
+	uintptr_t layerTextureIdentity;
 	uintptr_t samplerIdentity;
 	qboolean textured;
 	uint32_t firstIndex;

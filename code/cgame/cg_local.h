@@ -148,7 +148,8 @@ typedef struct {
 	animation_t *animation;
 	int			 animationTime; // time when the first frame of the animation will be exact
 #if FEAT_SPEED_SCALING
-	int clock; // virtual clock advances at frametime * speedScale
+	int clock; // whole milliseconds of scaled animation time
+	float clockFraction; // carry sub-millisecond motion across draws
 #endif
 } lerpFrame_t;
 
@@ -442,6 +443,8 @@ typedef struct {
 	sfxHandle_t footstepSounds[FOOTSTEP_TOTAL][4];
 
 #if FEAT_IQM
+	qboolean  iqmPaintable;
+	qboolean  iqmSegmented; // separate lower, upper and head meshes in one rig
 	qboolean  iqmModel;	  // true if using body.iqm single-mesh
 	qhandle_t bodyModel;  // body.iqm model handle
 	qhandle_t bodySkin;	  // body.iqm skin handle
@@ -1353,7 +1356,7 @@ extern vmCvar_t cg_crosshairSize;
 extern vmCvar_t cg_crosshairAlpha;
 extern vmCvar_t cg_crosshairHealth;
 extern vmCvar_t cg_crosshairColor;
-extern vmCvar_t cg_draw2D;
+extern vmCvar_t cg_drawHUD;
 extern vmCvar_t cg_animSpeed;
 extern vmCvar_t cg_debugAnim;
 extern vmCvar_t cg_debugPosition;
@@ -1398,6 +1401,9 @@ extern vmCvar_t cg_teamChatTime;
 extern vmCvar_t cg_teamChatHeight;
 extern vmCvar_t cg_stats;
 extern vmCvar_t cg_forceSameCharacter;
+extern vmCvar_t cg_visorIQM;
+extern vmCvar_t cg_playerTint, cg_teamTint[TEAM_NUM_TEAMS];
+void wired_reload_visor( void );
 extern vmCvar_t cg_buildScript;
 extern vmCvar_t cg_paused;
 extern vmCvar_t cg_blood;
@@ -1671,7 +1677,7 @@ void CG_NewClientInfo( int clientNum );
 // creature body path share this exact geometry. alpha is written to shaderRGBA[3] only
 // when renderfx carries RF_FORCE_ENT_ALPHA.
 void CG_CharacterMesh( centity_t *cent, refEntity_t *body, qhandle_t hModel, qhandle_t customShader,
-					   qhandle_t customSkin, int frame, int oldframe, float backlerp, vec3_t axis[3], int renderfx,
+					   qhandle_t customSkin, qhandle_t characterSkin, int frame, int oldframe, float backlerp, vec3_t axis[3], int renderfx,
 					   int alpha, int team, refEntityMotionRole_t temporalRole );
 #endif
 

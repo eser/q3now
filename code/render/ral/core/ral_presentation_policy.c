@@ -6,6 +6,25 @@
 #include <limits.h>
 #include <string.h>
 
+qboolean wired_ral_present_due( ralPresentCadence_t *clock, uint64_t generation,
+	uint64_t nowUs, uint32_t hz )
+{
+	const uint64_t elapsed = nowUs - clock->lastUs;
+	const qboolean restart = !hz || hz != clock->hz || generation != clock->generation
+		|| elapsed >= 1000000u;
+	clock->lastUs = nowUs;
+	clock->generation = generation;
+	clock->hz = hz;
+	if ( restart ) {
+		clock->phase = 0;
+		return qtrue;
+	}
+	/* Carry fractional periods, discarding missed ticks after a stall. */
+	const uint64_t phase = clock->phase + elapsed * hz;
+	clock->phase = (uint32_t)( phase % 1000000u );
+	return phase >= 1000000u ? qtrue : qfalse;
+}
+
 static qboolean BoolValid( qboolean value ) {
 	return value == qfalse || value == qtrue ? qtrue : qfalse;
 }
@@ -211,3 +230,131 @@ qboolean Ral_PresentationPolicyReceiptExact(
 		&& a->allowTearingWhenLate == b->allowTearingWhenLate
 		&& a->preferVrr == b->preferVrr ? qtrue : qfalse;
 }
+
+#if defined(__APPLE__) || (defined(__linux__) && !defined(__EMSCRIPTEN__))
+#include <pthread.h>
+#ifdef __APPLE__
+#include <pthread/qos.h>
+#endif
+#include <stdlib.h>
+
+struct wired_ral_present_worker_s {
+	pthread_t thread;
+	pthread_mutex_t lock;
+	pthread_cond_t changed;
+	ralBackend_t *backend;
+	wired_ral_present_fn present;
+	ralSwapchain_t *chain;
+	ralSemaphore_t *ready;
+	uint32_t index;
+	ralResult_t result;
+	qboolean busy, stop;
+};
+
+static void *wired_ral_present_loop( void *arg ) {
+	wired_ral_present_worker_t *w = arg;
+#ifdef __APPLE__
+	/* The producer polls instead of blocking, so priority does not
+	 * propagate through a waiting caller. Match the interactive client
+	 * on this worker only. Keep the inherited policy on failure. */
+	(void)pthread_set_qos_class_self_np( QOS_CLASS_USER_INTERACTIVE, 0 );
+#endif
+	pthread_mutex_lock( &w->lock );
+	for (;;) {
+		while ( !w->busy && !w->stop )
+			pthread_cond_wait( &w->changed, &w->lock );
+		if ( w->stop ) break;
+		ralPresentInfo_t info = {0};
+		info.numSwapchains = info.numWaitSemaphores = 1;
+		info.swapchains = &w->chain;
+		info.imageIndices = &w->index;
+		info.waitSemaphores = &w->ready;
+		pthread_mutex_unlock( &w->lock );
+		ralResult_t result = w->present( w->backend, &info );
+		pthread_mutex_lock( &w->lock );
+		w->result = result;
+		w->busy = qfalse;
+		pthread_cond_broadcast( &w->changed );
+	}
+	pthread_mutex_unlock( &w->lock );
+	return NULL;
+}
+
+wired_ral_present_worker_t *wired_ral_present_start( ralBackend_t *backend, wired_ral_present_fn fn ) {
+	if ( !backend || !fn ) return NULL;
+	wired_ral_present_worker_t *w = calloc( 1, sizeof(*w) );
+	if ( !w ) return NULL;
+	w->backend = backend;
+	w->present = fn;
+	w->result = ralSuccess;
+	if ( pthread_mutex_init( &w->lock, NULL ) ) goto fail;
+	if ( pthread_cond_init( &w->changed, NULL ) ) goto mutex;
+	if ( !pthread_create( &w->thread, NULL, wired_ral_present_loop, w ) ) return w;
+	pthread_cond_destroy( &w->changed );
+mutex:
+	pthread_mutex_destroy( &w->lock );
+fail:
+	free( w );
+	return NULL;
+}
+
+qboolean wired_ral_present_send( wired_ral_present_worker_t *w, const ralPresentInfo_t *info ) {
+	if ( !w || !info || info->numSwapchains != 1 || info->numWaitSemaphores != 1
+		|| !info->swapchains || !info->imageIndices || !info->waitSemaphores
+		|| !info->swapchains[0] || !info->waitSemaphores[0] ) return qfalse;
+	pthread_mutex_lock( &w->lock );
+	qboolean accept = !w->busy && !w->stop && w->result == ralSuccess;
+	if ( accept ) {
+		w->chain = info->swapchains[0];
+		w->ready = info->waitSemaphores[0];
+		w->index = info->imageIndices[0];
+		w->busy = qtrue;
+		pthread_cond_signal( &w->changed );
+	}
+	pthread_mutex_unlock( &w->lock );
+	return accept;
+}
+
+qboolean wired_ral_present_poll( wired_ral_present_worker_t *w, qboolean wait, ralResult_t *result ) {
+	if ( !w ) {
+		if ( result ) *result = ralSuccess;
+		return qtrue;
+	}
+	pthread_mutex_lock( &w->lock );
+	while ( wait && w->busy ) pthread_cond_wait( &w->changed, &w->lock );
+	qboolean ready = !w->busy;
+	if ( ready && result ) {
+		*result = w->result;
+		w->result = ralSuccess;
+	}
+	pthread_mutex_unlock( &w->lock );
+	return ready;
+}
+
+void wired_ral_present_drain( wired_ral_present_worker_t *w ) {
+	wired_ral_present_poll( w, qtrue, NULL );
+}
+
+void wired_ral_present_stop( wired_ral_present_worker_t *w ) {
+	if ( !w ) return;
+	wired_ral_present_drain( w );
+	pthread_mutex_lock( &w->lock );
+	w->stop = qtrue;
+	pthread_cond_signal( &w->changed );
+	pthread_mutex_unlock( &w->lock );
+	pthread_join( w->thread, NULL );
+	pthread_cond_destroy( &w->changed );
+	pthread_mutex_destroy( &w->lock );
+	free( w );
+}
+#else
+wired_ral_present_worker_t *wired_ral_present_start( ralBackend_t *b, wired_ral_present_fn f ) { (void)b; (void)f; return NULL; }
+qboolean wired_ral_present_send( wired_ral_present_worker_t *w, const ralPresentInfo_t *i ) { (void)w; (void)i; return qfalse; }
+qboolean wired_ral_present_poll( wired_ral_present_worker_t *w, qboolean wait, ralResult_t *r ) {
+	(void)w; (void)wait;
+	if ( r ) *r = ralSuccess;
+	return qtrue;
+}
+void wired_ral_present_drain( wired_ral_present_worker_t *w ) { (void)w; }
+void wired_ral_present_stop( wired_ral_present_worker_t *w ) { (void)w; }
+#endif

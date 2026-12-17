@@ -10,10 +10,22 @@ constant float threshold_tmp [[function_constant(3)]];
 constant float threshold = is_function_constant_defined(threshold_tmp) ? threshold_tmp : 0.319999992847442626953125;
 constant bool _51 = (extract_mode == 2);
 
+struct FlashBloomBlock
+{
+    float4 exposure[4];
+    float4 centerScale;
+    float4 tintPower;
+};
+
 struct spvDescriptorSetBuffer0
 {
     texture2d<float> texture0 [[id(0)]];
     sampler texture0Smplr [[id(1)]];
+};
+
+struct spvDescriptorSetBuffer2
+{
+    constant FlashBloomBlock* fx [[id(0)]];
 };
 
 struct main0_out
@@ -26,7 +38,7 @@ struct main0_in
     float2 frag_tex_coord [[user(locn0)]];
 };
 
-fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]])
+fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], const device spvDescriptorSetBuffer2& spvDescriptorSet2 [[buffer(2)]])
 {
     main0_out out = {};
     float3 base = spvDescriptorSet0.texture0.sample(spvDescriptorSet0.texture0Smplr, in.frag_tex_coord).xyz;
@@ -49,6 +61,12 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         {
             excess = fast::max(base - float3(threshold), float3(0.0));
         }
+    }
+    if ((*spvDescriptorSet2.fx).centerScale.z > 0.0)
+    {
+        float2 d = (in.frag_tex_coord - (*spvDescriptorSet2.fx).centerScale.xy) * (*spvDescriptorSet2.fx).centerScale.zw;
+        float mask = powr(fast::max(1.0 - dot(d, d), 0.0), (*spvDescriptorSet2.fx).tintPower.w);
+        excess *= mix(float3(1.0), (*spvDescriptorSet2.fx).tintPower.xyz, float3(mask));
     }
     out.out_color = float4(excess, 1.0);
     return out;

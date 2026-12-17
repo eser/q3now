@@ -113,7 +113,7 @@ typedef enum {
 	RAL_FORMAT_R16_SFLOAT,
 	RAL_FORMAT_R16G16_SFLOAT,
 	RAL_FORMAT_R16G16B16A16_SFLOAT,      // FP16 — scRGB swapchain / HDR offscreen
-	RAL_FORMAT_R16G16B16A16_UNORM,       // 16-bit UNORM — clamped HDR offscreen (r_hdr 2 fallback)
+	RAL_FORMAT_R16G16B16A16_UNORM,       // 16-bit unsigned normalized RGBA
 	RAL_FORMAT_R11G11B10_UFLOAT,         // packed HDR offscreen
 	RAL_FORMAT_R32_SFLOAT,
 	RAL_FORMAT_R32G32_SFLOAT,            // vec2 texcoord vertex attribute

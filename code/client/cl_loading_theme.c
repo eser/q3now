@@ -12,7 +12,6 @@ clLoadingTheme_t cl_loadingTheme;
 //   primary = background radial gradient center
 //   secondary = background radial gradient edge
 //   accent = progress bars, wireframe, text accents
-//   grid = accent at 10% opacity
 //
 // v1→v2 colour migration, 2026-08-17.
 //
@@ -191,8 +190,7 @@ mapArchetype_t CL_DetectArchetype( const clMapInfo_t *info ) {
 CL_ApplyLoadingTheme
 
 Detect the archetype for the current map and fill cl_loadingTheme
-with the corresponding color palette.  Grid color is derived from
-the accent color at 10 % opacity.
+with the corresponding color palette.
 =================
 */
 void CL_ApplyLoadingTheme( const clMapInfo_t *info ) {
@@ -217,12 +215,4 @@ void CL_ApplyLoadingTheme( const clMapInfo_t *info ) {
 	cl_loading_token_rgb( archetypeAccentToken[arch], cl_loadingTheme.accentColor );
 
 
-	/* grid = accent color at 10 % opacity. Derived from the RESOLVED accent
-	 * above, not from pal->accentColor — the latter is only the pre-token
-	 * fallback, so sourcing it here would peg the grid to the baked literal
-	 * while the accent itself followed the theme. */
-	cl_loadingTheme.gridColor[0] = cl_loadingTheme.accentColor[0];
-	cl_loadingTheme.gridColor[1] = cl_loadingTheme.accentColor[1];
-	cl_loadingTheme.gridColor[2] = cl_loadingTheme.accentColor[2];
-	cl_loadingTheme.gridColor[3] = 0.10f;
 }

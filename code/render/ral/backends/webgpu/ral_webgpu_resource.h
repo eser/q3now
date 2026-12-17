@@ -63,6 +63,8 @@ typedef struct {
 	qboolean linearMagnification;
 	qboolean linearMipmapping;
 	qboolean clampToEdge;
+	uint32_t maxAnisotropy; /* 0 and 1 both disable anisotropy. */
+	qboolean baseLevelOnly;
 } ralWebGpuSamplerDesc_t;
 
 typedef struct {

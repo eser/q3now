@@ -208,6 +208,7 @@ float CorrectAlpha(float threshold, float alpha, vec2 tc)
 // Precise piecewise sRGB <-> linear conversion — shared single source of truth
 // with gen_frag (the inline duplicate retired now that compile.mjs supports
 // #include).
+#include "../../../../core/ral_hybrid_light.glsl"
 #include "colorspace.glsl"
 
 #include "advanced_fog.glsl"
@@ -338,7 +339,7 @@ void main() {
 
 #ifdef USE_LINE
 	// project fragment on light vector
-	float scale = clamp( dot( -L.xyz, lightVector.xyz ) * lightVector.w, 0.0, 1.0 );
+	float scale = lightVector.w < 0.0 ? 0.0 : clamp( dot( -L.xyz, lightVector.xyz ) * lightVector.w, 0.0, 1.0 );
 	vec4 LL = lightVector * scale + L;
 
 	vec3 nL = normalize(LL.xyz); // normalized light vector
@@ -356,6 +357,14 @@ void main() {
 
 	if (intensFactor <= 0.0)
 		discard;
+#ifdef USE_LINE
+	float spill = 0.0;
+	if (lightVector.w < 0.0) {
+		vec2 weights = wired_hybrid_light(lightVector.w, lightVector.xyz, nL, 1.0 - intensFactor);
+		intensFactor = weights.x;
+		spill = weights.y;
+	}
+#endif
 	vec3 intens = lightColorRadius.rgb * intensFactor;
 
 #ifdef USE_SHADOWMAP
@@ -458,6 +467,9 @@ void main() {
 	out_color = (base * vec4(diffuse) + spec) * vec4(intens, 1.0);
 #endif
 
+#ifdef USE_LINE
+	out_color.rgb += base.rgb * lightColorRadius.rgb * spill;
+#endif
 #ifdef USE_SHADOWMAP
 	// r_csmShowCascades debug viz (eyePos.w == 1 => on). Tint by
 	// the cascade that was sampled: 0 = red, 1 = green, 2 = blue, 3 = yellow.

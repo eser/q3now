@@ -1,0 +1,269 @@
+# Renderer timing on arena1
+
+Use a populated private home and matching install. Run from the repository
+root with fresh output directories for each renderer and scenario.
+
+```sh
+python3 tests/shadow-cache-benchmark.py build/wired.arm64 "$TEST_HOME" build/vk-first --install "$TEST_INSTALL" --renderer vulkan --light-sweep
+python3 tests/shadow-cache-benchmark.py build/wired.arm64 "$TEST_HOME" build/vk-next --install "$TEST_INSTALL" --renderer vulkan --light-sweep --baseline build/vk-first
+```
+
+Use `--warm-light-cache` with `--paired-client` to run both builds with
+runtime diffuse pages and no file polling. This checks the GPU ready marker
+before the measurement window. Measure active edits separately.
+
+Use `--light-cache --profile` for the baked / runtime / runtime / baked sequence.
+The shadow sweep varies the shadow budget (1, 2, 4, 4, 2, 1) with four fixed
+lights. Warm timings exclude screenshots and initial atlas filling. Neither
+sequence measures moving lights or legacy uncached costs.
+
+`com_perfTrace 1` emits integer nanosecond intervals in bounded chunks. The
+analyzer verifies them against the histogram, count, maximum and sum. Each
+native trial measures 650 frame endpoints and 649 intervals. P95 and P99 use
+nearest rank within a trial, then the median across repetitions. WebGPU uses
+browser submission intervals in */webgpu/timestamps.json. These values include
+pacing and do not measure physical display latency.
+
+`python3 tests/render_profile.py RUN --baseline BASE` fails above 1% mean,
+2% P95 or 3% P99 frame-time growth. Keep device, resolution, refresh, power
+mode and scene fixed. Repeat borderline results on an idle machine. The script
+checks scenario names and renderer. Machine identity is the caller's responsibility.
+
+Set `r_gpuSpeeds 1` and enable renderer logging before loading the map to capture
+irradiance jobs. Native measurements include the atlas copy, WebGPU measures
+only compute. Missing or quantized timestamps are unavailable samples. The
+admission rule estimates separate costs for shading, baked output and resident
+copies. It targets 200 microseconds per frame and keeps the page count cap.
+A single job may exceed the target. The default light cache remains off.
+
+## Frame timeline
+
+Run `frameTimeline` in the client console after a sample. The command prints
+completed entries from a 128-frame ring. Each entry uses a client frame ID
+and monotonic nanoseconds. A zero timestamp means the stage was skipped or
+has yet to arrive. Async WebGPU submissions can follow CPU EndFrame.
+Rebuild the client and renderer modules together for REF_API_VERSION 38.
+
+- `limiter_ns` marks the queue check before pacing. `backlog` is 1 for an
+  outstanding older slot, 0 when ready and -1 when unavailable. WebGPU
+  reports outstanding canvas work at callback entry. `deferred_us` is the
+  native catch-up adjustment in microseconds.
+- Enable the experimental policy with `cl_frameAdmission 1` (default 0).
+  `admission_us` reports the additional requested interval in the main
+  limiter on macOS Metal and Vulkan. The renderer reports elapsed display
+  time per request across up to eight coalesced receipts. Under sustained
+  pressure the limiter tracks that cadence in steps of at most 1/64 of
+  the target period. The extension is capped at three quarters of the period.
+  The client limiter adds no fence wait before mouse sampling.
+- Metal and MoltenVK can limit outstanding work after submission on
+  unsynchronized swapchains with more than two images. Two consecutive
+  delays of at least 1 ms and one third of the reference interval arm
+  the limit. Six quiet samples release it. Only the predecessor is
+  eligible for this wait. The timeout is capped at 4 ms and one GPU
+  interval on Metal (whole milliseconds), or one target interval on
+  MoltenVK. Windowed Vulkan retains its separate frame slack policy.
+  This backend control is independent of `cl_frameAdmission`.
+- `predicted_request_ns` projects the previous CPU presentation request
+  forward one cap period. With an outstanding slot, subtract the filtered
+  input-to-request duration to estimate admission time. Recover at most
+  1/16 period of existing credit (250 µs at 250 FPS). Stale, missing and
+  uncapped samples reset the estimator. Browser callbacks keep their own
+  fixed deadline and never wait for GPU work.
+- The macOS hybrid limiter tracks sleep overshoot with a 90–300 µs spin
+  reserve. Packet wakeups do not count as timer overshoot. Pure busy wait
+  bypasses this logic.
+- `display_delay_us` is the latest completed request-to-presentation duration
+  on unsynchronized native macOS Metal and MoltenVK with GOOGLE display
+  timing. It belongs to an older frame. `predicted_display_ns` adds its
+  smoothed estimate to the next CPU request prediction. Delayed presentation
+  reduces catch-up credit only when an older GPU slot is still outstanding.
+  Missing feedback expires after four frames. Never subtract the OS clock
+  directly from the engine clock. For input latency, join the actual drawable
+  to its own command and input sample, excluding unpresented images.
+- `input_ns` and `cmd_ns` bracket command generation after sampling relative
+  mouse motion. The late pump preserves key ordering and skips journal I/O.
+- `render_ns` and `end_ns` bracket CPU rendering. `submit_ns` and
+  `present_request_ns` mark CPU handoffs. Metal reports both after its
+  combined submission call. Use platform presentation feedback for actual
+  display timing. These fields alone cannot establish input-to-display latency.
+
+## Motion and refill sweeps
+
+Replace `--light-sweep` with `--moving` to oscillate the four test lights between
+heights 40 and 240 over a 50-frame cycle. The shadow budget follows the same
+1/2/4/4/2/1 order. Each reported sample must redraw six faces per selected
+light with no cache hits. Use `--refill-sweep` for two trials with five different
+mixes at 130-frame intervals. The fixed arena1 camera must finish 45 page
+copies in each timed window. Use a clean directory per sweep.
+
+For the separate browser camera run
+`python3 tests/ral-gpu-benchmark.py --apis webgpu --arena1 --chrome "$CHROME" --out build/browser-motion`.
+This records two warm trials without shadows and two with four moving shadows.
+Compare like cases within this harness only. The browser uses a 300-unit
+radius, third person and browser submission timing. Native uses 800 units.
+
+The shared scheduler splits shaded 128x128 pages into four 32-row dispatches
+and publishes only the last one. Baked and resident copies stay whole.
+A mix-only edit can recombine cached, unblended RGB with the original page in
+one dispatch. Each flight keeps 16 direct-mapped slots (132x132 including
+the largest guard band). Light changes invalidate these slots. Report cold
+strip costs separately from warm remix costs. A refill sweep exercises the
+mix change after warmup, not five independent cold starts.
+The same soft allowance limits sky radiance batches after page work, with
+one slice admitted on the fourth consecutive deferral. Critical shadows
+stay current. GPU times are diagnostic. Compare only matching scopes.
+Metal samples stage boundaries, OpenGL uses elapsed queries, WebGPU samples
+pass boundaries and Vulkan reports a point-shadow window mean. Portable
+shadow batches can include cascades. GPU summaries include warmup, while
+the frame regression gate uses the timed window only.
+
+## Paired two-light check
+
+Keep the reference client and its renderer in a separate install. Use the
+same data and private home for both. Run on an idle host with a fixed display
+configuration. The order is ABBA BAAB, with A as the reference. The gate
+compares medians over four trials per arm. Inspect the individual traces
+for pacing changes before attributing a difference to the renderer.
+
+```sh
+python3 tests/shadow-cache-benchmark.py build/wired.arm64 "$TEST_HOME" build/paired-vk \
+  --install "$TEST_INSTALL" --renderer vulkan \
+  --paired-client "$OLD_CLIENT" --paired-install "$OLD_INSTALL"
+```
+
+Paired shadow runs report the median shadow depth time in milliseconds and
+draw count inside each measured window. Missing GPU samples yield a null
+cost. If the slowest trial's mean frame time exceeds the fastest by more
+than 10% within either build, the comparison exits as inconclusive. Keep
+all eight logs and repeat the full sequence under stable load.
+
+For native refill trials, the JSON `pages` field reports summed GPU intervals
+per completed page during initial shading and during the timed mix changes.
+Missing samples give a null cost. These sums can include overlapping GPU work
+and are separate from the frame-time percentiles.
+
+## Live lighting on arena1
+
+Use an isolated local profile. Set cheats and cache mix before loading the
+primary world so the lightmap atlas is writable. It needs 128 × 128 RGB pages
+and an existing UV layout without multi-style lightmaps.
+
+```cfg
+set sv_cheats 1
+set r_lightCache 1
+log renderer debug
+map arena1
+waitForMap
+lightEdit list
+lightEdit create 897 1600 115 0 1 0 2000
+```
+
+### In-game WiredUI panel
+
+With the same map prerequisites, open the game menu and click **Light editor**
+or press **L**. The console shortcut is `wui_push lighteditor`. Escape or
+right-click returns to the previous menu. The renderer and client must
+both use REF_API_VERSION 38.
+
+- Click a marker or use the arrows to cycle through lights. Markers include
+  lights behind walls. The panel shows the selected ID and pending pages.
+- **Add** places a point 128 units along the camera axis. Drag its marker
+  across the view plane. Scroll to move in depth or drag X, Y and Z for
+  individual world axes. The RGB sliders and logarithmic power slider
+  update the same light state as the console and WiredScript.
+- Click **Delete**, **Save** or **Reload** twice to confirm. Edits remain
+  live on closing the menu. Save replaces the complete editable list in
+  `maps/<map>.lights.ent` in the current home profile, then reloads it.
+  This compacts deleted IDs and omits comments and unrelated properties.
+  Reload discards pending edits when a valid file exists. Browser saves
+  target the virtual filesystem with no guarantee of persistence across sessions.
+  The BSP and server entity file are left intact.
+
+To measure the panel with the two moving shadow lights, run
+`python3 tests/shadow-cache-benchmark.py build/wired.arm64 build/test-home build/editor-results --install build/test-install --renderer metal --editor-scale 2`.
+Use 1 for a 1280×720 framebuffer or 2 for 2560×1440. The test enters from
+the pause menu, creates and moves a light, edits RGB and power, and compares
+the open panel with one slider update every ten frames. Vulkan takes 1300
+frames to cover its one-second counter window. Other native renderers take
+650. The test does not save.
+
+### Console and WiredScript
+
+Use the ID printed by create. For example, with 77 eligible BSP lights
+
+```cfg
+lightEdit move 77 897 1500 65
+lightEdit rgb 77 1 0.25 0
+lightEdit power 77 500
+lightEdit delete 77
+```
+
+IDs start at zero in entity order. Deletion preserves other IDs. Creation
+reuses the first free ID. RGB accepts 0–1 and power accepts 0–1000000.
+Zero power retains the ID. Only untargeted, unmodulated point lights are
+editable (512 maximum). Ambient probes, model lighting, scene lights and
+any baked contribution below mix 1 can still illuminate the scene.
+
+WiredScript queues the same commands in order on the system VM through
+`light.create(x,y,z,r,g,b,power)`, `light.move(id,x,y,z)`,
+`light.rgb(id,r,g,b)`, `light.power(id,value)`, `light.delete(id)`,
+`light.list()` and `light.reload()`. They return no values.
+Try `lua_eval light.rgb(77,0,0,1)` before deleting the light.
+
+Place a full snapshot at `maps/arena1.lights.ent` under the active base
+directory. Leave the server override `maps/arena1.ent` untouched.
+
+```text
+{"classname" "worldspawn"}
+{"classname" "light" "origin" "897 1600 115" "_color" "0 1 0" "light" "2000"}
+```
+
+Use `lightEdit reload` or set `r_lightWatch 1` for 250 ms polling while
+rendering. Publish by atomic rename. A valid snapshot replaces the entire
+editable list in file order, including unsaved changes. A worldspawn alone
+clears the list. Missing, empty, truncated or oversized files (over 1 MiB)
+leave the last valid snapshot in place. Browser edits require changed bytes
+in the virtual filesystem. Disable watching and reload the map to restore
+the original BSP lights. The renderer writes no map data.
+
+Changed light volumes include old and new positions and one diffuse bounce.
+The existing page budget controls when visible pages refresh. Measure
+file reads and bounce preparation separately from warm frame timings.
+
+## TASK-280 · Native Windows Vulkan presentation
+
+Build on the same main revision in MSYS2 CLANG64 as described in
+[BUILD.md](../BUILD.md). Rebuild the client, Vulkan DLL and game modules
+together. Use an isolated, populated home with a base directory and an install
+containing arena1. The benchmark changes archived settings. Run from the
+repository root in PowerShell with Windows Python 3.10+.
+
+```powershell
+git switch main
+git pull --ff-only origin main
+git submodule update --init --recursive
+# Build with make in MSYS2 CLANG64 before running the next line.
+py -3 tests/shadow-cache-benchmark.py build/wired.x64.exe C:/Wired/test-home build/vk-abba --install C:/Wired/test-install --presentation-abba
+```
+
+Use short local paths and an empty results directory. Warm the GPU first,
+stay on AC power and leave the borderless window focused for all four runs.
+Record the driver, GPU clocks, refresh rate, VRR and actual drawable size.
+Match the Mac's 3600 × 2260 output if supported, or document the difference.
+The client requests 1280 × 720 before switching to borderless desktop output.
+Each run uses arena1, four moving lights, a two-light shadow budget, a warm GPU light cache, a 250 FPS cap and swap interval zero.
+
+A1/A2 request synchronous presentation and B1/B2 request the asynchronous
+worker. Windows supports r_asyncPresent 0 and 1. The Mac experiment used
+2, which also changes the windowed drawable policy. Verify IMMEDIATE mode
+and the worker in the logs. Keep all four logs and JSON reports. The first
+600 seconds of validated client intervals give FPS and P95/P99/P99.9 in ms.
+Each trial records 151000 frames to cover that window. A focus loss or
+missing evidence invalidates the run.
+
+Capture the same process with ETW alongside each trial. Correlate present
+requests, GPU completion and actual display events. Report dropped presents
+and displayed FPS separately. Mouse input is disabled for the repeatable
+camera. The JSON cannot measure input latency. The sub-6 ms target requires
+a separate synchronized input-to-display capture. Compare A and B on the
+same machine first. A difference across machines cannot isolate MoltenVK.

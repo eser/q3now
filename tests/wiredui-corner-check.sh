@@ -76,20 +76,9 @@ CORNER_MENU="${CORNER_MENU:-main}"
 # CORNER_ATTRACT=<n> — capture the n'th attract playlist item (1-based) instead of
 # pushing a menu. wui_push is the WRONG door for attract panels: it makes the panel
 # the ACTIVE menu, which sets ui_menuUp, and attract content hides itself on that
-# state by design (attract_leaderboard gates six items on it; attract_brand's
-# wordmark, stamp and poster copy likewise). Pushed, they capture as bare
-# background — a frame that proves nothing.
-#
-# In the real flow the scheduler sets panel->visible directly and never touches the
-# menu stack (cl_wired_attract.c), so no menu is active and the panel draws in
-# full. The automated launch may still have the boot menu up, so do not assume
-# attract_delay=0 will win that race: call attract_start explicitly, then skip
-# forward to the item you want. Item order is modfiles/scripts/attract.lua —
-# 1 = attract_brand, 2 = attract_leaderboard.
-#
-# Panels not on the playlist stay unreachable, attract_demo_overlay among them: it
-# needs an attract-owned demo playing (WiredAttract_IsDemoOverlayActive), and the
-# demo item is currently commented out of the playlist.
+# state by design. Use attract_start so the scheduler owns panel visibility.
+# The playlist in modfiles/scripts/attract.lua rotates attract_brand and
+# attract_arena. The demo overlay requires an attract-owned demo.
 CORNER_ATTRACT="${CORNER_ATTRACT:-}"
 
 ASSERT_PY="$(mktemp "$WIRED_TMP/wired-corner-XXXXXX")".py
@@ -280,12 +269,7 @@ if [ -n "$CORNER_ATTRACT" ]; then
 	SURFACE_ARGS="$SURFACE_ARGS +attract_status"
     echo "  surface: attract playlist item $CORNER_ATTRACT (real attract flow, no wui_push)"
 else
-    # attract_enabled 0 for the menu path. main declares `backdrop dim`, which
-    # deliberately lets the attract reel show through, and the reel's left spine
-    # runs into the sampled corners — TL/BL came out Δ28/Δ26 against a golden
-    # blessed without it, so the gate failed every run for a reason that had
-    # nothing to do with corner squares. Silencing the reel puts the measurement
-    # back in the condition the golden was blessed under (TL Δ0.0).
+    # Keep the attract reel out of the corner samples for every tested menu.
     SURFACE_ARGS="+set attract_enabled 0 +wait 80 +wui_push $CORNER_MENU +wait 60"
 fi
 

@@ -995,6 +995,7 @@ qboolean G_FilterPacket (const char *from);
 // g_objectives.c
 //
 qboolean	G_Objectives_Command( void );
+int         wired_resume_campaign( int clientNum );
 qboolean	G_Save_Command( const char *cmd );   // savegame/loadgame (cheat-gated, Phase-4)
 int			G_Objectives_Add( const char *key, qboolean required );	// returns index or -1
 qboolean	G_Objectives_Complete( int index );						// qtrue if it changed state

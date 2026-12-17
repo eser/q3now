@@ -475,6 +475,7 @@ qboolean CG_ModernHUDFileInfoSkipCommandEnd(configFileInfo_t* cfi);
 modernhudConfigParseElement_t CG_ModernHUDFileInfoGetElementItem(configFileInfo_t* cfi);
 modernhudConfigParseCommand_t CG_ModernHUDFileInfoGetCommandItem(configFileInfo_t* cfi);
 
+void wired_hud_layout_fps( void *context, const vec4_t rect );
 void* CG_ModernHUDElementFPSCreate(const modernhudConfig_t* config);
 void CG_ModernHUDElementFPSRoutine(void* context);
 
@@ -509,6 +510,7 @@ void* CG_ModernHUDElementKeyUpGestureCreate(const modernhudConfig_t* c);
 #endif
 
 #if FEAT_UNLAGGED
+void wired_hud_layout_netstats( void *context, const vec4_t rect );
 void* CG_ModernHUDElementNetStatsCreate(const modernhudConfig_t* config);
 void CG_ModernHUDElementNetStatsRoutine(void* context);
 #endif
@@ -701,12 +703,15 @@ void CG_ModernHUDElementCrosshairRoutine(void* context);
 void* CG_ModernHUDElementMarkerListCreate(const modernhudConfig_t* config);
 void CG_ModernHUDElementMarkerListRoutine(void* context);
 
+void wired_hud_layout_statusbar_value( void *context, const vec4_t rect );
 void* CG_ModernHUDElementStatusbarValueCreate(const modernhudConfig_t* config);
 void CG_ModernHUDElementStatusbarValueRoutine(void* context);
 
+void wired_hud_layout_statusbar_icon( void *context, const vec4_t rect );
 void* CG_ModernHUDElementStatusbarIconCreate(const modernhudConfig_t* config);
 void CG_ModernHUDElementStatusbarIconRoutine(void* context);
 
+void wired_hud_layout_statusbar_bar( void *context, const vec4_t rect );
 void* CG_ModernHUDElementStatusbarBarCreate(const modernhudConfig_t* config);
 void CG_ModernHUDElementStatusbarBarRoutine(void* context);
 

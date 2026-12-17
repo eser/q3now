@@ -378,7 +378,7 @@ build-web-client: create-packs
 		--scene "$(abspath modfiles/scripts/scene/arena1.lua)" \
 		--tokens "$(abspath modfiles/ui/_tokens.wui)" \
 		--theme-mode "$(abspath modfiles/ui/themes/dark/_tokens.wui)" \
-		--theme-accent "$(abspath modfiles/ui/themes/amber/_tokens.wui)"
+		--theme-accent "$(abspath modfiles/ui/themes/blood/_tokens.wui)"
 	cmake -DOUT_DIR="$(abspath $(WEB_CONTENT_OUT))" \
 		-DPAX01="$(abspath $(WEB_BASE_CONTENT))" \
 		-DPAX21="$(abspath $(PAK_OUT))" \

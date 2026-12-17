@@ -270,13 +270,13 @@ static void RebuildMaterialDigest( renderSubmissionState_t *state )
 
 static qboolean KindValid( renderAssetKind_t kind )
 {
-	return kind >= RENDER_ASSET_MODEL && kind <= RENDER_ASSET_LIGHTMAP;
+	return kind >= RENDER_ASSET_MODEL && kind <= RENDER_ASSET_LINEAR_DATA;
 }
 
 static qboolean MaterialKind( renderAssetKind_t kind )
 {
 	return ( kind == RENDER_ASSET_MATERIAL || kind == RENDER_ASSET_MSDF || kind == RENDER_ASSET_PRIMITIVE_MATERIAL ||
-			 kind == RENDER_ASSET_LIGHTMAP )
+			 kind == RENDER_ASSET_LIGHTMAP || kind == RENDER_ASSET_LINEAR_DATA )
 			   ? qtrue
 			   : qfalse;
 }
@@ -469,6 +469,7 @@ static void RenderSubmission_FreeWorldSlot( renderSubmissionWorldSlot_t *slot )
 	free( (void *)slot->snapshot.vertices );
 	free( (void *)slot->snapshot.indices );
 	free( (void *)slot->snapshot.batches );
+	wired_light_cache_destroy( slot );
 	free( slot->surfaceVisibility );
 	free( (void *)slot->heightgrid.samples );
 	for ( index = 0u; index < slot->irradianceVolumeCount; ++index )
@@ -584,13 +585,7 @@ static void FreeRegistrationAssets( renderSubmissionState_t *state )
 	for ( uint32_t i = 0u; i < state->stageTextureCount; ++i )
 		free( (void *)state->stageTextures[i].snapshot.rgba8 );
 	for ( uint32_t i = 0u; i < state->modelCount; ++i ) {
-		free( (void *)state->models[i].snapshot.positions );
-		free( (void *)state->models[i].snapshot.normals );
-		free( (void *)state->models[i].snapshot.texCoords );
-		free( (void *)state->models[i].snapshot.colors );
-		free( (void *)state->models[i].snapshot.indices );
-		free( (void *)state->models[i].snapshot.batches );
-		free( (void *)state->models[i].snapshot.tags );
+		wired_model_free_snapshot( &state->models[i].snapshot );
 	}
 }
 
@@ -603,7 +598,7 @@ qboolean RenderSubmission_ResetRegistrationAssets( renderSubmissionState_t *stat
 	memset( state->materials, 0, sizeof( state->materials ) );
 	memset( state->stageTextures, 0, sizeof( state->stageTextures ) );
 	memset( state->models, 0, sizeof( state->models ) );
-	state->materialCount = state->materialBytes = state->resolvedMaterialCount = 0u;
+	state->materialCount = state->materialBytes = state->msdfBytes = state->resolvedMaterialCount = 0u;
 	state->stageTextureCount = state->stageTextureBytes = 0u;
 	state->modelCount = state->modelBytes = 0u;
 	state->registeredAssetCount = state->registeredMaterialCount = 0u;
@@ -631,6 +626,10 @@ void RenderSubmission_Reset( renderSubmissionState_t *state )
 			RenderSubmission_FreeWorldSlot( &state->worlds[i] );
 		free( state->polyCommands );
 		free( state->polyVertices );
+		free( state->pointShadows.posed );
+		free( state->pointShadows.elements );
+		free( state->pointShadows.vertices );
+		free( state->pointShadows.indices );
 		free( state->lights );
 		free( state->uiPrimitives );
 		free( state->effectSprites );
@@ -666,6 +665,36 @@ qhandle_t RenderSubmission_RegisterAsset( renderSubmissionState_t *state, render
 	return (qhandle_t)state->nextHandle++;
 }
 
+qboolean wired_publish_light_page( renderSubmissionState_t *state, int page, const byte *rgb )
+{
+	char name[MAX_QPATH];
+	if ( state->uploadLightPage ) return state->uploadLightPage( page, rgb );
+	if ( !RenderSubmission_LightmapMaterialName( name, (uint32_t)state->worldMap->checksum, page ) ||
+		 state->nextMaterialGeneration == UINT64_MAX ) return qfalse;
+	for ( uint32_t i = 0; i < state->materialCount; ++i ) {
+		renderMaterialRecord_t *record = &state->materials[i];
+		renderMaterialSnapshot_t *s = &record->snapshot;
+		if ( strcmp( name, record->name ) ) continue;
+		if ( !s->ready || !s->rgba8 || s->width != 128 || s->height != 128 ) return qfalse;
+		// The handle stays stable. Products notice the new generation before drawing.
+		byte *dst = (byte *)s->rgba8;
+		for ( int j = 0; j < 128 * 128; ++j ) memcpy( dst + 4*j, rgb + 3*j, 3 );
+		s->generation = state->nextMaterialGeneration++;
+		s->digest = MaterialSnapshotDigest( name, s );
+		RebuildMaterialDigest( state );
+		return qtrue;
+	}
+	return qfalse;
+}
+
+static qboolean wired_material_fits( const renderSubmissionState_t *state, renderAssetKind_t kind, uint64_t bytes )
+{
+	const qboolean atlas = kind == RENDER_ASSET_MSDF;
+	const uint32_t limit = atlas ? WIRED_MSDF_ATLAS_BYTES : RENDER_SUBMISSION_MAX_MATERIAL_BYTES;
+	const uint32_t used = atlas ? state->msdfBytes : state->materialBytes - state->msdfBytes;
+	return used <= limit && bytes <= limit - used ? qtrue : qfalse;
+}
+
 qhandle_t RenderSubmission_RegisterMaterialImage( renderSubmissionState_t *state, renderAssetKind_t kind,
 												  const char *name, qboolean clampToEdge, const byte *rgba8,
 												  uint32_t width, uint32_t height )
@@ -687,7 +716,7 @@ qhandle_t RenderSubmission_RegisterMaterialImage( renderSubmissionState_t *state
 				 height > RENDER_SUBMISSION_MAX_IMAGE_DIMENSION || state->nextMaterialGeneration == UINT64_MAX )
 				return 0;
 			byteCount64 = (uint64_t)width * (uint64_t)height * 4u;
-			if ( byteCount64 > UINT32_MAX || byteCount64 > RENDER_SUBMISSION_MAX_MATERIAL_BYTES - state->materialBytes )
+			if ( !wired_material_fits( state, kind, byteCount64 ) )
 				return 0;
 			byteCount = (uint32_t)byteCount64;
 			owned	  = (byte *)malloc( byteCount );
@@ -704,12 +733,13 @@ qhandle_t RenderSubmission_RegisterMaterialImage( renderSubmissionState_t *state
 			snapshot->msdf		  = kind == RENDER_ASSET_MSDF ? qtrue : qfalse;
 			/* Legacy lightmaps are authored colour data. Decode them to linear
 			 * before applying r_lightmapBoost on every RAL backend. */
-			snapshot->srgb		  = snapshot->msdf ? qfalse : qtrue;
+			snapshot->srgb		  = (snapshot->msdf || kind == RENDER_ASSET_LINEAR_DATA) ? qfalse : qtrue;
 			DefaultMaterialRasterPolicy( kind, owned, byteCount, snapshot );
 			snapshot->ready	 = qtrue;
 			snapshot->digest = MaterialSnapshotDigest( state->materials[i].name, snapshot );
 			state->resolvedMaterialCount++;
 			state->materialBytes += byteCount;
+			if ( snapshot->msdf ) state->msdfBytes += byteCount;
 			RebuildMaterialDigest( state );
 			return snapshot->handle;
 		}
@@ -722,7 +752,7 @@ qhandle_t RenderSubmission_RegisterMaterialImage( renderSubmissionState_t *state
 			 height > RENDER_SUBMISSION_MAX_IMAGE_DIMENSION )
 			return 0;
 		byteCount64 = (uint64_t)width * (uint64_t)height * 4u;
-		if ( byteCount64 > UINT32_MAX || byteCount64 > RENDER_SUBMISSION_MAX_MATERIAL_BYTES - state->materialBytes )
+		if ( !wired_material_fits( state, kind, byteCount64 ) )
 			return 0;
 		byteCount = (uint32_t)byteCount64;
 		owned	  = (byte *)malloc( byteCount );
@@ -749,13 +779,14 @@ qhandle_t RenderSubmission_RegisterMaterialImage( renderSubmissionState_t *state
 	record->snapshot.rgba8		 = owned;
 	record->snapshot.clampToEdge = clampToEdge;
 	record->snapshot.msdf		 = kind == RENDER_ASSET_MSDF ? qtrue : qfalse;
-	record->snapshot.srgb		 = record->snapshot.msdf ? qfalse : qtrue;
+	record->snapshot.srgb		 = (record->snapshot.msdf || kind == RENDER_ASSET_LINEAR_DATA) ? qfalse : qtrue;
 	DefaultMaterialRasterPolicy( kind, owned, byteCount, &record->snapshot );
 	record->snapshot.ready	= owned ? qtrue : qfalse;
 	record->snapshot.digest = MaterialSnapshotDigest( record->name, &record->snapshot );
 	if ( owned ) {
 		state->resolvedMaterialCount++;
 		state->materialBytes += byteCount;
+		if ( record->snapshot.msdf ) state->msdfBytes += byteCount;
 	}
 	RebuildMaterialDigest( state );
 	state->nextHandle++;
@@ -1862,6 +1893,7 @@ qboolean RenderSubmission_LoadWorld( renderSubmissionState_t *state, const mapFi
 	slot->vertexCount = (uint32_t)bsp->numDrawVerts;
 	slot->indexCount = (uint32_t)bsp->numDrawIndexes;
 	slot->loaded = qtrue;
+	wired_light_cache_prepare( state, worldIndex );
 	if ( !RenderSubmission_SelectWorld( state, worldIndex ) ) {
 		RenderSubmission_FreeWorldSlot( slot );
 		return qfalse;
@@ -1887,12 +1919,17 @@ qboolean RenderSubmission_BeginFrame( renderSubmissionState_t *state, uint64_t f
 	state->effectPrimitiveDigest = HashU32( FNV_OFFSET,
 		(uint32_t)( frameGeneration ^ ( frameGeneration >> 32u ) ) );
 	state->uiDigest	   = HashU32( FNV_OFFSET, (uint32_t)( frameGeneration >> 32u ) );
+	state->lightPagesThisFrame = 0;
+	state->deferredWorkNs = 0;
 	state->currentFrameGeneration = frameGeneration;
 	state->sealedFrameGeneration = 0u;
 	if ( ++state->frameSerial == 0u ) state->frameSerial = 1u;
 	state->frameCameraCut = qfalse;
+	memset( &state->flashBloom, 0, sizeof( state->flashBloom ) );
 	state->entityCount = state->temporalEntityCount = state->localIrradianceEntityCount = 0u;
 	state->characterSkinCount = 0u;
+	state->pointShadows.count = 0;
+	memset(&state->pointShadows.params, 0, sizeof(state->pointShadows.params));
 	state->polygonCount = state->lightCount = state->emissiveProxyFrameLightCount = 0u;
 	state->effectSpriteCount = state->effectEmitterCount = 0u;
 	state->effectDecalCount = state->effectRibbonCount = state->effectBeamCount = 0u;
@@ -1901,6 +1938,7 @@ qboolean RenderSubmission_BeginFrame( renderSubmissionState_t *state, uint64_t f
 	state->polyCommandCount = state->polyVertexCount = 0u;
 	state->uiPrimitiveCount							 = 0u;
 	state->uiTransformActive                         = qfalse;
+	state->uiClipActive                              = qfalse;
 	RenderSubmission_ClearAtmosphereEmitters( state );
 	RenderSubmission_ClearAtmosphereSurfaceEvents( state );
 	RenderSubmission_ClearAtmosphereMediaVolumes( state );
@@ -1930,6 +1968,8 @@ qboolean RenderSubmission_ClearScene( renderSubmissionState_t *state )
 	state->sceneDigest = FNV_OFFSET;
 	state->entityCount = state->temporalEntityCount = state->localIrradianceEntityCount = 0u;
 	state->characterSkinCount = 0u;
+	state->pointShadows.count = 0;
+	memset(&state->pointShadows.params, 0, sizeof(state->pointShadows.params));
 	state->polygonCount = state->lightCount = state->emissiveProxyFrameLightCount = 0u;
 	state->effectSpriteCount = state->effectEmitterCount = 0u;
 	state->effectDecalCount = state->effectRibbonCount = state->effectBeamCount = 0u;
@@ -2163,6 +2203,146 @@ qboolean RenderSubmission_AddLight( renderSubmissionState_t *state, const vec3_t
 	return qtrue;
 }
 
+static float wired_linear_channel( float value ) {
+	value = fmaxf( value, 0.0f );
+	return value <= 0.04045f ? value / 12.92f
+		: powf( ( value + 0.055f ) / 1.055f, 2.4f );
+}
+
+static float wired_light_distance_squared( const renderLightCommand_t *light,
+		const float point[3], float closest[3] ) {
+	float segment[3], relative[3], denominator = 0.0f, projection = 0.0f;
+	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
+		segment[axis] = light->end[axis] - light->origin[axis];
+		relative[axis] = point[axis] - light->origin[axis];
+		denominator += segment[axis] * segment[axis];
+		projection += relative[axis] * segment[axis];
+	}
+	projection = light->hasEnd && denominator > 0.000001f
+		? fminf( 1.0f, fmaxf( 0.0f, projection / denominator ) ) : 0.0f;
+	float distanceSquared = 0.0f;
+	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
+		closest[axis] = light->origin[axis] + segment[axis] * projection;
+		const float delta = point[axis] - closest[axis];
+		distanceSquared += delta * delta;
+	}
+	return distanceSquared;
+}
+
+uint32_t wired_surface_lights( const renderSubmissionState_t *frontend,
+		const float boundsCenter[3], float boundsRadius, wiredSurfaceSelection_t *selection ) {
+	return wired_select_surface_lights( frontend->lights, frontend->lightCount,
+		boundsCenter, boundsRadius, selection );
+}
+
+uint32_t wired_select_surface_lights( const renderLightCommand_t *lights, uint32_t lightCount,
+		const float boundsCenter[3], float boundsRadius, wiredSurfaceSelection_t *selection ) {
+	if ( !lightCount ) return 0;
+	float selectedScore[WIRED_SURFACE_LIGHT_LIMIT] = { 0.0f };
+	const renderLightCommand_t **selected = selection->lights;
+	uint32_t count = 0;
+	for ( uint32_t lightIndex = 0u; lightIndex < lightCount; ++lightIndex ) {
+		const renderLightCommand_t *light = &lights[lightIndex];
+		float closest[3], distanceSquared, reach, luminance, score;
+		uint32_t insertion = WIRED_SURFACE_LIGHT_LIMIT;
+		if ( !( light->sourceFlags & RAL_LIGHT_CONTRIBUTE_DIRECT )
+				|| !isfinite( light->intensity ) || light->intensity <= 0.0f )
+			continue;
+		distanceSquared = wired_light_distance_squared( light, boundsCenter, closest );
+		reach = light->intensity + fmaxf( boundsRadius, 0.0f );
+		if ( distanceSquared > reach * reach ) continue;
+		luminance = 0.2126f * fmaxf( light->color[0], 0.0f )
+			+ 0.7152f * fmaxf( light->color[1], 0.0f )
+			+ 0.0722f * fmaxf( light->color[2], 0.0f );
+		score = luminance * light->intensity
+			/ fmaxf( distanceSquared, 1.0f );
+		for ( uint32_t slot = 0u; slot < WIRED_SURFACE_LIGHT_LIMIT;
+				++slot ) if ( slot == count || score > selectedScore[slot] ) {
+			insertion = slot; break;
+		}
+		if ( insertion == WIRED_SURFACE_LIGHT_LIMIT ) continue;
+		if ( count < WIRED_SURFACE_LIGHT_LIMIT ) ++count;
+		for ( uint32_t slot = count - 1u;
+				slot > insertion; --slot ) {
+			selected[slot] = selected[slot - 1u];
+			selectedScore[slot] = selectedScore[slot - 1u];
+		}
+		selected[insertion] = light;
+		selectedScore[insertion] = score;
+	}
+	return count;
+}
+
+void wired_pack_light( const renderLightCommand_t *light, wiredSurfaceLight_t *record ) {
+	for ( uint32_t axis = 0; axis < 3; ++axis ) {
+		record->position[axis] = light->origin[axis];
+		record->radiance[axis] = wired_linear_channel( light->color[axis] );
+		record->endpoint[axis] = light->end[axis];
+	}
+	record->position[3] = light->intensity;
+	record->radiance[3] = 1.0f / ( light->intensity * light->intensity );
+	if ( !light->hasEnd && !light->coneCode ) record->endpoint[0] = (float)light->shadowSlot;
+	record->endpoint[3] = light->coneCode < 0 ? light->coneCode : light->hasEnd ? 1.0f : 0.0f;
+}
+
+void wired_pack_selection( const wiredSurfaceSelection_t *selection, uint32_t count,
+		wiredSurfaceLights_t *packed ) {
+	for ( uint32_t i = 0; i < count; ++i )
+		wired_pack_light( selection->lights[i], &packed->lights[i] );
+}
+
+uint32_t wired_model_lights( const renderSubmissionState_t *frontend,
+		const renderWorldVertex_t *vertices, const uint32_t *indices, uint32_t count,
+		wiredSurfaceSelection_t *lights ) {
+	if ( !frontend->lightCount || !count ) return 0;
+	vec3_t low, high, center;
+	VectorCopy( vertices[indices[0]].position, low );
+	VectorCopy( low, high );
+	for ( uint32_t i = 1; i < count; ++i ) {
+		const float *p = vertices[indices[i]].position;
+		for ( int j = 0; j < 3; ++j ) {
+			low[j] = fminf( low[j], p[j] );
+			high[j] = fmaxf( high[j], p[j] );
+		}
+	}
+	for ( int j = 0; j < 3; ++j ) center[j] = (low[j] + high[j]) * .5f;
+	float radius2 = 0;
+	for ( uint32_t i = 0; i < count; ++i ) {
+		vec3_t d;
+		VectorSubtract( vertices[indices[i]].position, center, d );
+		radius2 = fmaxf( radius2, DotProduct( d, d ) );
+	}
+	return wired_surface_lights( frontend, center, sqrtf( radius2 ), lights );
+}
+
+qboolean RenderSubmission_AddHybridLight( renderSubmissionState_t *state, const wiredHybridLight_t *light ) {
+	// Reject malformed packed data before mutating the scene or allocating a slot.
+	if ( !light || !( light->coneCode <= -1 && light->coneCode >= -16777216 ) ||
+		 !( light->radius > 0 && isfinite( light->radius ) ) ) return qfalse;
+	uint32_t bits = (uint32_t)-light->coneCode - 1u;
+	if ( -(float)(bits + 1u) != light->coneCode || (bits & 63u) <= ((bits >> 6) & 63u) )
+		return qfalse;
+	float length2 = DotProduct( light->direction, light->direction );
+	if ( !( length2 > .998f && length2 < 1.002f ) ) return qfalse;
+	for ( unsigned i = 0; i < 3; ++i )
+		if ( !isfinite( light->origin[i] ) || !isfinite( light->color[i] ) || light->color[i] < 0 )
+			return qfalse;
+	for ( unsigned i = 0; i < 4; ++i )
+		if ( !isfinite( light->bloom.centerScale[i] ) || !isfinite( light->bloom.tintPower[i] ) )
+			return qfalse;
+	if ( !RenderSubmission_AddLight( state, light->origin, NULL, light->radius,
+			 light->color[0], light->color[1], light->color[2] ) ) return qfalse;
+	renderLightCommand_t *command = &state->lights[state->lightCount - 1];
+	memcpy( command->end, light->direction, sizeof( command->end ) );
+	command->coneCode = light->coneCode;
+	command->shadowPriority = light->shadowPriority;
+	if ( !(bits >> 22) ) command->sourceFlags &= ~RAL_LIGHT_INJECT_ATMOSPHERE;
+	if ( !state->flashBloom.centerScale[2] && light->bloom.centerScale[2] )
+		state->flashBloom = light->bloom;
+	state->sceneDigest = HashBytes( state->sceneDigest, light, sizeof( *light ) );
+	return qtrue;
+}
+
 static qboolean AppendEmissiveProxyLights( renderSubmissionState_t *state )
 {
 	if ( !state || !state->frameOpen ) return qfalse;
@@ -2208,6 +2388,8 @@ static qboolean AppendEmissiveProxyLights( renderSubmissionState_t *state )
 	return qtrue;
 }
 
+#include "render_shadow_frontend.inc"
+
 qboolean RenderSubmission_RenderScene( renderSubmissionState_t *state, const refdef_t *view, int worldIndex )
 {
 	static const ralLightVec3Q16_t referenceNormal = { 0, 0, RAL_LIGHT_Q16_ONE };
@@ -2225,6 +2407,9 @@ qboolean RenderSubmission_RenderScene( renderSubmissionState_t *state, const ref
 				state, state->activeWorldIndex, view ) )
 		return qfalse;
 	if ( !AppendEmissiveProxyLights( state ) ) return qfalse;
+	if ( !( view->rdflags & RDF_NOWORLDMODEL ) && state->worldLoaded )
+		wired_light_cache_update( state, view );
+	wired_shadow_prepare( state, view );
 	if ( state->irradianceVolumeCount ) {
 		ralIrradianceVolumePlacement_t placements[RENDER_SUBMISSION_MAX_IRRADIANCE_VOLUMES];
 		uint32_t entityIndex, volumeIndex;
@@ -2309,7 +2494,7 @@ static void RenderSubmission_TransformUiPoint( const renderSubmissionState_t *st
 	RenderUi_ProjectPoint( &state->uiTransform, x, y );
 }
 
-qboolean RenderSubmission_AddUiQuad( renderSubmissionState_t *state, float x, float y, float width, float height,
+static qboolean wired_append_ui_quad( renderSubmissionState_t *state, float x, float y, float width, float height,
 									 float s1, float t1, float s2, float t2, float rotation, qhandle_t material )
 {
 	renderUiPrimitive_t *primitive;
@@ -2356,10 +2541,60 @@ qboolean RenderSubmission_AddUiQuad( renderSubmissionState_t *state, float x, fl
 	return qtrue;
 }
 
+void wired_set_ui_clip( renderSubmissionState_t *state, const float *region )
+{
+	if ( !state ) return;
+	state->uiClipActive = region ? qtrue : qfalse;
+	if ( region ) memcpy( state->uiClip, region, sizeof( state->uiClip ) );
+}
+
+/* Crop in layout coordinates before projection. Keep the atlas coordinates
+ * in step with the visible part of a glyph, including mirrored quads. */
+static qboolean wired_clip_ui_axis( float low, float span, float *origin, float *size, float *uv0, float *uv1 )
+{
+	float high = low + span;
+	float first = *origin, last = first + *size;
+	if ( span <= 0 || *size == 0 ) return qfalse;
+	if ( first >= low && first <= high && last >= low && last <= high ) return qtrue;
+	if ( ( first <= low && last <= low ) || ( first >= high && last >= high ) ) return qfalse;
+
+	float scale = ( *uv1 - *uv0 ) / *size;
+	float from = fmaxf( low, fminf( first, high ) );
+	float to = fmaxf( low, fminf( last, high ) );
+	*uv0 += ( from - first ) * scale;
+	*uv1 += ( to - last ) * scale;
+	*origin = from;
+	*size = to - from;
+	return qtrue;
+}
+
+qboolean wired_submit_ui_pic( renderSubmissionState_t *state, float x, float y, float width, float height,
+	float s1, float t1, float s2, float t2, qhandle_t material, wired_ui_pic_sink_t sink )
+{
+	if ( !state ) return qfalse;
+	if ( state->uiClipActive ) {
+		const float *clip = state->uiClip;
+		if ( !wired_clip_ui_axis( clip[0], clip[2], &x, &width, &s1, &s2 ) ||
+			 !wired_clip_ui_axis( clip[1], clip[3], &y, &height, &t1, &t2 ) )
+			return qtrue;
+	}
+	if ( sink ) sink( x, y, width, height, s1, t1, s2, t2, material );
+	return wired_append_ui_quad( state, x, y, width, height, s1, t1, s2, t2, 0, material );
+}
+
+qboolean RenderSubmission_AddUiQuad( renderSubmissionState_t *state, float x, float y, float width, float height,
+									 float s1, float t1, float s2, float t2, float rotation, qhandle_t material )
+{
+	/* The backdrop packs shader parameters into the UV fields. */
+	if ( rotation == 0 && material != WIRED_UI_BACKDROP_MATERIAL )
+		return wired_submit_ui_pic( state, x, y, width, height, s1, t1, s2, t2, material, NULL );
+	return wired_append_ui_quad( state, x, y, width, height, s1, t1, s2, t2, rotation, material );
+}
+
 qboolean RenderSubmission_AddUiLine( renderSubmissionState_t *state, float x1, float y1, float x2, float y2,
 									 float width, qhandle_t material )
 {
-	qboolean added = RenderSubmission_AddUiQuad( state, x1, y1, x2, y2, width, 0.0f, 0.0f, 0.0f, 0.0f, material );
+	qboolean added = wired_append_ui_quad( state, x1, y1, x2, y2, width, 0.0f, 0.0f, 0.0f, 0.0f, material );
 	if ( added ) {
 		renderUiPrimitive_t *primitive = &state->uiPrimitives[state->uiPrimitiveCount - 1u];
 		float dx = x2 - x1, dy = y2 - y1;

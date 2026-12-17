@@ -49,6 +49,26 @@ static const char *WUI_PlaceString( int rank ) {
 	return str;
 }
 
+static qboolean wired_score_row_visible( const wiredHudScore_t *row, int teamFilter ) {
+	return row->client >= 0 && row->client < WIRED_HUD_MAX_CLIENTS &&
+		wiredHud->clients[row->client].infoValid && row->team != 3 &&
+		(teamFilter < 0 || row->team == teamFilter);
+}
+
+const char *wired_hud_placement( int teamFilter ) {
+	int rank = 0;
+	for ( int i = 0; i < wiredHud->numScores && i < WIRED_HUD_MAX_SCORES; ++i ) {
+		const wiredHudScore_t *row = &wiredHud->scores[i];
+		if ( !wired_score_row_visible( row, teamFilter ) ) continue;
+		++rank;
+		if ( row->client == wiredHud->clientNum ) {
+			return va( "%s^7  ·  %s place with %d", wiredHud->clients[row->client].name,
+				WUI_PlaceString( rank ), row->score );
+		}
+	}
+	return wiredHud->demoPlayback && teamFilter < 0 ? "^3Demo Playback" : "";
+}
+
 /* ════════════════════════════════════════════════════════════════════════
    SCORELIST WIDGET (type 20)
    ════════════════════════════════════════════════════════════════════════ */
@@ -95,13 +115,16 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 	float cAcc   = ox + ow * 0.81f;
 	float cPing  = ox + ow * 0.94f;
 
-	/* ── title area: gametype + placement (drawn by widget, not .wmenu items) ── */
-	float fontTitle = oh * 0.03f;     /* title font — smaller than body */
-	float fontPlace = oh * 0.02f;     /* placement font */
-	float titleH = fontTitle * 1.4f;  /* gametype title line height */
-	float placeH = fontPlace * 1.3f;  /* placement line height */
-	float sepGap = pad;               /* gap before separator */
-	float titleAreaH = titleH + placeH + sepGap + 1;  /* total height above column headers */
+	// Give both lines their own center, with equal outer padding above
+	// the title and below the placement. Team panels share a header height.
+	const int cellFlags = TEXT_DROPSHADOW | WIRED_TEXT_CENTER_Y;
+	const char *placement = wired_hud_placement( teamFilter );
+	const float fontTitle = oh * 0.03f;
+	const float fontPlace = oh * 0.024f;
+	const float titleH = fontTitle * 1.4f;
+	const float placeH = placement[0] || teamFilter >= 0 ? fontPlace * 1.4f : 0;
+	const float titlePad = oh * 0.012f;
+	const float titleAreaH = 2 * titlePad + titleH + placeH;
 
 	/* ── pre-count visible players for background sizing ───────── */
 	{
@@ -124,61 +147,32 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 		}
 	}
 
-	/* ── draw title: gametype name ──────────────────────────────── */
-	y = oy + pad;
-	{
-		const char *gtName = wiredHud->gametypeName[0] ? wiredHud->gametypeName : "Deathmatch";
-		vec4_t titleColor = { 1.0f, 1.0f, 1.0f, 1.0f };
-		Text_Draw( gtName, ox + ow * 0.5f, y, FONT_DISPLAY_BOLD,
-			fontTitle, titleColor, TEXT_ALIGN_CENTER, TEXT_DROPSHADOW );
-		y += titleH;
+	const float centerX = ox + ow * 0.5f;
+	const char *gtName = wiredHud->gametypeName[0] ? wiredHud->gametypeName : "Deathmatch";
+	y = oy + titlePad;
+	Text_Draw( gtName, centerX, y + titleH * 0.5f, FONT_DISPLAY_BOLD,
+		fontTitle, colorWhite, TEXT_ALIGN_CENTER, cellFlags );
+	if ( placement[0] ) {
+		Text_Draw( placement, centerX, y + titleH + placeH * 0.5f, FONT_UI,
+			fontPlace, colorWhite, TEXT_ALIGN_CENTER, cellFlags );
 	}
-
-	/* ── draw placement: "Nth place with X" ────────────────────── */
-	if ( wiredHud->clientNum >= 0 ) {
-		const char *placeStr = "";
-		int myRank = -1, myScore = 0, si;
-		for ( si = 0; si < wiredHud->numScores && si < WIRED_HUD_MAX_SCORES; si++ ) {
-			if ( wiredHud->scores[si].team == 3 /* spectator */ ) continue;
-			if ( teamFilter >= 0 && wiredHud->scores[si].team != teamFilter ) continue;
-			myRank++;
-			if ( wiredHud->scores[si].client == wiredHud->clientNum ) {
-				myScore = wiredHud->scores[si].score;
-				break;
-			}
-		}
-		if ( myRank >= 0 ) {
-			placeStr = va( "%s place with %d", WUI_PlaceString( myRank + 1 ), myScore );
-		} else if ( wiredHud->demoPlayback ) {
-			placeStr = "^3Demo Playback";
-		}
-		if ( placeStr[0] ) {
-			vec4_t placeColor = { 1.0f, 1.0f, 1.0f, 1.0f };
-			Text_Draw( placeStr, ox + ow * 0.5f, y, FONT_UI,
-				fontPlace, placeColor, TEXT_ALIGN_CENTER, TEXT_DROPSHADOW );
-		}
-		y += placeH;
-	}
-
-	/* ── separator below title ─────────────────────────────────── */
-	{
-		vec4_t sepColor = { 0.3f, 0.3f, 0.4f, 0.6f };
-		WUI_FillRect( ox + pad, y, ow - pad * 2, 1, sepColor );
-		y += sepGap;
-	}
+	y = oy + titleAreaH;
+	const vec4_t sepColor = { 0.3f, 0.3f, 0.4f, 0.6f };
+	WUI_FillRect( ox + pad, y - 1, ow - pad * 2, 1, sepColor );
 
 	/* ── column headers ────────────────────────────────────────── */
 	hdrColor[0] = 0.7f; hdrColor[1] = 0.8f; hdrColor[2] = 0.9f; hdrColor[3] = 1.0f;
 
-	Text_Draw( "#",      cRank,  y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_LEFT, TEXT_DROPSHADOW );
-	Text_Draw( "PLAYER", cName,  y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_LEFT, TEXT_DROPSHADOW );
-	Text_Draw( "SCORE",  cScore, y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
-	Text_Draw( "K/D",    cKD,    y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
-	Text_Draw( "EFF%",   cEff,   y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
-	Text_Draw( "DMG",    cDmg,   y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
-	Text_Draw( "ATT",    cAtt,   y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_CENTER, TEXT_DROPSHADOW );
-	Text_Draw( "ACC%",   cAcc,   y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
-	Text_Draw( "PING",   cPing,  y, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+	const float headerCenter = y + hdrH * 0.5f;
+	Text_Draw( "#",      cRank + ow * 0.03f, headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, cellFlags );
+	Text_Draw( "PLAYER", cName,  headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_LEFT, cellFlags );
+	Text_Draw( "SCORE",  cScore, headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, cellFlags );
+	Text_Draw( "K/D",    cKD,    headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, cellFlags );
+	Text_Draw( "EFF%",   cEff,   headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, cellFlags );
+	Text_Draw( "DMG",    cDmg,   headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, cellFlags );
+	Text_Draw( "ATT",    cAtt,   headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_CENTER, cellFlags );
+	Text_Draw( "ACC%",   cAcc,   headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, cellFlags );
+	Text_Draw( "PING",   cPing,  headerCenter, FONT_UI, fontHdr, hdrColor, TEXT_ALIGN_RIGHT, cellFlags );
 
 	/* advance y past headers */
 	y += hdrH;
@@ -197,10 +191,7 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 		int cn = sc->client;
 		int acc, pingVal;
 
-		if ( cn < 0 || cn >= WIRED_HUD_MAX_CLIENTS ) continue;
-		if ( !wiredHud->clients[cn].infoValid ) continue;
-		if ( sc->team == 3 /* spectator */ ) continue;
-		if ( teamFilter >= 0 && sc->team != teamFilter ) continue;
+		if ( !wired_score_row_visible( sc, teamFilter ) ) continue;
 
 		rank++;
 
@@ -216,14 +207,15 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 			WUI_FillRect( ox + pad, y, ow - pad * 2, rowH, altColor );
 		}
 
+		const float centerY = y + rowH * 0.5f;
 		/* rank number — right-aligned in rank column */
 		Com_sprintf( tmp, sizeof( tmp ), "%i", rank );
-		Text_Draw( tmp, cRank + ow * 0.03f, y, FONT_UI,
-			fontBody, colorWhite, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+		Text_Draw( tmp, cRank + ow * 0.03f, centerY, FONT_UI,
+			fontBody, colorWhite, TEXT_ALIGN_RIGHT, cellFlags );
 
 		/* head icon */
 		if ( wiredHud->headIcons[cn] ) {
-			float iconY = y + ( rowH - iconSz ) * 0.5f;
+			float iconY = centerY - iconSz * 0.5f;
 			re.SetColor( colorWhite );
 			WUI_DrawPic( cIcon, iconY, iconSz, iconSz, wiredHud->headIcons[cn] );
 			re.SetColor( NULL );
@@ -231,22 +223,23 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 
 		/* player name — starts at cName (after icon space) */
 		Text_SetLetterSpacing( 3.0f );
-		Text_Draw( wiredHud->clients[cn].name, cName, y, FONT_DISPLAY,
-			fontBody, colorWhite, TEXT_ALIGN_LEFT, TEXT_DROPSHADOW );
+		Text_Draw( wiredHud->clients[cn].name, cName, centerY, FONT_DISPLAY,
+			fontBody, colorWhite, TEXT_ALIGN_LEFT, cellFlags );
 		Text_SetLetterSpacing( 0.0f );
 
 		/* connecting */
 		if ( sc->ping == -1 ) {
-			Text_Draw( "^2...", cScore, y, FONT_UI,
-				fontBody, colorWhite, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+			Text_Draw( "—", cPing, centerY, FONT_UI, fontBody, hdrColor, TEXT_ALIGN_RIGHT, cellFlags );
+			Text_Draw( "^2...", cScore, centerY, FONT_UI,
+				fontBody, colorWhite, TEXT_ALIGN_RIGHT, cellFlags );
 			y += rowH;
 			continue;
 		}
 
 		/* score */
 		Com_sprintf( tmp, sizeof( tmp ), "%i", sc->score );
-		Text_Draw( tmp, cScore, y, FONT_UI,
-			fontBody, colorWhite, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+		Text_Draw( tmp, cScore, centerY, FONT_UI,
+			fontBody, colorWhite, TEXT_ALIGN_RIGHT, cellFlags );
 
 		/* use pre-computed weapon totals from cgame bridge */
 		{
@@ -265,8 +258,8 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 					Vector4Set( kdColor, 1.0f, 0.6f, 0.6f, 1.0f );
 				}
 				Com_sprintf( tmp, sizeof( tmp ), "%i/%i", totalKills, sc->deaths );
-				Text_Draw( tmp, cKD, y, FONT_UI,
-					fontBody, kdColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+				Text_Draw( tmp, cKD, centerY, FONT_UI,
+					fontBody, kdColor, TEXT_ALIGN_RIGHT, cellFlags );
 			}
 
 			/* efficiency */
@@ -278,8 +271,8 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 				else if ( eff >= 40 ) Vector4Set( effColor, 1.0f, 0.9f, 0.4f, 1.0f );
 				else                  Vector4Copy( colorWhite, effColor );
 				Com_sprintf( tmp, sizeof( tmp ), "%i%%", eff );
-				Text_Draw( tmp, cEff, y, FONT_UI,
-					fontBody, effColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+				Text_Draw( tmp, cEff, centerY, FONT_UI,
+					fontBody, effColor, TEXT_ALIGN_RIGHT, cellFlags );
 			}
 
 			/* damage */
@@ -291,8 +284,8 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 					Com_sprintf( tmp, sizeof( tmp ), "%.1fk", dmg / 1000.0f );
 				else
 					Com_sprintf( tmp, sizeof( tmp ), "%i", dmg );
-				Text_Draw( tmp, cDmg, y, FONT_UI,
-					fontBody, colorWhite, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+				Text_Draw( tmp, cDmg, centerY, FONT_UI,
+					fontBody, colorWhite, TEXT_ALIGN_RIGHT, cellFlags );
 			}
 
 			/* best weapon icon (left of ATT number) + attacks count */
@@ -303,13 +296,13 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 					float attIconSz = rowH * 0.7f;
 					float attIconX = cAtt - attIconSz - ow * 0.005f;
 					re.SetColor( colorWhite );
-					WUI_DrawPic( attIconX, y + ( rowH - attIconSz ) * 0.5f,
+					WUI_DrawPic( attIconX, centerY - attIconSz * 0.5f,
 						attIconSz, attIconSz, wiredHud->attackIcons[sc->bestAttack] );
 					re.SetColor( NULL );
 				}
 				Com_sprintf( tmp, sizeof( tmp ), "%i", totalShots );
-				Text_Draw( tmp, attTextX, y, FONT_UI,
-					fontBody, colorWhite, TEXT_ALIGN_CENTER, TEXT_DROPSHADOW );
+				Text_Draw( tmp, attTextX, centerY, FONT_UI,
+					fontBody, colorWhite, TEXT_ALIGN_CENTER, cellFlags );
 			}
 
 			/* accuracy */
@@ -320,8 +313,8 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 			else if ( acc >= 30 ) Vector4Set( accColor, 1.0f, 0.9f, 0.4f, 1.0f );
 			else                  Vector4Copy( colorWhite, accColor );
 			Com_sprintf( tmp, sizeof( tmp ), "%i%%", acc );
-			Text_Draw( tmp, cAcc, y, FONT_UI,
-				fontBody, accColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+			Text_Draw( tmp, cAcc, centerY, FONT_UI,
+				fontBody, accColor, TEXT_ALIGN_RIGHT, cellFlags );
 		}
 
 		} /* end totals block */
@@ -333,14 +326,14 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 			float badgeFont = fontSmall * 0.8f;
 			if ( sc->excellentCount > 0 ) {
 				Com_sprintf( tmp, sizeof( tmp ), "^3E:%i", sc->excellentCount );
-				Text_Draw( tmp, badgeX, y, FONT_UI,
-					badgeFont, awardColor, TEXT_ALIGN_LEFT, TEXT_DROPSHADOW );
+				Text_Draw( tmp, badgeX, centerY, FONT_UI,
+					badgeFont, awardColor, TEXT_ALIGN_LEFT, cellFlags );
 				badgeX += ow * 0.05f;
 			}
 			if ( sc->impressiveCount > 0 ) {
 				Com_sprintf( tmp, sizeof( tmp ), "^3I:%i", sc->impressiveCount );
-				Text_Draw( tmp, badgeX, y, FONT_UI,
-					badgeFont, awardColor, TEXT_ALIGN_LEFT, TEXT_DROPSHADOW );
+				Text_Draw( tmp, badgeX, centerY, FONT_UI,
+					badgeFont, awardColor, TEXT_ALIGN_LEFT, cellFlags );
 			}
 		}
 
@@ -348,12 +341,14 @@ void WiredHud_DrawScorelistWidget( float ox, float oy, float ow, float oh,
 		pingVal = sc->ping;
 		{
 			vec4_t pingColor;
-			if ( pingVal < 40 )       Vector4Set( pingColor, 0.4f, 1.0f, 0.4f, 1.0f );
+			if ( pingVal < 0 ) Vector4Copy( hdrColor, pingColor );
+			else if ( pingVal < 40 )       Vector4Set( pingColor, 0.4f, 1.0f, 0.4f, 1.0f );
 			else if ( pingVal < 100 ) Vector4Set( pingColor, 1.0f, 0.9f, 0.4f, 1.0f );
 			else                      Vector4Set( pingColor, 1.0f, 0.4f, 0.4f, 1.0f );
-			Com_sprintf( tmp, sizeof( tmp ), "%i", pingVal );
-			Text_Draw( tmp, cPing, y, FONT_UI,
-				fontBody, pingColor, TEXT_ALIGN_RIGHT, TEXT_DROPSHADOW );
+			if ( pingVal < 0 ) Q_strncpyz( tmp, "—", sizeof( tmp ) );
+			else Com_sprintf( tmp, sizeof( tmp ), "%i", pingVal );
+			Text_Draw( tmp, cPing, centerY, FONT_UI,
+				fontBody, pingColor, TEXT_ALIGN_RIGHT, cellFlags );
 		}
 
 		y += rowH;
@@ -523,7 +518,8 @@ static void DrawDuelPanel( float px, float py, float pw, float ph,
 		y += rowH;
 
 		/* ping */
-		Com_sprintf( tmp, sizeof( tmp ), "%i ms", sc->ping );
+		if ( sc->ping < 0 ) Q_strncpyz( tmp, "—", sizeof( tmp ) );
+		else Com_sprintf( tmp, sizeof( tmp ), "%i ms", sc->ping );
 		Text_Draw( "Ping", px + pad, y, FONT_UI,
 			fontSmall, dimColor, TEXT_ALIGN_LEFT, TEXT_DROPSHADOW );
 		Text_Draw( tmp, px + pw - pad, y, FONT_UI,
