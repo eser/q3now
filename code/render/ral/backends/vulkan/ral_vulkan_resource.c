@@ -481,7 +481,8 @@ ralBuffer_t *Ral_CreateBuffer( ralBackend_t *b, const ralBufferCreateInfo_t *ci 
 	allocationClass = ci->memory == RAL_MEMORY_DEVICE_LOCAL ? RAL_ALLOCATION_DEVICE_LOCAL
 		: ((ci->usage & RAL_BUFFER_MAP_READ) && (ci->usage & RAL_BUFFER_TRANSFER_DST))
 			? RAL_ALLOCATION_READBACK : RAL_ALLOCATION_UPLOAD;
-	buf->alloc = ralVk_Alloc( b, req, ralVk_MemProps( ci->memory ), allocationClass,
+	buf->alloc = ralVk_AllocLogical( b, req, (VkDeviceSize)ci->size,
+		ralVk_MemProps( ci->memory ), allocationClass,
 		RAL_ALLOCATION_RESIDENCY_PERMANENT, (uintptr_t)buf,
 		RAL_VK_ALLOC_RESOURCE_BUFFER );
 	if ( !buf->alloc ) { b->vk.DestroyBuffer( b->device, buf->buffer, NULL ); free( buf ); return NULL; }

@@ -319,6 +319,18 @@ ralVkAllocation_t *ralVk_Alloc( ralBackend_t *b, VkMemoryRequirements req,
 		VkMemoryPropertyFlags props, ralAllocationClass_t memoryClass,
 		ralAllocationResidency_t residency, uintptr_t ownerIdentity,
 		ralVkAllocationResourceKind_t resourceKind ) {
+	return ralVk_AllocLogical( b, req, req.size, props, memoryClass, residency,
+		ownerIdentity, resourceKind );
+}
+
+// The driver may report a memory requirement larger than the resource it
+// describes (Intel rounds a 1616-byte uniform buffer to 1664). Memory is
+// committed for req.size, while the receipt's requested size stays the
+// logical size the owner created, as on the other backends.
+ralVkAllocation_t *ralVk_AllocLogical( ralBackend_t *b, VkMemoryRequirements req,
+		VkDeviceSize logicalSize, VkMemoryPropertyFlags props,
+		ralAllocationClass_t memoryClass, ralAllocationResidency_t residency,
+		uintptr_t ownerIdentity, ralVkAllocationResourceKind_t resourceKind ) {
 	ralVkAllocation_t    *a;
 	uint32_t              typeIndex;
 	uint32_t              heapIndex;
@@ -329,6 +341,7 @@ ralVkAllocation_t *ralVk_Alloc( ralBackend_t *b, VkMemoryRequirements req,
 	ralAllocationFacts_t facts;
 	VkMemoryPropertyFlags want = props;
 	if ( !b || ownerIdentity == (uintptr_t)0 || req.size == 0u || req.alignment == 0u
+			|| logicalSize == 0u || logicalSize > req.size
 			|| (req.alignment & (req.alignment - 1u)) != 0u
 			|| req.size > UINT64_MAX - (req.alignment - 1u)
 			|| resourceKind < RAL_VK_ALLOC_RESOURCE_BUFFER
@@ -398,7 +411,7 @@ ralVkAllocation_t *ralVk_Alloc( ralBackend_t *b, VkMemoryRequirements req,
 	RAL_ZERO( request );
 	request.memoryClass = memoryClass;
 	request.residency = residency;
-	request.size = req.size;
+	request.size = logicalSize;
 	request.alignment = req.alignment;
 	request.ownerIdentity = ownerIdentity;
 	request.ownerGeneration = generation;

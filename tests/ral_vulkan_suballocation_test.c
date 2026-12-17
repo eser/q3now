@@ -108,7 +108,7 @@ static void InitBackend( ralBackend_t *backend ) {
 int main( void ) {
 	ralBackend_t backend;
 	ralVkAllocation_t *bufferA, *bufferB, *imageA, *hostA, *hostB, *large, *transient;
-	ralVkAllocation_t *unalignedReadback;
+	ralVkAllocation_t *unalignedReadback, *roundedUniform;
 	ralVkAllocation_t *fallback, *resizeOld, *resizeNew;
 	ralSuballocationReceipt_t receipt;
 	VkMemoryRequirements requirements;
@@ -257,6 +257,27 @@ int main( void ) {
 		&& unalignedReadback->size == 2578944u
 		&& unalignedReadback->receipt.requestedSize == 2578752u
 		&& unalignedReadback->receipt.committedSize == 2578944u );
+	// A driver may round a buffer's memory requirement above the size it was
+	// created with (Intel: a 1616-byte uniform buffer reports 1664). The
+	// receipt keeps the logical size; the commitment covers the driver's.
+	requirements.memoryTypeBits = 2u;
+	requirements.size = 1664u;
+	requirements.alignment = 64u;
+	CHECK( !ralVk_AllocLogical( &backend, requirements, 0u,
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+		RAL_ALLOCATION_UPLOAD, RAL_ALLOCATION_RESIDENCY_PERMANENT,
+		(uintptr_t)0x6900u, RAL_VK_ALLOC_RESOURCE_BUFFER ) );
+	CHECK( !ralVk_AllocLogical( &backend, requirements, 1665u,
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+		RAL_ALLOCATION_UPLOAD, RAL_ALLOCATION_RESIDENCY_PERMANENT,
+		(uintptr_t)0x6900u, RAL_VK_ALLOC_RESOURCE_BUFFER ) );
+	roundedUniform = ralVk_AllocLogical( &backend, requirements, 1616u,
+		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+		RAL_ALLOCATION_UPLOAD, RAL_ALLOCATION_RESIDENCY_PERMANENT,
+		(uintptr_t)0x6900u, RAL_VK_ALLOC_RESOURCE_BUFFER );
+	CHECK( roundedUniform && roundedUniform->receipt.requestedSize == 1616u
+		&& roundedUniform->receipt.committedSize >= 1664u
+		&& roundedUniform->size >= 1664u );
 	requirements.memoryTypeBits = 1u;
 	requirements.alignment = 256u;
 	requirements.size = 64u * 1024u;
@@ -301,6 +322,7 @@ int main( void ) {
 	ralVk_Free( &backend, hostB );
 	ralVk_Free( &backend, large );
 	ralVk_Free( &backend, unalignedReadback );
+	ralVk_Free( &backend, roundedUniform );
 	ralVk_Free( &backend, transient );
 	ralVk_Free( &backend, fallback );
 	ralVk_Free( &backend, resizeOld );

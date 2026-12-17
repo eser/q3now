@@ -885,6 +885,10 @@ ralVkAllocation_t *ralVk_Alloc ( ralBackend_t *b, VkMemoryRequirements req,
 	VkMemoryPropertyFlags props, ralAllocationClass_t memoryClass,
 	ralAllocationResidency_t residency, uintptr_t ownerIdentity,
 	ralVkAllocationResourceKind_t resourceKind );
+ralVkAllocation_t *ralVk_AllocLogical( ralBackend_t *b, VkMemoryRequirements req,
+	VkDeviceSize logicalSize, VkMemoryPropertyFlags props,
+	ralAllocationClass_t memoryClass, ralAllocationResidency_t residency,
+	uintptr_t ownerIdentity, ralVkAllocationResourceKind_t resourceKind );
 void               ralVk_Free  ( ralBackend_t *b, ralVkAllocation_t *a );
 void              *ralVk_Map   ( ralVkAllocation_t *a );
 void               ralVk_Unmap ( ralVkAllocation_t *a );
