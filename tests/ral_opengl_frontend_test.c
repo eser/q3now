@@ -179,7 +179,7 @@ static qboolean s_lensCopyPending, s_lensFencePending, s_holdLens, s_failLensRea
 static float s_lensResult = 0.75f;
 static fakeName_t s_drawFramebuffer, s_readFramebuffer, s_lastHdrFramebuffer;
 static fakeName_t s_lastResetAccumulator, s_lastCopySource, s_lastCopyDestination;
-static unsigned s_compositeCount, s_histogramClears, s_accumulatorResets, s_accumulatorCopies;
+static unsigned s_compositeCount, s_histogramClears, s_accumulatorResets;
 static ralExposureBlock_t s_lastExposureBlock;
 static qboolean s_rejectFramebuffer, s_rejectComposite;
 static float s_lastDrawUniforms[16];
@@ -376,7 +376,6 @@ static void FakeCopyNamedBufferSubData( fakeName_t source, fakeName_t destinatio
 	if ( !source || !destination || size <= 0 ) s_gl.error = 0x0501;
 	if ( size == sizeof(float) ) {
 		s_lastCopySource = source; s_lastCopyDestination = destination;
-		s_accumulatorCopies++;
 	}
 }
 static void FakePointBinding(fakeEnum_t target, fakeName_t name) {
@@ -604,8 +603,7 @@ static void FakeBlendFunc( fakeEnum_t source, fakeEnum_t destination ) {
 static void FakeClearBufferfv( unsigned int buffer, fakeInt_t drawBuffer, const float *value ) {
 	(void)buffer; (void)drawBuffer; (void)value;
 }
-static unsigned int s_blendEquation1 = 0x8006u;   /* attachment 1 (TAA trust) blend equation */
-static void FakeBlendEquationi( unsigned int buffer, unsigned int mode ) { if ( buffer == 1u ) s_blendEquation1 = mode; }
+static void FakeBlendEquationi( unsigned int buffer, unsigned int mode ) { (void)buffer; (void)mode; }
 static void FakeColorMaski( unsigned int index, fakeBool_t r, fakeBool_t g, fakeBool_t b, fakeBool_t a ) {
 	(void)index; (void)r; (void)g; (void)b; (void)a;
 }
