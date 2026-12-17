@@ -78,8 +78,13 @@ typedef struct {
 	qboolean ready;
 } ralTransientTextureCohortReceipt_t;
 
+#if defined(__cplusplus)
+static_assert( sizeof( ralTransientTextureCohortReceipt_t ) <= 65536u,
+	"transient texture receipt must remain bounded" );
+#else
 _Static_assert( sizeof( ralTransientTextureCohortReceipt_t ) <= 65536u,
 	"transient texture receipt must remain bounded" );
+#endif
 
 typedef struct ralTransientTextureCohort_s ralTransientTextureCohort_t;
 
