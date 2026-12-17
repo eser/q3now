@@ -460,6 +460,24 @@ qboolean FS_Initialized( void ) {
 
 /*
 =================
+FS_PackArchiveName
+
+The archive's file name, which content manifests name it by. Pack paths
+are built with the platform separator, so Windows paths end in '\'
+components that COM_SkipPath does not split.
+=================
+*/
+static const char *FS_PackArchiveName( const pack_t *pack ) {
+	const char *name = pack->pakFilename;
+	const char *p;
+	for ( p = name; *p; p++ ) {
+		if ( *p == '/' || *p == '\\' ) name = p + 1;
+	}
+	return name;
+}
+
+/*
+=================
 FS_PakIsPure
 =================
 */
@@ -5600,10 +5618,10 @@ static qboolean FS_CollectScopeReceiptOutputs( fsMountScopeId_t scopeId,
 		qboolean duplicate = qfalse;
 		const char *name;
 		if ( search->scopeId != scopeId || !search->pack ) continue;
-		name = COM_SkipPath( search->pack->pakFilename );
+		name = FS_PackArchiveName( search->pack );
 		for ( earlier = fs_searchpaths; earlier != search; earlier = earlier->next ) {
 			if ( earlier->scopeId == scopeId && earlier->pack
-					&& !Q_stricmp( COM_SkipPath( earlier->pack->pakFilename ), name ) ) {
+					&& !Q_stricmp( FS_PackArchiveName( earlier->pack ), name ) ) {
 				duplicate = qtrue;
 				break;
 			}
@@ -5615,7 +5633,7 @@ static qboolean FS_CollectScopeReceiptOutputs( fsMountScopeId_t scopeId,
 		for ( search = fs_searchpaths; search; search = search->next ) {
 			qboolean seen = qfalse;
 			if ( search->scopeId != scopeId || !search->pack
-					|| Q_stricmp( COM_SkipPath( search->pack->pakFilename ),
+					|| Q_stricmp( FS_PackArchiveName( search->pack ),
 						receipts[i].archivePath ) ) continue;
 			for ( size_t c = 0; c < approvedCount; ++c )
 				if ( approvedChecksums[c] == search->pack->checksum ) seen = qtrue;
@@ -5933,10 +5951,10 @@ qboolean FS_ApplyScopePackageReceipts( fsMountScopeId_t scopeId,
 		const char *name;
 		qboolean duplicate = qfalse;
 		if ( search->scopeId != scopeId || !search->pack ) continue;
-		name = COM_SkipPath( search->pack->pakFilename );
+		name = FS_PackArchiveName( search->pack );
 		for ( earlier = fs_searchpaths; earlier != search; earlier = earlier->next ) {
 			if ( earlier->scopeId == scopeId && earlier->pack
-					&& !Q_stricmp( COM_SkipPath( earlier->pack->pakFilename ), name ) ) {
+					&& !Q_stricmp( FS_PackArchiveName( earlier->pack ), name ) ) {
 				duplicate = qtrue;
 				break;
 			}
@@ -5962,7 +5980,7 @@ qboolean FS_ApplyScopePackageReceipts( fsMountScopeId_t scopeId,
 			pack_t *pack;
 			qboolean checksumSeen = qfalse;
 			if ( search->scopeId != scopeId || !search->pack
-					|| Q_stricmp( COM_SkipPath( search->pack->pakFilename ), receipt->archivePath ) ) continue;
+					|| Q_stricmp( FS_PackArchiveName( search->pack ), receipt->archivePath ) ) continue;
 			pack = search->pack;
 			matched = qtrue;
 			if ( !pack->contentSha256Valid ) {
@@ -6003,7 +6021,7 @@ qboolean FS_ApplyScopePackageReceipts( fsMountScopeId_t scopeId,
 		const fsMountPackageReceipt_t *receipt = &receipts[i];
 		for ( search = fs_searchpaths; search; search = search->next ) {
 			if ( search->scopeId != scopeId || !search->pack
-					|| Q_stricmp( COM_SkipPath( search->pack->pakFilename ), receipt->archivePath ) ) continue;
+					|| Q_stricmp( FS_PackArchiveName( search->pack ), receipt->archivePath ) ) continue;
 			search->role = receipt->role;
 		}
 	}
@@ -6043,7 +6061,7 @@ qboolean FS_ApplyGlobalPackageReceipts( const fsMountPackageReceipt_t *receipts,
 			uint64_t actualSize;
 			pack_t *pack;
 			if ( search->scopeId != FS_MOUNT_SCOPE_GLOBAL || !search->pack
-					|| Q_stricmp( COM_SkipPath( search->pack->pakFilename ),
+					|| Q_stricmp( FS_PackArchiveName( search->pack ),
 						receipt->archivePath ) ) continue;
 			pack = search->pack;
 			matched = qtrue;
@@ -6075,7 +6093,7 @@ qboolean FS_ApplyGlobalPackageReceipts( const fsMountPackageReceipt_t *receipts,
 	for ( size_t i = 0; i < receiptCount; ++i ) {
 		for ( search = fs_searchpaths; search; search = search->next ) {
 			if ( search->scopeId == FS_MOUNT_SCOPE_GLOBAL && search->pack
-					&& !Q_stricmp( COM_SkipPath( search->pack->pakFilename ),
+					&& !Q_stricmp( FS_PackArchiveName( search->pack ),
 						receipts[i].archivePath ) ) search->role = receipts[i].role;
 		}
 	}
@@ -6747,7 +6765,7 @@ static void FS_ScopePureVerify_f( void ) {
 	if ( !Com_SHA256FileHex( allowPack->pakFilename, receiptSha256,
 			&receiptSize ) ) goto done;
 	memset( &receipt, 0, sizeof( receipt ) );
-	receipt.archivePath = COM_SkipPath( allowPack->pakFilename );
+	receipt.archivePath = FS_PackArchiveName( allowPack );
 	receipt.sha256 = receiptSha256;
 	receipt.size = receiptSize;
 	receipt.role = FS_MOUNT_ROLE_CLIENT;
