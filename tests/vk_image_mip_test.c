@@ -11,7 +11,8 @@ typedef int qboolean;
 enum { qfalse, qtrue };
 enum { IMGFLAG_MIPMAP=1, IMGFLAG_PICMIP=2, IMGFLAG_NOSCALE=4,
        IMGFLAG_COLORSHIFT=8, IMGFLAG_NOLIGHTSCALE=16, IMGFLAG_LIGHTMAP=32,
-       IMGFLAG_DOMAIN_LINEAR=64, IMGFLAG_DOMAIN_SRGB=128 };
+       IMGFLAG_DOMAIN_LINEAR=64, IMGFLAG_DOMAIN_SRGB=128,
+       IMGFLAG_UI_SRGB=256 };
 typedef int imgFlags_t;
 typedef enum { CD_SRGB, CD_LINEAR } colorDomain_t;
 typedef struct { int width, height, flags; } image_t;

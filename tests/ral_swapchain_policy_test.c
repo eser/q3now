@@ -97,6 +97,10 @@ void Ral_DestroyTexture( ralTexture_t *texture ) {
 	free( texture );
 }
 
+void wired_ral_present_drain( wired_ral_present_worker_t *w ) {
+	(void)w;
+}
+
 static VKAPI_ATTR VkResult VKAPI_CALL fakeGetCaps(
 	VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR *caps ) {
 	(void)physicalDevice; (void)surface; *caps = g_caps; return VK_SUCCESS;

@@ -6536,6 +6536,9 @@ TARGET_INCLUDE_DIRECTORIES(wired_fx_profile_test PRIVATE
 	code/qcommon code/render/frontend
 )
 TARGET_COMPILE_OPTIONS(wired_fx_profile_test PRIVATE -Wall -Wextra -Werror)
+IF(NOT WIN32)
+	TARGET_LINK_LIBRARIES(wired_fx_profile_test PRIVATE m)
+ENDIF()
 ADD_TEST(NAME wired_fx_profile_contract COMMAND wired_fx_profile_test)
 SET_TESTS_PROPERTIES(wired_fx_profile_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.renderer;owner.ral;failure.contract;backend-neutral"
