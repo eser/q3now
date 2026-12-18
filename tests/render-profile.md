@@ -281,3 +281,68 @@ and displayed FPS separately. Mouse input is disabled for the repeatable
 camera. The JSON cannot measure input latency. The sub-6 ms target requires
 a separate synchronized input-to-display capture. Compare A and B on the
 same machine first. A difference across machines cannot isolate MoltenVK.
+
+### Windows result, 2026-12-17
+
+Main at 461258f7d, MSYS2 CLANG64 build. The GPU was an NVIDIA RTX 4070 Ti
+(Windows driver 32.0.16.1088, Vulkan 1.4.341) on AC power, driving a
+2560 × 1440 240 Hz display. The drawable was 2560 × 1440, not the 1080p
+target. GPU clocks and VRR state were not recorded. All four trials were
+valid: 755 of 755 buckets focused, IMMEDIATE present mode, the worker active
+only in B and the light page ready before START_BENCH.
+
+| Trial | r_asyncPresent | FPS | P95 ms | P99 ms | P99.9 ms | Max ms |
+|---|---|---|---|---|---|---|
+| A1 | 0 | 250.001 | 4.067 | 4.122 | 4.237 | 5.15 |
+| B1 | 1 | 250.001 | 4.066 | 4.119 | 4.219 | 6.41 |
+| B2 | 1 | 250.001 | 4.066 | 4.117 | 4.219 | 4.61 |
+| A2 | 0 | 249.552 | 4.067 | 4.122 | 4.236 | 1086.25 |
+
+At the 250 FPS cap the arms match within 0.02 ms at every percentile. The
+worker reduces the main-thread present call from 38 µs to 3 µs per frame,
+and acquire and submit stay unchanged. A2 has one 1.09 s interval at frame
+436. The Vulkan pacing counters attribute it to time outside acquire,
+submit and present, and the GPU counters show no spike, so it points to a
+CPU or OS stall. It accounts for A2's lower FPS. This sequence had no ETW
+capture.
+
+A second full sequence on the same machine repeated the result. A1, B1,
+B2 and A2 gave 250.001, 249.999, 249.998 and 250.001 FPS, with P99 of
+4.124, 4.125, 4.128 and 4.126 ms and P99.9 of 4.234, 4.236, 4.274 and
+4.236 ms. Each B trial had one interval above 8 ms (12.8 and 14.0 ms), and
+neither A trial had any. The present call again fell from 38 µs to 3 µs.
+
+A third sequence ran with ETW from an elevated PowerShell. The client JSON
+gave 250.001, 250.001, 250.001 and 249.999 FPS, with P99 of 4.119, 4.116,
+4.120 and 4.121 ms. Use the Intel PresentMon console build (2.6.1 was used).
+The copy in the NVIDIA FrameView SDK exits without writing a CSV. Capture
+needs administrator rights.
+
+```powershell
+$pmExe = "C:\Wired\tools\presentmon\PresentMon-2.6.1-x64.exe"
+$pmProc = Start-Process -PassThru -WindowStyle Minimized $pmExe -ArgumentList '--session_name','WiredPM','--stop_existing_session','--process_name','wired.x64.exe','--output_file','C:\Wired\results\etw\pm.csv','--multi_csv','--v1_metrics','--no_console_stats'
+# Run the --presentation-abba command, then stop the session.
+& $pmExe --session_name WiredPM --terminate_existing_session
+```
+
+Each trial writes one CSV per process. The NVIDIA Vulkan driver presented
+through DXGI in hardware independent flip for every frame after startup.
+The steady window skips the first 30 s and the last 5 s of each capture.
+
+| Trial | Dropped | Displayed FPS | Present P99 ms | Present P99.9 ms | Present → display P50 / P99 ms |
+|---|---|---|---|---|---|
+| A1 | 0 | 250.0 | 4.125 | 4.218 | 4.116 / 4.855 |
+| B1 | 0 | 250.0 | 4.128 | 4.216 | 4.097 / 4.834 |
+| B2 | 0 | 250.0 | 4.132 | 4.226 | 4.120 / 4.868 |
+| A2 | 0 | 250.0 | 4.127 | 4.239 | 4.121 / 4.864 |
+
+No present was dropped in any trial, and every frame reached the display.
+Present-to-display latency matches across the arms within 0.04 ms. On this
+machine the asynchronous worker changes neither displayed frame rate nor
+display latency at the 250 FPS cap. Its only measured effect is the shorter
+present call on the main thread.
+
+A client launched from a non-interactive background process never received
+an SDL focus event, so the first attempt failed on B1. Calling
+SetForegroundWindow and SetFocus from a helper did not deliver the event.
+Start the command from a focused PowerShell window.
