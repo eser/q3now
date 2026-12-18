@@ -39185,7 +39185,7 @@ void vk_render_dlight_shadow( void ) {
 	qboolean worldBound = qfalse;
 	// A full refresh needs just one clear. Inactive slots are then stale.
 	if ( fullClear ) for ( L = numLights; L < WIRED_SHADOW_LIGHTS; ++L )
-		wired_point_cache.slots[L].validFaces = 0;
+		wired_shadow_commit( &wired_point_cache.slots[L], 0, 63u );
 	for ( L = 0; L < numLights; L++ ) {
 		for ( f = 0; f < 6; f++ ) {
 			ralRenderingInfo_t ri;
@@ -39252,7 +39252,7 @@ void vk_render_dlight_shadow( void ) {
 			}
 			if ((moving[L] & (1u << f)) && !wired_vk_draw_pose(L,f,mvpOff)) {
 				Ral_EndRendering(vk.cmd->ral_cmd);
-				wired_point_cache.slots[L].validFaces = 0;
+				wired_shadow_commit( &wired_point_cache.slots[L], 0, 63u );
 				return;
 			}
 			if ( !fullClear || col + 1 == numLights * 6 ) Ral_EndRendering( vk.cmd->ral_cmd );

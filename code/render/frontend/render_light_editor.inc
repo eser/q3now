@@ -25,9 +25,10 @@ static void wired_light_invalidate( renderSubmissionWorldSlot_t *slot, const wir
 			if ( f->page == index && (f->busy || f->nextRow) && !f->unlit )
 				f->revision = cache->revision-1;
 			unsigned raw = index % WIRED_PAGE_LAYERS;
-			if ( f->raw[raw] == (unsigned)index+1 ) f->raw[raw] = 0;
+			if ( f->rawId[raw] == (unsigned)index ) wired_vpage_update( &f->raw, 0, 1u << raw );
 			for ( unsigned k = 0; k < WIRED_PAGE_LAYERS; ++k )
-				if ( f->layers[k].page == index && f->layers[k].mix ) f->layers[k].valid = qfalse;
+				if ( f->tags[k].id == (unsigned)index && f->tags[k].variant )
+					wired_vpage_update( &f->layers, 0, 1u << k );
 		}
 		if ( !page->dirty && cache->target ) {
 			page->dirty = qtrue;

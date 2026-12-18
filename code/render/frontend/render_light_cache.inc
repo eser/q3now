@@ -13,18 +13,25 @@ typedef struct {
 } wiredLightPage_t;
 
 typedef struct { float v[4]; } wiredPageWord_t;
-typedef struct {
-	int page;
-	float mix;
-	qboolean valid;
-} wiredPageLayer_t;
+#include "../../qcommon/wired/core/vpage.h"
+
+#if WIRED_PAGE_LAYERS < 2 || WIRED_PAGE_LAYERS > 32 || WIRED_PAGE_LAYERS % 2
+#error Invalid page bank size
+#endif
+
+static uint32_t wired_light_variant( float mix ) {
+	uint32_t bits = 0;
+	if ( mix ) memcpy( &bits, &mix, sizeof(bits) );
+	return bits;
+}
 
 typedef struct {
 	void *job;
-	wiredPageLayer_t layers[WIRED_PAGE_LAYERS];
-	unsigned nextLayer[2], nextRow, layer;
-	// Page index plus one. Zero means absent or partially written.
-	unsigned raw[WIRED_PAGE_LAYERS];
+	wired_vpage_bank_t layers, raw;
+	wired_vpage_tag_t tags[WIRED_PAGE_LAYERS];
+	uint32_t rawId[WIRED_PAGE_LAYERS];
+	uint64_t clock;
+	unsigned nextRow, layer;
 	int page;
 	unsigned revision;
 	qboolean busy, reuse, unlit, remix;
@@ -333,8 +340,16 @@ static void wired_light_poll( renderSubmissionState_t *state, wiredLightCache_t 
 				f->reuse ? "copy" : (computeOnly || f->nextRow) ? "compute" : "compute_copy", ns );
 		if ( ready < 0 || cache->revision != f->revision ) continue;
 		if ( f->nextRow ) continue; // Preserve the private output across frames.
-		if ( !f->reuse && !f->unlit )
-			f->raw[f->page % WIRED_PAGE_LAYERS] = f->page + 1u;
+		// Only the final completed strip of the current revision is visible.
+		if ( state->retainPageLayers ) {
+			f->tags[f->layer].touched = ++f->clock;
+			wired_vpage_update( &f->layers, 1u << f->layer, 0 );
+		}
+		if ( !f->reuse && !f->unlit ) {
+			unsigned raw = f->page % WIRED_PAGE_LAYERS;
+			f->rawId[raw] = f->page;
+			wired_vpage_update( &f->raw, 1u << raw, 0 );
+		}
 		wired_light_complete( state, cache, f->page );
 		if ( !cache->reported && state->pageLog )
 			state->pageLog( state->pointShadows.profile && state->pointShadows.profile->integer ?
@@ -422,16 +437,14 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 					break;
 				}
 				if ( !candidate->busy && !f ) f = candidate;
-				if ( mix && candidate->raw[raw] == best + 1u ) resident = candidate;
+				if ( mix && !wired_vpage_missing( &candidate->raw, 1u << raw ) && candidate->rawId[raw] == (unsigned)best ) resident = candidate;
 				if ( !state->retainPageLayers ) continue;
-				for ( unsigned j = 0; j < WIRED_PAGE_LAYERS; ++j ) {
-					const wiredPageLayer_t *layer = candidate->layers+j;
-					if ( layer->valid && layer->page == best && layer->mix == mix ) {
-						f = candidate;
-						target.layer = j;
-						target.reuse = qtrue;
-						break;
-					}
+				int hit = wired_vpage_find( &candidate->layers, candidate->tags,
+					WIRED_PAGE_LAYERS, best, wired_light_variant( mix ) );
+				if ( hit >= 0 ) {
+					f = candidate;
+					target.layer = hit;
+					target.reuse = qtrue;
 				}
 			}
 			// A mix change leaves the shaded texels valid. Use the owning
@@ -451,7 +464,8 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 				// Keep a restore separate from the lit result it temporarily replaces.
 				unsigned half = WIRED_PAGE_LAYERS/2;
 				unsigned bank = mix == 0;
-				target.layer = bank*half + f->nextLayer[bank]++ % half;
+				uint32_t eligible = ((1u << half) - 1u) << (bank * half);
+				target.layer = wired_vpage_select( &f->layers, f->tags, eligible );
 			}
 			target.immutableBegin = (257+2*cache->count)*sizeof(*cache->words);
 			target.immutableEnd = cache->bounceStart*sizeof(*cache->words);
@@ -462,7 +476,7 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 				unsigned base = state->retainPageLayers ? WIRED_PAGE_LAYERS * 132u * 132u : WIRED_LIGHT_PIXELS;
 				float offset = (float)(base + raw * 132u * 132u);
 				cache->words[1].v[3] = remix ? -offset : offset;
-				if ( !remix ) f->raw[raw] = 0;
+				if ( !remix ) wired_vpage_update( &f->raw, 0, 1u << raw );
 			}
 			if ( (target.reuse || target.firstRow || bytes) &&
 				cache->compute( cache->owner, &f->job, cache->words, bytes, &target ) == 0 ) {
@@ -470,8 +484,10 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 				else ++cache->dispatched;
 				f->layer = target.layer;
 				f->nextRow = target.publish ? 0 : target.firstRow + target.rows;
-				if ( state->retainPageLayers )
-					f->layers[target.layer] = (wiredPageLayer_t){ best, mix, target.publish };
+				if ( state->retainPageLayers && !target.reuse ) {
+					wired_vpage_update( &f->layers, 0, 1u << target.layer );
+					f->tags[target.layer] = (wired_vpage_tag_t){ best, wired_light_variant( mix ), 0 };
+				}
 				if ( target.publish ) cache->pages[best].mix = -1;
 				state->deferredWorkNs += cost->estimateNs;
 				f->unlit = !mix;

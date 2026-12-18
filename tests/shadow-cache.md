@@ -151,3 +151,25 @@ and 0.756 ms for off and K=1–4. Later full-refresh runs differed, so use
 paired controls from the same run. At K=4 the final Vulkan whole-frame
 GPU medians were 3.211 ms for full refresh and 3.337 ms for warm cache.
 A cheaper pass does not establish an end-to-end speedup.
+
+## Shared page residency
+
+The fixed atlas and the irradiance producer use the same bounded banks in
+`code/qcommon/wired/core/vpage.h`. A bit identifies a physical slot within
+a bank. Only the producer knows its world-space key, GPU buffer and fence.
+Each point-light slot has six fixed pages. Changing the projection drops all
+six. A moving caster keeps its affected faces dirty through the next draw.
+
+Each irradiance flight owns a separate raw bank. Backends that retain output
+layers (currently Vulkan) also cache exact page and mix variants. Lit and
+baked results have distinct eviction ranges so toggling a mix can reuse both.
+A miss uses an empty layer first, then the least recently used eligible layer.
+Partial strips stay private until the final fence retires with a matching
+revision. An editor change discards affected raw and lit entries and keeps
+baked entries. There is no allocation on the frame path for this metadata.
+
+Exercise the shared policy with `vpage_contract`, then run
+`tests/shadow-cache-benchmark.py` with `--light-cache-refill` and
+`--light-cache-stress` separately. The refill run exercises repeated
+mix changes. The stress run changes mixes and reloads the world while jobs
+are pending. Warm-cache frame times alone cannot establish eviction cost.

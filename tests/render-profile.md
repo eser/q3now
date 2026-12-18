@@ -275,12 +275,36 @@ and the worker in the logs. Keep all four logs and JSON reports. The first
 Each trial records 151000 frames to cover that window. A focus loss or
 missing evidence invalidates the run.
 
-Capture the same process with ETW alongside each trial. Correlate present
-requests, GPU completion and actual display events. Report dropped presents
-and displayed FPS separately. Mouse input is disabled for the repeatable
-camera. The JSON cannot measure input latency. The sub-6 ms target requires
-a separate synchronized input-to-display capture. Compare A and B on the
-same machine first. A difference across machines cannot isolate MoltenVK.
+For a synchronous Vulkan versus OpenGL comparison, follow the
+[TASK-280 handoff](TASK-280.md). Use `--renderer-abba` in place of
+`--presentation-abba`. Each JSON identifies the requested and verified
+renderer. OpenGL records a null `r_asyncPresent`. Unusable ETW data
+leaves the validated frame metrics intact and adds an `etw_error`.
+
+### Capture ETW in the same run
+
+Run this in a focused, elevated PowerShell after building and installing the
+matching client and Vulkan DLL. Use the Intel PresentMon 2.6.1 console build.
+
+```powershell
+py -3 tests/shadow-cache-benchmark.py build/wired.x64.exe C:/Wired/test-home build/vk-etw --install C:/Wired/test-install --presentation-abba --presentmon C:/Wired/tools/presentmon/PresentMon-2.6.1-x64.exe
+```
+
+Each trial starts a private session and saves its CSV, diagnostic log and
+JSON. The client logs a QPC anchor at the first measured endpoint. Analysis
+selects the client PID and a single swapchain over the same 600 seconds of
+present requests. Dropped presents count separately. The displayed FPS
+uses elapsed time between the first and last displayed requests.
+
+Move the mouse slightly in each trial to produce real input events. This
+option enables mouse input and can change the camera. Omit the flag for
+the original fixed-camera comparison. PresentMon v1 reports time since the
+associated input at present start and time from present to display. The sum
+is an ETW input-to-display estimate for those frames. A null distribution
+means no usable input sample. Check the sample count before comparing runs.
+ETW cannot establish which event changed a pixel or measure panel response.
+Keep the Mac synthetic-input results separate and compare A and B on the
+same machine first.
 
 ### Windows result, 2026-12-17
 

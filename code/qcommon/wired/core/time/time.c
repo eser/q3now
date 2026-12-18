@@ -77,6 +77,17 @@ int64_t Sys_Microseconds( void )
 #endif
 }
 
+#ifdef _WIN32
+void wired_trace_qpc( int64_t *ticks, int64_t *frequency )
+{
+	LARGE_INTEGER now, hz;
+	QueryPerformanceCounter( &now );
+	QueryPerformanceFrequency( &hz );
+	*ticks = now.QuadPart;
+	*frequency = hz.QuadPart;
+}
+#endif
+
 // -------------------------------------------------------------------------
 // Sys_NanoTime
 // -------------------------------------------------------------------------

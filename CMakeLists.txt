@@ -942,6 +942,11 @@ FUNCTION(WIRED_CONFIGURE_HOST_TEST target test_name)
 	ENDIF()
 ENDFUNCTION()
 
+ADD_EXECUTABLE(vpage_test tests/vpage_test.c)
+TARGET_INCLUDE_DIRECTORIES(vpage_test PRIVATE code/qcommon)
+ADD_TEST(NAME vpage_contract COMMAND vpage_test)
+WIRED_CONFIGURE_HOST_TEST(vpage_test vpage_contract)
+
 # TASK-96 explicit App/Level lifetime contract.  The test compiles the real
 # allocators with logger/error stubs so it remains a small host-only ownership
 # check instead of pulling an engine executable into CTest.
@@ -993,6 +998,8 @@ ADD_TEST(NAME workload_evidence_contract
 	COMMAND python3 -B ${CMAKE_SOURCE_DIR}/tests/workload_evidence_test.py)
 SET_TESTS_PROPERTIES(workload_evidence_contract PROPERTIES
 	LABELS "host-only;owner.engine;performance;failure.contract" TIMEOUT 10)
+ADD_TEST(NAME presentation_etw_contract
+	COMMAND python3 -B ${CMAKE_SOURCE_DIR}/tests/presentation_etw_test.py)
 ADD_TEST(NAME frame_interval_evidence_contract
 	COMMAND python3 -B ${CMAKE_SOURCE_DIR}/tests/frame_interval_evidence_test.py)
 SET_TESTS_PROPERTIES(frame_interval_evidence_contract PROPERTIES

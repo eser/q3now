@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #ifndef WIRED_RENDER_SHADOW_H
 #define WIRED_RENDER_SHADOW_H
-#include <stdint.h>
+#include "../../qcommon/wired/core/vpage.h"
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
@@ -78,7 +78,7 @@ static inline wiredShadowPlan_t wired_shadow_plan( unsigned requested, unsigned 
 
 typedef struct {
 	float origin[3], farPlane;
-	unsigned validFaces;
+	wired_vpage_bank_t faces;
 } wiredShadowSlot_t;
 
 typedef struct {
@@ -102,16 +102,16 @@ static inline unsigned wired_shadow_dirty( wiredShadowSlot_t *slot,
 			memcmp( slot->origin, origin, sizeof(slot->origin) ) ) {
 		memcpy( slot->origin, origin, sizeof(slot->origin) );
 		slot->farPlane = farPlane;
-		slot->validFaces = 0;
+		wired_vpage_update( &slot->faces, 0, UINT32_MAX );
 	}
-	return 63u & ~slot->validFaces;
+	return wired_vpage_missing( &slot->faces, 63u );
 }
 
 /* A moving caster can leave a face before the next view. Redraw that
  * face once without it before allowing reuse again. */
 static inline void wired_shadow_commit( wiredShadowSlot_t *slot,
 		unsigned rendered, unsigned moving ) {
-	slot->validFaces = (slot->validFaces | rendered) & ~moving;
+	wired_vpage_update( &slot->faces, rendered, moving );
 }
 
 /* Cubemap order +X,-X,+Y,-Y,+Z,-Z. Reject only if the entire box
@@ -239,7 +239,7 @@ static inline void wired_shadow_stabilize( wiredShadowChoice_t *choices, unsigne
 	unsigned fixed = 0;
 	for ( unsigned i = 0; i < count; ++i ) {
 		const wiredShadowSlot_t *slot = cache->slots+i;
-		if ( !slot->validFaces ) continue;
+		if ( !slot->faces.resident ) continue;
 		for ( unsigned j = 0; j < count; ++j ) {
 			if ( (fixed & (1u<<j)) || choices[j].radius != slot->farPlane ||
 					memcmp(slot->origin, choices[j].origin, sizeof(slot->origin)) ) continue;

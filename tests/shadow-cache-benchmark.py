@@ -5,6 +5,7 @@
 Example: python3 tests/shadow-cache-benchmark.py build/wired.arm64 build/test-home build/results --install build/test-install
 """
 import argparse
+from contextlib import nullcontext
 import json
 import math
 from datetime import datetime
@@ -14,6 +15,8 @@ import statistics
 import subprocess
 import uuid
 from pathlib import Path
+
+from lib import presentation_etw
 
 
 def presentation_metrics(text, frames):
@@ -53,7 +56,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         'set r_dlightShadowTestN 4', 'set r_dlightShadowProfile 1', 'set r_pinShaderTime 1',
         'set r_hdrAutoExposure 0', 'map arena1', 'waitForMap', 'wait 120', 'cmd noclip',
         'wait 20', 'cmd setviewpos 900 1432 50 96', 'wait 120', 'viewpos',
-        'log renderer.timing debug', 'set r_vkDebugTiming 1', 'set r_gpuSpeeds 1',
+        'log renderer.timing debug', 'set r_gpuSpeeds 1',
         'echo START_BENCH', 'wait 650', 'echo END_BENCH', 'set r_gpuSpeeds 0', 'wait 20',
         f'screenshot {token} png silent', 'wait 15', 'quit'
     ]
@@ -66,6 +69,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
     # the benchmark home. Pin the production path for comparable sweeps.
     if args.renderer == "vulkan":
         settings["r_vkSplitPresent"] = 1
+        commands.insert(commands.index('set r_gpuSpeeds 1'), 'set r_vkDebugTiming 1')
     if args.warm_light_cache:
         settings.update(r_lightCache=1, r_lightWatch=0)
     if args.light_cache:
@@ -111,9 +115,11 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         commands.insert(0, 'set cg_visorIQM 1')
         commands.insert(0, 'set r_pbr 1')
     if args.presentation_abba:
-        settings.update(cl_frameAdmission=1, r_asyncPresent=args.async_mode, r_presentHz=0,
+        if args.renderer == 'vulkan':
+            settings.update(r_asyncPresent=args.async_mode, r_presentHz=0)
+        settings.update(cl_frameAdmission=1,
                         r_fullscreen=1, r_windowPolicy='borderless', com_automated=0,
-                        in_mouse=0, r_lightCache=1, r_lightWatch=0)
+                        in_mouse=int(bool(args.presentmon)), r_lightCache=1, r_lightWatch=0)
         # Keep each exec below the engine command buffer limit.
         loop = base / f'{token}_loop.cfg'
         motion = [f'set r_dlightShadowTestHeight {40+8*abs(i%50-25)}; wait 1' for i in range(500)]
@@ -122,8 +128,10 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         commands.insert(commands.index('echo START_BENCH'), 'wait 2500')
         # Stay below MAX_CONSOLE_LINES with both +log commands and +exec.
         for key in ('com_maxfps', 'r_gpuSpeeds', 'r_presentHz', 'r_lightWatch', 'r_shadowModels'):
-            commands.insert(0, f'set {key} {settings.pop(key)}')
-        commands.insert(0, 'log renderer.vk info')
+            if key in settings:
+                commands.insert(0, f'set {key} {settings.pop(key)}')
+        if args.renderer == 'vulkan':
+            commands.insert(0, 'log renderer.vk info')
     if args.moving:
         # Four vertically oscillating lights. Reverse without repeating endpoints.
         motion = [f'set r_dlightShadowTestHeight {40+8*abs(i%50-25)}; wait 1' for i in range(sample_frames(args))]
@@ -170,13 +178,23 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         argv.extend(['+set', name, str(value)])
     log = args.out / f'{label}.log'
     if args.presentation_abba:
-        argv.extend(['+log', 'renderer.vk', 'info'])
+        if args.renderer == 'vulkan':
+            argv.extend(['+log', 'renderer.vk', 'info'])
         loop.write_text('\n'.join(motion) + '\n')
+    etw = args.out / f'{label}.etw.csv'
+    capture = (presentation_etw.capture(args.presentmon, args.client, etw)
+               if args.presentmon else nullcontext())
     try:
-        with log.open('w') as stream:
-            subprocess.run(argv + ['+exec', cfg.name], cwd=args.client.resolve().parent,
-                           stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
-                           check=True, timeout=1500 if args.presentation_abba else 180)
+        with capture, log.open('w') as stream:
+            with subprocess.Popen(argv + ['+exec', cfg.name], cwd=args.client.resolve().parent,
+                                  stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT) as client:
+                try:
+                    status = client.wait(timeout=1500 if args.presentation_abba else 180)
+                except BaseException:
+                    client.kill()
+                    raise
+                if status:
+                    raise subprocess.CalledProcessError(status, client.args)
     finally:
         cfg.unlink(missing_ok=True)
         if args.presentation_abba:
@@ -185,10 +203,26 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
     if args.presentation_abba:
         if 'light-cache: GPU page ready' not in text.split('START_BENCH')[0] or 'light-cache: GPU unavailable' in text:
             raise RuntimeError(f'Check GPU light cache in {log}')
-        active = 'Vulkan async presentation: active' in text
-        if active != bool(args.async_mode) or 'Vulkan async presentation: unavailable' in text:
-            raise RuntimeError(f'Check Vulkan IMMEDIATE swapchain and worker in {log}')
-        return presentation_metrics(text, 151000)
+        displays = re.findall(r'Initializing (\w+) display', text)
+        if not displays or displays[-1].lower() != args.renderer:
+            raise RuntimeError(f'Check requested renderer {args.renderer} in {log}')
+        if args.renderer == 'vulkan':
+            active = 'Vulkan async presentation: active' in text
+            if active != bool(args.async_mode) or 'Vulkan async presentation: unavailable' in text:
+                raise RuntimeError(f'Check Vulkan IMMEDIATE swapchain and worker in {log}')
+        result = presentation_metrics(text, 151000)
+        if shot.is_file():
+            shutil.move(str(shot), args.out / f'{label}.png')
+        if args.presentmon:
+            try:
+                result['etw'] = presentation_etw.summarize(etw, client.pid, text, result['seconds'])
+            except (KeyError, ValueError, FileNotFoundError) as exc:
+                result.update(etw=None, etw_error=str(exc))
+                print(f'{label}: ETW unavailable ({exc}). Check {etw.with_suffix(".txt")}', flush=True)
+            else:
+                if not result['etw']['input_to_display']:
+                    print('No input observations. Move the mouse during each trial.', flush=True)
+        return result
     if args.editor_scale:
         setup, window = text.split('START_BENCH', 1)
         for action in ('create', 'move', 'rgb', 'power'):
@@ -308,6 +342,8 @@ if __name__ == '__main__':
     mode.add_argument('--lighting', action='store_true', help='Check scene and IQM response to two white lights')
     parser.add_argument('--profile', action='store_true', help='Record exact frame intervals and GPU page timings')
     mode.add_argument('--editor-scale', type=int, choices=(1, 2), help='WiredUI light editor at 1x or 2x window density')
+    mode.add_argument('--renderer-abba', action='store_true',
+                      help='Four focused 600s trials at 250 FPS: synchronous Vulkan, OpenGL, OpenGL, synchronous Vulkan')
     mode.add_argument('--presentation-abba', action='store_true',
                       help='Four focused 600s Vulkan trials at 250 FPS with async presentation 0/1/1/0')
     mode.add_argument('--moving', action='store_true', help='1/2/4 shadow sweep with continuous vertical motion')
@@ -318,7 +354,14 @@ if __name__ == '__main__':
     parser.add_argument('--paired-install', type=Path, help='Matching reference install for --paired-client')
     parser.add_argument('--warm-light-cache', action='store_true', help='Use runtime light pages in both paired builds')
     parser.add_argument('--fps-limit', type=int, default=0, help='Client frame cap (0 for uncapped)')
+    parser.add_argument('--presentmon', type=Path, help='Intel PresentMon console executable for Windows ETW')
     args = parser.parse_args()
+    args.presentation_abba = args.presentation_abba or args.renderer_abba
+    if args.presentmon:
+        import sys
+        if sys.platform != 'win32' or not args.presentation_abba or not args.presentmon.is_file():
+            parser.error('--presentmon requires Windows, --presentation-abba or --renderer-abba, and a valid executable')
+        args.presentmon = args.presentmon.resolve()
     if args.fps_limit < 0:
         parser.error('--fps-limit must be nonnegative')
     if args.warm_light_cache and not args.paired_client:
@@ -337,10 +380,13 @@ if __name__ == '__main__':
         if args.renderer != 'vulkan' or args.fps_limit not in (0, 250) or any(args.out.iterdir()):
             parser.error('Use Vulkan, 250 FPS and an empty results directory')
         args.fps_limit, args.profile = 250, True
-        for label, args.async_mode in zip(('A1', 'B1', 'B2', 'A2'), (0, 1, 1, 0)):
-            print(label, 'r_asyncPresent', args.async_mode, flush=True)
+        for label in ('A1', 'B1', 'B2', 'A2'):
+            variant = label.startswith('B')
+            args.renderer = 'opengl' if variant and args.renderer_abba else 'vulkan'
+            args.async_mode = int(variant) if args.renderer == 'vulkan' else None
+            print(label, args.renderer, 'r_asyncPresent', args.async_mode, flush=True)
             result = measure(args, 2, label, 1)
-            result['r_asyncPresent'] = args.async_mode
+            result.update(renderer=args.renderer, r_asyncPresent=args.async_mode)
             (args.out / f'{label}.json').write_text(json.dumps(result, indent=2))
             print(result, flush=True)
         raise SystemExit

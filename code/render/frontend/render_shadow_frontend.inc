@@ -95,7 +95,7 @@ static void wired_shadow_produce(wiredPointShadows_t *s, unsigned slot, const re
 		}
 		face->revision = wired_shadow_revision(s);
 		++s->stats.faces;
-		key->validFaces |= 1u << f;
+		wired_shadow_commit(key, 1u << f, 0);
 	}
 }
 

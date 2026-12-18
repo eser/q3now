@@ -26,6 +26,9 @@ int64_t Sys_Microseconds( void );
 /* Nanoseconds since an arbitrary epoch.
  * POSIX: CLOCK_MONOTONIC. Win32: QueryPerformanceCounter. */
 int64_t Sys_NanoTime( void );
+#ifdef _WIN32
+void wired_trace_qpc( int64_t *ticks, int64_t *frequency );
+#endif
 
 /* Milliseconds since first call. POSIX: derived from Sys_NanoTime.
  * Win32: derived from Sys_NanoTime. (Fixed in Cephe B-0a.) */

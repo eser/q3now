@@ -956,12 +956,12 @@ static int CheckShadowPolicy(void) {
 	CHECK(wired_shadow_plan(4,0,0,WIRED_SHADOW_CUBE*sizeof(float)).lights == 1);
 	CHECK(!wired_shadow_plan(4,0,0,0).lights);
 	CHECK(wired_shadow_dirty(slot,origin,100) == 63);
-	slot->validFaces = 62;
+	wired_shadow_commit(slot,62,0);
 	CHECK(wired_shadow_dirty(slot,origin,100) == 1);
-	slot->validFaces = 63;
+	wired_shadow_commit(slot,63,0);
 	CHECK(!wired_shadow_dirty(slot,origin,100));
 	CHECK(wired_shadow_dirty(slot,moved,100) == 63);
-	slot->validFaces = 63;
+	wired_shadow_commit(slot,63,0);
 	CHECK(wired_shadow_dirty(slot,moved,101) == 63);
 	wired_shadow_commit(slot,63,5);
 	CHECK(wired_shadow_dirty(slot,moved,101) == 5);

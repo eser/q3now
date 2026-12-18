@@ -3804,6 +3804,12 @@ void Com_Frame( qboolean noDelay ) {
 		uint64_t frameWorkUsec;
 		uint32_t workBin = 0u;
 		if ( !diagActive ) {
+#ifdef _WIN32
+			int64_t ticks, frequency;
+			wired_trace_qpc( &ticks, &frequency );
+			Com_Log( SEV_INFO, LOG_CH(ch_system), "frame clock v1: qpc=%lld hz=%lld\n",
+				(long long)ticks, (long long)frequency );
+#endif
 			memset( &diagIntervals, 0, sizeof( diagIntervals ) );
 			diagWorkUsec = diagScrUsec = 0;
 			diagServerUsec = diagEventsUsec = diagClientUsec = 0;
