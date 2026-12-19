@@ -289,6 +289,7 @@ class Evidence(unittest.TestCase):
                     self.assertEqual((result['renderer'], result['r_asyncPresent']), (api, worker))
                     self.assertIn('Test GPU', result['device'])
                     self.assertEqual(result['p999_ms'], 4)
+                    self.assertEqual(result['frame_stddev_ms'], 0)
                 self.assertFalse(list(base.glob('*.cfg')))
 
 

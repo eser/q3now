@@ -12,23 +12,24 @@ typedef struct {
 	uint64_t previousNs;
 	int period, spacing, due, shift, phase, grace, locked;
 	int drift, sinceStep, cycle, advance, early;
+	int sampleOffsetUs, pendingUs;
 } wired_motion_clock_t;
 
-/* A sparse edge may spend part of the current wait. Always allow at
- * least half a period since the previous frame, even when repaying a
- * prior early release. The limiter carries actual elapsed time forward. */
-static inline int wired_input_wake_budget( int period, int interval ) {
-	if ( period < 2000 || period > 10000 || interval <= period / 2 ||
-			interval > period * 7 / 4 ) return 0;
-	const int available = interval - period / 2;
-	return available < period * 3 / 4 ? available : period * 3 / 4;
+/* A button edge is not coalescible. Give it an earlier release point
+ * than motion, without increasing the total outstanding time budget. */
+static inline int wired_input_wake_budget( int period, int interval, int carry, int primary ) {
+	if ( period < 2000 || period > 10000 || interval > period * 7 / 4 ) return 0;
+	const int minimum = primary ? period * 2 / 5 : period / 2;
+	const int available = period * 3 / 4 - carry;
+	if ( interval <= minimum || available <= 0 ) return 0;
+	return interval - minimum < available ? interval - minimum : available;
 }
 
 /* Repay an early release in small steps. The regular limiter already
  * included the entire advance in requested. Carry only the unused part. */
 static inline int wired_input_repay( int period, int requested, int *carry ) {
 	const int total = requested + *carry;
-	const int limit = period + period / 6;
+	const int limit = period + period / 10;
 	const int excess = total > limit ? total - limit : 0;
 	*carry = excess < period * 3 / 4 ? excess : period * 3 / 4;
 	return total - *carry;
@@ -81,10 +82,15 @@ static inline int wired_motion_interval( wired_motion_clock_t *m, int period,
 		const int acquire = !m->spacing && ageUs > period / 2;
 		if ( m->previousNs && frames >= 3 && ( frames == m->spacing || adjacent || acquire ) &&
 				error >= -period * 2 / 5 && error <= period * 2 / 5 && ageUs >= 0 && ageUs <= period * 2 ) {
-			/* Open the polling window just before the expected arrival.
-			 * The limiter already corrects previous overshoot in requested. */
+			/* The default polling window opens just before arrival.
+			 * Input wake can instead target a small positive offset. */
 			const int advance = wired_motion_forecast( m, error );
-			int correction = period - requested - ageUs - period / 32 + advance;
+			/* The queued repayment also moves the next sample. Account
+			 * for the part due before that report, not future periods. */
+			const int horizon = (frames - 1) * (period / 10);
+			const int pending = m->pendingUs < horizon ? m->pendingUs : horizon;
+			int correction = period - requested - ageUs - period / 32 + advance +
+				m->sampleOffsetUs - pending;
 			m->due = acquire ? frames : m->spacing;
 			m->locked = !adjacent && !acquire && !resume;
 			m->early = advance && m->due > 3;

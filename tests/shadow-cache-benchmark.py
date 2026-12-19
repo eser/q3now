@@ -38,6 +38,7 @@ def presentation_metrics(text, frames, seconds=600):
         if elapsed >= seconds * 1_000_000_000:
             window = samples[:n]
             return dict(metrics(window), hitches=summarize_hitches(text, window), seconds=elapsed / 1e9, intervals=n,
+                        frame_stddev_ms=statistics.pstdev(window) / 1e6,
                         p999_ms=sorted(window)[math.ceil(.999 * n) - 1] / 1e6)
     raise RuntimeError(f'Less than {seconds} seconds of frame evidence')
 
@@ -142,6 +143,10 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         # The portable shadow profiler writes a warning per frame. Keep
         # the startup cache evidence but exclude disk/console I/O from ABBA.
         commands.insert(commands.index('echo START_BENCH'), 'set r_dlightShadowProfile 0')
+        if args.renderer == 'vulkan' and args.aim_fire:
+            # Keep initialization evidence, then stop printing two temporal
+            # receipts per frame during the latency trial.
+            commands.insert(commands.index('echo START_BENCH'), 'log renderer.ral warn')
         commands.insert(commands.index('echo START_BENCH'), 'wait 500' if args.etw_probe else 'wait 2500')
         # Stay below MAX_CONSOLE_LINES with both +log commands and +exec.
         for key in ('com_maxfps', 'r_gpuSpeeds', 'r_presentHz', 'r_lightWatch', 'r_shadowModels'):

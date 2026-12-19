@@ -293,7 +293,7 @@ static wired_ral_frame_t *activeFrame;
 #ifdef _WIN32
 static cvar_t *cl_motionPacing;
 static cvar_t *cl_inputWake;
-static int inputWakeUs, inputCarryUs, inputPeriodUs;
+static int inputWakeUs, primaryWakeUs, inputCarryUs, inputPeriodUs;
 static qboolean inputWoke;
 static uint64_t lastMotionFrame;
 #ifdef USE_RENDERER_DLOPEN
@@ -312,10 +312,11 @@ static wired_input_row_t wired_mouse_trace, wired_input_rows[152000];
 static unsigned wired_input_count, wired_input_lost;
 
 int wired_client_input_wake( int remainingUs ) {
-	if ( !inputWakeUs || remainingUs > inputWakeUs || !gw_active || gw_minimized ||
+	if ( !primaryWakeUs || remainingUs > primaryWakeUs || !gw_active || gw_minimized ||
 			!clientActiveApp || !activeFrame || Key_GetCatcher() ) return 0;
 	const int index = clientActiveApp->cl.mouseIndex;
-	if ( !wired_primary_pending() && ( activeFrame->id - lastMotionFrame < 3 ||
+	if ( !wired_primary_pending() && ( !inputWakeUs || remainingUs > inputWakeUs ||
+			activeFrame->id - lastMotionFrame < 3 ||
 			(!clientActiveApp->cl.mouseDx[index] && !clientActiveApp->cl.mouseDy[index]) ) ) return 0;
 	if ( remainingUs > 0 ) inputWoke = qtrue;
 	return 1;
@@ -351,10 +352,24 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	const wired_ral_frame_t *prev = wired_ral_find_frame( &frameTimeline, frameTimeline.serial );
 	activeFrame = wired_ral_open_frame( &frameTimeline, now, backlog );
 	activeFrame->displayDelayUs = displayDelayUs;
-	const int base = wired_ral_plan_interval( &frameTimeline.deadline, prev, activeFrame, intervalUs, periodUs );
 	const int interactive = cl_frameAdmission && cl_frameAdmission->integer && gw_active &&
 		!gw_minimized && clientActiveApp && clientActiveApp->state == CA_ACTIVE &&
 		!clientActiveApp->clc.demoplaying && !Key_GetCatcher();
+#ifdef _WIN32
+	/* Repay an earlier release before the GPU admission decision. A busy
+	 * slot prevents new borrowing but must not concentrate all outstanding
+	 * time in one frame. Admission can still extend the resulting delay. */
+	const int wakeEnabled = interactive && cl_inputWake && cl_inputWake->integer &&
+		periodUs >= 2000 && periodUs <= 10000;
+	if ( !wakeEnabled || inputPeriodUs != periodUs ) {
+		inputCarryUs = 0;
+	} else if ( inputWoke || inputCarryUs ) {
+		intervalUs = wired_input_repay( periodUs, intervalUs, &inputCarryUs );
+	}
+	inputWoke = qfalse;
+	inputPeriodUs = periodUs;
+#endif
+	const int base = wired_ral_plan_interval( &frameTimeline.deadline, prev, activeFrame, intervalUs, periodUs );
 	const int paced = wired_ral_admit_interval( &frameTimeline.deadline, activeFrame, base,
 		cadenceUs, interactive );
 	activeFrame->deferredUs = base - intervalUs;
@@ -364,19 +379,17 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 		wired_motion_renderer &&
 #endif
 		interactive && backlog == 0 && paced == intervalUs;
-	const int wake = eligible && cl_inputWake && cl_inputWake->integer &&
-		periodUs >= 2000 && periodUs <= 10000;
-	if ( !wake || inputPeriodUs != periodUs ) inputCarryUs = 0;
-	const int requested = wake && inputPeriodUs == periodUs && (inputWoke || inputCarryUs) ?
-		wired_input_repay( periodUs, paced, &inputCarryUs ) : paced;
-	inputWoke = qfalse;
-	inputPeriodUs = periodUs;
-	const int adjusted = wired_motion_interval( &motionClock, periodUs, requested,
+	const int wake = eligible && wakeEnabled;
+	/* Keep the sample just behind the established device phase. Sampling
+	 * before it on intervening frames can leave a button queued throughout
+	 * rendering, even when the following motion report is on time. */
+	motionClock.sampleOffsetUs = wake ? periodUs / 16 : 0;
+	motionClock.pendingUs = inputCarryUs;
+	const int adjusted = wired_motion_interval( &motionClock, periodUs, paced,
 		eligible && cl_motionPacing && cl_motionPacing->integer, motionEventNs, motionAgeUs );
 	/* Do not shorten an admission delay when the GPU is backed up. */
-	inputWakeUs = wake ? wired_input_wake_budget( periodUs, adjusted ) : 0;
-	if ( inputWakeUs > periodUs * 3 / 4 - inputCarryUs )
-		inputWakeUs = periodUs * 3 / 4 - inputCarryUs;
+	inputWakeUs = wake ? wired_input_wake_budget( periodUs, adjusted, inputCarryUs, 0 ) : 0;
+	primaryWakeUs = wake ? wired_input_wake_budget( periodUs, adjusted, inputCarryUs, 1 ) : 0;
 	motionEventNs = 0;
 	return adjusted;
 #else

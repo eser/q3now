@@ -229,16 +229,40 @@ static int test_frame_lead( void ) {
 }
 
 static int test_motion_pacing( void ) {
-	CHECK( wired_input_wake_budget( 0, 0 ) == 0 );
-	CHECK( wired_input_wake_budget( 4000, 1800 ) == 0 );
-	CHECK( wired_input_wake_budget( 4000, 4000 ) == 2000 );
-	CHECK( wired_input_wake_budget( 4000, 6000 ) == 3000 );
-	CHECK( wired_input_wake_budget( 4000, 8000 ) == 0 );
+	CHECK( wired_input_wake_budget( 0, 0, 0, 0 ) == 0 );
+	CHECK( wired_input_wake_budget( 4000, 1800, 0, 0 ) == 0 );
+	CHECK( wired_input_wake_budget( 4000, 4000, 0, 0 ) == 2000 );
+	CHECK( wired_input_wake_budget( 4000, 6000, 0, 0 ) == 3000 );
+	CHECK( wired_input_wake_budget( 4000, 8000, 0, 0 ) == 0 );
+	CHECK( wired_input_wake_budget( 4000, 4000, 0, 1 ) == 2400 );
+	CHECK( wired_input_wake_budget( 4000, 4000, 1800, 1 ) == 1200 );
+	CHECK( wired_input_wake_budget( 4000, 4000, 3000, 1 ) == 0 );
 	int carry = 0;
 	int total = wired_input_repay( 4000, 6000, &carry );
-	CHECK( total == 4666 && carry == 1334 );
-	for ( int i = 0; i < 3; ++i ) total += wired_input_repay( 4000, 4000, &carry );
-	CHECK( total == 18000 && !carry );
+	CHECK( total == 4400 && carry == 1600 );
+	for ( int i = 0; i < 4; ++i ) total += wired_input_repay( 4000, 4000, &carry );
+	CHECK( total == 22000 && !carry );
+	/* A busy slot after a 1.6 ms button frame must not turn the next
+	 * interval into a 6.4 ms stall or lose any of the 2.4 ms advance. */
+	total = 1600;
+	for ( int i = 0; i < 6; ++i ) {
+		int paid = wired_input_repay( 4000, i ? 4000 : 6400, &carry );
+		CHECK( wired_ral_frame_interval_us( paid, 4000, 1 ) == 4400 );
+		total += paid;
+	}
+	CHECK( !carry && total == 28000 );
+	/* A confirmed four-frame cadence with 800 us of future repayment.
+	 * The adjusted phase is +125 us. Distribute the net -800 us once. */
+	wired_motion_clock_t paced = { .previousNs = 10000000, .period = 4000,
+		.spacing = 4, .locked = 1, .sampleOffsetUs = 250, .pendingUs = 800 };
+	CHECK( wired_motion_interval( &paced, 4000, 4000, 1, 26000000, 125 ) == 3800 );
+	CHECK( paced.shift == -600 && paced.due == 3 );
+	/* Only three more 400 us payments can precede the next report. */
+	paced.pendingUs = 2400;
+	CHECK( wired_motion_interval( &paced, 4000, 4000, 1, 42000000, 125 ) == 3700 );
+	CHECK( paced.shift == -900 && paced.due == 3 );
+	CHECK( wired_motion_interval( &paced, 4000, 4000, 0, 0, -1 ) == 4000 );
+	CHECK( !paced.pendingUs && !paced.sampleOffsetUs );
 	wired_motion_clock_t m = { 0 };
 	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 0, -1 ) == 4000 );
 	/* Spread a 925 us correction evenly over five frames. */

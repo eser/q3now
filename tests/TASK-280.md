@@ -297,6 +297,40 @@ remains opt-in. The comparison includes renderer and pacing changes.
 It cannot isolate the effect of cl_inputWake alone. Raw CSV and client
 logs were checked independently in build/aim90i and kept out of git.
 
+### Sparse input phase and recovery · aim90mLocal
+
+Windows elevation timed out before PresentMon started. These focused
+90-second runs measure **SDL to client sample only**. Neither display
+P99 nor displayed FPS was observed on this revision. The last verified
+display results are in aim90i above. Keep cl_inputWake opt-in.
+
+The comparison uses the previous client-only aim90h runs as the baseline.
+Each API ran at 2560×1440 on the RTX 4070 Ti with a 250 FPS cap, motion
+pacing and input wake enabled. Each final run matched 4,400 movements
+and 176 presses against its own replay timestamps. SD is the population
+standard deviation of frame intervals over the same window as FPS.
+
+| Trial | API | Client FPS | Frame SD ms | Frame P95 / P99 / P99.9 ms | Max ms | Motion mean / P99 ms | Primary mean / P99 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| aim90h | Vulkan | 250.007 | 0.314 | 4.380 / 5.042 / 5.378 | 6.040 | 0.0913 / 1.6418 | 0.6444 / 1.8839 |
+| aim90mLocal | Vulkan | 250.006 | 0.243 | 4.269 / 4.574 / 5.347 | 5.784 | 0.0822 / 1.2579 | 0.2379 / 1.6032 |
+| aim90h | OpenGL | 250.005 | 0.324 | 4.421 / 5.021 / 5.503 | 5.883 | 0.0992 / 1.4574 | 0.8002 / 2.5087 |
+| aim90mLocal | OpenGL | 250.004 | 0.216 | 4.247 / 4.495 / 5.374 | 5.784 | 0.0696 / 0.1432 | 0.4431 / 2.0933 |
+
+The limiter accounts for pending repayment when aligning sparse reports.
+At 250 FPS the primary release floor is 1.6 ms and the motion floor is
+2 ms. Repayment runs before GPU admission and adds up to 0.4 ms per
+frame under normal conditions. In aim90lLocal, the earlier one-third
+period button floor and repayment after admission produced Vulkan frame
+pairs near 1.5 and 6.8 ms. Frame P99.9 fell from 6.810 to 5.347 ms
+in the final run. No final interval reached 8 ms.
+
+The Vulkan aim probe now reduces renderer.ral logging to warnings after
+startup to exclude per-frame temporal receipts. This changes the logging
+load versus aim90h. Single runs cannot isolate the effect of each change.
+Repeat the aim90i PresentMon protocol with new output directories to
+check the 6 ms target for each input channel.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows
