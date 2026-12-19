@@ -62,7 +62,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         'echo START_BENCH', 'wait 650', 'echo END_BENCH', 'set r_gpuSpeeds 0', 'wait 20',
         f'screenshot {token} png silent', 'wait 15', 'quit'
     ]
-    if args.live_input:
+    if args.live_input or args.aim_fire:
         # Use normal simulation and visibility for manual aim and single shots.
         commands.remove('cmd noclip')
         commands.remove('cmd setviewpos 900 1432 50 96')
@@ -128,15 +128,16 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
             settings.update(r_asyncPresent=args.async_mode, r_presentHz=0)
         settings.update(cl_frameAdmission=1,
                         r_fullscreen=1, r_windowPolicy='borderless', com_automated=0,
-                        in_mouse=int(bool(args.presentmon)), r_lightCache=1, r_lightWatch=0)
+                        in_mouse=int(bool(args.presentmon or args.aim_fire)), r_lightCache=1, r_lightWatch=0)
         # Keep the unpaced control explicit even when the client defaults to on.
         if sys.platform == 'win32':
             settings['cl_motionPacing'] = int(args.motion_pacing)
+            commands.insert(0, f'set cl_inputWake {int(args.input_wake)}')
         # Keep each exec below the engine command buffer limit.
         loop = base / f'{token}_loop.cfg'
         motion = [f'set r_dlightShadowTestHeight {40+8*abs(i%50-25)}; wait 1' for i in range(500)]
         start = commands.index('wait 650')
-        loops = 6 if args.etw_probe else 302
+        loops = 46 if args.aim_fire else 6 if args.etw_probe else 302
         commands[start:start+1] = [f'exec {loop.name}'] * loops
         # The portable shadow profiler writes a warning per frame. Keep
         # the startup cache evidence but exclude disk/console I/O from ABBA.
@@ -184,6 +185,11 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
     if args.profile:
         commands[commands.index('echo START_BENCH')] = 'set com_perfTrace 1; echo START_BENCH'
         commands[commands.index('echo END_BENCH')] = 'echo END_BENCH; set com_perfTrace 0'
+        if args.aim_fire or args.live_input:
+            # A long chain of wait commands would queue +attack behind quit.
+            start = commands.index('set com_perfTrace 1; echo START_BENCH')
+            commands[start:] = [f'set com_perfTraceQuitFrames {loops * len(motion)}',
+                                'bind MOUSE1 +attack', commands[start]]
         settings.update(r_gpuSpeeds=1)
     if args.install:
         settings['fs_installpath'] = args.install.resolve()
@@ -208,7 +214,9 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
                                   stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT) as client:
                 try:
                     with presentation_etw.kernel_capture(args.kernel_etw, client, log):
-                        if args.replay_mouse:
+                        if args.aim_fire:
+                            replay = presentation_motion.replay(client, log, True, aim_fire=True)
+                        elif args.replay_mouse:
                             replay = presentation_motion.replay(client, log, args.etw_probe, args.mouse_pattern)
                         status = client.wait(timeout=1500 if args.presentation_abba and not args.etw_probe else 180)
                 except BaseException:
@@ -231,17 +239,26 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
             active = 'Vulkan async presentation: active' in text
             if active != bool(args.async_mode) or 'Vulkan async presentation: unavailable' in text:
                 raise RuntimeError(f'Check Vulkan IMMEDIATE swapchain and worker in {log}')
-        result = presentation_metrics(text, loops * len(motion), 10 if args.etw_probe else 600)
+        result = presentation_metrics(text, loops * len(motion), 90 if args.aim_fire else 10 if args.etw_probe else 600)
         device = re.findall(r'VK_RENDERER: ([^\r\n]+)' if args.renderer == 'vulkan' else
                             r'Wired native OpenGL RAL: registration ready .*? device=(.+?) driver=', text)
         result['device'] = device[-1].strip() if device else None
+        if args.aim_fire:
+            result['sdl_to_client'] = {
+                key: presentation_etw.distribution([int(ns) / 1e6 for ns in re.findall(pattern, text)])
+                for key, pattern in [('motion', r'mouse sample v2: .*?motion_age_ns=(\d+)'),
+                                     ('primary', r'primary sample v1: .*?click_age_ns=(\d+)')]}
         if shot.is_file():
             shutil.move(str(shot), args.out / f'{label}.png')
         if args.presentmon:
             try:
                 ticks = (presentation_motion.read_ticks(log.with_suffix('.motion.csv'), args.etw_probe, args.mouse_pattern)
                          if args.replay_mouse else None)
+                primary_ticks = None
+                if args.aim_fire:
+                    ticks, primary_ticks = presentation_motion.aim_fire_ticks(log.with_suffix('.aim.csv'))
                 result['etw'] = presentation_etw.summarize(etw, client.pid, text, result['seconds'],
+                                                           primary_ticks=primary_ticks,
                                                            replay_ticks=ticks, dense=args.mouse_pattern in ('125hz', '500hz', 'dense'),
                                                            hitches=result['hitches'])
             except (KeyError, ValueError, FileNotFoundError) as exc:
@@ -253,7 +270,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
                 if not result['etw']['input_to_display']:
                     print('PresentMon reported no input ages. Check the separate SDL and client sample metrics.',
                           flush=True)
-        if args.replay_mouse:
+        if args.replay_mouse or args.aim_fire:
             result['mouse_replay'] = replay
         return result
     if args.editor_scale:
@@ -396,16 +413,24 @@ if __name__ == '__main__':
                         help='Replay timing: fixed 50 Hz, phase sweep at 50 Hz, irregular, 125hz, 500hz or dense (1000 Hz)')
     parser.add_argument('--live-input', action='store_true',
                         help='Manual aim and primary fire with normal simulation, weapon and HUD')
+    parser.add_argument('--aim-fire', action='store_true',
+                        help='90 s Windows probe with automatic aim and isolated Mouse1 presses')
     parser.add_argument('--kernel-etw', type=Path, help='Optional hitch_etw.exe helper for separate scheduler diagnostic runs')
     parser.add_argument('--motion-pacing', action='store_true', help='Enable Windows sparse mouse frame pacing')
+    parser.add_argument('--input-wake', action='store_true', help='Test early frame release on Mouse1 and sparse motion')
     args = parser.parse_args()
+    if args.input_wake and not (args.aim_fire or args.live_input):
+        parser.error('--input-wake requires --aim-fire or --live-input')
+    if args.aim_fire and (sys.platform != 'win32' or args.live_input or args.replay_mouse
+                         or args.renderer_abba or args.presentation_abba or args.renderer == 'metal'):
+        parser.error('--aim-fire is a standalone Windows Vulkan or OpenGL probe')
     if args.live_input and (args.replay_mouse or not args.presentmon):
         parser.error('--live-input requires --presentmon and excludes --replay-mouse')
     if args.kernel_etw:
         if not args.presentmon or not args.kernel_etw.is_file():
             parser.error('--kernel-etw requires --presentmon and a built helper')
         args.kernel_etw = args.kernel_etw.resolve()
-    if args.motion_pacing and not args.presentmon:
+    if args.motion_pacing and not (args.presentmon or args.aim_fire):
         parser.error('--motion-pacing requires --presentmon')
     if args.replay_mouse and not args.presentmon:
         parser.error('--replay-mouse requires --presentmon')
@@ -413,6 +438,7 @@ if __name__ == '__main__':
         parser.error('--mouse-pattern requires --replay-mouse')
     if args.etw_probe and (not args.presentmon or args.renderer == 'metal'):
         parser.error('--etw-probe requires --presentmon and Vulkan or OpenGL')
+    args.etw_probe = args.etw_probe or args.aim_fire
     args.presentation_abba = args.presentation_abba or args.renderer_abba or args.etw_probe
     if args.presentmon:
         if sys.platform != 'win32' or not args.presentation_abba or not args.presentmon.is_file():
@@ -444,12 +470,19 @@ if __name__ == '__main__':
             print(label, args.renderer, 'r_asyncPresent', args.async_mode, flush=True)
             result = measure(args, 2, label, 1)
             result['motion_pacing'] = args.motion_pacing
+            result['input_wake'] = args.input_wake
             result['live_input'] = args.live_input
             if args.presentmon:
                 result['latency_goal'] = presentation_etw.latency_goal(result['etw'])
             result.update(renderer=args.renderer, r_asyncPresent=args.async_mode)
             (args.out / f'{label}.json').write_text(json.dumps(result, indent=2))
             print({**result, 'hitches': result['hitches']['counts_ge_ms']}, flush=True)
+            if args.aim_fire:
+                for channel, field in (('motion', 'events'), ('primary', 'presses')):
+                    samples = (result['etw'][f'sdl_{channel}_to_display'] if result.get('etw')
+                               else result['sdl_to_client'][channel])
+                    if not samples or samples['count'] < .95 * result['mouse_replay'][field]:
+                        raise SystemExit(f'{label}: insufficient {channel} replay coverage')
             if args.replay_mouse:
                 motion = (result['etw'] or {}).get('sdl_motion_to_display')
                 expected = result['mouse_replay']['events']
@@ -458,7 +491,7 @@ if __name__ == '__main__':
                     expected = result['fps'] * (8 if args.etw_probe else 80)
                 if not motion or abs(motion['count'] / expected - 1) > .05:
                     raise SystemExit(f'{label}: check mouse replay coverage before continuing')
-            if args.etw_probe and not result['etw']:
+            if args.etw_probe and args.presentmon and not result['etw']:
                 raise SystemExit('ETW probe failed. Check probe.json and probe.etw.txt before running ABBA.')
         raise SystemExit
     def finish_profile():

@@ -196,6 +196,107 @@ Repeat the live input check with verified motion and
 isolated presses before comparing firing or drawing conclusions about
 device rate. Hold the view fixed when testing logging and HUD costs.
 
+### Automated aim and primary input · aim90c
+
+RTX 4070 Ti, 2560×1440, 250 FPS cap, 90 seconds per API. The previous
+wait loop held +attack behind quit. With the frame-count exit enabled,
+the following SDL events matched unique replay sends within 10 ms.
+Windows denied ETW access. These times end at client sampling and do
+not establish either 6 ms display goal. The earlier movement-only
+PresentMon data cannot be paired with these runs.
+
+| API | Input | Matched / sent | Mean ms | P95 ms | P99 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Vulkan | Motion | 4399 / 4400 | 0.1534 | 0.3379 | 3.7864 |
+| Vulkan | Primary | 176 / 176 | 2.2609 | 4.0408 | 4.0986 |
+| OpenGL | Motion | 4400 / 4400 | 1.6554 | 4.5171 | 5.5428 |
+| OpenGL | Primary | 175 / 176 | 2.4606 | 5.1092 | 5.8926 |
+
+| API | FPS | Frame P95 ms | P99 ms | P99.9 ms | Max ms | ≥8 / ≥16 / ≥32 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan | 249.91 | 4.2943 | 4.4685 | 5.2641 | 29.3305 | 2 / 2 / 0 |
+| OpenGL | 225.13 | 6.2778 | 6.6804 | 6.7159 | 6.8264 | 0 / 0 / 0 |
+
+### Automated aim and primary input with PresentMon · aim90d
+
+Same RTX 4070 Ti setup and replay as aim90c. Each focused 90-second
+window used its own SDL timestamps and PresentMon QPC display matches.
+PresentMon reported no native input ages. These figures measure the
+display of the command frame, excluding device latency. No muzzle flash
+or physical display response was measured.
+
+| API | Input | Matched / sent | Mean ms | P95 ms | P99 ms | ≥6 ms | Mean / P99 <6 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Vulkan | Motion | 4400 / 4400 | 5.2874 | 6.1747 | 8.7089 | 436 | Yes / No |
+| Vulkan | Primary | 176 / 176 | 7.3358 | 9.8426 | 10.2006 | 144 | No / No |
+| OpenGL | Motion | 4400 / 4400 | 11.4623 | 16.2426 | 17.0141 | 4226 | No / No |
+| OpenGL | Primary | 175 / 176 | 12.3820 | 16.4457 | 16.8299 | 175 | No / No |
+
+Vulkan averaged 249.996 FPS and OpenGL 225.242 FPS. Neither run had
+dropped presents or frame intervals ≥8 ms. Across all presents, mean
+present-to-display was 3.694 ms on Vulkan and 7.685 ms on OpenGL.
+Present-to-render-complete accounted for 3.673 and 7.683 ms respectively.
+Investigate OpenGL queue depth and GPU work separately. Vulkan primary
+events averaged 2.255 ms before client sampling versus 0.143 ms for motion.
+
+### Early input release and sky specialization · aim90f through aim90h
+
+Windows elevation timed out for aim90e. The following focused 90-second
+trials ran without PresentMon on the same RTX 4070 Ti at 2560×1440.
+Each row matched 4,400 motion events and 176 primary presses to the
+replay within 10 ms. The input measurements end at client sampling.
+These client-only runs cannot verify the mean or P99 display goal.
+Do not combine these samples with display times from aim90d.
+
+| Trial | API | FPS | Frame P95 / P99 / P99.9 ms | Motion mean / P99 ms | Primary mean / P99 ms |
+| --- | --- | ---: | ---: | ---: | ---: |
+| aim90f | Vulkan | 249.995 | 4.307 / 4.604 / 6.036 | 0.147 / 3.789 | 0.890 / 3.989 |
+| aim90f | OpenGL | 250.005 | 4.332 / 4.612 / 5.928 | 0.126 / 0.513 | 1.323 / 4.160 |
+| aim90g | Vulkan | 249.996 | 4.325 / 5.814 / 7.056 | 0.119 / 1.811 | 0.683 / 1.969 |
+| aim90g | OpenGL | 250.005 | 4.379 / 5.675 / 7.167 | 0.126 / 1.915 | 0.784 / 2.253 |
+| aim90h | Vulkan | 250.007 | 4.380 / 5.042 / 5.378 | 0.091 / 1.642 | 0.644 / 1.884 |
+| aim90h | OpenGL | 250.005 | 4.421 / 5.021 / 5.503 | 0.099 / 1.457 | 0.800 / 2.509 |
+
+No interval reached 8 ms. All three variants used the OpenGL scrolling
+cloud specialization and reused a confirmed motion cadence once after
+short pauses. The first woke the limiter for primary input. The second
+also woke for sparse motion, preserved late button timestamps through
+the SDL pump and skipped Vulkan child work before profiled spawns.
+The last spread repayment over multiple frames. This reduced frame P99.9
+but OpenGL primary P99 rose by 0.256 ms versus aim90g. These are single
+runs. The follow-up display measurements are in aim90i below.
+To repeat aim90h with ETW, add `--input-wake` to the `--aim-fire` commands
+below and use new output directories. See [GPU captures](TASK-280-renderdoc.md).
+
+### PresentMon with cl_inputWake enabled · aim90i
+
+Both focused 90-second runs used the aim90h candidate with
+`--motion-pacing --etw-probe --aim-fire --input-wake` and PresentMon
+2.6.1 on the RTX 4070 Ti at 2560×1440 with a 250 FPS cap. Vulkan used
+synchronous presentation. Both configurations set cl_inputWake to 1.
+Each run matched all 4,400 motion events and 176 primary presses.
+PresentMon supplied display times but no native input ages. The times
+below start at SDL and end at display of the matched command frame.
+They exclude device latency and do not verify the first visible weapon effect.
+
+| API | Input | Matched | Mean ms | P95 ms | P99 ms | ≥6 ms | Mean / P99 <6 ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Vulkan | Motion | 4400 | 5.2326 | 6.2067 | 6.5951 | 485 | Yes / No |
+| Vulkan | Primary | 176 | 5.6427 | 7.3752 | 8.8531 | 60 | Yes / No |
+| OpenGL | Motion | 4400 | 4.9583 | 5.7760 | 6.1255 | 72 | Yes / No |
+| OpenGL | Primary | 176 | 5.3056 | 6.6089 | 7.1711 | 39 | Yes / No |
+
+| API | Displayed FPS | Presents | Dropped | Frame P95 / P99 / P99.9 ms | Max ms | Mean present-to-display ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vulkan | 250.004 | 22501 | 0 | 4.3928 / 5.0589 / 5.4169 | 6.1969 | 3.6771 |
+| OpenGL | 250.005 | 22501 | 0 | 4.4014 / 5.0270 / 5.4330 | 6.1885 | 2.9499 |
+
+No frame interval reached 8 ms. All four means met the goal. All four
+P99 values improved over aim90d but missed the goal, so cl_inputWake
+remains opt-in. The comparison includes renderer and pacing changes.
+It cannot isolate the effect of cl_inputWake alone. Raw CSV and client
+logs were checked independently in build/aim90i and kept out of git.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows
@@ -225,6 +326,11 @@ foreach ($pattern in '125hz','500hz','dense','irregular') {
         if ($LASTEXITCODE) { throw "Check $api $pattern before continuing" }
     }
 }
+foreach ($api in 'vulkan','opengl') {
+    py -3 @clientArgs "build/$api-aim" @options --renderer $api --etw-probe --aim-fire
+    if ($LASTEXITCODE) { throw "Check $api aim and fire coverage" }
+}
+# Optional physical mouse comparison
 py -3 @clientArgs build/live-abba @options --renderer-abba --live-input
 ```
 
@@ -233,6 +339,18 @@ Use a separate empty output directory each time. The short probes target
 Inspect the motion CSV for actual send spacing. Multiple events can land
 in one frame. The client timestamps the latest motion used per moving frame.
 Keep the physical mouse idle during replays.
+
+The 90-second aim probe uses Windows SendInput for 4,400 relative moves
+and 176 Mouse1 presses held for 40 ms each. Both aim modes leave the
+command buffer free for +attack by using com_perfTraceQuitFrames instead
+of scripted light animation and wait commands. The automated probe checks
+coverage against the recorded send times in probe.aim.csv. Latency starts
+at the SDL timestamp and ends at the matched PresentMon display event.
+Primary input measures the command frame, excluding physical switch delay
+and without verifying a visible muzzle flash.
+For an unprivileged client-only run, use `--aim-fire` without
+`--presentmon` or `--etw-probe`. The `sdl_to_client` distributions stop
+at command sampling and cannot establish the display latency goal.
 
 During live ABBA use the same physical mouse settings, route and actions
 in each trial. The live run uses normal simulation, visible gun and HUD,

@@ -128,7 +128,7 @@ def mouse_samples(text, start, end, hz, requests, delays, *, replay_ticks=None, 
     return observed, distribution(samples), distribution(motions)
 
 
-def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False, hitches=None):
+def summarize(path, pid, text, seconds, *, replay_ticks=None, primary_ticks=None, dense=False, hitches=None):
     if "input trace overflow=" in text:
         raise ValueError("Incomplete input trace")
     anchors = re.findall(r'frame clock v1: qpc=(\d+) hz=(\d+)', text)
@@ -187,7 +187,8 @@ def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False, hitch
         raise ValueError('Missing, partial or ambiguous ETW swapchain capture')
     observed, mouse, motion = mouse_samples(text, start, end, hz, requests, delays,
                                             replay_ticks=replay_ticks, dense=dense)
-    clicks, _, primary = mouse_samples(text, start, end, hz, requests, delays, primary=True)
+    clicks, _, primary = mouse_samples(text, start, end, hz, requests, delays, primary=True,
+                                       replay_ticks=primary_ticks)
     if hitches is not None:
         attach_presents(hitches, start, hz, requests, delays, gpu)
     return dict(primary_frames=clicks, sdl_primary_to_display=primary, pid=pid, qpc_start=start, qpc_end=end, qpc_hz=hz, presents=len(requests),

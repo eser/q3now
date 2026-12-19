@@ -229,6 +229,16 @@ static int test_frame_lead( void ) {
 }
 
 static int test_motion_pacing( void ) {
+	CHECK( wired_input_wake_budget( 0, 0 ) == 0 );
+	CHECK( wired_input_wake_budget( 4000, 1800 ) == 0 );
+	CHECK( wired_input_wake_budget( 4000, 4000 ) == 2000 );
+	CHECK( wired_input_wake_budget( 4000, 6000 ) == 3000 );
+	CHECK( wired_input_wake_budget( 4000, 8000 ) == 0 );
+	int carry = 0;
+	int total = wired_input_repay( 4000, 6000, &carry );
+	CHECK( total == 4666 && carry == 1334 );
+	for ( int i = 0; i < 3; ++i ) total += wired_input_repay( 4000, 4000, &carry );
+	CHECK( total == 18000 && !carry );
 	wired_motion_clock_t m = { 0 };
 	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 0, -1 ) == 4000 );
 	/* Spread a 925 us correction evenly over five frames. */
@@ -270,6 +280,20 @@ static int test_motion_pacing( void ) {
 	CHECK( !m.locked && m.due == 4 );
 	CHECK( wired_motion_interval( &m, 4000, 4000, 0, 0, -1 ) == 4000 );
 	CHECK( !m.due && !m.early && !m.cycle && !m.phase && !m.previousNs );
+	/* A pause can reuse a confirmed period for one report, never two
+	 * guesses in a row. A long pause must discard the period. */
+	m.period = 4000;
+	m.previousNs = 1000000000;
+	m.spacing = 4;
+	m.locked = 1;
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 1350000000, 2750 ) > 4000 );
+	CHECK( m.spacing == 4 && !m.locked && m.due == 2 );
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 1700000000, 2750 ) == 4000 );
+	CHECK( !m.due && !m.spacing );
+	m.spacing = 4;
+	m.locked = 1;
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 2500000000ULL, 2750 ) == 4000 );
+	CHECK( !m.due && !m.spacing );
 	return 0;
 }
 

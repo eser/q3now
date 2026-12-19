@@ -754,9 +754,12 @@ static void FakeShaderSource( fakeName_t shader, fakeSize_t count,
 		for ( unsigned p = 0; p < ATM_PASSES; ++p )
 			if ( strstr(source[0], tokens[p]) ) s_atmShader[shader] = p+1u;
 	}
-	if ( !shader || (count != 1 && count != 3) || !source || !source[0]
+	if ( !shader || (count != 1 && count != 3 && count != 4) || !source || !source[0]
 			|| !length || length[0] <= 0 ) s_gl.error = 0x0501;
-	if ( count == 3 && (!source[1] || length[1] <= 0
+	if ( count == 4 && (!source[3] || length[3] <= 0 ||
+			!strstr( source[1], "#define main wired_full_sky" ) ||
+			!strstr( source[3], "#undef main" )) ) s_gl.error = 0x0501;
+	if ( count >= 3 && (!source[1] || length[1] <= 0
 			|| !source[2] || length[2] <= 0) ) s_gl.error = 0x0501;
 	if ( count == 3 && source[1] && strstr( source[1], "WIRED_SPEC_17" )
 			&& sscanf( source[1], "#define WIRED_SPEC_17 %u\n#define WIRED_SPEC_18 %f",

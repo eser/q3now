@@ -1493,6 +1493,7 @@ qboolean wired_perf_tracing( void );
 int wired_client_frame_start( int intervalUs, int periodUs );
 #ifdef _WIN32
 int wired_client_motion_grace( void );
+int wired_client_input_wake( int remainingUs );
 #endif
 void CL_Frame( int msec, int realMsec );
 void CL_DownloadsComplete_Tick( void ); /* advance one phase of the async load state machine */

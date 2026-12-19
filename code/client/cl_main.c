@@ -292,6 +292,10 @@ static wired_ral_frame_timeline_t frameTimeline;
 static wired_ral_frame_t *activeFrame;
 #ifdef _WIN32
 static cvar_t *cl_motionPacing;
+static cvar_t *cl_inputWake;
+static int inputWakeUs, inputCarryUs, inputPeriodUs;
+static qboolean inputWoke;
+static uint64_t lastMotionFrame;
 #ifdef USE_RENDERER_DLOPEN
 static qboolean wired_motion_renderer;
 #endif
@@ -307,7 +311,18 @@ typedef struct {
 static wired_input_row_t wired_mouse_trace, wired_input_rows[152000];
 static unsigned wired_input_count, wired_input_lost;
 
+int wired_client_input_wake( int remainingUs ) {
+	if ( !inputWakeUs || remainingUs > inputWakeUs || !gw_active || gw_minimized ||
+			!clientActiveApp || !activeFrame || Key_GetCatcher() ) return 0;
+	const int index = clientActiveApp->cl.mouseIndex;
+	if ( !wired_primary_pending() && ( activeFrame->id - lastMotionFrame < 3 ||
+			(!clientActiveApp->cl.mouseDx[index] && !clientActiveApp->cl.mouseDy[index]) ) ) return 0;
+	if ( remainingUs > 0 ) inputWoke = qtrue;
+	return 1;
+}
+
 int wired_client_motion_grace( void ) {
+	if ( wired_client_input_wake( 0 ) ) return 0;
 	if ( !motionClock.grace || !gw_active || gw_minimized || !clientActiveApp ||
 			clientActiveApp->state != CA_ACTIVE || Key_GetCatcher() ) return 0;
 	const int index = clientActiveApp->cl.mouseIndex;
@@ -344,12 +359,24 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 		cadenceUs, interactive );
 	activeFrame->deferredUs = base - intervalUs;
 #ifdef _WIN32
-	const int adjusted = wired_motion_interval( &motionClock, periodUs, paced,
+	const int eligible =
 #ifdef USE_RENDERER_DLOPEN
 		wired_motion_renderer &&
 #endif
-		interactive && cl_motionPacing && cl_motionPacing->integer && backlog == 0 && paced == intervalUs,
-		motionEventNs, motionAgeUs );
+		interactive && backlog == 0 && paced == intervalUs;
+	const int wake = eligible && cl_inputWake && cl_inputWake->integer &&
+		periodUs >= 2000 && periodUs <= 10000;
+	if ( !wake || inputPeriodUs != periodUs ) inputCarryUs = 0;
+	const int requested = wake && inputPeriodUs == periodUs && (inputWoke || inputCarryUs) ?
+		wired_input_repay( periodUs, paced, &inputCarryUs ) : paced;
+	inputWoke = qfalse;
+	inputPeriodUs = periodUs;
+	const int adjusted = wired_motion_interval( &motionClock, periodUs, requested,
+		eligible && cl_motionPacing && cl_motionPacing->integer, motionEventNs, motionAgeUs );
+	/* Do not shorten an admission delay when the GPU is backed up. */
+	inputWakeUs = wake ? wired_input_wake_budget( periodUs, adjusted ) : 0;
+	if ( inputWakeUs > periodUs * 3 / 4 - inputCarryUs )
+		inputWakeUs = periodUs * 3 / 4 - inputCarryUs;
 	motionEventNs = 0;
 	return adjusted;
 #else
@@ -373,13 +400,19 @@ void wired_client_sample_input( qboolean primaryPressed ) {
 #endif
 	if ( gw_active && !gw_minimized && clientActiveApp->state == CA_ACTIVE &&
 			!clientActiveApp->clc.demoplaying && !Key_GetCatcher() ) {
+#ifdef _WIN32
+		/* The late pump may enqueue a button for the next command. Do not
+		 * consume that timestamp until the normal event loop runs. */
+		const qboolean hadClick = wired_primary_pending();
+#endif
 		wired_sample_late_motion();
 #ifdef _WIN32
-		const int64_t click = wired_take_primary_age_ns();
+		const int64_t click = hadClick ? wired_take_primary_age_ns() : -1;
 		const int index = clientActiveApp->cl.mouseIndex;
 		const qboolean moving = clientActiveApp->cl.mouseDx[index] || clientActiveApp->cl.mouseDy[index];
 		int64_t age = -1;
 		if ( activeFrame && moving ) {
+			lastMotionFrame = activeFrame->id;
 			age = wired_take_motion_age_ns( &motionEventNs );
 			motionAgeUs = age >= 0 && age < 100000000 ? (int)(age / 1000) : -1;
 		}
@@ -5944,6 +5977,11 @@ void CL_Init( void ) {
 		static const cvarDesc_t desc = CVAR_BOOL( "cl_motionPacing", "1", CVAR_TEMP,
 			"With cl_frameAdmission, align the frame limiter to regular sparse mouse input." );
 		cl_motionPacing = Cvar_Register( &desc );
+	}
+	{
+		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWake", "0", CVAR_TEMP,
+			"Allow primary presses and sparse motion to end the frame limiter wait early without GPU backlog." );
+		cl_inputWake = Cvar_Register( &desc );
 	}
 #endif
 

@@ -23,6 +23,10 @@ static qboolean mouseActive = qfalse;
 #ifdef _WIN32
 static Uint64 wired_motion_timestamp, wired_primary_timestamp;
 
+qboolean wired_primary_pending( void ) {
+	return wired_primary_timestamp != 0;
+}
+
 int64_t wired_take_primary_age_ns( void ) {
 	const Uint64 stamp = wired_primary_timestamp;
 	wired_primary_timestamp = 0;

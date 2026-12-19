@@ -588,6 +588,19 @@ static void ApplyCull( const worldDispatch_t *gl, renderCullMode_t mode ) {
 	gl->CullFace( mode == RENDER_CULL_FRONT ? GL_FRONT_VALUE : GL_BACK_VALUE );
 }
 
+/* Opaque texture followed by additive texture, each with identity
+ * generators and an ordered scroll then scale. No atlas or physical sky. */
+static qboolean wired_gl_scrolling_clouds( const renderSkyMaterialGpuParams_t *params ) {
+	if ( params->meta[0] != 2 || params->meta[1] ) return qfalse;
+	for ( unsigned i = 0; i < 2; ++i ) {
+		const renderMaterialStageGpuParams_t *s = &params->stages[i];
+		if ( s->meta[0] != 1 || s->meta[1] != i || s->meta[2] || s->meta[3] ||
+				s->generators[0] != 1 || s->generators[1] || s->tcModMeta[0] != 2 ||
+				s->tcMods[0].type != 2 || s->tcMods[1].type != 1 ) return qfalse;
+	}
+	return qtrue;
+}
+
 static qboolean DrawSkyBatch( const worldDispatch_t *gl,
 		glName_t uniformBuffer, glName_t materialUniformBuffer,
 		productDrawUniforms_t *uniforms,
@@ -613,7 +626,8 @@ static qboolean DrawSkyBatch( const worldDispatch_t *gl,
 	for ( uint32_t i = 0u; i < 8u; ++i ) gl->BindTextureUnit( i, images[i] );
 	gl->BindTextureUnit( 8u, owner );
 	gl->BindTextureUnit( 9u, info->physicalSkyTextureName );
-	gl->UseProgram( info->skyProgramName );
+	gl->UseProgram( info->cloudProgramName && uniforms->atmosphereHeightSky[2] == 0.0f &&
+		wired_gl_scrolling_clouds( &params ) ? info->cloudProgramName : info->skyProgramName );
 	/* The sky program writes no coverage output: keep it off the TAA coverage target. */
 	if ( info->coverageActive ) gl->ColorMaski( 1u, 0u, 0u, 0u, 0u );
 	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)batch->indexCount,

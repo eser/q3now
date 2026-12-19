@@ -2006,7 +2006,7 @@ typedef struct {
 		uint32_t				spawnRequestCount;   // frame-local bounded GPU expansion queue
 		uint32_t				spawnMaxGroups;      // max ceil(request.count / 64)
 		uint32_t				spawnParticleCount;  // frame-local reserved slots; never exceeds pool
-		qboolean				poolStarted;
+		qboolean				poolStarted, profileSpawned;
 		uint32_t				spawnSeed;           // deterministic monotonic request seed
 		qboolean				atmosphereGraphSmokePending;
 		uint32_t				atmosphereGraphSmokeRequests;

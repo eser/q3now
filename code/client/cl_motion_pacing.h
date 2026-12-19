@@ -14,6 +14,26 @@ typedef struct {
 	int drift, sinceStep, cycle, advance, early;
 } wired_motion_clock_t;
 
+/* A sparse edge may spend part of the current wait. Always allow at
+ * least half a period since the previous frame, even when repaying a
+ * prior early release. The limiter carries actual elapsed time forward. */
+static inline int wired_input_wake_budget( int period, int interval ) {
+	if ( period < 2000 || period > 10000 || interval <= period / 2 ||
+			interval > period * 7 / 4 ) return 0;
+	const int available = interval - period / 2;
+	return available < period * 3 / 4 ? available : period * 3 / 4;
+}
+
+/* Repay an early release in small steps. The regular limiter already
+ * included the entire advance in requested. Carry only the unused part. */
+static inline int wired_input_repay( int period, int requested, int *carry ) {
+	const int total = requested + *carry;
+	const int limit = period + period / 6;
+	const int excess = total > limit ? total - limit : 0;
+	*carry = excess < period * 3 / 4 ? excess : period * 3 / 4;
+	return total - *carry;
+}
+
 /* Track recurring changes of report phase modulo the frame period.
  * Ignore small timestamp noise. A recurring late step can also land
  * one frame earlier, so poll at both candidate deadlines. */
@@ -46,8 +66,13 @@ static inline int wired_motion_interval( wired_motion_clock_t *m, int period,
 	}
 	if ( eventNs ) {
 		const uint64_t gap = eventNs > m->previousNs ? (eventNs - m->previousNs) / 1000 : 0;
-		const int frames = gap <= 100000 ? ((int)gap + period / 2) / period : 0;
-		const int error = frames ? (int)gap - frames * period : 0;
+		/* After a brief pause, try the last stable spacing once. The idle
+		 * interval is not a report interval or a phase-drift observation. */
+		const int resume = gap > 100000 && gap <= 500000 && m->locked && m->spacing >= 3;
+		const int frames = resume ? m->spacing :
+			gap <= 100000 ? ((int)gap + period / 2) / period : 0;
+		const int error = frames && !resume ? (int)gap - frames * period : 0;
+		if ( resume ) m->cycle = m->advance = m->sinceStep = m->drift = 0;
 		m->due = m->shift = m->early = 0;
 		/* A single motion or a stream sampled every frame must not change pacing. */
 		/* One report may move into the adjacent frame. Keep the established
@@ -61,7 +86,7 @@ static inline int wired_motion_interval( wired_motion_clock_t *m, int period,
 			const int advance = wired_motion_forecast( m, error );
 			int correction = period - requested - ageUs - period / 32 + advance;
 			m->due = acquire ? frames : m->spacing;
-			m->locked = !adjacent && !acquire;
+			m->locked = !adjacent && !acquire && !resume;
 			m->early = advance && m->due > 3;
 			if ( correction < -period / 2 ) {
 				correction += period;

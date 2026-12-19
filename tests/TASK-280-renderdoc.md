@@ -73,6 +73,45 @@ to timestamp granularity and replay overhead.
   use the full geometry. The largest remaining replay costs were temporal
   resolve (EID 8510, 0.358 ms) and motion (8490, 0.152 ms).
 
+### OpenGL spawn view after primary fire
+
+With the camera at spawn, six visible sky draws dominated frame 987.
+The material uses two cloud layers with scroll followed by scale. The
+first replaces the background and the second adds to it. Replay used
+the median of three GPU duration readings per draw on the RTX 4070 Ti.
+
+| Local capture | Sum of EIDs 5215, 5243, 5271, 5299, 5327, 5355 |
+| --- | ---: |
+| aimbase | 1.275 ms |
+| aimopt2, shader branch | 0.855 ms |
+| aimopt3, program selected per draw | 0.032 ms |
+
+All three captures contained 887 actions. The selected program shares the
+cloud UV and display functions with the translated shader. Other material
+programs, physical blends and atlas layers retain the general path. Replay
+timings exclude presentation. The two leading remaining dispatches in
+aimopt3 took 0.353 and 0.151 ms.
+
+The fixed-time spawn view with HUD, weapon and firing off matched the
+earlier pace4 DLL byte for byte (PNG SHA-256 prefix `a47a894f3788`).
+With firing, HUD and weapon on, differences were confined to the central
+68 × 40 pixel rectangle. This second comparison does not prove exact
+equivalence.
+
+### Vulkan spawn view after primary fire
+
+The embedded capture trigger changed the output path to
+`build/wn_capture_frame971.rdc`. NVIDIA replay returned 518 actions and
+457 durations. Median GPU times over three queries were 0.275 ms each
+for particle integration (EID 19, 256 workgroups) and temporal resolve
+(3837). Drawing the full 16,384 particle slots cost 0.070 ms (3790).
+The child dispatch at EID 30 had zero workgroups. The associated fill,
+finalization and telemetry copy took only 0.005 ms combined. The candidate
+skips these operations until a profiled spawn can produce child events.
+It retains the full integration and draw ranges, slot rotation and barriers.
+There was no measurable improvement in aggregate particle time in aim90g
+(0.328 ms versus 0.322 ms in aim90d over the last 107 full GPU buckets).
+
 ### Vulkan frame 857
 
 - EID 18 integrated all 16,384 particle slots in 0.320 ms before the

@@ -423,7 +423,7 @@ struct ralOpenGlProduct_s {
 	uint32_t			   outputWidth;
 	uint32_t			   outputHeight;
 	glName_t			   program;
-	glName_t               skyMaterialProgram;
+	glName_t               skyMaterialProgram, cloudProgram;
 	glName_t               skyCaptureFramebuffer, skyCaptureVao, skyCaptureBuffers[3];
 	int                    skyCaptureTimeMs;
 	qboolean               skyMaterialUsesTime;
@@ -620,6 +620,52 @@ static glName_t Compile( const productDispatch_t *gl, glEnum_t stage, const unsi
 		return 0u;
 	}
 	return shader;
+}
+
+/* Specialize only the entry point, sharing the generated cloud projection,
+ * texture bindings and display transform. Fall back to the general sky
+ * program if the driver cannot build this optional variant. */
+static glName_t wired_gl_cloud_program( const productDispatch_t *gl, glName_t vertex ) {
+	static const char prefix[] = "#define main wired_full_sky\n";
+	static const char suffix[] =
+		"\n#undef main\n"
+		"vec2 wired_scroll(int i, vec2 uv) {\n"
+		"  MaterialTcMod t = skyMaterial.stages[i].tcMods[0];\n"
+		"  MaterialTcMod s = skyMaterial.stages[i].tcMods[1];\n"
+		"  return (uv + fract(vec2(t.p0,t.p1) * skyMaterial.timeHeight.x)) * vec2(s.p0,s.p1);\n"
+		"}\n"
+		"void main() {\n"
+		"  vec3 d = normalize(worldPosition - productDraw.atmosphereEyeDensity.xyz);\n"
+		"  vec2 uv = wired_sky_cloud_uv(d, skyMaterial.timeHeight.y);\n"
+		"  vec3 a = texture(stageImage0, wired_scroll(0,uv)).rgb;\n"
+		"  vec3 b = texture(stageImage1, wired_scroll(1,uv)).rgb;\n"
+		"  outColor = vec4(wired_display_visibility(b + a),1.0);\n"
+		"}\n";
+	const char *body = (const char *)ralOpenGlProductSkyMaterialSource;
+	const glInt_t version = (glInt_t)strlen( "#version 460\n" );
+	const glChar_t *parts[] = { body, prefix, body + version, suffix };
+	const glInt_t lengths[] = { version, sizeof(prefix)-1,
+		(glInt_t)ralOpenGlProductSkyMaterialByteCount - version, sizeof(suffix)-1 };
+	glName_t shader = gl->CreateShader( GL_FRAGMENT_SHADER_VALUE );
+	glName_t program = 0;
+	glInt_t ok = 0;
+	if ( !shader ) return 0;
+	gl->ShaderSource( shader, 4, parts, lengths );
+	gl->CompileShader( shader );
+	gl->GetShaderiv( shader, GL_COMPILE_STATUS_VALUE, &ok );
+	if ( ok ) program = gl->CreateProgram();
+	if ( program ) {
+		gl->AttachShader( program, vertex );
+		gl->AttachShader( program, shader );
+		gl->LinkProgram( program );
+		gl->GetProgramiv( program, GL_LINK_STATUS_VALUE, &ok );
+		if ( !ok ) {
+			gl->DeleteProgram( program );
+			program = 0;
+		}
+	}
+	gl->DeleteShader( shader );
+	return program;
 }
 
 static glName_t LinkSingleStage( const productDispatch_t *gl, glName_t shader )
@@ -958,6 +1004,7 @@ qboolean RalOpenGl_ProductCreate( ralOpenGlCore_t *core, const ralOpenGlCoreRece
 	if ( !linked || product->gl.GetError() != GL_NO_ERROR_VALUE ) goto fail;
 	product->gl.DeleteShader( skyFragment );
 	skyFragment = 0u;
+	product->cloudProgram = wired_gl_cloud_program( &product->gl, vertex );
 	for ( uint32_t i = 0u; i < 5u; ++i ) {
 		compute = Compile( &product->gl, GL_COMPUTE_SHADER_VALUE, computeSources[i], computeByteCounts[i] );
 		if ( !compute )
@@ -1024,6 +1071,7 @@ qboolean RalOpenGl_ProductCreate( ralOpenGlCore_t *core, const ralOpenGlCoreRece
 	return qtrue;
 fail:
 	if ( skyFragment ) product->gl.DeleteShader( skyFragment );
+	if ( product->cloudProgram ) product->gl.DeleteProgram( product->cloudProgram );
 	if ( product->skyMaterialProgram ) product->gl.DeleteProgram( product->skyMaterialProgram );
 	if ( compute )
 		product->gl.DeleteShader( compute );
@@ -1362,6 +1410,7 @@ void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 		product->gl.DeleteBuffers( 3, product->weatherBuffers );
 	if ( product->weatherHeightgrid )
 		product->gl.DeleteTextures( 1, &product->weatherHeightgrid );
+	if ( product->cloudProgram ) product->gl.DeleteProgram( product->cloudProgram );
 	if ( product->skyMaterialProgram ) product->gl.DeleteProgram( product->skyMaterialProgram );
 	if ( product->atmosphereBuffers[0] || product->atmosphereBuffers[RAL_OPENGL_ATMOSPHERE_FALLBACK] )
 		product->gl.DeleteBuffers( WIRED_OPENGL_ATMOSPHERE_BUFFER_COUNT, product->atmosphereBuffers );
@@ -3526,6 +3575,7 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 	lower.generation		   = frameGeneration;
 	lower.programName		   = product->program;
 	lower.skyProgramName = product->skyMaterialProgram;
+	lower.cloudProgramName = product->cloudProgram;
 	lower.outputWidth		   = product->outputWidth;
 	lower.outputHeight		   = product->outputHeight;
 	lower.atmosphere		   = receipt.atmosphere;

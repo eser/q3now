@@ -768,8 +768,10 @@ qboolean vk_particle_shadow_get_class( uint32_t classIndex,
 
 qboolean vk_particle_shadow_write_spawn( uint32_t requestIndex,
 		const particleSpawnGPU_t *request ) {
-	return VK_RalShadowStorageWriteElement( &vk_particle_spawn_storage,
-		0u, requestIndex, request, sizeof( *request ) );
+	if ( !VK_RalShadowStorageWriteElement( &vk_particle_spawn_storage,
+		0u, requestIndex, request, sizeof( *request ) ) ) return qfalse;
+	if ( request->profileHandle ) vk.particle.profileSpawned = qtrue;
+	return qtrue;
 }
 
 qboolean vk_particle_shadow_write_atmosphere_profile( uint32_t profileIndex,
@@ -8205,6 +8207,7 @@ void vk_init_particle( void )
 	vk.particle.numClasses    = 0;
 	vk.particle.nextSlot      = 0;
 	vk.particle.poolStarted   = qfalse;
+	vk.particle.profileSpawned = qfalse;
 	vk.particle.available     = qtrue;
 
 	R_LOG( rch_init, SEV_INFO, "Vulkan particle subsystem initialized (pool=%u particles, classes=%u, %u KB pool memory)\n",
@@ -10633,6 +10636,10 @@ void RB_RunParticleCompute( void )
 		return;
 	}
 	vk.particle.poolStarted = qtrue;
+	/* appendChildEvents rejects all profile-zero particles. Once a profiled
+	 * spawn enters the pool, GPU descendants can outlive its CPU emitter.
+	 * Retain the full path from then on, including on empty request frames. */
+	const qboolean children = vk.particle.profileSpawned || WIRED_FIXTURE_EFFECTS_SMOKE();
 
 	// Update the COMPUTE region of the per-frame UBO (bytes 112..127)
 	// and the SHARED region (bytes 128..143). The render region
@@ -10708,16 +10715,18 @@ void RB_RunParticleCompute( void )
 			"Particle child-event dispatch buffer receipt invalid" );
 		return;
 	}
-	if ( !Ral_CmdClearStorageBuffer( vk.cmd->ral_cmd, childEventBuffer,
-			(uint64_t)( PARTICLE_CHILD_EVENT_MAX + 1u )
-				* PARTICLE_CHILD_EVENT_BYTES,
-			PARTICLE_CHILD_COUNTER_BYTES ) ) {
-		ri.Terminate( TERM_UNRECOVERABLE,
-			"Particle child stage/profile budget clear failed" );
-		return;
+	if ( children ) {
+		if ( !Ral_CmdClearStorageBuffer( vk.cmd->ral_cmd, childEventBuffer,
+				(uint64_t)( PARTICLE_CHILD_EVENT_MAX + 1u )
+					* PARTICLE_CHILD_EVENT_BYTES,
+				PARTICLE_CHILD_COUNTER_BYTES ) ) {
+			ri.Terminate( TERM_UNRECOVERABLE,
+				"Particle child stage/profile budget clear failed" );
+			return;
+		}
+		vk_storage_clear_smoke_receipt( 3u, "particle-child-budgets",
+			PARTICLE_CHILD_COUNTER_BYTES );
 	}
-	vk_storage_clear_smoke_receipt( 3u, "particle-child-budgets",
-		PARTICLE_CHILD_COUNTER_BYTES );
 	vk_shadow_storage_smoke_receipt( 0u, "particle-pool", &poolFlush );
 	vk_shadow_storage_smoke_receipt( 1u, "particle-classes", &classFlush );
 
@@ -10750,32 +10759,33 @@ void RB_RunParticleCompute( void )
 	if ( !VK_RalComputeExecute( &plan ) ) return;
 	Ral_CmdPipelineBarrier( vk.cmd->ral_cmd,
 		RAL_BARRIER_COMPUTE_TO_COMPUTE );
-
-	// Seal the GPU-authored event count into the indirect prefix, then launch
-	// exactly one child-expansion workgroup per accepted event. The host remains
-	// O(emitters/stages), while collision/death/continuous chains stay GPU-local.
-	memset( &plan, 0, sizeof( plan ) );
-	plan.commandBuffer = vk.cmd->ral_cmd;
-	plan.pipeline = vk.particle.ral_child_finalize_pipeline;
-	plan.bindGroup = vk.particle.ral_compute_descriptor[frameIdx][pingRead];
-	plan.groupCountX = 1u;
-	plan.groupCountY = 1u;
-	plan.groupCountZ = 1u;
-	if ( !VK_RalComputeExecute( &plan ) ) return;
-	Ral_CmdPipelineBarrier( vk.cmd->ral_cmd,
-		RAL_BARRIER_COMPUTE_TO_COMPUTE );
-	Ral_CmdPipelineBarrier( vk.cmd->ral_cmd, RAL_BARRIER_INDIRECT );
-	Ral_CmdBindPipeline( vk.cmd->ral_cmd,
-		vk.particle.ral_child_spawn_pipeline );
-	Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 0u,
-		vk.particle.ral_compute_descriptor[frameIdx][pingRead] );
-	Ral_CmdDispatchIndirect( vk.cmd->ral_cmd, childEventBuffer, 0u );
-	if ( !vk_particle_child_telemetry_record(
-			childEventBuffer, (uint32_t)frameIdx ) ) {
-		ri.Terminate( TERM_UNRECOVERABLE,
-			"Particle child telemetry readback recording failed (stage %d)",
-			vk_particle_child_telemetry_failure_stage );
-		return;
+	if ( children ) {
+		// Seal the GPU-authored event count into the indirect prefix, then launch
+		// exactly one child-expansion workgroup per accepted event. The host remains
+		// O(emitters/stages), while collision/death/continuous chains stay GPU-local.
+		memset( &plan, 0, sizeof( plan ) );
+		plan.commandBuffer = vk.cmd->ral_cmd;
+		plan.pipeline = vk.particle.ral_child_finalize_pipeline;
+		plan.bindGroup = vk.particle.ral_compute_descriptor[frameIdx][pingRead];
+		plan.groupCountX = 1u;
+		plan.groupCountY = 1u;
+		plan.groupCountZ = 1u;
+		if ( !VK_RalComputeExecute( &plan ) ) return;
+		Ral_CmdPipelineBarrier( vk.cmd->ral_cmd,
+			RAL_BARRIER_COMPUTE_TO_COMPUTE );
+		Ral_CmdPipelineBarrier( vk.cmd->ral_cmd, RAL_BARRIER_INDIRECT );
+		Ral_CmdBindPipeline( vk.cmd->ral_cmd,
+			vk.particle.ral_child_spawn_pipeline );
+		Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 0u,
+			vk.particle.ral_compute_descriptor[frameIdx][pingRead] );
+		Ral_CmdDispatchIndirect( vk.cmd->ral_cmd, childEventBuffer, 0u );
+		if ( !vk_particle_child_telemetry_record(
+				childEventBuffer, (uint32_t)frameIdx ) ) {
+			ri.Terminate( TERM_UNRECOVERABLE,
+				"Particle child telemetry readback recording failed (stage %d)",
+				vk_particle_child_telemetry_failure_stage );
+			return;
+		}
 	}
 	Ral_CmdPipelineBarrier( vk.cmd->ral_cmd,
 		RAL_BARRIER_COMPUTE_TO_GRAPHICS );

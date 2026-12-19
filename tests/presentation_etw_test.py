@@ -9,10 +9,34 @@ import unittest
 from pathlib import Path
 
 from lib.presentation_etw import capture, mouse_samples, summarize
-from lib.presentation_motion import anchor, schedule
+from lib.presentation_motion import aim_fire_schedule, aim_fire_ticks, anchor, schedule
 
 
 class Evidence(unittest.TestCase):
+    def test_aim_fire_replay(self):
+        actions = list(aim_fire_schedule())
+        self.assertEqual(sum(dx for _, _, dx in actions), 0)
+        self.assertEqual([kind for _, kind, _ in actions if kind != 'move'], ['down', 'up'] * 176)
+        self.assertTrue(all(1000 <= t < 90000 for t, _, _ in actions))
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / 'probe.aim.csv'
+            lines = ['offset_ms,kind,dx,qpc,late_ms\n'] + [
+                f'{t},{kind},{dx},{t * 1000},0\n' for t, kind, dx in actions]
+            trace.write_text(''.join(lines))
+            moves, presses = aim_fire_ticks(trace)
+            self.assertEqual((len(moves), len(presses)), (4400, 176))
+            self.assertEqual(presses, [t * 1000 for t, kind, _ in actions if kind == 'down'])
+            trace.write_text(''.join(lines[:-1]))
+            with self.assertRaises(ValueError):
+                aim_fire_ticks(trace)
+
+    def test_primary_replay_excludes_unrelated_presses(self):
+        text = ('primary sample v1: frame=1 qpc=505 next=509 click_age_ns=1000000\n'
+                'primary sample v1: frame=2 qpc=525 next=529 click_age_ns=1000000\n')
+        observed, _, dist = mouse_samples(text, 500, 540, 1000, [506, 526], [3, 9],
+                                          primary=True, replay_ticks=[503])
+        self.assertEqual((observed, dist['count'], dist['mean_ms']), (2, 1, 5))
+
     def test_replay_rates_and_reversals(self):
         for name, count in [('125hz', 1000), ('500hz', 4000), ('dense', 8000), ('irregular', 320)]:
             trial = list(schedule(True, name))

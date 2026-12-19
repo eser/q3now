@@ -48,6 +48,9 @@ fileHandle_t com_journalDataFile = FS_INVALID_HANDLE; // config files are writte
 cvar_t	*com_viewlog;
 cvar_t	*com_speeds;
 static cvar_t *com_perfTrace;
+#ifndef HEADLESS
+static cvar_t *com_perfTraceQuitFrames;
+#endif
 
 qboolean wired_perf_tracing( void ) {
 	return com_perfTrace && com_perfTrace->integer;
@@ -3174,6 +3177,13 @@ void Com_Init( char *commandLine ) {
 			"Emit aggregate-only 200-frame CPU/SCR pacing and bounded frame-work distributions without per-frame logging." );
 		com_perfTrace = Cvar_Register( &d );
 	}
+#ifndef HEADLESS
+	{
+		static const cvarDesc_t d = CVAR_INT( "com_perfTraceQuitFrames", "0", CVAR_CHEAT | CVAR_PROTECTED,
+			"Stop tracing and quit after this many captured frames (0 disables automatic exit).", 0, 1000000 );
+		com_perfTraceQuitFrames = Cvar_Register( &d );
+	}
+#endif
 	{
 		static const cvarDesc_t d = CVAR_BOOL( "com_cameraMode", "0", CVAR_CHEAT, NULL );
 		com_cameraMode = Cvar_Register( &d );
@@ -3650,7 +3660,12 @@ void Com_Frame( qboolean noDelay ) {
 #endif
 			NET_Sleep( sleepUsec - 500 );
 		}
-		} while( Com_TimeValUsec( minUsec ) );
+#if defined(_WIN32) && !defined(HEADLESS)
+		} while ( (timeValUsec = Com_TimeValUsec( minUsec )) != 0 &&
+			(!com_cl_running->integer || !wired_client_input_wake( timeValUsec )) );
+#else
+		} while ( Com_TimeValUsec( minUsec ) );
+#endif
 #if defined(_WIN32) && !defined(HEADLESS)
 		// Only extend a predicted report's deadline. Pump real events until
 		// it arrives or the bounded grace expires. Normal bias repays the wait.
@@ -3881,6 +3896,13 @@ void Com_Frame( qboolean noDelay ) {
 			timeAfterServerNsec, timeBeforeClientNsec, timeAfterNsec );
 #endif
 		diagEpochFrames++;
+#ifndef HEADLESS
+		/* Keep the command buffer free for input bindings during a timed trace.
+		 * Disable on the next frame so the final bucket flushes before exit. */
+		if ( diagEpochFrames == (uint64_t)com_perfTraceQuitFrames->integer ) {
+			Cbuf_AddText( "echo END_BENCH\nset com_perfTrace 0\nwait 15\nquit\n" );
+		}
+#endif
 	}
 	/* A wall-clock capture rarely ends on a 200-frame boundary. Flush its
 	 * final partial bucket on disable instead of silently losing that tail.
