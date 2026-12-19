@@ -654,7 +654,7 @@ static void CL_CreateNewCommands( void ) {
 	old_com_frameTime = com_frameTime;
 
 
-	wired_client_sample_input();
+	wired_client_sample_input( in_buttons[0].wasPressed );
 	// generate a command for this frame
 	clientActiveApp->cl.cmdNumber++;
 	int cmdNum = clientActiveApp->cl.cmdNumber & CMD_MASK;

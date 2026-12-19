@@ -78,6 +78,7 @@ int64_t Sys_Microseconds( void )
 }
 
 #ifdef _WIN32
+unsigned wired_trace_tid( void ) { return GetCurrentThreadId(); }
 void wired_trace_qpc( int64_t *ticks, int64_t *frequency )
 {
 	LARGE_INTEGER now, hz;
@@ -112,7 +113,11 @@ int64_t Sys_NanoTime( void )
 
 	QueryPerformanceCounter( &curr );
 	// multiply before divide to keep precision; freq is ~10MHz on modern HW
-	return ((curr.QuadPart - base.QuadPart) * 1000000000LL) / freq.QuadPart;
+	// At 10 MHz a signed ticks * 1e9 overflows after 922 seconds.
+	const int64_t ticks = curr.QuadPart - base.QuadPart;
+	if ( freq.QuadPart == 10000000 ) return ticks * 100;
+	return ticks / freq.QuadPart * 1000000000LL +
+		(ticks % freq.QuadPart) * 1000000000LL / freq.QuadPart;
 #else
 	struct timespec ts;
 	clock_gettime( CLOCK_MONOTONIC, &ts );

@@ -48,6 +48,10 @@ fileHandle_t com_journalDataFile = FS_INVALID_HANDLE; // config files are writte
 cvar_t	*com_viewlog;
 cvar_t	*com_speeds;
 static cvar_t *com_perfTrace;
+
+qboolean wired_perf_tracing( void ) {
+	return com_perfTrace && com_perfTrace->integer;
+}
 cvar_t	*com_timescale;
 static cvar_t *com_fixedtime;
 cvar_t	*com_journal;
@@ -3660,6 +3664,9 @@ void Com_Frame( qboolean noDelay ) {
 #endif
 	}
 
+#ifndef HEADLESS
+	const uint64_t releasedNs = wired_perf_tracing() ? Sys_NanoTime() : 0;
+#endif
 	lastTime = com_frameTime;
 	lastTimeUsec = com_frameTimeUsec;
 	com_frameTime = Com_EventLoop();
@@ -3804,9 +3811,8 @@ void Com_Frame( qboolean noDelay ) {
 		}
 	}
 
-	// Aggregate-only profiling covers every measured frame without the
-	// performance-dependent observer overhead of com_speeds' thresholded
-	// per-frame JSON rows.
+	// Accumulate every interval. Defer detailed hitch and input logs
+	// until the measured window closes.
 	if ( com_perfTrace->integer && timeAfterNsec >= timeBeforeServerNsec ) {
 		static const uint32_t workUpperUsec[9] = {
 			1000u, 2000u, 4000u, 8000u, 12000u,
@@ -3818,8 +3824,8 @@ void Com_Frame( qboolean noDelay ) {
 #ifdef _WIN32
 			int64_t ticks, frequency;
 			wired_trace_qpc( &ticks, &frequency );
-			Com_Log( SEV_INFO, LOG_CH(ch_system), "frame clock v1: qpc=%lld hz=%lld\n",
-				(long long)ticks, (long long)frequency );
+			Com_Log( SEV_INFO, LOG_CH(ch_system), "frame clock v1: qpc=%lld hz=%lld tid=%u\n",
+				(long long)ticks, (long long)frequency, wired_trace_tid() );
 #endif
 			memset( &diagIntervals, 0, sizeof( diagIntervals ) );
 			diagWorkUsec = diagScrUsec = 0;
@@ -3870,6 +3876,10 @@ void Com_Frame( qboolean noDelay ) {
 #endif
 		diagMinimizedCount += gw_minimized ? 1u : 0u;
 		diagFrameCount++;
+#ifndef HEADLESS
+		wired_client_trace_frame( diagEpochFrames, releasedNs, timeBeforeServerNsec,
+			timeAfterServerNsec, timeBeforeClientNsec, timeAfterNsec );
+#endif
 		diagEpochFrames++;
 	}
 	/* A wall-clock capture rarely ends on a 200-frame boundary. Flush its
@@ -3950,6 +3960,9 @@ void Com_Frame( qboolean noDelay ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_system),
 			"frame trace end v1: bucket=%u frames=%llu\n",
 			diagBucket, (unsigned long long)diagEpochFrames );
+#ifndef HEADLESS
+		wired_client_trace_flush();
+#endif
 		diagActive = qfalse;
 	}
 

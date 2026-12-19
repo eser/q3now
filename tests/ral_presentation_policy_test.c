@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "ral_frame_timeline.h"
+#include "ral_hitch.h"
 #include "ral_display_feedback.h"
 #include "ral_presentation_policy.h"
 #include "../code/client/cl_motion_pacing.h"
@@ -274,6 +274,25 @@ static int test_motion_pacing( void ) {
 }
 
 int main( void ) {
+	static wired_hitch_trace_t trace;
+	wired_hitch_row_t row = {0};
+	for ( unsigned i = 1; i <= 9; ++i ) {
+		row.index = i;
+		row.previous = row.end;
+		row.end += (i == 3 ? 8 : i == 4 ? 16 : i == 7 ? 32 : 4) * 1000000;
+		wired_hitch_record( &trace, &row );
+	}
+	CHECK( trace.thresholds[0] == 3 && trace.thresholds[1] == 2 && trace.thresholds[2] == 1 );
+	CHECK( trace.count == 9 && trace.peak.index == 7 && !trace.acquire.count );
+	for ( unsigned i = 0; i < trace.count; ++i ) CHECK( trace.rows[i].index == i + 1 );
+	while ( row.index < 300 ) {
+		++row.index;
+		row.previous = row.end;
+		row.end += (row.index == 300 ? 68 : 9) * 1000000;
+		wired_hitch_record( &trace, &row );
+	}
+	CHECK( trace.count == 256 && trace.peak.index == 300 && trace.lost > 0 );
+
 	CHECK( test_motion_pacing() == 0 );
 	CHECK( test_frame_timeline() == 0 );
 	CHECK( test_frame_lead() == 0 );

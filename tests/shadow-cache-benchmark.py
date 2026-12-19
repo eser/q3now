@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 
 from lib import presentation_etw, presentation_motion
+from lib.frame_hitches import summarize_hitches, attach_scheduler
 
 
 def presentation_metrics(text, frames, seconds=600):
@@ -36,7 +37,7 @@ def presentation_metrics(text, frames, seconds=600):
         elapsed += interval
         if elapsed >= seconds * 1_000_000_000:
             window = samples[:n]
-            return dict(metrics(window), seconds=elapsed / 1e9, intervals=n,
+            return dict(metrics(window), hitches=summarize_hitches(text, window), seconds=elapsed / 1e9, intervals=n,
                         p999_ms=sorted(window)[math.ceil(.999 * n) - 1] / 1e6)
     raise RuntimeError(f'Less than {seconds} seconds of frame evidence')
 
@@ -61,6 +62,13 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         'echo START_BENCH', 'wait 650', 'echo END_BENCH', 'set r_gpuSpeeds 0', 'wait 20',
         f'screenshot {token} png silent', 'wait 15', 'quit'
     ]
+    if args.live_input:
+        # Use normal simulation and visibility for manual aim and single shots.
+        commands.remove('cmd noclip')
+        commands.remove('cmd setviewpos 900 1432 50 96')
+        for key, value in [('fixedtime', 0), ('cg_drawGun', 1), ('cg_drawHUD', 1), ('r_pinShaderTime', 0)]:
+            i = next(i for i, cmd in enumerate(commands) if cmd.startswith(f'set {key} '))
+            commands[i] = f'set {key} {value}'
     settings = dict(cl_renderer=args.renderer, fs_homepath=args.home, r_fullscreen=0,
                     r_mode=-1, r_swapInterval=0, r_renderScale=0, com_maxfps=args.fps_limit, r_shadowModels=0, r_customwidth=1280, r_customheight=720, com_automated=1,
                     sv_cheats=1, sv_pure=0, r_forwardPlus=forward, r_ao=0, r_shadows=1,
@@ -130,6 +138,9 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         start = commands.index('wait 650')
         loops = 6 if args.etw_probe else 302
         commands[start:start+1] = [f'exec {loop.name}'] * loops
+        # The portable shadow profiler writes a warning per frame. Keep
+        # the startup cache evidence but exclude disk/console I/O from ABBA.
+        commands.insert(commands.index('echo START_BENCH'), 'set r_dlightShadowProfile 0')
         commands.insert(commands.index('echo START_BENCH'), 'wait 500' if args.etw_probe else 'wait 2500')
         # Stay below MAX_CONSOLE_LINES with both +log commands and +exec.
         for key in ('com_maxfps', 'r_gpuSpeeds', 'r_presentHz', 'r_lightWatch', 'r_shadowModels'):
@@ -196,9 +207,10 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
             with subprocess.Popen(argv + ['+exec', cfg.name], cwd=args.client.resolve().parent,
                                   stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT) as client:
                 try:
-                    if args.replay_mouse:
-                        replay = presentation_motion.replay(client, log, args.etw_probe, args.mouse_pattern)
-                    status = client.wait(timeout=1500 if args.presentation_abba and not args.etw_probe else 180)
+                    with presentation_etw.kernel_capture(args.kernel_etw, client, log):
+                        if args.replay_mouse:
+                            replay = presentation_motion.replay(client, log, args.etw_probe, args.mouse_pattern)
+                        status = client.wait(timeout=1500 if args.presentation_abba and not args.etw_probe else 180)
                 except BaseException:
                     client.kill()
                     raise
@@ -230,11 +242,14 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
                 ticks = (presentation_motion.read_ticks(log.with_suffix('.motion.csv'), args.etw_probe, args.mouse_pattern)
                          if args.replay_mouse else None)
                 result['etw'] = presentation_etw.summarize(etw, client.pid, text, result['seconds'],
-                                                           replay_ticks=ticks, dense=args.mouse_pattern == 'dense')
+                                                           replay_ticks=ticks, dense=args.mouse_pattern in ('125hz', '500hz', 'dense'),
+                                                           hitches=result['hitches'])
             except (KeyError, ValueError, FileNotFoundError) as exc:
                 result.update(etw=None, etw_error=str(exc))
                 print(f'{label}: ETW unavailable ({exc}). Check {etw.with_suffix(".txt")}', flush=True)
             else:
+                if args.kernel_etw:
+                    attach_scheduler(result['hitches'], log.with_suffix('.scheduler.csv'), result['etw']['qpc_hz'])
                 if not result['etw']['input_to_display']:
                     print('PresentMon reported no input ages. Check the separate SDL and client sample metrics.',
                           flush=True)
@@ -377,10 +392,19 @@ if __name__ == '__main__':
     parser.add_argument('--presentmon', type=Path, help='Intel PresentMon console executable for Windows ETW')
     parser.add_argument('--replay-mouse', action='store_true',
                         help='Send balanced relative mouse sweeps to the focused Windows client during ETW capture')
-    parser.add_argument('--mouse-pattern', choices=['fixed', 'sweep', 'dense'], default='fixed',
-                        help='Replay timing: fixed 50 Hz, phase sweep at 50 Hz, or continuous 1000 Hz target')
+    parser.add_argument('--mouse-pattern', choices=list(presentation_motion.RATES), default='fixed',
+                        help='Replay timing: fixed 50 Hz, phase sweep at 50 Hz, irregular, 125hz, 500hz or dense (1000 Hz)')
+    parser.add_argument('--live-input', action='store_true',
+                        help='Manual aim and primary fire with normal simulation, weapon and HUD')
+    parser.add_argument('--kernel-etw', type=Path, help='Optional hitch_etw.exe helper for separate scheduler diagnostic runs')
     parser.add_argument('--motion-pacing', action='store_true', help='Enable Windows sparse mouse frame pacing')
     args = parser.parse_args()
+    if args.live_input and (args.replay_mouse or not args.presentmon):
+        parser.error('--live-input requires --presentmon and excludes --replay-mouse')
+    if args.kernel_etw:
+        if not args.presentmon or not args.kernel_etw.is_file():
+            parser.error('--kernel-etw requires --presentmon and a built helper')
+        args.kernel_etw = args.kernel_etw.resolve()
     if args.motion_pacing and not args.presentmon:
         parser.error('--motion-pacing requires --presentmon')
     if args.replay_mouse and not args.presentmon:
@@ -420,13 +444,16 @@ if __name__ == '__main__':
             print(label, args.renderer, 'r_asyncPresent', args.async_mode, flush=True)
             result = measure(args, 2, label, 1)
             result['motion_pacing'] = args.motion_pacing
+            result['live_input'] = args.live_input
+            if args.presentmon:
+                result['latency_goal'] = presentation_etw.latency_goal(result['etw'])
             result.update(renderer=args.renderer, r_asyncPresent=args.async_mode)
             (args.out / f'{label}.json').write_text(json.dumps(result, indent=2))
-            print(result, flush=True)
+            print({**result, 'hitches': result['hitches']['counts_ge_ms']}, flush=True)
             if args.replay_mouse:
                 motion = (result['etw'] or {}).get('sdl_motion_to_display')
                 expected = result['mouse_replay']['events']
-                if args.mouse_pattern == 'dense':
+                if args.mouse_pattern in ('500hz', 'dense'):
                     # SDL reports the latest motion per moving frame.
                     expected = result['fps'] * (8 if args.etw_probe else 80)
                 if not motion or abs(motion['count'] / expected - 1) > .05:

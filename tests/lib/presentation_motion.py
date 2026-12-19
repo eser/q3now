@@ -7,13 +7,23 @@ import re
 import time
 
 
+RATES = {'fixed': 50, 'sweep': 50, '125hz': 125, '500hz': 500, 'dense': 1000, 'irregular': None}
+
+
 def schedule(probe, pattern='fixed'):
     # Keep the original 50 Hz sequence as the baseline. Offset successive
     # half-sweeps to cover four phases of a 250 FPS frame in the phase test.
     for minute in range(1 if probe else 10):
-        if pattern == 'dense':
-            for step in range(8000):
-                yield minute * 60000 + 1000 + step, 1 if step % 200 < 100 else -1
+        if pattern == 'irregular':
+            # 200 ms per group, rapid reversals separated by a pause.
+            for group in range(40):
+                for offset, dx in zip((0, 13, 31, 46, 72, 91, 104, 131), (1, -4, 2, 1, -3, 5, -6, 4)):
+                    yield minute * 60000 + 1000 + group * 200 + offset, dx
+            continue
+        if RATES[pattern] > 50:
+            period = 1000 // RATES[pattern]
+            for step in range(0, 8000, period):
+                yield minute * 60000 + 1000 + step, 1 if step % 400 < 200 else -1
             continue
         for step in range(400):
             phase = (step // 25) % 4 if pattern == 'sweep' else 0
@@ -31,14 +41,20 @@ def read_ticks(path, probe, pattern='fixed'):
     return ticks
 
 
-def anchor(client, log):
+def anchor(client, log, *, thread=False):
     deadline = time.monotonic() + 90
     with log.open('rb') as stream:
         data = b''
         while client.poll() is None and time.monotonic() < deadline:
             data += stream.read()
             match = re.search(rb'frame clock v1: qpc=(\d+) hz=(\d+)\s', data)
-            if match:
+            if thread:
+                tid = re.search(rb'frame clock v1: qpc=\d+ hz=\d+ tid=(\d+)\s', data)
+                if tid:
+                    return int(tid[1])
+                if match and b'\n' in data[match.start():]:
+                    raise RuntimeError('Rebuild Wired with main thread ID support')
+            elif match:
                 return tuple(map(int, match.groups()))
             data = data[-128:]
             time.sleep(.02)
@@ -85,4 +101,4 @@ def replay(client, log, probe, pattern='fixed'):
             if offset % 60000 in (8980, 8983, 8999):
                 trace.flush()
     return dict(source='Windows SendInput', events=count, pattern=pattern,
-                rate_hz=1000 if pattern == 'dense' else 50)
+                rate_hz=RATES[pattern])

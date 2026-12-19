@@ -13,6 +13,65 @@ from lib.presentation_motion import anchor, schedule
 
 
 class Evidence(unittest.TestCase):
+    def test_replay_rates_and_reversals(self):
+        for name, count in [('125hz', 1000), ('500hz', 4000), ('dense', 8000), ('irregular', 320)]:
+            trial = list(schedule(True, name))
+            self.assertEqual(len(trial), count)
+            self.assertEqual(sum(x for _, x in trial), 0)
+            self.assertTrue(all(t < u for (t, _), (u, _) in zip(trial, trial[1:])))
+            self.assertLess(trial[-1][0], 9000)
+
+    def test_live_tid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'client.log'
+            log.write_bytes(b'frame clock v1: qpc=123 hz=10000000 tid=777\r\n')
+            client = MagicMock()
+            client.poll.return_value = None
+            self.assertEqual(anchor(client, log, thread=True), 777)
+            self.assertEqual(anchor(client, log), (123, 10000000))
+
+    def test_latency_evidence(self):
+        from lib.presentation_etw import latency_goal
+        self.assertIsNone(latency_goal(None)['motion'])
+        result = latency_goal(dict(sdl_motion_to_display=dict(count=100, mean_ms=5, p99_ms=6),
+                                   sdl_primary_to_display=dict(count=1, mean_ms=7, p99_ms=7)))
+        self.assertTrue(result['motion']['mean_under_6ms'])
+        self.assertFalse(result['motion']['p99_under_6ms'])
+        self.assertFalse(result['primary']['mean_under_6ms'])
+        self.assertIsNone(result['primary']['p99_under_6ms'])
+
+    def test_click_and_motion_are_separate(self):
+        text = ('primary sample v1: frame=1 qpc=501 next=505 click_age_ns=500000\n'
+                'mouse sample v2: frame=2 qpc=505 next=509 motion_age_ns=1000000\n')
+        count, _, click = mouse_samples(text, 500, 520, 1000, [503, 507], [3, 4], primary=True)
+        self.assertEqual(count, 1)
+        self.assertEqual(click['mean_ms'], 5.5)
+
+    def test_hitch_correlation(self):
+        from lib.frame_hitches import summarize_hitches, attach_presents, attach_scheduler
+        data = summarize_hitches('hitch v1: interval=2 frame=9 end=67657\n'
+                                 'stage cost v1: stage=slot n=2 total_ns=200000 max_ns=140000\n',
+                                 [4000000, 67657300, 8000000, 16000000])
+        self.assertEqual(data['counts_ge_ms'], {'8': 3, '16': 2, '32': 1})
+        self.assertEqual(data['full_trace_costs']['slot']['mean_ms'], .1)
+        with self.assertRaises(ValueError):
+            summarize_hitches('hitch v1: interval=1 frame=9 end=4', [16000000])
+        attach_presents(data, 1000, 10000, [1020, 1700, 1740], [4, 5, None], [3, 4, None])
+        slow = data['slowest'][0]
+        self.assertEqual(slow['qpc_start'], 1040)
+        self.assertEqual(slow['qpc_end'], 1717)
+        self.assertEqual(slow['nearby_presents'][1]['gap_ms'], 68)
+        self.assertIsNone(slow['nearby_presents'][2]['after_gpu_ms'])
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / 'trace.csv'
+            trace.write_text('qpc,event\n1000,out\n1050,in\n1100,out\n1101,hard_fault\n'
+                             '1110,disk_read\n1120,ready\n1700,in\n1800,out\n')
+            attach_scheduler(data, trace, 10000)
+            self.assertEqual(slow['scheduler']['off_cpu_ms'], 61)
+            self.assertEqual(slow['scheduler']['observed_ready_ms'], 58)
+            self.assertEqual(slow['scheduler']['hard_fault'], 1)
+            self.assertEqual(slow['scheduler']['disk_read'], 1)
+
     def test_mouse_schedule(self):
         probe = list(schedule(True))
         full = list(schedule(False))
@@ -174,6 +233,7 @@ class Evidence(unittest.TestCase):
                     cfg = (base / argv[-1]).read_text()
                     self.assertIn('set com_maxfps 250', cfg)
                     self.assertEqual(cfg.count('_loop.cfg'), 302)
+                    self.assertLess(cfg.index('set r_dlightShadowProfile 0'), cfg.index('echo START_BENCH'))
                     worker = None
                     if api == 'opengl':
                         for flag in ('r_vk', 'r_asyncPresent', 'r_presentHz', 'renderer.vk'):

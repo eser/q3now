@@ -10,6 +10,8 @@ import uuid
 from bisect import bisect_left, bisect_right
 from contextlib import contextmanager
 
+from .frame_hitches import attach_presents
+
 
 @contextmanager
 def capture(exe, client, path):
@@ -48,6 +50,17 @@ def distribution(values):
                    for name, p in [('p50_ms', .5), ('p95_ms', .95), ('p99_ms', .99), ('p999_ms', .999)]})
 
 
+def latency_goal(etw):
+    # Do not infer success from missing events or from a sparse P99.
+    goals = {}
+    for key in ('motion', 'primary'):
+        dist = (etw or {}).get(f'sdl_{key}_to_display')
+        goals[key] = None if not dist else dict(
+            count=dist['count'], mean_under_6ms=dist['mean_ms'] < 6,
+            p99_under_6ms=dist['p99_ms'] < 6 if dist['count'] >= 100 else None)
+    return goals
+
+
 def missing_csv_reason(path):
     log = path.with_suffix('.txt')
     if log.is_file():
@@ -59,13 +72,15 @@ def missing_csv_reason(path):
     return f'PresentMon produced no data in {path.name}'
 
 
-def mouse_samples(text, start, end, hz, requests, delays, *, replay_ticks=None, dense=False):
+def mouse_samples(text, start, end, hz, requests, delays, *, replay_ticks=None, dense=False, primary=False):
     """Match client samples only to unambiguous presents inside the same frame."""
     samples, motions = [], []
     replay = {}
     observed = 0
     previous_end = 0
     pattern = r'mouse sample v2: frame=\d+ qpc=(\d+) next=(\d+) motion_age_ns=(-?\d+)'
+    if primary:
+        pattern = r'primary sample v1: frame=\d+ qpc=(\d+) next=(\d+) click_age_ns=(-?\d+)'
     for match in re.finditer(pattern, text):
         sample, finish, age_ns = map(int, match.groups())
         if not start <= sample < end:
@@ -113,7 +128,9 @@ def mouse_samples(text, start, end, hz, requests, delays, *, replay_ticks=None, 
     return observed, distribution(samples), distribution(motions)
 
 
-def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False):
+def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False, hitches=None):
+    if "input trace overflow=" in text:
+        raise ValueError("Incomplete input trace")
     anchors = re.findall(r'frame clock v1: qpc=(\d+) hz=(\d+)', text)
     if len(anchors) != 1:
         raise ValueError('Rebuild the Windows client with QPC trace support')
@@ -127,7 +144,7 @@ def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False):
     completions, after_completion = [], []
     chains = set()
     dropped = 0
-    requests, delays = [], []
+    requests, delays, gpu = [], [], []
     with path.open(encoding='utf-8-sig', newline='') as stream:
         for source in csv.DictReader(stream):
             row = {k.lower(): v for k, v in source.items()}
@@ -137,6 +154,7 @@ def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False):
             if not start <= tick < end:
                 continue
             requests.append(tick)
+            gpu.append(None)
             chains.add(row['swapchainaddress'])
             if int(row['dropped']):
                 dropped += 1
@@ -153,6 +171,7 @@ def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False):
             if completion and completion != 'NA':
                 complete = float(completion)
                 if 0 < complete <= delay:
+                    gpu[-1] = complete
                     completions.append(complete)
                     after_completion.append(delay - complete)
             shown.append((tick - start) * 1000 / hz + delay)
@@ -168,7 +187,10 @@ def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False):
         raise ValueError('Missing, partial or ambiguous ETW swapchain capture')
     observed, mouse, motion = mouse_samples(text, start, end, hz, requests, delays,
                                             replay_ticks=replay_ticks, dense=dense)
-    return dict(pid=pid, qpc_start=start, qpc_end=end, qpc_hz=hz, presents=len(requests),
+    clicks, _, primary = mouse_samples(text, start, end, hz, requests, delays, primary=True)
+    if hitches is not None:
+        attach_presents(hitches, start, hz, requests, delays, gpu)
+    return dict(primary_frames=clicks, sdl_primary_to_display=primary, pid=pid, qpc_start=start, qpc_end=end, qpc_hz=hz, presents=len(requests),
                 displayed_fps=(len(shown)-1)*1000/(shown[-1]-shown[0]), dropped=dropped,
                 present_to_display=distribution(latencies), input_to_display=distribution(inputs),
                 mouse_sample_frames=observed, mouse_sample_to_display=mouse,
@@ -176,3 +198,28 @@ def summarize(path, pid, text, seconds, *, replay_ticks=None, dense=False):
                 present_to_render_complete=distribution(completions),
                 render_complete_to_display=distribution(after_completion),
                 present_intervals=distribution([(b-a)*1000/hz for a,b in zip(requests, requests[1:])]))
+
+
+@contextmanager
+def kernel_capture(helper, client, log):
+    """Only the optional diagnostic run subscribes to system scheduling events."""
+    if not helper:
+        yield
+        return
+    from .presentation_motion import anchor
+    tid = anchor(client, log, thread=True)
+    with log.with_suffix('.scheduler.csv').open('x') as trace:
+        with subprocess.Popen([str(helper), str(tid)], stdin=subprocess.PIPE, stdout=trace,
+                              creationflags=subprocess.CREATE_NEW_PROCESS_GROUP) as worker:
+            try:
+                yield
+            finally:
+                worker.stdin.close()
+                try:
+                    status = worker.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    worker.kill()
+                    worker.wait()
+                    raise
+                if status:
+                    raise RuntimeError(f'Incomplete kernel trace for {log.name}')

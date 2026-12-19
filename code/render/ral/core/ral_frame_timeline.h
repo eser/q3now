@@ -14,6 +14,7 @@ typedef struct {
 	int deferredUs, admissionUs;
 	uint64_t predictedRequestNs, predictedDisplayNs;
 	uint32_t displayDelayUs; /* completed older request, zero if absent */
+	uint64_t slotBeginNs, slotEndNs, acquireBeginNs, acquireEndNs;
 } wired_ral_frame_t;
 
 typedef struct {
@@ -31,7 +32,7 @@ static inline wired_ral_frame_t *wired_ral_open_frame( wired_ral_frame_timeline_
 		uint64_t now, int backlog ) {
 	uint64_t id = ++t->serial;
 	wired_ral_frame_t *f = &t->frames[id % WIRED_FRAME_HISTORY];
-	const wired_ral_frame_t initial = { id, now, 0, 0, 0, 0, 0, 0, backlog, 0, 0, 0, 0, 0 };
+	const wired_ral_frame_t initial = { id, now, 0, 0, 0, 0, 0, 0, backlog, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 	*f = initial;
 	return f;
 }

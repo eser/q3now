@@ -18,6 +18,100 @@ settings and limitations at the time of each experiment.
 [Cross-platform RenderDoc profiling](TASK-280-renderdoc.md) tracks the
 per-pass performance and image-quality investigation separately.
 
+## Hitch and live input checks
+
+The 67.6573 ms A2 interval remains open. First run this on the original Windows
+machine. It reads the existing LOG, JSON and PresentMon CSV without changing them.
+
+```powershell
+py -3 tests/frame-hitches.py build/longpace1/A2.log > build/A2-hitches.json
+```
+
+Look at the incident near 26.48 s. A long gap between present requests
+with normal completion times points upstream of presentation. A late GPU
+completion or a large delay after completion needs a different investigation.
+The old capture cannot reconstruct scheduler events or individual CPU stages.
+Keep events as observations until a trace explains the delay.
+
+### New trials
+
+Rebuild the client and renderer DLLs together and refresh the isolated install.
+Use the paths from the Windows comparison below. In elevated PowerShell run
+
+```powershell
+$clientArgs = @('tests/shadow-cache-benchmark.py', 'build/wired.x64.exe', 'C:/Wired/test-home')
+$options = @('--install', 'C:/Wired/test-install', '--motion-pacing', '--presentmon', 'C:/Wired/tools/presentmon/PresentMon-2.6.1-x64.exe')
+foreach ($pattern in '125hz','500hz','dense','irregular') {
+    foreach ($api in 'vulkan','opengl') {
+        py -3 @clientArgs "build/$api-$pattern" @options --renderer $api --etw-probe --replay-mouse --mouse-pattern $pattern
+        if ($LASTEXITCODE) { throw "Check $api $pattern before continuing" }
+    }
+}
+py -3 @clientArgs build/live-abba @options --renderer-abba --live-input
+```
+
+Use a separate empty output directory each time. The short probes target
+125, 500 and 1000 Hz (dense), plus irregular reversals and pauses.
+Inspect the motion CSV for actual send spacing. Multiple events can land
+in one frame. The client timestamps the latest motion used per moving frame.
+Keep the physical mouse idle during replays.
+
+During live ABBA use the same physical mouse settings, route and actions
+in each trial. The live run uses normal simulation, visible gun and HUD,
+and a regular spawn. Verify Mouse1 is bound to +attack. Move, flick,
+stop and fire isolated shots throughout each trial. Record the device
+rate. Compare `sdl_motion_to_display` and `sdl_primary_to_display`
+separately with their observed and matched counts. The primary channel
+requires an SDL left press and a new primary command in the same sample.
+`latency_goal` checks mean and P99 below 6 ms, leaving P99 unset below
+100 matches. This reporting floor alone cannot establish confidence.
+Retain all samples and compare repeats. These estimates stop at the
+display timestamp of one matched present. They exclude device transit
+and panel response and cannot prove when a shot changed a pixel.
+
+### Separate scheduler diagnostic
+
+Build the optional Windows helper in MSYS2 CLANG64.
+
+```sh
+clang -O2 tests/hitch_etw.c -ladvapi32 -lole32 -o build/hitch_etw.exe
+```
+
+In the same elevated PowerShell use a fresh output directory.
+
+```powershell
+py -3 @clientArgs build/kernel-probe @options --renderer vulkan --etw-probe --kernel-etw build/hitch_etw.exe
+py -3 @clientArgs build/kernel-abba @options --renderer-abba --kernel-etw build/hitch_etw.exe --replay-mouse --mouse-pattern sweep
+```
+
+The optional system ETW session adds load. Keep its runs separate from
+performance baselines. It starts after the first QPC anchor and saves
+only main-thread switches, ready notifications, hard faults and disk
+completion markers. Compare `off_cpu_ms` with `observed_ready_ms`.
+A ready thread may wait for CPU time. Missing wake events remain unknown.
+I/O markers are correlations. Do not infer causality from a count.
+Discard sessions reporting event loss. Keep raw traces local.
+
+### Reading the timelines
+
+The presentation harness now turns off `r_dlightShadowProfile` after
+loading the scene. Earlier portable runs logged shadow work every frame.
+Keep this instrumentation change in mind when comparing historical data.
+Dedicated shadow sweeps retain the work counters.
+
+With `com_perfTrace 1`, stop with `com_perfTrace 0` to flush. The harness
+does this automatically. All backends use the same 8/16/32 ms counters.
+`hitches.slowest` lists the longest 32 intervals and adjacent ETW presents.
+`stages_us` stores endpoint offsets since the previous frame, with two
+neighbours on each side, up to 256 rows plus the peak. Missing stages
+use -1. The full trace cost means include normal frames and the harness
+tail beyond the first 600 seconds. Render covers CPU elapsed time from
+render start through submission, including Vulkan slot wait/recycling and
+acquire. Present covers submission through renderer return. Avoid adding
+overlapping stages or treating them as GPU execution time. Monitor these
+costs even at the FPS cap. Windows retains up to 152,000 moving or clicking
+frames and rejects overflow for latency analysis.
+
 ## Reproduce the Windows comparison
 
 - [x] Pull main with `git pull --ff-only origin main`. Record `git rev-parse HEAD`.

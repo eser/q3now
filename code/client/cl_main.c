@@ -5,7 +5,7 @@
 
 #include "client.h"
 #include "cl_motion_pacing.h"
-#include "../render/ral/core/ral_frame_timeline.h"
+#include "../render/ral/core/ral_hitch.h"
 #include "cl_console_close_policy.h"
 #include "cl_demo_frame.h"
 #include "cl_info_challenge.h"
@@ -298,10 +298,14 @@ static qboolean wired_motion_renderer;
 static wired_motion_clock_t motionClock;
 static uint64_t motionEventNs;
 static int motionAgeUs;
-static struct {
+typedef struct {
 	uint64_t frame;
-	int64_t sample, ageNs;
-} wired_mouse_trace;
+	int64_t sample, next, ageNs, clickNs;
+} wired_input_row_t;
+/* No formatting, file IO or allocation during a timed trial. One entry
+ * per moving/clicking frame, enough for 10 minutes at 250 Hz. */
+static wired_input_row_t wired_mouse_trace, wired_input_rows[152000];
+static unsigned wired_input_count, wired_input_lost;
 
 int wired_client_motion_grace( void ) {
 	if ( !motionClock.grace || !gw_active || gw_minimized || !clientActiveApp ||
@@ -314,6 +318,10 @@ int wired_client_motion_grace( void ) {
 static uint64_t wired_client_frame_stage( uint64_t id, wiredFrameStage_t stage ) {
 	wired_ral_frame_t *f = id ? wired_ral_find_frame( &frameTimeline, id ) : activeFrame;
 	if ( !f ) return 0;
+	if ( stage == WIRED_FRAME_SLOT_BEGIN ) f->slotBeginNs = Sys_NanoTime();
+	if ( stage == WIRED_FRAME_SLOT_END ) f->slotEndNs = Sys_NanoTime();
+	if ( stage == WIRED_FRAME_ACQUIRE_BEGIN ) f->acquireBeginNs = Sys_NanoTime();
+	if ( stage == WIRED_FRAME_ACQUIRE_END ) f->acquireEndNs = Sys_NanoTime();
 	if ( stage == WIRED_FRAME_SUBMITTED ) f->submitNs = Sys_NanoTime();
 	if ( stage == WIRED_FRAME_PRESENT_REQUESTED ) f->presentNs = Sys_NanoTime();
 	return f->id;
@@ -349,38 +357,38 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 #endif
 }
 
-void wired_client_sample_input( void ) {
+void wired_client_sample_input( qboolean primaryPressed ) {
 #ifdef _WIN32
-	// The driver can emit DXGI Present after EndFrame returns. Bound the
-	// previous frame by the next command sample, excluding skipped frames.
-	if ( wired_mouse_trace.frame ) {
-		if ( activeFrame && activeFrame->id == wired_mouse_trace.frame + 1 ) {
-			int64_t end, hz;
-			wired_trace_qpc( &end, &hz );
-			Com_Log( SEV_INFO, LOG_CH(ch_client),
-				"mouse sample v2: frame=%llu qpc=%lld next=%lld motion_age_ns=%lld\n",
-				(unsigned long long)wired_mouse_trace.frame, (long long)wired_mouse_trace.sample,
-				(long long)end, (long long)wired_mouse_trace.ageNs );
-		}
-		wired_mouse_trace.frame = 0;
+	const qboolean trace = wired_perf_tracing();
+	if ( wired_mouse_trace.frame && trace && activeFrame && activeFrame->id == wired_mouse_trace.frame + 1 ) {
+		int64_t hz;
+		wired_trace_qpc( &wired_mouse_trace.next, &hz );
+		if ( wired_input_count < ARRAY_LEN( wired_input_rows ) )
+			wired_input_rows[wired_input_count++] = wired_mouse_trace;
+		else ++wired_input_lost;
 	}
+	wired_mouse_trace.frame = 0;
+#else
+	(void)primaryPressed;
 #endif
 	if ( gw_active && !gw_minimized && clientActiveApp->state == CA_ACTIVE &&
 			!clientActiveApp->clc.demoplaying && !Key_GetCatcher() ) {
 		wired_sample_late_motion();
 #ifdef _WIN32
-		// Timestamp fresh motion at usercmd sampling. Never record cursor
-		// coordinates, filtered carry-over, UI motion or idle frames.
+		const int64_t click = wired_take_primary_age_ns();
 		const int index = clientActiveApp->cl.mouseIndex;
-		if ( activeFrame && ( clientActiveApp->cl.mouseDx[index] || clientActiveApp->cl.mouseDy[index] ) ) {
-			const int64_t age = wired_take_motion_age_ns( &motionEventNs );
+		const qboolean moving = clientActiveApp->cl.mouseDx[index] || clientActiveApp->cl.mouseDy[index];
+		int64_t age = -1;
+		if ( activeFrame && moving ) {
+			age = wired_take_motion_age_ns( &motionEventNs );
 			motionAgeUs = age >= 0 && age < 100000000 ? (int)(age / 1000) : -1;
-			if ( Cvar_VariableIntegerValue( "com_perfTrace" ) ) {
-				int64_t hz;
-				wired_mouse_trace.ageNs = age;
-				wired_trace_qpc( &wired_mouse_trace.sample, &hz );
-				wired_mouse_trace.frame = activeFrame->id;
-			}
+		}
+		if ( trace && activeFrame && (moving || (primaryPressed && click >= 0)) ) {
+			int64_t hz;
+			wired_mouse_trace.ageNs = age;
+			wired_mouse_trace.clickNs = primaryPressed ? click : -1;
+			wired_trace_qpc( &wired_mouse_trace.sample, &hz );
+			wired_mouse_trace.frame = activeFrame->id;
 		}
 #endif
 	}
@@ -402,6 +410,71 @@ void wired_client_render_end( void ) {
 		wired_mouse_trace.frame = 0;
 #endif
 	activeFrame = NULL;
+}
+
+static wired_hitch_trace_t wired_hitches;
+static uint64_t wired_trace_previous;
+
+void wired_client_trace_frame( uint64_t index, uint64_t released, uint64_t server,
+		uint64_t events, uint64_t client, uint64_t end ) {
+	if ( index ) {
+		const wired_ral_frame_t *f = wired_ral_find_frame( &frameTimeline, frameTimeline.serial );
+		wired_hitch_row_t row = { {0}, index, wired_trace_previous, released, server, events, client, end };
+		if ( f && f->limiterNs >= wired_trace_previous ) row.frame = *f;
+		wired_hitch_record( &wired_hitches, &row );
+	}
+	wired_trace_previous = end;
+}
+
+static void wired_trace_print_row( const wired_hitch_row_t *r ) {
+	const wired_ral_frame_t *f = &r->frame;
+#define OFFSET_US(t) ((t) >= r->previous && (t) <= r->end ? (long long)(((t) - r->previous) / 1000) : -1LL)
+	Com_Log( SEV_INFO, LOG_CH(ch_client),
+		"hitch v1: interval=%llu frame=%llu backlog=%d limiter=%lld release=%lld server=%lld events=%lld client=%lld input=%lld command=%lld render=%lld slot_begin=%lld slot_end=%lld acquire_begin=%lld acquire_end=%lld submit=%lld present=%lld return=%lld end=%lld\n",
+		(unsigned long long)r->index, (unsigned long long)f->id, f->id ? f->backlog : -1,
+		OFFSET_US(f->limiterNs), OFFSET_US(r->released), OFFSET_US(r->server), OFFSET_US(r->events),
+		OFFSET_US(r->client), OFFSET_US(f->inputNs), OFFSET_US(f->commandNs), OFFSET_US(f->renderNs),
+		OFFSET_US(f->slotBeginNs), OFFSET_US(f->slotEndNs), OFFSET_US(f->acquireBeginNs),
+		OFFSET_US(f->acquireEndNs), OFFSET_US(f->submitNs), OFFSET_US(f->presentNs),
+		OFFSET_US(f->endNs), OFFSET_US(r->end) );
+#undef OFFSET_US
+}
+
+void wired_client_trace_flush( void ) {
+	wired_hitch_trace_t *t = &wired_hitches;
+	Com_Log( SEV_INFO, LOG_CH(ch_client), "hitch counts v1: ge8=%u ge16=%u ge32=%u overflow=%u\n",
+		t->thresholds[0], t->thresholds[1], t->thresholds[2], t->lost );
+#define WIRED_REPORT_COST(field) Com_Log( SEV_INFO, LOG_CH(ch_client), \
+	"stage cost v1: stage=" #field " n=%llu total_ns=%llu max_ns=%llu\n", \
+	(unsigned long long)t->field.count, (unsigned long long)t->field.total, (unsigned long long)t->field.maximum )
+	WIRED_REPORT_COST(limit);
+	WIRED_REPORT_COST(server);
+	WIRED_REPORT_COST(events);
+	WIRED_REPORT_COST(command);
+	WIRED_REPORT_COST(render);
+	WIRED_REPORT_COST(slot);
+	WIRED_REPORT_COST(acquire);
+	WIRED_REPORT_COST(present);
+	WIRED_REPORT_COST(tailWork);
+#undef WIRED_REPORT_COST
+	for ( unsigned i = 0; i < t->count; ++i ) wired_trace_print_row( &t->rows[i] );
+	if ( t->lost && t->peak.index > t->rows[t->count-1].index ) wired_trace_print_row( &t->peak );
+	memset( t, 0, sizeof(*t) );
+#ifdef _WIN32
+	for ( unsigned i = 0; i < wired_input_count; ++i ) {
+		const wired_input_row_t *r = &wired_input_rows[i];
+		if ( r->ageNs >= 0 )
+			Com_Log( SEV_INFO, LOG_CH(ch_client),
+				"mouse sample v2: frame=%llu qpc=%lld next=%lld motion_age_ns=%lld\n",
+				(unsigned long long)r->frame, (long long)r->sample, (long long)r->next, (long long)r->ageNs );
+		if ( r->clickNs >= 0 )
+			Com_Log( SEV_INFO, LOG_CH(ch_client),
+				"primary sample v1: frame=%llu qpc=%lld next=%lld click_age_ns=%lld\n",
+				(unsigned long long)r->frame, (long long)r->sample, (long long)r->next, (long long)r->clickNs );
+	}
+	if ( wired_input_lost ) Com_Log( SEV_WARN, LOG_CH(ch_client), "input trace overflow=%u\n", wired_input_lost );
+	wired_input_count = wired_input_lost = 0;
+#endif
 }
 
 static void wired_frame_timeline_f( void ) {

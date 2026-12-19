@@ -21,7 +21,15 @@ static SDL_Joystick *stick = NULL;
 static qboolean mouseAvailable = qfalse;
 static qboolean mouseActive = qfalse;
 #ifdef _WIN32
-static Uint64 wired_motion_timestamp;
+static Uint64 wired_motion_timestamp, wired_primary_timestamp;
+
+int64_t wired_take_primary_age_ns( void ) {
+	const Uint64 stamp = wired_primary_timestamp;
+	wired_primary_timestamp = 0;
+	if ( !stamp ) return -1;
+	const Uint64 now = SDL_GetTicksNS();
+	return now >= stamp ? (int64_t)(now - stamp) : -1;
+}
 
 // SDL timestamps and SDL_GetTicksNS share an epoch. Only return a new
 // timestamp once, even if the client samples more often than the mouse.
@@ -521,6 +529,9 @@ static void IN_DeactivateMouse( void )
 		}
 
 		mouseActive = qfalse;
+#ifdef _WIN32
+		wired_motion_timestamp = wired_primary_timestamp = 0;
+#endif
 	}
 
 	// The mouse is not grabbed: the pointer is free, so the OS cursor is always
@@ -1306,6 +1317,10 @@ void HandleEvents( void )
 			case SDL_EVENT_MOUSE_BUTTON_UP:
 				{
 					int b;
+#ifdef _WIN32
+					if ( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && mouseActive )
+						wired_primary_timestamp = e.button.timestamp;
+#endif
 					switch( e.button.button )
 					{
 						case SDL_BUTTON_LEFT:   b = K_MOUSE1;     break;

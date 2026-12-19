@@ -27,6 +27,7 @@ int64_t Sys_Microseconds( void );
  * POSIX: CLOCK_MONOTONIC. Win32: QueryPerformanceCounter. */
 int64_t Sys_NanoTime( void );
 #ifdef _WIN32
+unsigned wired_trace_tid( void );
 void wired_trace_qpc( int64_t *ticks, int64_t *frequency );
 #endif
 

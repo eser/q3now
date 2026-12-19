@@ -34796,6 +34796,8 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 	vk_frame_t_start = ri.Microseconds();
 	vk_frame_present_done = qfalse;
 	vk_diag_attempt_begin();
+	const qboolean traceStages = ri.FrameStage && (vk_diag_attempt_active ||
+		(r_gpuSpeeds && r_gpuSpeeds->integer));
 	// Start a new interval only after any epoch reset. The first 200 attempts
 	// cover 199 intervals, subsequent buckets retain the boundary interval.
 	if ( vk_diag_attempt_active )
@@ -34820,6 +34822,7 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 	{
 		int t_diag = ri.Milliseconds();
 		int64_t slot_wait_start_us = ri.Microseconds();
+		if ( traceStages ) ri.FrameStage( 0, WIRED_FRAME_SLOT_BEGIN );
 		if ( vk.cmd->waitForFence ) {
 			slotFenceRequired = qtrue;
 			vk.cmd->waitForFence = qfalse;
@@ -34847,6 +34850,7 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 			vk_diag_slot_wait_us += slot_wait_us;
 			vk_diag_v2.main_slot_wait_total_us += slot_wait_us;
 			vk_pace_frame_slot_us = slot_wait_us;
+			if ( traceStages ) ri.FrameStage( 0, WIRED_FRAME_SLOT_END );
 		}
 		{
 			int fence_ms = ri.Milliseconds() - t_diag;
@@ -35366,6 +35370,7 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 	if ( !vk.cmd->offscreen_only && !ri.CL_IsMinimized() && !vk.cmd->swapchain_image_acquired ) {
 		int t_acquire = ri.Milliseconds();
 		int64_t t_acquire_us = ri.Microseconds();
+		if ( traceStages ) ri.FrameStage( 0, WIRED_FRAME_ACQUIRE_BEGIN );
 		qboolean retry = qfalse;
 		qboolean acquireTimedOut = qfalse;
 _retry:
@@ -35430,6 +35435,7 @@ _retry:
 		vk_diag_v2.acquire_total_us += (uint64_t)( ri.Microseconds() - t_acquire_us );
 		vk_pace_frame_acquire_us = (uint64_t)( ri.Microseconds() - t_acquire_us );
 		vk_diag_attempt_acquired = vk.cmd->swapchain_image_acquired;
+		if ( traceStages ) ri.FrameStage( 0, WIRED_FRAME_ACQUIRE_END );
 	}
 	vk_frame_t_after_acquire = ri.Microseconds();
 

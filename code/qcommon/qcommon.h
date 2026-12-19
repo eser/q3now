@@ -1486,6 +1486,10 @@ qboolean CL_Disconnect( struct clientApp_s *app, qboolean showMainMenu );
 qboolean CL_DeferLoadingErrorPopup( struct clientApp_s *app, const char *message );
 void CL_Shutdown( const char *finalmsg, qboolean quit );
 void wired_sample_late_motion( void );
+void wired_client_trace_frame( uint64_t index, uint64_t released, uint64_t server,
+	uint64_t events, uint64_t client, uint64_t end );
+void wired_client_trace_flush( void );
+qboolean wired_perf_tracing( void );
 int wired_client_frame_start( int intervalUs, int periodUs );
 #ifdef _WIN32
 int wired_client_motion_grace( void );
