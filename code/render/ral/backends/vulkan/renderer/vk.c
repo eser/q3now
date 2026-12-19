@@ -786,8 +786,10 @@ qboolean vk_particle_shadow_write_class( uint32_t classIndex,
 }
 
 qboolean vk_decal_shadow_write( uint32_t slot, const decalGPU_t *decal ) {
-	return VK_RalShadowStorageWriteElement( &vk_decal_pool_storage,
-		0u, slot, decal, sizeof( *decal ) );
+	if ( slot >= DECALS_PER_POOL || !VK_RalShadowStorageWriteElement( &vk_decal_pool_storage,
+			0u, slot, decal, sizeof( *decal ) ) ) return qfalse;
+	if ( slot >= vk.decal.writtenSlots ) vk.decal.writtenSlots = slot + 1u;
+	return qtrue;
 }
 
 qboolean vk_decal_shadow_read( uint32_t slot, decalGPU_t *decal ) {
@@ -8202,6 +8204,7 @@ void vk_init_particle( void )
 	vk.particle.prevSceneTime = 0.0f;
 	vk.particle.numClasses    = 0;
 	vk.particle.nextSlot      = 0;
+	vk.particle.poolStarted   = qfalse;
 	vk.particle.available     = qtrue;
 
 	R_LOG( rch_init, SEV_INFO, "Vulkan particle subsystem initialized (pool=%u particles, classes=%u, %u KB pool memory)\n",
@@ -8684,6 +8687,7 @@ void vk_init_decal( void )
 
 	vk.decal.available = qfalse;
 	vk.decal.nextSlot  = 0;
+	vk.decal.writtenSlots = 0;
 	vk.decal.numImages = 0;
 	vk.decal.textureGeneration = 1u;
 	vk.decal.surfaceClimateGeneration = 0u;
@@ -10351,6 +10355,8 @@ void RB_DrawDecals( void )
 		vk_scene_depth_copy();
 	}
 
+	const uint32_t instances = WIRED_FIXTURE_EFFECTS_SMOKE() ? DECALS_PER_POOL : vk.decal.writtenSlots;
+	if ( !instances ) return;
 	frameIdx = vk.cmd_index;
 	if ( vk.decal.surfaceClimatePublished[frameIdx]
 			!= vk.decal.surfaceClimateGeneration ) {
@@ -10433,11 +10439,10 @@ void RB_DrawDecals( void )
 	}
 	vk_shadow_storage_smoke_receipt( 2u, "decal-pool", &poolFlush );
 
-	// One full-pool draw per blend mode. Each pipeline's vertex stage carries a
+	// Only written slots can contain decals. Each pipeline's vertex stage carries a
 	// DECAL_BLEND_MODE spec-constant and degenerate-culls decals whose stored
 	// blendMode does not match, so the three passes between them rasterize each
-	// decal exactly once in its own blend state (same full-pool, cull-on-the-GPU
-	// scheme the particle alpha/additive passes use).
+	// decal exactly once in its own blend state.
 	memset( &plan, 0, sizeof( plan ) );
 	plan.commandBuffer = vk.cmd->ral_cmd;
 	plan.bindGroup = vk.decal.ral_render_descriptor[frameIdx];
@@ -10447,7 +10452,7 @@ void RB_DrawDecals( void )
 	plan.pipelines[2] = vk.decal.ral_render_pipeline[2];
 	vk_render_domain_viewport_scissor( &plan.viewport, &plan.scissor );
 	plan.vertexCount = 6u;
-	plan.instanceCount = DECALS_PER_POOL;
+	plan.instanceCount = instances;
 	if ( !VK_RalPoolRenderExecute( &plan ) ) return;
 	vk_frame_uniform_smoke_receipt( 1u, "decal", &frameReceipt );
 	vk_effects_smoke_receipt( VK_EFFECT_SMOKE_DECAL, "decal", 3u, 0u );
@@ -10620,6 +10625,15 @@ void RB_RunParticleCompute( void )
 		dt = 0.0f;
 	}
 
+	// A fresh pool is empty until its first spawn. Preserve the child slot
+	// rotation and clock even on idle frames. Once started, GPU children
+	// can survive without any further CPU spawn requests.
+	if ( !vk.particle.poolStarted && !vk.particle.spawnRequestCount && !WIRED_FIXTURE_EFFECTS_SMOKE() ) {
+		vk.particle.nextSlot = ( vk.particle.nextSlot + PARTICLE_CHILD_PARTICLE_MAX ) % PARTICLES_PER_POOL;
+		return;
+	}
+	vk.particle.poolStarted = qtrue;
+
 	// Update the COMPUTE region of the per-frame UBO (bytes 112..127)
 	// and the SHARED region (bytes 128..143). The render region
 	// (bytes 0..111: mvp, viewLeft, viewUp, eyeWorld) is filled later
@@ -10790,7 +10804,7 @@ void RB_DrawParticles( void )
 	vkRalPoolRenderPlan_t plan;
 	vkRalFrameUniformReceipt_t frameReceipt;
 
-	if ( !vk.particle.available
+	if ( !vk.particle.available || !vk.particle.poolStarted
 	  || vk.renderPassIndex != RENDER_PASS_MAIN
 	  || !r_particles->integer )
 		return;

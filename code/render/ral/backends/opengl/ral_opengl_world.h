@@ -30,6 +30,8 @@ typedef struct {
 	void *sceneCompleteContext;
 	const uint32_t *materialTextureNames;
 	uint32_t materialTextureCount;
+	/* Optional immutable main-world vertex/index pair owned by the product. */
+	uint32_t worldBuffers[2];
 	uint32_t atmosphereBufferName, pointDepthBufferName;
 	uint32_t physicalSkyTextureName;
 	uint32_t currentSkyIrradianceTextureName;

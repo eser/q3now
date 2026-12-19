@@ -392,6 +392,8 @@ struct ralOpenGlProduct_s {
 	glName_t pointProgram, pointVao, pointFbo, pointTexture, pointBuffers[7];
 	uint32_t pointVertexCapacity, pointIndexCapacity;
 	uint64_t pointWorld;
+	glName_t worldBuffers[2];
+	uint64_t geometryGeneration, geometryDigest;
 	uint32_t pointRevision[WIRED_SHADOW_TILES];
 	glName_t shadowTimer;
 	qboolean shadowPending;
@@ -414,6 +416,9 @@ struct ralOpenGlProduct_s {
 	productDispatch_t	   gl;
 	uint64_t			   generation;
 	uint64_t			   lastFrameGeneration;
+#ifdef _WIN32
+	qboolean			   defaultSrgbVerified;
+#endif
 	uint64_t			   materialResourceGeneration;
 	uint32_t			   outputWidth;
 	uint32_t			   outputHeight;
@@ -1266,12 +1271,47 @@ int wired_gl_frame_backlog( ralOpenGlProduct_t *product )
 	return status == GL_ALREADY_SIGNALED_VALUE || status == GL_CONDITION_SATISFIED_VALUE ? 0 : -1;
 }
 
+static void wired_gl_release_world_buffers( ralOpenGlProduct_t *p ) {
+	if ( p->worldBuffers[0] || p->worldBuffers[1] )
+		p->gl.DeleteBuffers( 2, p->worldBuffers );
+	memset( p->worldBuffers, 0, sizeof( p->worldBuffers ) );
+	p->geometryGeneration = p->geometryDigest = 0;
+}
+
+/* Only geometry is immutable. Visibility, materials and lighting still
+ * come from this frame's submission, including when switching worlds. */
+static qboolean wired_gl_prepare_world_buffers( ralOpenGlProduct_t *p,
+		const renderSubmissionState_t *frontend, ralOpenGlWorldLowerInfo_t *lower ) {
+	const renderWorldSnapshot_t *world = &frontend->worldSnapshot;
+	uint64_t generation;
+	if ( !world->vertexCount || ( world->rdflags & RDF_NOWORLDMODEL ) ) return qtrue;
+	if ( !world->vertices || !world->indices || !world->indexCount ||
+			!RenderSubmission_WorldLifecycleGeneration( frontend, frontend->activeWorldIndex, &generation ) )
+		return qfalse;
+	if ( p->geometryGeneration != generation || p->geometryDigest != frontend->worldDigest ) {
+		wired_gl_release_world_buffers( p );
+		p->gl.CreateBuffers( 2, p->worldBuffers );
+		if ( !p->worldBuffers[0] || !p->worldBuffers[1] ) goto fail;
+		p->gl.NamedBufferStorage( p->worldBuffers[0], world->vertexCount * sizeof( *world->vertices ), world->vertices, 0 );
+		p->gl.NamedBufferStorage( p->worldBuffers[1], world->indexCount * sizeof( *world->indices ), world->indices, 0 );
+		if ( p->gl.GetError() != GL_NO_ERROR_VALUE ) goto fail;
+		p->geometryGeneration = generation;
+		p->geometryDigest = frontend->worldDigest;
+	}
+	memcpy( lower->worldBuffers, p->worldBuffers, sizeof( p->worldBuffers ) );
+	return qtrue;
+fail:
+	wired_gl_release_world_buffers( p );
+	return qfalse;
+}
+
 void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 {
 	uint32_t ignoredCompletion = 0u;
 	uint64_t ignoredRevision = 0u;
 	if ( !product )
 		return;
+	wired_gl_release_world_buffers( product );
 	for ( unsigned i = 0; i < 2; ++i )
 		if ( product->frameFences[i] ) product->gl.DeleteSync( product->frameFences[i] );
 	RalOpenGl_AaDestroy( product->aa );
@@ -1354,6 +1394,7 @@ void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 qboolean RalOpenGl_ProductResetLevelResources( ralOpenGlProduct_t *product )
 {
 	if ( !product ) return qfalse;
+	wired_gl_release_world_buffers( product );
 	product->exposureHistoryValid = qfalse;
 	RalOpenGl_ProductUnloadHeightgrid( product, product->weatherHeightgridWorldIndex );
 	RenderEffectBeamPool_Reset( &product->effectBeamPool );
@@ -1370,6 +1411,7 @@ qboolean RalOpenGl_ProductResetRegistrationAssets( ralOpenGlProduct_t *product,
 			|| !RalOpenGl_CoreMatchesReceipt( product->core, &product->coreReceipt ) )
 		return qfalse;
 	if ( !RalOpenGl_ProductUnloadSkyRadianceResources( product ) ) return qfalse;
+	wired_gl_release_world_buffers( product );
 	RalOpenGl_ProductUnloadHeightgrid( product, product->weatherHeightgridWorldIndex );
 	/* GL retains storage referenced by queued commands. Delete native names
 	 * before retiring CPU snapshots; do not add a frame-loop finish/wait. */
@@ -3345,6 +3387,32 @@ static qboolean EncodeWeather( ralOpenGlProduct_t *product, const renderSubmissi
 	return qtrue;
 }
 
+#ifdef _WIN32
+/* Some WGL default buffers report GL_LINEAR even when sRGB writes work.
+ * Probe before the first draw, while the fresh context still owns the back
+ * buffer and default pixel pack state. The frame replaces the clear. */
+static qboolean wired_verify_default_srgb( ralOpenGlProduct_t *product, qboolean enabled )
+{
+	typedef void( RAL_GL_APIENTRY *clearColorBufferFn )( glEnum_t, glInt_t, const float * );
+	typedef void( RAL_GL_APIENTRY *readBoundedFn )( glInt_t, glInt_t, glSize_t, glSize_t,
+		glEnum_t, glEnum_t, glSize_t, void * );
+	const float gray[4] = { 0.5f, 0.5f, 0.5f, 1.0f };
+	unsigned char pixel[4] = { 0 };
+	clearColorBufferFn clear = (clearColorBufferFn)RalOpenGl_CoreResolve( product->core, "glClearBufferfv" );
+	readBoundedFn readPixel = (readBoundedFn)RalOpenGl_CoreResolve( product->core, "glReadnPixels" );
+	if ( !clear || !readPixel ) return qfalse;
+	if ( !enabled ) product->gl.Enable( GL_FRAMEBUFFER_SRGB_VALUE );
+	clear( 0x1800 /* GL_COLOR */, 0, gray );
+	readPixel( 0, 0, 1, 1, GL_RGBA_VALUE, GL_UNSIGNED_BYTE_VALUE, sizeof( pixel ), pixel );
+	if ( !enabled ) product->gl.Disable( GL_FRAMEBUFFER_SRGB_VALUE );
+	if ( product->gl.GetError() != GL_NO_ERROR_VALUE ) return qfalse;
+	/* sRGB(0.5) rounds to 188 in eight bits. Allow one step for dithering. */
+	for ( int i = 0; i < 3; ++i )
+		if ( pixel[i] < 187 || pixel[i] > 189 ) return qfalse;
+	return qtrue;
+}
+#endif
+
 qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionState_t *frontend,
 								  const renderSubmissionReceipt_t *submission, uint64_t frameGeneration,
 								  ralOpenGlProductFrameReceipt_t *outReceipt )
@@ -3490,6 +3558,8 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 		lower.directionalLighting = &product->directionalLighting;
 	lower.materialTextureNames = product->materialTextureNames;
 	lower.materialTextureCount = product->textureResourceCount;
+	if ( submission->worldLoaded && submission->sceneRendered &&
+			!wired_gl_prepare_world_buffers( product, frontend, &lower ) ) return qfalse;
 	lower.distantWorld = distantWorldReady ? &distantWorld : NULL;
 	lower.effectDecalPool = &decalPoolCandidate;
 	lower.effectDecalPoolReceipt = receipt.effectDecalPool;
@@ -3588,8 +3658,15 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 		/* The product owns one sRGB output attachment; never silently present
 		 * linear values to an encoded display or add an alternate gamma shader. */
 		sceneComplete.outputSrgbEnabled = product->gl.IsEnabled( GL_FRAMEBUFFER_SRGB_VALUE );
-		if ( product->gl.GetError() != GL_NO_ERROR_VALUE || encoding != GL_SRGB_VALUE )
-			return qfalse;
+		if ( product->gl.GetError() != GL_NO_ERROR_VALUE ) return qfalse;
+#ifdef _WIN32
+		if ( encoding == GL_LINEAR_VALUE && !sceneComplete.drawFramebuffer ) {
+			if ( !product->lastFrameGeneration && !sceneComplete.readFramebuffer )
+				product->defaultSrgbVerified = wired_verify_default_srgb( product, sceneComplete.outputSrgbEnabled );
+			if ( product->defaultSrgbVerified ) encoding = GL_SRGB_VALUE;
+		}
+#endif
+		if ( encoding != GL_SRGB_VALUE ) return qfalse;
 	}
 	if ( product->shadowPending ) {
 		glUInt64_t ready = 0, ns = 0;

@@ -404,7 +404,7 @@ ifdef WIRED_PREBUILT
 build:
 	@test -f "$(ENGINE_BIN)" || { echo "ERROR: WIRED_PREBUILT set but engine binary missing: $(ENGINE_BIN)"; exit 1; }
 	@echo "==> WIRED_PREBUILT: using externally built engine binaries"
-	$(MAKE) $(PAK_OUTPUTS) VERSION="$(VERSION)" SOURCE_VERSION="$(SOURCE_VERSION)" BUILD_DATE_ISO="$(BUILD_DATE_ISO)"
+	$(MAKE) $(PAK_MANIFESTS) VERSION="$(VERSION)" SOURCE_VERSION="$(SOURCE_VERSION)" BUILD_DATE_ISO="$(BUILD_DATE_ISO)"
 else
 build: _build-stamp configure
 	$(CMAKE_BUILD)
@@ -421,7 +421,7 @@ build: _build-stamp configure
 	# pak silently ships a stale game module and every measurement interrogates a
 	# stale witness (the 2026-07-23/24 stale-pak trap, twice). Each role archive
 	# is keyed on its exact inputs, so this repacks only the changed role.
-	$(MAKE) $(PAK_OUTPUTS) VERSION="$(VERSION)" SOURCE_VERSION="$(SOURCE_VERSION)" BUILD_DATE_ISO="$(BUILD_DATE_ISO)"
+	$(MAKE) $(PAK_MANIFESTS) VERSION="$(VERSION)" SOURCE_VERSION="$(SOURCE_VERSION)" BUILD_DATE_ISO="$(BUILD_DATE_ISO)"
 endif
 
 # ── per-build stamp (content-gated counter + timestamp) ───────────────────────
@@ -544,7 +544,7 @@ PAK_CONTENT_SRC := $(shell find modfiles -type f 2>/dev/null)
 # Each deployable archive is a file target keyed on exactly the content it owns.
 # Shared-data edits do not churn VM archives; a client VM edit cannot churn the
 # server archive (and vice versa). Make de-duplicates these targets across
-# build/create-packs so one invocation never repacks a role twice.
+# the manifest prerequisites so one invocation never repacks a role twice.
 $(PAK_OUT): Makefile $(PAK_CONTENT_SRC) $(SW3Z_BIN)
 	@echo "==> Staging shared pak contents..."
 	rm -rf $(PAK_SHARED_STAGING)
@@ -612,7 +612,9 @@ $(PAK_SERVER_MANIFEST): $(PAK_SERVER_OUT) $(SW3Z_BIN)
 		--out "$(PAK_SERVER_MANIFEST)"
 
 # create-packs — public alias for a fresh deployable role package set.
-create-packs: build $(PAK_OUTPUTS) $(PAK_MANIFESTS)
+# Only the post-build submake should evaluate archive and manifest timestamps.
+# Parallel prerequisites here can finish before CMake replaces the WASM files.
+create-packs: build
 	$(SW3Z_BIN) manifest validate $(PAK_MANIFESTS)
 
 # Package q3map2 or another content compiler as a lifecycle-distinct toolchain

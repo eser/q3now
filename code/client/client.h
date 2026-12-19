@@ -686,6 +686,9 @@ qboolean CL_GetModeInfo( int *width, int *height, float *windowAspect, int mode,
 void CL_InitInput( void );
 void CL_ClearInput( void );
 void wired_client_sample_input( void );
+#ifdef _WIN32
+int64_t wired_take_motion_age_ns( uint64_t *eventNs );
+#endif
 void wired_client_command_ready( void );
 void wired_client_render_start( void );
 void wired_client_render_end( void );

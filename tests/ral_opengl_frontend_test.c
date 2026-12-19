@@ -56,6 +56,8 @@ static unsigned s_atmShader[8192], s_atmProgram[8192];
 static struct { fakeSizePtr_t size; unsigned flags; unsigned char bytes[192]; } s_buffers[8192];
 static qboolean s_bufferLive[8192];
 static unsigned s_liveBuffers, s_bufferLifetimeErrors, s_bufferCreateCalls[12];
+static const void *s_worldVertices;
+static unsigned s_worldUploads;
 static struct {
 	unsigned count, attempts, storageCalls, failures;
 	int createIndex, storageIndex;
@@ -188,6 +190,9 @@ static unsigned s_pbrMaterialUploads, s_surfaceLightUploads;
 static unsigned s_hdrSceneDraws, s_uiOutputDraws;
 static fakeBool_t s_srgbEnabled;
 static qboolean s_linearOutput, s_rejectEncodingQuery;
+#ifdef _WIN32
+static unsigned s_srgbProbes;
+#endif
 static unsigned s_defaultEncodingQueries, s_customEncodingQueries;
 /* Inspect actual native uploads/bindings, not a CPU simulation of weather. */
 static float s_weatherFrame[288], s_heightgridSamples[4];
@@ -269,6 +274,7 @@ static void FakeCreateTextures( fakeEnum_t target, fakeSize_t count,
 		fakeName_t *names ) { (void)target; FakeCreateNames( count, names ); }
 static void FakeNamedBufferStorage( fakeName_t name, fakeSizePtr_t size,
 		const void *data, unsigned int flags ) {
+	if ( data && data == s_worldVertices ) ++s_worldUploads;
 	for ( unsigned i = 0; i < s_bufferFault.count; ++i )
 		if ( name && name == s_bufferFault.names[i] &&
 				(int)s_bufferFault.storageCalls++ == s_bufferFault.storageIndex ) {
@@ -610,6 +616,9 @@ static void FakeColorMaski( unsigned int index, fakeBool_t r, fakeBool_t g, fake
 static void FakeDepthMask( fakeBool_t enabled ) {
 	s_gl.depthWriteEnabled = enabled;
 }
+static void FakeDepthRange( double nearDepth, double farDepth ) {
+	if ( ( nearDepth != 0.0 && nearDepth != 1.0 ) || farDepth != 1.0 ) s_gl.error = 0x0501;
+}
 static void FakeViewport( fakeInt_t x, fakeInt_t y, fakeSize_t width,
 		fakeSize_t height ) {
 	if ( width < 0 || height < 0 ) s_gl.error = 0x0501;
@@ -630,6 +639,17 @@ static void FakeClear( unsigned int mask ) {
 static void FakePixelStorei( fakeEnum_t name, fakeInt_t value ) {
 	if ( ( name != 0x0d05u && name != 0x0cf5u ) || value != 1 ) s_gl.error = 0x0501;
 }
+#ifdef _WIN32
+static void FakeReadnPixels( fakeInt_t x, fakeInt_t y, fakeSize_t width,
+		fakeSize_t height, fakeEnum_t format, fakeEnum_t type, fakeSize_t size, void *pixels ) {
+	if ( x || y || width != 1 || height != 1 || format != 0x1908u || type != 0x1401u || size != 4 )
+		s_gl.error = 0x0501;
+	else {
+		s_srgbProbes++;
+		memset( pixels, s_srgbEnabled ? 188 : 128, 4 );
+	}
+}
+#endif
 static void FakeReadPixels( fakeInt_t x, fakeInt_t y, fakeSize_t width,
 		fakeSize_t height, fakeEnum_t format, fakeEnum_t type, void *pixels ) {
 	(void)x; (void)y;
@@ -822,11 +842,15 @@ static ralOpenGlProc_t FakeResolve( const char *name, void *userData ) {
 	if ( !strcmp( name, "glBlendFunc" ) ) RETURN_PROC( FakeBlendFunc );
 	if ( !strcmp( name, "glDepthMask" ) ) RETURN_PROC( FakeDepthMask );
 	if ( !strcmp( name, "glDepthFunc" ) ) RETURN_PROC( FakeState );
+	if ( !strcmp( name, "glDepthRange" ) ) RETURN_PROC( FakeDepthRange );
 	if ( !strcmp( name, "glViewport" ) ) RETURN_PROC( FakeViewport );
 	if ( !strcmp( name, "glClearColor" ) ) RETURN_PROC( FakeClearColor );
 	if ( !strcmp( name, "glClear" ) ) RETURN_PROC( FakeClear );
 	if ( !strcmp( name, "glPixelStorei" ) ) RETURN_PROC( FakePixelStorei );
 	if ( !strcmp( name, "glReadPixels" ) ) RETURN_PROC( FakeReadPixels );
+#ifdef _WIN32
+	if ( !strcmp( name, "glReadnPixels" ) ) RETURN_PROC( FakeReadnPixels );
+#endif
 	if ( !strcmp( name, "glCreateShader" ) ) RETURN_PROC( FakeCreateShader );
 	if ( !strcmp( name, "glShaderSource" ) ) RETURN_PROC( FakeShaderSource );
 	if ( !strcmp( name, "glCompileShader" ) ) RETURN_PROC( FakeCompileShader );
@@ -1092,7 +1116,7 @@ int main( void ) {
     CHECK(CheckShadowPolicy() == 0);
     CHECK(CheckHdrPolicy() == 0);
     CHECK(CheckBloomChain() == 0);
-	/* The bounded multi-world fixture exceeds the macOS main-thread stack. */
+	/* Keep the large world, effect pools and frame receipts off the test stack. */
 	static renderSubmissionState_t frontend;
 	atmosphereFrameState_t atmosphere;
 	renderSubmissionReceipt_t submission, staleSubmission;
@@ -1105,7 +1129,7 @@ int main( void ) {
 	ralOpenGlLighting_t *lighting = NULL;
 	ralOpenGlLightingReceipt_t lightingReceipt, lightingExact;
 	ralOpenGlProduct_t *product = NULL;
-	ralOpenGlProductFrameReceipt_t productReceipt, productExact;
+	static ralOpenGlProductFrameReceipt_t productReceipt, productExact;
 	ralAtmospherePlanRequest_t atmosphereRequest;
 	ralSkyEnvironmentPlanRequest_t distantSkyRequest;
 	ralSkyEnvironmentPlanReceipt_t distantSkyReceipt;
@@ -1127,9 +1151,9 @@ int main( void ) {
 	ribbonDesc_t effectRibbon;
 	ribbonPoint_t effectRibbonPoints[2];
 	beamDesc_t effectBeam;
-	renderEffectBeamPool_t beamPool, beamPoolCandidate;
+	static renderEffectBeamPool_t beamPool, beamPoolCandidate;
 	renderEffectBeamPoolReceipt_t beamPoolReceipt;
-	renderEffectDecalPool_t decalPool, decalPoolCandidate;
+	static renderEffectDecalPool_t decalPool, decalPoolCandidate;
 	renderEffectDecalPoolReceipt_t decalPoolReceipt;
 	refEntityMotion_t modelMotion;
 	particleClass_t breathClass;
@@ -1387,6 +1411,8 @@ int main( void ) {
 	CHECK( RenderSubmission_AddEntity( &frontend, &spriteEntity, NULL ) );
 	CHECK( RenderSubmission_AddUiQuad( &frontend, 0.0f, 0.0f, 1280.0f, 720.0f,
 		0.0f, 0.0f, 1.0f, 1.0f, 15.0f, material ) );
+	CHECK( RenderSubmission_AddUiLine( &frontend, 5.0f, 10.0f, 100.0f, 110.0f,
+		2.0f, material ) );
 	CHECK( RenderSubmission_AddUiLine( &frontend, 10.0f, 20.0f, 200.0f, 220.0f,
 		2.0f, msdfMaterial ) );
 	{
@@ -1458,8 +1484,8 @@ int main( void ) {
 		&& plan.loweredPrimitiveEntityCount == 1u
 		&& plan.loweredTemporalEntityCount == 1u
 		&& plan.loweredLocalIrradianceEntityCount == 1u
-		&& plan.loweredUiPrimitiveCount == 2u
-		&& plan.texturedUiPrimitiveCount == 2u
+		&& plan.loweredUiPrimitiveCount == 3u
+		&& plan.texturedUiPrimitiveCount == 3u
 		&& plan.msdfUiPrimitiveCount == 1u
 		&& plan.unresolvedCount == 0u );
 	memset( &lowerInfo, 0, sizeof( lowerInfo ) );
@@ -1535,8 +1561,8 @@ int main( void ) {
 		&& worldReceipt.localIrradianceDrawCount == 1u
 		&& worldReceipt.entityIndexCount == 9u
 		&& worldReceipt.entityDrawCount == 2u
-		&& worldReceipt.uiPrimitiveCount == 2u
-		&& worldReceipt.texturedUiPrimitiveCount == 2u
+		&& worldReceipt.uiPrimitiveCount == 3u
+		&& worldReceipt.texturedUiPrimitiveCount == 3u
 		&& worldReceipt.msdfUiPrimitiveCount == 1u
 		&& worldReceipt.uiDrawCount == 2u
 		&& worldReceipt.nativeDrawCount == 10u
@@ -1554,6 +1580,7 @@ int main( void ) {
 	 * then two entities and UI. Verify geometry offsets and native blending:
 	 * additive primitives must preserve texture and lifetime alpha. */
 	CHECK( s_firstDrawCount == 10u && s_surfaceLightUploads >= 1u );
+	CHECK( s_firstDraws[8].count == 12 && s_firstDraws[9].count == 6 );
 	CHECK( s_firstDraws[2].count == 6 && s_firstDraws[2].offset == 3u * sizeof(uint32_t) );
 	CHECK( s_firstDraws[4].count == 6 && s_firstDraws[4].offset == 15u * sizeof(uint32_t) );
 	CHECK( s_firstDraws[2].source == 0x0302u && s_firstDraws[2].destination == 1u );
@@ -1567,6 +1594,43 @@ int main( void ) {
 	distantSkyRequest.backendType = RAL_BACKEND_OPENGL;
 	distantSkyRequest.frameGeneration = 75u;
 	distantSkyRequest.requestedTier = RAL_ATMOSPHERE_TIER_FULL;
+	{
+		/* Reuse the resident geometry. Only the native draw count changes
+		 * when the BSP or the jittered frustum rejects a world batch. */
+		const renderWorldBatch_t *saved = frontend.worldSnapshot.batches;
+		renderWorldBatch_t batch = saved[0];
+		ralOpenGlWorldReceipt_t culled;
+		frontend.worldSnapshot.batches = &batch;
+		for ( int i = 0; i < 3; ++i ) {
+			batch.visible = i != 0;
+			batch.boundsRadius = i == 2 ? 1024.0f : 1.0f;
+			for ( unsigned j = 0; j < 3; ++j )
+				batch.boundsCenter[j] = frontend.worldSnapshot.viewOrigin[j]
+					- 256.0f * frontend.worldSnapshot.viewAxis[0][j];
+			s_gl.drawCount = 0;
+			CHECK( RalOpenGl_WorldLower( coreOwner, &core, &frontend, &submission,
+				&plan, &lowerInfo, &culled ) );
+			CHECK( culled.worldDrawCount == (i == 2 ? 1u : 0u)
+				&& culled.nativeDrawCount == s_gl.drawCount
+				&& culled.uploadedWorldIndexCount == 3u );
+		}
+		/* Two identical surfaces still draw twice, with one material upload.
+		 * The next frame must start cold, even with the same surfaces. */
+		renderWorldBatch_t pair[2] = { saved[0], saved[0] };
+		unsigned uploads = 0;
+		frontend.worldSnapshot.batches = pair;
+		for ( int i = 0; i < 3; ++i ) {
+			frontend.worldSnapshot.batchCount = plan.loweredWorldBatchCount = i ? 2 : 1;
+			const unsigned before = s_surfaceLightUploads;
+			CHECK( RalOpenGl_WorldLower( coreOwner, &core, &frontend, &submission,
+				&plan, &lowerInfo, &culled ) );
+			if ( !i ) uploads = s_surfaceLightUploads - before;
+			CHECK( culled.worldDrawCount == plan.loweredWorldBatchCount &&
+				uploads && s_surfaceLightUploads == before + uploads );
+		}
+		frontend.worldSnapshot.batchCount = plan.loweredWorldBatchCount = 1;
+		frontend.worldSnapshot.batches = saved;
+	}
 	distantSkyRequest.mode = RAL_SKY_ENVIRONMENT_AUTHORED;
 	distantSkyRequest.sourceRevision = 1u;
 	distantSkyRequest.authoredSkyAvailable = qtrue;
@@ -1621,13 +1685,22 @@ int main( void ) {
 		CHECK( s_gl.depthClearCount == 2u && s_gl.maskedDepthClearCount == 0u );
 		s_gl.drawCount = 0u;
 	}
+#ifdef _WIN32
+	s_linearOutput = qtrue;
+#endif
+	s_worldVertices = frontend.worldSnapshot.vertices;
 	CHECK( RalOpenGl_ProductRender( product, &frontend, &submission, 75u,
 		&productReceipt ) );
+	CHECK( s_worldUploads == 1u );
+#ifdef _WIN32
+	CHECK( s_srgbProbes == 1 && !s_srgbEnabled );
+	s_linearOutput = qfalse;
+#endif
 	CHECK( !CheckAtmospherePacket( &frontend, &productReceipt, qfalse ) );
 	CHECK( productReceipt.atmosphere.admittedLightCount == 1u );
 	CHECK( productReceipt.plan.loweredWorldBatchCount == 1u
 		&& productReceipt.plan.loweredModelEntityCount == 1u
-		&& productReceipt.plan.loweredUiPrimitiveCount == 2u
+		&& productReceipt.plan.loweredUiPrimitiveCount == 3u
 		&& productReceipt.plan.loweredPolygonCount == 1u
 		&& productReceipt.plan.loweredLightCount == 1u
 		&& productReceipt.native.nativeDrawCount == 12u
@@ -1686,6 +1759,8 @@ int main( void ) {
 	CHECK( RenderSubmission_EndFrame( &frontend, 79u, &submission ) );
 	CHECK( RalOpenGl_ProductRender( product, &frontend, &submission, 79u,
 		&productReceipt ) );
+	CHECK( s_worldUploads == 1u );
+	s_worldVertices = NULL;
 	CHECK( productReceipt.plan.loweredModelEntityCount == 0u
 		&& productReceipt.plan.loweredPrimitiveEntityCount == 1u
 		&& productReceipt.plan.loweredEntityIndexCount == 36u

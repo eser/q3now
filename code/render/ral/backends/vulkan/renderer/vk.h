@@ -2006,6 +2006,7 @@ typedef struct {
 		uint32_t				spawnRequestCount;   // frame-local bounded GPU expansion queue
 		uint32_t				spawnMaxGroups;      // max ceil(request.count / 64)
 		uint32_t				spawnParticleCount;  // frame-local reserved slots; never exceeds pool
+		qboolean				poolStarted;
 		uint32_t				spawnSeed;           // deterministic monotonic request seed
 		qboolean				atmosphereGraphSmokePending;
 		uint32_t				atmosphereGraphSmokeRequests;
@@ -2082,6 +2083,7 @@ typedef struct {
 		// Pool ownership and element-dirty CPU shadow live in the
 		// backend-neutral vk_ral_shadow_storage owner.
 		uint32_t				nextSlot;            // round-robin emit cursor; wrap overwrites oldest
+		uint32_t				writtenSlots;        // high-water mark, retained across cursor wrap
 
 		// render pipeline state
 		VkDescriptorSetLayout	render_set_layout;   // 5 bindings: UBO + pool + textures + depth + climate tiles

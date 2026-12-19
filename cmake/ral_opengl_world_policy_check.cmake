@@ -44,9 +44,10 @@ foreach(_needle IN ITEMS
 	"Ral_LightingSurfaceBindingBuild"
 	"directionalStaticBound"
 	"surfaceLightingBindingDigest"
-	"BindTextureUnit( 2u"
-	"BindTextureUnit( 3u"
-	"BindTextureUnit( 4u"
+	"gl->BindTextureUnit( unit, texture )"
+	"wired_gl_world_texture( gl, 2u, info->directionalLighting->textureNames["
+	"wired_gl_world_texture( gl, 3u, info->directionalLighting->textureNames["
+	"wired_gl_world_texture( gl, 4u,"
 	"gl.BindTextureUnit( 5u, info->physicalSkyTextureName )"
 	"Ral_SkySurfacePlan( &info->atmosphere.skyEnvironment"
 	"skySurface.physicalBlend"
@@ -74,7 +75,7 @@ endforeach()
 if(_world MATCHES "glProgramUniform")
 	message(FATAL_ERROR "OpenGL world lowering bypassed the canonical product uniform block")
 endif()
-if(NOT _world MATCHES "(gl\\.|gl->)BindTextureUnit\\( 1u, 0u \\)")
+if(NOT _world MATCHES "wired_gl_world_texture\\( gl, 1u, 0u \\)")
 	message(FATAL_ERROR "OpenGL world lowering does not unbind legacy lightmap under modern authority")
 endif()
 if(_world MATCHES "code/renderer/|code/renderer2/|renderervk")

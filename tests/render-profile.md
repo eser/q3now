@@ -48,7 +48,8 @@ Rebuild the client and renderer modules together for REF_API_VERSION 38.
   outstanding older slot, 0 when ready and -1 when unavailable. WebGPU
   reports outstanding canvas work at callback entry. `deferred_us` is the
   native catch-up adjustment in microseconds.
-- Enable the experimental policy with `cl_frameAdmission 1` (default 0).
+- `cl_frameAdmission` defaults to 1 on Windows and 0 elsewhere.
+  Set it to 0 to disable both admission and sparse mouse pacing.
   `admission_us` reports the additional requested interval in the main
   limiter on macOS Metal and Vulkan. The renderer reports elapsed display
   time per request across up to eight coalesced receipts. Under sustained
@@ -285,6 +286,100 @@ leaves the validated frame metrics intact and adds an `etw_error`.
 
 Run this in a focused, elevated PowerShell after building and installing the
 matching client and Vulkan DLL. Use the Intel PresentMon 2.6.1 console build.
+
+First use a fresh directory for a single short probe. Keep the client
+focused and move the mouse slightly after the map settles.
+
+```powershell
+py -3 tests/shadow-cache-benchmark.py build/wired.x64.exe C:/Wired/test-home build/vk-probe --install C:/Wired/test-install --etw-probe --presentmon C:/Wired/tools/presentmon/PresentMon-2.6.1-x64.exe
+```
+
+The probe runs 3000 frames and checks the first ten seconds. Inspect
+`probe.json` for the device, matching PID, present count, displayed FPS,
+and input sample count. A missing or invalid display trace causes a
+nonzero exit. A valid display trace can still lack input samples. Check
+`probe.etw.txt` for capture warnings and `probe.etw.stop.txt` for shutdown
+diagnostics. Use `--renderer opengl` in a second directory to test native GL.
+Only run the long comparison after the short checks succeed.
+
+For repeatable synthetic motion, add `--replay-mouse` to both Windows
+probes and the ABBA command with `--presentmon`. Keep Wired in front and
+leave the physical mouse still. The harness uses Windows SendInput for
+relative horizontal motion only. It checks the foreground PID before
+each event and aborts on focus loss or a missed 20 ms deadline.
+By default each minute starts with one second at rest followed by eight seconds
+at 50 Hz (25 steps of +2 then 25 of −2 per second). The probe uses the
+first burst. Each long trial uses ten bursts against the live QPC anchor.
+The per-trial `.motion.csv` records target offsets, deltas, QPC before
+injection and scheduling lateness. At 50 Hz the two mouse
+distributions require a unique send in the 10 ms preceding the inferred
+SDL timestamp and a single matching motion frame for that send.
+`mouse_sample_frames` still counts all observed movement. Inspect
+`mouse_replay` and compare with the number of displayed SDL samples.
+The harness stops if the
+counts differ by over 5%. Equal counts alone cannot rule out interference
+from physical input. At a 250 FPS cap, the 20 ms period can align with
+every fifth frame. Report the SDL-to-sample component separately and
+keep synthetic results separate from physical mouse measurements.
+
+Use `--mouse-pattern sweep` for a separate 50 Hz control that shifts
+successive half-sweeps by 0, 1, 2 and 3 ms. Use `--mouse-pattern dense`
+to target 1,000 relative reports per second with 100 steps of +1 then
+100 of −1. Check the actual spacing in the CSV. Multiple reports can
+merge in one client frame. Dense mode accepts the most recent send
+within 10 ms of the SDL timestamp as a time gate and checks coverage
+against eight seconds of moving frames per burst (±5%). Its latency
+starts at the latest SDL event and excludes earlier coalesced events.
+Compare each pattern only with the same pattern.
+
+Windows Vulkan and OpenGL use `cl_motionPacing 1` and `cl_frameAdmission 1`
+by default. Both are temporary. Use `+set cl_motionPacing 0` to disable
+only sparse pacing. The Windows presentation benchmark explicitly sets
+`cl_motionPacing 0` for the control. Append `--motion-pacing` to the
+PresentMon command to measure the enabled client defaults. In
+focused play with an idle older GPU slot and a 2–10 ms frame period,
+the client tracks regular SDL reports spaced at least three frames
+apart. A pair with a late second sample can start a tentative correction.
+The limiter spreads the shift over available frames, capped at 10% of
+a period per frame. On a predicted frame it can pump events for up to
+one third of a period (at most 1.5 ms), ending immediately on motion.
+When a recurring phase change could put the report in either of two
+adjacent frames, each gets up to one sixth of a period. A missed report can
+therefore stretch a frame. Check frame P99 and P99.9 alongside SDL
+latency. No change is expected for isolated unpredictable reports or
+continuous movement. Omit the option for the control in a fresh folder.
+
+On Windows, `com_perfTrace` marks frames with fresh, nonzero mouse
+motion at client command sampling. Check three distinct timing sources:
+
+- `input_to_display` uses PresentMon's own positive `msSinceInput`.
+  A column of zeros means unavailable, even if the camera moved.
+- `mouse_sample_to_display` starts when Wired samples movement after
+  pumping input. Its count can be lower than `mouse_sample_frames`.
+  Only a single displayed present between that sample and the next
+  command sample qualifies. Driver events may arrive after EndFrame.
+- `sdl_motion_to_display` adds the age of the latest SDL motion timestamp
+  at sampling. The timestamp must be fresh and within the measured window.
+  This estimates software input age. It excludes any latency before SDL's
+  timestamp and cannot prove which pixel responded to the movement.
+
+Compare like sources across trials. For asynchronous presentation verify
+frame association independently before interpreting these estimates.
+
+If PresentMon starts but writes no CSV, check for a leftover real-time
+session in the elevated PowerShell:
+
+```powershell
+logman query -ets | Select-String 'WiredPM|Wired-'
+Get-Process *PresentMon* -ErrorAction SilentlyContinue
+logman query WiredPM -ets
+```
+
+On this Windows host the legacy `WiredPM` session remained active after
+its consumer exited. Only if the session is your abandoned trace and no
+collector is using it, run `logman stop WiredPM -ets` and repeat the short
+probe in a fresh directory. Leave other sessions alone. The benchmark
+uses a unique session per trial and stops only its own session.
 
 ```powershell
 py -3 tests/shadow-cache-benchmark.py build/wired.x64.exe C:/Wired/test-home build/vk-etw --install C:/Wired/test-install --presentation-abba --presentmon C:/Wired/tools/presentmon/PresentMon-2.6.1-x64.exe

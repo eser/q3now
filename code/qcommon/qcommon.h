@@ -1487,6 +1487,9 @@ qboolean CL_DeferLoadingErrorPopup( struct clientApp_s *app, const char *message
 void CL_Shutdown( const char *finalmsg, qboolean quit );
 void wired_sample_late_motion( void );
 int wired_client_frame_start( int intervalUs, int periodUs );
+#ifdef _WIN32
+int wired_client_motion_grace( void );
+#endif
 void CL_Frame( int msec, int realMsec );
 void CL_DownloadsComplete_Tick( void ); /* advance one phase of the async load state machine */
 qboolean CL_GameCommand( void );

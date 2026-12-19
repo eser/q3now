@@ -8,14 +8,51 @@ from unittest.mock import MagicMock, patch
 import unittest
 from pathlib import Path
 
-from lib.presentation_etw import capture, summarize
+from lib.presentation_etw import capture, mouse_samples, summarize
+from lib.presentation_motion import anchor, schedule
 
 
 class Evidence(unittest.TestCase):
+    def test_mouse_schedule(self):
+        probe = list(schedule(True))
+        full = list(schedule(False))
+        self.assertEqual(len(probe), 400)
+        self.assertEqual(len(full), 4000)
+        for minute in range(10):
+            block = full[400 * minute:400 * (minute + 1)]
+            self.assertEqual(block, [(minute * 60000 + t, x) for t, x in probe])
+        self.assertEqual([t for t, _ in probe], list(range(1000, 9000, 20)))
+        self.assertEqual([x for _, x in probe], ([2] * 25 + [-2] * 25) * 8)
+
+    def test_live_mouse_anchor(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'client.log'
+            log.write_bytes(b'START_BENCH\r\nframe clock v1: qpc=123 hz=10000000\r\n')
+            client = MagicMock()
+            client.poll.return_value = None
+            self.assertEqual(anchor(client, log), (123, 10000000))
+            client.poll.return_value = 1
+            with self.assertRaisesRegex(RuntimeError, 'No live QPC'):
+                anchor(client, log)
+
+    def test_mouse_phase_and_dense_controls(self):
+        fixed = list(schedule(True))
+        sweep = list(schedule(True, 'sweep'))
+        self.assertEqual([dx for _, dx in sweep], [dx for _, dx in fixed])
+        self.assertEqual([t % 4 for t, _ in sweep[::25]], list(range(4)) * 4)
+        dense = list(schedule(True, 'dense'))
+        self.assertEqual([t for t, _ in dense], list(range(1000, 9000)))
+        self.assertEqual(sum(dx for _, dx in dense), 0)
+        text = 'mouse sample v2: frame=1 qpc=505 next=509 motion_age_ns=500000'
+        args = (text, 500, 520, 1000, [506], [3])
+        ticks = [501, 502, 503, 504]
+        self.assertIsNone(mouse_samples(*args, replay_ticks=ticks)[2])
+        self.assertEqual(mouse_samples(*args, replay_ticks=ticks, dense=True)[2]['mean_ms'], 4.5)
+
     def analyze(self, rows):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'capture.csv'
-            path.write_text('ProcessID,SwapChainAddress,QPCTime,Dropped,msUntilDisplayed,msSinceInput\n' + rows)
+            path.write_text('ProcessID,SwapChainAddress,QPCTime,Dropped,msUntilDisplayed,msSinceInput,msUntilRenderComplete\n' + rows)
             return summarize(path, 3, 'frame clock v1: qpc=500 hz=1000', 2)
 
     def test_window(self):
@@ -26,11 +63,52 @@ class Evidence(unittest.TestCase):
         self.assertEqual(result['present_to_display']['mean_ms'], 3.5)
 
     def test_no_input(self):
-        self.assertIsNone(self.analyze('3,x,502,0,1,0\n3,x,2490,0,2,NA\n')['input_to_display'])
+        result = self.analyze('3,x,502,0,1,0\n3,x,2490,0,2,NA\n')
+        self.assertIsNone(result['input_to_display'])
+        self.assertIsNone(result['render_complete_to_display'])
+
+    def test_gpu_completion_pairs(self):
+        result = self.analyze('3,x,502,0,4,0,3\n3,x,506,1,4,0,1\n3,x,510,0,5,0,NA\n'
+                              '3,x,514,0,2,0,3\n3,x,2490,0,2,0,2\n')
+        self.assertEqual(result['present_to_render_complete']['count'], 2)
+        self.assertEqual(result['present_to_render_complete']['mean_ms'], 2.5)
+        self.assertEqual(result['render_complete_to_display']['mean_ms'], .5)
+
+    def test_mouse_clock_domains_and_pairing(self):
+        text = ('mouse sample v2: frame=1 qpc=501 next=505 motion_age_ns=500000\n'
+                'mouse sample v2: frame=2 qpc=505 next=509 motion_age_ns=0\n'
+                'mouse sample v2: frame=3 qpc=509 next=513 motion_age_ns=1000\n'
+                'mouse sample v2: frame=4 qpc=513 next=517 motion_age_ns=-1\n'
+                'mouse sample v2: frame=5 qpc=517 next=521 motion_age_ns=0\n')
+        count, client, motion = mouse_samples(text, 500, 520, 1000,
+                                               [502, 505, 510, 511, 515], [4, None, 1, 1, 2])
+        self.assertEqual(count, 5)
+        self.assertEqual(client['count'], 2)
+        self.assertEqual(client['mean_ms'], 4.5)
+        self.assertEqual(motion['count'], 1)
+        self.assertEqual(motion['mean_ms'], 5.5)
 
     def test_mixed_swapchains(self):
         with self.assertRaises(ValueError):
             self.analyze('3,x,502,0,1,0\n3,y,2490,0,2,NA\n')
+
+    def test_replay_excludes_unrelated_and_ambiguous_motion(self):
+        text = ''.join(f'mouse sample v2: frame={i} qpc={t} next={t+4} motion_age_ns=1000000\n'
+                       for i, t in enumerate([501, 521, 525, 541, 561]))
+        count, client, motion = mouse_samples(
+            text, 500, 600, 1000, [502, 522, 526, 542, 562], [4] * 5,
+            replay_ticks=[500, 520, 555, 560])
+        self.assertEqual(count, 5)
+        self.assertEqual(client['count'], 1)
+        self.assertEqual(motion['count'], 1)
+        self.assertEqual(motion['mean_ms'], 6)
+
+    def test_missing_csv_reports_windows_event_loss(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'probe.etw.csv'
+            path.with_suffix('.txt').write_text('warning: 336218 ETW events were lost.\n', encoding='utf-16')
+            with self.assertRaisesRegex(ValueError, '336218 lost ETW events'):
+                summarize(path, 3, 'frame clock v1: qpc=500 hz=1000', 2)
 
     def test_cleanup_after_client_error(self):
         with tempfile.TemporaryDirectory() as tmp, patch('subprocess.Popen') as popen, patch('subprocess.run') as stop:
@@ -49,6 +127,35 @@ class Evidence(unittest.TestCase):
     def test_unreported_display(self):
         with self.assertRaises(ValueError):
             self.analyze('3,x,502,0,0,1\n3,x,2490,0,0,1\n')
+
+    def test_short_probe_rejects_missing_etw(self):
+        script = Path(__file__).with_name('shadow-cache-benchmark.py')
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / 'base'
+            base.mkdir()
+            out = Path(tmp) / 'out'
+
+            def launch(argv, stdout, **kwargs):
+                self.assertEqual((base / argv[-1]).read_text().count('_loop.cfg'), 6)
+                print('Initializing Vulkan display\nlight-cache: GPU page ready', file=stdout)
+                print('frame window context v1: bucket=1 count=3000 focused=3000 minimized=0 automated=0', file=stdout)
+                print('frame clock v1: qpc=500 hz=1000', file=stdout)
+                proc = MagicMock()
+                proc.__enter__.return_value.wait.return_value = 0
+                return proc
+
+            with patch('sys.argv', [str(script), 'wired.exe', tmp, str(out), '--etw-probe',
+                                    '--presentmon', str(script)]), patch('sys.platform', 'win32'), \
+                 patch('lib.presentation_etw.capture'), \
+                 patch('subprocess.Popen', side_effect=launch) as client, patch('sys.stdout'), \
+                 patch('render_profile.exact_frame_intervals', return_value=[4000000] * 2999), \
+                 self.assertRaisesRegex(SystemExit, 'ETW probe failed'):
+                runpy.run_path(str(script), run_name='__main__')
+            self.assertEqual(client.call_count, 1)
+            result = json.loads((out / 'probe.json').read_text())
+            self.assertEqual(result['seconds'], 10)
+            self.assertIsNone(result['etw'])
+            self.assertIn('probe.etw.csv', result['etw_error'])
 
     def test_abba_drivers(self):
         script = Path(__file__).with_name('shadow-cache-benchmark.py')
@@ -72,9 +179,13 @@ class Evidence(unittest.TestCase):
                         for flag in ('r_vk', 'r_asyncPresent', 'r_presentHz', 'renderer.vk'):
                             self.assertNotIn(flag, ' '.join(argv) + cfg)
                     else:
+                        self.assertIn('log renderer.init info; gfxinfo', cfg)
                         worker = int(argv[argv.index('r_asyncPresent') + 1])
                     launches.append((api, worker))
                     print(f'Initializing {api} display\nlight-cache: GPU page ready', file=stdout)
+                    print('VK_RENDERER: Discrete Test GPU, 0x0001' if api == 'vulkan' else
+                          'Wired native OpenGL RAL: registration ready logical=1280x720 version=4.6 device=Test GPU driver=1',
+                          file=stdout)
                     if worker:
                         print('Vulkan async presentation: active', file=stdout)
                     print('frame window context v1: bucket=1 count=151000 focused=151000 minimized=0 automated=0', file=stdout)
@@ -92,6 +203,7 @@ class Evidence(unittest.TestCase):
                 for label, (api, worker) in zip(('A1', 'B1', 'B2', 'A2'), expected):
                     result = json.loads((out / f'{label}.json').read_text())
                     self.assertEqual((result['renderer'], result['r_asyncPresent']), (api, worker))
+                    self.assertIn('Test GPU', result['device'])
                     self.assertEqual(result['p999_ms'], 4)
                 self.assertFalse(list(base.glob('*.cfg')))
 

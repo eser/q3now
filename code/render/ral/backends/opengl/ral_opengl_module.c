@@ -1020,9 +1020,10 @@ static void BeginRegistration( glconfig_t *config )
 	*config				= s_module.config;
 	if ( s_module.imports.LogCh && s_module.receiptLogChannel >= 0 )
 		s_module.imports.LogCh( s_module.receiptLogChannel, SEV_INFO,
-								"Wired native OpenGL RAL: registration ready logical=%dx%d version=%u.%u\n",
+								"Wired native OpenGL RAL: registration ready logical=%dx%d version=%u.%u device=%s driver=%s\n",
 								s_module.config.vidWidth, s_module.config.vidHeight, s_module.coreReceipt.versionMajor,
-								s_module.coreReceipt.versionMinor );
+								s_module.coreReceipt.versionMinor, s_module.coreReceipt.caps.deviceName,
+								s_module.coreReceipt.caps.driverVersion );
 }
 
 static void EndRegistration( void )

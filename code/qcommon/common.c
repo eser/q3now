@@ -3647,6 +3647,17 @@ void Com_Frame( qboolean noDelay ) {
 			NET_Sleep( sleepUsec - 500 );
 		}
 		} while( Com_TimeValUsec( minUsec ) );
+#if defined(_WIN32) && !defined(HEADLESS)
+		// Only extend a predicted report's deadline. Pump real events until
+		// it arrives or the bounded grace expires. Normal bias repays the wait.
+		if ( com_cl_running->integer ) {
+			const int grace = wired_client_motion_grace();
+			while ( grace && Com_TimeValUsec( minUsec + grace ) && wired_client_motion_grace() ) {
+				Com_EventLoop();
+				NET_Sleep( 0 );
+			}
+		}
+#endif
 	}
 
 	lastTime = com_frameTime;

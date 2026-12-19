@@ -4,6 +4,7 @@
 // cl_main.c  -- client main loop
 
 #include "client.h"
+#include "cl_motion_pacing.h"
 #include "../render/ral/core/ral_frame_timeline.h"
 #include "cl_console_close_policy.h"
 #include "cl_demo_frame.h"
@@ -282,8 +283,33 @@ static void CL_Ping_f( void );
 
 static void CL_InitRef( void );
 static cvar_t *cl_frameAdmission;
+#ifdef _WIN32
+#define WIRED_FRAME_ADMISSION_DEFAULT "1"
+#else
+#define WIRED_FRAME_ADMISSION_DEFAULT "0"
+#endif
 static wired_ral_frame_timeline_t frameTimeline;
 static wired_ral_frame_t *activeFrame;
+#ifdef _WIN32
+static cvar_t *cl_motionPacing;
+#ifdef USE_RENDERER_DLOPEN
+static qboolean wired_motion_renderer;
+#endif
+static wired_motion_clock_t motionClock;
+static uint64_t motionEventNs;
+static int motionAgeUs;
+static struct {
+	uint64_t frame;
+	int64_t sample, ageNs;
+} wired_mouse_trace;
+
+int wired_client_motion_grace( void ) {
+	if ( !motionClock.grace || !gw_active || gw_minimized || !clientActiveApp ||
+			clientActiveApp->state != CA_ACTIVE || Key_GetCatcher() ) return 0;
+	const int index = clientActiveApp->cl.mouseIndex;
+	return clientActiveApp->cl.mouseDx[index] || clientActiveApp->cl.mouseDy[index] ? 0 : motionClock.grace;
+}
+#endif
 
 static uint64_t wired_client_frame_stage( uint64_t id, wiredFrameStage_t stage ) {
 	wired_ral_frame_t *f = id ? wired_ral_find_frame( &frameTimeline, id ) : activeFrame;
@@ -309,13 +335,54 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	const int paced = wired_ral_admit_interval( &frameTimeline.deadline, activeFrame, base,
 		cadenceUs, interactive );
 	activeFrame->deferredUs = base - intervalUs;
+#ifdef _WIN32
+	const int adjusted = wired_motion_interval( &motionClock, periodUs, paced,
+#ifdef USE_RENDERER_DLOPEN
+		wired_motion_renderer &&
+#endif
+		interactive && cl_motionPacing && cl_motionPacing->integer && backlog == 0 && paced == intervalUs,
+		motionEventNs, motionAgeUs );
+	motionEventNs = 0;
+	return adjusted;
+#else
 	return paced;
+#endif
 }
 
 void wired_client_sample_input( void ) {
+#ifdef _WIN32
+	// The driver can emit DXGI Present after EndFrame returns. Bound the
+	// previous frame by the next command sample, excluding skipped frames.
+	if ( wired_mouse_trace.frame ) {
+		if ( activeFrame && activeFrame->id == wired_mouse_trace.frame + 1 ) {
+			int64_t end, hz;
+			wired_trace_qpc( &end, &hz );
+			Com_Log( SEV_INFO, LOG_CH(ch_client),
+				"mouse sample v2: frame=%llu qpc=%lld next=%lld motion_age_ns=%lld\n",
+				(unsigned long long)wired_mouse_trace.frame, (long long)wired_mouse_trace.sample,
+				(long long)end, (long long)wired_mouse_trace.ageNs );
+		}
+		wired_mouse_trace.frame = 0;
+	}
+#endif
 	if ( gw_active && !gw_minimized && clientActiveApp->state == CA_ACTIVE &&
 			!clientActiveApp->clc.demoplaying && !Key_GetCatcher() ) {
 		wired_sample_late_motion();
+#ifdef _WIN32
+		// Timestamp fresh motion at usercmd sampling. Never record cursor
+		// coordinates, filtered carry-over, UI motion or idle frames.
+		const int index = clientActiveApp->cl.mouseIndex;
+		if ( activeFrame && ( clientActiveApp->cl.mouseDx[index] || clientActiveApp->cl.mouseDy[index] ) ) {
+			const int64_t age = wired_take_motion_age_ns( &motionEventNs );
+			motionAgeUs = age >= 0 && age < 100000000 ? (int)(age / 1000) : -1;
+			if ( Cvar_VariableIntegerValue( "com_perfTrace" ) ) {
+				int64_t hz;
+				wired_mouse_trace.ageNs = age;
+				wired_trace_qpc( &wired_mouse_trace.sample, &hz );
+				wired_mouse_trace.frame = activeFrame->id;
+			}
+		}
+#endif
 	}
 	if ( activeFrame ) activeFrame->inputNs = Sys_NanoTime();
 }
@@ -330,6 +397,10 @@ void wired_client_render_start( void ) {
 
 void wired_client_render_end( void ) {
 	if ( activeFrame ) activeFrame->endNs = Sys_NanoTime();
+#ifdef _WIN32
+	if ( !activeFrame || !activeFrame->commandNs || !activeFrame->presentNs )
+		wired_mouse_trace.frame = 0;
+#endif
 	activeFrame = NULL;
 }
 
@@ -4938,6 +5009,10 @@ static void CL_InitRef( void ) {
 	}
 
 	s_cl_renderer_mod = cl_renderer->modificationCount;
+#ifdef _WIN32
+	wired_motion_renderer = !Q_stricmp( cl_renderer->string, "vulkan" ) ||
+		!Q_stricmp( cl_renderer->string, "opengl" );
+#endif
 #endif
 
 	memset( &rimp, 0, sizeof( rimp ) );
@@ -5476,8 +5551,8 @@ static const cvarDesc_t clInitDescs[] = {
 	/* 22 */ CVAR_BOOL(   "cl_guidServerUniq",        "1",   CVAR_ARCHIVE | CVAR_NODEFAULT,               "Makes cl_guid unique for each server." ),
 	/* 23 */ CVAR_STRING( "cl_dlURL",                 "http://ws.q3df.org/maps/download/%1", CVAR_ARCHIVE | CVAR_NODEFAULT, "Cvar must point to download location." ),
 	/* 25 */ CVAR_STRING( "cl_wiredRconPassword",     "",    CVAR_TEMP,                     "Wired RCON password used for challenge-response authentication." ),
-	/* 26 */ CVAR_BOOL( "cl_frameAdmission", "0", CVAR_TEMP,
-		"Use measured display cadence to regulate GPU queue depth on macOS Metal and Vulkan." ),
+	/* 26 */ CVAR_BOOL( "cl_frameAdmission", WIRED_FRAME_ADMISSION_DEFAULT, CVAR_TEMP,
+		"Regulate GPU queue depth using display feedback and allow sparse mouse pacing on Windows." ),
 };
 
 enum {
@@ -5791,6 +5866,13 @@ void CL_Init( void ) {
 	cl_dlURL                  = clInitHandles[CLI_DLURL];
 	cl_wiredRconPassword      = clInitHandles[CLI_WIREDRCONPASSWORD];
 	cl_frameAdmission         = clInitHandles[CLI_FRAMEADMISSION];
+#ifdef _WIN32
+	{
+		static const cvarDesc_t desc = CVAR_BOOL( "cl_motionPacing", "1", CVAR_TEMP,
+			"With cl_frameAdmission, align the frame limiter to regular sparse mouse input." );
+		cl_motionPacing = Cvar_Register( &desc );
+	}
+#endif
 
 	// Cold-menu master queries run before cgame has published its per-game
 	// identity.  PRODUCT_NAME is the packaged product authority at that point;

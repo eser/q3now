@@ -4,12 +4,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ralShaderArtifactDigest } from '../code/render/ral/backends/vulkan/renderer/shaders/shader_artifact_catalog.mjs';
 import { generateProductShaderCatalog } from '../code/render/ral/backends/opengl/shaders/generate_product_shader_catalog.mjs';
 
-const root = new URL('../code/render/ral/backends/opengl/shaders/portable/', import.meta.url).pathname;
-const manifestPath = new URL('../code/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_portable_manifest.json', import.meta.url).pathname;
-const productCatalogPath = new URL('../code/render/ral/backends/opengl/ral_opengl_product_shader_catalog.inc', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../code/render/ral/backends/opengl/shaders/portable/', import.meta.url));
+const manifestPath = fileURLToPath(new URL('../code/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_portable_manifest.json', import.meta.url));
+const productCatalogPath = fileURLToPath(new URL('../code/render/ral/backends/opengl/ral_opengl_product_shader_catalog.inc', import.meta.url));
 const text = readFileSync(join(root, 'translation_catalog.json'), 'utf8');
 const catalog = JSON.parse(text);
 const manifestText = readFileSync(manifestPath, 'utf8');

@@ -1,12 +1,26 @@
 # TASK-280 · Native Windows presentation latency
 
-In progress. This is the tracked handoff for the Windows agent. Update this
-file with the revision tested, results, limitations and next experiment.
-The local backlog directory does not travel with Git.
+The [final Windows ABBA](#long-sparse-motion-abba--2026-12-19) met the
+6 ms mean and P99 goal in all four 600-second trials. The input clock
+starts at SDL motion and ends at the corresponding PresentMon display
+timestamp. Physical device and panel latency remain unmeasured.
 
-## Next run on Windows
+| Renderer | Trials | Matched inputs | Mean ms | Median ms | P95 ms | P99 ms | P99.9 ms | ≥ 6 ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Vulkan | A1 + A2 | 8,000 | 4.7891 | 4.8472 | 5.4635 | 5.7339 | 8.4536 | 38 |
+| OpenGL | B1 + B2 | 8,000 | 4.8123 | 4.8758 | 5.4933 | 5.7944 | 8.4922 | 40 |
 
-- [ ] Pull main with `git pull --ff-only origin main`. Record `git rev-parse HEAD`.
+Each row pools the two trials' raw matched samples before computing
+nearest-rank percentiles. The Windows client now enables frame admission
+and sparse mouse pacing by default. Earlier results below describe the
+settings and limitations at the time of each experiment.
+
+[Cross-platform RenderDoc profiling](TASK-280-renderdoc.md) tracks the
+per-pass performance and image-quality investigation separately.
+
+## Reproduce the Windows comparison
+
+- [x] Pull main with `git pull --ff-only origin main`. Record `git rev-parse HEAD`.
   Follow [Windows setup](render-profile.md#capture-etw-in-the-same-run)
   and the build instructions immediately above it. Rebuild the client,
   game and **both** renderers in MSYS2 CLANG64. Refresh the Vulkan and
@@ -19,18 +33,18 @@ The local backlog directory does not travel with Git.
   From the repository root, choose a fresh output directory and run
 
 ```powershell
-py -3 tests/shadow-cache-benchmark.py build/wired.x64.exe C:/Wired/test-home build/api-abba --install C:/Wired/test-install --renderer-abba --presentmon C:/Wired/tools/presentmon/PresentMon-2.6.1-x64.exe
+py -3 tests/shadow-cache-benchmark.py build/wired.x64.exe C:/Wired/test-home build/api-abba --install C:/Wired/test-install --renderer-abba --presentmon C:/Wired/tools/presentmon/PresentMon-2.6.1-x64.exe --replay-mouse --mouse-pattern sweep --motion-pacing
 ```
 
-- [ ] Leave Wired focused for all four trials (over 40 minutes).
+- [x] Leave Wired focused for all four trials (over 40 minutes).
   A1 and A2 use synchronous Vulkan. B1 and B2 use native OpenGL.
   Order is A1, B1, B2, A2. Each measures 600 seconds at a 250 FPS target
   on arena1 with a warm GPU cache, four moving lights, two shadow slots,
   borderless desktop and swap interval zero. Keep image quality unchanged.
-  Use comparable small mouse movements in each run for input samples.
+  Leave the physical mouse idle during the automated replay.
   Inspect the final PNGs for camera drift and rendering discrepancies.
   For a fixed camera control, repeat without `--presentmon` in a new folder.
-- [ ] Report all four JSONs separately below. Include render FPS,
+- [x] Report all four JSONs separately below. Include render FPS,
   frame P95/P99/P99.9 in ms, displayed FPS, dropped presents, mean and
   median present-to-display, mean input-to-display and input sample count.
   Compare A1 vs A2 for drift before interpreting the API difference.
@@ -39,8 +53,8 @@ py -3 tests/shadow-cache-benchmark.py build/wired.x64.exe C:/Wired/test-home bui
   Missing ETW data, `etw_error` or null input means unavailable.
   If OpenGL has incomplete ETW events, inspect the session log and
   swapchain identifiers before drawing latency conclusions.
-- [ ] Evaluate mean input-to-display below 6 ms at 250 FPS. ETW estimates
-  event age at display, with no proof of which event affected a pixel.
+- [x] Evaluate mean and P99 SDL input-to-display below 6 ms at 250 FPS.
+  The timing match cannot prove which event affected a pixel.
   If Vulkan trails OpenGL, repeat with `--presentation-abba` in a fresh
   folder to isolate the Vulkan worker (0/1/1/0). Keep the same build.
   This API comparison alone cannot isolate the shared residency change.
@@ -57,4 +71,550 @@ direct comparison. The source of the MoltenVK delay remains open.
 
 ## New Windows results
 
-Pending native Vulkan and OpenGL ABBA.
+### 2026-12-18 · RTX 4070 Ti, native Vulkan and OpenGL
+
+Tested `107b36a39510ef36699cb18aeb97a7319a3e57c4` plus local changes.
+MSYS2 CLANG64 Release, Windows high performance on AC, NVIDIA 610.88,
+Vulkan 1.4.341 and OpenGL 4.6. Both APIs reported the RTX 4070 Ti.
+The borderless drawable was 2560 × 1440 on a 240 Hz desktop. Windows
+assigned the active display to AMD Radeon Graphics. OpenGL initially chose
+that adapter and ran at 21.2 FPS in a 500-frame probe. Vulkan selected
+the RTX even without an override. For **all four** trials a temporary
+copy of the same client had the Windows high-performance GPU preference
+(`GpuPreference=2;`). The preference and copy were removed after A2.
+VRR and driver control panel overrides were not verified. Vulkan reported
+IMMEDIATE, sync, three images, two frames in flight. Both requested swap
+interval zero. OpenGL's effective presentation mode is unknown.
+
+Each trial passed all 755 focus checks and warmed the GPU light cache
+before START_BENCH. The table uses the first 600 seconds of each JSON
+in local `build/api280a/`. GPU samples every 15 seconds within those
+windows reported 2775 MHz throughout.
+
+| Trial | Renderer | Render FPS | P95 ms | P99 ms | P99.9 ms | Max ms | Mean GPU load |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A1 | Vulkan | 250.001 | 4.089 | 4.161 | 4.312 | 5.880 | 77.3% |
+| B1 | OpenGL | 184.643 | 7.688 | 7.872 | 7.902 | 8.456 | 100% |
+| B2 | OpenGL | 190.412 | 7.631 | 7.666 | 7.697 | 8.754 | 100% |
+| A2 | Vulkan | 249.986 | 4.096 | 4.175 | 4.320 | 26.745 | 77.0% |
+
+A2 was 0.015 FPS below A1 and P99 increased by 0.0133 ms. A2 had
+23.225 and 26.7445 ms spikes in buckets 151 and 153. Vulkan sustained
+the cap. OpenGL saturated the GPU and gained 5.77 FPS between B1 and B2.
+The final PNGs show different camera angles, especially the vertical
+framing in B1. The floor under the arch looks lighter in OpenGL and
+the torch differs. A fixed-camera control is needed to assess the images
+and separate scene variation from API cost.
+
+**ETW unavailable for A1, B1, B2 and A2.** Each JSON has null `etw`
+and a missing CSV error. Each elevated PresentMon 2.6.1 session logged
+“Started recording.” No swapchain rows were available. Displayed FPS,
+dropped presents, mean and median present-to-display, completion timing,
+mean input-to-display and input sample counts are all unknown for each
+trial. The 6 ms target remains open. Render FPS cannot establish a latency
+lead or the impact of shared residency.
+
+### Reproduction and next experiments
+
+- Build packages and manifests together after WASM compilation. Parallel
+  make previously left old manifests beside new archives. Verify each
+  installed SHA-256. For an empty profile, run `projectCookMaterials` on
+  arena1 using a matching Debug renderer first. This produced 88 files
+  under `base/materials/cooked`. Release requires the catalog to load it.
+- This run includes the Windows OpenGL sRGB check. The AMD default buffer
+  reported GL_LINEAR but encoded 0.5 gray as 188. The first frame verifies
+  conversion on such buffers. Keep the renderer device names in the JSON.
+- The short checks and subsequent API comparison are recorded below.
+  Repeat the Vulkan worker comparison only if display evidence warrants it.
+
+### Short ETW diagnostics · 2026-12-18
+
+Windows build 26300, same RTX and driver. Elevated PresentMon 2.6.1 ran
+for 26 seconds. Three simultaneous Wired-only sessions produced no CSV.
+The full session reported 336,218 lost events, GPU tracking disabled
+reported 311,424, and display, GPU and input tracking disabled reported
+10,408. These loss counts cover the sessions, not just the game. The
+Windows session was running and the DXGI provider listed the Wired PID.
+
+A separate Windows file trace in local `build/pmcheck3/` had 791,060
+events, 310,964 lost events and zero lost buffers. OpenTrace counted
+3,702 DxgKrnl PresentQueuePacket starts (ID 469) for PID 40844.
+Exactly 2,501 occurred in the ten seconds from the game's QPC anchor
+2382732605503 at 10 MHz. No DXGI Present start/stop pair (42/43) or
+DxgKrnl Present (184) appeared in the file. PresentMon also produced
+no rows replaying the ETL without a process filter. Queue submission
+alone cannot establish display time or the input latency target.
+
+Use the [single short probe](render-profile.md#capture-etw-in-the-same-run)
+to validate the capture path before any longer runs. Capture and stop
+messages go to distinct logs. The probe fails if ETW evidence is missing
+and reports the lost event count when available.
+
+### Recovery verified · 2026-12-18
+
+A narrower 15-second trace still lost 28,901 events. An elevated
+`logman query -ets` showed the legacy `WiredPM` trace running with no
+PresentMon process. It was a real-time DXGI and DxgKrnl session with
+274,039 buffers written. Stopping only this abandoned session restored
+CSV output immediately. No driver, display mode or PresentMon change
+was necessary. See [recovery steps](render-profile.md#capture-etw-in-the-same-run).
+
+Three consecutive Vulkan probes on the RTX 4070 Ti each produced 2,501
+displayed presents in a ten-second QPC window, a single swapchain and
+zero drops. All measured rows used DXGI hardware independent flip.
+
+| Local run | PID | Render FPS | Displayed FPS | Mean present → display ms | Median ms | Mean present → render complete ms |
+|---|---:|---:|---:|---:|---:|---:|
+| pmcheck6 | 36908 | 250.072 | 250.135 | 3.938 | 4.066 | 3.920 |
+| pmcheck7 | 11724 | 250.070 | 250.100 | 3.933 | 4.063 | 3.915 |
+| pmcheck8 | 29876 | 250.061 | 250.108 | 3.889 | 4.038 | 3.871 |
+
+Checks before and after the last two probes found no lingering Wired
+sessions. All three CSVs contained only zero `msSinceInput` values, and
+all final PNG hashes matched. These probes have no usable input observations.
+The previous long runs still lack ETW data.
+
+### Short mouse probes · 2026-12-18
+
+Two synchronous Vulkan runs with deliberate mouse motion confirmed that
+Wired received nonzero motion, even with zero `msSinceInput` throughout.
+In the second run PresentMon 2.6.1 also recorded a simultaneous v2 CSV.
+Its `AllInputToPhotonLatency` was unavailable throughout the measured
+window. Changing the CSV format alone did not fix the problem.
+
+An independent check matched each client sample to the first subsequent
+present in the same QPC window. The zero-based CSV row index minus the
+Wired frame number was exactly 11 for every matched frame in both runs.
+The largest sample-to-present gap was 1.914 ms. Many DXGI events were
+logged just after EndFrame returned, so the final instrumentation uses
+the next client sample as the exclusive upper bound.
+
+| Local run | Moving frames | Mean sample → display ms | Median ms | P95 ms |
+|---|---:|---:|---:|---:|
+| input280a | 1,913 | 4.849 | 4.881 | 5.781 |
+| input280b | 1,824 | 4.781 | 4.804 | 5.721 |
+
+These are estimates from client command sampling, excluding earlier
+input delivery. Keep them separate from the original ETW input metric.
+
+### SDL motion timing verified · 2026-12-19
+
+The stationary control (`build/input280d`) reported no movement samples.
+With deliberate motion, `build/input280e/probe.json` recorded 250.064
+render FPS and 2,501 displayed presents in 10.001 seconds on synchronous
+Vulkan, RTX 4070 Ti. All used a single DXGI independent-flip swapchain
+for PID 22220, with zero drops. Of 2,226 frames with motion, 2,225
+matched a unique present in the measurement window. The CSV index minus
+the frame number was 11 throughout. 2,224 also had a valid in-window
+SDL motion timestamp.
+
+| Start of interval ending at ETW display | Samples | Mean ms | Median ms | P95 ms | P99 ms |
+|---|---:|---:|---:|---:|---:|
+| Latest SDL motion timestamp | 2,224 | 5.217 | 5.245 | 6.483 | 7.888 |
+| Wired command sampling | 2,225 | 4.931 | 5.033 | 5.750 | 5.886 |
+| Present request | 2,501 | 3.877 | 4.020 | 4.676 | 4.767 |
+
+A live counter on the PresentMon trace saw 8,031 Win32k device-read
+completions (event 73, system-wide), zero RetrieveInputMessage events
+(63) for Wired and 2,501 Wired DXGI Present starts. PresentMon 2.6.1
+uses the retrieval event to associate device reads with a process.
+This explains the zero input ages despite confirmed movement. Retain
+`input_to_display: null`. The SDL estimate is below 6 ms on average
+in this short probe. It does not establish hardware-to-photon latency.
+No long run was performed for this check.
+
+### Renderer ABBA with SDL and PresentMon · 2026-12-19
+
+Local `build/sdl280abba1/{A1,B1,B2,A2}.json`, revision
+`107b36a39510ef36699cb18aeb97a7319a3e57c4` plus local changes including
+SDL motion timestamps. Same install, home, desktop, settings and temporary
+GPU preference as the previous renderer comparison. Both renderers logged
+RTX 4070 Ti. Windows High performance, NVIDIA 610.88, 2560 × 1440 at
+240 Hz, 250 FPS cap. VRR and driver overrides remain unverified.
+Vulkan used synchronous IMMEDIATE. Removed the test copy and preference
+after A2. Each trial warmed the GPU light cache before timing, passed
+755/755 focus checks and used its first 600 seconds for analysis.
+GPU clock range was 2775–2790 MHz across 40 readings per trial.
+
+| Trial | API | Render FPS | P95 ms | P99 ms | P99.9 ms | Max ms | Mean GPU load |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A1 | Vulkan | 249.997 | 4.108 | 4.194 | 4.423 | 14.036 | 76.1% |
+| B1 | OpenGL | 190.659 | 7.628 | 7.650 | 7.677 | 8.174 | 100% |
+| B2 | OpenGL | 190.801 | 7.629 | 7.649 | 7.678 | 8.136 | 100% |
+| A2 | Vulkan | 249.999 | 4.113 | 4.196 | 4.397 | 11.489 | 77.0% |
+
+PresentMon 2.6.1 produced one DXGI independent-flip swapchain per PID,
+sync interval 0, tearing allowed. Times below are milliseconds from
+present request to ETW display or render completion. The last column
+averages the per-frame difference. Coincident timestamps on OpenGL
+limit interpretation of the GPU/display split.
+
+| Trial | Displayed FPS | Presents | Drops | Display mean | Display median | Completion mean | Completion → display |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A1 | 249.998 | 149,999 | 0 | 3.8754 | 4.0311 | 3.8584 | 0.0169 |
+| B1 | 190.660 | 114,396 | 0 | 8.6857 | 8.8798 | 8.6857 | 0.0000 |
+| B2 | 190.800 | 114,481 | 0 | 8.6935 | 8.8883 | 8.6935 | 0.0000 |
+| A2 | 250.000 | 150,000 | 0 | 3.8993 | 4.0365 | 3.8848 | 0.0145 |
+
+A2 gained 0.002 FPS over A1 and mean present-to-display rose 0.024 ms.
+A1 ended facing farther left. B1, B2 and A2 snapshots share framing,
+with warmer torch lighting in A2. In those stationary trials Vulkan
+held the cap and averaged about 4.79 ms less present-to-display than
+GPU-saturated OpenGL. These runs do not isolate shared residency.
+
+**Partial input coverage.** PresentMon input ages were unavailable in
+all four trials. A1 had 48,086 moving client frames averaging 4.836 ms
+from sampling to display. Of these, 48,085 had valid SDL timestamps,
+all with the same frame-to-CSV index offset in the measured window.
+SDL motion to ETW display averaged **5.547 ms** (median 5.497, P95
+7.210, P99 8.476). B1, B2 and A2 each had zero moving frames and
+unavailable SDL latency. Only A1 demonstrated a mean below 6 ms at
+250 FPS. This measures software timing and excludes physical input
+and panel latency.
+
+The separate 10-second OpenGL preflight in `build/sdl280gl1/probe.json`
+on the RTX verified 1,739 matched SDL samples at 220.764 FPS, mean
+9.966 ms, median 9.089 ms and P95 14.629 ms. Keep this outside the ABBA
+comparison. For paired input evidence, repeat with deliberate motion
+inside each 600-second window and check live movement counts per trial.
+
+### Automated relative motion ABBA · 2026-12-19
+
+Same local Release binaries, RTX 4070 Ti, 610.88, 2560 × 1440, 240 Hz
+desktop and 250 FPS cap as above. Temporary GPU preference and copy
+removed. Added `--replay-mouse` to the Windows PresentMon harness.
+Both short probes matched all 400 sends. Each 600-second trial replayed
+the same 4,000 relative Windows SendInput events in ten eight-second
+bursts at 50 Hz. All four CSV schedules matched exactly in offset and
+delta. Maximum observed scheduling lateness was 0.998 ms. Every trial
+passed 755 focus checks, warmed the light cache, used a single DXGI
+swapchain and recorded zero drops. GPU clocks covered 2775–2790 MHz.
+
+Use local `build/replay280a/abba/{A1,B1,B2,A2}.matched.json`. The
+original JSONs predate the replay filter. Reprocessing the original
+logs and traces matched one SDL timestamp within 10 ms of each send
+to one displayed present in the corresponding client frame. Each row
+has 4,000 matched samples. Times in milliseconds.
+
+| Trial | API | SDL → sample mean | Sample → display mean | SDL → display mean | Median | P95 | P99 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A1 | Vulkan | 3.577 | 5.027 | 8.604 | 8.676 | 9.465 | 9.637 |
+| B1 | OpenGL | 2.722 | 12.236 | 14.958 | 14.964 | 17.983 | 19.712 |
+| B2 | OpenGL | 2.699 | 12.314 | 15.013 | 15.011 | 17.887 | 19.469 |
+| A2 | Vulkan | 3.592 | 5.101 | 8.693 | 8.803 | 9.511 | 9.702 |
+
+| Trial | Render FPS | Frame P95 / P99 / P99.9 ms | Displayed FPS | Presents | Present → display mean / median ms | GPU load |
+|---|---:|---|---:|---:|---|---:|
+| A1 | 250.001 | 4.115 / 4.206 / 4.380 | 250.002 | 150,001 | 3.904 / 4.042 | 77% |
+| B1 | 190.617 | 7.634 / 7.657 / 7.688 | 190.616 | 114,370 | 8.690 / 8.895 | 100% |
+| B2 | 190.790 | 7.628 / 7.650 / 7.679 | 190.789 | 114,474 | 8.762 / 8.942 | 100% |
+| A2 | 250.001 | 4.109 / 4.188 / 4.365 | 250.002 | 150,001 | 3.891 / 4.034 | 77% |
+
+A1 had 23 extra motion frames outside the schedule after burst two.
+Filtering removes those samples but cannot undo the changed camera
+angle visible in A1's final screenshot. A2 averaged 0.089 ms above A1.
+B1, B2 and A2 ended with matching framing. Comparing only these three,
+Vulkan averaged 6.293 ms less SDL-to-display time than OpenGL. Including
+A1 gives 8.649 vs 14.986 ms. PresentMon reported one implausible input
+age of about 488 seconds in A1 and none elsewhere. Ignore that channel.
+
+Neither API met 6 ms mean SDL-to-display under this synthetic schedule.
+The 20 ms period aligned with every fifth Vulkan frame, so SDL events
+typically waited nearly a full frame before sampling. A physical mouse
+can deliver many events per frame and the metric uses the latest one.
+These timings exclude pre-SDL and panel latency. For a follow-up, vary
+the start phase across bursts while preserving identical schedules across
+APIs and discard trials with unscheduled camera movement.
+
+### RenderDoc optimization checks · 2026-12-19
+
+See [GPU events and image checks](TASK-280-renderdoc.md). Same RTX,
+desktop, quality, cache and 250 FPS target. All performance probes
+below ran with RenderDoc detached. Each used the first ten seconds of
+3,000 frames after warm-up. The long post-change ABBA follows below.
+
+Local `build/rdtrial1` used PresentMon and the first changes only
+(OpenGL sky order and Vulkan empty particles). The 50 Hz sweep replay
+shifted the target offset by 0–3 ms across successive half-sweeps.
+Each matched 400 samples with no dropped presents. Per-trial means
+and P95 are milliseconds. These are latest SDL motion timestamps to
+ETW display, with command sampling and present timing shown separately.
+
+| API and variant | FPS | SDL mean | SDL P95 | Sample → display | Present → display |
+|---|---:|---:|---:|---:|---:|
+| Vulkan base | 250.072 | 7.171 | 9.273 | 5.124 | 3.919 |
+| Vulkan opt1 | 250.069 | 6.851 | 8.884 | 4.722 | 3.515 |
+| OpenGL base | 189.956 | 14.812 | 18.032 | 12.106 | 8.527 |
+| OpenGL opt1 | 249.462 | 8.316 | 10.472 | 6.414 | 2.924 |
+
+Separate opt1 fixed 50 Hz probes averaged 8.276 ms on Vulkan and
+8.828 ms on OpenGL. Keep these separate from the phase sweep.
+
+Local `build/fixed1` compared the base and final DLLs with motion off
+and no ETW. Final includes frustum and BSP visibility in the OpenGL
+main world and the written decal range in Vulkan. Within each API,
+base and final screenshots had identical SHA-256 hashes. The final
+Vulkan 200-frame GPU trace ended at 1.244 ms total.
+
+| API and variant | FPS | Frame P95 ms | P99 ms | P99.9 ms |
+|---|---:|---:|---:|---:|
+| Vulkan base | 250.069 | 4.100 | 4.186 | 4.288 |
+| OpenGL base | 190.416 | 7.638 | 7.667 | 7.713 |
+| OpenGL final | 250.117 | 4.179 | 4.347 | 4.669 |
+| Vulkan final | 250.071 | 4.105 | 4.193 | 4.449 |
+
+### Final DLLs with automated SDL motion · 2026-12-19
+
+Local `build/rdtrial3`, eight ten-second probes on RTX 4070 Ti with
+RenderDoc detached. Both DLLs in `build/rd280/install` matched the
+Release build by SHA-256. The original `C:/Wired/test-install` retains
+the baseline. Each trial passed all 15 focus checks and had one
+swapchain. Across 20,009 presents there were zero drops. Independent
+checks of the raw logs, motion CSVs and PresentMon rows reproduced
+all 9,600 matched frame samples. PresentMon input ages were unavailable.
+
+| Trial | Displayed FPS | Samples | SDL → display mean ms | P95 ms | P99 ms | Sample → display mean ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Vulkan fixed | 250.219 | 400 | 5.441 | 6.196 | 6.451 | 4.677 |
+| OpenGL fixed | 249.984 | 400 | 8.970 | 9.831 | 10.067 | 5.302 |
+| OpenGL sweep | 250.002 | 400 | 7.396 | 9.406 | 9.867 | 5.182 |
+| Vulkan sweep | 250.104 | 400 | 6.695 | 8.774 | 9.095 | 4.632 |
+| Vulkan dense A1 | 250.103 | 2,000 | 5.229 | 6.070 | 6.279 | 4.567 |
+| OpenGL dense B1 | 250.005 | 2,000 | 5.873 | 6.807 | 6.978 | 5.210 |
+| OpenGL dense B2 | 249.973 | 2,000 | 5.851 | 6.754 | 7.026 | 5.184 |
+| Vulkan dense A2 | 250.104 | 2,000 | 5.175 | 6.024 | 6.239 | 4.591 |
+
+Dense ABBA averaged 5.202 ms on Vulkan and 5.862 ms on OpenGL.
+Each eight-second burst sent 8,000 relative steps with a mean interval
+of 1.000 ms. Only the latest SDL event per moving frame contributes.
+Both APIs met the 6 ms mean target in both dense probes. Neither met
+it in the 50 Hz phase sweep or at P95. Fixed 50 Hz timing is sensitive
+to frame alignment. The fixed Vulkan result included only 0.764 ms
+waiting for the client sample versus 3.668 ms for OpenGL. Use the
+sweep for sparse input comparisons. Against the base sweep, Vulkan
+improved by 0.476 ms and OpenGL by 7.415 ms. These short software
+measurements do not establish sustained or physical input latency.
+
+### Sparse input pacing · 2026-12-19
+
+Opt-in Windows experiment on the same RTX 4070 Ti and 250 FPS profile.
+Use `--motion-pacing` with the ETW harness to enable
+`cl_frameAdmission 1` and `cl_motionPacing 1`. Both default to off.
+The limiter tracks regular motion arrivals, shifts the frame phase in
+bounded steps and polls for the expected report. It uses actual SDL
+events. Isolated and irregular inputs can still wait a full frame.
+OpenGL now reuses immutable world buffers across frames, dropping them
+on level reset, registration reset, geometry replacement or destruction.
+
+First revision in local `build/pace1`. Both controls used the same
+renderer DLLs as the enabled trials. Each ten-second probe matched 400
+SDL samples with a stable CSV index offset. All 3,200 matches verified
+against the raw traces with zero dropped presents. Times in ms.
+
+| API and pattern | Pacing | FPS | SDL → display mean | P95 | P99 | Frame P99.9 |
+|---|---|---:|---:|---:|---:|---:|
+| Vulkan sweep | off | 250.068 | 6.868 | 8.947 | 9.168 | 4.489 |
+| OpenGL sweep | off | 250.040 | 7.240 | 9.248 | 9.598 | 4.647 |
+| OpenGL sweep | on | 249.950 | 5.198 | 6.370 | 8.486 | 5.045 |
+| Vulkan sweep | on | 249.985 | 4.830 | 5.885 | 8.097 | 5.032 |
+| Vulkan fixed | on | 250.160 | 4.852 | 5.631 | 6.030 | 4.519 |
+| OpenGL fixed | on | 250.034 | 5.174 | 6.044 | 6.540 | 4.639 |
+| OpenGL sweep repeat | on | 249.950 | 5.171 | 6.111 | 8.182 | 5.072 |
+| Vulkan sweep repeat | on | 249.983 | 4.889 | 5.761 | 8.308 | 5.053 |
+
+The first revision met the mean and P95 thresholds on Vulkan. OpenGL
+met the mean threshold only. Sweep frame P99.9 increased by about
+0.4–0.6 ms. Check this trade-off before considering a default change.
+
+Second revision reuses material records and indexed texture lookup in
+OpenGL. The limiter opens the event window earlier and tolerates one
+report in an adjacent frame.
+Local `build/pacecheck2` covers SDL → client sampling only. With 400
+sweep samples per API, Vulkan averaged 0.120 ms (P95 0.254) and OpenGL
+0.120 ms (P95 0.246). Frame P99.9 was 5.336 and 5.329 ms respectively.
+The OpenGL fixed-camera PNG in `build/paceimg` matched `build/fixed1`
+byte for byte. All 24 selected native checks and 15 Python tests passed.
+
+Second revision ETW results in local `build/pace3` with pacing enabled.
+The executable and both renderer DLLs matched the current build by SHA-256.
+Each 50 Hz pattern ran in Vulkan/OpenGL/OpenGL/Vulkan order on the RTX
+4070 Ti. All eight ten-second runs stayed focused with zero dropped
+presents. Recomputing mean and nearest-rank P95 from raw SDL timestamps
+and PresentMon display times confirmed all 400 matches per run. Times in ms.
+
+| API and pattern | FPS | SDL → display mean | P95 | P99 | Frame P99.9 |
+|---|---:|---:|---:|---:|---:|
+| Vulkan sweep | 249.989 | 4.785 | 5.519 | 7.201 | 5.326 |
+| OpenGL sweep | 249.971 | 5.113 | 5.716 | 7.764 | 5.488 |
+| OpenGL sweep repeat | 250.075 | 5.038 | 5.760 | 6.482 | 5.431 |
+| Vulkan sweep repeat | 249.985 | 4.805 | 5.454 | 6.804 | 5.348 |
+| Vulkan fixed | 250.170 | 4.783 | 5.378 | 5.505 | 4.756 |
+| OpenGL fixed | 250.047 | 5.003 | 5.700 | 5.906 | 5.026 |
+| OpenGL fixed repeat | 250.049 | 5.028 | 5.735 | 5.943 | 4.835 |
+| Vulkan fixed repeat | 250.066 | 4.763 | 5.388 | 5.640 | 4.821 |
+
+Mean and P95 were below 6 ms in every run. Across all runs, 39 of
+3,200 events took at least 6 ms. Sweep frame P99.9 rose to 5.33–5.49 ms
+compared with 4.49–4.65 ms in the first revision's unpaced controls.
+PresentMon supplied no input ages. These results cover automated regular
+motion from SDL to displayed present. Physical latency and irregular
+input remain unverified.
+
+### Sparse P99 and frame variation
+
+Of the 39 slow events in `build/pace3`, 19 occurred in the first three
+reports and 12 at early phase changes. The shared limiter now spreads
+the correction, can start on a stale second report and learns recurring
+phase changes from SDL timestamps. No replay schedule is passed to the
+engine. Both experimental switches remain off by default.
+
+Local `build/pace4`, same RTX 4070 Ti setup and ABBA order per pattern.
+Each row includes all 400 events, including acquisition. Raw ETW and SDL
+records reproduced the mean and nearest-rank P95 and P99 with zero
+dropped presents. Step is the median absolute change between consecutive
+frame times. All durations are in ms.
+
+| API and pattern | FPS | SDL → display mean | P95 | P99 | Step | Frame P99.9 |
+|---|---:|---:|---:|---:|---:|---:|
+| Vulkan sweep | 249.980 | 4.643 | 5.422 | 5.708 | 0.130 | 5.294 |
+| OpenGL sweep | 250.022 | 5.060 | 5.839 | 6.073 | 0.145 | 4.999 |
+| OpenGL sweep repeat | 250.026 | 4.980 | 5.743 | 5.986 | 0.144 | 5.170 |
+| Vulkan sweep repeat | 250.059 | 4.692 | 5.479 | 5.743 | 0.126 | 4.986 |
+| Vulkan fixed | 250.056 | 4.754 | 5.511 | 5.700 | 0.124 | 4.702 |
+| OpenGL fixed | 250.042 | 5.015 | 5.728 | 6.032 | 0.138 | 4.735 |
+| OpenGL fixed repeat | 250.041 | 4.991 | 5.730 | 5.997 | 0.142 | 4.630 |
+| Vulkan fixed repeat | 250.168 | 4.762 | 5.450 | 5.652 | 0.140 | 4.660 |
+
+Step and frame P99.9 fell in all eight paired comparisons with pace3.
+Vulkan met the P99 goal in all four probes. OpenGL missed twice.
+
+The subsequent OpenGL revision batches consecutive UI primitives with
+the same material, preserving character preview insertion order. It also
+skips redundant texture binds and uniform uploads between world draws.
+The sky invalidates this state. Fixed-camera PNGs from `build/batchimg`
+and `build/stateimg` matched `build/paceimg` byte for byte. All 24 selected
+native and source checks and 15 Python tests passed.
+
+### OpenGL P99 after batching and world state reuse
+
+Local `build/pace5`, same RTX 4070 Ti and 250 FPS profile with
+`cl_frameAdmission 1` and `cl_motionPacing 1`. The executable and OpenGL
+DLL matched the latest build by SHA-256. Each ten-second probe matched
+400 automated 50 Hz motion events. Raw SDL timestamps and PresentMon
+display times reproduced the mean and nearest-rank P95 and P99 in ms.
+
+| Pattern | FPS | SDL → display mean | P95 | P99 | Step | Frame P99.9 |
+|---|---:|---:|---:|---:|---:|---:|
+| Sweep | 250.134 | 4.742 | 5.481 | 5.743 | 0.149 | 5.020 |
+| Sweep repeat | 250.046 | 4.824 | 5.529 | 5.800 | 0.140 | 5.052 |
+| Fixed | 250.033 | 4.790 | 5.503 | 5.872 | 0.137 | 4.761 |
+| Fixed repeat | 250.052 | 4.751 | 5.435 | 5.609 | 0.131 | 4.620 |
+
+All four P99 values were below 6 ms. Eleven of 1,600 individual events
+took at least 6 ms. No presents dropped. Frame P99.9 improved in two
+of the four comparisons with pace4. PresentMon supplied no input ages.
+These short software measurements exclude physical mouse and panel latency.
+
+### Long sparse-motion ABBA · 2026-12-19
+
+Local `build/longpace1`, Release based on `e28499ec5` plus the TASK-280
+changes before switching the defaults. RTX 4070 Ti, NVIDIA 610.88,
+2560 × 1440 borderless on a 240 Hz desktop, 250 FPS cap, synchronous
+Vulkan and native OpenGL 4.6. Ran `--renderer-abba --presentmon <exe> --replay-mouse
+--mouse-pattern sweep --motion-pacing` with both settings explicitly on.
+Each 600 s window included ten 8 s bursts of 50 Hz relative motion.
+Recomputing from raw SDL and ETW timestamps confirmed 4,000 matches per
+run, one swapchain per process, full focus and zero dropped presents.
+All durations below are in ms.
+
+#### Input-to-display by trial
+
+The replay filter requires a unique send within 10 ms before the SDL
+event and a single displayed present in the client sample interval.
+The first distribution uses `etw.sdl_motion_to_display`. Each trial
+sent 4,000 movements. The sample column counts matched events only.
+
+| Trial | Samples | Mean | Median | P95 | P99 | P99.9 | ≥ 6 ms |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A1 Vulkan | 4,000 | 4.7844 | 4.8396 | 5.4584 | 5.6855 | 8.4354 | 15 |
+| B1 OpenGL | 4,000 | 4.7938 | 4.8577 | 5.4806 | 5.7542 | 8.5878 | 21 |
+| B2 OpenGL | 4,000 | 4.8308 | 4.8942 | 5.5027 | 5.8130 | 8.2564 | 19 |
+| A2 Vulkan | 4,000 | 4.7938 | 4.8520 | 5.4704 | 5.7540 | 8.4536 | 23 |
+
+Client sampling starts later than the SDL event. PresentMon's separate
+`etw.input_to_display` channel had only four usable input ages in total.
+Its samples cannot characterize this replay or establish a P99.
+A dash indicates an unavailable mean.
+
+| Trial | Moving frames | SDL → sample mean | Sample → display mean | PresentMon input samples | PresentMon input → display mean |
+|---|---:|---:|---:|---:|---:|
+| A1 Vulkan | 4,000 | 0.0898 | 4.6947 | 2 | 7.0111 |
+| B1 OpenGL | 4,282 | 0.0936 | 4.7002 | 0 | — |
+| B2 OpenGL | 4,000 | 0.0984 | 4.7323 | 0 | — |
+| A2 Vulkan | 4,000 | 0.0954 | 4.6984 | 2 | 6.8629 |
+
+#### Frame times and presentation
+
+Step is the median absolute change in adjacent frame intervals.
+
+| Trial | Render FPS | Step | Frame P95 | P99 | P99.9 | Max |
+|---|---:|---:|---:|---:|---:|---:|
+| A1 Vulkan | 249.998 | 0.0591 | 4.1098 | 4.2630 | 4.5657 | 8.3313 |
+| B1 OpenGL | 250.000 | 0.0634 | 4.1190 | 4.2662 | 4.6808 | 5.7867 |
+| B2 OpenGL | 250.002 | 0.0625 | 4.1239 | 4.2916 | 4.6961 | 6.6973 |
+| A2 Vulkan | 249.975 | 0.0599 | 4.1100 | 4.2582 | 4.6480 | 67.6573 |
+
+| Trial | Displayed FPS | Presents | Drops | Present → display mean / median | Present → GPU complete mean | GPU complete → display mean |
+|---|---:|---:|---:|---:|---:|---:|
+| A1 Vulkan | 249.9982 | 149,999 | 0 | 3.5283 / 3.6197 | 3.5039 | 0.0245 |
+| B1 OpenGL | 249.9985 | 150,000 | 0 | 3.0668 / 3.1770 | 3.0392 | 0.0275 |
+| B2 OpenGL | 250.0012 | 150,002 | 0 | 3.0701 / 3.1835 | 3.0423 | 0.0279 |
+| A2 Vulkan | 249.9752 | 149,985 | 0 | 3.5193 / 3.6124 | 3.4955 | 0.0238 |
+
+From A1 to A2, mean SDL latency rose 0.0094 ms and P99 rose 0.0685 ms.
+The pooled P99 difference between APIs was 0.0605 ms, smaller than
+that Vulkan drift. This run supports the threshold for both renderers
+without establishing a reliable speed ranking.
+
+All four trial P99 values passed the 6 ms goal. Of 16,000 events,
+78 took at least 6 ms. Three individual bursts exceeded the P99 goal
+(B1 minute 4 at 6.105, B2 minute 1 at 6.019, A2 minute 7 at 6.051).
+B1 had 282 additional motion samples at 575–582 s, outside the replay
+bursts and excluded by the send matching rule. A2 had a single 67.657 ms
+frame at 26.48 s during idle input. Its cause remains unknown.
+
+Enabled `cl_frameAdmission` and `cl_motionPacing` by default on Windows
+for Vulkan and OpenGL after these runs. Both switches remain temporary.
+Fresh launches in `build/defaults280` confirmed both current and default
+values of 1 on each renderer without command-line overrides. Use
+`+set cl_motionPacing 0` for the unpaced control. Results cover regular
+synthetic motion from SDL to display on this machine.
+
+### Appendix · Earlier Vulkan presentation worker ABBA
+
+These four complete baseline series measured the Vulkan worker before
+the renderer comparison. Each row covers 600 seconds. A is synchronous
+and B is asynchronous Vulkan. The local JSONs have no matched SDL
+input-to-display channel, so the input sample count and latency are
+unavailable. The percentiles below describe client frame intervals in ms.
+See [Windows presentation traces](render-profile.md#windows-result-2026-12-17)
+for the separate steady-window PresentMon results.
+
+| Local build folder | Trial | Async | FPS | P95 | P99 | P99.9 | Max |
+|---|---|---:|---:|---:|---:|---:|---:|
+| vk-abba | A1 | 0 | 250.0012 | 4.0673 | 4.1217 | 4.2366 | 5.1462 |
+| vk-abba | B1 | 1 | 250.0013 | 4.0661 | 4.1194 | 4.2190 | 6.4145 |
+| vk-abba | B2 | 1 | 250.0013 | 4.0657 | 4.1167 | 4.2188 | 4.6147 |
+| vk-abba | A2 | 0 | 249.5515 | 4.0670 | 4.1222 | 4.2355 | 1086.2546 |
+| vk-abba-etw | A1 | 0 | 250.0013 | 4.0674 | 4.1237 | 4.2336 | 5.0863 |
+| vk-abba-etw | B1 | 1 | 249.9987 | 4.0677 | 4.1254 | 4.2362 | 12.7536 |
+| vk-abba-etw | B2 | 1 | 249.9983 | 4.0671 | 4.1278 | 4.2739 | 13.9783 |
+| vk-abba-etw | A2 | 0 | 250.0012 | 4.0693 | 4.1260 | 4.2360 | 4.8025 |
+| vk-abba-etw2 | A1 | 0 | 250.0013 | 4.0642 | 4.1185 | 4.2226 | 4.9818 |
+| vk-abba-etw2 | B1 | 1 | 250.0013 | 4.0635 | 4.1140 | 4.2081 | 4.7595 |
+| vk-abba-etw2 | B2 | 1 | 250.0013 | 4.0633 | 4.1176 | 4.2085 | 5.3252 |
+| vk-abba-etw2 | A2 | 0 | 250.0013 | 4.0660 | 4.1227 | 4.2282 | 5.3529 |
+| vk-abba-etw3 | A1 | 0 | 250.0013 | 4.0669 | 4.1193 | 4.2106 | 4.7555 |
+| vk-abba-etw3 | B1 | 1 | 250.0013 | 4.0661 | 4.1156 | 4.2017 | 4.8004 |
+| vk-abba-etw3 | B2 | 1 | 250.0013 | 4.0670 | 4.1196 | 4.2109 | 4.9161 |
+| vk-abba-etw3 | A2 | 0 | 249.9985 | 4.0665 | 4.1209 | 4.2277 | 13.2837 |

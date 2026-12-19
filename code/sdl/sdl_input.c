@@ -20,6 +20,20 @@ static SDL_Joystick *stick = NULL;
 
 static qboolean mouseAvailable = qfalse;
 static qboolean mouseActive = qfalse;
+#ifdef _WIN32
+static Uint64 wired_motion_timestamp;
+
+// SDL timestamps and SDL_GetTicksNS share an epoch. Only return a new
+// timestamp once, even if the client samples more often than the mouse.
+int64_t wired_take_motion_age_ns( uint64_t *eventNs ) {
+	const Uint64 timestamp = wired_motion_timestamp;
+	wired_motion_timestamp = 0;
+	*eventNs = timestamp;
+	if ( !timestamp ) return -1;
+	const Uint64 now = SDL_GetTicksNS();
+	return now >= timestamp ? (int64_t)( now - timestamp ) : -1;
+}
+#endif
 
 static cvar_t *in_mouse;
 
@@ -1277,6 +1291,9 @@ void HandleEvents( void )
 				{
 					if( !e.motion.xrel && !e.motion.yrel )
 						break;
+#ifdef _WIN32
+					wired_motion_timestamp = e.motion.timestamp;
+#endif
 					// SE_MOUSE carries dx/dy as float (bit-cast) — pass SDL's native
 					// float xrel/yrel without the old (int) truncation, preserving
 					// sub-pixel / high-poll-rate precision.

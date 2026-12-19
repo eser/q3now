@@ -4,6 +4,7 @@
 #include "ral_frame_timeline.h"
 #include "ral_display_feedback.h"
 #include "ral_presentation_policy.h"
+#include "../code/client/cl_motion_pacing.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -227,7 +228,53 @@ static int test_frame_lead( void ) {
 	return 0;
 }
 
+static int test_motion_pacing( void ) {
+	wired_motion_clock_t m = { 0 };
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 0, -1 ) == 4000 );
+	/* Spread a 925 us correction evenly over five frames. */
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 10000000, 800 ) == 4000 );
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 30000000, 800 ) == 4000 );
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 50000000, 800 ) == 3815 );
+	for ( int i = 0; i < 3; ++i )
+		CHECK( wired_motion_interval( &m, 4000, 4000, 1, 0, -1 ) == 3815 && !m.grace );
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 0, -1 ) == 3815 && m.grace == 1333 );
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 0, -1 ) == 4000 && !m.grace );
+	/* A single early report can keep the old cadence. Two adjacent
+	 * intervals in a row must unlock it. */
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 66000000, 100 ) == 3955 );
+	CHECK( m.spacing == 5 && !m.locked );
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 82000000, 100 ) == 4000 );
+	CHECK( !m.due && !m.grace && m.spacing == 4 );
+	for ( unsigned i = 0; i < 100; ++i ) {
+		CHECK( wired_motion_interval( &m, 4000, 4000, 1, 86000000 + i * 4000000, 500 ) == 4000 );
+		CHECK( !m.grace );
+	}
+	for ( unsigned i = 0; i < 2000; ++i ) {
+		const uint64_t input = i % 5 ? 0 : 500000000ULL + i * 4000000ULL;
+		const int interval = wired_motion_interval( &m, 4000, 4000, 1, input, 1100 );
+		CHECK( interval >= 3600 && interval <= 4400 );
+		CHECK( m.phase >= -4000 && m.phase <= 4000 );
+	}
+	CHECK( wired_motion_interval( &m, 4000, 4100, 0, 0, -1 ) == 4100 );
+	CHECK( !m.previousNs && !m.phase && !m.due && !m.grace );
+	/* Learn a recurring phase change without knowing the input rate.
+	 * An absent step cancels the forecast. */
+	for ( int i = 0; i < 21; ++i ) {
+		const int forecast = wired_motion_forecast( &m, i == 0 || i == 7 ? 850 : 0 );
+		CHECK( forecast == (i == 13 ? 850 : 0) );
+	}
+	/* A stale pair can start a tentative correction. Do not lock until
+	 * the third event. Losing focus clears the pending adjustment. */
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 1000000000, 3100 ) == 4000 );
+	CHECK( wired_motion_interval( &m, 4000, 4000, 1, 1024000000, 3100 ) == 4155 );
+	CHECK( !m.locked && m.due == 4 );
+	CHECK( wired_motion_interval( &m, 4000, 4000, 0, 0, -1 ) == 4000 );
+	CHECK( !m.due && !m.early && !m.cycle && !m.phase && !m.previousNs );
+	return 0;
+}
+
 int main( void ) {
+	CHECK( test_motion_pacing() == 0 );
 	CHECK( test_frame_timeline() == 0 );
 	CHECK( test_frame_lead() == 0 );
 	CHECK( test_frame_pressure() == 0 );
