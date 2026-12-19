@@ -261,6 +261,11 @@ static int test_motion_pacing( void ) {
 	paced.pendingUs = 2400;
 	CHECK( wired_motion_interval( &paced, 4000, 4000, 1, 42000000, 125 ) == 3700 );
 	CHECK( paced.shift == -900 && paced.due == 3 );
+	for ( int i = 0; i < 3; ++i ) {
+		CHECK( wired_motion_interval( &paced, 4000, 4000, 1, 0, -1 ) == 3700 );
+		CHECK( paced.grace == ( i == 2 ? 500 : 0 ) );
+	}
+	CHECK( wired_motion_interval( &paced, 4000, 4000, 1, 0, -1 ) == 4000 && !paced.grace );
 	CHECK( wired_motion_interval( &paced, 4000, 4000, 0, 0, -1 ) == 4000 );
 	CHECK( !paced.pendingUs && !paced.sampleOffsetUs );
 	wired_motion_clock_t m = { 0 };

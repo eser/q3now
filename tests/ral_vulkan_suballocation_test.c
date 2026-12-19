@@ -253,7 +253,7 @@ int main( void ) {
 		VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
 		RAL_ALLOCATION_READBACK, RAL_ALLOCATION_RESIDENCY_PERMANENT,
 		(uintptr_t)0x6800u, RAL_VK_ALLOC_RESOURCE_BUFFER );
-	CHECK( unalignedReadback && !unalignedReadback->block
+	CHECK( unalignedReadback && unalignedReadback->memoryTypeIndex == 1u && !unalignedReadback->block
 		&& unalignedReadback->size == 2578944u
 		&& unalignedReadback->receipt.requestedSize == 2578752u
 		&& unalignedReadback->receipt.committedSize == 2578944u );
@@ -331,6 +331,22 @@ int main( void ) {
 	CHECK( freeCalls == allocateCalls && backend.allocations == NULL
 		&& backend.memoryBlocks == NULL && backend.numAllocations == 0u
 		&& backend.ralDeviceLocalBytes == 0u && backend.ralHostVisibleBytes == 0u );
+	// With both host types available, only CPU readback should prefer cached memory.
+	backend.memProps.memoryTypeCount = 3u;
+	backend.memProps.memoryTypes[2] = backend.memProps.memoryTypes[1];
+	backend.memProps.memoryTypes[2].propertyFlags |= VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+	requirements.memoryTypeBits = 6u;
+	requirements.size = 4096u;
+	hostA = ralVk_Alloc( &backend, requirements, backend.memProps.memoryTypes[1].propertyFlags,
+		RAL_ALLOCATION_READBACK, RAL_ALLOCATION_RESIDENCY_PERMANENT,
+		(uintptr_t)0xb000u, RAL_VK_ALLOC_RESOURCE_BUFFER );
+	hostB = ralVk_Alloc( &backend, requirements, backend.memProps.memoryTypes[1].propertyFlags,
+		RAL_ALLOCATION_UPLOAD, RAL_ALLOCATION_RESIDENCY_PERMANENT,
+		(uintptr_t)0xc000u, RAL_VK_ALLOC_RESOURCE_BUFFER );
+	CHECK( hostA && hostA->memoryTypeIndex == 2u && hostB && hostB->memoryTypeIndex == 1u );
+	ralVk_Free( &backend, hostA );
+	ralVk_Free( &backend, hostB );
+	CHECK( freeCalls == allocateCalls && !backend.allocations && !backend.memoryBlocks );
 	puts( "ral Vulkan suballocation: PASS" );
 	return 0;
 }

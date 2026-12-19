@@ -1537,39 +1537,33 @@ qboolean R_LitSurfIsPlain( const shader_t *shader, const dlight_t *dl, int fogIn
 	return qtrue;
 }
 
-// Forward+ deduped union add. A lit surface is added to the fp union ONCE per frame
-// even if N lights touch it (the fragment sums the tile's lights). World surfaces
-// dedup via msurface_t->fpFrameMark (1:1 with a drawable surface); ENTITY (md3)
-// surfaces share a surfaceType_t* across instances, so they CANNOT use a surface-
-// resident stamp — they dedup by the (entityNum, surface) pair via a bounded scan
-// of this frame's union (numFpUnionSurfs is small). Both keyed off the same sort
-// (entityNum) + surface. Gated on r_forwardPlus + the plain predicate.
+// Keep the union in first-seen order for the backend. Only the union
+// entries use next as a hash chain. Per-light lists have separate storage.
 static void R_AddForwardPlusUnionSurf( surfaceType_t *surface, shader_t *shader, int fogIndex )
 {
-	unsigned int sort;
-	int i;
+	const uintptr_t key = (uintptr_t)surface >> 3;
+	const unsigned int sort = ( shader->sortedIndex << QSORT_SHADERNUM_SHIFT )
+		| tr.shiftedEntityNum | ( fogIndex << QSORT_FOGNUM_SHIFT );
+	const unsigned int bucket = ( key ^ ( key >> 10 ) ^
+		( ( sort & QSORT_REFENTITYNUM_MASK ) >> QSORT_REFENTITYNUM_SHIFT ) )
+		% ARRAY_LEN( backEndData->fpUnionBuckets );
+	litSurf_t *u;
 
 	if ( tr.refdef.numFpUnionSurfs >= ARRAY_LEN( backEndData->fpUnionSurfs ) )
 		return;
+	if ( !tr.refdef.numFpUnionSurfs )
+		memset( backEndData->fpUnionBuckets, 0, sizeof( backEndData->fpUnionBuckets ) );
 
-	sort = ( shader->sortedIndex << QSORT_SHADERNUM_SHIFT )
-		| tr.shiftedEntityNum | ( fogIndex << QSORT_FOGNUM_SHIFT );
-
-	// dedup by (entityNum, surface): a surface lit by 2 lights on the SAME entity is
-	// one union entry; the SAME model surface on 2 DIFFERENT entities is two (correct).
-	// entityNum lives in the sort's REFENTITYNUM field; compare that + the surface ptr.
-	for ( i = 0; i < tr.refdef.numFpUnionSurfs; i++ ) {
-		if ( tr.refdef.fpUnionSurfs[i].surface == surface
-			&& ( ( tr.refdef.fpUnionSurfs[i].sort ^ sort ) & QSORT_REFENTITYNUM_MASK ) == 0 )
-			return;   // already in the union for this entity
+	// Model instances share surface pointers, so compare the entity as well.
+	for ( u = backEndData->fpUnionBuckets[bucket]; u; u = u->next ) {
+		if ( u->surface == surface && !( ( u->sort ^ sort ) & QSORT_REFENTITYNUM_MASK ) )
+			return;
 	}
-
-	{
-		litSurf_t *u = &tr.refdef.fpUnionSurfs[ tr.refdef.numFpUnionSurfs++ ];
-		u->sort    = sort;
-		u->surface = surface;
-		u->next    = NULL;
-	}
+	u = &tr.refdef.fpUnionSurfs[ tr.refdef.numFpUnionSurfs++ ];
+	u->sort = sort;
+	u->surface = surface;
+	u->next = backEndData->fpUnionBuckets[bucket];
+	backEndData->fpUnionBuckets[bucket] = u;
 }
 
 void R_AddLitSurf( surfaceType_t *surface, shader_t *shader, int fogIndex )

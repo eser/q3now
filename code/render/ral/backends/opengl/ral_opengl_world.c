@@ -221,6 +221,9 @@ typedef struct wired_gl_world_state {
 	productDrawUniforms_t draw;
 	productMaterialUniforms_t material;
 	glName_t textures[5];
+	renderAlphaMode_t alpha;
+	renderCullMode_t cull;
+	qboolean depthWrite;
 	qboolean valid;
 } wired_gl_world_state_t;
 
@@ -382,18 +385,25 @@ static void ApplyRaster( const worldDispatch_t *gl, glName_t uniformBuffer,
 	/* beamFlags.w: the draw blends, so its TAA trust write goes through the blend (see wiredWriteTrust in the product shader). */
 	materialUniforms.beam.flags[3] = alpha == RENDER_ALPHA_BLEND || alpha == RENDER_ALPHA_ALPHA_ADDITIVE
 		|| alpha == RENDER_ALPHA_ADDITIVE ? 1u : 0u;
-	gl->Disable( GL_CULL_FACE_VALUE );
-	if ( alpha == RENDER_ALPHA_BLEND ) {
-		gl->Enable( GL_BLEND_VALUE );
-		gl->BlendFunc( GL_SRC_ALPHA_VALUE, GL_ONE_MINUS_SRC_ALPHA_VALUE );
-	} else if ( alpha == RENDER_ALPHA_ALPHA_ADDITIVE ) {
-		gl->Enable( GL_BLEND_VALUE );
-		gl->BlendFunc( GL_SRC_ALPHA_VALUE, GL_ONE_VALUE );
-	} else if ( alpha == RENDER_ALPHA_ADDITIVE ) {
-		gl->Enable( GL_BLEND_VALUE );
-		gl->BlendFunc( GL_ONE_VALUE, GL_ONE_VALUE );
-	} else gl->Disable( GL_BLEND_VALUE );
-	gl->DepthMask( depthWrite ? 1u : 0u );
+	wired_gl_world_state_t *state = gl->worldState;
+	if ( !state ) gl->Disable( GL_CULL_FACE_VALUE );
+	if ( !state || !state->valid || state->alpha != alpha ) {
+		if ( alpha == RENDER_ALPHA_BLEND ) {
+			gl->Enable( GL_BLEND_VALUE );
+			gl->BlendFunc( GL_SRC_ALPHA_VALUE, GL_ONE_MINUS_SRC_ALPHA_VALUE );
+		} else if ( alpha == RENDER_ALPHA_ALPHA_ADDITIVE ) {
+			gl->Enable( GL_BLEND_VALUE );
+			gl->BlendFunc( GL_SRC_ALPHA_VALUE, GL_ONE_VALUE );
+		} else if ( alpha == RENDER_ALPHA_ADDITIVE ) {
+			gl->Enable( GL_BLEND_VALUE );
+			gl->BlendFunc( GL_ONE_VALUE, GL_ONE_VALUE );
+		} else gl->Disable( GL_BLEND_VALUE );
+		if ( state ) state->alpha = alpha;
+	}
+	if ( !state || !state->valid || state->depthWrite != depthWrite ) {
+		gl->DepthMask( depthWrite ? 1u : 0u );
+		if ( state ) state->depthWrite = depthWrite;
+	}
 	/* > 0 selects the legacy lightmap and carries its overbright (>= 1, so the shader's >= 0.5 test is unchanged). */
 	uniforms->projectionLightmap[3] = lightmapBoost;
 	uniforms->atmosphereHeightSky[3] = skySurface ? 1.0f : 0.0f;
@@ -445,7 +455,6 @@ static void ApplyRaster( const worldDispatch_t *gl, glName_t uniformBuffer,
 	}
 	if ( colorScale )
 		for ( uint32_t c = 0u; c < 4u; ++c ) materialUniforms.materialBaseColor[c] *= colorScale[c];
-	wired_gl_world_state_t *state = gl->worldState;
 	if ( !state || !state->valid || memcmp( &state->material, &materialUniforms, sizeof( materialUniforms ) ) ) {
 		gl->NamedBufferSubData( materialUniformBuffer, 0,
 			(glSizePtr_t)sizeof( materialUniforms ), &materialUniforms );
@@ -744,8 +753,11 @@ static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 		frontend->pbrEnabled && info->skyRadianceConsumer.ready
 			? &material->factors : NULL,
 		info->skyRadianceConsumer.previousToCurrentBlend, NULL, count ? &direct : NULL );
+	if ( !gl->worldState->valid || gl->worldState->cull != batch->cullMode ) {
+		ApplyCull( gl, batch->cullMode );
+		gl->worldState->cull = batch->cullMode;
+	}
 	gl->worldState->valid = qtrue;
-	ApplyCull( gl, batch->cullMode );
 	if ( binding ) {
 		uint64_t identity = binding->surfaceId
 			^ ( (uint64_t)binding->diffuseAuthority << 56u )
@@ -1701,6 +1713,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		}
 		/* The last distant material may disable depth writes. */
 		gl.DepthMask( 1u );
+		worldState.depthWrite = qtrue;
 		gl.Clear( GL_DEPTH_BUFFER_BIT_VALUE );
 		if ( !ApplyWorldView( &uniforms, &world )
 				|| !ApplyAtmosphere( &uniforms, frontend, info ) ) goto cleanup;

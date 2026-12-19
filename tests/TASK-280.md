@@ -331,6 +331,43 @@ load versus aim90h. Single runs cannot isolate the effect of each change.
 Repeat the aim90i PresentMon protocol with new output directories to
 check the 6 ms target for each input channel.
 
+### PresentMon baseline before renderer changes · aim90n
+
+Commit `270952bc3`, RTX 4070 Ti, arena1, 2560×1440 borderless, 250 FPS cap,
+`cl_motionPacing 1` and `cl_inputWake 1`. Each 90 s automated replay
+matched 4,400 movements and 176 primary presses to displayed frames.
+Both traces recorded 22,501 presents and zero drops. Times are in ms
+from SDL event to PresentMon display, excluding physical device delay
+and monitor response. The primary metric tracks the frame consuming
+the press, without checking the muzzle flash.
+
+| Renderer | Display FPS | Frame SD | Frame P95 / P99 / P99.9 / max | Motion mean / P95 / P99 | Press mean / P95 / P99 | ≥6 ms motion / press |
+|---|---:|---:|---:|---:|---:|---:|
+| Vulkan | 250.006 | 0.246 | 4.272 / 4.576 / 5.478 / 5.844 | 5.086 / 6.077 / 6.501 | 5.272 / 6.815 / 7.732 | 285 / 35 |
+| OpenGL | 250.009 | 0.228 | 4.253 / 4.566 / 5.388 / 5.691 | 4.870 / 5.772 / 6.041 | 4.890 / 6.176 / 6.713 | 64 / 9 |
+
+All four means passed the strict 6 ms gate. All four P99s missed it.
+Mean present-to-display time was 3.728 ms on Vulkan and 2.969 ms on
+OpenGL. Mean motion sample-to-present time was 1.290 and 1.866 ms,
+respectively. These are single runs with a small press tail.
+
+### Renderer and prediction follow-up
+
+Vulkan now indexes the Forward+ union by surface and entity and prefers
+cached coherent readback memory when available. OpenGL reuses blend,
+depth-write and cull state across consecutive world batches. With input
+wake enabled the ordinary predicted report wait is capped at 0.500 ms
+at 250 FPS, down from 1.333 ms. Early double polling remains unchanged.
+
+Fixed-time arena1 screenshots with four dynamic lights matched byte for
+byte before and after within each API. The Vulkan profile reported 1,321
+lit surfaces and 503 union entries. An isolated CPU comparison with
+1,321 synthetic inserts cycling over 503 surfaces took about 72 µs per
+union before and 4 µs after (250 iterations, Clang -O2). Surface order
+and sort keys matched, including separate instance and capacity cases.
+This microbenchmark excludes GPU and presentation time. Keep input
+wake opt-in pending a focused repeat of aim90n.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows

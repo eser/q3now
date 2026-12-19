@@ -349,9 +349,16 @@ ralVkAllocation_t *ralVk_AllocLogical( ralBackend_t *b, VkMemoryRequirements req
 			|| b->nextAllocationGeneration >= UINT64_MAX - 1u ) return NULL;
 	dedicatedBytes = (req.size + req.alignment - 1u) & ~(req.alignment - 1u);
 
+	// Strided CPU reads (e.g. lens visibility) are expensive on write-combined
+	// memory. Prefer cached readback without relaxing coherency requirements.
+	typeIndex = UINT32_MAX;
+	if ( memoryClass == RAL_ALLOCATION_READBACK )
+		typeIndex = ralVk_PickMemoryType( &b->memProps, req.memoryTypeBits,
+			want | VK_MEMORY_PROPERTY_HOST_CACHED_BIT );
+	if ( typeIndex == UINT32_MAX )
+		typeIndex = ralVk_PickMemoryType( &b->memProps, req.memoryTypeBits, want );
 	// LAZILY_ALLOCATED is a tile-GPU optimisation; fall back to DEVICE_LOCAL
 	// where it isn't offered.
-	typeIndex = ralVk_PickMemoryType( &b->memProps, req.memoryTypeBits, want );
 	if ( typeIndex == 0xFFFFFFFFu && ( want & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT ) ) {
 		want = ( want & ~VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT ) | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 		typeIndex = ralVk_PickMemoryType( &b->memProps, req.memoryTypeBits, want );

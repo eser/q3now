@@ -620,7 +620,7 @@ typedef struct {
 	struct litSurf_s	*litSurfs;
 	// Forward+ deduped lit-surface union — each surface lit by ANY light appears
 	// ONCE (the per-light litSurfs[] above has per-(surface,light) duplicates). Built
-	// in the per-light walk via the surf->fpFrameMark dedup; consumed once by the
+	// in the per-light walk using surface and entity keys, consumed once by the
 	// Forward+ lit pass (which sums the tile's lights per fragment). Reuses litSurf_t
 	// entries from a separate pool slice.
 	int			numFpUnionSurfs;
@@ -2728,6 +2728,7 @@ typedef struct {
 	drawSurf_t	drawSurfs[MAX_DRAWSURFS];
 #ifdef USE_PMLIGHT
 	litSurf_t	litSurfs[MAX_LITSURFS];
+	litSurf_t	*fpUnionBuckets[1024];
 	litSurf_t	fpUnionSurfs[MAX_LITSURFS];  // Forward+ deduped lit-surface union (each surface once)
 	dlight_t	dlights[MAX_REAL_DLIGHTS];
 #else

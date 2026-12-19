@@ -123,8 +123,12 @@ static inline int wired_motion_interval( wired_motion_clock_t *m, int period,
 	m->phase += step;
 	m->shift -= step;
 	--m->due;
-	if ( !m->shift && ( !m->due || (m->early && m->due == 1) ) )
-		m->grace = m->early ? period / 6 : period < 4500 ? period / 3 : 1500;
+	if ( !m->shift && ( !m->due || (m->early && m->due == 1) ) ) {
+		/* Wake mode already samples after the expected arrival. Limit the
+		 * extra wait on a missed prediction, especially when motion stops. */
+		m->grace = m->early ? period / 6 : m->sampleOffsetUs ? period / 8 :
+			period < 4500 ? period / 3 : 1500;
+	}
 	return requested + step;
 }
 #endif
