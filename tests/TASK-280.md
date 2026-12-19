@@ -1,6 +1,6 @@
 # TASK-280 · Native Windows presentation latency
 
-The [final Windows ABBA](#long-sparse-motion-abba--2026-12-19) met the
+The [50 Hz replay ABBA](#long-sparse-motion-abba--2026-12-19) met the
 6 ms mean and P99 goal in all four 600-second trials. The input clock
 starts at SDL motion and ends at the corresponding PresentMon display
 timestamp. Physical device and panel latency remain unmeasured.
@@ -17,6 +17,184 @@ settings and limitations at the time of each experiment.
 
 [Cross-platform RenderDoc profiling](TASK-280-renderdoc.md) tracks the
 per-pass performance and image-quality investigation separately.
+
+## Hitch and live input results · 2026-12-19
+
+Tested `9a55300b893b9d82e0a8b49929d01f94b26a5eca` in MSYS2 CLANG64
+Release. Rebuilt Wired, both renderer DLLs and the scheduler helper.
+The DLL hashes matched the isolated install in `build/rd280/install`.
+Used a temporary high-performance GPU preference on a byte copy of
+the client, RTX 4070 Ti, 2560 × 1440 borderless, 250 FPS, swap interval
+zero, synchronous Vulkan and native OpenGL. Frame admission and motion
+pacing were enabled. The new harness disables the per-frame shadow
+profile after loading. Historical runs include different logging costs.
+Times below are ms. A pass requires strictly less than 6 ms for the
+specified statistic. At least 100 matches are required to judge P99.
+
+### Historical Vulkan A2
+
+Reprocessed `build/longpace1/A2.log` with its JSON and CSV. Interval
+6,605 ran from 26.416509 to 26.484166 s (67.6573 ms). It was the only
+interval ≥8 ms. Present requests were 67.6865 ms apart. The preceding
+request completed on the GPU in 3.6458 ms with another 0.0392 ms to
+display. The following request completed in 2.3385 ms with zero extra
+display delay. The gap precedes that request. The old trace cannot
+distinguish CPU work, a blocking call or descheduling. No scheduler
+data from a later trial can establish the cause of this incident.
+
+### Short automated input checks
+
+Local `build/hitch01`, 10 s per run, all 15 focus checks passed per
+run. No dropped presents or frames ≥8 ms. Each rate used an eight-second
+burst. Send spacing is measured from QPC timestamps. Each moving frame
+contributes its latest SDL event. Counts compare observed moving frames
+with matched presents. There were no primary presses in these probes.
+
+| API | Pattern | FPS | Frame P95 | P99 | P99.9 | Max | Sends | Send spacing median / P95 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Vulkan | 125 Hz | 250.141 | 4.137 | 4.248 | 4.490 | 4.535 | 1,000 | 8.023 / 8.071 |
+| OpenGL | 125 Hz | 250.156 | 4.166 | 4.324 | 4.851 | 5.077 | 1,000 | 8.024 / 8.065 |
+| Vulkan | 500 Hz | 250.144 | 4.124 | 4.208 | 4.331 | 4.386 | 4,000 | 2.008 / 2.042 |
+| OpenGL | 500 Hz | 250.148 | 4.141 | 4.260 | 4.417 | 4.738 | 4,000 | 2.008 / 2.041 |
+| Vulkan | 1,000 Hz | 250.144 | 4.146 | 4.300 | 4.568 | 4.735 | 8,000 | 1.016 / 1.198 |
+| OpenGL | 1,000 Hz | 250.144 | 4.147 | 4.304 | 4.619 | 4.784 | 8,000 | 1.015 / 1.203 |
+| Vulkan | Irregular | 250.012 | 4.113 | 4.252 | 5.401 | 5.475 | 320 | 18.062 / 69.129 |
+| OpenGL | Irregular | 249.997 | 4.158 | 4.285 | 5.379 | 5.925 | 320 | 18.179 / 68.888 |
+
+| API | Pattern | Observed / matched | SDL → display mean | P95 | P99 | P99.9 | Mean goal | P99 goal |
+|---|---|---:|---:|---:|---:|---:|---|---|
+| Vulkan | 125 Hz | 1,000 / 1,000 | 5.376 | 6.163 | 6.401 | 6.546 | Pass | Fail |
+| OpenGL | 125 Hz | 1,000 / 1,000 | 8.181 | 9.221 | 9.415 | 9.525 | Fail | Fail |
+| Vulkan | 500 Hz | 1,962 / 1,962 | 5.420 | 6.261 | 6.447 | 6.801 | Pass | Fail |
+| OpenGL | 500 Hz | 1,976 / 1,976 | 5.457 | 7.161 | 7.395 | 7.702 | Pass | Fail |
+| Vulkan | 1,000 Hz | 1,998 / 1,998 | 5.192 | 6.224 | 6.476 | 6.754 | Pass | Fail |
+| OpenGL | 1,000 Hz | 2,000 / 2,000 | 5.065 | 6.196 | 6.435 | 6.611 | Pass | Fail |
+| Vulkan | Irregular | 320 / 320 | 6.765 | 8.483 | 8.948 | 9.126 | Fail | Fail |
+| OpenGL | Irregular | 320 / 320 | 6.801 | 8.571 | 8.970 | 9.258 | Fail | Fail |
+
+At 125 Hz the mean SDL age at sampling was 0.732 ms on Vulkan and
+3.533 ms on OpenGL. The 2.801 ms age difference accounts for almost
+the entire 2.805 ms mean latency gap. At 250 FPS, 8 ms is two frames.
+`wired_motion_interval` requires at least three, so a two-frame stream
+can retain its initial phase. Vary the starting phase before attributing
+this difference to the backend. On irregular motion, sampling age
+averaged 2.080 / 2.202 ms and rose to 3.887 / 3.775 ms among events at
+or above P99 (Vulkan / OpenGL). The post-GPU delay averaged just
+0.031 / 0.032 ms. Investigate event polling and command timing first.
+
+### Focused live-input ABBA
+
+Local `build/hitch02/live-abba`. Four 600 s windows with normal spawn
+and simulation, HUD and weapon visible, no injected movement. Verified
+`bind MOUSE1 "+attack"` in the isolated profile. Physical report rate
+unknown. Each trial passed 755 focus checks and used one DXGI swapchain.
+The client logs and raw CSVs give the following results. Counts are
+observed / matched. Primary requires both a left press and a new attack
+command at sampling time.
+
+| Trial | Render FPS | Displayed FPS | Frame P95 | P99 | P99.9 | Max | ≥8/16/32 ms | Drops | Motion | Primary |
+|---|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| A1 Vulkan | 250.003 | 249.870 | 4.138 | 4.249 | 4.527 | 7.526 | 0/0/0 | 80 | 0/0 | 0/0 |
+| B1 OpenGL | 250.001 | 249.825 | 4.146 | 4.298 | 4.626 | 5.809 | 0/0/0 | 105 | 0/0 | 0/0 |
+| B2 OpenGL | 250.001 | 249.866 | 4.137 | 4.282 | 4.558 | 5.594 | 0/0/0 | 80 | 6/6 | 0/0 |
+| A2 Vulkan | 250.001 | 250.001 | 4.122 | 4.228 | 4.464 | 6.314 | 0/0/0 | 0 | 0/0 | 0/0 |
+
+Only B2 had motion samples, all within 0.51 s near 440 s. Mean
+8.139 ms failed the goal (2.015 SDL age + 2.086 sample to present +
+4.038 present to display). The empirical P95/P99/P99.9 were all the
+maximum, 9.725 ms. P99 goal unscored with six samples. All other motion
+goals and every firing goal are unavailable. The live ABBA establishes
+frame timing only. There is insufficient evidence to compare physical
+input latency or determine how many shots were attempted.
+
+#### Work at the cap
+
+Full-trace stage means include the harness tail. Render is CPU elapsed
+through submission. Vulkan slot and acquire are inside render. Present
+is CPU time to renderer return. ETW columns use the 600 s display window.
+
+| Trial | Limiter | Server | Render | Slot / acquire | Present | Present → GPU complete | GPU complete → display |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A1 Vulkan | 2.468 | 0.037 | 1.425 | 0.005 / 0.003 | 0.045 | 3.392 | 0.026 |
+| B1 OpenGL | 1.744 | 0.036 | 1.888 | — | 0.305 | 4.074 | 0.010 |
+| B2 OpenGL | 1.737 | 0.036 | 1.893 | — | 0.307 | 4.070 | 0.010 |
+| A2 Vulkan | 2.444 | 0.037 | 1.447 | 0.005 / 0.003 | 0.046 | 3.400 | 0.026 |
+
+- OpenGL spent about 0.45 ms more in render and 0.26 ms more in the
+  CPU present stage. Compare the HUD and weapon passes in a fixed-view
+  capture. Vulkan slot waits and acquire were small on this workload.
+- The 265 drops cluster in A1 at 145.58–147.83 s, B1 at 352.96–355.89 s
+  and B2 at 562.44–564.60 s. All stayed in hardware independent flip.
+  During each cluster, mean request spacing stayed at 4.000 ms while
+  displayed spacing rose to 4.65–4.69 ms. Mean GPU-active time changed
+  by less than 0.03 ms versus the preceding three seconds. Check display
+  cadence and flip behavior separately from CPU hitches.
+- Each Vulkan log contains 153,796 pairs of temporal resolve and history
+  messages (about 120 MB per log versus 2.3 MB on OpenGL). The harness
+  enables `renderer.ral` info. Compare with that channel reduced after
+  startup, retaining the initial cache evidence. The measurements do
+  not establish that logging caused the historical A2 stall.
+
+### Separate scheduler ETW
+
+The 10 s Vulkan preflight in `build/hitch01/kernel-probe` ran at
+250.070 FPS (frame P95/P99/P99.9 4.141/4.289/4.558, max 4.599).
+It recorded 67 paired switch spans in the measured window. The longest
+was 0.074 ms. The helper reported no event loss in the preflight or any
+long run. No trace overflow was reported.
+
+Local `build/hitch02/kernel-abba` used a separate system ETW session
+per 600 s trial with the automated 50 Hz phase sweep. The camera,
+simulation, draw settings and input differ from the live ABBA. Keep
+these results separate. All four trials passed 755 focus checks each,
+with zero dropped presents and zero intervals ≥8, ≥16 or ≥32 ms.
+
+| Trial | Render FPS | Displayed FPS | Frame P95 | P99 | P99.9 | Max | Render CPU | Present CPU |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A1 Vulkan | 250.001 | 250.002 | 4.133 | 4.290 | 4.636 | 5.341 | 1.069 | 0.044 |
+| B1 OpenGL | 250.001 | 250.000 | 4.157 | 4.312 | 4.723 | 5.486 | 1.446 | 0.296 |
+| B2 OpenGL | 250.001 | 250.000 | 4.177 | 4.343 | 4.736 | 5.594 | 1.455 | 0.296 |
+| A2 Vulkan | 250.001 | 250.002 | 4.131 | 4.287 | 4.594 | 5.432 | 1.052 | 0.044 |
+
+| Trial | Motion observed / matched | SDL → display mean | P95 | P99 | P99.9 | ≥6 ms | Mean goal | P99 goal |
+|---|---:|---:|---:|---:|---:|---:|---|---|
+| A1 Vulkan | 4,000 / 4,000 | 4.750 | 5.465 | 5.746 | 8.596 | 17 | Pass | Pass |
+| B1 OpenGL | 4,000 / 4,000 | 4.703 | 5.468 | 5.703 | 6.500 | 8 | Pass | Pass |
+| B2 OpenGL | 4,000 / 4,000 | 4.785 | 5.499 | 5.867 | 8.878 | 33 | Pass | Pass |
+| A2 Vulkan | 4,000 / 4,000 | 4.750 | 5.436 | 5.705 | 8.973 | 18 | Pass | Pass |
+
+Recomputed means and nearest-rank P99 from SDL timestamps and raw
+PresentMon rows. All 16,000 matches reproduced. No firing input was
+scheduled. A1 to A2 motion P99 fell 0.041 ms. B1 to B2 rose 0.164 ms.
+The 50 Hz result does not generalize to the other rates or live aim.
+
+The table includes only switch-out/in pairs inside the measurement
+window. Ready time runs from the first observed wake to the switch in.
+Spans without a ready event are unknown and excluded from ready totals.
+The maxima can refer to different spans. No individual hitch reached the
+threshold for a per-hitch scheduler join.
+
+| Trial | Paired spans | With ready | Off CPU total / max | Observed ready total / max | Hard faults | Disk reads / writes |
+|---|---:|---:|---:|---:|---:|---:|
+| A1 Vulkan | 3,728 | 913 | 44.146 / 0.9552 | 6.206 / 0.0312 | 424 | 0 / 0 |
+| B1 OpenGL | 11,259 | 6,075 | 116.300 / 0.4598 | 35.983 / 0.0550 | 8 | 0 / 0 |
+| B2 OpenGL | 10,583 | 5,542 | 103.052 / 0.1677 | 33.189 / 0.0444 | 8 | 0 / 0 |
+| A2 Vulkan | 3,753 | 905 | 43.738 / 0.8188 | 6.123 / 0.0268 | 429 | 0 / 0 |
+
+OpenGL had more switches and observed ready time. Even the largest
+observed ready delay was only 0.055 ms. Vulkan had more hard-fault
+markers, with no 8 ms hitch. Aligning the scheduler QPCs with the first
+subsequent timestamped log line uncovered a repeatable pattern. The
+median interval between faults was 1.40 s on Vulkan and 71.20 s on
+OpenGL, but the median log growth was approximately 256 KiB on both
+(262,189 / 263,090 / 263,098 / 262,180 bytes in ABBA order). Test the
+logging hypothesis by reducing temporal output while keeping ETW and
+the scene fixed. The helper captures no filenames or stacks. These
+correlations cannot explain the old 67.6573 ms gap.
+
+Repeat the live input check with verified motion and
+isolated presses before comparing firing or drawing conclusions about
+device rate. Hold the view fixed when testing logging and HUD costs.
 
 ## Hitch and live input checks
 
