@@ -406,6 +406,80 @@ ABBA command below, check A1 and A2 separately for Vulkan and B1 and
 B2 for OpenGL. Require both input channels to pass in every run on
 the same GPU, with the 250 FPS cap and valid display timestamps.
 
+### Automated aim ABBA · aim90s · 29a39aebf
+
+RTX 4070 Ti, 2560×1440, 250 FPS cap, input wake and motion pacing on.
+Each 90 s run matched all 4,400 SDL movements and 176 presses to 22,501
+PresentMon presents. The four runs had zero drops and zero frame
+intervals ≥8 ms. Latencies below are SDL-to-display mean / P95 / P99
+in ms. The frame distribution uses client intervals.
+
+| Run | API | Display FPS | Motion | Primary | ≥6 ms motion / primary | Frame SD / P99 / P99.9 |
+|---|---|---:|---:|---:|---:|---:|
+| A1 | Vulkan | 250.007 | 4.837 / 5.780 / 6.192 | 4.925 / 6.333 / 7.202 | 87 / 21 | 0.220 / 4.552 / 5.021 |
+| B1 | OpenGL | 250.003 | 4.685 / 5.579 / 5.856 | 4.651 / 5.711 / 6.231 | 20 / 2 | 0.220 / 4.577 / 5.033 |
+| B2 | OpenGL | 250.003 | 4.683 / 5.569 / 5.794 | 4.650 / 5.579 / 6.062 | 14 / 2 | 0.215 / 4.573 / 4.962 |
+| A2 | Vulkan | 250.002 | 4.856 / 5.793 / 6.116 | 4.959 / 6.341 / 6.807 | 83 / 24 | 0.214 / 4.508 / 5.025 |
+
+All means passed. Only OpenGL motion met the strict 6 ms P99 target in
+both runs. Of the 45 late Vulkan presses, 35 were in the replay phase
+with a press scheduled 1 ms after motion. On OpenGL, the four late
+presses spent 1.74–2.09 ms waiting for client sampling. With 176 presses
+the nearest-rank P99 is the second largest observation.
+
+### Wake timing and contiguous OpenGL draws
+
+The first 26 s client-only probe (wake26t) lowered the press and motion
+floors to 1.333 and 1.600 ms. Vulkan motion sampling P99 was 1.489 ms
+and frame SD was 0.272 ms. Reverted the global change. The next probe
+(wake26u) gave only the first movement after a pause of over 100 ms the
+button budget. A busy slot at limiter entry gets one nonblocking recheck
+when real input arrives, provided GPU admission did not extend the wait.
+Vulkan sample P99 was 1.200 ms and frame SD 0.239 ms. Each API had
+1,200 movements and 48 presses per short probe. Use the focused ETW
+runs below for display latency.
+
+OpenGL combines adjacent triangle index ranges while their draw state
+is unchanged. A fixed-time four-light arena1 screenshot matched the
+previous DLL byte for byte. The fake GL test checks consecutive ranges,
+a depth-write change and native versus logical draw accounting.
+
+The following trials repeat aim90s on the same RTX with the same replay
+and cap. All times are in ms. Compare P99 per run, without pooling
+presses across repeats.
+
+| Trial | Run | Display FPS | Motion mean / P95 / P99 | Primary mean / P95 / P99 | ≥6 ms motion / primary | Frame SD / P99 / P99.9 |
+|---|---|---:|---:|---:|---:|---:|
+| aim90u | Vulkan A1 | 250.006 | 4.875 / 5.836 / 6.376 | 5.067 / 6.355 / 6.986 | 123 / 22 | 0.238 / 4.589 / 5.133 |
+| aim90u | OpenGL B1 | 250.006 | 4.682 / 5.581 / 5.848 | 4.582 / 5.734 / 6.461 | 21 / 3 | 0.218 / 4.598 / 5.022 |
+| aim90u | OpenGL B2 | 250.005 | 4.684 / 5.554 / 5.802 | 4.709 / 5.604 / 6.527 | 5 / 5 | 0.213 / 4.580 / 5.018 |
+| aim90u | Vulkan A2 | 250.004 | 4.859 / 5.863 / 6.305 | 4.978 / 6.377 / 6.848 | 114 / 22 | 0.227 / 4.547 / 5.137 |
+| aim90v | Vulkan A1 | 250.007 | 4.891 / 5.827 / 6.102 | 4.849 / 5.805 / 6.849 | 94 / 7 | 0.197 / 4.498 / 4.938 |
+| aim90v | OpenGL B1 | 250.001 | 4.562 / 5.524 / 5.770 | 4.480 / 5.519 / 5.977 | 8 / 1 | 0.268 / 4.542 / 4.876 |
+| aim90v | OpenGL B2 | 250.002 | 4.582 / 5.537 / 5.796 | 4.506 / 5.455 / 5.971 | 8 / 1 | 0.268 / 4.549 / 4.857 |
+| aim90v | Vulkan A2 | 250.006 | 4.875 / 5.800 / 6.041 | 4.972 / 5.949 / 7.085 | 62 / 7 | 0.204 / 4.516 / 4.954 |
+
+In aim90u Vulkan A1/A2, when consecutive presents were 1.50 to <1.75 ms
+apart, the preceding present took 5.347/5.289 ms to display on average
+(63/60 pairs). At 2.00 to <2.25 ms apart this fell to 4.276/4.205 ms
+(26/21 pairs). This association motivated testing a 2 ms minimum
+interval for Vulkan presses. OpenGL retained the 1.6 ms press floor
+and tested a 0.375 ms target after predicted motion instead of 0.125 ms.
+The limiter can still release early on actual input.
+
+All eight 90 s trials matched all 4,400 movements and 176 presses per
+row to 22,501 presents each. No drops or intervals ≥8 ms. Independently
+checked the raw SDL/QPC and PresentMon CSV joins. All means passed.
+In aim90v, OpenGL met both P99 goals twice, with only one press ≥6 ms
+per trial. Frame SD increased by about 0.05 ms on OpenGL even though
+frame P99 and P99.9 fell. Vulkan press exceedances fell from 22 to 7
+per trial and frame SD improved. Both Vulkan P99s still missed the goal.
+The press tail is sensitive to individual samples, so keep input wake
+opt-in and retain per-run results. A Vulkan-only follow-up (aim90w)
+with the wider OpenGL phase offset did not start because Windows
+elevation was cancelled. Reverted that unmeasured change and retained
+the aim90v settings.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows

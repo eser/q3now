@@ -221,6 +221,7 @@ typedef struct wired_gl_world_state {
 	productDrawUniforms_t draw;
 	productMaterialUniforms_t material;
 	glName_t textures[5];
+	uint32_t firstIndex, indexCount, joined;
 	/* The frontend light array is immutable for this lowering call. */
 	const renderLightCommand_t *lightKeys[16];
 	wiredSurfaceLight_t packedLights[16];
@@ -230,9 +231,20 @@ typedef struct wired_gl_world_state {
 	qboolean valid;
 } wired_gl_world_state_t;
 
+/* A pending range uses the current VAO, program, raster state, textures
+ * and uniform buffers. Flush before changing any of them. */
+static void wired_gl_flush_world( const worldDispatch_t *gl ) {
+	wired_gl_world_state_t *state = gl->worldState;
+	if ( !state || !state->indexCount ) return;
+	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)state->indexCount,
+		GL_UNSIGNED_INT_VALUE, (const void *)( (uintptr_t)state->firstIndex * sizeof( uint32_t ) ) );
+	state->indexCount = 0;
+}
+
 static void wired_gl_world_texture( const worldDispatch_t *gl, unsigned unit, glName_t texture ) {
 	wired_gl_world_state_t *state = gl->worldState;
 	if ( !state->valid || state->textures[unit] != texture ) {
+		wired_gl_flush_world( gl );
 		gl->BindTextureUnit( unit, texture );
 		state->textures[unit] = texture;
 	}
@@ -389,6 +401,8 @@ static void ApplyRaster( const worldDispatch_t *gl, glName_t uniformBuffer,
 	materialUniforms.beam.flags[3] = alpha == RENDER_ALPHA_BLEND || alpha == RENDER_ALPHA_ALPHA_ADDITIVE
 		|| alpha == RENDER_ALPHA_ADDITIVE ? 1u : 0u;
 	wired_gl_world_state_t *state = gl->worldState;
+	if ( state && state->valid && ( state->alpha != alpha || state->depthWrite != depthWrite ) )
+		wired_gl_flush_world( gl );
 	if ( !state ) gl->Disable( GL_CULL_FACE_VALUE );
 	if ( !state || !state->valid || state->alpha != alpha ) {
 		if ( alpha == RENDER_ALPHA_BLEND ) {
@@ -459,11 +473,13 @@ static void ApplyRaster( const worldDispatch_t *gl, glName_t uniformBuffer,
 	if ( colorScale )
 		for ( uint32_t c = 0u; c < 4u; ++c ) materialUniforms.materialBaseColor[c] *= colorScale[c];
 	if ( !state || !state->valid || memcmp( &state->material, &materialUniforms, sizeof( materialUniforms ) ) ) {
+		if ( state ) wired_gl_flush_world( gl );
 		gl->NamedBufferSubData( materialUniformBuffer, 0,
 			(glSizePtr_t)sizeof( materialUniforms ), &materialUniforms );
 		if ( state ) state->material = materialUniforms;
 	}
 	if ( !state || !state->valid || memcmp( &state->draw, uniforms, sizeof( *uniforms ) ) ) {
+		if ( state ) wired_gl_flush_world( gl );
 		UploadProductDraw( gl, uniformBuffer, uniforms );
 		if ( state ) state->draw = *uniforms;
 	}
@@ -708,6 +724,7 @@ static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 	if ( !MaterialEmission( material, emissiveRadiance ) ) return qfalse;
 	if ( batch->sky ) {
 		/* The sky shader replaces the material block and texture units. */
+		wired_gl_flush_world( gl );
 		gl->worldState->valid = qfalse;
 		return DrawSkyBatch( gl, uniformBuffer, materialUniformBuffer,
 			uniforms, frontend, textures, info, batch, material );
@@ -767,6 +784,7 @@ static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 			? &material->factors : NULL,
 		info->skyRadianceConsumer.previousToCurrentBlend, NULL, count ? &direct : NULL );
 	if ( !gl->worldState->valid || gl->worldState->cull != batch->cullMode ) {
+		wired_gl_flush_world( gl );
 		ApplyCull( gl, batch->cullMode );
 		gl->worldState->cull = batch->cullMode;
 	}
@@ -784,9 +802,15 @@ static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 		if ( !receipt->surfaceLightingBindingDigest )
 			receipt->surfaceLightingBindingDigest = 1u;
 	}
-	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)batch->indexCount,
-		GL_UNSIGNED_INT_VALUE, (const void *)(uintptr_t)( batch->firstIndex
-			* sizeof( uint32_t ) ) );
+	/* Only join complete triangles from adjacent index ranges. Logical
+	 * lighting receipts above still account for every source surface. */
+	if ( state->indexCount && ( state->indexCount % 3u ||
+			(uint64_t)state->firstIndex + state->indexCount != batch->firstIndex ||
+			(uint64_t)state->indexCount + batch->indexCount > INT32_MAX ) )
+		wired_gl_flush_world( gl );
+	if ( !state->indexCount ) state->firstIndex = batch->firstIndex;
+	else ++state->joined;
+	state->indexCount += batch->indexCount;
 	return qtrue;
 }
 
@@ -1724,6 +1748,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 					&distant->world.batches[source], &receipt ) ) goto cleanup;
 			receipt.distantWorldDrawCount++;
 		}
+		wired_gl_flush_world( &gl );
 		/* The last distant material may disable depth writes. */
 		gl.DepthMask( 1u );
 		worldState.depthWrite = qtrue;
@@ -1771,9 +1796,11 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 					goto cleanup;
 				}
 			}
+			wired_gl_flush_world( &gl );
 			if ( deferredSky ) gl.DepthRange( 0.0, 1.0 );
 		}
 	}
+	wired_gl_flush_world( &gl );
 	gl.worldState = NULL;
 	if ( effectVertexCount ) {
 		uint32_t firstIndex = 0u;
@@ -2097,7 +2124,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	receipt.nativeDrawCount = receipt.worldDrawCount + receipt.effectDrawCount
 		+ receipt.effectBeamStageDrawCount - receipt.effectBeamDrawCount
 		+ receipt.distantWorldDrawCount + receipt.entityDrawCount
-		+ receipt.uiDrawCount + receipt.weatherDrawCount;
+		+ receipt.uiDrawCount + receipt.weatherDrawCount - worldState.joined;
 	receipt.ready = qtrue;
 	if ( receipt.uploadedMaterialCount != plan->loweredMaterialCount
 			|| receipt.worldDrawCount + culledWorld != plan->loweredWorldBatchCount

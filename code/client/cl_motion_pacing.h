@@ -15,14 +15,20 @@ typedef struct {
 	int sampleOffsetUs, pendingUs;
 } wired_motion_clock_t;
 
-/* A button edge is not coalescible. Give it an earlier release point
- * than motion, without increasing the total outstanding time budget. */
-static inline int wired_input_wake_budget( int period, int interval, int carry, int primary ) {
+/* The faster release point is for latency-sensitive edges where the
+ * renderer can tolerate a shorter interval. Both share one carry cap. */
+static inline int wired_input_wake_budget( int period, int interval, int carry, int fastRelease ) {
 	if ( period < 2000 || period > 10000 || interval > period * 7 / 4 ) return 0;
-	const int minimum = primary ? period * 2 / 5 : period / 2;
+	const int minimum = fastRelease ? period * 2 / 5 : period / 2;
 	const int available = period * 3 / 4 - carry;
 	if ( interval <= minimum || available <= 0 ) return 0;
 	return interval - minimum < available ? interval - minimum : available;
+}
+
+/* The first movement after a pause has no forecast to align to. Give
+ * it the button budget once, retaining the normal floor during a stream. */
+static inline int wired_motion_resume( uint64_t frame, uint64_t last, int period ) {
+	return period > 0 && last && frame > last && frame - last > (uint64_t)(100000 / period);
 }
 
 /* Repay an early release in small steps. The regular limiter already

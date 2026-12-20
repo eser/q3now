@@ -237,6 +237,11 @@ static int test_motion_pacing( void ) {
 	CHECK( wired_input_wake_budget( 4000, 4000, 0, 1 ) == 2400 );
 	CHECK( wired_input_wake_budget( 4000, 4000, 1800, 1 ) == 1200 );
 	CHECK( wired_input_wake_budget( 4000, 4000, 3000, 1 ) == 0 );
+	CHECK( !wired_motion_resume( 100, 0, 4000 ) );
+	CHECK( !wired_motion_resume( 100, 75, 4000 ) );
+	CHECK( wired_motion_resume( 101, 75, 4000 ) );
+	CHECK( !wired_motion_resume( 99, 100, 4000 ) );
+	CHECK( !wired_motion_resume( 100, 10, 0 ) );
 	int carry = 0;
 	int total = wired_input_repay( 4000, 6000, &carry, 0 );
 	CHECK( total == 4400 && carry == 1600 );
@@ -264,6 +269,14 @@ static int test_motion_pacing( void ) {
 	CHECK( wired_input_repay( 4000, 4000, &carry, 0 ) == 4400 && carry == 1000 );
 	CHECK( wired_input_repay( 4000, 4000, &carry, 2 ) == 4500 && carry == 500 );
 	CHECK( wired_input_repay( 4000, 4000, &carry, 1 ) == 4500 && !carry );
+	/* A wider phase offset is spread over the available frames, with
+	 * no extra time charged after the predicted report. */
+	wired_motion_clock_t offset = { .previousNs = 10000000, .period = 4000,
+		.spacing = 4, .locked = 1, .sampleOffsetUs = 500 };
+	for ( int i = 0; i < 4; ++i )
+		CHECK( wired_motion_interval( &offset, 4000, 4000, 1, i ? 0 : 26000000, 75 ) == 4075 );
+	CHECK( offset.phase == 300 && offset.grace == 500 && !offset.due );
+	CHECK( wired_motion_interval( &offset, 4000, 4000, 1, 0, -1 ) == 4000 );
 	/* A confirmed four-frame cadence with 800 us of future repayment.
 	 * The adjusted phase is +125 us. Distribute the net -800 us once. */
 	wired_motion_clock_t paced = { .previousNs = 10000000, .period = 4000,

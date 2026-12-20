@@ -1631,6 +1631,18 @@ int main( void ) {
 			CHECK( culled.worldDrawCount == plan.loweredWorldBatchCount &&
 				uploads && s_surfaceLightUploads == before + uploads );
 		}
+		/* The fake driver records offsets without reading the index buffer.
+		 * Adjacent triangles share one draw until a state change splits them. */
+		pair[1].firstIndex = pair[0].firstIndex + pair[0].indexCount;
+		for ( int split = 0; split < 2; ++split ) {
+			if ( split ) pair[1].depthWrite = !pair[0].depthWrite;
+			s_gl.drawCount = s_firstDrawCount = 0;
+			CHECK( RalOpenGl_WorldLower( coreOwner, &core, &frontend, &submission,
+				&plan, &lowerInfo, &culled ) );
+			CHECK( culled.worldDrawCount == 2 && culled.nativeDrawCount == s_gl.drawCount );
+			CHECK( s_firstDraws[0].count == (split ? 3 : 6) );
+			if ( split ) CHECK( s_firstDraws[1].offset == 3 * sizeof(uint32_t) );
+		}
 		frontend.worldSnapshot.batchCount = plan.loweredWorldBatchCount = 1;
 		frontend.worldSnapshot.batches = saved;
 	}

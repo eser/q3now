@@ -294,11 +294,13 @@ static wired_ral_frame_t *activeFrame;
 static cvar_t *cl_motionPacing;
 static cvar_t *cl_inputWake;
 static int inputWakeUs, primaryWakeUs, inputCarryUs, inputPeriodUs;
-static qboolean inputWoke;
+static qboolean inputWoke, inputRecheckSlot;
 static uint64_t lastMotionFrame;
-#ifdef USE_RENDERER_DLOPEN
-static qboolean wired_motion_renderer;
-#endif
+static enum {
+	WIRED_MOTION_DEFAULT,
+	WIRED_MOTION_VULKAN,
+	WIRED_MOTION_OPENGL
+} wired_motion_renderer;
 static wired_motion_clock_t motionClock;
 static uint64_t motionEventNs;
 static int motionAgeUs;
@@ -318,6 +320,16 @@ int wired_client_input_wake( int remainingUs ) {
 	if ( !wired_primary_pending() && ( !inputWakeUs || remainingUs > inputWakeUs ||
 			activeFrame->id - lastMotionFrame < 3 ||
 			(!clientActiveApp->cl.mouseDx[index] && !clientActiveApp->cl.mouseDy[index]) ) ) return 0;
+	/* A slot that was busy at limiter entry may have retired by the
+	 * time input arrives. Check once, never wait or poll in a loop. */
+	if ( inputRecheckSlot ) {
+		uint32_t delay = 0, cadence = 0;
+		inputRecheckSlot = qfalse;
+		if ( !cls.rendererStarted || !re.FrameBacklog || re.FrameBacklog( &delay, &cadence ) != 0 ) {
+			inputWakeUs = primaryWakeUs = 0;
+			return 0;
+		}
+	}
 	if ( remainingUs > 0 ) inputWoke = qtrue;
 	return 1;
 }
@@ -376,22 +388,33 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 		cadenceUs, interactive );
 	activeFrame->deferredUs = base - intervalUs;
 #ifdef _WIN32
-	const int eligible =
+	const int unadjusted =
 #ifdef USE_RENDERER_DLOPEN
 		wired_motion_renderer &&
 #endif
-		interactive && backlog == 0 && paced == intervalUs;
-	const int wake = eligible && wakeEnabled;
+		interactive && paced == intervalUs;
+	const int eligible = unadjusted && backlog == 0;
+	/* Never shorten a delay added by GPU admission, even if the slot
+	 * becomes available afterwards. Unknown backlog stays ineligible. */
+	inputRecheckSlot = wakeEnabled && unadjusted && backlog > 0;
+	const int wake = wakeEnabled && (eligible || inputRecheckSlot);
 	/* Keep the sample just behind the established device phase. Sampling
 	 * before it on intervening frames can leave a button queued throughout
 	 * rendering, even when the following motion report is on time. */
-	motionClock.sampleOffsetUs = wake ? periodUs / 16 : 0;
+	motionClock.sampleOffsetUs = wake && eligible ? periodUs / (wired_motion_renderer == WIRED_MOTION_OPENGL ? 8 : 16) : 0;
 	motionClock.pendingUs = inputCarryUs;
 	const int adjusted = wired_motion_interval( &motionClock, periodUs, paced,
 		eligible && cl_motionPacing && cl_motionPacing->integer, motionEventNs, motionAgeUs );
 	/* Do not shorten an admission delay when the GPU is backed up. */
-	inputWakeUs = wake ? wired_input_wake_budget( periodUs, adjusted, inputCarryUs, 0 ) : 0;
-	primaryWakeUs = wake ? wired_input_wake_budget( periodUs, adjusted, inputCarryUs, 1 ) : 0;
+	inputWakeUs = primaryWakeUs = 0;
+	if ( wake ) {
+		/* On Vulkan, tightly paired submits can delay both displays.
+		 * Keep the half-period floor used for motion even on a press. */
+		primaryWakeUs = wired_input_wake_budget( periodUs, adjusted, inputCarryUs,
+			wired_motion_renderer != WIRED_MOTION_VULKAN );
+		inputWakeUs = wired_motion_resume( activeFrame->id, lastMotionFrame, periodUs )
+			? primaryWakeUs : wired_input_wake_budget( periodUs, adjusted, inputCarryUs, 0 );
+	}
 	motionEventNs = 0;
 	return adjusted;
 #else
@@ -5131,8 +5154,8 @@ static void CL_InitRef( void ) {
 
 	s_cl_renderer_mod = cl_renderer->modificationCount;
 #ifdef _WIN32
-	wired_motion_renderer = !Q_stricmp( cl_renderer->string, "vulkan" ) ||
-		!Q_stricmp( cl_renderer->string, "opengl" );
+	wired_motion_renderer = !Q_stricmp( cl_renderer->string, "vulkan" ) ? WIRED_MOTION_VULKAN :
+		!Q_stricmp( cl_renderer->string, "opengl" ) ? WIRED_MOTION_OPENGL : WIRED_MOTION_DEFAULT;
 #endif
 #endif
 
