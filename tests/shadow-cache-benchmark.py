@@ -134,6 +134,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         if sys.platform == 'win32':
             settings['cl_motionPacing'] = int(args.motion_pacing)
             commands.insert(0, f'set cl_inputWake {int(args.input_wake)}')
+            commands.insert(0, f'set cl_inputWakeSpread {int(args.input_wake_spread)}')
         # Keep each exec below the engine command buffer limit.
         loop = base / f'{token}_loop.cfg'
         motion = [f'set r_dlightShadowTestHeight {40+8*abs(i%50-25)}; wait 1' for i in range(500)]
@@ -427,6 +428,8 @@ if __name__ == '__main__':
     parser.add_argument('--kernel-etw', type=Path, help='Optional hitch_etw.exe helper for separate scheduler diagnostic runs')
     parser.add_argument('--motion-pacing', action='store_true', help='Enable Windows sparse mouse frame pacing')
     parser.add_argument('--input-wake', action='store_true', help='Test early frame release on Mouse1 and sparse motion')
+    parser.add_argument('--input-wake-spread', action='store_true',
+                        help='Experiment with spreading motion recovery across frames')
     parser.add_argument('--vk-split-present', type=int, choices=(0, 1), default=1,
                         help='Vulkan aim probe: submit the scene and present together (0) or separately (1)')
     args = parser.parse_args()
@@ -435,6 +438,8 @@ if __name__ == '__main__':
     args.aim_seconds = args.aim_seconds or 90
     if not args.vk_split_present and (not args.aim_fire or args.renderer != 'vulkan' or args.renderer_abba):
         parser.error('--vk-split-present 0 requires a standalone Vulkan --aim-fire probe')
+    if args.input_wake_spread and not (args.input_wake and args.motion_pacing):
+        parser.error('--input-wake-spread requires --input-wake and --motion-pacing')
     if args.input_wake and not (args.aim_fire or args.live_input):
         parser.error('--input-wake requires --aim-fire or --live-input')
     if args.aim_fire and (sys.platform != 'win32' or args.live_input or args.replay_mouse
@@ -487,6 +492,7 @@ if __name__ == '__main__':
             result = measure(args, 2, label, 1)
             result['motion_pacing'] = args.motion_pacing
             result['input_wake'] = args.input_wake
+            result['input_wake_spread'] = args.input_wake_spread
             if args.renderer == 'vulkan':
                 result['vk_split_present'] = args.vk_split_present
             result['live_input'] = args.live_input

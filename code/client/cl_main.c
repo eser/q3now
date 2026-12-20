@@ -292,7 +292,7 @@ static wired_ral_frame_timeline_t frameTimeline;
 static wired_ral_frame_t *activeFrame;
 #ifdef _WIN32
 static cvar_t *cl_motionPacing;
-static cvar_t *cl_inputWake;
+static cvar_t *cl_inputWake, *cl_inputWakeSpread;
 static int inputWakeUs, primaryWakeUs, inputCarryUs, inputPeriodUs;
 static qboolean inputWoke, inputRecheckSlot;
 static uint64_t lastMotionFrame;
@@ -371,6 +371,7 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	/* Repay an earlier release before the GPU admission decision. A busy
 	 * slot prevents new borrowing but must not concentrate all outstanding
 	 * time in one frame. Admission can still extend the resulting delay. */
+	const int spread = cl_inputWakeSpread && cl_inputWakeSpread->integer;
 	const int wakeEnabled = interactive && cl_inputWake && cl_inputWake->integer &&
 		periodUs >= 2000 && periodUs <= 10000;
 	if ( !wakeEnabled || inputPeriodUs != periodUs ) {
@@ -379,9 +380,9 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 		const int locked = backlog == 0 && motionClock.locked &&
 			cl_motionPacing && cl_motionPacing->integer;
 		const int due = locked && !motionEventNs ? motionClock.due : 0;
-		const int intervals = locked && wired_motion_renderer == WIRED_MOTION_VULKAN
+		const int intervals = locked && ( spread || wired_motion_renderer == WIRED_MOTION_VULKAN )
 			? (motionEventNs ? motionClock.spacing : due) - 1 : 0;
-		intervalUs = wired_motion_repay( periodUs, intervalUs, &inputCarryUs, due, intervals );
+		intervalUs = wired_motion_repay( periodUs, intervalUs, &inputCarryUs, due, intervals, spread );
 	}
 	inputWoke = qfalse;
 	inputPeriodUs = periodUs;
@@ -406,8 +407,10 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	 * rendering, even when the following motion report is on time. */
 	motionClock.sampleOffsetUs = 0;
 	if ( wake && eligible ) {
-		motionClock.sampleOffsetUs = wired_motion_renderer == WIRED_MOTION_OPENGL ? periodUs / 8 :
-			wired_motion_renderer == WIRED_MOTION_VULKAN ? 3 * periodUs / 32 : periodUs / 16;
+		if ( spread || wired_motion_renderer == WIRED_MOTION_VULKAN )
+			motionClock.sampleOffsetUs = 3 * periodUs / 32;
+		else
+			motionClock.sampleOffsetUs = wired_motion_renderer == WIRED_MOTION_OPENGL ? periodUs / 8 : periodUs / 16;
 	}
 	motionClock.pendingUs = inputCarryUs;
 	const int adjusted = wired_motion_interval( &motionClock, periodUs, paced,
@@ -6028,6 +6031,11 @@ void CL_Init( void ) {
 		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWake", "1", CVAR_TEMP,
 			"Allow primary presses and sparse motion to end the frame limiter wait early without GPU backlog." );
 		cl_inputWake = Cvar_Register( &desc );
+	}
+	{
+		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWakeSpread", "0", CVAR_TEMP,
+			"Experimentally spread cl_inputWake recovery across frames between regular motion reports." );
+		cl_inputWakeSpread = Cvar_Register( &desc );
 	}
 #endif
 

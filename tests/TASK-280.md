@@ -689,6 +689,81 @@ FPS results. Use `+set cl_inputWake 0` to opt out at launch. Keep the
 existing admission checks and 2–10 ms period gate. Recheck first-minute
 tails and frame pacing on other GPUs and display configurations.
 
+### Spreading early wake recovery · 2026-12-20
+
+Keep the eb174fd0e default. Windows Vulkan and OpenGL can opt into
+the pace90e policy with `+set cl_inputWakeSpread 1`. It reduced typical
+OpenGL frame variation but missed the primary latency goal in B1.
+The small Vulkan improvement in the local comparison did not repeat
+consistently with ETW. No candidate passed every gate. Re-run the
+90 s automatic ABBA command below with `--input-wake-spread` added
+to `--motion-pacing --input-wake`. The harness records the switch
+in each result. Both renderers started with wake on and spread off
+and accepted the toggle in a fresh launch.
+
+Spread applies the same recovery rule to both renderers. When the
+limiter has a stable motion forecast, divide the advance across the
+intervals before the next predicted report if each payment fits 10%
+of a period. The default checks the entire advance against 10% on
+Vulkan and uses the regular recovery path on OpenGL. At 250 FPS a
+900 µs advance can now be recovered in three 300 µs steps instead of
+400, 400 and 100. The carry cap, button floors and backlog checks
+remain unchanged. The prediction targets 250 µs after motion at 250 FPS,
+the existing Vulkan target. The OpenGL default is 375 µs.
+
+Focused 90 s controls without ETW, using the same RTX 4070 Ti, arena1
+and 4,400 moves / 176 presses per run. The baseline is eb174fd0e.
+Median step is the median absolute difference between consecutive frame
+intervals. The input columns end at client sampling. These are exploratory builds. The first candidate
+(pace90c) targeted only 125 µs after the report. It increased OpenGL
+primary sampling P99 and was discarded.
+
+| Build / API | FPS | Frame SD / median step ms | Frame P95 / P99 / P99.9 ms | Motion / primary sample P99 ms | Frames ≥5 ms |
+|---|---:|---:|---:|---:|---:|
+| pace90base Vulkan | 250.006 | 0.226 / 0.094 | 4.221 / 4.483 / 4.961 | 0.133 / 1.603 | 14 |
+| pace90c Vulkan | 250.006 | 0.221 / 0.056 | 4.234 / 4.560 / 5.038 | 0.128 / 1.578 | 34 |
+| pace90d Vulkan | 250.007 | 0.221 / 0.085 | 4.157 / 4.479 / 4.979 | 0.121 / 1.421 | 20 |
+| pace90base OpenGL | 250.004 | 0.273 / 0.216 | 4.357 / 4.557 / 4.900 | 0.125 / 1.495 | 11 |
+| pace90c OpenGL | 250.005 | 0.217 / 0.087 | 4.239 / 4.575 / 5.056 | 0.136 / 1.956 | 35 |
+| pace90d OpenGL | 250.005 | 0.221 / 0.114 | 4.193 / 4.515 / 4.893 | 0.123 / 1.387 | 4 |
+
+The second candidate (pace90d, repeated with PresentMon as pace90e)
+targeted 250 µs after predicted motion on both APIs. Its 90 s ABBA
+held 250 FPS with no drops or intervals ≥8 ms, but OpenGL B1 missed
+the primary P99 goal. Each run matched 176 presses and 4,400 moves
+except A1 with 4,397 moves. Do not use these as a guarantee of performance with the toggle enabled.
+
+| pace90e | Display FPS | Frame SD / P99 / P99.9 ms | Motion mean / P99 ms | Primary mean / P99 ms |
+|---|---:|---:|---:|---:|
+| Vulkan A1 | 250.005 | 0.231 / 4.549 / 4.984 | 4.054 / 5.266 | 4.053 / 5.212 |
+| OpenGL B1 | 250.003 | 0.218 / 4.504 / 4.895 | 4.561 / 5.717 | 4.574 / 6.104 |
+| OpenGL B2 | 250.009 | 0.223 / 4.532 / 4.873 | 4.574 / 5.762 | 4.508 / 5.849 |
+| Vulkan A2 | 250.006 | 0.227 / 4.492 / 4.981 | 4.412 / 5.756 | 4.263 / 5.679 |
+
+A further experiment (pace90g) varied the sampling offset with CPU
+handoff. Vulkan A1 reached 0.264 ms frame SD and motion / primary
+P99 of 6.286 / 7.619 ms. OpenGL B1 stopped at 32.742 s on the focus
+or deadline guard. Discarded that offset change.
+
+The last rejected variant (pace90k) restored the original offsets
+and front-loaded repayment when filtered CPU handoff exceeded 35%
+of the period. FPS held, but three runs missed both P99 goals. Display
+interval P99 was 6.23–6.26 ms in those runs and 5.22 ms in A2. No
+same-session control with the original binary was available because
+Windows elevation timed out. The traces do not isolate the cause.
+
+| pace90k | Display FPS | Frame SD / P99 / P99.9 ms | Motion mean / P99 ms | Primary mean / P99 ms |
+|---|---:|---:|---:|---:|
+| Vulkan A1 | 250.007 | 0.267 / 4.664 / 5.158 | 4.089 / 6.210 | 4.498 / 7.408 |
+| OpenGL B1 | 250.003 | 0.291 / 4.690 / 5.132 | 4.314 / 6.476 | 4.811 / 7.557 |
+| OpenGL B2 | 250.002 | 0.288 / 4.697 / 5.049 | 4.343 / 6.423 | 4.826 / 7.424 |
+| Vulkan A2 | 250.011 | 0.223 / 4.482 / 4.957 | 4.427 / 5.642 | 4.355 / 5.497 |
+
+Each complete ETW run used the RTX 4070 Ti and 22,501 presents with
+no drops or frame intervals ≥8 ms. The K runs matched all 176 presses
+and 4,400 moves except B2 with 4,392 moves. ETW results measure SDL
+to display of the command frame, excluding physical input latency.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows

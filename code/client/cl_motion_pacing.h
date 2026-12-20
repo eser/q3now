@@ -63,12 +63,17 @@ static inline int wired_input_repay( int period, int requested, int *carry, int 
  * predicted sample itself free of repayment. Larger advances retain
  * the bounded recovery path, as do unlocked and interrupted streams. */
 static inline int wired_motion_repay( int period, int requested, int *carry, int due,
-		int intervals ) {
+		int intervals, int spread ) {
 	const int debt = requested - period + *carry;
-	if ( intervals >= 2 && debt > 0 && debt <= period / 10 ) {
+	const int limit = spread ? period * 3 / 4 : period / 10;
+	if ( intervals >= 2 && debt > 0 && debt <= limit ) {
 		const int payment = ( debt + intervals - 1 ) / intervals;
-		*carry = debt - payment;
-		return period + payment;
+		/* Apply the step limit to each payment. A longer gap can absorb
+		 * a larger advance without increasing the maximum interval. */
+		if ( payment <= period / 10 ) {
+			*carry = debt - payment;
+			return period + payment;
+		}
 	}
 	return wired_input_repay( period, requested, carry, due );
 }

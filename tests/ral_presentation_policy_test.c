@@ -278,29 +278,41 @@ static int test_motion_pacing( void ) {
 	CHECK( wired_input_repay( 4000, 4000, &carry, 1 ) == 4500 && !carry );
 	/* Distribute a small motion advance over three intervals. Rounding
 	 * must conserve time even when the stream stops before the next event. */
-	CHECK( wired_motion_repay( 4000, 4201, &carry, 0, 3 ) == 4067 && carry == 134 );
-	CHECK( wired_motion_repay( 4000, 4001, &carry, 3, 2 ) == 4068 && carry == 67 );
-	CHECK( wired_motion_repay( 4000, 4000, &carry, 2, 1 ) == 4067 && !carry );
-	CHECK( wired_motion_repay( 4000, 4200, &carry, 0, 0 ) == 4200 && !carry );
-	CHECK( wired_motion_repay( 4000, 6000, &carry, 0, 3 ) == 4400 && carry == 1600 );
-	CHECK( wired_motion_repay( 4000, 4000, &carry, 2, 2 ) == 4800 && carry == 800 );
-	CHECK( wired_motion_repay( 4000, 4000, &carry, 1, 1 ) == 4800 && !carry );
+	CHECK( wired_motion_repay( 4000, 4201, &carry, 0, 3, 0 ) == 4067 && carry == 134 );
+	CHECK( wired_motion_repay( 4000, 4001, &carry, 3, 2, 0 ) == 4068 && carry == 67 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 2, 1, 0 ) == 4067 && !carry );
+	CHECK( wired_motion_repay( 4000, 4200, &carry, 0, 0, 0 ) == 4200 && !carry );
+	CHECK( wired_motion_repay( 4000, 6000, &carry, 0, 3, 0 ) == 4400 && carry == 1600 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 2, 2, 0 ) == 4800 && carry == 800 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 1, 1, 0 ) == 4800 && !carry );
 	/* Include non-integral divisions and interruptions. The sum of the
 	 * additional waits must equal the time borrowed, down to one us. */
 	for ( int slots = 2; slots <= 12; ++slots ) {
-		for ( int debt = 1; debt <= 400; ++debt ) {
+		for ( int debt = 1; debt <= 400 * slots && debt <= 3000; ++debt ) {
 			int extra = 0;
 			for ( int n = slots; n; --n ) {
 				int paid = wired_motion_repay( 4000, n == slots ? 4000 + debt : 4000,
-					&carry, n + 1, n );
+					&carry, n + 1, n, 1 );
 				CHECK( paid >= 4000 && paid <= 4000 + (debt + slots - 1) / slots );
 				extra += paid - 4000;
 			}
 			CHECK( extra == debt && !carry );
 		}
 	}
-	CHECK( wired_motion_repay( 4000, 4300, &carry, 0, 3 ) == 4100 );
-	CHECK( wired_motion_repay( 4000, 4000, &carry, 0, 0 ) == 4200 && !carry );
+	/* Preserve the default 400 us cutoff. The experiment instead
+	 * divides the same advance over the available intervals. */
+	CHECK( wired_motion_repay( 4000, 4900, &carry, 0, 3, 0 ) == 4400 && carry == 500 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 3, 2, 0 ) == 4400 && carry == 100 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 2, 1, 0 ) == 4100 && !carry );
+	/* 900 us fits three payments, but not two. Do not defer a larger
+	 * advance past the next report merely to satisfy the step limit. */
+	CHECK( wired_motion_repay( 4000, 4900, &carry, 0, 3, 1 ) == 4300 && carry == 600 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 3, 2, 1 ) == 4300 && carry == 300 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 2, 1, 1 ) == 4300 && !carry );
+	CHECK( wired_motion_repay( 4000, 4900, &carry, 2, 2, 1 ) == 4450 && carry == 450 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 1, 1, 1 ) == 4450 && !carry );
+	CHECK( wired_motion_repay( 4000, 4300, &carry, 0, 3, 1 ) == 4100 );
+	CHECK( wired_motion_repay( 4000, 4000, &carry, 0, 0, 1 ) == 4200 && !carry );
 	/* A wider phase offset is spread over the available frames, with
 	 * no extra time charged after the predicted report. */
 	wired_motion_clock_t offset = { .previousNs = 10000000, .period = 4000,

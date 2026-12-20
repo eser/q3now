@@ -289,12 +289,13 @@ class Evidence(unittest.TestCase):
                 frames = 23000 if seconds == 90 else 151000
                 options = ['--aim-fire', '--input-wake'] if aim else []
                 if seconds == 600:
-                    options += ['--aim-seconds', '600']
+                    options += ['--aim-seconds', '600', '--motion-pacing', '--input-wake-spread']
 
                 def launch(argv, stdout, **kwargs):
                     api = argv[argv.index('cl_renderer') + 1]
                     cfg = (base / argv[-1]).read_text()
                     self.assertIn('set com_maxfps 250', cfg)
+                    self.assertIn(f'set cl_inputWakeSpread {int(seconds == 600)}', cfg)
                     self.assertEqual(cfg.count('_loop.cfg'), 0 if aim else 302)
                     if aim:
                         self.assertIn(f'set com_perfTraceQuitFrames {frames}', cfg)
@@ -336,6 +337,7 @@ class Evidence(unittest.TestCase):
                     self.assertEqual((result['renderer'], result['r_asyncPresent']), (api, worker))
                     self.assertEqual(result['seconds'], seconds or 600)
                     self.assertEqual(result['input_wake'], aim)
+                    self.assertEqual(result['input_wake_spread'], seconds == 600)
                     self.assertIn('Test GPU', result['device'])
                     self.assertEqual(result['p999_ms'], 4)
                     self.assertEqual(result['frame_stddev_ms'], 0)
