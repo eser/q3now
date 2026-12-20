@@ -429,7 +429,7 @@ if __name__ == '__main__':
     parser.add_argument('--motion-pacing', action='store_true', help='Enable Windows sparse mouse frame pacing')
     parser.add_argument('--input-wake', action='store_true', help='Test early frame release on Mouse1 and sparse motion')
     parser.add_argument('--input-wake-spread', action='store_true',
-                        help='Experiment with spreading motion recovery across frames')
+                        help='Spread input wake recovery as in the Windows client (omitting this flag forces spread off)')
     parser.add_argument('--vk-split-present', type=int, choices=(0, 1), default=1,
                         help='Vulkan aim probe: submit the scene and present together (0) or separately (1)')
     args = parser.parse_args()

@@ -6033,8 +6033,8 @@ void CL_Init( void ) {
 		cl_inputWake = Cvar_Register( &desc );
 	}
 	{
-		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWakeSpread", "0", CVAR_TEMP,
-			"Experimentally spread cl_inputWake recovery across frames between regular motion reports." );
+		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWakeSpread", "1", CVAR_TEMP,
+			"With cl_inputWake and cl_motionPacing, spread recovery across frames between regular motion reports." );
 		cl_inputWakeSpread = Cvar_Register( &desc );
 	}
 #endif

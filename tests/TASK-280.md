@@ -1,4 +1,115 @@
-# TASK-280 · Native Windows presentation latency
+# TASK-280 · Input and presentation latency
+
+## Automatic aim and fire with spread enabled · 2026-12-20
+
+Windows now defaults to `cl_inputWakeSpread 1`. Fresh Vulkan and OpenGL
+launches confirmed the default and the runtime toggle after rebuilding.
+`cl_inputWake 0` disables early release and clears outstanding recovery.
+Leave wake enabled and set `cl_inputWakeSpread 0` to compare the previous
+recovery policy. Regular reports, motion pacing, frame admission and
+an empty renderer queue are needed for the distributed payments.
+Spread also changes OpenGL's target phase at 250 FPS from 375 to 250 µs.
+
+Build 5389a591d with the switches explicitly on, RTX 4070 Ti, 2560×1440,
+250 FPS cap, PresentMon 2.6.1. Raw local runs in `build/spread600a/abba`.
+Each 600 s trial matched 29,900 moves and 1,196 primary presses to
+150,001 presents. All 755 focus windows per trial passed, with zero
+drops and zero client intervals ≥8 ms. Recomputed SDL-to-display times
+from the replay schedule, SDL ages, QPC timestamps and PresentMon CSV.
+This measures synthetic input from SDL through the reported display
+event. It excludes physical device and panel delays.
+
+| Trial | Display FPS | Motion mean / P95 / P99 ms | Primary mean / P95 / P99 ms | Motion / primary ≥6 ms |
+|---|---:|---:|---:|---:|
+| Vulkan A1 | 250.0006 | 4.1827 / 5.0843 / 5.4056 | 4.0232 / 5.0443 / 5.4010 | 10 / 1 |
+| OpenGL B1 | 250.0013 | 4.2938 / 5.1876 / 5.4198 | 4.1517 / 5.1603 / 5.4527 | 11 / 1 |
+| OpenGL B2 | 250.0012 | 4.3005 / 5.2121 / 5.4312 | 4.1988 / 5.1880 / 5.5718 | 16 / 2 |
+| Vulkan A2 | 250.0012 | 4.2155 / 5.1038 / 5.4247 | 3.9969 / 4.9663 / 5.4104 | 9 / 1 |
+
+| Trial | Client SD / median step ms | Frame P95 / P99 / P99.9 / max ms | Worst minute P99 motion / primary ms |
+|---|---:|---:|---:|
+| Vulkan A1 | 0.2282 / 0.0896 | 4.1567 / 4.4982 / 4.9981 / 5.4671 | 5.7185 / 5.9304 |
+| OpenGL B1 | 0.2330 / 0.1135 | 4.2032 / 4.5696 / 4.9836 / 5.6338 | 5.6703 / 5.7441 |
+| OpenGL B2 | 0.2271 / 0.1058 | 4.1832 / 4.5371 / 4.9659 / 5.4825 | 5.7066 / 5.7191 |
+| Vulkan A2 | 0.2279 / 0.0906 | 4.1586 / 4.5006 / 4.9917 / 5.4841 | 5.6509 / 5.7728 |
+
+All eight trial P99s and all 80 one-minute P99s passed. The ABBA
+comparison varied the renderer with spread on throughout. It cannot
+isolate the effect of spread or guarantee the same result on other GPUs.
+Use the 600 s command in Hitch and live input checks to reproduce.
+Omitting `--input-wake-spread` explicitly selects the old control.
+
+## Follow-up · macOS validation and cvar consolidation
+
+The long-term goal is one user-facing input wake control wherever the
+same policy works. Keep the four switches independently testable until
+the macOS comparison below is complete. The Windows results alone do
+not establish a portable default. Earlier Mac trials used different
+input timestamps and cannot qualify this change.
+
+### macOS test plan · pending
+
+- [ ] Port the Windows-only wake and motion controls and automated aim
+  replay to macOS. Reuse the client pacing logic. Verify sparse movement,
+  isolated Mouse1 presses and releases, focus loss and clean cancellation.
+  The current Windows `--aim-fire` driver cannot run this test on Mac.
+- [ ] Record the build, Mac model, GPU, OS, power mode, drawable size,
+  refresh rate, sync mode and swapchain settings. Keep scene, HUD, weapon,
+  warmup and replay identical. Use a 250 FPS cap. Report client and
+  displayed FPS separately when the compositor limits presentation.
+- [ ] Start with focused 90 s runs on Metal and Vulkan via MoltenVK.
+  Check wake off, wake only, wake with motion pacing, then add spread.
+  Keep frame admission on for these comparisons. Test admission alone
+  and all controls off separately. Include 125/500/1000 Hz, irregular
+  movement and the first press after an idle period.
+- [ ] On each backend run four 600 s automatic aim and fire trials in
+  spread off/on/on/off order with wake and motion pacing on. Then run
+  Metal/MoltenVK/MoltenVK/Metal with the candidate policy enabled for
+  four more 600 s trials. Repeat the Windows comparison on the same
+  revision before removing any controls.
+- [ ] Require 250 FPS client throughput and **both mean and P99 below
+  6 ms** for motion and primary separately in every eligible trial.
+  Report one-minute P99s, counts at or above 6 ms, matched versus
+  scheduled events (29,900 moves and 1,196 presses per long trial),
+  drops, focus, frame SD, median step, P95/P99/P99.9, maximum and
+  intervals ≥8 ms. Reject lost focus or less than 95% coverage per
+  channel. Investigate regressions against the paired control before
+  promotion. Mark missing display evidence as unverified.
+
+### Requirements for every renderer
+
+- Keep input sampling, early release and bounded repayment in the client.
+  Report outstanding work through `FrameBacklog` without a blocking wait
+  before sampling. Unknown backlog must not grant an early release.
+  Preserve GPU admission delays, swapchain limits and the FPS budget.
+  Reset stale timing state on focus, renderer or swapchain changes.
+- Match SDL events to their own command, submitted frame and actual
+  presentation in a calibrated clock domain. Use Metal drawable
+  `presentedTime`, MoltenVK presentation IDs and actual times from
+  `VK_GOOGLE_display_timing` where available, or PresentMon on Windows.
+  Count dropped, unmatched and ambiguous samples separately. Never
+  substitute predicted display, GPU completion or submit time for display.
+  See [presentation timing](render-profile.md).
+- For other native backends, repeat the paired control and candidate
+  trials before adoption. For browser WebGPU preserve callback deadlines
+  and avoid blocking or spinning. Report only the stages that can be
+  measured. Select behavior by verified capabilities and queue state.
+
+### Consolidation after validation
+
+- [ ] Fold `cl_inputWakeSpread` into `cl_inputWake` first if the paired
+  tests pass. Check OpenGL's phase change separately from repayment.
+  Retain a diagnostic override for regression comparisons.
+- [ ] Fold `cl_motionPacing` into the same automatic policy only if its
+  independent use with wake off has no measurable advantage. Preserve
+  `cl_frameAdmission` as a separate GPU queue control while it benefits
+  workloads without mouse input. Test those workloads before considering
+  a single master switch.
+- [ ] Preserve the off path, migrate old configs and benchmark flags,
+  and record effective settings in results. Verify fresh launches and
+  runtime toggles on Windows and macOS before retiring legacy names.
+
+## Earlier sparse motion summary
 
 The [50 Hz replay ABBA](#long-sparse-motion-abba--2026-12-19) met the
 6 ms mean and P99 goal in all four 600-second trials. The input clock
@@ -691,7 +802,7 @@ tails and frame pacing on other GPUs and display configurations.
 
 ### Spreading early wake recovery · 2026-12-20
 
-Keep the eb174fd0e default. Windows Vulkan and OpenGL can opt into
+At this stage Windows Vulkan and OpenGL could opt into
 the pace90e policy with `+set cl_inputWakeSpread 1`. It reduced typical
 OpenGL frame variation but missed the primary latency goal in B1.
 The small Vulkan improvement in the local comparison did not repeat
@@ -902,9 +1013,9 @@ foreach ($api in 'vulkan','opengl') {
     if ($LASTEXITCODE) { throw "Check $api aim and fire coverage" }
 }
 # Four 90 s automatic trials, synchronous Vulkan / OpenGL / OpenGL / Vulkan
-py -3 @clientArgs build/aim-abba @options --renderer-abba --aim-fire --input-wake
+py -3 @clientArgs build/aim-abba @options --renderer-abba --aim-fire --input-wake --input-wake-spread
 # Four 600 s automatic trials with the same input pattern
-py -3 @clientArgs build/aim-600 @options --renderer-abba --aim-fire --aim-seconds 600 --input-wake
+py -3 @clientArgs build/aim-600 @options --renderer-abba --aim-fire --aim-seconds 600 --input-wake --input-wake-spread
 # Optional physical mouse comparison
 py -3 @clientArgs build/live-abba @options --renderer-abba --live-input
 ```
