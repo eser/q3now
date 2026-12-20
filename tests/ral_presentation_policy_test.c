@@ -104,6 +104,19 @@ static int test_cadence( void ) {
 }
 
 static int test_frame_pressure( void ) {
+	{
+		wired_ral_frame_pressure_t burst = { 0 };
+		wired_ral_frame_pressure_sample( &burst, 6000000, 3000000, 0 );
+		CHECK( wired_ral_filtered_lead_us( 0, 4500, &burst ) == 0 );
+		wired_ral_frame_pressure_sample( &burst, 6000000, 3000000, 0 );
+		CHECK( wired_ral_filtered_lead_us( 0, 4500, &burst ) == 1125 );
+		CHECK( wired_ral_filtered_lead_us( 1125, 0, &burst ) == 0 );
+	}
+	CHECK( !wired_ral_gpu_lead_offset_us( 2000000, 2000000 ) );
+	CHECK( !wired_ral_gpu_lead_offset_us( 9000000, 100000 ) );
+	CHECK( wired_ral_gpu_lead_offset_us( 8000000, 2000000 ) == 6000 );
+	CHECK( wired_ral_gpu_lead_offset_us( 16000000, 2000000 ) == 8000 );
+	CHECK( !wired_ral_gpu_lead_offset_us( 60000000, 40000000 ) );
 	wired_ral_frame_pressure_t state = { 0 };
 	wired_ral_frame_pressure_sample( &state, 4000000, 2500000, 0 );
 	CHECK( !state.limited );
@@ -188,6 +201,21 @@ static int test_frame_timeline( void ) {
 	const uint64_t later = wired_ral_display_sample( wrap, wrap + 7000000 ) | (1ull << 17);
 	CHECK( wired_ral_display_delay( tagged, wrap + 1000000 ) == 4000 );
 	CHECK( wired_ral_display_cadence( tagged, later ) == 4000 );
+	CHECK( wired_ral_display_behind( tagged, 1, wrap + 1000000 ) );
+	CHECK( !wired_ral_window_pressure( tagged, 1, wrap + 1000000, 6000 ) );
+	CHECK( wired_ral_window_pressure( later, 3, wrap + 8000000, 6000 ) );
+	CHECK( !wired_ral_window_pressure( later, 2, wrap + 8000000, 6000 ) );
+	CHECK( !wired_ral_window_pressure( later, 3, wrap + 58000000, 6000 ) );
+	CHECK( !wired_ral_window_pressure( later, 3, wrap + 8000000, 0 ) );
+	CHECK( !wired_ral_display_behind( tagged, 0, wrap + 1000000 ) );
+	CHECK( !wired_ral_display_behind( tagged, 1, wrap + 50000000 ) );
+	CHECK( !wired_ral_display_behind( later, 0, wrap + 8000000 ) );
+	CHECK( !wired_ral_display_behind( 0, 2, wrap ) );
+	CHECK( wired_ral_display_pending( tagged, 1, wrap + 1000000, 0 ) );
+	CHECK( !wired_ral_display_pending( tagged, 1, wrap + 1000000, 1ull << 32 ) );
+	CHECK( !wired_ral_display_pending( tagged, 1, wrap + 1000000, 1 ) );
+	CHECK( wired_ral_display_pending( tagged, 1, wrap + 1000000, 0xffffffffu ) );
+	CHECK( wired_ral_display_pending( tagged, 2, wrap + 1000000, 1 ) );
 	CHECK( !wired_ral_display_cadence( later, tagged ) );
 	CHECK( !wired_ral_display_cadence( later, later ) );
 	CHECK( !wired_ral_display_cadence( 0, later ) );
@@ -397,14 +425,34 @@ static int test_motion_pacing( void ) {
 }
 
 int main( void ) {
+	wired_ral_deadline_t recovery = { 0 };
+	recovery.periodUs = 4000;
+	recovery.displayUs = 3100;
+	CHECK( wired_ral_recovery_budget_us( 4000, 1, 1, &recovery ) == 2000 );
+	CHECK( !wired_ral_recovery_budget_us( 4000, 0, 1, &recovery ) );
+	CHECK( !wired_ral_recovery_budget_us( 4000, 1, 0, &recovery ) );
+	CHECK( wired_ral_recovery_budget_us( 2000, 1, 1, &recovery ) == 4000 );
+	recovery.missing = 1;
+	CHECK( wired_ral_recovery_budget_us( 4000, 1, 1, &recovery ) == 8000 );
+	recovery.missing = 0;
+	recovery.pressure = 3;
+	CHECK( wired_ral_recovery_budget_us( 4000, 1, 1, &recovery ) == 8000 );
+	CHECK( wired_ral_slot_budget_us( 4000, 1, 1 ) == 8000 );
+	CHECK( wired_ral_slot_budget_us( 2000, 1, 1 ) == 4000 );
+	CHECK( !wired_ral_slot_budget_us( 0, 1, 1 ) );
+	CHECK( !wired_ral_slot_budget_us( 4000, 0, 1 ) );
+	CHECK( !wired_ral_slot_budget_us( 4000, -1, 1 ) );
+	CHECK( !wired_ral_slot_budget_us( 4000, 1, 0 ) );
 	static wired_hitch_trace_t trace;
 	wired_hitch_row_t row = {0};
 	for ( unsigned i = 1; i <= 9; ++i ) {
 		row.index = i;
+		row.frame.displayDelayUs = i == 4 ? 3500 : i == 7 ? 5500 : 0;
 		row.previous = row.end;
 		row.end += (i == 3 ? 8 : i == 4 ? 16 : i == 7 ? 32 : 4) * 1000000;
 		wired_hitch_record( &trace, &row );
 	}
+	CHECK( trace.display.count == 2 && trace.display.maximum == 5500000 && trace.display.total == 9000000 );
 	CHECK( trace.thresholds[0] == 3 && trace.thresholds[1] == 2 && trace.thresholds[2] == 1 );
 	CHECK( trace.count == 9 && trace.peak.index == 7 && !trace.acquire.count );
 	for ( unsigned i = 0; i < trace.count; ++i ) CHECK( trace.rows[i].index == i + 1 );
@@ -412,8 +460,14 @@ int main( void ) {
 		++row.index;
 		row.previous = row.end;
 		row.end += (row.index == 300 ? 68 : 9) * 1000000;
+		row.frame.commandNs = row.previous + 100;
+		row.frame.renderNs = row.frame.commandNs + (row.index == 290 ? 8000000 : 100);
+		row.frame.commandCpuNs = 1;
+		row.frame.preRenderCpuNs = 120;
 		wired_hitch_record( &trace, &row );
 	}
+	CHECK( trace.preRender.maximum == 8000000 && trace.preRenderCpu.maximum == 120 );
+	CHECK( trace.preRenderOffCpu.total == 8000000 - 120 );
 	CHECK( trace.count == 256 && trace.peak.index == 300 && trace.lost > 0 );
 
 	CHECK( test_motion_pacing() == 0 );

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "ral_metal_present.h"
+#include "ral_metal_pass_probe.h"
 #include "../../core/ral_display_feedback.h"
 #include "ral_metal_fragment_bindings.h"
 #include "ral_metal_encoder_value.h"
@@ -111,7 +112,12 @@ typedef struct {
 typedef struct {
 	id<MTLBuffer> vertices;
 	id<MTLBuffer> indices;
-	float *batchBounds;
+	struct Batch {
+		float bounds[6];
+		uint32_t baseVertex;
+		NSUInteger offset;
+		MTLIndexType type;
+	} *batchInfo;
 	uint64_t digest;
 	uint32_t vertexCount;
 	uint32_t indexCount;
@@ -158,13 +164,13 @@ struct ralMetalPresent_s {
 	id<MTLRenderPipelineState> uiPipeline;
 	id<MTLRenderPipelineState> uiMsdfPipeline;
 	id<MTLRenderPipelineState> uiBackdropPipeline;
-	id<MTLRenderPipelineState> toneMapPipeline;
+	id<MTLRenderPipelineState> toneMapPipeline, bloomToneMapPipeline;
 	/* r_aa 2: SMAA runs on the tone-mapped scene (render_antialiasing.h): the tone map renders into smaaColor (RGBA16F, the values the
 	 * output pass would write), SMAA resolves it in place and the output pass copies it to the drawable before the UI. */
 	id<MTLRenderPipelineState> smaaToneMapPipeline, outputCopyPipeline;
 	id<MTLTexture> smaaColor;
 	uint32_t smaaColorWidth, smaaColorHeight;
-	id<MTLRenderPipelineState> worldPipeline;
+	id<MTLRenderPipelineState> worldPipeline, solidWorldPipeline, clearWorldPipeline;
 	id<MTLRenderPipelineState> worldBlendPipeline;
 	id<MTLRenderPipelineState> worldAlphaAdditivePipeline;
 	id<MTLRenderPipelineState> worldAdditivePipeline;
@@ -172,12 +178,17 @@ struct ralMetalPresent_s {
 	ralMetalAtmosphere_t *atmosphereGpu;
 	id<MTLComputePipelineState> lensVisibilityPipeline;
 	id<MTLBuffer> atmosphereFallback, pointVertices, pointIndices;
+	bool pointNarrow;
 	id<MTLTexture> pointDepth;
 	id<MTLRenderPipelineState> pointPipeline;
 	id<MTLDepthStencilState> pointTest;
 	wiredShadowParams_t shadowParams;
 	uint64_t pointWorld;
 	uint32_t pointRevision[WIRED_SHADOW_TILES];
+#ifdef WIRED_METAL_SHADOW_ROTATION_PROBE
+	id<MTLTexture> alternatePointDepth;
+	uint32_t alternatePointRevision[WIRED_SHADOW_TILES];
+#endif
 	id<MTLCounterSampleBuffer> shadowSamples;
 	id<MTLCommandBuffer> shadowCommand;
 	bool shadowChecked;
@@ -265,9 +276,8 @@ qboolean effectParity;
 	MTLPixelFormat particlePixelFormat;
 	id<MTLDepthStencilState> worldDepthState;
 	id<MTLDepthStencilState> worldDepthReadState;
-	id<MTLRenderPipelineState> taaMaskPipeline;   /* entity coverage into the TAA effect mask */
 	id<MTLBuffer> taaMaskMaterial;                 /* unused since the trust pass binds each batch's own material; kept nil */
-	id<MTLRenderPipelineState> taaTrustPipelines[3];   /* world material fragment specialized to TAA trust: blend, alpha-additive, additive */
+	id<MTLRenderPipelineState> taaTrustPipelines[2][4];   /* camera/object masks: blend, alpha-additive, additive, opaque */
 	id<MTLRenderPipelineState> taaMotionPipeline;      /* entity object velocity into the TAA effect mask (green, blue, alpha) */
 	id<MTLDepthStencilState> worldDepthEqualState;
 	id<MTLDepthStencilState> worldDepthEqualReadState;
@@ -276,7 +286,7 @@ qboolean effectParity;
 		RAL_SKY_DISTANT_MAX_CANDIDATES];
 	ralSkyDistantDrawCandidate_t distantCandidateScratch[
 		RAL_SKY_DISTANT_MAX_CANDIDATES];
-	id<MTLTexture> worldDepthCache;
+	id<MTLTexture> worldDepthCache, tileDepthCache;
 	id<MTLBuffer> lensInputBuffers[RAL_METAL_LENS_ORACLE_RING];
 	id<MTLBuffer> lensResultBuffers[RAL_METAL_LENS_ORACLE_RING];
 	id<MTLCommandBuffer> lensCommands[RAL_METAL_LENS_ORACLE_RING];
@@ -294,8 +304,6 @@ qboolean effectParity;
 	/* Last completed auto-exposure accumulator (1-frame delay, like Vulkan's
 	 * host-coherent exposure UBO); 0 until the first completion. */
 	float adaptedExposureBias;
-	uint32_t worldDepthWidth;
-	uint32_t worldDepthHeight;
 	uint32_t sceneDepthWidth;
 	uint32_t sceneDepthHeight;
 	uint32_t sceneColorWidth;
@@ -333,9 +341,17 @@ qboolean effectParity;
 	uint64_t lastReadbackGeneration;
 	ralMetalGpuTiming_t gpuTiming;
 	wired_ral_frame_pressure_t pressure;
+	uint32_t leadOffsetUs;
+	CFTimeInterval leadDeadline;
 	id<MTLSharedEvent> progress;
 	NSMutableData *displaySample;
+	dispatch_group_t drawableGroup;
+	bool paceDrawable, adaptiveDrawable;
+	id<CAMetalDrawable> readyDrawable;
+	bool drawablePending;
+	wired_metal_acquire_trace_t traceAcquire;
 	id<MTLCommandBuffer> frameCommands[2];
+	bool frameCompleted[2];
 	unsigned nextFrameCommand;
 	uint64_t lastSignal, previousDisplay;
 	uint32_t displaySerial;
@@ -731,6 +747,10 @@ static qboolean ReapReadbackRing( ralMetalPresent_t *present, qboolean waitAll )
                         wired_ral_frame_pressure_sample( &present->pressure,
                             (uint64_t)( execution * 1e9 ), (uint64_t)( ( start - commit ) * 1e9 ),
                             acquire > 0.0 && acquire < 86400.0 ? (uint64_t)( acquire * 1e9 ) : 0 );
+                        const uint32_t offset = wired_ral_gpu_lead_offset_us(
+                            (uint64_t)( execution * 1e9 ), (uint64_t)( ( start - commit ) * 1e9 ) );
+                        present->leadOffsetUs = wired_ral_filtered_lead_us(
+                            present->leadOffsetUs, offset, &present->pressure );
                         ++present->gpuTiming.timelineSampleCount;
                         present->gpuTiming.commitToStartNanoseconds +=
                             (uint64_t)( ( start - commit ) * 1e9 + 0.5 );
@@ -1180,6 +1200,7 @@ static qboolean EnsureToneMapPipeline( ralMetalPresent_t *present ) {
 	outputFormat = present->layer.pixelFormat;
 	if ( present->toneMapPipeline
 			&& present->toneMapPixelFormat == outputFormat ) return qtrue;
+	[present->bloomToneMapPipeline release]; present->bloomToneMapPipeline = nil;
 	[present->toneMapPipeline release]; present->toneMapPipeline = nil;
 	device = RalMetal_CoreNativeDevice( present->core );
 	if ( !present->uiLibrary ) {
@@ -1200,6 +1221,15 @@ static qboolean EnsureToneMapPipeline( ralMetalPresent_t *present ) {
 		pipeline.colorAttachments[0].pixelFormat = outputFormat;
 		present->toneMapPipeline = [device
 			newRenderPipelineStateWithDescriptor:pipeline error:&error];
+		// Experimental until windowed tail latency is consistently competitive.
+		const char *fusion = getenv( "WIRED_METAL_FUSED_BLOOM" );
+		id<MTLFunction> fused = fusion && !strcmp( fusion, "1" )
+			? [present->uiLibrary newFunctionWithName:@"wired_bloom_tonemap_fragment"] : nil;
+		if ( fused ) {
+			pipeline.fragmentFunction = fused;
+			present->bloomToneMapPipeline = [device newRenderPipelineStateWithDescriptor:pipeline error:nullptr];
+			[fused release];
+		}
 	}
 	[vertexFunction release]; [fragmentFunction release];
 	if ( !present->toneMapPipeline || error ) {
@@ -1257,8 +1287,9 @@ static qboolean EnsureSmaaToneMap( ralMetalPresent_t *present, uint32_t width, u
 
 /* The tone map's fragment inputs: the scene, the clamp sampler, the tone-map parameters and the adapted exposure (1 when metering
  * is off). Shared by the output pass and the r_aa 2 tone-map pass so both write the same values. */
-static void BindToneMapInputs( ralMetalPresent_t *present, id<MTLRenderCommandEncoder> encoder, id<MTLBuffer> adaptedExposure ) {
-	[encoder setFragmentTexture:present->sceneColorCache atIndex:0u];
+static void BindToneMapInputs( ralMetalPresent_t *present, id<MTLRenderCommandEncoder> encoder,
+		id<MTLTexture> color, id<MTLBuffer> adaptedExposure ) {
+	[encoder setFragmentTexture:color atIndex:0u];
 	[encoder setFragmentSamplerState:present->uiClampSampler atIndex:0u];
 	[encoder setFragmentBytes:&present->toneMap length:sizeof( present->toneMap ) atIndex:0u];
 	if ( adaptedExposure )
@@ -1767,6 +1798,7 @@ static qboolean BuildWorldVertices( const renderWorldSnapshot_t *snapshot,
 	for ( uint32_t batch = 0u; batch < snapshot->batchCount; ++batch ) {
 		const renderWorldBatch_t *draw = &snapshot->batches[batch];
 		if ( !draw->indexCount || draw->indexCount % 3u
+				|| draw->indexCount > snapshot->indexCount
 				|| draw->firstIndex > snapshot->indexCount - draw->indexCount
 				|| draw->alphaMode < RENDER_ALPHA_OPAQUE
 				|| draw->alphaMode > RENDER_ALPHA_ALPHA_ADDITIVE
@@ -1797,7 +1829,6 @@ static qboolean PrepareWorldSnapshotBuffers( ralMetalPresent_t *present,
 	const renderWorldBatch_t *batches = NULL;
 	id<MTLBuffer> vertices = nil, indices = nil;
 	ralMetalWorldCacheSlot_t *cache;
-	float *bounds = NULL;
 	uint32_t vertexCount = 0u, indexCount = 0u, batchCount = 0u;
 	if ( !present || !outVertices || !outIndices || !outBatches
 			|| !outVertexCount || !outIndexCount || !outBatchCount ) return qfalse;
@@ -1812,45 +1843,77 @@ static qboolean PrepareWorldSnapshotBuffers( ralMetalPresent_t *present,
 	if ( cache->digest != digest
 			|| cache->vertexCount != snapshot->vertexCount
 			|| cache->indexCount != snapshot->indexCount
-			|| !cache->vertices || !cache->indices || !cache->batchBounds ) {
+			|| !cache->vertices || !cache->indices || !cache->batchInfo ) {
 		if ( !BuildWorldVertices( snapshot, &vertexBytes, &indexBytes, &batches,
 				&vertexCount, &indexCount, &batchCount ) ) return qfalse;
 		vertices = [RalMetal_CoreNativeDevice( present->core )
 			newBufferWithBytes:vertexBytes length:(NSUInteger)vertexCount
 				* sizeof( *vertexBytes ) options:MTLResourceStorageModeShared];
-		indices = [RalMetal_CoreNativeDevice( present->core )
-			newBufferWithBytes:indexBytes length:(NSUInteger)indexCount
-				* sizeof( *indexBytes ) options:MTLResourceStorageModeShared];
 		free( vertexBytes );
-		if ( !vertices || !indices ) {
-			[vertices release]; [indices release]; return qfalse;
-		}
-		bounds = (float *)malloc( (size_t)batchCount * 6u * sizeof( float ) );
-		if ( !bounds ) { [vertices release]; [indices release]; return qfalse; }
+		if ( !vertices ) return qfalse;
+		auto *batchesInfo = (ralMetalWorldCacheSlot_t::Batch *)calloc( batchCount,
+			sizeof( ralMetalWorldCacheSlot_t::Batch ) );
+		if ( !batchesInfo ) { [vertices release]; return qfalse; }
+		NSUInteger packed = 0;
 		for ( uint32_t batchIndex = 0u; batchIndex < batchCount; ++batchIndex ) {
 			const renderWorldBatch_t *batch = &batches[batchIndex];
-			float *box = bounds + (size_t)batchIndex * 6u;
+			auto &info = batchesInfo[batchIndex];
+			float *box = info.bounds;
+			uint32_t low = UINT32_MAX, high = 0;
 			for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
 				box[axis] = INFINITY; box[axis + 3u] = -INFINITY;
 			}
 			for ( uint32_t offset = 0u; offset < batch->indexCount; ++offset ) {
 				uint32_t vertex = indexBytes[batch->firstIndex + offset];
 				if ( vertex >= snapshot->vertexCount ) {
-					free( bounds ); [vertices release]; [indices release]; return qfalse;
+					free( batchesInfo ); [vertices release]; [indices release]; return qfalse;
 				}
+				if ( vertex < low ) low = vertex;
+				if ( vertex > high ) high = vertex;
 				for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
 					float value = snapshot->vertices[vertex].position[axis];
 					if ( value < box[axis] ) box[axis] = value;
 					if ( value > box[axis + 3u] ) box[axis + 3u] = value;
 				}
 			}
+			/* Keep triangle order and vertex IDs. Reserve the restart index
+			 * and align each draw independently, including odd triangle counts. */
+			const bool narrow = high - low < UINT16_MAX;
+			info.baseVertex = narrow ? low : 0;
+			info.type = narrow ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32;
+			info.offset = packed;
+			packed += narrow ? ( (NSUInteger)batch->indexCount + 1 ) / 2 * 4
+				: (NSUInteger)batch->indexCount * sizeof( uint32_t );
+		}
+		const bool compact = packed < (NSUInteger)indexCount * sizeof( uint32_t );
+		indices = compact ? [RalMetal_CoreNativeDevice( present->core )
+			newBufferWithLength:packed options:MTLResourceStorageModeShared]
+			: [RalMetal_CoreNativeDevice( present->core ) newBufferWithBytes:indexBytes
+				length:(NSUInteger)indexCount * sizeof( uint32_t ) options:MTLResourceStorageModeShared];
+		if ( !indices ) { free( batchesInfo ); [vertices release]; return qfalse; }
+		byte *dst = (byte *)indices.contents;
+		for ( uint32_t i = 0; i < batchCount; ++i ) {
+			auto &info = batchesInfo[i];
+			const auto &batch = batches[i];
+			const uint32_t *src = indexBytes + batch.firstIndex;
+			if ( !compact ) {
+				info.offset = (NSUInteger)batch.firstIndex * sizeof( uint32_t );
+				info.type = MTLIndexTypeUInt32;
+				info.baseVertex = 0;
+			} else if ( info.type == MTLIndexTypeUInt32 ) {
+				memcpy( dst + info.offset, src, batch.indexCount * sizeof( *src ) );
+			} else {
+				uint16_t *out = (uint16_t *)( dst + info.offset );
+				for ( uint32_t j = 0; j < batch.indexCount; ++j )
+					out[j] = (uint16_t)( src[j] - info.baseVertex );
+			}
 		}
 		[cache->vertices release];
 		[cache->indices release];
-		free( cache->batchBounds );
+		free( cache->batchInfo );
 		cache->vertices = vertices;
 		cache->indices = indices;
-		cache->batchBounds = bounds;
+		cache->batchInfo = batchesInfo;
 		cache->digest = digest;
 		cache->vertexCount = vertexCount;
 		cache->indexCount = indexCount;
@@ -1887,15 +1950,8 @@ static qboolean PrepareWorldBuffers( ralMetalPresent_t *present,
 		outIndices, outBatches, outVertexCount, outIndexCount, outBatchCount );
 }
 
-static qboolean WorldBatchVisible( const ralMetalWorldViewParams_t *view,
-		const float bounds[6] ) {
-	float center[3], extent[3], tanX, tanY;
-	float planes[5][4];
-	if ( !view || !bounds ) return qfalse;
-	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-		center[axis] = ( bounds[axis] + bounds[axis + 3u] ) * 0.5f;
-		extent[axis] = ( bounds[axis + 3u] - bounds[axis] ) * 0.5f;
-	}
+static void wired_world_planes( const ralMetalWorldViewParams_t *view, float planes[5][3] ) {
+	float tanX, tanY;
 	tanX = 1.0f / view->projection[0];
 	tanY = 1.0f / view->projection[1];
 	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
@@ -1904,6 +1960,16 @@ static qboolean WorldBatchVisible( const ralMetalWorldViewParams_t *view,
 		planes[2][axis] = view->forward[axis] * tanX - view->left[axis];
 		planes[3][axis] = view->forward[axis] * tanY + view->up[axis];
 		planes[4][axis] = view->forward[axis] * tanY - view->up[axis];
+	}
+}
+
+static qboolean WorldBatchVisible( const ralMetalWorldViewParams_t *view,
+		const float planes[5][3], const float bounds[6] ) {
+	float center[3], extent[3];
+	if ( !bounds ) return qfalse;
+	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
+		center[axis] = ( bounds[axis] + bounds[axis + 3u] ) * 0.5f;
+		extent[axis] = ( bounds[axis + 3u] - bounds[axis] ) * 0.5f;
 	}
 	for ( uint32_t plane = 0u; plane < 5u; ++plane ) {
 		float distance = 0.0f, radius = 0.0f;
@@ -1969,7 +2035,9 @@ static qboolean EntityBatchVisible( const ralMetalWorldVertex_t *vertices,
 	params.projection[0] = 1.0f / tanf( view->fovX * 0.00872664625997164788f );
 	params.projection[1] = 1.0f / tanf( view->fovY * 0.00872664625997164788f );
 	params.projection[2] = 4.0f;
-	return WorldBatchVisible( &params, bounds );
+	float planes[5][3];
+	wired_world_planes( &params, planes );
+	return WorldBatchVisible( &params, planes, bounds );
 }
 
 static qboolean BuildWorldViewParamsFromSnapshot(
@@ -2814,19 +2882,20 @@ static id<MTLRenderPipelineState> MaterialBlendPipeline( ralMetalPresent_t *pres
 
 /* wired_world_fragment carries function constant 20 (TAA trust output, see ui_solid.msl), so Metal only builds pipelines from a
  * specialized function: the scene pipelines specialize it off, the TAA trust pipelines on. */
-static id<MTLFunction> WorldFragmentFunction( id<MTLLibrary> library, bool trustOutput, NSError **error ) {
+static id<MTLFunction> WorldFragmentFunction( id<MTLLibrary> library, bool trustOutput, NSError **error, bool solid = false, bool clearWorld = false ) {
 	MTLFunctionConstantValues *constants = [[[MTLFunctionConstantValues alloc] init] autorelease];
 	[constants setConstantValue:&trustOutput type:MTLDataTypeBool atIndex:20];
+	[constants setConstantValue:&solid type:MTLDataTypeBool atIndex:21];
+	[constants setConstantValue:&clearWorld type:MTLDataTypeBool atIndex:22];
 	return [library newFunctionWithName:@"wired_world_fragment" constantValues:constants error:error];
 }
 
 /* TAA trust pass: the batch's own blend lowered onto the trust target (see EncodeTaaEffectMask); opaque batches write trust 0. */
-static id<MTLRenderPipelineState> TaaTrustPipeline( ralMetalPresent_t *present,
-		id<MTLRenderPipelineState> const *trustPipelines, renderAlphaMode_t alphaMode, bool fusedAdditive ) {
+static id<MTLRenderPipelineState> TaaTrustPipeline( id<MTLRenderPipelineState> const *trustPipelines, renderAlphaMode_t alphaMode, bool fusedAdditive ) {
 	if ( fusedAdditive || alphaMode == RENDER_ALPHA_ADDITIVE ) return trustPipelines[2];
 	if ( alphaMode == RENDER_ALPHA_ALPHA_ADDITIVE ) return trustPipelines[1];
 	if ( alphaMode == RENDER_ALPHA_BLEND ) return trustPipelines[0];
-	return present->taaMaskPipeline;
+	return trustPipelines[3];
 }
 
 static id<MTLDepthStencilState> MaterialDepthState( ralMetalPresent_t *present,
@@ -2987,7 +3056,7 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 			}
 		}
 		id<MTLRenderPipelineState> pipeline = trustPipelines
-			? TaaTrustPipeline( present, trustPipelines, batch->alphaMode, params.stageProgram[1] != 0u )
+			? TaaTrustPipeline( trustPipelines, batch->alphaMode, params.stageProgram[1] != 0u )
 			: MaterialBlendPipeline( present, batch->alphaMode, params.stageProgram[1] != 0u );
 		id<MTLDepthStencilState> depth = MaterialDepthState( present, &materialSnapshot,
 			batch->depthWrite, !batch->primitiveBeam );
@@ -3064,9 +3133,9 @@ static MTLVertexDescriptor *WorldVertexDescriptor( void ) {
  * finished scene depth into an R8 target cleared to 1: opaque batches write 0, blended batches run the world material fragment
  * specialized to output its visible contribution (max(r, g, b), 0, 0, alpha) and blend it with the batch's own factors under
  * REVERSE_SUBTRACT (trust' = trust * dst - value * src). The motion kernel takes the trust as validity. */
-static qboolean EnsureTaaTrustPipelines( ralMetalPresent_t *present ) {
-	if ( present->taaMaskPipeline && present->taaTrustPipelines[0] && present->taaTrustPipelines[1]
-			&& present->taaTrustPipelines[2] && present->taaMotionPipeline ) return qtrue;
+static qboolean EnsureTaaTrustPipelines( ralMetalPresent_t *present, bool motion ) {
+	if ( present->taaTrustPipelines[motion][3] && present->taaTrustPipelines[motion][0] && present->taaTrustPipelines[motion][1]
+			&& present->taaTrustPipelines[motion][2] && ( !motion || present->taaMotionPipeline ) ) return qtrue;
 	id<MTLDevice> device = RalMetal_CoreNativeDevice( present->core );
 	NSError *error = nil;
 	id<MTLFunction> vertex = [present->uiLibrary newFunctionWithName:@"wired_world_vertex"];
@@ -3081,17 +3150,18 @@ static qboolean EnsureTaaTrustPipelines( ralMetalPresent_t *present ) {
 		pipeline.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
 		/* Object motion: green and blue carry the velocity, alpha 0 marks the pixel as object motion; red (the trust) is left to the
 		 * mask and trust pipelines, so the draw order between them does not matter. */
-		if ( !present->taaMotionPipeline ) {
+		if ( motion && !present->taaMotionPipeline ) {
 			pipeline.vertexFunction = motionVertex;
 			pipeline.fragmentFunction = motionFragment;
 			pipeline.colorAttachments[0].writeMask = MTLColorWriteMaskGreen | MTLColorWriteMaskBlue | MTLColorWriteMaskAlpha;
 			present->taaMotionPipeline = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
 		}
+		if ( !motion ) pipeline.colorAttachments[0].pixelFormat = MTLPixelFormatR16Float;
 		pipeline.vertexFunction = vertex;
 		pipeline.colorAttachments[0].writeMask = MTLColorWriteMaskRed;
-		if ( !present->taaMaskPipeline ) {
+		if ( !present->taaTrustPipelines[motion][3] ) {
 			pipeline.fragmentFunction = opaque;
-			present->taaMaskPipeline = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+			present->taaTrustPipelines[motion][3] = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
 		}
 		/* The scene's three translucent blends (EnsureWorldPipeline): SRC_ALPHA/ONE_MINUS_SRC_ALPHA, SRC_ALPHA/ONE, ONE/ONE. */
 		static const MTLBlendFactor srcFactors[3] = { MTLBlendFactorSourceAlpha, MTLBlendFactorSourceAlpha, MTLBlendFactorOne };
@@ -3101,17 +3171,18 @@ static qboolean EnsureTaaTrustPipelines( ralMetalPresent_t *present ) {
 		pipeline.colorAttachments[0].rgbBlendOperation = MTLBlendOperationReverseSubtract;
 		pipeline.colorAttachments[0].alphaBlendOperation = MTLBlendOperationReverseSubtract;
 		for ( uint32_t i = 0u; i < 3u && !error; ++i ) {
-			if ( present->taaTrustPipelines[i] ) continue;
+			if ( present->taaTrustPipelines[motion][i] ) continue;
 			pipeline.colorAttachments[0].sourceRGBBlendFactor = srcFactors[i];
 			pipeline.colorAttachments[0].destinationRGBBlendFactor = dstFactors[i];
 			pipeline.colorAttachments[0].sourceAlphaBlendFactor = srcFactors[i];
 			pipeline.colorAttachments[0].destinationAlphaBlendFactor = dstFactors[i];
-			present->taaTrustPipelines[i] = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
+			present->taaTrustPipelines[motion][i] = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
 		}
 	}
 	[vertex release]; [opaque release]; [trust release]; [motionVertex release]; [motionFragment release];
-	return present->taaMaskPipeline && present->taaTrustPipelines[0] && present->taaTrustPipelines[1]
-		&& present->taaTrustPipelines[2] && present->taaMotionPipeline && !error ? qtrue : qfalse;
+	return present->taaTrustPipelines[motion][3] && present->taaTrustPipelines[motion][0]
+		&& present->taaTrustPipelines[motion][1] && present->taaTrustPipelines[motion][2]
+		&& ( !motion || present->taaMotionPipeline ) && !error ? qtrue : qfalse;
 }
 
 /* The entity pose cache is process-wide while TAA frame ids belong to this presenter's history: every point that restarts the history
@@ -3206,8 +3277,9 @@ static qboolean EncodeTaaEffectMask( id<MTLCommandBuffer> command, ralMetalPrese
 		uint32_t entityBatchCount, const renderWorldSnapshot_t *sceneView,
 		const ralMetalWorldViewParams_t *viewParams, const ralMetalWorldAtmosphereParams_t *atmosphereParams,
 		id<MTLBuffer> atmosphereArena, const ralMetalPresentReceipt_t *receipt,
-		id<MTLBuffer> motionPrevious, const float *motionViews ) {
-	if ( !EnsureTaaTrustPipelines( present ) ) return qfalse;
+		id<MTLBuffer> motionPrevious, const float *motionViews, bool fogBehindSprites ) {
+	const bool motion = motionPrevious != nil;
+	if ( !EnsureTaaTrustPipelines( present, motion ) ) return qfalse;
 	MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
 	pass.colorAttachments[0].texture = mask;
 	pass.colorAttachments[0].loadAction = MTLLoadActionClear;
@@ -3216,7 +3288,8 @@ static qboolean EncodeTaaEffectMask( id<MTLCommandBuffer> command, ralMetalPrese
 	pass.colorAttachments[0].storeAction = MTLStoreActionStore;
 	pass.depthAttachment.texture = depth;
 	pass.depthAttachment.loadAction = MTLLoadActionLoad;
-	pass.depthAttachment.storeAction = MTLStoreActionDontCare;
+	// Camera reprojection and lens visibility still read this attachment.
+	pass.depthAttachment.storeAction = MTLStoreActionStore;
 	id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
 	if ( !encoder ) return qfalse;
 	encoder.label = @"wired.taa.history-trust";
@@ -3239,7 +3312,8 @@ static qboolean EncodeTaaEffectMask( id<MTLCommandBuffer> command, ralMetalPrese
 		/* The redraw's counters (direct lights, local irradiance) belong to the scene pass, not to this one. */
 		ralMetalPresentReceipt_t scratch = *receipt;
 		ok = DrawEntityBatches( encoder, present, frontend, uniforms, entityVertices, entityIndices, entityBatches,
-			entityBatchCount, sceneView, 7u, present->sceneDepthCache, sceneFog, &scratch, present->taaTrustPipelines );
+			entityBatchCount, sceneView, 7u, SceneDepthOrFallback( present ),
+			fogBehindSprites ? sceneFog : s_sceneFogOff, &scratch, present->taaTrustPipelines[motion] );
 		/* Object motion of the rigid entities with a previous pose (skipped above): their visible surfaces (depth-equal to the
 		 * scene) write the screen velocity between the previous and the current unjittered view. */
 		if ( ok && motionPrevious && motionViews ) {
@@ -3284,6 +3358,8 @@ static qboolean EnsureWorldPipeline( ralMetalPresent_t *present,
 			&& present->worldDepthState && present->worldDepthReadState
 			&& present->worldDepthEqualState && present->worldDepthEqualReadState
 			&& present->worldPixelFormat == colorFormat ) return qtrue;
+	[present->clearWorldPipeline release]; present->clearWorldPipeline = nil;
+	[present->solidWorldPipeline release]; present->solidWorldPipeline = nil;
 	[present->worldPipeline release]; present->worldPipeline = nil;
 	[present->worldBlendPipeline release]; present->worldBlendPipeline = nil;
 	[present->worldAlphaAdditivePipeline release];
@@ -3315,6 +3391,18 @@ static qboolean EnsureWorldPipeline( ralMetalPresent_t *present,
 		pipeline.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
 		present->worldPipeline = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
 		if ( present->worldPipeline && !error ) {
+			// Optional specializations share all bindings and the same draw order.
+			for ( unsigned variant = 0; variant < 2; ++variant ) {
+				const bool clearWorld = variant != 0;
+				id<MTLFunction> solid = WorldFragmentFunction( present->uiLibrary, false, nullptr, true, clearWorld );
+				if ( !solid ) continue;
+				pipeline.fragmentFunction = solid;
+				auto state = [device newRenderPipelineStateWithDescriptor:pipeline error:nullptr];
+				if ( clearWorld ) present->clearWorldPipeline = state;
+				else present->solidWorldPipeline = state;
+				[solid release];
+			}
+			pipeline.fragmentFunction = fragmentFunction;
 			pipeline.colorAttachments[0].blendingEnabled = YES;
 			pipeline.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
 			pipeline.colorAttachments[0].destinationRGBBlendFactor =
@@ -3369,6 +3457,8 @@ static qboolean EnsureWorldPipeline( ralMetalPresent_t *present,
 	return qtrue;
 fail:
 	[vertexFunction release]; [fragmentFunction release];
+	[present->clearWorldPipeline release]; present->clearWorldPipeline = nil;
+	[present->solidWorldPipeline release]; present->solidWorldPipeline = nil;
 	[present->worldPipeline release]; present->worldPipeline = nil;
 	[present->worldBlendPipeline release]; present->worldBlendPipeline = nil;
 	[present->worldAlphaAdditivePipeline release];
@@ -5486,6 +5576,14 @@ qboolean RalMetal_PresentCreate( ralMetalCore_t *core,
 	return qtrue;
 }
 
+wired_metal_drawable_mode_t wired_metal_drawable_mode( void ) {
+	const char *value = getenv( "WIRED_METAL_ASYNC_DRAWABLE" );
+	if ( value && !strcmp( value, "3" ) ) return WIRED_METAL_DRAWABLE_ADAPTIVE;
+	if ( value && !strcmp( value, "2" ) ) return WIRED_METAL_DRAWABLE_PACED;
+	if ( value && !strcmp( value, "1" ) ) return WIRED_METAL_DRAWABLE_PREFETCH;
+	return WIRED_METAL_DRAWABLE_DIRECT;
+}
+
 qboolean RalMetal_PresentAdoptBorrowedLayer( ralMetalCore_t *core,
 		const ralMetalCoreReceipt_t *coreReceipt,
 		const ralSwapchainCreateInfo_t *createInfo, uint64_t generation,
@@ -5512,8 +5610,37 @@ qboolean RalMetal_PresentAdoptBorrowedLayer( ralMetalCore_t *core,
 	ResetPersistentEffects( candidate );
 	if ( !Ral_DisplayVisibilityPlanBuild( RAL_DISPLAY_BRIGHTNESS_AUTHORED,
 			&candidate->displayVisibility ) ) { free( candidate ); return qfalse; }
+	/* Experimental, opt in at launch. Keep explicit/offscreen test layers synchronous. */
+	const wired_metal_drawable_mode_t mode = wired_metal_drawable_mode();
+	candidate->adaptiveDrawable = mode == WIRED_METAL_DRAWABLE_ADAPTIVE;
+	candidate->paceDrawable = candidate->adaptiveDrawable || mode == WIRED_METAL_DRAWABLE_PACED;
+	if ( mode != WIRED_METAL_DRAWABLE_DIRECT )
+		candidate->drawableGroup = dispatch_group_create();
 	*outPresent = candidate; *outReceipt = receipt;
 	return qtrue;
+}
+
+/* The worker owns one layer request, never a scene or a frame queue.
+ * Only the render thread changes drawablePending. The group join publishes
+ * the retained result before consumption, layer mutation or destruction. */
+static void wired_metal_request_drawable( ralMetalPresent_t *p ) {
+	if ( !p->drawableGroup || p->drawablePending || p->receipt.displaySyncEnabled ) return;
+	CAMetalLayer *layer = p->layer;
+	p->drawablePending = true;
+	dispatch_group_async( p->drawableGroup, dispatch_get_global_queue( QOS_CLASS_USER_INTERACTIVE, 0 ), ^{
+		@autoreleasepool {
+			p->readyDrawable = [[layer nextDrawable] retain];
+		}
+	} );
+}
+
+static id<CAMetalDrawable> wired_metal_take_drawable( ralMetalPresent_t *p ) {
+	if ( !p->drawablePending ) return nil;
+	dispatch_group_wait( p->drawableGroup, DISPATCH_TIME_FOREVER );
+	p->drawablePending = false;
+	id<CAMetalDrawable> result = p->readyDrawable;
+	p->readyDrawable = nil;
+	return result;
 }
 
 qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
@@ -5529,7 +5656,10 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 			|| present->drawable || generation <= currentReceipt->presentationGeneration
 			|| generation == UINT64_MAX ) return qfalse;
 	if ( !ReapReadbackRing( present, qtrue ) ) return qfalse;
+	[wired_metal_take_drawable( present ) release];
 	present->pressure = {};
+	present->leadOffsetUs = 0;
+	present->leadDeadline = 0;
 	present->previousDisplay = present->lastSignal = 0;
 	if ( present->ownsLayer ) {
 		if ( !BuildOwnedLayer( present->core, coreReceipt, createInfo, generation,
@@ -5565,13 +5695,56 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 	return qtrue;
 }
 
+void wired_metal_set_acquire_trace( ralMetalPresent_t *present, wired_metal_acquire_trace_t trace ) {
+	if ( present ) present->traceAcquire = trace;
+}
+
 int wired_metal_frame_backlog( ralMetalPresent_t *present, uint32_t *displayDelayUs, uint32_t *cadenceUs ) {
 	*cadenceUs = 0;
 	*displayDelayUs = present && present->displaySample
 		? wired_ral_take_display( (uint64_t *)present->displaySample.mutableBytes, &present->previousDisplay, cadenceUs ) : 0;
 	if ( !present ) return -1;
+	// A pending handoff is also backpressure. Poll before the client
+	// samples input, leaving ownership and the actual acquire in submit.
+	if ( present->paceDrawable && present->drawablePending &&
+			dispatch_group_wait( present->drawableGroup, DISPATCH_TIME_NOW ) != 0 ) return 1;
 	id<MTLCommandBuffer> prior = present->frameCommands[present->nextFrameCommand];
-	if ( !prior ) return -1;
+	// An extra drawable may be available while two earlier frames are
+	// still unshown. In that case yield until either the display catches
+	// up or the newer command finishes. Never wait on a callback alone.
+	if ( present->paceDrawable ) {
+		id<MTLCommandBuffer> newest = present->frameCommands[present->nextFrameCommand ^ 1u];
+		if ( newest ) {
+			const MTLCommandBufferStatus status = newest.status;
+			if ( status == MTLCommandBufferStatusError ) return -1;
+			if ( status < MTLCommandBufferStatusScheduled
+					&& ( !present->adaptiveDrawable || present->pressure.limited ) ) return 1;
+			if ( present->adaptiveDrawable && status != MTLCommandBufferStatusCompleted
+					&& present->leadDeadline && CACurrentMediaTime() < present->leadDeadline ) return 1;
+#ifdef WIRED_METAL_RETIREMENT_PROBE
+			if ( present->adaptiveDrawable && status != MTLCommandBufferStatusCompleted
+					&& present->displaySample
+					&& wired_ral_display_pending( present->previousDisplay, present->displaySerial,
+						clock_gettime_nsec_np( CLOCK_UPTIME_RAW ),
+						__atomic_load_n( (uint64_t *)present->displaySample.mutableBytes + 1, __ATOMIC_RELAXED ) ) ) return 1;
+#else
+			if ( present->adaptiveDrawable && status != MTLCommandBufferStatusCompleted
+					&& wired_ral_display_behind( present->previousDisplay, present->displaySerial,
+						clock_gettime_nsec_np( CLOCK_UPTIME_RAW ) ) ) return 1;
+#endif
+		}
+	}
+	// Direct unsynced windows have two drawables. If both are pending
+	// and request-to-display time reached 6 ms, defer input sampling
+	// while GPU work is outstanding, never on presentation feedback alone.
+	if ( !present->drawableGroup && !present->receipt.displaySyncEnabled &&
+			present->receipt.selected.imageCount == 2 && present->previousDisplay &&
+			wired_ral_window_pressure( present->previousDisplay, present->displaySerial,
+				clock_gettime_nsec_np( CLOCK_UPTIME_RAW ), 6000u ) ) {
+		id<MTLCommandBuffer> newest = present->frameCommands[present->nextFrameCommand ^ 1u];
+		if ( newest && newest.status < MTLCommandBufferStatusCompleted ) return 1;
+	}
+	if ( !prior ) return present->frameCompleted[present->nextFrameCommand] ? 0 : -1;
 	MTLCommandBufferStatus status = prior.status;
 	if ( status == MTLCommandBufferStatusError ) return -1;
 	return status != MTLCommandBufferStatusCompleted;
@@ -5608,6 +5781,7 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	[present->uiPipeline release];
 	[present->uiMsdfPipeline release];
 	[present->uiBackdropPipeline release];
+	[present->bloomToneMapPipeline release];
 	[present->toneMapPipeline release];
 	[present->smaaToneMapPipeline release];
 	[present->outputCopyPipeline release];
@@ -5616,6 +5790,8 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	RalMetal_BloomDestroy( present->bloom );
 	RalMetal_SmaaDestroy( present->smaa );
 	RalMetal_TaaDestroy( present->taa );
+	[present->clearWorldPipeline release]; present->clearWorldPipeline = nil;
+	[present->solidWorldPipeline release];
 	[present->worldPipeline release];
 	[present->skyCapturePipeline release];
 	[present->worldBlendPipeline release];
@@ -5624,6 +5800,9 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	RalMetal_AtmosphereDestroy( present->atmosphereGpu );
 	[present->lensVisibilityPipeline release];
 	[present->shadowSamples release]; [present->shadowCommand release];
+#ifdef WIRED_METAL_SHADOW_ROTATION_PROBE
+	[present->alternatePointDepth release];
+#endif
 	[present->pointDepth release]; [present->pointPipeline release]; [present->pointTest release];
 	[present->pointVertices release]; [present->pointIndices release];
 	[present->atmosphereFallback release];
@@ -5664,16 +5843,18 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	[present->worldDepthReadState release];
 	[present->worldDepthEqualState release];
 	[present->worldDepthEqualReadState release];
-	[present->taaMaskPipeline release];
+	for ( unsigned m = 0; m < 2; ++m ) {
+		for ( unsigned i = 0; i < 4; ++i ) [present->taaTrustPipelines[m][i] release];
+	}
 	[present->taaMaskMaterial release];
-	for ( uint32_t i = 0u; i < 3u; ++i ) [present->taaTrustPipelines[i] release];
 	[present->taaMotionPipeline release];
 	free( present->entityMotion.candidates ); free( present->entityMotion.previous );
 	for ( i = 0u; i < MAX_RENDER_WORLDS; ++i ) {
 		[present->worldCaches[i].vertices release];
 		[present->worldCaches[i].indices release];
-		free( present->worldCaches[i].batchBounds );
+		free( present->worldCaches[i].batchInfo );
 	}
+	[present->tileDepthCache release];
 	[present->worldDepthCache release];
 	for ( i = 0u; i < RAL_METAL_LENS_ORACLE_RING; ++i ) {
 		[present->lensInputBuffers[i] release];
@@ -5685,10 +5866,11 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	[present->sceneColorCache release];
 	[present->uiDepthDisabledState release];
 	[present->uiLibrary release];
+	[wired_metal_take_drawable( present ) release];
+	if ( present->drawableGroup ) dispatch_release( present->drawableGroup );
 	[present->drawable release];
 	free( present->captureRgb );
 	if ( present->ownsLayer ) [present->layer release];
-	memset( present, 0, sizeof( *present ) );
 	for ( unsigned i = 0; i < 2; ++i ) [present->frameCommands[i] release];
 	[present->displaySample release];
 	[present->progress release];
@@ -5744,7 +5926,7 @@ qboolean RalMetal_PresentUnloadWorld( ralMetalPresent_t *present,
 	[cache->vertices release];
 	present->exposureHistoryValid = qfalse;
 	[cache->indices release];
-	free( cache->batchBounds );
+	free( cache->batchInfo );
 	memset( cache, 0, sizeof( *cache ) );
 	return qtrue;
 }
@@ -6031,10 +6213,23 @@ qboolean RalMetal_PresentAcquire( ralMetalPresent_t *present,
 	 * completed results and drop that lease before waiting for a drawable;
 	 * pending GPU work stays owned and this collection never waits. */
 	CollectLensVisibility( present );
+	/* Backlog needs only the terminal status. Neither of its two slots
+	 * should retain a completed output command across nextDrawable. */
+	for ( unsigned i = 0; i < 2; ++i ) {
+		id<MTLCommandBuffer> command = present->frameCommands[i];
+		if ( !command ) continue;
+		const MTLCommandBufferStatus status = command.status;
+		if ( status != MTLCommandBufferStatusCompleted && status != MTLCommandBufferStatusError ) continue;
+		present->frameCompleted[i] = status == MTLCommandBufferStatusCompleted;
+		present->frameCommands[i] = nil;
+		[command release];
+	}
 	/* Acquire happens outside the submit autorelease pool. Drain the layer's
 	 * temporary references here; our explicit retain owns it until submit or
 	 * teardown, independently of the caller's event-loop pool lifetime. */
-	@autoreleasepool {
+	if ( present->drawablePending ) {
+		drawable = wired_metal_take_drawable( present );
+	} else @autoreleasepool {
 		drawable = [[present->layer nextDrawable] retain];
 	}
 	if ( !drawable ) return qfalse;
@@ -6274,10 +6469,13 @@ typedef struct {
 	uint64_t generation;
 	ralMetalDrawableReceipt_t acquired;
 	qboolean unavailable;
+	qboolean superseded;
 	qboolean measure;
 	qboolean sampleGpuAcquire;
 	CFTimeInterval acquireBeginSeconds, acquireEndSeconds;
 	uint64_t beginNs, encodeNs, acquireBeginNs, acquireEndNs, submitNs, committedNs;
+	uint64_t presentBegin, presentEnd, commitBegin, commitEnd;
+	uint64_t handlerBegin, cpuBegin, cpuEnd;
 } ralMetalLateAcquire_t;
 
 /* Acquire exactly where the first drawable-backed pass begins. Offscreen
@@ -6288,17 +6486,38 @@ static qboolean AcquireForOutput( ralMetalPresent_t *present,
 		const ralMetalPresentLayerReceipt_t *layerReceipt,
 		ralMetalLateAcquire_t *late, ralMetalPresentReceipt_t *receipt ) {
 	if ( !late ) return qtrue; // explicit-acquire caller already owns its drawable
+	if ( present->traceAcquire ) present->traceAcquire( qtrue );
 	if ( late->measure ) late->acquireBeginNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
 	if ( late->sampleGpuAcquire ) late->acquireBeginSeconds = CACurrentMediaTime();
-	const qboolean acquired = RalMetal_PresentAcquire( present, coreReceipt,
+	/* Don't enqueue more abandoned scenes if both GPU slots are occupied.
+	 * Capture and saturated queues consume the pending drawable normally. */
+	id<MTLCommandBuffer> oldest = present->frameCommands[present->nextFrameCommand];
+	const bool busy = present->drawablePending && !present->capturePending
+		&& ( !oldest || oldest.status == MTLCommandBufferStatusCompleted )
+		&& dispatch_group_wait( present->drawableGroup, DISPATCH_TIME_NOW ) != 0;
+	const qboolean acquired = busy ? qfalse : RalMetal_PresentAcquire( present, coreReceipt,
 		layerReceipt, late->generation, &late->acquired );
 	if ( late->sampleGpuAcquire ) late->acquireEndSeconds = CACurrentMediaTime();
 	if ( late->measure )
 		late->acquireEndNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
-	if ( !acquired ) { late->unavailable = qtrue; return qfalse; }
+	if ( present->traceAcquire ) present->traceAcquire( qfalse );
+	if ( !acquired ) {
+		wired_metal_request_drawable( present );
+		late->superseded = busy ? qtrue : qfalse;
+		late->unavailable = qtrue;
+		return qfalse;
+	}
 	receipt->drawableIdentity = late->acquired.drawableIdentity;
 	receipt->textureIdentity = late->acquired.textureIdentity;
 	return qtrue;
+}
+
+static void wired_metal_track_command( ralMetalPresent_t *present, id<MTLCommandBuffer> command ) {
+	unsigned index = present->nextFrameCommand;
+	[present->frameCommands[index] release];
+	present->frameCommands[index] = [command retain];
+	present->frameCompleted[index] = false;
+	present->nextFrameCommand ^= 1u;
 }
 
 /* One logical RAL submission may span two ordered native command buffers.
@@ -6307,11 +6526,34 @@ static qboolean AcquireForOutput( ralMetalPresent_t *present,
  * output stays asynchronous: its same-queue completion covers both parts. */
 struct wiredMetalSplitSubmission {
 	id<MTLCommandBuffer> scene = nil;
-	bool outputCommitted = false;
+	bool tracked = false;
 	~wiredMetalSplitSubmission() {
-		if ( scene && !outputCommitted ) [scene waitUntilCompleted];
+		if ( scene && !tracked ) [scene waitUntilCompleted];
 	}
 };
+
+// Tile-only depth cannot be sampled, copied or loaded by another encoder.
+// Keep the sampled cache separate so intermittent FX never churn allocations.
+static id<MTLTexture> wired_world_depth( ralMetalPresent_t *present,
+		uint32_t width, uint32_t height, bool transient ) {
+	id<MTLDevice> device = RalMetal_CoreNativeDevice( present->core );
+	if ( @available(macOS 11.0, *) ) {
+		transient = transient && [device supportsFamily:MTLGPUFamilyApple1];
+	} else transient = false;
+	id<MTLTexture> &cache = transient ? present->tileDepthCache : present->worldDepthCache;
+	if ( cache && cache.width == width && cache.height == height ) return cache;
+	MTLTextureDescriptor *depth = [MTLTextureDescriptor
+		texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+		width:width height:height mipmapped:NO];
+	depth.storageMode = transient ? MTLStorageModeMemoryless : MTLStorageModePrivate;
+	depth.usage = transient ? MTLTextureUsageRenderTarget
+		: MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+	id<MTLTexture> replacement = [device newTextureWithDescriptor:depth];
+	if ( !replacement ) return transient ? wired_world_depth( present, width, height, false ) : nil;
+	[cache release];
+	cache = replacement;
+	return cache;
+}
 
 static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 		const renderSubmissionState_t *frontend) {
@@ -6349,6 +6591,18 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 		[test release];
 		if (!p->pointTest) return false;
 	}
+#ifdef WIRED_METAL_SHADOW_ROTATION_PROBE
+	// Isolate write-after-read dependencies across frames. Keep a separate
+	// validity table per texture so cached slices remain paired with storage.
+	id<MTLTexture> previousDepth = p->pointDepth;
+	p->pointDepth = p->alternatePointDepth;
+	p->alternatePointDepth = previousDepth;
+	for (unsigned i = 0; i < WIRED_SHADOW_TILES; ++i) {
+		const uint32_t previous = p->pointRevision[i];
+		p->pointRevision[i] = p->alternatePointRevision[i];
+		p->alternatePointRevision[i] = previous;
+	}
+#endif
 	if (!p->pointDepth) {
 		MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
 			width:WIRED_SHADOW_EDGE height:WIRED_SHADOW_EDGE mipmapped:NO];
@@ -6362,12 +6616,28 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 	if (!p->pointVertices || p->pointWorld != s->world) {
 		id<MTLBuffer> v = [device newBufferWithBytes:s->vertices length:s->vertexCount*sizeof(*s->vertices)
 			options:MTLResourceStorageModeShared];
-		id<MTLBuffer> i = [device newBufferWithBytes:s->indices length:s->indexCount*sizeof(*s->indices)
-			options:MTLResourceStorageModeShared];
+		// Index values are global to the immutable mesh. Reserve 0xffff.
+		const bool narrow = s->vertexCount <= UINT16_MAX;
+		id<MTLBuffer> i = nil;
+		if (narrow) {
+			i = [device newBufferWithLength:s->indexCount*sizeof(uint16_t)
+				options:MTLResourceStorageModeShared];
+			auto *dst = (uint16_t *)i.contents;
+			if (dst) for (uint32_t n = 0; n < s->indexCount; ++n) {
+				if (s->indices[n] >= s->vertexCount) { [i release]; [v release]; return false; }
+				dst[n] = (uint16_t)s->indices[n];
+			}
+		} else {
+			i = [device newBufferWithBytes:s->indices length:s->indexCount*sizeof(*s->indices)
+				options:MTLResourceStorageModeShared];
+		}
 		if (!v || !i) { [v release]; [i release]; return false; }
 		[p->pointVertices release]; [p->pointIndices release];
-		p->pointVertices = v; p->pointIndices = i; p->pointWorld = s->world;
+		p->pointVertices = v; p->pointIndices = i; p->pointNarrow = narrow; p->pointWorld = s->world;
 		memset(p->pointRevision,0,sizeof(p->pointRevision));
+#ifdef WIRED_METAL_SHADOW_ROTATION_PROBE
+		memset(p->alternatePointRevision, 0, sizeof(p->alternatePointRevision));
+#endif
 	}
 	id<MTLBuffer> posed = nil, elements = nil;
 	if (s->params.config[1]) {
@@ -6419,6 +6689,11 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 		pass.depthAttachment.loadAction = MTLLoadActionClear;
 		pass.depthAttachment.clearDepth = 1;
 		pass.depthAttachment.storeAction = MTLStoreActionStore;
+#ifdef WIRED_METAL_PASS_PROBE
+		// Walk across faces so the sampling cadence cannot alias six cubemap sides.
+		static thread_local unsigned faceSequence;
+		if ( ++faceSequence % 17 == 0 ) wired_metal_sample_fragment(command, pass, "shadow", i, true);
+#endif
 		id<MTLRenderCommandEncoder> enc = [command renderCommandEncoderWithDescriptor:pass];
 		if (!enc) return false;
 		[enc setRenderPipelineState:p->pointPipeline];
@@ -6426,10 +6701,13 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 		[enc setViewport:MTLViewport{0,0,edge,edge,0,1}];
 		[enc setVertexBuffer:(model ? posed : p->pointVertices) offset:0 atIndex:0];
 		[enc setVertexBytes:face->matrix length:sizeof(face->matrix) atIndex:1];
+		const bool narrow = !model && p->pointNarrow;
 		for (const auto &range : face->ranges) {
 			if (!range.end) break;
 			[enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:range.end-range.first
-				indexType:MTLIndexTypeUInt32 indexBuffer:(model ? elements : p->pointIndices) indexBufferOffset:range.first*sizeof(uint32_t)];
+				indexType:(narrow ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32)
+				indexBuffer:(model ? elements : p->pointIndices)
+				indexBufferOffset:range.first*(narrow ? sizeof(uint16_t) : sizeof(uint32_t))];
 		}
 		[enc endEncoding];
 	}
@@ -6919,40 +7197,11 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					(NSUInteger)entityIndexCount * sizeof( *entityIndexBytes ),
 					@"Wired entity indices" );
 			}
-			if ( !present->worldDepthCache || present->worldDepthWidth != receipt.width
-					|| present->worldDepthHeight != receipt.height ) {
-				MTLTextureDescriptor *depth = [MTLTextureDescriptor
-					texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
-					width:receipt.width height:receipt.height mipmapped:NO];
-				depth.storageMode = MTLStorageModePrivate;
-				depth.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-				id<MTLTexture> replacement = [RalMetal_CoreNativeDevice( present->core )
-					newTextureWithDescriptor:depth];
-				if ( !replacement ) {
-					[worldVertices release]; [worldIndices release];
-					[entityVertices release]; [entityIndices release]; free( entityBatches );
-					free( worldVertexBytes ); free( entityVertexBytes ); free( entityIndexBytes );
-					free( uiVertexBytes ); return qfalse;
-				}
-				[present->worldDepthCache release];
-				present->worldDepthCache = replacement;
-				present->worldDepthWidth = receipt.width;
-				present->worldDepthHeight = receipt.height;
-			}
-			worldDepth = [present->worldDepthCache retain];
-			if ( ( genericEffects || !weatherPlan.zeroWork || entityIndexCount ) && !EnsureSceneDepth( present,
-					receipt.width, receipt.height ) ) {
-				[worldVertices release]; [worldIndices release]; [worldDepth release];
-				[entityVertices release]; [entityIndices release]; free( entityBatches );
-				free( worldVertexBytes ); free( entityVertexBytes ); free( entityIndexBytes );
-				free( uiVertexBytes ); return PresentFailure( "particle-scene-depth" );
-			}
 			free( worldVertexBytes ); worldVertexBytes = NULL;
 			free( entityVertexBytes ); entityVertexBytes = NULL;
 			free( entityIndexBytes ); entityIndexBytes = NULL;
 			if ( ( worldIndexCount && ( !worldVertices || !worldIndices ) )
-					|| ( entityIndexCount && ( !entityVertices || !entityIndices ) )
-					|| !worldDepth ) {
+					|| ( entityIndexCount && ( !entityVertices || !entityIndices ) ) ) {
 				[worldVertices release]; [worldIndices release]; [worldDepth release];
 				[entityVertices release]; [entityIndices release]; free( entityBatches );
 				free( uiVertexBytes ); return qfalse;
@@ -7070,10 +7319,11 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 						&& !entityBatches[b].depthWrite ) translucentEntityCount++;
 		// Both media functions return identity without fog. In that case
 		// sprites can stay in the opaque encoder unless another consumer
-		// needs a depth snapshot. Keep the temporal trust pass unchanged.
-		const bool fogBehindSprites = translucentEntityCount && (
+		// needs a depth snapshot. The trust redraw uses the same fog decision.
+		const bool hasMedia = (
 			worldAtmosphereParams.froxelGrid[2] || worldAtmosphereParams.eyeDensity[3] > 0.0f
-			|| worldAtmosphereParams.colorVisibility[3] > 0.0f || taaActive );
+			|| worldAtmosphereParams.colorVisibility[3] > 0.0f );
+		const bool fogBehindSprites = translucentEntityCount && hasMedia;
 		const bool snapshotDepth = !weatherPlan.zeroWork || genericEffectParticleCount || fogBehindSprites;
 		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
 		pass.colorAttachments[0].texture = offscreenScene
@@ -7084,6 +7334,14 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			clearColor[2], clearColor[3] );
 		if ( worldIndexCount || distantWorldReady || entityIndexCount || !weatherPlan.zeroWork
 				|| genericEffectParticleCount || lensSnapshot.count ) {
+			worldDepth = [wired_world_depth( present, receipt.width, receipt.height,
+				!snapshotDepth && !taaActive && !lensSnapshot.count && !distantWorldReady ) retain];
+			if ( !worldDepth || ( snapshotDepth &&
+					!EnsureSceneDepth( present, receipt.width, receipt.height ) ) ) {
+				[worldVertices release]; [worldIndices release]; [uiVertices release]; [readback release];
+				[entityVertices release]; [entityIndices release]; free( entityBatches );
+				return PresentFailure( "world-depth" );
+			}
 			pass.depthAttachment.texture = worldDepth;
 			pass.depthAttachment.loadAction = MTLLoadActionClear;
 			/* Stored whenever a later pass samples the opaque depth: WiredFX
@@ -7093,6 +7351,10 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				? MTLStoreActionStore : MTLStoreActionDontCare;
 			pass.depthAttachment.clearDepth = 1.0;
 		}
+#ifdef WIRED_METAL_PASS_PROBE
+		static thread_local unsigned worldSequence;
+		if ( ++worldSequence % 17 == 0 ) wired_metal_sample_fragment(command, pass, "world", 0);
+#endif
 		id<MTLRenderCommandEncoder> encoder = EncodePointDepth(present,command,frontend)
 			? [command renderCommandEncoderWithDescriptor:pass] : nil;
 		if ( !encoder ) {
@@ -7271,6 +7533,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			wiredMetalEncoderValue<id<MTLRenderPipelineState>> pipelineState;
 			wiredMetalEncoderValue<id<MTLDepthStencilState>> depthState;
 			wiredMetalEncoderValue<MTLCullMode> cullState;
+			float planes[5][3];
+			wired_world_planes( &worldViewParams, planes );
 			for ( uint32_t batchIndex = 0u; batchIndex < worldBatchCount; ++batchIndex ) {
 				const renderWorldBatch_t *batch = &worldBatches[batchIndex];
 				if ( !batch->visible ) continue;
@@ -7285,8 +7549,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				 * path; sampling the selected _up face with BSP UVs produces the
 				 * visibly tiled Metal-only wall that this semantic prevents. */
 				if ( batch->noDraw ) continue;
-				if ( !worldCache || !WorldBatchVisible( &worldViewParams,
-						worldCache->batchBounds + (size_t)batchIndex * 6u ) ) continue;
+				if ( !worldCache || !WorldBatchVisible( &worldViewParams, planes,
+						worldCache->batchInfo[batchIndex].bounds ) ) continue;
 				const MTLCullMode cull = batch->cullMode == RENDER_CULL_NONE ? MTLCullModeNone
 					: ( batch->cullMode == RENDER_CULL_FRONT ? MTLCullModeFront : MTLCullModeBack );
 				if ( cullState.wired_changed( cull ) ) [encoder setCullMode:cull];
@@ -7477,6 +7741,18 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				}
 				id<MTLRenderPipelineState> pipeline = MaterialBlendPipeline( present,
 					(renderAlphaMode_t)params.alphaMode, params.stageProgram[1] != 0u );
+				if ( present->solidWorldPipeline && !batch->sky && batch->depthWrite
+						&& params.alphaMode == RENDER_ALPHA_OPAQUE && pipeline == present->worldPipeline ) {
+					// Keep the solid shader limited to plain BSP lighting flags
+					// (lightmap, vertex colour, CSM). New features take the general path.
+					if ( params.stageProgram[0] == 0u && !params.hasLocalIrradiance
+							&& !( params.hasLightmap & ~( 1u | 2u | 64u ) )
+							&& params.materialFactors[0] < 0.0f ) {
+						const bool clearWorld = !hasMedia && params.staticLightingMode <= 1u
+							&& !present->shadowParams.config[2] && present->clearWorldPipeline;
+						pipeline = clearWorld ? present->clearWorldPipeline : present->solidWorldPipeline;
+					}
+				}
 				id<MTLDepthStencilState> depth = MaterialDepthState( present, &materialSnapshot,
 					batch->depthWrite, !batch->sky );
 				if ( pipelineState.wired_changed( pipeline ) ) [encoder setRenderPipelineState:pipeline];
@@ -7547,10 +7823,11 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					[encoder setViewport:skyViewport];
 					skyDepthRangeActive = batch->sky ? qtrue : qfalse;
 				}
+				const auto &info = worldCache->batchInfo[batchIndex];
 				[encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
-					indexCount:batch->indexCount indexType:MTLIndexTypeUInt32
-					indexBuffer:worldIndices
-					indexBufferOffset:(NSUInteger)batch->firstIndex * sizeof( uint32_t )];
+					indexCount:batch->indexCount indexType:info.type
+					indexBuffer:worldIndices indexBufferOffset:info.offset
+					instanceCount:1 baseVertex:info.baseVertex baseInstance:0];
 			}
 			if ( skyDepthRangeActive ) [encoder setViewport:viewport];
 			(void)worldIndexCount;
@@ -7604,7 +7881,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			effectPass.colorAttachments[0].storeAction = MTLStoreActionStore;
 			effectPass.depthAttachment.texture = worldDepth;
 			effectPass.depthAttachment.loadAction = MTLLoadActionLoad;
-			effectPass.depthAttachment.storeAction = MTLStoreActionDontCare;
+			effectPass.depthAttachment.storeAction = taaActive ? MTLStoreActionStore : MTLStoreActionDontCare;
 			encoder = [command renderCommandEncoderWithDescriptor:effectPass];
 			if ( !encoder ) {
 				[worldVertices release]; [worldIndices release]; [worldDepth release];
@@ -7851,6 +8128,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		}
 		[encoder endEncoding];
 		if ( offscreenScene ) {
+			id<MTLTexture> postColor = present->sceneColorCache;
 			id<MTLBuffer> adaptedExposure = nil;
 			if ( taaActive ) {
 				if ( !present->taa ) present->taa = RalMetal_TaaCreate(
@@ -7870,7 +8148,6 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				taaFrame.previousJitterUv[1] = taaPlan.previousJitterPixels[1] / (float)receipt.height;
 				taaFrame.historyValid = taaPlan.historyValid; taaFrame.readIndex = taaPlan.historyReadIndex;
 				taaFrame.writeIndex = taaPlan.historyWriteIndex;
-				id<MTLTexture> effectMask = RalMetal_TaaEffectMask( present->taa, present->sceneColorCache );
 				/* object motion: the previous world positions and the unjittered current + previous views */
 				float motionViews[40];
 				memcpy( motionViews, taaFrame.currentView, sizeof( taaFrame.currentView ) );
@@ -7881,11 +8158,12 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 						options:MTLResourceStorageModeShared] : nil;
 				/* No motion to draw: those batches fall back to the opaque mask (invalidated), never to an unmarked trust of 1. */
 				if ( !motionPrevious ) for ( uint32_t b = 0u; b < entityBatchCount; ++b ) entityBatches[b].motion = qfalse;
+				id<MTLTexture> effectMask = RalMetal_TaaEffectMask( present->taa, postColor, worldDepth, motionPrevious != nil );
 				const qboolean maskEncoded = effectMask && EncodeTaaEffectMask( command, present, frontend, uniforms, effectMask,
 						worldDepth, entityVertices, entityIndices, entityBatches, entityBatchCount, &sceneView, &worldViewParams,
 						&worldAtmosphereParams, atmospherePlan.computeDispatchCount != 0u
 							? RalMetal_AtmosphereArena( present->atmosphereGpu ) : present->atmosphereFallback, &receipt,
-						motionPrevious, motionPrevious ? motionViews : NULL ) ? qtrue : qfalse;
+						motionPrevious, motionPrevious ? motionViews : NULL, fogBehindSprites ) ? qtrue : qfalse;
 				[motionPrevious release];
 				if ( !maskEncoded ) {
 					[worldVertices release]; [worldIndices release]; [worldDepth release];
@@ -7893,7 +8171,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					[uiVertices release]; [readback release];
 					return PresentFailure( "taa-effect-mask" );
 				}
-				if ( !RalMetal_TaaEncode( present->taa, command, present->sceneColorCache, worldDepth, &taaFrame ) ) {
+				postColor = RalMetal_TaaEncode( present->taa, command, postColor, worldDepth, effectMask, &taaFrame );
+				if ( !postColor ) {
 					[worldVertices release]; [worldIndices release]; [worldDepth release];
 					[entityVertices release]; [entityIndices release]; free( entityBatches );
 					[uiVertices release]; [readback release];
@@ -7905,12 +8184,16 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				(void)Ral_TemporalCommitFrame( &present->taaState, taaPlan.frameId );
 				EntityMotionFinish( present, qtrue );
 			}
+			wiredMetalBloomOutput bloomOutput = {};
+			// Exposure meters the composited scene. SMAA has a separate intermediate target.
+			const bool fuseBloom = present->bloomToneMapPipeline && !present->exposureSettings.enabled
+				&& !present->smaaQuality;
 			if ( present->bloomSettings.enabled ) {
 				if ( !present->bloom ) present->bloom =
 					RalMetal_BloomCreate( RalMetal_CoreNativeDevice( present->core ) );
 				if ( !RalMetal_BloomEncode( present->bloom, command,
-						present->sceneColorCache, &present->bloomSettings, &frontend->flashBloom,
-						present->opticalSpread ) ) {
+						postColor, &present->bloomSettings, &frontend->flashBloom,
+						present->opticalSpread, fuseBloom ? &bloomOutput : nullptr ) ) {
 					[worldVertices release]; [worldIndices release]; [worldDepth release];
 					[entityVertices release]; [entityIndices release]; free( entityBatches );
 					[uiVertices release]; [readback release];
@@ -7929,7 +8212,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					|| present->exposureWidth != receipt.width
 					|| present->exposureHeight != receipt.height );
 				if ( !RalMetal_ExposureEncode( present->exposure, command,
-						present->sceneColorCache, &present->exposureSettings,
+						postColor, &present->exposureSettings,
 						step.deltaSeconds, step.reset != 0, &adaptedExposure ) ) {
 					[worldVertices release]; [worldIndices release]; [worldDepth release];
 					[entityVertices release]; [entityIndices release]; free( entityBatches );
@@ -7973,7 +8256,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				}
 				toneMapEncoder.label = @"wired.smaa.tonemap";
 				[toneMapEncoder setRenderPipelineState:present->smaaToneMapPipeline];
-				BindToneMapInputs( present, toneMapEncoder, adaptedExposure );
+				BindToneMapInputs( present, toneMapEncoder, postColor, adaptedExposure );
 				[toneMapEncoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0u vertexCount:3u];
 				[toneMapEncoder endEncoding];
 				if ( !RalMetal_SmaaEncode( present->smaa, command, present->smaaColor, present->smaaQuality ) ) {
@@ -7996,12 +8279,19 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					[uiVertices release]; [readback release]; return PresentFailure( "output-command" );
 				}
 				split.scene = command;
-				if ( readback ) firstCommitTime = CACurrentMediaTime();
+				if ( readback || present->adaptiveDrawable ) firstCommitTime = CACurrentMediaTime();
 				[command commit];
 				wired_publish_simulation();
 				command = output;
 			}
 			if ( !AcquireForOutput( present, coreReceipt, layerReceipt, lateAcquire, &receipt ) ) {
+				/* A superseded scene is valid GPU work. The native command
+				 * retains its transient uploads and orders history updates on
+				 * the same queue. Only real submit failures need the drain. */
+				if ( split.scene && lateAcquire->superseded ) {
+					wired_metal_track_command( present, split.scene );
+					split.tracked = true;
+				}
 				[adaptedExposure release];
 				[worldVertices release]; [worldIndices release]; [worldDepth release];
 				[entityVertices release]; [entityIndices release]; free( entityBatches );
@@ -8010,10 +8300,9 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			MTLRenderPassDescriptor *outputPass =
 				[MTLRenderPassDescriptor renderPassDescriptor];
 			outputPass.colorAttachments[0].texture = present->drawable.texture;
-			outputPass.colorAttachments[0].loadAction = MTLLoadActionClear;
+			// Tone mapping and SMAA output both overwrite the complete target.
+			outputPass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 			outputPass.colorAttachments[0].storeAction = MTLStoreActionStore;
-			outputPass.colorAttachments[0].clearColor = MTLClearColorMake(
-				clearColor[0], clearColor[1], clearColor[2], clearColor[3] );
 			id<MTLRenderCommandEncoder> outputEncoder =
 				[command renderCommandEncoderWithDescriptor:outputPass];
 			if ( !outputEncoder ) {
@@ -8029,8 +8318,14 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				[outputEncoder setFragmentTexture:present->smaaColor atIndex:0u];
 				[outputEncoder setFragmentSamplerState:present->uiClampSampler atIndex:0u];
 			} else {
-				[outputEncoder setRenderPipelineState:present->toneMapPipeline];
-				BindToneMapInputs( present, outputEncoder, adaptedExposure );
+				[outputEncoder setRenderPipelineState:bloomOutput.glow
+					? present->bloomToneMapPipeline : present->toneMapPipeline];
+				if ( bloomOutput.glow ) {
+					[outputEncoder setFragmentTexture:bloomOutput.glow atIndex:1u];
+					[outputEncoder setFragmentTexture:bloomOutput.wide atIndex:2u];
+					[outputEncoder setFragmentBytes:bloomOutput.params length:sizeof( bloomOutput.params ) atIndex:2u];
+				}
+				BindToneMapInputs( present, outputEncoder, postColor, adaptedExposure );
 			}
 			[adaptedExposure release];
 			[outputEncoder drawPrimitives:MTLPrimitiveTypeTriangle
@@ -8105,8 +8400,11 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			[uiVertices release]; [captureReadback release]; [readback release];
 			return PresentFailure( "command-publish" );
 		}
-		if ( lateAcquire && lateAcquire->measure )
+		const bool traceSubmit = lateAcquire && lateAcquire->measure;
+		if ( traceSubmit ) {
+			lateAcquire->cpuBegin = clock_gettime_nsec_np( CLOCK_THREAD_CPUTIME_ID );
 			lateAcquire->submitNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+		}
 		/* Leave the normal path untouched. Under sustained pressure signal
 		 * only the final buffer, after the scene and output encoders. */
 		const uint64_t predecessor = present->lastSignal;
@@ -8121,11 +8419,17 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				}
 			}
 		}
+		if ( traceSubmit ) lateAcquire->handlerBegin = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
 		/* The copied handler owns only its mailbox. It may outlive the
 		 * presentation object and must never retain the drawable. */
 		if ( lateAcquire && !layerReceipt->displaySyncEnabled ) {
-			if ( !present->displaySample )
+			if ( !present->displaySample ) {
+#ifdef WIRED_METAL_RETIREMENT_PROBE
+				present->displaySample = [[NSMutableData alloc] initWithLength:2 * sizeof( uint64_t )];
+#else
 				present->displaySample = [[NSMutableData alloc] initWithLength:sizeof( uint64_t )];
+#endif
+			}
 			NSMutableData *sample = present->displaySample;
 			if ( sample ) {
 				const uint32_t serial = ++present->displaySerial;
@@ -8134,17 +8438,27 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					if ( drawable.presentedTime > 0 )
 						wired_ral_publish_display( (uint64_t *)sample.mutableBytes, serial, requestNs,
 							(uint64_t)(drawable.presentedTime * 1e9) );
+#ifdef WIRED_METAL_RETIREMENT_PROBE
+					else
+						__atomic_store_n( (uint64_t *)sample.mutableBytes + 1, (1ull << 32) | serial, __ATOMIC_RELAXED );
+#endif
 				}];
 			}
 		}
+		if ( traceSubmit ) lateAcquire->presentBegin = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
 		[command presentDrawable:present->drawable];
+		if ( traceSubmit ) lateAcquire->presentEnd = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+		// Timing is sampled sparsely. Apply the latest estimate to every
+		// submission, relative to the scene commit even on split frames.
+		const CFTimeInterval sceneCommit = split.scene ? firstCommitTime : CACurrentMediaTime();
+		present->leadDeadline = present->adaptiveDrawable && !layerReceipt->displaySyncEnabled
+			&& present->leadOffsetUs ? sceneCommit + present->leadOffsetUs * 1e-6 : 0.0;
 		if ( readback ) {
 			present->readbackCommands[readbackSlot] = [command retain];
 			present->readbackGenerations[readbackSlot] = presentGeneration;
 			present->readbackByteCounts[readbackSlot] = readbackBytes;
 			present->readbackSceneCommands[readbackSlot] = [split.scene retain];
-			present->readbackCommitTimes[readbackSlot] = split.scene
-				? firstCommitTime : CACurrentMediaTime();
+			present->readbackCommitTimes[readbackSlot] = sceneCommit;
 			present->readbackAcquireBeginTimes[readbackSlot] = lateAcquire
 				? lateAcquire->acquireBeginSeconds : 0.0;
 			present->readbackAcquireEndTimes[readbackSlot] = lateAcquire
@@ -8153,15 +8467,15 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		if (frontend && present->pointDepth)
 			for (unsigned i=0; i<WIRED_SHADOW_TILES; ++i)
 				if (wired_shadow_active(&frontend->pointShadows,i)) present->pointRevision[i] = frontend->pointShadows.faces[i].revision;
+		if ( traceSubmit ) lateAcquire->commitBegin = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
 		[command commit];
-		split.outputCommitted = true;
+		if ( traceSubmit ) lateAcquire->commitEnd = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+		split.tracked = true;
 		wired_publish_simulation();
 		if ( lateAcquire && lateAcquire->measure )
 			lateAcquire->committedNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
-		unsigned index = present->nextFrameCommand;
-		[present->frameCommands[index] release];
-		present->frameCommands[index] = [command retain];
-		present->nextFrameCommand ^= 1u;
+		if ( traceSubmit ) lateAcquire->cpuEnd = clock_gettime_nsec_np( CLOCK_THREAD_CPUTIME_ID );
+		wired_metal_track_command( present, command );
 		if ( captureReadback || !present->lastReadbackReady )
 			[command waitUntilCompleted];
 		qboolean readbackReaped = ReapReadbackRing( present, qfalse );
@@ -8279,6 +8593,7 @@ ralMetalSubmitResult_t RalMetal_PresentRenderAndSubmit( ralMetalPresent_t *prese
 		return late.unavailable ? RAL_METAL_SUBMIT_DRAWABLE_UNAVAILABLE : RAL_METAL_SUBMIT_FAILED;
 	}
 	*outDrawable = late.acquired;
+	wired_metal_request_drawable( present );
 	if ( outTiming ) {
 		const uint64_t endNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
 		/* One thread, one monotonic clock, no callback/shared diagnostic writes.
@@ -8288,7 +8603,10 @@ ralMetalSubmitResult_t RalMetal_PresentRenderAndSubmit( ralMetalPresent_t *prese
 			late.acquireEndNs - late.acquireBeginNs,
 			late.submitNs - late.acquireEndNs,
 			late.committedNs - late.submitNs,
-			endNs - late.committedNs, endNs - late.beginNs };
+			endNs - late.committedNs, endNs - late.beginNs,
+			late.presentEnd - late.presentBegin, late.commitEnd - late.commitBegin,
+			late.handlerBegin - late.submitNs, late.presentBegin - late.handlerBegin,
+			late.cpuEnd - late.cpuBegin };
 	}
 	return RAL_METAL_SUBMIT_PRESENTED;
 }

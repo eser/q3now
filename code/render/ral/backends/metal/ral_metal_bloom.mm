@@ -205,7 +205,8 @@ static bool wired_bloom_pass(id<MTLCommandBuffer> command, id<MTLRenderPipelineS
     return true;
 }
 bool RalMetal_BloomEncode(ralMetalBloom_t *s, id<MTLCommandBuffer> command,
-        id<MTLTexture> scene, const ralBloomSettings_t *settings, const wiredFlashBloom_t *flash, float opticalSpread) {
+        id<MTLTexture> scene, const ralBloomSettings_t *settings, const wiredFlashBloom_t *flash, float opticalSpread, wiredMetalBloomOutput *output) {
+    if (output) *output = {};
     ralBloomPlan_t p;
     if (!s || !command || !scene || command.device != s->device || scene.device != s->device
         || scene.pixelFormat != MTLPixelFormatRGBA16Float || scene.sampleCount != 1u
@@ -231,6 +232,10 @@ bool RalMetal_BloomEncode(ralMetalBloom_t *s, id<MTLCommandBuffer> command,
         if (!wired_bloom_pass(command, c->down[i], c->mip[i], c->args[i+1], c->mip[i+1], false)) return false;
     for (unsigned i=p.levels-1u; i>0; --i)
         if (!wired_bloom_pass(command, c->up[i], c->mip[i+1], c->args[i+2], c->mip[i], true)) return false;
+    if (output) {
+        *output = {c->mip[1], c->mip[p.levels], {p.compositeScale, opticalSpread}};
+        return true;
+    }
     return wired_bloom_pass(command, c->composite, c->mip[1], c->args[2], scene, true,
         nullptr, c->mip[p.levels], c->args[p.levels+1]);
 }

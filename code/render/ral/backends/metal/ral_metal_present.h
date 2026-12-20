@@ -70,6 +70,9 @@ typedef struct {
     uint64_t submitNs;
     uint64_t retireNs;
     uint64_t totalNs;
+    /* Nested CPU spans within submitNs, excluded from the phase sum. */
+    uint64_t presentCallNs, commitCallNs;
+    uint64_t setupNs, handlerNs, submitCpuNs;
 } ralMetalSubmitTiming_t;
 qboolean RalMetal_PresentGpuTiming( const ralMetalPresent_t *present,
     ralMetalGpuTiming_t *outTiming );
@@ -199,6 +202,16 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 	const ralMetalPresentLayerReceipt_t *currentReceipt,
 	const ralSwapchainCreateInfo_t *createInfo, uint64_t presentationGeneration,
 	ralMetalPresentLayerReceipt_t *outReceipt );
+typedef void (*wired_metal_acquire_trace_t)( qboolean begin );
+void wired_metal_set_acquire_trace( ralMetalPresent_t *present, wired_metal_acquire_trace_t trace );
+/* Launch policy for borrowed immediate layers. */
+typedef enum {
+	WIRED_METAL_DRAWABLE_DIRECT,
+	WIRED_METAL_DRAWABLE_PREFETCH,
+	WIRED_METAL_DRAWABLE_PACED,
+	WIRED_METAL_DRAWABLE_ADAPTIVE
+} wired_metal_drawable_mode_t;
+wired_metal_drawable_mode_t wired_metal_drawable_mode( void );
 int wired_metal_frame_backlog( ralMetalPresent_t *present, uint32_t *displayDelayUs, uint32_t *cadenceUs );
 void RalMetal_PresentDestroy( ralMetalPresent_t *present );
 qboolean RalMetal_PresentUnloadWorld( ralMetalPresent_t *present,

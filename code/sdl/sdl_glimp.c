@@ -1306,8 +1306,22 @@ qboolean RALimp_PresentationOpen( void *context,
 			|| !RALimp_NextPresentationGeneration( &surfaceGeneration ) ) return qfalse;
 	memset( &s_ralPresentationConfig, 0, sizeof( s_ralPresentationConfig ) );
 	glw_state.config = &s_ralPresentationConfig;
+#if defined(__APPLE__) && defined(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES)
+	// Cocoa reads the Spaces policy during video initialization. Keep
+	// explicit SDL preferences and restore the hint for subsequent drivers.
+	const char *policy = Cvar_VariableString( "r_windowPolicy" );
+	const bool useFullscreen = !Q_stricmp( policy, "exclusive" ) || !Q_stricmp( policy, "borderless" )
+		|| ( Q_stricmp( policy, "windowed" ) && r_fullscreen->integer );
+	const bool desktopFullscreen = useFullscreen && !( com_automated && com_automated->integer )
+		&& !Cvar_VariableIntegerValue( "r_swapInterval" )
+		&& !SDL_GetHint( SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES )
+		&& SDL_SetHintWithPriority( SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES, "0", SDL_HINT_DEFAULT );
+#endif
 	error = GLimp_StartDriverAndSetMode( r_mode->integer,
 		r_modeFullscreen->string, r_fullscreen->integer, WIRED_WINDOW_API_METAL );
+#if defined(__APPLE__) && defined(SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES)
+	if ( desktopFullscreen ) SDL_ResetHint( SDL_HINT_VIDEO_MAC_FULLSCREEN_SPACES );
+#endif
 	if ( error != RSERR_OK ) return qfalse;
 	s_ralMetalView = SDL_Metal_CreateView( SDL_window );
 	if ( !s_ralMetalView || !SDL_Metal_GetLayer( s_ralMetalView ) ) {

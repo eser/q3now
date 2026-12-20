@@ -3170,14 +3170,17 @@ IF(APPLE)
 		SET(TAA_BASE "${RAL_METAL_PRODUCT_SHADER_DIR}/${TAA_SHADER}")
 		SET(TAA_HEADER "${RAL_METAL_PRODUCT_SHADER_DIR}/ral_metal_${TAA_SHADER}_metallib.h")
 		ADD_CUSTOM_COMMAND(OUTPUT ${TAA_HEADER}
-			BYPRODUCTS "${TAA_BASE}.air" "${TAA_BASE}.metallib"
+			BYPRODUCTS "${TAA_BASE}.msl" "${TAA_BASE}.air" "${TAA_BASE}.metallib"
 			COMMAND ${CMAKE_COMMAND} -E make_directory ${RAL_METAL_PRODUCT_SHADER_DIR}
-			COMMAND xcrun -sdk macosx metal -x metal -c ${TAA_SOURCE} -o "${TAA_BASE}.air"
+			COMMAND ${CMAKE_COMMAND} -DINPUT=${TAA_SOURCE} -DOUTPUT=${TAA_BASE}.msl
+				-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/metal_taa_depth.cmake
+			COMMAND xcrun -sdk macosx metal -x metal -c "${TAA_BASE}.msl" -o "${TAA_BASE}.air"
 			COMMAND xcrun -sdk macosx metallib "${TAA_BASE}.air" -o "${TAA_BASE}.metallib"
 			COMMAND ${CMAKE_COMMAND} -DINPUT=${TAA_BASE}.metallib -DOUTPUT=${TAA_HEADER}
 				-DSYMBOL=ral_metal_${TAA_SHADER}_metallib
 				-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake
-			DEPENDS ${TAA_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake VERBATIM)
+			DEPENDS ${TAA_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/metal_taa_depth.cmake
+				${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake VERBATIM)
 		LIST(APPEND RAL_METAL_TAA_HEADERS ${TAA_HEADER})
 	ENDFOREACH()
 	ADD_CUSTOM_TARGET(ral_metal_taa_metallibs DEPENDS ${RAL_METAL_TAA_HEADERS})
@@ -3270,6 +3273,7 @@ IF(APPLE)
 			-DOUTPUT=${RAL_METAL_UI_SHADER_HEADER} -DSYMBOL=ral_metal_ui_metallib
 			-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake
 		DEPENDS ${RAL_METAL_UI_SHADER_SOURCE}
+			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/metal/shaders/bloom_output.msl
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_hybrid_light.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend/render_material_noise.h
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_sky_cube.glsl
@@ -3518,6 +3522,10 @@ IF(APPLE)
 		LABELS "host-only;subsystem;owner.ral;failure.contract;backend.metal" TIMEOUT 30)
 	WIRED_CONFIGURE_HOST_TEST(ral_metal_present_test ral_metal_present_contract)
 	ADD_TEST(NAME ral_metal_sky_lighting_contract COMMAND ral_metal_present_test --sky-lighting)
+	ADD_TEST(NAME ral_metal_async_drawable_contract COMMAND ral_metal_present_test --async-drawable)
+	SET_TESTS_PROPERTIES(ral_metal_async_drawable_contract PROPERTIES
+		LABELS "native-gpu;subsystem;owner.ral;failure.contract;backend.metal" TIMEOUT 15)
+	WIRED_CONFIGURE_HOST_TEST(ral_metal_present_test ral_metal_async_drawable_contract)
 	ADD_TEST(NAME ral_metal_lens_lifetime_contract COMMAND ral_metal_present_test --lens-lifetime)
 	SET_TESTS_PROPERTIES(ral_metal_sky_lighting_contract ral_metal_lens_lifetime_contract PROPERTIES
 		LABELS "host-only;subsystem;owner.ral;failure.contract;backend.metal" TIMEOUT 30)
@@ -3526,6 +3534,14 @@ IF(APPLE)
 	ADD_EXECUTABLE(ral_metal_lighting_test tests/ral_metal_lighting_test.mm)
 	ADD_EXECUTABLE(ral_metal_exposure_test tests/ral_metal_exposure_test.mm)
 	ADD_EXECUTABLE(ral_metal_bloom_test tests/ral_metal_bloom_test.mm)
+	ADD_EXECUTABLE(ral_metal_taa_test tests/ral_metal_taa_test.mm)
+	ADD_DEPENDENCIES(ral_metal_taa_test ral_metal_product_metallib)
+	TARGET_INCLUDE_DIRECTORIES(ral_metal_taa_test PRIVATE ${RAL_METAL_PRODUCT_SHADER_DIR})
+	TARGET_LINK_LIBRARIES(ral_metal_taa_test PRIVATE ral_metal)
+	TARGET_COMPILE_OPTIONS(ral_metal_taa_test PRIVATE -Wall -Wextra -Werror)
+	ADD_TEST(NAME ral_metal_taa_contract COMMAND ral_metal_taa_test)
+	SET_TESTS_PROPERTIES(ral_metal_taa_contract PROPERTIES
+		LABELS "native-gpu;owner.ral;backend.metal;failure.contract" TIMEOUT 30)
 	ADD_EXECUTABLE(ral_metal_atmosphere_test tests/ral_metal_atmosphere_test.mm)
 	TARGET_LINK_LIBRARIES(ral_metal_atmosphere_test PRIVATE ral_metal)
 	TARGET_COMPILE_FEATURES(ral_metal_atmosphere_test PRIVATE cxx_std_17)
@@ -3554,6 +3570,7 @@ IF(APPLE)
 				-c ${CMAKE_CURRENT_SOURCE_DIR}/tests/ral_sky_cube_probe.metal -o "${SKY_CUBE_PROBE}.air"
 			COMMAND xcrun -sdk macosx metallib "${SKY_CUBE_PROBE}.air" -o "${SKY_CUBE_PROBE}.metallib"
 			DEPENDS tests/ral_sky_cube_probe.metal ${RAL_METAL_UI_SHADER_SOURCE}
+				code/render/ral/backends/metal/shaders/bloom_output.msl
 				code/render/frontend/render_material_noise.h
 				code/render/ral/core/ral_sky_cube.glsl
 				code/render/ral/core/ral_ui_msdf.glsl
@@ -7939,6 +7956,7 @@ IF(APPLE AND BUILD_TESTING AND TARGET shader_xlate)
 				code/render/ral/core/ral_ui_msdf.glsl
 				code/render/ral/core/ral_material_stage.glsl code/render/ral/core/ral_sky_cube.glsl
 				code/render/frontend/render_material_noise.h code/render/ral/backends/metal/shaders/ui_solid.msl
+				code/render/ral/backends/metal/shaders/bloom_output.msl
 			VERBATIM)
 		ADD_CUSTOM_TARGET(ral_material_stage_probe_libraries DEPENDS
 			"${STAGE_PROBE_BASE}.metallib" "${STAGE_PROBE_BASE}_native.metallib")

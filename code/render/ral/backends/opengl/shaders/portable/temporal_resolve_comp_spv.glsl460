@@ -179,62 +179,56 @@ vec4 reconstructCurrent(int tileIndex, out vec3 boxMin, out vec3 boxMax)
 
 bool finite2(vec2 v)
 {
-    bool _160 = all(equal(v, v));
-    bool _168;
-    if (_160)
+    bool _162 = all(equal(v, v));
+    bool _170;
+    if (_162)
     {
-        _168 = all(lessThanEqual(abs(v), vec2(3.4028234663852885981170418348452e+38)));
+        _170 = all(lessThanEqual(abs(v), vec2(3.4028234663852885981170418348452e+38)));
     }
     else
     {
-        _168 = _160;
+        _170 = _162;
     }
-    return _168;
+    return _170;
 }
 
-vec2 dlMotionVelocity(ivec2 px, int tileIndex, float centerValid)
+vec2 dlMotionVelocity(ivec2 px, int tileIndex, float centerValid, inout float deviceLo, inout float deviceHi)
 {
     vec2 centerVelocity = texelFetch(motionVelocity, px, 0).xy;
-    bool _1287 = (pc.qualityFlags & 2u) == 0u;
-    bool _1294;
-    if (!_1287)
-    {
-        _1294 = !(centerValid > 0.0);
-    }
-    else
-    {
-        _1294 = _1287;
-    }
-    bool _1302;
-    if (!_1294)
+    deviceHi = tileDepth[tileIndex];
+    deviceLo = tileDepth[tileIndex];
+    bool _1293 = !(centerValid > 0.0);
+    bool _1301;
+    if (!_1293)
     {
         vec2 param = centerVelocity;
-        _1302 = !finite2(param);
+        _1301 = !finite2(param);
     }
     else
     {
-        _1302 = _1294;
+        _1301 = _1293;
     }
-    if (_1302)
+    if (_1301)
     {
         return centerVelocity;
     }
     ivec2 hi = ivec2(pc.extent) - ivec2(1);
     ivec2 best = px;
-    float bestDepth = tileDepth[tileIndex];
     for (int y = -1; y <= 1; y++)
     {
         for (int x = -1; x <= 1; x++)
         {
             float d = tileDepth[(tileIndex + (y * 10)) + x];
-            if (d > bestDepth)
+            deviceLo = min(deviceLo, d);
+            if (d > deviceHi)
             {
-                bestDepth = d;
-                best = clamp(px + ivec2(x, y), ivec2(0), hi);
+                best = px + ivec2(x, y);
             }
+            deviceHi = max(deviceHi, d);
         }
     }
-    if (all(equal(best, px)))
+    best = clamp(best, ivec2(0), hi);
+    if (((pc.qualityFlags & 2u) == 0u) || all(equal(best, px)))
     {
         return centerVelocity;
     }
@@ -250,46 +244,46 @@ vec2 dlMotionVelocity(ivec2 px, int tileIndex, float centerValid)
 
 bool finite4(vec4 v)
 {
-    bool _190 = all(equal(v, v));
-    bool _198;
-    if (_190)
+    bool _192 = all(equal(v, v));
+    bool _200;
+    if (_192)
     {
-        _198 = all(lessThanEqual(abs(v), vec4(3.4028234663852885981170418348452e+38)));
+        _200 = all(lessThanEqual(abs(v), vec4(3.4028234663852885981170418348452e+38)));
     }
     else
     {
-        _198 = _190;
+        _200 = _192;
     }
-    return _198;
+    return _200;
 }
 
 bool finite1(float v)
 {
-    bool _146 = v == v;
-    bool _153;
-    if (_146)
+    bool _148 = v == v;
+    bool _155;
+    if (_148)
     {
-        _153 = abs(v) <= 3.4028234663852885981170418348452e+38;
+        _155 = abs(v) <= 3.4028234663852885981170418348452e+38;
     }
     else
     {
-        _153 = _146;
+        _155 = _148;
     }
-    return _153;
+    return _155;
 }
 
 float linearizeDepth(float z)
 {
-    precise float _214 = pc.zFar - pc.zNear;
-    float range = _214;
-    precise float _218 = z * range;
-    float scaled = _218;
-    precise float _223 = pc.zNear + scaled;
-    float denominator = _223;
-    precise float _229 = pc.zNear * pc.zFar;
-    float numerator = _229;
-    precise float _233 = numerator / denominator;
-    float result = _233;
+    precise float _216 = pc.zFar - pc.zNear;
+    float range = _216;
+    precise float _220 = z * range;
+    float scaled = _220;
+    precise float _225 = pc.zNear + scaled;
+    float denominator = _225;
+    precise float _231 = pc.zNear * pc.zFar;
+    float numerator = _231;
+    precise float _235 = numerator / denominator;
+    float result = _235;
     return result;
 }
 
@@ -302,8 +296,8 @@ float samplePreviousDepthLinear(vec2 texel)
 {
     vec2 baseFloat = floor(texel);
     ivec2 base = ivec2(baseFloat);
-    precise vec2 _708 = texel - baseFloat;
-    vec2 f = _708;
+    precise vec2 _710 = texel - baseFloat;
+    vec2 f = _710;
     ivec2 hi = ivec2(pc.extent) - ivec2(1);
     float d00 = texelFetch(previousLinearDepth, clamp(base, ivec2(0), hi), 0).x;
     float d10 = texelFetch(previousLinearDepth, clamp(base + ivec2(1, 0), ivec2(0), hi), 0).x;
@@ -325,31 +319,31 @@ float samplePreviousDepthLinear(vec2 texel)
 
 bool finite3(vec3 v)
 {
-    bool _175 = all(equal(v, v));
-    bool _183;
-    if (_175)
+    bool _177 = all(equal(v, v));
+    bool _185;
+    if (_177)
     {
-        _183 = all(lessThanEqual(abs(v), vec3(3.4028234663852885981170418348452e+38)));
+        _185 = all(lessThanEqual(abs(v), vec3(3.4028234663852885981170418348452e+38)));
     }
     else
     {
-        _183 = _175;
+        _185 = _177;
     }
-    return _183;
+    return _185;
 }
 
 vec4 samplePreviousColor(vec2 texel, inout vec3 tapMin, inout vec3 tapMax, inout float centreCount)
 {
     vec2 baseFloat = floor(texel);
-    precise vec2 _306 = texel - baseFloat;
-    vec2 f = _306;
-    precise vec2 _310 = vec2(1.0) + f;
-    vec2 d0 = _310;
+    precise vec2 _308 = texel - baseFloat;
+    vec2 f = _308;
+    precise vec2 _312 = vec2(1.0) + f;
+    vec2 d0 = _312;
     vec2 d1 = f;
-    precise vec2 _316 = vec2(1.0) - f;
-    vec2 d2 = _316;
-    precise vec2 _321 = vec2(2.0) - f;
-    vec2 d3 = _321;
+    precise vec2 _318 = vec2(1.0) - f;
+    vec2 d2 = _318;
+    precise vec2 _323 = vec2(2.0) - f;
+    vec2 d3 = _323;
     vec2 w0 = (((((d0 * (-0.75)) - vec2(-3.75)) * d0) + vec2(-6.0)) * d0) - vec2(-3.0);
     vec2 w1 = ((((d1 * 1.25) - vec2(2.25)) * d1) * d1) + vec2(1.0);
     vec2 w2 = ((((d2 * 1.25) - vec2(2.25)) * d2) * d2) + vec2(1.0);
@@ -418,21 +412,21 @@ float historyWeightForCount(float count)
 
 float scalePrecise(float weight, float confidence)
 {
-    precise float _259 = weight * confidence;
-    float scaled = _259;
+    precise float _261 = weight * confidence;
+    float scaled = _261;
     return scaled;
 }
 
 vec3 mixPrecise(vec3 x, vec3 y, float a)
 {
-    precise float _240 = 1.0 - a;
-    float oneMinus = _240;
-    precise vec3 _244 = x * oneMinus;
-    vec3 left = _244;
-    precise vec3 _248 = y * a;
-    vec3 right = _248;
-    precise vec3 _252 = left + right;
-    vec3 result = _252;
+    precise float _242 = 1.0 - a;
+    float oneMinus = _242;
+    precise vec3 _246 = x * oneMinus;
+    vec3 left = _246;
+    precise vec3 _250 = y * a;
+    vec3 right = _250;
+    precise vec3 _254 = left + right;
+    vec3 result = _254;
     return result;
 }
 
@@ -531,16 +525,16 @@ vec4 spatialEdgeFilter(ivec2 px, vec4 centerColor)
     float edgeGradHi = edgeHiSide - edgeM;
     bool edgeLoSteeper = abs(edgeGradLo) >= abs(edgeGradHi);
     float edgeGradient = max(abs(edgeGradLo), abs(edgeGradHi));
-    float _1048;
+    float _1050;
     if (edgeLoSteeper)
     {
-        _1048 = edgeLoSide + edgeM;
+        _1050 = edgeLoSide + edgeM;
     }
     else
     {
-        _1048 = edgeHiSide + edgeM;
+        _1050 = edgeHiSide + edgeM;
     }
-    float edgePair = _1048;
+    float edgePair = _1050;
     ivec2 edgeAcross = mix(ivec2(1, 0), ivec2(0, 1), bvec2(edgeHorzSpan));
     ivec2 edgeAlong = mix(ivec2(0, 1), ivec2(1, 0), bvec2(edgeHorzSpan));
     if (edgeLoSteeper)
@@ -592,16 +586,16 @@ vec4 spatialEdgeFilter(ivec2 px, vec4 centerColor)
     bool edgeGoodSpan = (edgeEndG < 0.0) != edgeMidNegative;
     float edgeSpanLen = float(edgeStepsN + edgeStepsP);
     float edgeNear = float(edgeTowardN ? edgeStepsN : edgeStepsP);
-    float _1231;
+    float _1233;
     if (edgeGoodSpan)
     {
-        _1231 = 0.5 - (edgeNear * inversesqrt(edgeSpanLen * edgeSpanLen));
+        _1233 = 0.5 - (edgeNear * inversesqrt(edgeSpanLen * edgeSpanLen));
     }
     else
     {
-        _1231 = 0.0;
+        _1233 = 0.0;
     }
-    float edgeStepBlend = _1231;
+    float edgeStepBlend = _1233;
     float edgeBlend = clamp(max(edgeStepBlend, edgeSubpixel), 0.0, 1.0);
     ivec2 param_17 = px + edgeAcross;
     vec3 edgeAcrossColor = sampleCurrent(param_17).xyz;
@@ -636,10 +630,10 @@ void main()
     int param = tileIndex;
     vec3 param_1;
     vec3 param_2;
-    vec4 _1864 = reconstructCurrent(param, param_1, param_2);
+    vec4 _1868 = reconstructCurrent(param, param_1, param_2);
     clipMin = param_1;
     clipMax = param_2;
-    vec4 current = _1864;
+    vec4 current = _1868;
     vec4 result = current;
     vec4 displayed = current;
     bool usedHistory = false;
@@ -648,282 +642,276 @@ void main()
     ivec2 param_3 = pixel;
     int param_4 = tileIndex;
     float param_5 = valid;
-    vec2 velocity = dlMotionVelocity(param_3, param_4, param_5);
-    precise vec2 _1895 = velocity * vec2(pc.extent);
-    vec2 motionTexel = _1895;
-    precise vec2 _1900 = vec2(pixel) - motionTexel;
-    vec2 previousTexel = _1900;
-    precise vec2 _1904 = previousTexel + vec2(0.5);
-    vec2 previousCenter = _1904;
-    bool _1909 = all(greaterThanEqual(previousCenter, vec2(0.0)));
-    bool _1918;
-    if (_1909)
+    float param_6;
+    float param_7;
+    vec2 _1897 = dlMotionVelocity(param_3, param_4, param_5, param_6, param_7);
+    float deviceLo = param_6;
+    float deviceHi = param_7;
+    vec2 velocity = _1897;
+    precise vec2 _1905 = velocity * vec2(pc.extent);
+    vec2 motionTexel = _1905;
+    precise vec2 _1910 = vec2(pixel) - motionTexel;
+    vec2 previousTexel = _1910;
+    precise vec2 _1914 = previousTexel + vec2(0.5);
+    vec2 previousCenter = _1914;
+    bool _1919 = all(greaterThanEqual(previousCenter, vec2(0.0)));
+    bool _1928;
+    if (_1919)
     {
-        _1918 = all(lessThan(previousCenter, vec2(pc.extent)));
+        _1928 = all(lessThan(previousCenter, vec2(pc.extent)));
     }
     else
     {
-        _1918 = _1909;
+        _1928 = _1919;
     }
-    bool inside = _1918;
-    vec4 param_6 = current;
-    bool _1921 = finite4(param_6);
-    bool _1927;
-    if (_1921)
+    bool inside = _1928;
+    vec4 param_8 = current;
+    bool _1931 = finite4(param_8);
+    bool _1937;
+    if (_1931)
     {
-        float param_7 = valid;
-        _1927 = finite1(param_7);
+        float param_9 = valid;
+        _1937 = finite1(param_9);
     }
     else
     {
-        _1927 = _1921;
+        _1937 = _1931;
     }
-    bool _1930 = _1927 && (valid > 0.0);
-    bool _1936;
-    if (_1930)
+    bool _1940 = _1937 && (valid > 0.0);
+    bool _1946;
+    if (_1940)
     {
-        vec2 param_8 = velocity;
-        _1936 = finite2(param_8);
+        vec2 param_10 = velocity;
+        _1946 = finite2(param_10);
     }
     else
     {
-        _1936 = _1930;
+        _1946 = _1940;
     }
-    bool _1942;
-    if (_1936)
+    bool _1952;
+    if (_1946)
     {
-        vec2 param_9 = previousTexel;
-        _1942 = finite2(param_9);
+        vec2 param_11 = previousTexel;
+        _1952 = finite2(param_11);
     }
     else
     {
-        _1942 = _1936;
+        _1952 = _1946;
     }
-    if (_1942 && inside)
+    if (_1952 && inside)
     {
         float currentDevice = tileDepth[tileIndex];
-        float deviceLo = currentDevice;
-        float deviceHi = currentDevice;
-        for (int y = -1; y <= 1; y++)
-        {
-            for (int x = -1; x <= 1; x++)
-            {
-                float d = tileDepth[(tileIndex + (y * 10)) + x];
-                deviceLo = min(deviceLo, d);
-                deviceHi = max(deviceHi, d);
-            }
-        }
-        float param_10 = currentDevice;
-        float currentLinear = linearizeDepth(param_10);
-        float param_11 = deviceLo;
-        float rangeA = linearizeDepth(param_11);
-        float param_12 = deviceHi;
-        float rangeB = linearizeDepth(param_12);
-        vec2 param_13 = previousTexel;
-        float priorLinear = samplePreviousDepthLinear(param_13);
+        float param_12 = currentDevice;
+        float currentLinear = linearizeDepth(param_12);
+        float param_13 = deviceLo;
+        float rangeA = linearizeDepth(param_13);
+        float param_14 = deviceHi;
+        float rangeB = linearizeDepth(param_14);
+        vec2 param_15 = previousTexel;
+        float priorLinear = samplePreviousDepthLinear(param_15);
         float depthLimit = max(pc.depthThresholdAbsolute, pc.depthThresholdRelative * max(currentLinear, priorLinear));
-        float param_14 = currentLinear;
-        bool _2019 = finite1(param_14);
-        bool _2025;
-        if (_2019)
+        float param_16 = currentLinear;
+        bool _1990 = finite1(param_16);
+        bool _1996;
+        if (_1990)
         {
-            float param_15 = priorLinear;
-            _2025 = finite1(param_15);
+            float param_17 = priorLinear;
+            _1996 = finite1(param_17);
         }
         else
         {
-            _2025 = _2019;
+            _1996 = _1990;
         }
-        bool _2031;
-        if (_2025)
+        bool _2002;
+        if (_1996)
         {
-            float param_16 = rangeA;
-            _2031 = finite1(param_16);
-        }
-        else
-        {
-            _2031 = _2025;
-        }
-        bool _2037;
-        if (_2031)
-        {
-            float param_17 = rangeB;
-            _2037 = finite1(param_17);
+            float param_18 = rangeA;
+            _2002 = finite1(param_18);
         }
         else
         {
-            _2037 = _2031;
+            _2002 = _1996;
         }
-        bool _2043 = (_2037 && (currentLinear > 0.0)) && (priorLinear > 0.0);
-        bool _2053;
-        if (_2043)
+        bool _2008;
+        if (_2002)
         {
-            _2053 = priorLinear >= (min(rangeA, rangeB) - depthLimit);
-        }
-        else
-        {
-            _2053 = _2043;
-        }
-        bool _2063;
-        if (_2053)
-        {
-            _2063 = priorLinear <= (max(rangeA, rangeB) + depthLimit);
+            float param_19 = rangeB;
+            _2008 = finite1(param_19);
         }
         else
         {
-            _2063 = _2053;
+            _2008 = _2002;
         }
-        if (_2063)
+        bool _2014 = (_2008 && (currentLinear > 0.0)) && (priorLinear > 0.0);
+        bool _2024;
+        if (_2014)
         {
-            vec3 param_18 = clipMin;
-            bool _2069 = finite3(param_18);
-            bool _2075;
-            if (_2069)
+            _2024 = priorLinear >= (min(rangeA, rangeB) - depthLimit);
+        }
+        else
+        {
+            _2024 = _2014;
+        }
+        bool _2034;
+        if (_2024)
+        {
+            _2034 = priorLinear <= (max(rangeA, rangeB) + depthLimit);
+        }
+        else
+        {
+            _2034 = _2024;
+        }
+        if (_2034)
+        {
+            vec3 param_20 = clipMin;
+            bool _2040 = finite3(param_20);
+            bool _2046;
+            if (_2040)
             {
-                vec3 param_19 = clipMax;
-                _2075 = finite3(param_19);
+                vec3 param_21 = clipMax;
+                _2046 = finite3(param_21);
             }
             else
             {
-                _2075 = _2069;
+                _2046 = _2040;
             }
-            bool boxValid = _2075;
+            bool boxValid = _2046;
             vec3 tapMin = vec3(3.4028234663852885981170418348452e+38);
             vec3 tapMax = vec3(-3.4028234663852885981170418348452e+38);
             float centreCount = 3.4028234663852885981170418348452e+38;
-            vec2 param_20 = previousTexel;
-            vec3 param_21 = tapMin;
-            vec3 param_22 = tapMax;
-            float param_23 = centreCount;
-            vec4 _2088 = samplePreviousColor(param_20, param_21, param_22, param_23);
-            tapMin = param_21;
-            tapMax = param_22;
-            centreCount = param_23;
-            vec4 prior = _2088;
-            bool _2098;
+            vec2 param_22 = previousTexel;
+            vec3 param_23 = tapMin;
+            vec3 param_24 = tapMax;
+            float param_25 = centreCount;
+            vec4 _2059 = samplePreviousColor(param_22, param_23, param_24, param_25);
+            tapMin = param_23;
+            tapMax = param_24;
+            centreCount = param_25;
+            vec4 prior = _2059;
+            bool _2069;
             if (boxValid)
             {
-                vec4 param_24 = prior;
-                _2098 = finite4(param_24);
+                vec4 param_26 = prior;
+                _2069 = finite4(param_26);
             }
             else
             {
-                _2098 = boxValid;
+                _2069 = boxValid;
             }
-            if (_2098)
+            if (_2069)
             {
                 vec3 clampedPrior = clamp(prior.xyz, clipMin, clipMax);
                 float confidence = clamp(valid, 0.0, 1.0);
                 if ((pc.qualityFlags >> 24u) != 0u)
                 {
                     vec2 center = vec2(float((pc.qualityFlags >> 8u) & 255u), float((pc.qualityFlags >> 16u) & 255u));
-                    precise vec2 _2136 = vec2(pixel) + vec2(0.5);
-                    precise vec2 _2143 = vec2(pc.extent) / vec2(255.0);
-                    precise vec2 _2144 = center * _2143;
-                    precise vec2 _2145 = _2136 - _2144;
-                    vec2 delta = _2145;
-                    precise float _2154 = float(pc.extent.y) / 255.0;
-                    precise float _2155 = float(pc.qualityFlags >> 24u) * _2154;
-                    float radius = _2155;
-                    precise float _2162 = radius * radius;
-                    precise float _2163 = dot(delta, delta) / _2162;
-                    precise float _2164 = 1.0 - _2163;
-                    float mask = max(_2164, 0.0);
-                    precise vec3 _2171 = current.xyz - prior.xyz;
-                    vec3 change = abs(_2171);
-                    precise float _2183 = 4.0 * max(change.x, max(change.y, change.z));
-                    precise float _2185 = mask * min(1.0, _2183);
-                    precise float _2186 = 1.0 - _2185;
-                    precise float _2188 = confidence * _2186;
-                    confidence = _2188;
+                    precise vec2 _2107 = vec2(pixel) + vec2(0.5);
+                    precise vec2 _2114 = vec2(pc.extent) / vec2(255.0);
+                    precise vec2 _2115 = center * _2114;
+                    precise vec2 _2116 = _2107 - _2115;
+                    vec2 delta = _2116;
+                    precise float _2125 = float(pc.extent.y) / 255.0;
+                    precise float _2126 = float(pc.qualityFlags >> 24u) * _2125;
+                    float radius = _2126;
+                    precise float _2133 = radius * radius;
+                    precise float _2134 = dot(delta, delta) / _2133;
+                    precise float _2135 = 1.0 - _2134;
+                    float mask = max(_2135, 0.0);
+                    precise vec3 _2142 = current.xyz - prior.xyz;
+                    vec3 change = abs(_2142);
+                    precise float _2154 = 4.0 * max(change.x, max(change.y, change.z));
+                    precise float _2156 = mask * min(1.0, _2154);
+                    precise float _2157 = 1.0 - _2156;
+                    precise float _2159 = confidence * _2157;
+                    confidence = _2159;
                 }
-                float param_25 = centreCount;
-                float param_26 = clamp(pc.historyWeight, 0.0, 1.0);
-                vec2 param_27 = motionTexel;
-                float priorCount = accumulatedHistoryCount(param_25, param_26, param_27);
-                precise vec3 _2203 = prior.xyz - clampedPrior;
-                precise vec3 _2206 = clipMax - clipMin;
-                float param_28 = priorCount;
-                vec3 param_29 = _2203;
-                vec3 param_30 = _2206;
-                priorCount = rectifiedHistoryCount(param_28, param_29, param_30);
-                float param_31 = priorCount;
-                float baseWeight = historyWeightForCount(param_31);
-                float param_32 = baseWeight;
-                float param_33 = confidence;
-                float weight = scalePrecise(param_32, param_33);
-                vec3 param_34 = current.xyz;
-                vec3 param_35 = clampedPrior;
-                float param_36 = weight;
-                vec3 resolvedRgb = mixPrecise(param_34, param_35, param_36);
+                float param_27 = centreCount;
+                float param_28 = clamp(pc.historyWeight, 0.0, 1.0);
+                vec2 param_29 = motionTexel;
+                float priorCount = accumulatedHistoryCount(param_27, param_28, param_29);
+                precise vec3 _2174 = prior.xyz - clampedPrior;
+                precise vec3 _2177 = clipMax - clipMin;
+                float param_30 = priorCount;
+                vec3 param_31 = _2174;
+                vec3 param_32 = _2177;
+                priorCount = rectifiedHistoryCount(param_30, param_31, param_32);
+                float param_33 = priorCount;
+                float baseWeight = historyWeightForCount(param_33);
+                float param_34 = baseWeight;
+                float param_35 = confidence;
+                float weight = scalePrecise(param_34, param_35);
+                vec3 param_36 = current.xyz;
+                vec3 param_37 = clampedPrior;
+                float param_38 = weight;
+                vec3 resolvedRgb = mixPrecise(param_36, param_37, param_38);
                 result = vec4(resolvedRgb, current.w);
                 displayed = result;
                 historyCount = min((priorCount * confidence) + 1.0, 48.0);
                 if ((pc.qualityFlags & 8u) == 0u)
                 {
-                    vec2 param_37 = previousTexel;
-                    vec3 param_38 = tapMin;
-                    vec3 param_39 = tapMax;
-                    vec3 _2259 = samplePreviousBlur(param_37, param_38, param_39);
-                    tapMin = param_38;
-                    tapMax = param_39;
-                    vec3 detail = prior.xyz - _2259;
-                    float param_40 = length(motionTexel);
-                    displayed = vec4(clamp(resolvedRgb + (detail * ((1.10000002384185791015625 * confidence) * movingSpeedScale(param_40))), min(resolvedRgb, tapMin), max(resolvedRgb, tapMax)), current.w);
+                    vec2 param_39 = previousTexel;
+                    vec3 param_40 = tapMin;
+                    vec3 param_41 = tapMax;
+                    vec3 _2230 = samplePreviousBlur(param_39, param_40, param_41);
+                    tapMin = param_40;
+                    tapMax = param_41;
+                    vec3 detail = prior.xyz - _2230;
+                    float param_42 = length(motionTexel);
+                    displayed = vec4(clamp(resolvedRgb + (detail * ((1.10000002384185791015625 * confidence) * movingSpeedScale(param_42))), min(resolvedRgb, tapMin), max(resolvedRgb, tapMax)), current.w);
                 }
                 usedHistory = true;
             }
         }
     }
-    bool _2290 = !usedHistory;
-    bool _2296;
-    if (_2290)
+    bool _2261 = !usedHistory;
+    bool _2267;
+    if (_2261)
     {
-        vec4 param_41 = current;
-        _2296 = finite4(param_41);
-    }
-    else
-    {
-        _2296 = _2290;
-    }
-    bool _2304;
-    if (_2296)
-    {
-        _2304 = (pc.qualityFlags & 4u) != 0u;
-    }
-    else
-    {
-        _2304 = _2296;
-    }
-    if (_2304)
-    {
-        ivec2 param_42 = pixel;
         vec4 param_43 = current;
-        result = spatialEdgeFilter(param_42, param_43);
+        _2267 = finite4(param_43);
     }
-    vec4 param_44 = result;
-    if (!finite4(param_44))
+    else
+    {
+        _2267 = _2261;
+    }
+    bool _2275;
+    if (_2267)
+    {
+        _2275 = (pc.qualityFlags & 4u) != 0u;
+    }
+    else
+    {
+        _2275 = _2267;
+    }
+    if (_2275)
+    {
+        ivec2 param_44 = pixel;
+        vec4 param_45 = current;
+        result = spatialEdgeFilter(param_44, param_45);
+    }
+    vec4 param_46 = result;
+    if (!finite4(param_46))
     {
         result = vec4(0.0);
     }
-    bool _2319 = !usedHistory;
-    bool _2327;
-    if (!_2319)
+    bool _2290 = !usedHistory;
+    bool _2298;
+    if (!_2290)
     {
-        vec4 param_45 = displayed;
-        _2327 = !finite4(param_45);
+        vec4 param_47 = displayed;
+        _2298 = !finite4(param_47);
     }
     else
     {
-        _2327 = _2319;
+        _2298 = _2290;
     }
-    if (_2327)
+    if (_2298)
     {
         displayed = result;
     }
     imageStore(resolvedColor, pixel, displayed);
     imageStore(historyOutColor, pixel, vec4(result.xyz, historyCount));
-    float param_46 = tileDepth[tileIndex];
-    imageStore(historyOutLinearDepth, pixel, vec4(storeLinearDepth(param_46)));
+    float param_48 = tileDepth[tileIndex];
+    imageStore(historyOutLinearDepth, pixel, vec4(storeLinearDepth(param_48)));
 }
 

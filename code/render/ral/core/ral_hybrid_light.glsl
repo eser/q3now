@@ -114,7 +114,14 @@ WIRED_F3 wired_surface_light(WIRED_F4 source, WIRED_F4 radiance, WIRED_F4 endpoi
     WIRED_F3 halfDir = dir + viewDir;
     float spec = max(dot(normal, halfDir) / sqrt(max(dot(halfDir,halfDir),1e-10)), 0.0);
     float diffuse = max(dot(normal, dir), 0.0);
+#if defined(__METAL_VERSION__) && defined(WIRED_METAL_POWER_PROBE)
+    // Fixed exponent on non-negative classic specular. Keep all taps and FP32.
+    float s2 = spec * spec;
+    float s4 = s2 * s2;
+    return albedo * radiance.rgb * ((diffuse + 0.2 * ((s4 * s4) * s2)) * weights.x + weights.y);
+#else
     return albedo * radiance.rgb * ((diffuse + 0.2 * pow(spec,10.0)) * weights.x + weights.y);
+#endif
 }
 #undef WIRED_F4
 #undef WIRED_F3

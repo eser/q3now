@@ -45,6 +45,14 @@ def embed(path, programs):
 
 
 optical = (src / 'bloom_composite.frag').read_text().split('void main() {')[1].rsplit('}', 1)[0]
+# Keep the fused Metal output pass on the same optical kernel as the standalone pass.
+metal = optical.replace('textureSize(wide, 0)', 'wide.get_width(), wide.get_height()')
+metal = metal.replace('vec2', 'float2').replace('vec3', 'float3')
+metal = re.sub(r'texture\((glow|wide), ', r'\1.sample(linearClamp, ', metal)
+metal = metal.replace('out_color = vec4(light*gain, 0.0);', 'return light * gain;')
+write(root / 'metal/shaders/bloom_output.msl', banner + """static float3 wired_bloom_output(float2 p, texture2d<float> glow, texture2d<float> wide,
+        sampler linearClamp, float gain, float spread) {""" + metal + '}\n')
+
 gl_header = """#version 460
 layout(location=0) in vec2 frag_tex_coord;
 layout(location=0) out vec4 out_color;

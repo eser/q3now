@@ -28,6 +28,10 @@ file(READ "${T}" TEST)
 file(READ "${MODULE_TEST}" MODULE_TEST_SOURCE)
 file(READ "${MODULE}" MODULE_SOURCE)
 file(READ "${MSL}" SHADER)
+file(READ "${ROOT}/code/render/ral/core/ral_ui_msdf.glsl" UI_MSDF)
+if(NOT UI_MSDF MATCHES "fwidth[(]d[)]")
+	message(FATAL_ERROR "Shared UI coverage lost its derivative")
+endif()
 file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_atmosphere.mm" ATMOSPHERE_SOURCE)
 foreach(needle IN ITEMS "atmosphere_froxel_inject_metallib" "atmosphere_froxel_light_metallib"
 	"atmosphere_froxel_cloud_metallib" "atmosphere_froxel_integrate_metallib"
@@ -173,7 +177,8 @@ foreach(needle IN ITEMS
 	"particleAlphaPipeline" "particleAdditivePipeline"
 	"particleIntegrateArguments" "particleSpawnArguments"
 	"sceneDepthCache" "descriptor.usage = MTLTextureUsageShaderRead"
-	"depth.usage = MTLTextureUsageRenderTarget"
+	"depth.usage = transient ? MTLTextureUsageRenderTarget"
+	"MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead"
 	"copyFromTexture:worldDepth" "MTLLoadActionLoad"
 	"setTexture:present->sceneDepthCache" "useResource:present->sceneDepthCache"
 	"uiDepthDisabledState"
@@ -299,7 +304,7 @@ foreach(needle IN ITEMS "RENDER_SUBMISSION_MAX_ENTITIES" "renderEntityCommand_t"
 	endif()
 endforeach()
 foreach(needle IN ITEMS "wired_ui_vertex" "wired_ui_fragment"
-	"wired_ui_msdf_fragment" "texture2d<float>" "image.sample" "fwidth"
+	"wired_ui_msdf_fragment" "texture2d<float>" "image.sample" "ral_ui_msdf.glsl" "wired_ui_coverage(sampleValue)"
 	"wired_world_vertex" "wired_world_fragment" "WorldMaterialParams"
 	"WorldAtmosphereParams" "worldPosition" "colorVisibility"
 	"3.912023" "heightCloud" "transmittance"

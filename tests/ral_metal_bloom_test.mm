@@ -60,6 +60,26 @@ int main() {
                     }
                 }
             }
+            // Deferred composition must expose both mip inputs without touching HDR.
+            wiredMetalBloomOutput deferred = {};
+            for (unsigned enabled : {1u, 0u}) {
+                s.enabled = enabled;
+                [scene replaceRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0
+                    withBytes:input.data() bytesPerRow:w*8];
+                id<MTLCommandBuffer> cb = [queue commandBuffer];
+                CHECK(RalMetal_BloomEncode(bloom,cb,scene,&s,nullptr,.75f,&deferred));
+                [cb commit]; [cb waitUntilCompleted]; CHECK(cb.status==MTLCommandBufferStatusCompleted);
+                [scene getBytes:output.data() bytesPerRow:w*8 fromRegion:MTLRegionMake2D(0,0,w,h) mipmapLevel:0];
+                CHECK(input == output);
+                if (enabled) {
+                    ralBloomPlan_t plan;
+                    CHECK(Ral_BloomPlanBuild(&s,w,h,&plan));
+                    CHECK(deferred.glow.width == plan.width[1] && deferred.glow.height == plan.height[1]);
+                    CHECK(deferred.wide.width == plan.width[s.levels] && deferred.wide.height == plan.height[s.levels]);
+                    CHECK(deferred.params[0] == plan.compositeScale && deferred.params[1] == .75f);
+                } else CHECK(!deferred.glow && !deferred.wide);
+            }
+            s.enabled = 1;
             if (shape == 0) {
                 // Neutralize only red highlights near the center. A subsequent
                 // unmasked frame must recover the original extraction.

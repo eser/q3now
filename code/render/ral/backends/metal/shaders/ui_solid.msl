@@ -158,15 +158,14 @@ static float3 wired_tonemap_lottes(float3 color,
 // r_aa 2: the tone-mapped, SMAA-resolved scene (RGBA16F, the values wired_tonemap_fragment writes) copied into the drawable.
 fragment float4 wired_output_copy_fragment(FullscreenVertexOut in [[stage_in]],
 		texture2d<float> scene [[texture(0)]], sampler sceneSampler [[sampler(0)]]) {
-	return float4(scene.sample(sceneSampler, in.uv).rgb, 1.0);
+	return float4(scene.read(uint2(in.position.xy)).rgb, 1.0);
 }
 
-fragment float4 wired_tonemap_fragment(FullscreenVertexOut in [[stage_in]],
-		texture2d<float> scene [[texture(0)]], sampler sceneSampler [[sampler(0)]],
-		constant ToneMapParams &params [[buffer(0)]],
-		constant float &adaptedExposure [[buffer(1)]]) {
+#include "bloom_output.msl"
+
+static float4 wired_display_output(float3 hdr, constant ToneMapParams &params, float adaptedExposure) {
 	float3 color = wired_display_visibility_plan(
-		max(scene.sample(sceneSampler, in.uv).rgb, float3(0.0)) * adaptedExposure,
+		max(hdr, float3(0.0)) * adaptedExposure,
 		params.displayVisibility.xyz);
 	// Match the canonical disabled-tonemap variant: AE/brightness still apply,
 	// but the tonemap-specific exposure multiplier does not.
@@ -176,6 +175,23 @@ fragment float4 wired_tonemap_fragment(FullscreenVertexOut in [[stage_in]],
 	else if (params.mode == 3u) color = wired_tonemap_lottes(color, params);
 	else if (params.mode == 4u) color = color / (1.0 + color);
 	return float4(color, 1.0);
+}
+
+fragment float4 wired_tonemap_fragment(FullscreenVertexOut in [[stage_in]],
+		texture2d<float> scene [[texture(0)]], sampler sceneSampler [[sampler(0)]],
+		constant ToneMapParams &params [[buffer(0)]],
+		constant float &adaptedExposure [[buffer(1)]]) {
+	return wired_display_output(scene.read(uint2(in.position.xy)).rgb, params, adaptedExposure);
+}
+
+fragment float4 wired_bloom_tonemap_fragment(FullscreenVertexOut in [[stage_in]],
+		texture2d<float> scene [[texture(0)]], sampler sceneSampler [[sampler(0)]],
+		texture2d<float> glow [[texture(1)]], texture2d<float> wide [[texture(2)]],
+		constant ToneMapParams &params [[buffer(0)]], constant float2 &bloom [[buffer(2)]]) {
+	float3 light = wired_bloom_output(in.uv, glow, wide, sceneSampler, bloom.x, bloom.y);
+	// Match the intermediate RGBA16F render target before applying the display transform.
+	float3 hdr = float3(half3(scene.read(uint2(in.position.xy)).rgb + light));
+	return wired_display_output(hdr, params, 1.0);
 }
 
 struct MenuBgParams {
@@ -1133,6 +1149,12 @@ static float4 wired_atmosphere_media(WorldVertexOut in,
 // TAA history trust variant of the world/entity material fragment (function constant 20, off by default so every existing pipeline
 // is unchanged). Specialized on, the fragment returns its visible contribution instead of its colour: (max(r, g, b), 0, 0, alpha),
 // which the TAA trust pass blends with the batch's own factors under REVERSE_SUBTRACT (see EncodeTaaEffectMask).
+// The solid variant only accepts opaque world draws without ordered stages.
+constant bool wired_solid_defined [[function_constant(21)]];
+constant bool wired_solid = is_function_constant_defined(wired_solid_defined) && wired_solid_defined;
+// Plain BSP lighting without directional maps, cascades or participating media.
+constant bool wired_clear_defined [[function_constant(22)]];
+constant bool wired_clear = wired_solid && is_function_constant_defined(wired_clear_defined) && wired_clear_defined;
 constant bool wired_trust_out_defined [[function_constant(20)]];
 constant bool wired_trust_out = is_function_constant_defined(wired_trust_out_defined) && wired_trust_out_defined;
 static inline float4 wired_world_out(float4 c) {
@@ -1187,7 +1209,8 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 					  * opaque scene), 0 = fog at the surface itself. */
 					 constant float4 &sceneFogParams [[buffer(3)]],
 					 depth2d<float, access::read> sceneDepth [[texture(19)]]) {
-    const bool sky = (material.hasLightmap & 4u) != 0u;
+    const uint localFlags = wired_solid ? 0u : material.hasLocalIrradiance;
+    const bool sky = !wired_solid && (material.hasLightmap & 4u) != 0u;
     float2 cloudUv = in.texCoord;
     float2 projectedSkyUv = in.texCoord;
     float2 baseUv = in.texCoord * material.skyScaleScroll.xy
@@ -1209,16 +1232,16 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		}
     }
 	// Bit 4 selects skybox projection; it must never select beam coverage.
-	const bool primitiveBeam = (material.hasLightmap & 32u) != 0u;
+	const bool primitiveBeam = !wired_solid && (material.hasLightmap & 32u) != 0u;
 	if (primitiveBeam) baseUv += material.beamUv.xy;
     // Ordered stages replace the primary sample. Only an outer skybox keeps
     // it beneath the stage program; do not fetch a discarded world/FX texel.
     float4 base = float4(0.0);
-    if (material.stageProgram.x == 0u || (sky && (material.hasLightmap & 16u) != 0u))
+    if (wired_solid || material.stageProgram.x == 0u || (sky && (material.hasLightmap & 16u) != 0u))
         base = sky && (material.hasLightmap & 16u) != 0u
             ? baseImage.sample(baseSampler, baseUv, level(0.0))
             : baseImage.sample(baseSampler, baseUv);
-	if ((material.hasLocalIrradiance & 16u) != 0u) {
+	if ((localFlags & 16u) != 0u) {
 		base.rgb *= mix(float3(1.0), wired_srgb_to_linear(material.entityColor.rgb), base.a);
 		base.a = 1.0;
 	}
@@ -1228,14 +1251,14 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		return wired_world_out(float4(base.rgb * wired_srgb_to_linear(in.color.rgb) * coverage * transmission,
 			coverage));
 	}
-	bool stageHasLightmap = false;
+
 	bool stageProgramApplied = false;
 	// The primary file-image stage owns material reflectance. Preserve its
 	// unlit sample before rgbGen, lightmap composition, emission or fog;
 	// those are radiance/lighting, not the metallic Fresnel colour.
 	float3 materialAlbedo = material.stageProgram.x == 0u ? base.rgb : float3(1.0);
 	bool hasMaterialAlbedo = false;
-	if ((material.hasLightmap & 8u) != 0u && material.stageProgram.x == 0u) {
+	if (!wired_solid && (material.hasLightmap & 8u) != 0u && material.stageProgram.x == 0u) {
 		float2 secondaryUv = projectedSkyUv * material.skySecondaryScaleScroll.xy
 			+ material.skySecondaryScaleScroll.zw * material.skyTime;
 		float4 secondary = skySecondaryImage.sample(skySecondarySampler, secondaryUv);
@@ -1246,7 +1269,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		else
 			base = secondary;
 	}
-	if (material.stageProgram.x > 0u) {
+	if (!wired_solid && material.stageProgram.x > 0u) {
 		stageProgramApplied = true;
 		// The outer cube is underneath the ordered cloud program, not a
 		// replacement for its first stage texture. Cloud-only skies start black.
@@ -1256,10 +1279,10 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 			+ material.localSh[1].rgb * in.normal.x
 			+ material.localSh[2].rgb * in.normal.y
 			+ material.localSh[3].rgb * in.normal.z, float3(0.0));
-		float3 stageDiffuse = (material.hasLocalIrradiance & 1u) != 0u
+		float3 stageDiffuse = (localFlags & 1u) != 0u
 			? stageLocalSh : ((material.hasLightmap & 2u) != 0u
 				? in.color.rgb : float3(1.0));
-		if ((material.hasLocalIrradiance & 4u) != 0u)
+		if ((localFlags & 4u) != 0u)
 			stageDiffuse = wired_srgb_to_linear(in.legacyGridColor);
 		for (uint stageIndex = 0u;
 				stageIndex < min(material.stageProgram.x, 8u); ++stageIndex) {
@@ -1298,7 +1321,6 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 			if (imageSource == 1u) {
 				source.rgb = wired_boost_legacy_lightmap(
 					source.rgb, material.lightmapBoost);
-				stageHasLightmap = true;
 			}
 			/* beam.frag's shared primitive contract: each texture stage adds
 			 * linear radiance with descriptor/texture coverage applied once.
@@ -1312,9 +1334,9 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 			source = wired_material_stage_generators(source, stage, in.color, material.entityColor,
 				stageDiffuse, stageIndex < 4u ? in.stageAlpha0123[stageIndex]
 					: in.stageAlpha4567[stageIndex - 4u], material.skyTime);
-			if ((stage.meta.w == 1u && source.a == 0.0)
+			if (!wired_solid && ((stage.meta.w == 1u && source.a == 0.0)
 					|| (stage.meta.w == 2u && source.a >= stage.params.x)
-					|| (stage.meta.w == 3u && source.a < stage.params.x)) {
+					|| (stage.meta.w == 3u && source.a < stage.params.x))) {
 				// Reject this cloud layer, not the already accumulated sky.
 				if (sky) continue;
 				discard_fragment();
@@ -1351,7 +1373,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 	/* Visible sky and radiance capture share this composition. Capture uses
 	 * the target blend; display and environment consumers crossfade separately
 	 * so no intermediate display transition is baked into the IBL source. */
-	if ((material.hasLightmap & 4u) != 0u && atmosphere.skyControl.x > 0.0) {
+	if (sky && atmosphere.skyControl.x > 0.0) {
 		float3 direction = normalize(in.worldPosition - atmosphere.eyeDensity.xyz);
 		float2 physicalUv = float2(atan2(direction.y, direction.x)
 			/ (2.0 * M_PI_F) + 0.5,
@@ -1375,54 +1397,51 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		}
 		return wired_world_out(float4(composedSky, 1.0));
 	}
-    if (material.alphaMode == 1 && base.a < material.alphaCutoff) {
+    if (!wired_solid && material.alphaMode == 1 && base.a < material.alphaCutoff) {
         discard_fragment();
     }
 	base *= material.materialBaseColor;
-    float3 localSh = max(material.localSh[0].rgb
-        + material.localSh[1].rgb * in.normal.x
-        + material.localSh[2].rgb * in.normal.y
-        + material.localSh[3].rgb * in.normal.z, float3(0.0));
-    float3 lighting;
-    if (material.staticLightingMode == 2u) {
-        float3 radiance = staticRadiance.sample(staticRadianceSampler,
-            in.lightmapCoord, material.staticLightingLayer).rgb;
-        float2 oct = staticDirection.sample(staticDirectionSampler,
-            in.lightmapCoord, material.staticLightingLayer).rg;
-        if (material.staticLightingEncoding == 2u) oct = oct * 2.0 - 1.0;
-        float3 direction = float3(oct, 1.0 - abs(oct.x) - abs(oct.y));
-        if (direction.z < 0.0) direction.xy = (1.0 - abs(direction.yx))
-            * select(float2(-1.0), float2(1.0), direction.xy >= 0.0);
-        direction = normalize(direction);
-        float response = max(dot(normalize(in.normal), direction), 0.0);
-        float visibility = material.hasStaticVisibility != 0u
-            ? staticVisibility.sample(staticVisibilitySampler,
-                in.lightmapCoord, material.staticLightingLayer).r : 1.0;
-        lighting = radiance * response * visibility;
-    } else if (stageHasLightmap) {
-		lighting = float3(1.0);
-	} else if (material.staticLightingMode == 1u
-			&& (material.hasLightmap & 1u) != 0u) {
-		lighting = wired_boost_legacy_lightmap(
-			lightmapImage.sample(lightmapSampler, in.lightmapCoord).rgb,
-			material.lightmapBoost);
-    } else {
-        lighting = (material.hasLocalIrradiance & 1u) != 0u
-            ? localSh : float3(1.0);
-        if ((material.hasLocalIrradiance & 4u) != 0u)
-            lighting = wired_srgb_to_linear(in.legacyGridColor);
+    // Ordered stages already composed their lighting and vertex colour.
+    float3 lighting = float3(1.0);
+    float3 vertexColor = float3(1.0);
+    if (!stageProgramApplied) {
+        if (!wired_clear && material.staticLightingMode == 2u) {
+            float3 radiance = staticRadiance.sample(staticRadianceSampler,
+                in.lightmapCoord, material.staticLightingLayer).rgb;
+            float2 oct = staticDirection.sample(staticDirectionSampler,
+                in.lightmapCoord, material.staticLightingLayer).rg;
+            if (material.staticLightingEncoding == 2u) oct = oct * 2.0 - 1.0;
+            float3 direction = float3(oct, 1.0 - abs(oct.x) - abs(oct.y));
+            if (direction.z < 0.0) direction.xy = (1.0 - abs(direction.yx))
+                * select(float2(-1.0), float2(1.0), direction.xy >= 0.0);
+            direction = normalize(direction);
+            float response = max(dot(normalize(in.normal), direction), 0.0);
+            float visibility = material.hasStaticVisibility != 0u
+                ? staticVisibility.sample(staticVisibilitySampler,
+                    in.lightmapCoord, material.staticLightingLayer).r : 1.0;
+            lighting = radiance * response * visibility;
+        } else if (material.staticLightingMode == 1u
+                && (material.hasLightmap & 1u) != 0u) {
+            lighting = wired_boost_legacy_lightmap(
+                lightmapImage.sample(lightmapSampler, in.lightmapCoord).rgb,
+                material.lightmapBoost);
+        } else {
+            float3 localSh = max(material.localSh[0].rgb
+                + material.localSh[1].rgb * in.normal.x
+                + material.localSh[2].rgb * in.normal.y
+                + material.localSh[3].rgb * in.normal.z, float3(0.0));
+            lighting = (localFlags & 1u) != 0u
+                ? localSh : float3(1.0);
+            if ((localFlags & 4u) != 0u)
+                lighting = wired_srgb_to_linear(in.legacyGridColor);
+        }
+        if ((localFlags & 6u) == 2u)
+            lighting = max(lighting, float3(0.25));
+        if ((material.hasLightmap & 2u) != 0u) vertexColor = in.color.rgb;
     }
-    if ((material.hasLocalIrradiance & 6u) == 2u)
-        lighting = max(lighting, float3(0.25));
-    float3 vertexColor = (material.hasLightmap & 2u) != 0u
-        ? in.color.rgb : float3(1.0);
-	if (stageProgramApplied) {
-		lighting = float3(1.0);
-		vertexColor = float3(1.0);
-	}
 	float3 directLighting = float3(0.0);
 	float3 surfaceNormal = normalize(in.normal);
-	const bool iqmPbr = (material.hasLocalIrradiance & 8u) != 0u;
+	const bool iqmPbr = (localFlags & 8u) != 0u;
 	float3 orm = float3(1.0,1.0,0.0);
 	if (iqmPbr) {
 		float3 dx = dfdx(in.worldPosition), dy = dfdy(in.worldPosition);
@@ -1448,7 +1467,11 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		const float4 colorFalloff = material.directLightColorFalloff[lightIndex];
 		const float4 endLinear = material.directLightEndLinear[lightIndex];
 		if (endLinear.w == 0 && endLinear.x > 0) {
-			float4 q = wired_shadow_texel(in.worldPosition - positionRadius.xyz,
+			// Match wired_surface_light's point cutoff before either depth read.
+			float3 offset = in.worldPosition - positionRadius.xyz;
+			float d2 = dot(offset, offset);
+			if (d2 * colorFalloff.w >= 1.0 || d2 <= 1e-10) continue;
+			float4 q = wired_shadow_texel(offset,
 				endLinear.x - 1.0f, float(shadows.config.x));
 			uint2 xy = uint2(q.xy);
 			uint layer = uint(q.z);
@@ -1464,14 +1487,14 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		float3 f0 = mix(float3(0.04),base.rgb,orm.b);
 		float3 ambient = lighting, direct = float3(0.0);
 		float3 direction = float3(0.0);
-		if ((material.hasLocalIrradiance & 1u) != 0u) {
+		if ((localFlags & 1u) != 0u) {
 			float3 luma = float3(0.2126,0.7152,0.0722);
 			direction = float3(dot(material.localSh[1].rgb,luma),dot(material.localSh[2].rgb,luma),
 				dot(material.localSh[3].rgb,luma));
 			ambient = max(material.localSh[0].rgb,float3(0.0));
 			float3 projected = max(material.localSh[1].rgb*surfaceNormal.x
 				+ material.localSh[2].rgb*surfaceNormal.y+material.localSh[3].rgb*surfaceNormal.z,float3(0.0));
-			if ((material.hasLocalIrradiance & 4u) != 0u) {
+			if ((localFlags & 4u) != 0u) {
 				direct = wired_srgb_to_linear(saturate(ambient+projected));
 				ambient = wired_srgb_to_linear(saturate(ambient));
 				direct -= ambient;
@@ -1481,7 +1504,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		if (dot(direction,direction)>1e-10)
 			lit += wired_iqm_brdf(surfaceNormal,viewDirection,normalize(direction),base.rgb,orm)*direct;
 	}
-	if (material.materialFactors.x >= 0.0) {
+	if (!wired_solid && material.materialFactors.x >= 0.0) {
 		const float metallic = clamp(material.materialFactors.x, 0.0, 1.0);
 		const float roughness = clamp(material.materialFactors.y, 0.0, 1.0);
 		const float occlusion = clamp(material.materialFactors.z, 0.0, 1.0);
@@ -1490,23 +1513,26 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		const float3 environmentView = normalize(atmosphere.eyeDensity.xyz
 			- in.worldPosition);
 		const float3 reflected = reflect(-environmentView, normal);
-		const float3 currentSpecular = wired_sample_sky_radiance(
-			currentSkyRadiance, skyRadianceSampler, reflected,
-			roughness * float(currentSkyRadiance.get_num_mip_levels() - 1));
-		const float3 previousSpecular = wired_sample_sky_radiance(
-			previousSkyRadiance, skyRadianceSampler, reflected,
-			roughness * float(previousSkyRadiance.get_num_mip_levels() - 1));
+		// The blend is uniform across the draw. Only transitions need two sky reads.
+		float3 environment = float3(0.0);
+		if (environmentBlend < 1.0)
+			environment = wired_sample_sky_radiance(previousSkyRadiance, skyRadianceSampler,
+				reflected, roughness * float(previousSkyRadiance.get_num_mip_levels() - 1));
+		if (environmentBlend > 0.0) {
+			float3 current = wired_sample_sky_radiance(currentSkyRadiance, skyRadianceSampler,
+				reflected, roughness * float(currentSkyRadiance.get_num_mip_levels() - 1));
+			environment = environmentBlend == 1.0 ? current : mix(environment, current, environmentBlend);
+		}
 		const float3 f0 = mix(float3(0.04),
 			materialAlbedo * material.materialBaseColor.rgb, metallic);
 		const float nDotV = max(dot(normal, environmentView), 0.0);
 		const float3 fresnel = f0 + (1.0 - f0) * pow(1.0 - nDotV, 5.0);
-		const float3 specularIbl = mix(previousSpecular, currentSpecular,
-			environmentBlend) * fresnel;
+		const float3 specularIbl = environment * fresnel;
 		// Lightmap/vertex diffuse was composed above. Do not add the same
 		// diffuse bounce from sky irradiance; environment is specular-only.
 		lit += specularIbl * occlusion;
 	}
-    if ((material.hasLightmap & 64u) != 0u && shadows.config.z > 0) {
+    if (!wired_clear && (material.hasLightmap & 64u) != 0u && shadows.config.z > 0) {
         for (uint c=0; c<3; ++c) {
             float3 p = (shadows.cascade[c]*float4(in.worldPosition,1)).xyz;
             if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0 || p.z >= 1) continue;
@@ -1518,8 +1544,13 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         }
     }
     lit += directLighting;
-    if ((material.hasLightmap & 4u) != 0u) {
+    // Without participating media the transfer is exactly (0,0,0,1).
+    if (sky) {
         return wired_world_out(float4(lit, base.a));
+    }
+    if (wired_clear || (wired_solid && atmosphere.froxelGrid.z == 0u && atmosphere.eyeDensity.w <= 0.0
+            && atmosphere.colorVisibility.w <= 0.0)) {
+        return wired_world_out(float4(lit, base.a * in.color.a));
     }
     // Additive emission contributes no opaque surface coverage. Attenuate its
     // radiance, but never add the background's in-scattering a second time:
@@ -1621,7 +1652,6 @@ kernel void wired_taa_motion_compute(
         depth2d<float, access::read> sceneDepth [[texture(0)]],
         texture2d<float, access::write> velocity [[texture(1)]],
         texture2d<float, access::write> validity [[texture(2)]],
-        texture2d<float, access::write> reverseDepth [[texture(3)]],
         texture2d<float, access::read> effectMask [[texture(4)]],
         constant TaaMotionParams &p [[buffer(0)]],
         uint2 gid [[thread_position_in_grid]]) {
@@ -1649,7 +1679,6 @@ kernel void wired_taa_motion_compute(
     velocity.write(float4(object ? mask.gb : uvCurrent - uvPrevious, 0.0, 0.0), gid);
     const float trust = saturate(mask.r);
     validity.write(float4((ok || object) ? trust : 0.0, 0.0, 0.0, 0.0), gid);
-    reverseDepth.write(float4(rd, 0.0, 0.0, 0.0), gid);
 }
 
 vertex float4 wired_point_depth(uint i [[vertex_id]], device const float4 *vertices [[buffer(0)]],

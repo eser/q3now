@@ -2246,6 +2246,7 @@ uint32_t wired_select_surface_lights( const renderLightCommand_t *lights, uint32
 		const float boundsCenter[3], float boundsRadius, wiredSurfaceSelection_t *selection ) {
 	if ( !lightCount ) return 0;
 	float selectedScore[WIRED_SURFACE_LIGHT_LIMIT] = { 0.0f };
+	const float radius = fmaxf( boundsRadius, 0.0f );
 	const renderLightCommand_t **selected = selection->lights;
 	uint32_t count = 0;
 	for ( uint32_t lightIndex = 0u; lightIndex < lightCount; ++lightIndex ) {
@@ -2256,13 +2257,15 @@ uint32_t wired_select_surface_lights( const renderLightCommand_t *lights, uint32
 				|| !isfinite( light->intensity ) || light->intensity <= 0.0f )
 			continue;
 		distanceSquared = wired_light_distance_squared( light, boundsCenter );
-		reach = light->intensity + fmaxf( boundsRadius, 0.0f );
+		reach = light->intensity + radius;
 		if ( distanceSquared > reach * reach ) continue;
 		luminance = 0.2126f * fmaxf( light->color[0], 0.0f )
 			+ 0.7152f * fmaxf( light->color[1], 0.0f )
 			+ 0.0722f * fmaxf( light->color[2], 0.0f );
 		score = luminance * light->intensity
 			/ fmaxf( distanceSquared, 1.0f );
+		// Ties retain the earlier light, including at the cutoff.
+		if ( count == WIRED_SURFACE_LIGHT_LIMIT && score <= selectedScore[count - 1u] ) continue;
 		for ( uint32_t slot = 0u; slot < WIRED_SURFACE_LIGHT_LIMIT;
 				++slot ) if ( slot == count || score > selectedScore[slot] ) {
 			insertion = slot; break;

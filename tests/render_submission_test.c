@@ -3146,6 +3146,16 @@ int main( int argc, char **argv )
 		CHECK( wired_surface_lights( &state, center, 0, &selected ) == WIRED_SURFACE_LIGHT_LIMIT );
 		for ( unsigned j = 0; j < WIRED_SURFACE_LIGHT_LIMIT; ++j )
 			CHECK( selected.lights[j]->intensity == 204 - j );
+		// A full list must keep its first equal-score candidate, but
+		// still admit a stronger light arriving after a rejected one.
+		const renderLightCommand_t *cutoff = selected.lights[WIRED_SURFACE_LIGHT_LIMIT - 1u];
+		CHECK( RenderSubmission_AddLight( &state, center, NULL, 201, 1, 1, 1 ) );
+		CHECK( wired_surface_lights( &state, center, 0, &selected ) == WIRED_SURFACE_LIGHT_LIMIT );
+		CHECK( selected.lights[WIRED_SURFACE_LIGHT_LIMIT - 1u] == cutoff );
+		CHECK( RenderSubmission_AddLight( &state, center, NULL, 205, 1, 1, 1 ) );
+		CHECK( wired_surface_lights( &state, center, 0, &selected ) == WIRED_SURFACE_LIGHT_LIMIT );
+		for ( unsigned j = 0; j < WIRED_SURFACE_LIGHT_LIMIT; ++j )
+			CHECK( selected.lights[j]->intensity == 205 - j );
 	}
 	CHECK( RenderSubmission_ClearScene( &state ) );
 	effectSprite.origin[0] = 4.0f;

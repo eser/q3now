@@ -15,6 +15,8 @@ typedef struct {
 	uint64_t predictedRequestNs, predictedDisplayNs;
 	uint32_t displayDelayUs; /* completed older request, zero if absent */
 	uint64_t slotBeginNs, slotEndNs, acquireBeginNs, acquireEndNs;
+	/* Optional hitch diagnostics. Thread CPU is a duration, not a wall timestamp. */
+	uint64_t sendEndNs, gameTimeEndNs, screenNs, commandCpuNs, preRenderCpuNs;
 } wired_ral_frame_t;
 
 typedef struct {
@@ -32,7 +34,9 @@ static inline wired_ral_frame_t *wired_ral_open_frame( wired_ral_frame_timeline_
 		uint64_t now, int backlog ) {
 	uint64_t id = ++t->serial;
 	wired_ral_frame_t *f = &t->frames[id % WIRED_FRAME_HISTORY];
-	const wired_ral_frame_t initial = { id, now, 0, 0, 0, 0, 0, 0, backlog, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+	const wired_ral_frame_t initial = {
+		id, now, 0, 0, 0, 0, 0, 0, backlog, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+	};
 	*f = initial;
 	return f;
 }
@@ -47,6 +51,25 @@ static inline wired_ral_frame_t *wired_ral_find_frame( wired_ral_frame_timeline_
  * Never raise a normal frame's target or introduce a GPU wait. */
 static inline int wired_ral_frame_interval_us( int requested, int period, int backlog ) {
 	return backlog > 0 && requested < period ? period : requested;
+}
+
+/* Bound the extra time before input by the requested period. The actual
+ * delay follows slot readiness, so a faster GPU never has to spend the
+ * budget. Stop polling on a missing signal or an uncapped frame. */
+static inline int wired_ral_slot_budget_us( int period, int backlog, int interactive ) {
+	if ( !interactive || backlog <= 0 || period < 1000 || period > 16000 ) return 0;
+	return period < 4000 ? 2 * period : 8000;
+}
+
+/* A transient late slot should not consume another full period before
+ * input. Keep the deeper wait for sustained GPU pressure or stale timing.
+ * This only limits polling. Submission still owns resource safety. */
+static inline int wired_ral_recovery_budget_us( int period, int backlog, int interactive,
+		const wired_ral_deadline_t *d ) {
+	const int budget = wired_ral_slot_budget_us( period, backlog, interactive );
+	if ( !budget || !d || d->periodUs != period || !d->displayUs || d->missing ||
+			d->pressure >= 3 || d->displayUs > 2 * period ) return budget;
+	return period / 2;
 }
 
 /* Predict the CPU handoff, not scanout. The previous request establishes

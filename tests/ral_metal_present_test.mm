@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <memory>
 #import <QuartzCore/CAMetalLayer.h>
+#import <dispatch/dispatch.h>
 #import <objc/runtime.h>
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#x); return 1; } } while (0)
@@ -3751,7 +3752,109 @@ static int wired_lens_registration_epoch( qboolean checkAcquireRetirement = qfal
 	return 0;
 }
 
+/* Hold the second drawable until the renderer discards a superseded scene.
+ * A capture must then recover using that drawable, without replaying it. */
+@interface WiredDelayedLayer : CAMetalLayer
+@property(nonatomic, assign) dispatch_semaphore_t gate;
+@property(nonatomic) unsigned requests;
+@end
+@implementation WiredDelayedLayer
+- (id<CAMetalDrawable>)nextDrawable {
+	if ( ++self.requests == 2 ) dispatch_semaphore_wait( self.gate, DISPATCH_TIME_FOREVER );
+	return [super nextDrawable];
+}
+@end
+
+static int wired_async_drawable_test() {
+	@autoreleasepool {
+		ralMetalCoreCreateInfo_t info = { 1u };
+		ralMetalCore_t *core = nullptr;
+		ralMetalCoreReceipt_t coreReceipt;
+		ralMetalPresent_t *present = nullptr;
+		ralMetalPresentLayerReceipt_t layer;
+		ralMetalDrawableReceipt_t drawable = {};
+		ralMetalPresentReceipt_t receipt = {};
+		auto storage = std::make_unique<renderSubmissionState_t>();
+		auto &frontend = *storage;
+		renderSubmissionReceipt_t submission;
+		ralSurfaceFormat_t format = { RAL_FORMAT_B8G8R8A8_UNORM, RAL_COLORSPACE_SRGB_NONLINEAR };
+		ralPresentPreference_t mode = { RAL_PRESENT_IMMEDIATE, 2u, 2u };
+		ralSwapchainCreateInfo_t create = {};
+		create.desiredWidth = create.desiredHeight = 16;
+		create.formatPreferences = &format; create.formatPreferenceCount = 1;
+		create.presentPreferences = &mode; create.presentPreferenceCount = 1;
+		create.requiredUsage = RAL_TEXTURE_USAGE_COLOR_ATTACHMENT;
+		CHECK( RalMetal_CoreCreate( &info, &core, &coreReceipt ) );
+		CHECK( RenderSubmission_Init( &frontend, 1u ) );
+		WiredDelayedLayer *probe = [[WiredDelayedLayer alloc] init];
+		probe.gate = dispatch_semaphore_create( 0 );
+		CHECK( RalMetal_PresentAdoptBorrowedLayer( core, &coreReceipt, &create, 2,
+			probe, &present, &layer ) );
+		refdef_t view = {};
+		view.width = view.height = 16; view.fov_x = view.fov_y = 90;
+		view.viewaxis[0][0] = view.viewaxis[1][1] = view.viewaxis[2][2] = 1;
+		const float black[4] = { 0, 0, 0, 1 };
+		const byte white[] = { 255, 255, 255, 255 };
+		CHECK( RenderSubmission_RegisterMaterialImage( &frontend, RENDER_ASSET_MATERIAL,
+			"test/async", qtrue, white, 1, 1 ) > 0 );
+		mapFile_t world = {}; dsurface_t surface = {}; dshader_t shader = {};
+		drawVert_t vertices[3] = {}; int indices[] = { 0, 1, 2 };
+		strcpy( world.name, "maps/async.bsp" ); strcpy( shader.shader, "test/async" );
+		world.checksum = 99; world.numShaders = world.numSurfaces = 1;
+		world.shaders = &shader; world.surfaces = &surface;
+		world.numDrawVerts = world.numDrawIndexes = 3;
+		world.drawVerts = vertices; world.drawIndexes = indices;
+		surface.surfaceType = MST_PLANAR; surface.numVerts = surface.numIndexes = 3;
+		surface.lightmapNum = -1;
+		for ( unsigned i = 0; i < 3; ++i ) {
+			vertices[i].xyz[0] = 32;
+			vertices[i].xyz[1] = i == 1 ? -32 : 32;
+			vertices[i].xyz[2] = i == 2 ? -32 : 32;
+			vertices[i].normal[0] = -1;
+			memcpy( vertices[i].color.rgba, white, 4 );
+		}
+		CHECK( RenderSubmission_LoadWorld( &frontend, &world, 0 ) );
+		for ( unsigned generation : { 4u, 6u, 8u } ) {
+			CHECK( RenderSubmission_BeginFrame( &frontend, generation ) );
+			CHECK( RenderSubmission_RenderScene( &frontend, &view, 0 ) );
+			if ( generation == 8 ) CHECK( RalMetal_PresentRequestCapture( present ) );
+			auto result = RalMetal_PresentRenderAndSubmit( present, &coreReceipt,
+				&layer, &frontend, black, generation - 1, generation, &drawable, &receipt, NULL );
+			if ( generation == 6 ) {
+				uint32_t delay = 0, cadence = 0;
+				const int backlog = wired_metal_frame_backlog( present, &delay, &cadence );
+				dispatch_semaphore_signal( probe.gate );
+				if ( wired_metal_drawable_mode() != WIRED_METAL_DRAWABLE_PREFETCH ) CHECK( backlog == 1 );
+				CHECK( result == RAL_METAL_SUBMIT_DRAWABLE_UNAVAILABLE );
+				CHECK( receipt.presentGeneration == 4 );
+				RenderSubmission_CancelFrame( &frontend );
+			} else {
+				CHECK( result == RAL_METAL_SUBMIT_PRESENTED && receipt.presentGeneration == generation );
+				CHECK( RenderSubmission_EndFrame( &frontend, generation, &submission ) );
+			}
+		}
+		RalMetal_PresentDestroy( present );
+		CHECK( probe.requests == 3 );
+		dispatch_release( probe.gate );
+		[probe release];
+		RenderSubmission_Reset( &frontend );
+		RalMetal_CoreDestroy( core );
+	}
+	return 0;
+}
+
 int main( int argc, const char **argv ) {
+	if ( argc == 2 && !strcmp( argv[1], "--async-drawable" ) ) {
+		CHECK( setenv( "WIRED_METAL_ASYNC_DRAWABLE", "1", 1 ) == 0 );
+		CHECK( wired_metal_drawable_mode() == WIRED_METAL_DRAWABLE_PREFETCH );
+		CHECK( wired_async_drawable_test() == 0 );
+		CHECK( setenv( "WIRED_METAL_ASYNC_DRAWABLE", "2", 1 ) == 0 );
+		CHECK( wired_metal_drawable_mode() == WIRED_METAL_DRAWABLE_PACED );
+		CHECK( wired_async_drawable_test() == 0 );
+		CHECK( setenv( "WIRED_METAL_ASYNC_DRAWABLE", "3", 1 ) == 0 );
+		CHECK( wired_metal_drawable_mode() == WIRED_METAL_DRAWABLE_ADAPTIVE );
+		return wired_async_drawable_test();
+	}
 	CHECK( argc == 1 || ( argc == 2 && ( !strcmp( argv[1], "--present" )
 		|| !strcmp( argv[1], "--sky-lighting" ) || !strcmp( argv[1], "--lens-lifetime" )
 		|| !strcmp( argv[1], "--beam-atmosphere" ) ) ) );

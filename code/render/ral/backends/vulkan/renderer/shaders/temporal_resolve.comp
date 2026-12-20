@@ -361,21 +361,25 @@ vec4 spatialEdgeFilter(ivec2 px, vec4 centerColor) {
 // Velocity dilation: at a foreground edge the centre pixel often belongs to the background while the edge belongs to the object in
 // front, so reprojecting it with the background velocity drags a ghost behind the object. Taking the velocity of the closest pixel
 // of the 3x3 neighbourhood moves the whole edge with the object. The depth range is reversed (a larger device depth is closer).
-vec2 dlMotionVelocity(ivec2 px, int tileIndex, float centerValid) {
+vec2 dlMotionVelocity(ivec2 px, int tileIndex, float centerValid, out float deviceLo, out float deviceHi) {
 	vec2 centerVelocity = texelFetch(
 		sampler2D(motionVelocity, nearestSampler), px, 0).xy;
-	if ((pc.qualityFlags & 2u) == 0u || !(centerValid > 0.0) || !finite2(centerVelocity))
+	// Share the depth footprint with disocclusion even when dilation is disabled.
+	deviceLo = deviceHi = tileDepth[tileIndex];
+	if (!(centerValid > 0.0) || !finite2(centerVelocity))
 		return centerVelocity;
 	ivec2 hi = ivec2(pc.extent) - ivec2(1);
 	ivec2 best = px;
-	float bestDepth = tileDepth[tileIndex];
 	for (int y = -1; y <= 1; ++y) {
 		for (int x = -1; x <= 1; ++x) {
 			float d = tileDepth[tileIndex + y * tileSide + x];
-			if (d > bestDepth) { bestDepth = d; best = clamp(px + ivec2(x, y), ivec2(0), hi); }
+			deviceLo = min(deviceLo, d);
+			if (d > deviceHi) best = px + ivec2(x, y);
+			deviceHi = max(deviceHi, d);
 		}
 	}
-	if (best == px) return centerVelocity;
+	best = clamp(best, ivec2(0), hi);
+	if ((pc.qualityFlags & 2u) == 0u || best == px) return centerVelocity;
 	// The neighbour's velocity is only meaningful where its own motion is valid.
 	float v = texelFetch(sampler2D(motionValidity, nearestSampler), best, 0).r;
 	if (!(v > 0.0)) return centerVelocity;
@@ -466,7 +470,8 @@ void main() {
 	float historyCount = 1.0;   // the history alpha: samples accumulated in this pixel (1 = this frame only)
 	float valid = texelFetch(
 		sampler2D(motionValidity, nearestSampler), pixel, 0).r;
-	vec2 velocity = dlMotionVelocity(pixel, tileIndex, valid);
+	float deviceLo, deviceHi;
+	vec2 velocity = dlMotionVelocity(pixel, tileIndex, valid, deviceLo, deviceHi);
 	// History lives on the fixed pixel grid (see reconstructCurrent), so it is reprojected by the camera/object motion alone;
 	// previousEffectiveJitterUv stays in the push block but is no longer read.
 	precise vec2 motionTexel = velocity * vec2(pc.extent);
@@ -493,15 +498,6 @@ void main() {
 		// has to belong to a surface present around the pixel now; a surface that moved away (true disocclusion) is rejected.
 		// linearizeDepth is monotonic, so the range needs only the nearest and farthest device depths of the tile.
 		float currentDevice = tileDepth[tileIndex];
-		float deviceLo = currentDevice;
-		float deviceHi = currentDevice;
-		for (int y = -1; y <= 1; ++y) {
-			for (int x = -1; x <= 1; ++x) {
-				float d = tileDepth[tileIndex + y * tileSide + x];
-				deviceLo = min(deviceLo, d);
-				deviceHi = max(deviceHi, d);
-			}
-		}
 		float currentLinear = linearizeDepth(currentDevice);
 		float rangeA = linearizeDepth(deviceLo);
 		float rangeB = linearizeDepth(deviceHi);

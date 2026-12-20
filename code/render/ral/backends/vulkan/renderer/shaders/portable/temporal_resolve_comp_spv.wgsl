@@ -67,17 +67,17 @@ fn sampleCurrent_u0028_vi2_u003b(pixel: ptr<function, vec2<i32>>) -> vec4<f32> {
 }
 
 fn finite1_u0028_f1_u003b(v: ptr<function, f32>) -> bool {
-    var phi_153_: bool;
+    var phi_155_: bool;
 
     let _e97 = (*v);
     let _e98 = (*v);
     let _e99 = (_e97 == _e98);
-    phi_153_ = _e99;
+    phi_155_ = _e99;
     if _e99 {
         let _e100 = (*v);
-        phi_153_ = (abs(_e100) <= 0x1.fffffep+127f);
+        phi_155_ = (abs(_e100) <= 0x1.fffffep+127f);
     }
-    let _e104 = phi_153_;
+    let _e104 = phi_155_;
     return _e104;
 }
 
@@ -786,17 +786,17 @@ fn samplePreviousColor_u0028_vf2_u003b_vf3_u003b_vf3_u003b_f1_u003b(texel_1: ptr
 }
 
 fn finite3_u0028_vf3_u003b(v_1: ptr<function, vec3<f32>>) -> bool {
-    var phi_183_: bool;
+    var phi_185_: bool;
 
     let _e97 = (*v_1);
     let _e98 = (*v_1);
     let _e100 = all((_e97 == _e98));
-    phi_183_ = _e100;
+    phi_185_ = _e100;
     if _e100 {
         let _e101 = (*v_1);
-        phi_183_ = all((abs(_e101) <= vec3<f32>(0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f)));
+        phi_185_ = all((abs(_e101) <= vec3<f32>(0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f)));
     }
-    let _e106 = phi_183_;
+    let _e106 = phi_185_;
     return _e106;
 }
 
@@ -907,111 +907,107 @@ fn linearizeDepth_u0028_f1_u003b(z_1: ptr<function, f32>) -> f32 {
 }
 
 fn finite2_u0028_vf2_u003b(v_2: ptr<function, vec2<f32>>) -> bool {
-    var phi_168_: bool;
+    var phi_170_: bool;
 
     let _e97 = (*v_2);
     let _e98 = (*v_2);
     let _e100 = all((_e97 == _e98));
-    phi_168_ = _e100;
+    phi_170_ = _e100;
     if _e100 {
         let _e101 = (*v_2);
-        phi_168_ = all((abs(_e101) <= vec2<f32>(0x1.fffffep+127f, 0x1.fffffep+127f)));
+        phi_170_ = all((abs(_e101) <= vec2<f32>(0x1.fffffep+127f, 0x1.fffffep+127f)));
     }
-    let _e106 = phi_168_;
+    let _e106 = phi_170_;
     return _e106;
 }
 
 fn finite4_u0028_vf4_u003b(v_3: ptr<function, vec4<f32>>) -> bool {
-    var phi_198_: bool;
+    var phi_200_: bool;
 
     let _e97 = (*v_3);
     let _e98 = (*v_3);
     let _e100 = all((_e97 == _e98));
-    phi_198_ = _e100;
+    phi_200_ = _e100;
     if _e100 {
         let _e101 = (*v_3);
-        phi_198_ = all((abs(_e101) <= vec4<f32>(0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f)));
+        phi_200_ = all((abs(_e101) <= vec4<f32>(0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f)));
     }
-    let _e106 = phi_198_;
+    let _e106 = phi_200_;
     return _e106;
 }
 
-fn dlMotionVelocity_u0028_vi2_u003b_i1_u003b_f1_u003b(px_1: ptr<function, vec2<i32>>, tileIndex: ptr<function, i32>, centerValid: ptr<function, f32>) -> vec2<f32> {
+fn dlMotionVelocity_u0028_vi2_u003b_i1_u003b_f1_u003b_f1_u003b_f1_u003b(px_1: ptr<function, vec2<i32>>, tileIndex: ptr<function, i32>, centerValid: ptr<function, f32>, deviceLo: ptr<function, f32>, deviceHi: ptr<function, f32>) -> vec2<f32> {
     var centerVelocity: vec2<f32>;
     var param_34: vec2<f32>;
     var hi_1: vec2<i32>;
     var best: vec2<i32>;
-    var bestDepth: f32;
     var y_2: i32;
     var x_2: i32;
     var d: f32;
     var v_4: f32;
     var dv: vec2<f32>;
     var param_35: vec2<f32>;
-    var phi_1294_: bool;
-    var phi_1302_: bool;
+    var phi_1301_: bool;
 
-    let _e110 = (*px_1);
-    let _e111 = textureLoad(motionVelocity, _e110, 0i);
-    centerVelocity = _e111.xy;
-    let _e114 = pc.qualityFlags;
-    let _e116 = ((_e114 & 2u) == 0u);
-    phi_1294_ = _e116;
-    if !(_e116) {
-        let _e118 = (*centerValid);
-        phi_1294_ = !((_e118 > 0f));
+    let _e111 = (*px_1);
+    let _e112 = textureLoad(motionVelocity, _e111, 0i);
+    centerVelocity = _e112.xy;
+    let _e114 = (*tileIndex);
+    let _e116 = tileDepth[_e114];
+    (*deviceHi) = _e116;
+    (*deviceLo) = _e116;
+    let _e117 = (*centerValid);
+    let _e119 = !((_e117 > 0f));
+    phi_1301_ = _e119;
+    if !(_e119) {
+        let _e121 = centerVelocity;
+        param_34 = _e121;
+        let _e122 = finite2_u0028_vf2_u003b((&param_34));
+        phi_1301_ = !(_e122);
     }
-    let _e122 = phi_1294_;
-    phi_1302_ = _e122;
-    if !(_e122) {
-        let _e124 = centerVelocity;
-        param_34 = _e124;
-        let _e125 = finite2_u0028_vf2_u003b((&param_34));
-        phi_1302_ = !(_e125);
+    let _e125 = phi_1301_;
+    if _e125 {
+        let _e126 = centerVelocity;
+        return _e126;
     }
-    let _e128 = phi_1302_;
-    if _e128 {
-        let _e129 = centerVelocity;
-        return _e129;
-    }
-    let _e131 = pc.extent;
-    hi_1 = (bitcast<vec2<i32>>(_e131) - vec2<i32>(1i, 1i));
-    let _e134 = (*px_1);
-    best = _e134;
-    let _e135 = (*tileIndex);
-    let _e137 = tileDepth[_e135];
-    bestDepth = _e137;
+    let _e128 = pc.extent;
+    hi_1 = (bitcast<vec2<i32>>(_e128) - vec2<i32>(1i, 1i));
+    let _e131 = (*px_1);
+    best = _e131;
     y_2 = -1i;
     loop {
-        let _e138 = y_2;
-        if (_e138 <= 1i) {
+        let _e132 = y_2;
+        if (_e132 <= 1i) {
             x_2 = -1i;
             loop {
-                let _e140 = x_2;
-                if (_e140 <= 1i) {
-                    let _e142 = (*tileIndex);
-                    let _e143 = y_2;
-                    let _e146 = x_2;
-                    let _e149 = tileDepth[((_e142 + (_e143 * 10i)) + _e146)];
-                    d = _e149;
-                    let _e150 = d;
-                    let _e151 = bestDepth;
-                    if (_e150 > _e151) {
-                        let _e153 = d;
-                        bestDepth = _e153;
-                        let _e154 = (*px_1);
-                        let _e155 = x_2;
-                        let _e156 = y_2;
-                        let _e159 = hi_1;
-                        best = clamp((_e154 + vec2<i32>(_e155, _e156)), vec2<i32>(0i, 0i), _e159);
+                let _e134 = x_2;
+                if (_e134 <= 1i) {
+                    let _e136 = (*tileIndex);
+                    let _e137 = y_2;
+                    let _e140 = x_2;
+                    let _e143 = tileDepth[((_e136 + (_e137 * 10i)) + _e140)];
+                    d = _e143;
+                    let _e144 = (*deviceLo);
+                    let _e145 = d;
+                    (*deviceLo) = min(_e144, _e145);
+                    let _e147 = d;
+                    let _e148 = (*deviceHi);
+                    if (_e147 > _e148) {
+                        let _e150 = (*px_1);
+                        let _e151 = x_2;
+                        let _e152 = y_2;
+                        best = (_e150 + vec2<i32>(_e151, _e152));
                     }
+                    let _e155 = (*deviceHi);
+                    let _e156 = d;
+                    (*deviceHi) = max(_e155, _e156);
                     continue;
                 } else {
                     break;
                 }
                 continuing {
-                    let _e161 = x_2;
-                    x_2 = (_e161 + 1i);
+                    let _e158 = x_2;
+                    x_2 = (_e158 + 1i);
                 }
             }
             continue;
@@ -1019,33 +1015,37 @@ fn dlMotionVelocity_u0028_vi2_u003b_i1_u003b_f1_u003b(px_1: ptr<function, vec2<i
             break;
         }
         continuing {
-            let _e163 = y_2;
-            y_2 = (_e163 + 1i);
+            let _e160 = y_2;
+            y_2 = (_e160 + 1i);
         }
     }
-    let _e165 = best;
-    let _e166 = (*px_1);
-    if all((_e165 == _e166)) {
-        let _e169 = centerVelocity;
-        return _e169;
+    let _e162 = best;
+    let _e163 = hi_1;
+    best = clamp(_e162, vec2<i32>(0i, 0i), _e163);
+    let _e166 = pc.qualityFlags;
+    let _e169 = best;
+    let _e170 = (*px_1);
+    if (((_e166 & 2u) == 0u) || all((_e169 == _e170))) {
+        let _e174 = centerVelocity;
+        return _e174;
     }
-    let _e170 = best;
-    let _e171 = textureLoad(motionValidity, _e170, 0i);
-    v_4 = _e171.x;
-    let _e173 = v_4;
-    if !((_e173 > 0f)) {
-        let _e176 = centerVelocity;
-        return _e176;
+    let _e175 = best;
+    let _e176 = textureLoad(motionValidity, _e175, 0i);
+    v_4 = _e176.x;
+    let _e178 = v_4;
+    if !((_e178 > 0f)) {
+        let _e181 = centerVelocity;
+        return _e181;
     }
-    let _e177 = best;
-    let _e178 = textureLoad(motionVelocity, _e177, 0i);
-    dv = _e178.xy;
-    let _e180 = dv;
-    param_35 = _e180;
-    let _e181 = finite2_u0028_vf2_u003b((&param_35));
-    let _e182 = dv;
-    let _e183 = centerVelocity;
-    return select(_e183, _e182, vec2(_e181));
+    let _e182 = best;
+    let _e183 = textureLoad(motionVelocity, _e182, 0i);
+    dv = _e183.xy;
+    let _e185 = dv;
+    param_35 = _e185;
+    let _e186 = finite2_u0028_vf2_u003b((&param_35));
+    let _e187 = dv;
+    let _e188 = centerVelocity;
+    return select(_e188, _e187, vec2(_e186));
 }
 
 fn accumulateTap_u0028_i1_u003b_f1_u003b_vf3_u003b_vf3_u003b_vf3_u003b_vf3_u003b_vf3_u003b(index: ptr<function, i32>, weight_1: ptr<function, f32>, sum_2: ptr<function, vec3<f32>>, lo: ptr<function, vec3<f32>>, hi_2: ptr<function, vec3<f32>>, moments: ptr<function, vec3<f32>>, squares: ptr<function, vec3<f32>>) {
@@ -1454,48 +1454,47 @@ fn main_1() {
     var historyCount: f32;
     var valid: f32;
     var velocity: vec2<f32>;
+    var deviceLo_1: f32;
+    var deviceHi_1: f32;
     var param_102: vec2<i32>;
     var param_103: i32;
     var param_104: f32;
+    var param_105: f32;
+    var param_106: f32;
     var motionTexel: vec2<f32>;
     var previousTexel: vec2<f32>;
     var previousCenter: vec2<f32>;
     var inside: bool;
-    var param_105: vec4<f32>;
-    var param_106: f32;
-    var param_107: vec2<f32>;
-    var param_108: vec2<f32>;
+    var param_107: vec4<f32>;
+    var param_108: f32;
+    var param_109: vec2<f32>;
+    var param_110: vec2<f32>;
     var currentDevice: f32;
-    var deviceLo: f32;
-    var deviceHi: f32;
-    var y_3: i32;
-    var x_3: i32;
-    var d_1: f32;
     var currentLinear: f32;
-    var param_109: f32;
-    var rangeA: f32;
-    var param_110: f32;
-    var rangeB: f32;
     var param_111: f32;
-    var priorLinear: f32;
-    var param_112: vec2<f32>;
-    var depthLimit: f32;
+    var rangeA: f32;
+    var param_112: f32;
+    var rangeB: f32;
     var param_113: f32;
-    var param_114: f32;
+    var priorLinear: f32;
+    var param_114: vec2<f32>;
+    var depthLimit: f32;
     var param_115: f32;
     var param_116: f32;
+    var param_117: f32;
+    var param_118: f32;
     var boxValid: bool;
-    var param_117: vec3<f32>;
-    var param_118: vec3<f32>;
+    var param_119: vec3<f32>;
+    var param_120: vec3<f32>;
     var tapMin_2: vec3<f32>;
     var tapMax_2: vec3<f32>;
     var centreCount_1: f32;
     var prior: vec4<f32>;
-    var param_119: vec2<f32>;
-    var param_120: vec3<f32>;
-    var param_121: vec3<f32>;
-    var param_122: f32;
-    var param_123: vec4<f32>;
+    var param_121: vec2<f32>;
+    var param_122: vec3<f32>;
+    var param_123: vec3<f32>;
+    var param_124: f32;
+    var param_125: vec4<f32>;
     var clampedPrior: vec3<f32>;
     var confidence_1: f32;
     var center: vec2<f32>;
@@ -1504,488 +1503,451 @@ fn main_1() {
     var mask: f32;
     var change: vec3<f32>;
     var priorCount: f32;
-    var param_124: f32;
-    var param_125: f32;
-    var param_126: vec2<f32>;
+    var param_126: f32;
     var param_127: f32;
-    var param_128: vec3<f32>;
-    var param_129: vec3<f32>;
+    var param_128: vec2<f32>;
+    var param_129: f32;
+    var param_130: vec3<f32>;
+    var param_131: vec3<f32>;
     var baseWeight: f32;
-    var param_130: f32;
-    var weight_2: f32;
-    var param_131: f32;
     var param_132: f32;
+    var weight_2: f32;
+    var param_133: f32;
+    var param_134: f32;
     var resolvedRgb: vec3<f32>;
-    var param_133: vec3<f32>;
-    var param_134: vec3<f32>;
-    var param_135: f32;
+    var param_135: vec3<f32>;
+    var param_136: vec3<f32>;
+    var param_137: f32;
     var detail: vec3<f32>;
-    var param_136: vec2<f32>;
-    var param_137: vec3<f32>;
-    var param_138: vec3<f32>;
-    var param_139: f32;
-    var param_140: vec4<f32>;
-    var param_141: vec2<i32>;
+    var param_138: vec2<f32>;
+    var param_139: vec3<f32>;
+    var param_140: vec3<f32>;
+    var param_141: f32;
     var param_142: vec4<f32>;
-    var param_143: vec4<f32>;
+    var param_143: vec2<i32>;
     var param_144: vec4<f32>;
-    var param_145: f32;
-    var phi_1918_: bool;
-    var phi_1927_: bool;
-    var phi_1936_: bool;
-    var phi_1942_: bool;
-    var phi_2025_: bool;
-    var phi_2031_: bool;
-    var phi_2037_: bool;
-    var phi_2053_: bool;
-    var phi_2063_: bool;
-    var phi_2075_: bool;
-    var phi_2098_: bool;
-    var phi_2296_: bool;
-    var phi_2304_: bool;
-    var phi_2327_: bool;
+    var param_145: vec4<f32>;
+    var param_146: vec4<f32>;
+    var param_147: f32;
+    var phi_1928_: bool;
+    var phi_1937_: bool;
+    var phi_1946_: bool;
+    var phi_1952_: bool;
+    var phi_1996_: bool;
+    var phi_2002_: bool;
+    var phi_2008_: bool;
+    var phi_2024_: bool;
+    var phi_2034_: bool;
+    var phi_2046_: bool;
+    var phi_2069_: bool;
+    var phi_2267_: bool;
+    var phi_2275_: bool;
+    var phi_2298_: bool;
 
-    let _e190 = gl_GlobalInvocationID_1;
-    pixel_1 = bitcast<vec2<i32>>(_e190.xy);
-    let _e193 = gl_WorkGroupID_1;
-    tileOrigin = ((bitcast<vec2<i32>>(_e193.xy) * vec2(8i)) - vec2<i32>(1i, 1i));
-    let _e200 = pc.extent;
-    imageHi = (bitcast<vec2<i32>>(_e200) - vec2<i32>(1i, 1i));
-    let _e203 = gl_LocalInvocationIndex_1;
-    i_3 = _e203;
+    let _e189 = gl_GlobalInvocationID_1;
+    pixel_1 = bitcast<vec2<i32>>(_e189.xy);
+    let _e192 = gl_WorkGroupID_1;
+    tileOrigin = ((bitcast<vec2<i32>>(_e192.xy) * vec2(8i)) - vec2<i32>(1i, 1i));
+    let _e199 = pc.extent;
+    imageHi = (bitcast<vec2<i32>>(_e199) - vec2<i32>(1i, 1i));
+    let _e202 = gl_LocalInvocationIndex_1;
+    i_3 = _e202;
     loop {
-        let _e204 = i_3;
-        if (_e204 < 100u) {
-            let _e206 = tileOrigin;
-            let _e207 = i_3;
-            let _e210 = i_3;
-            let _e215 = imageHi;
-            q = clamp((_e206 + vec2<i32>(bitcast<i32>((_e207 % 10u)), bitcast<i32>((_e210 / 10u)))), vec2<i32>(0i, 0i), _e215);
-            let _e217 = i_3;
-            let _e218 = q;
-            let _e219 = textureLoad(currentColor, _e218, 0i);
-            tileColor[_e217] = _e219;
-            let _e221 = i_3;
-            let _e222 = q;
-            let _e223 = textureLoad(currentDeviceDepth, _e222, 0i);
-            tileDepth[_e221] = _e223.x;
+        let _e203 = i_3;
+        if (_e203 < 100u) {
+            let _e205 = tileOrigin;
+            let _e206 = i_3;
+            let _e209 = i_3;
+            let _e214 = imageHi;
+            q = clamp((_e205 + vec2<i32>(bitcast<i32>((_e206 % 10u)), bitcast<i32>((_e209 / 10u)))), vec2<i32>(0i, 0i), _e214);
+            let _e216 = i_3;
+            let _e217 = q;
+            let _e218 = textureLoad(currentColor, _e217, 0i);
+            tileColor[_e216] = _e218;
+            let _e220 = i_3;
+            let _e221 = q;
+            let _e222 = textureLoad(currentDeviceDepth, _e221, 0i);
+            tileDepth[_e220] = _e222.x;
             continue;
         } else {
             break;
         }
         continuing {
-            let _e226 = i_3;
-            i_3 = (_e226 + 64u);
+            let _e225 = i_3;
+            i_3 = (_e225 + 64u);
         }
     }
     workgroupBarrier();
-    let _e228 = pixel_1;
-    let _e230 = pc.extent;
-    if any((_e228 >= bitcast<vec2<i32>>(_e230))) {
+    let _e227 = pixel_1;
+    let _e229 = pc.extent;
+    if any((_e227 >= bitcast<vec2<i32>>(_e229))) {
         return;
     }
-    let _e235 = gl_LocalInvocationID_1[1u];
-    let _e240 = gl_LocalInvocationID_1[0u];
-    tileIndex_2 = ((((bitcast<i32>(_e235) + 1i) * 10i) + bitcast<i32>(_e240)) + 1i);
+    let _e234 = gl_LocalInvocationID_1[1u];
+    let _e239 = gl_LocalInvocationID_1[0u];
+    tileIndex_2 = ((((bitcast<i32>(_e234) + 1i) * 10i) + bitcast<i32>(_e239)) + 1i);
     clipMin = vec3<f32>(0f, 0f, 0f);
     clipMax = vec3<f32>(0f, 0f, 0f);
-    let _e244 = tileIndex_2;
-    param_99 = _e244;
-    let _e245 = reconstructCurrent_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_99), (&param_100), (&param_101));
-    let _e246 = param_100;
-    clipMin = _e246;
-    let _e247 = param_101;
-    clipMax = _e247;
-    current = _e245;
+    let _e243 = tileIndex_2;
+    param_99 = _e243;
+    let _e244 = reconstructCurrent_u0028_i1_u003b_vf3_u003b_vf3_u003b((&param_99), (&param_100), (&param_101));
+    let _e245 = param_100;
+    clipMin = _e245;
+    let _e246 = param_101;
+    clipMax = _e246;
+    current = _e244;
+    let _e247 = current;
+    result_2 = _e247;
     let _e248 = current;
-    result_2 = _e248;
-    let _e249 = current;
-    displayed = _e249;
+    displayed = _e248;
     usedHistory = false;
     historyCount = 1f;
-    let _e250 = pixel_1;
-    let _e251 = textureLoad(motionValidity, _e250, 0i);
-    valid = _e251.x;
-    let _e253 = pixel_1;
-    param_102 = _e253;
-    let _e254 = tileIndex_2;
-    param_103 = _e254;
-    let _e255 = valid;
-    param_104 = _e255;
-    let _e256 = dlMotionVelocity_u0028_vi2_u003b_i1_u003b_f1_u003b((&param_102), (&param_103), (&param_104));
-    velocity = _e256;
-    let _e257 = velocity;
-    let _e259 = pc.extent;
-    motionTexel = (_e257 * vec2<f32>(_e259));
-    let _e262 = pixel_1;
-    let _e264 = motionTexel;
-    previousTexel = (vec2<f32>(_e262) - _e264);
-    let _e266 = previousTexel;
-    previousCenter = (_e266 + vec2(0.5f));
-    let _e269 = previousCenter;
-    let _e271 = all((_e269 >= vec2<f32>(0f, 0f)));
-    phi_1918_ = _e271;
-    if _e271 {
-        let _e272 = previousCenter;
-        let _e274 = pc.extent;
-        phi_1918_ = all((_e272 < vec2<f32>(_e274)));
+    let _e249 = pixel_1;
+    let _e250 = textureLoad(motionValidity, _e249, 0i);
+    valid = _e250.x;
+    let _e252 = pixel_1;
+    param_102 = _e252;
+    let _e253 = tileIndex_2;
+    param_103 = _e253;
+    let _e254 = valid;
+    param_104 = _e254;
+    let _e255 = dlMotionVelocity_u0028_vi2_u003b_i1_u003b_f1_u003b_f1_u003b_f1_u003b((&param_102), (&param_103), (&param_104), (&param_105), (&param_106));
+    let _e256 = param_105;
+    deviceLo_1 = _e256;
+    let _e257 = param_106;
+    deviceHi_1 = _e257;
+    velocity = _e255;
+    let _e258 = velocity;
+    let _e260 = pc.extent;
+    motionTexel = (_e258 * vec2<f32>(_e260));
+    let _e263 = pixel_1;
+    let _e265 = motionTexel;
+    previousTexel = (vec2<f32>(_e263) - _e265);
+    let _e267 = previousTexel;
+    previousCenter = (_e267 + vec2(0.5f));
+    let _e270 = previousCenter;
+    let _e272 = all((_e270 >= vec2<f32>(0f, 0f)));
+    phi_1928_ = _e272;
+    if _e272 {
+        let _e273 = previousCenter;
+        let _e275 = pc.extent;
+        phi_1928_ = all((_e273 < vec2<f32>(_e275)));
     }
-    let _e279 = phi_1918_;
-    inside = _e279;
-    let _e280 = current;
-    param_105 = _e280;
-    let _e281 = finite4_u0028_vf4_u003b((&param_105));
-    phi_1927_ = _e281;
-    if _e281 {
-        let _e282 = valid;
-        param_106 = _e282;
-        let _e283 = finite1_u0028_f1_u003b((&param_106));
-        phi_1927_ = _e283;
+    let _e280 = phi_1928_;
+    inside = _e280;
+    let _e281 = current;
+    param_107 = _e281;
+    let _e282 = finite4_u0028_vf4_u003b((&param_107));
+    phi_1937_ = _e282;
+    if _e282 {
+        let _e283 = valid;
+        param_108 = _e283;
+        let _e284 = finite1_u0028_f1_u003b((&param_108));
+        phi_1937_ = _e284;
     }
-    let _e285 = phi_1927_;
-    let _e286 = valid;
-    let _e288 = (_e285 && (_e286 > 0f));
-    phi_1936_ = _e288;
-    if _e288 {
-        let _e289 = velocity;
-        param_107 = _e289;
-        let _e290 = finite2_u0028_vf2_u003b((&param_107));
-        phi_1936_ = _e290;
+    let _e286 = phi_1937_;
+    let _e287 = valid;
+    let _e289 = (_e286 && (_e287 > 0f));
+    phi_1946_ = _e289;
+    if _e289 {
+        let _e290 = velocity;
+        param_109 = _e290;
+        let _e291 = finite2_u0028_vf2_u003b((&param_109));
+        phi_1946_ = _e291;
     }
-    let _e292 = phi_1936_;
-    phi_1942_ = _e292;
-    if _e292 {
-        let _e293 = previousTexel;
-        param_108 = _e293;
-        let _e294 = finite2_u0028_vf2_u003b((&param_108));
-        phi_1942_ = _e294;
+    let _e293 = phi_1946_;
+    phi_1952_ = _e293;
+    if _e293 {
+        let _e294 = previousTexel;
+        param_110 = _e294;
+        let _e295 = finite2_u0028_vf2_u003b((&param_110));
+        phi_1952_ = _e295;
     }
-    let _e296 = phi_1942_;
-    let _e297 = inside;
-    if (_e296 && _e297) {
-        let _e299 = tileIndex_2;
-        let _e301 = tileDepth[_e299];
-        currentDevice = _e301;
-        let _e302 = currentDevice;
-        deviceLo = _e302;
+    let _e297 = phi_1952_;
+    let _e298 = inside;
+    if (_e297 && _e298) {
+        let _e300 = tileIndex_2;
+        let _e302 = tileDepth[_e300];
+        currentDevice = _e302;
         let _e303 = currentDevice;
-        deviceHi = _e303;
-        y_3 = -1i;
-        loop {
-            let _e304 = y_3;
-            if (_e304 <= 1i) {
-                x_3 = -1i;
-                loop {
-                    let _e306 = x_3;
-                    if (_e306 <= 1i) {
-                        let _e308 = tileIndex_2;
-                        let _e309 = y_3;
-                        let _e312 = x_3;
-                        let _e315 = tileDepth[((_e308 + (_e309 * 10i)) + _e312)];
-                        d_1 = _e315;
-                        let _e316 = deviceLo;
-                        let _e317 = d_1;
-                        deviceLo = min(_e316, _e317);
-                        let _e319 = deviceHi;
-                        let _e320 = d_1;
-                        deviceHi = max(_e319, _e320);
-                        continue;
-                    } else {
-                        break;
-                    }
-                    continuing {
-                        let _e322 = x_3;
-                        x_3 = (_e322 + 1i);
-                    }
-                }
-                continue;
-            } else {
-                break;
-            }
-            continuing {
-                let _e324 = y_3;
-                y_3 = (_e324 + 1i);
-            }
+        param_111 = _e303;
+        let _e304 = linearizeDepth_u0028_f1_u003b((&param_111));
+        currentLinear = _e304;
+        let _e305 = deviceLo_1;
+        param_112 = _e305;
+        let _e306 = linearizeDepth_u0028_f1_u003b((&param_112));
+        rangeA = _e306;
+        let _e307 = deviceHi_1;
+        param_113 = _e307;
+        let _e308 = linearizeDepth_u0028_f1_u003b((&param_113));
+        rangeB = _e308;
+        let _e309 = previousTexel;
+        param_114 = _e309;
+        let _e310 = samplePreviousDepthLinear_u0028_vf2_u003b((&param_114));
+        priorLinear = _e310;
+        let _e312 = pc.depthThresholdAbsolute;
+        let _e314 = pc.depthThresholdRelative;
+        let _e315 = currentLinear;
+        let _e316 = priorLinear;
+        depthLimit = max(_e312, (_e314 * max(_e315, _e316)));
+        let _e320 = currentLinear;
+        param_115 = _e320;
+        let _e321 = finite1_u0028_f1_u003b((&param_115));
+        phi_1996_ = _e321;
+        if _e321 {
+            let _e322 = priorLinear;
+            param_116 = _e322;
+            let _e323 = finite1_u0028_f1_u003b((&param_116));
+            phi_1996_ = _e323;
         }
-        let _e326 = currentDevice;
-        param_109 = _e326;
-        let _e327 = linearizeDepth_u0028_f1_u003b((&param_109));
-        currentLinear = _e327;
-        let _e328 = deviceLo;
-        param_110 = _e328;
-        let _e329 = linearizeDepth_u0028_f1_u003b((&param_110));
-        rangeA = _e329;
-        let _e330 = deviceHi;
-        param_111 = _e330;
-        let _e331 = linearizeDepth_u0028_f1_u003b((&param_111));
-        rangeB = _e331;
-        let _e332 = previousTexel;
-        param_112 = _e332;
-        let _e333 = samplePreviousDepthLinear_u0028_vf2_u003b((&param_112));
-        priorLinear = _e333;
-        let _e335 = pc.depthThresholdAbsolute;
-        let _e337 = pc.depthThresholdRelative;
-        let _e338 = currentLinear;
-        let _e339 = priorLinear;
-        depthLimit = max(_e335, (_e337 * max(_e338, _e339)));
-        let _e343 = currentLinear;
-        param_113 = _e343;
-        let _e344 = finite1_u0028_f1_u003b((&param_113));
-        phi_2025_ = _e344;
-        if _e344 {
-            let _e345 = priorLinear;
-            param_114 = _e345;
-            let _e346 = finite1_u0028_f1_u003b((&param_114));
-            phi_2025_ = _e346;
+        let _e325 = phi_1996_;
+        phi_2002_ = _e325;
+        if _e325 {
+            let _e326 = rangeA;
+            param_117 = _e326;
+            let _e327 = finite1_u0028_f1_u003b((&param_117));
+            phi_2002_ = _e327;
         }
-        let _e348 = phi_2025_;
-        phi_2031_ = _e348;
+        let _e329 = phi_2002_;
+        phi_2008_ = _e329;
+        if _e329 {
+            let _e330 = rangeB;
+            param_118 = _e330;
+            let _e331 = finite1_u0028_f1_u003b((&param_118));
+            phi_2008_ = _e331;
+        }
+        let _e333 = phi_2008_;
+        let _e334 = currentLinear;
+        let _e337 = priorLinear;
+        let _e339 = ((_e333 && (_e334 > 0f)) && (_e337 > 0f));
+        phi_2024_ = _e339;
+        if _e339 {
+            let _e340 = priorLinear;
+            let _e341 = rangeA;
+            let _e342 = rangeB;
+            let _e344 = depthLimit;
+            phi_2024_ = (_e340 >= (min(_e341, _e342) - _e344));
+        }
+        let _e348 = phi_2024_;
+        phi_2034_ = _e348;
         if _e348 {
-            let _e349 = rangeA;
-            param_115 = _e349;
-            let _e350 = finite1_u0028_f1_u003b((&param_115));
-            phi_2031_ = _e350;
+            let _e349 = priorLinear;
+            let _e350 = rangeA;
+            let _e351 = rangeB;
+            let _e353 = depthLimit;
+            phi_2034_ = (_e349 <= (max(_e350, _e351) + _e353));
         }
-        let _e352 = phi_2031_;
-        phi_2037_ = _e352;
-        if _e352 {
-            let _e353 = rangeB;
-            param_116 = _e353;
-            let _e354 = finite1_u0028_f1_u003b((&param_116));
-            phi_2037_ = _e354;
-        }
-        let _e356 = phi_2037_;
-        let _e357 = currentLinear;
-        let _e360 = priorLinear;
-        let _e362 = ((_e356 && (_e357 > 0f)) && (_e360 > 0f));
-        phi_2053_ = _e362;
-        if _e362 {
-            let _e363 = priorLinear;
-            let _e364 = rangeA;
-            let _e365 = rangeB;
-            let _e367 = depthLimit;
-            phi_2053_ = (_e363 >= (min(_e364, _e365) - _e367));
-        }
-        let _e371 = phi_2053_;
-        phi_2063_ = _e371;
-        if _e371 {
-            let _e372 = priorLinear;
-            let _e373 = rangeA;
-            let _e374 = rangeB;
-            let _e376 = depthLimit;
-            phi_2063_ = (_e372 <= (max(_e373, _e374) + _e376));
-        }
-        let _e380 = phi_2063_;
-        if _e380 {
-            let _e381 = clipMin;
-            param_117 = _e381;
-            let _e382 = finite3_u0028_vf3_u003b((&param_117));
-            phi_2075_ = _e382;
-            if _e382 {
-                let _e383 = clipMax;
-                param_118 = _e383;
-                let _e384 = finite3_u0028_vf3_u003b((&param_118));
-                phi_2075_ = _e384;
+        let _e357 = phi_2034_;
+        if _e357 {
+            let _e358 = clipMin;
+            param_119 = _e358;
+            let _e359 = finite3_u0028_vf3_u003b((&param_119));
+            phi_2046_ = _e359;
+            if _e359 {
+                let _e360 = clipMax;
+                param_120 = _e360;
+                let _e361 = finite3_u0028_vf3_u003b((&param_120));
+                phi_2046_ = _e361;
             }
-            let _e386 = phi_2075_;
-            boxValid = _e386;
+            let _e363 = phi_2046_;
+            boxValid = _e363;
             tapMin_2 = vec3<f32>(0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f);
             tapMax_2 = vec3<f32>(-0x1.fffffep+127f, -0x1.fffffep+127f, -0x1.fffffep+127f);
             centreCount_1 = 0x1.fffffep+127f;
-            let _e387 = previousTexel;
-            param_119 = _e387;
-            let _e388 = tapMin_2;
-            param_120 = _e388;
-            let _e389 = tapMax_2;
-            param_121 = _e389;
-            let _e390 = centreCount_1;
-            param_122 = _e390;
-            let _e391 = samplePreviousColor_u0028_vf2_u003b_vf3_u003b_vf3_u003b_f1_u003b((&param_119), (&param_120), (&param_121), (&param_122));
-            let _e392 = param_120;
-            tapMin_2 = _e392;
-            let _e393 = param_121;
-            tapMax_2 = _e393;
-            let _e394 = param_122;
-            centreCount_1 = _e394;
-            prior = _e391;
-            let _e395 = boxValid;
-            phi_2098_ = _e395;
-            if _e395 {
-                let _e396 = prior;
-                param_123 = _e396;
-                let _e397 = finite4_u0028_vf4_u003b((&param_123));
-                phi_2098_ = _e397;
+            let _e364 = previousTexel;
+            param_121 = _e364;
+            let _e365 = tapMin_2;
+            param_122 = _e365;
+            let _e366 = tapMax_2;
+            param_123 = _e366;
+            let _e367 = centreCount_1;
+            param_124 = _e367;
+            let _e368 = samplePreviousColor_u0028_vf2_u003b_vf3_u003b_vf3_u003b_f1_u003b((&param_121), (&param_122), (&param_123), (&param_124));
+            let _e369 = param_122;
+            tapMin_2 = _e369;
+            let _e370 = param_123;
+            tapMax_2 = _e370;
+            let _e371 = param_124;
+            centreCount_1 = _e371;
+            prior = _e368;
+            let _e372 = boxValid;
+            phi_2069_ = _e372;
+            if _e372 {
+                let _e373 = prior;
+                param_125 = _e373;
+                let _e374 = finite4_u0028_vf4_u003b((&param_125));
+                phi_2069_ = _e374;
             }
-            let _e399 = phi_2098_;
-            if _e399 {
-                let _e400 = prior;
-                let _e402 = clipMin;
-                let _e403 = clipMax;
-                clampedPrior = clamp(_e400.xyz, _e402, _e403);
-                let _e405 = valid;
-                confidence_1 = clamp(_e405, 0f, 1f);
-                let _e408 = pc.qualityFlags;
-                if ((_e408 >> bitcast<u32>(24u)) != 0u) {
-                    let _e413 = pc.qualityFlags;
-                    let _e419 = pc.qualityFlags;
-                    center = vec2<f32>(f32(((_e413 >> bitcast<u32>(8u)) & 255u)), f32(((_e419 >> bitcast<u32>(16u)) & 255u)));
-                    let _e425 = pixel_1;
-                    let _e429 = center;
-                    let _e431 = pc.extent;
-                    delta = ((vec2<f32>(_e425) + vec2(0.5f)) - (_e429 * (vec2<f32>(_e431) / vec2(255f))));
-                    let _e438 = pc.qualityFlags;
-                    let _e444 = pc.extent[1u];
-                    radius = (f32((_e438 >> bitcast<u32>(24u))) * (f32(_e444) / 255f));
-                    let _e448 = delta;
-                    let _e449 = delta;
-                    let _e451 = radius;
-                    let _e452 = radius;
-                    mask = max((1f - (dot(_e448, _e449) / (_e451 * _e452))), 0f);
-                    let _e457 = current;
-                    let _e459 = prior;
-                    change = abs((_e457.xyz - _e459.xyz));
-                    let _e463 = mask;
-                    let _e465 = change[0u];
-                    let _e467 = change[1u];
-                    let _e469 = change[2u];
-                    let _e476 = confidence_1;
-                    confidence_1 = (_e476 * (1f - (_e463 * min(1f, (4f * max(_e465, max(_e467, _e469)))))));
+            let _e376 = phi_2069_;
+            if _e376 {
+                let _e377 = prior;
+                let _e379 = clipMin;
+                let _e380 = clipMax;
+                clampedPrior = clamp(_e377.xyz, _e379, _e380);
+                let _e382 = valid;
+                confidence_1 = clamp(_e382, 0f, 1f);
+                let _e385 = pc.qualityFlags;
+                if ((_e385 >> bitcast<u32>(24u)) != 0u) {
+                    let _e390 = pc.qualityFlags;
+                    let _e396 = pc.qualityFlags;
+                    center = vec2<f32>(f32(((_e390 >> bitcast<u32>(8u)) & 255u)), f32(((_e396 >> bitcast<u32>(16u)) & 255u)));
+                    let _e402 = pixel_1;
+                    let _e406 = center;
+                    let _e408 = pc.extent;
+                    delta = ((vec2<f32>(_e402) + vec2(0.5f)) - (_e406 * (vec2<f32>(_e408) / vec2(255f))));
+                    let _e415 = pc.qualityFlags;
+                    let _e421 = pc.extent[1u];
+                    radius = (f32((_e415 >> bitcast<u32>(24u))) * (f32(_e421) / 255f));
+                    let _e425 = delta;
+                    let _e426 = delta;
+                    let _e428 = radius;
+                    let _e429 = radius;
+                    mask = max((1f - (dot(_e425, _e426) / (_e428 * _e429))), 0f);
+                    let _e434 = current;
+                    let _e436 = prior;
+                    change = abs((_e434.xyz - _e436.xyz));
+                    let _e440 = mask;
+                    let _e442 = change[0u];
+                    let _e444 = change[1u];
+                    let _e446 = change[2u];
+                    let _e453 = confidence_1;
+                    confidence_1 = (_e453 * (1f - (_e440 * min(1f, (4f * max(_e442, max(_e444, _e446)))))));
                 }
-                let _e479 = pc.historyWeight;
-                let _e481 = centreCount_1;
-                param_124 = _e481;
-                param_125 = clamp(_e479, 0f, 1f);
-                let _e482 = motionTexel;
-                param_126 = _e482;
-                let _e483 = accumulatedHistoryCount_u0028_f1_u003b_f1_u003b_vf2_u003b((&param_124), (&param_125), (&param_126));
-                priorCount = _e483;
-                let _e484 = prior;
-                let _e486 = clampedPrior;
-                let _e488 = clipMax;
-                let _e489 = clipMin;
-                let _e491 = priorCount;
-                param_127 = _e491;
-                param_128 = (_e484.xyz - _e486);
-                param_129 = (_e488 - _e489);
-                let _e492 = rectifiedHistoryCount_u0028_f1_u003b_vf3_u003b_vf3_u003b((&param_127), (&param_128), (&param_129));
-                priorCount = _e492;
-                let _e493 = priorCount;
-                param_130 = _e493;
-                let _e494 = historyWeightForCount_u0028_f1_u003b((&param_130));
-                baseWeight = _e494;
-                let _e495 = baseWeight;
-                param_131 = _e495;
-                let _e496 = confidence_1;
-                param_132 = _e496;
-                let _e497 = scalePrecise_u0028_f1_u003b_f1_u003b((&param_131), (&param_132));
-                weight_2 = _e497;
-                let _e498 = current;
-                param_133 = _e498.xyz;
-                let _e500 = clampedPrior;
-                param_134 = _e500;
-                let _e501 = weight_2;
-                param_135 = _e501;
-                let _e502 = mixPrecise_u0028_vf3_u003b_vf3_u003b_f1_u003b((&param_133), (&param_134), (&param_135));
-                resolvedRgb = _e502;
-                let _e503 = resolvedRgb;
-                let _e505 = current[3u];
-                result_2 = vec4<f32>(_e503.x, _e503.y, _e503.z, _e505);
-                let _e510 = result_2;
-                displayed = _e510;
-                let _e511 = priorCount;
-                let _e512 = confidence_1;
-                historyCount = min(((_e511 * _e512) + 1f), 48f);
-                let _e517 = pc.qualityFlags;
-                if ((_e517 & 8u) == 0u) {
-                    let _e520 = prior;
-                    let _e522 = previousTexel;
-                    param_136 = _e522;
-                    let _e523 = tapMin_2;
-                    param_137 = _e523;
-                    let _e524 = tapMax_2;
-                    param_138 = _e524;
-                    let _e525 = samplePreviousBlur_u0028_vf2_u003b_vf3_u003b_vf3_u003b((&param_136), (&param_137), (&param_138));
-                    let _e526 = param_137;
-                    tapMin_2 = _e526;
-                    let _e527 = param_138;
-                    tapMax_2 = _e527;
-                    detail = (_e520.xyz - _e525);
-                    let _e529 = resolvedRgb;
-                    let _e530 = confidence_1;
-                    let _e532 = motionTexel;
-                    param_139 = length(_e532);
-                    let _e534 = movingSpeedScale_u0028_f1_u003b((&param_139));
-                    let _e536 = detail;
-                    let _e539 = resolvedRgb;
-                    let _e540 = tapMin_2;
-                    let _e542 = resolvedRgb;
-                    let _e543 = tapMax_2;
-                    let _e545 = clamp((_e529 + (_e536 * ((1.1f * _e530) * _e534))), min(_e539, _e540), max(_e542, _e543));
-                    let _e547 = current[3u];
-                    displayed = vec4<f32>(_e545.x, _e545.y, _e545.z, _e547);
+                let _e456 = pc.historyWeight;
+                let _e458 = centreCount_1;
+                param_126 = _e458;
+                param_127 = clamp(_e456, 0f, 1f);
+                let _e459 = motionTexel;
+                param_128 = _e459;
+                let _e460 = accumulatedHistoryCount_u0028_f1_u003b_f1_u003b_vf2_u003b((&param_126), (&param_127), (&param_128));
+                priorCount = _e460;
+                let _e461 = prior;
+                let _e463 = clampedPrior;
+                let _e465 = clipMax;
+                let _e466 = clipMin;
+                let _e468 = priorCount;
+                param_129 = _e468;
+                param_130 = (_e461.xyz - _e463);
+                param_131 = (_e465 - _e466);
+                let _e469 = rectifiedHistoryCount_u0028_f1_u003b_vf3_u003b_vf3_u003b((&param_129), (&param_130), (&param_131));
+                priorCount = _e469;
+                let _e470 = priorCount;
+                param_132 = _e470;
+                let _e471 = historyWeightForCount_u0028_f1_u003b((&param_132));
+                baseWeight = _e471;
+                let _e472 = baseWeight;
+                param_133 = _e472;
+                let _e473 = confidence_1;
+                param_134 = _e473;
+                let _e474 = scalePrecise_u0028_f1_u003b_f1_u003b((&param_133), (&param_134));
+                weight_2 = _e474;
+                let _e475 = current;
+                param_135 = _e475.xyz;
+                let _e477 = clampedPrior;
+                param_136 = _e477;
+                let _e478 = weight_2;
+                param_137 = _e478;
+                let _e479 = mixPrecise_u0028_vf3_u003b_vf3_u003b_f1_u003b((&param_135), (&param_136), (&param_137));
+                resolvedRgb = _e479;
+                let _e480 = resolvedRgb;
+                let _e482 = current[3u];
+                result_2 = vec4<f32>(_e480.x, _e480.y, _e480.z, _e482);
+                let _e487 = result_2;
+                displayed = _e487;
+                let _e488 = priorCount;
+                let _e489 = confidence_1;
+                historyCount = min(((_e488 * _e489) + 1f), 48f);
+                let _e494 = pc.qualityFlags;
+                if ((_e494 & 8u) == 0u) {
+                    let _e497 = prior;
+                    let _e499 = previousTexel;
+                    param_138 = _e499;
+                    let _e500 = tapMin_2;
+                    param_139 = _e500;
+                    let _e501 = tapMax_2;
+                    param_140 = _e501;
+                    let _e502 = samplePreviousBlur_u0028_vf2_u003b_vf3_u003b_vf3_u003b((&param_138), (&param_139), (&param_140));
+                    let _e503 = param_139;
+                    tapMin_2 = _e503;
+                    let _e504 = param_140;
+                    tapMax_2 = _e504;
+                    detail = (_e497.xyz - _e502);
+                    let _e506 = resolvedRgb;
+                    let _e507 = confidence_1;
+                    let _e509 = motionTexel;
+                    param_141 = length(_e509);
+                    let _e511 = movingSpeedScale_u0028_f1_u003b((&param_141));
+                    let _e513 = detail;
+                    let _e516 = resolvedRgb;
+                    let _e517 = tapMin_2;
+                    let _e519 = resolvedRgb;
+                    let _e520 = tapMax_2;
+                    let _e522 = clamp((_e506 + (_e513 * ((1.1f * _e507) * _e511))), min(_e516, _e517), max(_e519, _e520));
+                    let _e524 = current[3u];
+                    displayed = vec4<f32>(_e522.x, _e522.y, _e522.z, _e524);
                 }
                 usedHistory = true;
             }
         }
     }
-    let _e552 = usedHistory;
-    let _e553 = !(_e552);
-    phi_2296_ = _e553;
-    if _e553 {
-        let _e554 = current;
-        param_140 = _e554;
-        let _e555 = finite4_u0028_vf4_u003b((&param_140));
-        phi_2296_ = _e555;
+    let _e529 = usedHistory;
+    let _e530 = !(_e529);
+    phi_2267_ = _e530;
+    if _e530 {
+        let _e531 = current;
+        param_142 = _e531;
+        let _e532 = finite4_u0028_vf4_u003b((&param_142));
+        phi_2267_ = _e532;
     }
-    let _e557 = phi_2296_;
-    phi_2304_ = _e557;
-    if _e557 {
-        let _e559 = pc.qualityFlags;
-        phi_2304_ = ((_e559 & 4u) != 0u);
+    let _e534 = phi_2267_;
+    phi_2275_ = _e534;
+    if _e534 {
+        let _e536 = pc.qualityFlags;
+        phi_2275_ = ((_e536 & 4u) != 0u);
     }
-    let _e563 = phi_2304_;
-    if _e563 {
-        let _e564 = pixel_1;
-        param_141 = _e564;
-        let _e565 = current;
-        param_142 = _e565;
-        let _e566 = spatialEdgeFilter_u0028_vi2_u003b_vf4_u003b((&param_141), (&param_142));
-        result_2 = _e566;
+    let _e540 = phi_2275_;
+    if _e540 {
+        let _e541 = pixel_1;
+        param_143 = _e541;
+        let _e542 = current;
+        param_144 = _e542;
+        let _e543 = spatialEdgeFilter_u0028_vi2_u003b_vf4_u003b((&param_143), (&param_144));
+        result_2 = _e543;
     }
-    let _e567 = result_2;
-    param_143 = _e567;
-    let _e568 = finite4_u0028_vf4_u003b((&param_143));
-    if !(_e568) {
+    let _e544 = result_2;
+    param_145 = _e544;
+    let _e545 = finite4_u0028_vf4_u003b((&param_145));
+    if !(_e545) {
         result_2 = vec4<f32>(0f, 0f, 0f, 0f);
     }
-    let _e570 = usedHistory;
-    let _e571 = !(_e570);
-    phi_2327_ = _e571;
-    if !(_e571) {
-        let _e573 = displayed;
-        param_144 = _e573;
-        let _e574 = finite4_u0028_vf4_u003b((&param_144));
-        phi_2327_ = !(_e574);
+    let _e547 = usedHistory;
+    let _e548 = !(_e547);
+    phi_2298_ = _e548;
+    if !(_e548) {
+        let _e550 = displayed;
+        param_146 = _e550;
+        let _e551 = finite4_u0028_vf4_u003b((&param_146));
+        phi_2298_ = !(_e551);
     }
-    let _e577 = phi_2327_;
-    if _e577 {
-        let _e578 = result_2;
-        displayed = _e578;
+    let _e554 = phi_2298_;
+    if _e554 {
+        let _e555 = result_2;
+        displayed = _e555;
     }
-    let _e579 = pixel_1;
-    let _e580 = displayed;
-    textureStore(resolvedColor, _e579, _e580);
-    let _e581 = pixel_1;
-    let _e582 = result_2;
-    let _e583 = _e582.xyz;
-    let _e584 = historyCount;
-    textureStore(historyOutColor, _e581, vec4<f32>(_e583.x, _e583.y, _e583.z, _e584));
-    let _e589 = pixel_1;
-    let _e590 = tileIndex_2;
-    let _e592 = tileDepth[_e590];
-    param_145 = _e592;
-    let _e593 = storeLinearDepth_u0028_f1_u003b((&param_145));
-    textureStore(historyOutLinearDepth, _e589, vec4(_e593));
+    let _e556 = pixel_1;
+    let _e557 = displayed;
+    textureStore(resolvedColor, _e556, _e557);
+    let _e558 = pixel_1;
+    let _e559 = result_2;
+    let _e560 = _e559.xyz;
+    let _e561 = historyCount;
+    textureStore(historyOutColor, _e558, vec4<f32>(_e560.x, _e560.y, _e560.z, _e561));
+    let _e566 = pixel_1;
+    let _e567 = tileIndex_2;
+    let _e569 = tileDepth[_e567];
+    param_147 = _e569;
+    let _e570 = storeLinearDepth_u0028_f1_u003b((&param_147));
+    textureStore(historyOutLinearDepth, _e566, vec4(_e570));
     return;
 }
 

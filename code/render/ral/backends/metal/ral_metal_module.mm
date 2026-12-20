@@ -86,6 +86,8 @@ typedef struct {
     uint32_t timingFrames;
 	uint64_t timingAcquireUs, timingSubmitUs;
 	ralMetalSubmitTiming_t timingPhases;
+	ralMetalSubmitTiming_t slowSubmit;
+	unsigned slowSubmitIndex;
     ralMetalGpuTiming_t timingBaseline;
 	cvar_t *brightness;
 	cvar_t *pbr;
@@ -1206,9 +1208,11 @@ static qboolean BuildPresentationCreateInfo( uint32_t pixelWidth,
 	int swapInterval = s_module.imports.Cvar_VariableIntegerValue
 		? s_module.imports.Cvar_VariableIntegerValue( "r_swapInterval" ) : 1;
 	memset( createInfo, 0, sizeof( *createInfo ) );
-	// RAL reserves an extra drawable for presentation. Limit the windowed
-	// compositor queue to two drawables, keeping three for fullscreen and sync.
-	const uint32_t framesInFlight = swapInterval == 0 && wired_metal_windowed() ? 1u : 2u;
+	// Let the compositor retain one image while the GPU writes another
+	// and the paced worker acquires the next. Keep the ordinary window
+	// at two drawables unless adaptive admission was requested.
+	const int adaptive = wired_metal_drawable_mode() == WIRED_METAL_DRAWABLE_ADAPTIVE;
+	const uint32_t framesInFlight = swapInterval == 0 && !adaptive && wired_metal_windowed() ? 1u : 2u;
 	if ( !Ral_PresentationPolicyRequestFromLegacySwapInterval( swapInterval,
 			framesInFlight, &request ) ) return qfalse;
 	if ( !Ral_ResolvePresentationPolicy( &request, policy ) ) return qfalse;
@@ -1712,6 +1716,10 @@ static qboolean RefreshPresentation( void ) {
 	return qtrue;
 }
 
+static void wired_metal_trace_acquire( qboolean begin ) {
+	ri.FrameStage( 0, begin ? WIRED_FRAME_ACQUIRE_BEGIN : WIRED_FRAME_ACQUIRE_END );
+}
+
 static void EndFrame( int *frontEndMsec, int *backEndMsec ) {
 	ralMetalModuleFrameReceipt_t published;
 	ralFrameShellReceipt_t completed, canceled;
@@ -1851,6 +1859,8 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec ) {
         }
         submitStart = ri.Microseconds();
     }
+	wired_metal_set_acquire_trace( s_module.presentation,
+		timing && ri.FrameStage ? wired_metal_trace_acquire : NULL );
 	const ralMetalSubmitResult_t submitResult = RalMetal_PresentRenderAndSubmit(
 		s_module.presentation, &s_module.coreReceipt, &s_module.presentationReceipt,
 		&s_module.frontend, clearColor, acquireGeneration, presentGeneration,
@@ -1886,6 +1896,10 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec ) {
             WIRED_METAL_ACCUM_PHASE(retireNs);
             WIRED_METAL_ACCUM_PHASE(totalNs);
 #undef WIRED_METAL_ACCUM_PHASE
+            if ( !s_module.timingFrames || submitTiming.submitNs > s_module.slowSubmit.submitNs ) {
+                s_module.slowSubmit = submitTiming;
+                s_module.slowSubmitIndex = s_module.timingFrames;
+            }
             if ( ++s_module.timingFrames == 200u ) {
                 ralMetalGpuTiming_t gpu = {};
                 if ( RalMetal_PresentGpuTiming( s_module.presentation, &gpu ) ) {
@@ -1920,6 +1934,15 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec ) {
                         (unsigned long long)( splitGpu.overlapNanoseconds - s_module.timingBaseline.overlapNanoseconds ),
                         (unsigned long long)( splitGpu.gapNanoseconds - s_module.timingBaseline.gapNanoseconds ) );
                 }
+                const ralMetalSubmitTiming_t slow = s_module.slowSubmit;
+                ri.LogCh( s_module.timingLogChannel, SEV_INFO,
+                    "metal slow submit v1: frames=200 index=%u acquire_ns=%llu submit_ns=%llu present_call_ns=%llu commit_call_ns=%llu other_ns=%llu setup_ns=%llu handler_ns=%llu cpu_ns=%llu\n",
+                    s_module.slowSubmitIndex, (unsigned long long)slow.acquireNs,
+                    (unsigned long long)slow.submitNs, (unsigned long long)slow.presentCallNs,
+                    (unsigned long long)slow.commitCallNs,
+                    (unsigned long long)(slow.submitNs - slow.presentCallNs - slow.commitCallNs),
+                    (unsigned long long)slow.setupNs, (unsigned long long)slow.handlerNs,
+                    (unsigned long long)slow.submitCpuNs );
                 const ralMetalSubmitTiming_t p = s_module.timingPhases;
                 ri.LogCh( s_module.timingLogChannel, SEV_INFO,
                     "metal cpu phases v1: frames=200 prepare_ns=%llu encode_pre_ns=%llu acquire_ns=%llu encode_post_ns=%llu submit_ns=%llu retire_ns=%llu total_ns=%llu\n",

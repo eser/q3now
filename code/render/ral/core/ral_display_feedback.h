@@ -32,6 +32,31 @@ static inline uint32_t wired_ral_display_cadence( uint64_t previous, uint64_t sa
 	return delta / count;
 }
 
+/* Advisory only. Ignore out-of-order callbacks and long gaps. The
+ * caller still needs an independent GPU progress signal and a deadline. */
+static inline int wired_ral_display_behind( uint64_t sample, uint32_t serial, uint64_t nowNs ) {
+	const uint32_t outstanding = (serial - (uint32_t)(sample >> 17)) & 0x7fffu;
+	return outstanding >= 2 && outstanding <= 8 && wired_ral_display_delay( sample, nowNs ) != 0;
+}
+
+/* Limit admission only when recent request-to-display delay already
+ * consumes the latency target. A late callback alone cannot block a frame. */
+static inline int wired_ral_window_pressure( uint64_t sample, uint32_t serial,
+		uint64_t nowNs, uint32_t targetUs ) {
+	return targetUs && wired_ral_display_delay( sample, nowNs ) >= targetUs &&
+		wired_ral_display_behind( sample, serial, nowNs );
+}
+
+/* A zero-time callback retires a request without a display timestamp.
+ * Subtract only the observed retirement, never infer that older frames
+ * have also retired. Keep it out of the visible cadence estimate. */
+static inline int wired_ral_display_pending( uint64_t sample, uint32_t serial, uint64_t nowNs,
+        uint64_t retired ) {
+    if ( !wired_ral_display_behind( sample, serial, nowNs ) ) return 0;
+    const uint32_t outstanding = (serial - (uint32_t)(sample >> 17)) & 0x7fffu;
+    return outstanding > 2 || !retired || serial - (uint32_t)retired >= outstanding;
+}
+
 #ifdef __APPLE__
 #include <time.h>
 static inline void wired_ral_publish_display( uint64_t *slot, uint32_t id, uint64_t requestNs, uint64_t shownNs ) {

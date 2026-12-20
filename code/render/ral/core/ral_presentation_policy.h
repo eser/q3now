@@ -53,6 +53,23 @@ static inline void wired_ral_frame_pressure_sample( wired_ral_frame_pressure_t *
 	}
 }
 
+/* Under sustained GPU load, leave CPU preparation and overlapping tile work
+ * ahead of completion. This is an offset from submission, not an extra sleep.
+ * The client still bounds admission and samples input after it returns. */
+static inline uint32_t wired_ral_gpu_lead_offset_us( uint64_t executionNs, uint64_t queueNs ) {
+	if ( executionNs < 4000000 || executionNs > 30000000 || queueNs < 1000000 ) return 0;
+	const uint64_t offset = executionNs * 3 / 4000;
+	return offset > 8000 ? 8000u : (uint32_t)offset;
+}
+
+/* A single stall must not move the next input deadline. Follow sustained
+ * pressure, then release the lead immediately when queueing subsides. */
+static inline uint32_t wired_ral_filtered_lead_us( uint32_t previousUs,
+		uint32_t offsetUs, const wired_ral_frame_pressure_t *pressure ) {
+	if ( !offsetUs || !pressure->limited ) return 0;
+	return ( 3u * previousUs + offsetUs ) / 4u;
+}
+
 /* Double buffering already bounds the producer. A second wait there
  * increased tail latency in the windowed presentation benchmark. */
 static inline qboolean wired_ral_frame_pressure_limit( const wired_ral_frame_pressure_t *state,
