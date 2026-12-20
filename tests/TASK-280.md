@@ -764,6 +764,48 @@ no drops or frame intervals ≥8 ms. The K runs matched all 176 presses
 and 4,400 moves except B2 with 4,392 moves. ETW results measure SDL
 to display of the command frame, excluding physical input latency.
 
+### Input wake spread on/off comparison · 2026-12-20
+
+Build 664a801b8, Windows RTX 4070 Ti, 2560×1440, 250 FPS cap. Each
+90 s run used the same automated aim and fire sequence with frame
+admission, motion pacing and input wake enabled. Only spread changed
+within each renderer pair. Run the standalone aim probes below with
+`--input-wake` and add `--input-wake-spread` for the on rows. Raw local
+evidence is under `build/spread90a`. Rows follow execution order.
+
+All 115 focus buckets per run passed. Each run matched 4,400 moves and
+176 primary presses to 22,501 presents with no drops and no intervals
+≥8 ms. Independently checked the SDL timestamps and PresentMon CSV
+against the recorded input schedule. Latencies measure the time from
+the SDL event to display of the command frame. They exclude physical
+mouse latency and do not verify when a muzzle flash appears.
+
+| Renderer / spread | Display FPS | Motion mean / P95 / P99 ms | Primary mean / P95 / P99 ms | ≥6 ms motion / primary |
+|---|---:|---:|---:|---:|
+| Vulkan off | 250.0115 | 4.398 / 5.400 / 5.612 | 4.308 / 5.525 / 6.269 | 9 / 2 |
+| Vulkan on | 250.0062 | 4.375 / 5.393 / 5.613 | 4.271 / 5.504 / 5.626 | 5 / 0 |
+| OpenGL on | 250.0057 | 4.605 / 5.542 / 5.754 | 4.548 / 5.627 / 6.068 | 6 / 2 |
+| OpenGL off | 250.0012 | 4.534 / 5.483 / 5.765 | 4.496 / 5.452 / 6.011 | 8 / 2 |
+
+Frame statistics use client intervals. Median step is the median absolute
+difference between consecutive frame intervals. The final column uses
+PresentMon msBetweenDisplayChange for the same measurement window.
+
+| Renderer / spread | SD / median step ms | P95 / P99 / P99.9 / max ms | Frames ≥5 ms | Display interval SD / P99 ms |
+|---|---:|---:|---:|---:|
+| Vulkan off | 0.2269 / 0.09985 | 4.220 / 4.461 / 4.964 / 5.473 | 19 | 0.871 / 5.286 |
+| Vulkan on | 0.2262 / 0.08980 | 4.165 / 4.515 / 5.002 / 5.336 | 23 | 0.869 / 5.303 |
+| OpenGL on | 0.2164 / 0.11400 | 4.191 / 4.499 / 4.885 / 5.366 | 9 | 0.893 / 5.364 |
+| OpenGL off | 0.2716 / 0.21010 | 4.349 / 4.545 / 4.848 / 5.276 | 7 | 0.914 / 5.408 |
+
+Vulkan primary P99 fell by 0.644 ms with spread. Median step fell
+about 10%, but SD barely changed and frame P99 rose by 0.055 ms.
+OpenGL SD fell 20.3% and median step fell 45.7%. Primary P99 rose by
+0.057 ms and exceeded 6 ms in both OpenGL runs. Only Vulkan with spread
+passed both P99 goals. All means passed. With one run per configuration
+and the second slowest press setting nearest-rank P99, keep spread
+opt-in. Repeat the comparison with longer samples before promotion.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows
