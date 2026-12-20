@@ -25,6 +25,14 @@ static inline int wired_input_wake_budget( int period, int interval, int carry, 
 	return interval - minimum < available ? interval - minimum : available;
 }
 
+/* Allow a press to use the 40% floor only when the filtered CPU
+ * handoff fits inside it with 5% of a period to spare. Admission
+ * resets the estimate to zero on stale or missing frame history. */
+static inline int wired_vulkan_press_fast( int period, int leadUs, int ready ) {
+	return ready && period >= 2000 && period <= 10000 &&
+		leadUs > 0 && leadUs <= period * 7 / 20;
+}
+
 /* The first movement after a pause has no forecast to align to. Give
  * it the button budget once, retaining the normal floor during a stream. */
 static inline int wired_motion_resume( uint64_t frame, uint64_t last, int period ) {

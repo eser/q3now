@@ -415,11 +415,12 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	/* Do not shorten an admission delay when the GPU is backed up. */
 	inputWakeUs = primaryWakeUs = 0;
 	if ( wake ) {
-		/* On Vulkan, tightly paired submits can delay both displays.
-		 * Keep the half-period floor used for motion even on a press. */
-		primaryWakeUs = wired_input_wake_budget( periodUs, adjusted, inputCarryUs,
-			wired_motion_renderer != WIRED_MOTION_VULKAN );
-		inputWakeUs = wired_motion_resume( activeFrame->id, lastMotionFrame, periodUs )
+		const int vulkan = wired_motion_renderer == WIRED_MOTION_VULKAN;
+		const int fastPress = !vulkan || wired_vulkan_press_fast( periodUs,
+			frameTimeline.deadline.leadUs, eligible );
+		primaryWakeUs = wired_input_wake_budget( periodUs, adjusted, inputCarryUs, fastPress );
+		/* A Vulkan motion after a pause still observes the half-period floor. */
+		inputWakeUs = !vulkan && wired_motion_resume( activeFrame->id, lastMotionFrame, periodUs )
 			? primaryWakeUs : wired_input_wake_budget( periodUs, adjusted, inputCarryUs, 0 );
 	}
 	motionEventNs = 0;

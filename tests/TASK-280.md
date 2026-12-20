@@ -590,6 +590,36 @@ impact, versus 955 for control and candidate. The captures do not prove
 pixel equivalence. Host tests check slot coverage, draw ordering and the
 single final barrier.
 
+### Vulkan primary wake with CPU headroom · 2026-12-20
+
+On 0af7cd7ad (aim90ac), three of the four presses at or above 6 ms
+spent 1.69–1.82 ms waiting for sampling. In aim90ad, Windows Vulkan
+allows an actual press to use the 40% interval floor (1.6 ms at 250 FPS)
+when admission is unadjusted, the slot is ready at limiter entry and
+the filtered input-to-present-request time is positive and at most 35%
+of a period. Otherwise the 50% floor still applies. Motion retains its
+50% floor even after a pause. The carry cap and repayment are unchanged.
+
+Two focused 90 s runs per build on the RTX 4070 Ti with motion pacing
+and cl_inputWake 1. Each row matched 4,400 moves and 176 primary presses
+to 22,501 presents with no drops or intervals ≥8 ms. Independently
+recomputed the SDL-to-display results from the SDL/QPC samples and
+PresentMon CSV. PresentMon supplied display times, SDL supplied input
+timestamps. These are automated inputs, excluding physical device delay.
+
+| Run | Display FPS | Motion mean / P95 / P99 ms | Primary mean / P95 / P99 ms | ≥6 ms motion / primary | Frame SD / P95 / P99 / P99.9 / max ms |
+|---|---:|---:|---:|---:|---:|
+| aim90ac A1 | 250.010 | 4.387 / 5.385 / 5.633 | 4.413 / 5.517 / 6.019 | 6 / 2 | 0.212 / 4.213 / 4.510 / 4.785 / 5.205 |
+| aim90ac A2 | 250.008 | 4.402 / 5.410 / 5.629 | 4.404 / 5.525 / 6.082 | 3 / 2 | 0.215 / 4.225 / 4.491 / 4.822 / 5.469 |
+| aim90ad A1 | 250.011 | 4.389 / 5.396 / 5.573 | 4.255 / 5.302 / 5.640 | 4 / 0 | 0.223 / 4.230 / 4.503 / 4.925 / 5.251 |
+| aim90ad A2 | 250.009 | 4.379 / 5.403 / 5.621 | 4.260 / 5.473 / 5.970 | 7 / 1 | 0.226 / 4.219 / 4.485 / 5.001 / 5.642 |
+
+Both means and both P99s passed in each candidate run. Mean primary
+sampling age fell from 0.334/0.346 to 0.166/0.203 ms. Frame P99 was
+slightly lower, but frame SD and P99.9 rose in both runs. The second
+primary P99 had only 0.030 ms of margin and one press took 6.176 ms.
+Keep input wake opt-in pending longer runs with more primary samples.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows

@@ -237,6 +237,13 @@ static int test_motion_pacing( void ) {
 	CHECK( wired_input_wake_budget( 4000, 4000, 0, 1 ) == 2400 );
 	CHECK( wired_input_wake_budget( 4000, 4000, 1800, 1 ) == 1200 );
 	CHECK( wired_input_wake_budget( 4000, 4000, 3000, 1 ) == 0 );
+	CHECK( !wired_vulkan_press_fast( 4000, 0, 1 ) );
+	CHECK( !wired_vulkan_press_fast( 4000, 1100, 0 ) );
+	CHECK( !wired_vulkan_press_fast( 4000, 1401, 1 ) );
+	CHECK( wired_vulkan_press_fast( 4000, 1400, 1 ) );
+	CHECK( !wired_vulkan_press_fast( 2000, 1100, 1 ) );
+	CHECK( wired_input_wake_budget( 4000, 4000, 1000,
+		wired_vulkan_press_fast( 4000, 1100, 1 ) ) == 2000 );
 	CHECK( !wired_motion_resume( 100, 0, 4000 ) );
 	CHECK( !wired_motion_resume( 100, 75, 4000 ) );
 	CHECK( wired_motion_resume( 101, 75, 4000 ) );
