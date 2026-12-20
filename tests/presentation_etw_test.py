@@ -30,6 +30,20 @@ class Evidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 aim_fire_ticks(trace)
 
+    def test_ten_minute_aim_fire_replay(self):
+        actions = list(aim_fire_schedule(600))
+        self.assertEqual(actions[:4752], list(aim_fire_schedule()))
+        self.assertEqual(sum(dx for _, _, dx in actions), 0)
+        self.assertTrue(all(1000 <= t < 599000 for t, _, _ in actions))
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / 'long.aim.csv'
+            trace.write_text('offset_ms,kind,dx,qpc,late_ms\n' + ''.join(
+                f'{t},{kind},{dx},{t * 1000},0\n' for t, kind, dx in actions))
+            moves, presses = aim_fire_ticks(trace, 600)
+            self.assertEqual((len(moves), len(presses)), (29900, 1196))
+            with self.assertRaises(ValueError):
+                aim_fire_ticks(trace)
+
     def test_primary_replay_excludes_unrelated_presses(self):
         text = ('primary sample v1: frame=1 qpc=505 next=509 click_age_ns=1000000\n'
                 'primary sample v1: frame=2 qpc=525 next=529 click_age_ns=1000000\n')
@@ -240,6 +254,14 @@ class Evidence(unittest.TestCase):
             self.assertIsNone(result['etw'])
             self.assertIn('probe.etw.csv', result['etw_error'])
 
+    def test_aim_duration_requires_replay(self):
+        script = Path(__file__).with_name('shadow-cache-benchmark.py')
+        argv = [str(script), 'wired.exe', '.', '.', '--renderer-abba', '--aim-seconds', '600']
+        with patch('sys.argv', argv), patch('sys.stderr') as stderr, self.assertRaises(SystemExit) as done:
+            runpy.run_path(str(script), run_name='__main__')
+        self.assertEqual(done.exception.code, 2)
+        self.assertIn('--aim-seconds requires --aim-fire', str(stderr.write.call_args))
+
     def test_single_submit_is_standalone_vulkan_only(self):
         script = Path(__file__).with_name('shadow-cache-benchmark.py')
         for options in ([], ['--aim-fire', '--renderer', 'opengl'], ['--aim-fire', '--renderer-abba']):
@@ -252,18 +274,22 @@ class Evidence(unittest.TestCase):
 
     def test_abba_drivers(self):
         script = Path(__file__).with_name('shadow-cache-benchmark.py')
-        for mode, aim, expected in (
-            ('--renderer-abba', True, [('vulkan', 0), ('opengl', None), ('opengl', None), ('vulkan', 0)]),
-            ('--renderer-abba', False, [('vulkan', 0), ('opengl', None), ('opengl', None), ('vulkan', 0)]),
-            ('--presentation-abba', False, [('vulkan', 0), ('vulkan', 1), ('vulkan', 1), ('vulkan', 0)]),
+        for mode, seconds, expected in (
+            ('--renderer-abba', 600, [('vulkan', 0), ('opengl', None), ('opengl', None), ('vulkan', 0)]),
+            ('--renderer-abba', 90, [('vulkan', 0), ('opengl', None), ('opengl', None), ('vulkan', 0)]),
+            ('--renderer-abba', None, [('vulkan', 0), ('opengl', None), ('opengl', None), ('vulkan', 0)]),
+            ('--presentation-abba', None, [('vulkan', 0), ('vulkan', 1), ('vulkan', 1), ('vulkan', 0)]),
         ):
-            with self.subTest(mode=mode, aim=aim), tempfile.TemporaryDirectory() as tmp:
+            aim = seconds is not None
+            with self.subTest(mode=mode, seconds=seconds), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp) / 'base'
                 base.mkdir()
                 out = Path(tmp) / 'out'
                 launches = []
-                frames = 23000 if aim else 151000
+                frames = 23000 if seconds == 90 else 151000
                 options = ['--aim-fire', '--input-wake'] if aim else []
+                if seconds == 600:
+                    options += ['--aim-seconds', '600']
 
                 def launch(argv, stdout, **kwargs):
                     api = argv[argv.index('cl_renderer') + 1]
@@ -271,7 +297,7 @@ class Evidence(unittest.TestCase):
                     self.assertIn('set com_maxfps 250', cfg)
                     self.assertEqual(cfg.count('_loop.cfg'), 0 if aim else 302)
                     if aim:
-                        self.assertIn('set com_perfTraceQuitFrames 23000', cfg)
+                        self.assertIn(f'set com_perfTraceQuitFrames {frames}', cfg)
                         self.assertIn('bind MOUSE1 +attack', cfg)
                         print('mouse sample v2: frame=1 motion_age_ns=500', file=stdout)
                         print('primary sample v1: frame=2 click_age_ns=600', file=stdout)
@@ -308,7 +334,7 @@ class Evidence(unittest.TestCase):
                 for label, (api, worker) in zip(('A1', 'B1', 'B2', 'A2'), expected):
                     result = json.loads((out / f'{label}.json').read_text())
                     self.assertEqual((result['renderer'], result['r_asyncPresent']), (api, worker))
-                    self.assertEqual(result['seconds'], 90 if aim else 600)
+                    self.assertEqual(result['seconds'], seconds or 600)
                     self.assertEqual(result['input_wake'], aim)
                     self.assertIn('Test GPU', result['device'])
                     self.assertEqual(result['p999_ms'], 4)

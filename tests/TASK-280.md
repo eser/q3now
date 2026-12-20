@@ -11,8 +11,9 @@ timestamp. Physical device and panel latency remain unmeasured.
 | OpenGL | B1 + B2 | 8,000 | 4.8123 | 4.8758 | 5.4933 | 5.7944 | 8.4922 | 40 |
 
 Each row pools the two trials' raw matched samples before computing
-nearest-rank percentiles. The Windows client now enables frame admission
-and sparse mouse pacing by default. Earlier results below describe the
+nearest-rank percentiles. The Windows client enables frame admission, sparse mouse pacing
+and input wake by default. See the [aim and fire ABBA](#ten-minute-aim-and-fire-abba--2026-12-20)
+for the wake trade-off. Earlier results below describe the
 settings and limitations at the time of each experiment.
 
 [Cross-platform RenderDoc profiling](TASK-280-renderdoc.md) tracks the
@@ -620,6 +621,74 @@ slightly lower, but frame SD and P99.9 rose in both runs. The second
 primary P99 had only 0.030 ms of margin and one press took 6.176 ms.
 Keep input wake opt-in pending longer runs with more primary samples.
 
+## Ten-minute aim and fire ABBA · 2026-12-20
+
+On the RTX 4070 Ti at 2560×1440 (NVIDIA 610.88), all four 600 s
+runs held 250 FPS and met the strict 6 ms mean and P99 goals for both
+movement and primary fire. The client at f7b094e6f ran with frame
+admission, motion pacing and input wake enabled, Vulkan synchronous
+presentation and split submission. Each trial had 150,001 presents,
+zero drops, no frame interval ≥8 ms and 755 fully focused 200-frame
+buckets including the capture margin. Timings below use only the
+600 s window. Raw local evidence is in `build/aim600a/abba`.
+
+Each latency cell lists mean / P95 / P99 / P99.9 in ms. Counts are
+unique matches and the number of those matches ≥6 ms. Each row was
+checked separately against the SDL/QPC log, SendInput schedule and
+PresentMon CSV. The end point is the display of the command frame.
+Neither physical mouse delay nor visible weapon response was measured.
+
+| Trial | Display FPS | Movement | Matched / ≥6 ms | Primary | Matched / ≥6 ms |
+|---|---:|---:|---:|---:|---:|
+| Vulkan A1 | 250.0007 | 4.211 / 5.080 / 5.469 / 6.024 | 29,900 / 32 | 4.151 / 4.994 / 5.485 / 6.186 | 1,196 / 3 |
+| OpenGL B1 | 250.0003 | 4.422 / 5.351 / 5.517 / 5.828 | 29,900 / 8 | 4.239 / 5.315 / 5.519 / 5.982 | 1,196 / 1 |
+| OpenGL B2 | 250.0001 | 4.444 / 5.372 / 5.541 / 5.850 | 29,862 / 13 | 4.334 / 5.311 / 5.565 / 6.779 | 1,196 / 3 |
+| Vulkan A2 | 250.0010 | 4.202 / 5.067 / 5.395 / 5.694 | 29,900 / 6 | 4.083 / 5.059 / 5.434 / 6.258 | 1,196 / 2 |
+
+| Trial | Frame SD ms | P95 ms | P99 ms | P99.9 ms | Max ms | First minute motion / primary P99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Vulkan A1 | 0.228 | 4.223 | 4.521 | 4.958 | 5.495 | 6.024 / 6.186 |
+| OpenGL B1 | 0.275 | 4.359 | 4.545 | 4.901 | 5.413 | 5.799 / 5.973 |
+| OpenGL B2 | 0.271 | 4.352 | 4.527 | 4.865 | 5.746 | 5.757 / 6.109 |
+| Vulkan A2 | 0.226 | 4.213 | 4.511 | 4.951 | 5.465 | 5.669 / 6.258 |
+
+All 29,900 scheduled moves in B2 had candidates. The matcher excluded
+38 ambiguous moves with two to four samples each and 41 other samples
+outside the matching window. The other trials matched every move.
+P99 exceeded 6 ms in some first-minute windows. Across minutes 2–10,
+the highest one-minute P99 was 5.599 ms for motion and 5.671 ms for
+primary fire. No warm-up samples were removed from the full trial.
+
+### Wake on/off controls and default decision
+
+Fresh Windows launches of the rebuilt client reported current and default
+values of 1 for `cl_inputWake`, `cl_motionPacing` and `cl_frameAdmission`
+on both renderers. The benchmark explicitly sets wake to 0 unless
+`--input-wake` is present. For the controls in `build/wakecompare1`, use
+the 90 s standalone aim command below with motion pacing enabled and
+toggle only `--input-wake`. The table gives execution order. All 176
+presses and 4,400 moves per run matched except for 22 moves in Vulkan
+off. No presents dropped and no interval reached 8 ms.
+
+| API / wake | Display FPS | Motion mean / P99 ms | Primary mean / P99 ms | Frame SD / P95 / P99 / P99.9 ms | Frames <3 / ≥5 ms |
+|---|---:|---:|---:|---:|---:|
+| Vulkan off | 249.997 | 4.530 / 6.925 | 6.647 / 9.226 | 0.209 / 4.281 / 4.575 / 5.363 | 85 / 86 |
+| Vulkan on | 250.008 | 4.359 / 5.580 | 4.289 / 5.608 | 0.228 / 4.217 / 4.519 / 4.964 | 126 / 16 |
+| OpenGL on | 250.000 | 4.546 / 5.738 | 4.461 / 5.808 | 0.268 / 4.352 / 4.514 / 4.851 | 137 / 3 |
+| OpenGL off | 250.007 | 4.825 / 6.054 | 6.914 / 9.577 | 0.186 / 4.289 / 4.448 / 5.398 | 44 / 46 |
+
+Wake reduced mean primary age at command sampling from 2.316 to 0.233 ms
+on Vulkan and 2.262 to 0.321 ms on OpenGL. Early release and subsequent
+repayment also increased frame interval variance on both APIs. OpenGL
+frame P99 rose by 0.066 ms. Both frame P99.9 values improved and both
+APIs saw fewer intervals ≥5 ms. These are single paired controls on one
+host, so the magnitude of the trade-off may vary.
+
+Enable `cl_inputWake` by default on Windows given the full-run P99 and
+FPS results. Use `+set cl_inputWake 0` to opt out at launch. Keep the
+existing admission checks and 2–10 ms period gate. Recheck first-minute
+tails and frame pacing on other GPUs and display configurations.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows
@@ -655,6 +724,8 @@ foreach ($api in 'vulkan','opengl') {
 }
 # Four 90 s automatic trials, synchronous Vulkan / OpenGL / OpenGL / Vulkan
 py -3 @clientArgs build/aim-abba @options --renderer-abba --aim-fire --input-wake
+# Four 600 s automatic trials with the same input pattern
+py -3 @clientArgs build/aim-600 @options --renderer-abba --aim-fire --aim-seconds 600 --input-wake
 # Optional physical mouse comparison
 py -3 @clientArgs build/live-abba @options --renderer-abba --live-input
 ```
@@ -666,7 +737,9 @@ in one frame. The client timestamps the latest motion used per moving frame.
 Keep the physical mouse idle during replays.
 
 The 90-second aim probe uses Windows SendInput for 4,400 relative moves
-and 176 Mouse1 presses held for 40 ms each. Both aim modes leave the
+and 176 Mouse1 presses held for 40 ms each. The 600-second option repeats
+the same two-second cycle 299 times for 29,900 moves and 1,196 presses.
+Both aim modes leave the
 command buffer free for +attack by using com_perfTraceQuitFrames instead
 of scripted light animation and wait commands. The automated probe checks
 coverage against the recorded send times in probe.aim.csv. Latency starts

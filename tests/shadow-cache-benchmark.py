@@ -138,7 +138,9 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
         loop = base / f'{token}_loop.cfg'
         motion = [f'set r_dlightShadowTestHeight {40+8*abs(i%50-25)}; wait 1' for i in range(500)]
         start = commands.index('wait 650')
-        loops = 46 if args.aim_fire else 6 if args.etw_probe else 302
+        seconds = args.aim_seconds if args.aim_fire else 10 if args.etw_probe else 600
+        # Each block is two seconds at 250 FPS. Leave room for clock drift.
+        loops = seconds // 2 + (2 if seconds == 600 else 1)
         commands[start:start+1] = [f'exec {loop.name}'] * loops
         # The portable shadow profiler writes a warning per frame. Keep
         # the startup cache evidence but exclude disk/console I/O from ABBA.
@@ -220,7 +222,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
                 try:
                     with presentation_etw.kernel_capture(args.kernel_etw, client, log):
                         if args.aim_fire:
-                            replay = presentation_motion.replay(client, log, True, aim_fire=True)
+                            replay = presentation_motion.replay(client, log, True, aim_fire=True, aim_seconds=args.aim_seconds)
                         elif args.replay_mouse:
                             replay = presentation_motion.replay(client, log, args.etw_probe, args.mouse_pattern)
                         status = client.wait(timeout=1500 if args.presentation_abba and not args.etw_probe else 180)
@@ -244,7 +246,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
             active = 'Vulkan async presentation: active' in text
             if active != bool(args.async_mode) or 'Vulkan async presentation: unavailable' in text:
                 raise RuntimeError(f'Check Vulkan IMMEDIATE swapchain and worker in {log}')
-        result = presentation_metrics(text, loops * len(motion), 90 if args.aim_fire else 10 if args.etw_probe else 600)
+        result = presentation_metrics(text, loops * len(motion), seconds)
         device = re.findall(r'VK_RENDERER: ([^\r\n]+)' if args.renderer == 'vulkan' else
                             r'Wired native OpenGL RAL: registration ready .*? device=(.+?) driver=', text)
         result['device'] = device[-1].strip() if device else None
@@ -261,7 +263,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
                          if args.replay_mouse else None)
                 primary_ticks = None
                 if args.aim_fire:
-                    ticks, primary_ticks = presentation_motion.aim_fire_ticks(log.with_suffix('.aim.csv'))
+                    ticks, primary_ticks = presentation_motion.aim_fire_ticks(log.with_suffix('.aim.csv'), args.aim_seconds)
                 result['etw'] = presentation_etw.summarize(etw, client.pid, text, result['seconds'],
                                                            primary_ticks=primary_ticks,
                                                            replay_ticks=ticks, dense=args.mouse_pattern in ('125hz', '500hz', 'dense'),
@@ -398,7 +400,7 @@ if __name__ == '__main__':
     parser.add_argument('--profile', action='store_true', help='Record exact frame intervals and GPU page timings')
     mode.add_argument('--editor-scale', type=int, choices=(1, 2), help='WiredUI light editor at 1x or 2x window density')
     mode.add_argument('--renderer-abba', action='store_true',
-                      help='Four focused 250 FPS trials (600s or 90s with --aim-fire): Vulkan, OpenGL, OpenGL, Vulkan')
+                      help='Four focused 250 FPS trials (600s or 90s by default with --aim-fire): Vulkan, OpenGL, OpenGL, Vulkan')
     mode.add_argument('--etw-probe', action='store_true',
                       help='One short 10s presentation check with --presentmon and --renderer vulkan or opengl')
     mode.add_argument('--presentation-abba', action='store_true',
@@ -419,13 +421,18 @@ if __name__ == '__main__':
     parser.add_argument('--live-input', action='store_true',
                         help='Manual aim and primary fire with normal simulation, weapon and HUD')
     parser.add_argument('--aim-fire', action='store_true',
-                        help='90 s Windows probe with automatic aim and isolated Mouse1 presses')
+                        help='Windows probe with automatic aim and isolated Mouse1 presses')
+    parser.add_argument('--aim-seconds', type=int, choices=(90, 600),
+                        help='Duration per --aim-fire trial in seconds (default 90)')
     parser.add_argument('--kernel-etw', type=Path, help='Optional hitch_etw.exe helper for separate scheduler diagnostic runs')
     parser.add_argument('--motion-pacing', action='store_true', help='Enable Windows sparse mouse frame pacing')
     parser.add_argument('--input-wake', action='store_true', help='Test early frame release on Mouse1 and sparse motion')
     parser.add_argument('--vk-split-present', type=int, choices=(0, 1), default=1,
                         help='Vulkan aim probe: submit the scene and present together (0) or separately (1)')
     args = parser.parse_args()
+    if args.aim_seconds and not args.aim_fire:
+        parser.error('--aim-seconds requires --aim-fire')
+    args.aim_seconds = args.aim_seconds or 90
     if not args.vk_split_present and (not args.aim_fire or args.renderer != 'vulkan' or args.renderer_abba):
         parser.error('--vk-split-present 0 requires a standalone Vulkan --aim-fire probe')
     if args.input_wake and not (args.aim_fire or args.live_input):

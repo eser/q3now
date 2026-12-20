@@ -6025,7 +6025,7 @@ void CL_Init( void ) {
 		cl_motionPacing = Cvar_Register( &desc );
 	}
 	{
-		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWake", "0", CVAR_TEMP,
+		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWake", "1", CVAR_TEMP,
 			"Allow primary presses and sparse motion to end the frame limiter wait early without GPU backlog." );
 		cl_inputWake = Cvar_Register( &desc );
 	}

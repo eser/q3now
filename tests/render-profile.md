@@ -332,12 +332,19 @@ against eight seconds of moving frames per burst (±5%). Its latency
 starts at the latest SDL event and excludes earlier coalesced events.
 Compare each pattern only with the same pattern.
 
-Windows Vulkan and OpenGL use `cl_motionPacing 1` and `cl_frameAdmission 1`
-by default. Both are temporary. Use `+set cl_motionPacing 0` to disable
-only sparse pacing. The Windows presentation benchmark explicitly sets
-`cl_motionPacing 0` for the control. Append `--motion-pacing` to the
-PresentMon command to measure the enabled client defaults. In
-focused play with an idle older GPU slot and a 2–10 ms frame period,
+Windows Vulkan and OpenGL default to `cl_frameAdmission 1`,
+`cl_motionPacing 1` and `cl_inputWake 1`. These settings are temporary.
+Use `+set cl_inputWake 0` to disable early releases independently of
+sparse pacing. A primary press or sparse motion can end a limiter wait
+early. The limiter repays that advance over subsequent frames, so frame
+intervals can vary even at a stable average FPS. The presentation harness
+sets motion pacing and input wake to zero unless explicitly enabled.
+For the current defaults use `--motion-pacing --input-wake` with
+`--aim-fire` or `--live-input`. To isolate wake, omit only `--input-wake`.
+With `--renderer-abba --aim-fire`, add `--aim-seconds 600` for four
+10-minute runs instead of four 90-second runs.
+
+In focused play with an idle older GPU slot and a 2–10 ms frame period,
 the client tracks regular SDL reports spaced at least three frames
 apart. A pair with a late second sample can start a tentative correction.
 The limiter spreads the shift over available frames, capped at 10% of
@@ -346,8 +353,7 @@ one third of a period (at most 1.5 ms), ending immediately on motion.
 When a recurring phase change could put the report in either of two
 adjacent frames, each gets up to one sixth of a period. A missed report can
 therefore stretch a frame. Check frame P99 and P99.9 alongside SDL
-latency. No change is expected for isolated unpredictable reports or
-continuous movement. Omit the option for the control in a fresh folder.
+latency. Use a fresh folder for each comparison.
 
 On Windows, `com_perfTrace` marks frames with fresh, nonzero mouse
 motion at client command sampling. Check three distinct timing sources:

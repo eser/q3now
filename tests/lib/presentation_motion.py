@@ -61,9 +61,9 @@ def anchor(client, log, *, thread=False):
     raise RuntimeError('No live QPC anchor for mouse replay')
 
 
-def aim_fire_schedule():
+def aim_fire_schedule(seconds=90):
     """Balanced sweeps, flicks and pauses. Shift presses across frame phases."""
-    for cycle in range(44):
+    for cycle in range((seconds - 2) // 2):
         start = 1000 + 2000 * cycle
         actions = []
         for step in range(100):
@@ -75,10 +75,10 @@ def aim_fire_schedule():
         yield from sorted(actions)
 
 
-def aim_fire_ticks(path):
+def aim_fire_ticks(path, seconds=90):
     with path.open() as trace:
         rows = list(csv.DictReader(trace))
-    if [(int(r['offset_ms']), r['kind'], int(r['dx'])) for r in rows] != list(aim_fire_schedule()):
+    if [(int(r['offset_ms']), r['kind'], int(r['dx'])) for r in rows] != list(aim_fire_schedule(seconds)):
         raise ValueError('Incomplete aim and fire schedule')
     ticks = [int(r['qpc']) for r in rows]
     if any(b <= a for a, b in zip(ticks, ticks[1:])):
@@ -86,7 +86,7 @@ def aim_fire_ticks(path):
     return tuple([int(r['qpc']) for r in rows if r['kind'] == kind] for kind in ('move', 'down'))
 
 
-def replay(client, log, probe, pattern='fixed', *, aim_fire=False):
+def replay(client, log, probe, pattern='fixed', *, aim_fire=False, aim_seconds=90):
     # INPUT with its largest union member (MOUSEINPUT), native pointer alignment.
     class MouseInput(ct.Structure):
         _fields_ = [('dx', ct.c_long), ('dy', ct.c_long), ('data', ct.c_ulong),
@@ -109,7 +109,7 @@ def replay(client, log, probe, pattern='fixed', *, aim_fire=False):
         try:
             with log.with_suffix('.aim.csv').open('x') as trace:
                 trace.write('offset_ms,kind,dx,qpc,late_ms\n')
-                for offset, kind, dx in aim_fire_schedule():
+                for offset, kind, dx in aim_fire_schedule(aim_seconds):
                     target = start + offset * hz // 1000
                     while True:
                         if client.poll() is not None:
@@ -136,7 +136,7 @@ def replay(client, log, probe, pattern='fixed', *, aim_fire=False):
                 event.mouse.dx, event.mouse.flags = 0, flags['up']
                 if user.SendInput(1, ct.byref(event), ct.sizeof(event)) != 1:
                     raise ct.WinError(ct.get_last_error())
-        moves, presses = aim_fire_ticks(log.with_suffix('.aim.csv'))
+        moves, presses = aim_fire_ticks(log.with_suffix('.aim.csv'), aim_seconds)
         return dict(source='Windows SendInput', pattern='aim-fire', events=len(moves), presses=len(presses))
     with log.with_suffix('.motion.csv').open('x') as trace:
         trace.write('offset_ms,dx,qpc,late_ms\n')
