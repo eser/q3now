@@ -806,6 +806,68 @@ passed both P99 goals. All means passed. With one run per configuration
 and the second slowest press setting nearest-rank P99, keep spread
 opt-in. Repeat the comparison with longer samples before promotion.
 
+### OpenGL HUD upload and FPS readout · 2026-12-20
+
+OpenGL now uploads UI vertices and indices once per view, instead of
+creating two buffers and a vertex array for every material run. Indexed
+draws still preserve the original alpha order, 64-quad batch limit, MSDF
+flag and preview insertion point. Rebind the UI vertex array after the
+preview. No change to the cap, sampling timestamps, wake policy or defaults.
+
+The HUD and console used to round the rate over the last four intervals.
+At 250 FPS, just 33 µs extra across 16 ms can round that reading to 249.
+The new rate divides completed intervals by actual elapsed time over
+four roughly 250 ms buckets. A one-FPS change needs a second reading.
+This trades response time for stability. Long frames remain in the
+window. Replaying the spread90a OpenGL spread-on interval log through
+both C counters after two seconds of warmup, the old reading changed
+17,435 times. The new reading stayed at 250 for all 22,499 samples.
+The contract also checks a stall, sustained 249 FPS and a rise to 500.
+
+Focused RTX 4070 Ti, OpenGL 2560×1440 borderless, swap interval 0,
+arena1, fixed camera, HUD and gun on, four test lights, no bots,
+wake, motion pacing and spread on. Each run used 10,000 traced frames
+after warmup with +attack for 12 frames every 125 frames. Attack rate
+therefore scales with FPS. These are client intervals, without ETW.
+Each cap was run once per build, in order 250, 500, 0.
+
+| Build | com_maxfps | FPS | Frame SD ms | P95 / P99 / P99.9 / max ms |
+|---|---:|---:|---:|---:|
+| c689e2101 | 250 | 250.001 | 0.080 | 4.115 / 4.230 / 4.487 / 4.922 |
+| Shared upload | 250 | 250.001 | 0.090 | 4.133 / 4.254 / 4.623 / 4.975 |
+| c689e2101 | 500 | 497.131 | 0.094 | 2.142 / 2.369 / 2.961 / 4.075 |
+| Shared upload | 500 | 499.275 | 0.079 | 2.105 / 2.252 / 2.759 / 3.374 |
+| c689e2101 | 0 | 518.961 | 0.079 | 2.058 / 2.194 / 2.395 / 2.766 |
+| Shared upload | 0 | 535.732 | 0.070 | 1.984 / 2.094 / 2.288 / 2.417 |
+
+At cap 0, mean EndFrame fell from 1.312 to 1.253 ms and client
+throughput rose 3.2%. At 250 the fixed-view SD and P99 rose slightly.
+These single runs do not establish a repeatable gain in every scene.
+
+Focused 90 s OpenGL --aim-fire runs, same GPU, 250 FPS, spread on.
+Each run recorded 4,400 motions and 176 primary presses. Every focus
+window passed. All timings below end at **client sampling**. Windows
+elevation timed out, so there is no new PresentMon measurement. The
+previous spread90a primary display P99 was 6.068 ms. The sub-6 ms
+display target remains unverified. Do not add a constant presentation
+delay to the sample percentiles.
+
+| Upload / phase / recovery | FPS | Frame SD / median step ms | Frame P95 / P99 / P99.9 / max ms | ≥5 ms | Motion mean / P99 ms | Primary mean / P99 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Shared 250 µs even B1 | 250.005 | 0.220 / 0.109 | 4.197 / 4.516 / 4.893 / 5.435 | 10 | 0.054 / 0.129 | 0.273 / 1.789 |
+| Shared 250 µs even B2 | 250.005 | 0.222 / 0.109 | 4.189 / 4.517 / 4.913 / 5.292 | 14 | 0.057 / 0.127 | 0.278 / 1.811 |
+| Shared 375 µs even B1 | 250.006 | 0.248 / 0.134 | 4.222 / 4.518 / 4.877 / 5.348 | 9 | 0.055 / 0.129 | 0.261 / 1.685 |
+| Shared 375 µs even B2 | 250.005 | 0.246 / 0.125 | 4.212 / 4.514 / 4.859 / 5.189 | 5 | 0.054 / 0.122 | 0.285 / 1.432 |
+| Shared 250 µs half first B1 | 250.005 | 0.224 / 0.117 | 4.215 / 4.512 / 4.919 / 5.303 | 12 | 0.055 / 0.120 | 0.274 / 1.958 |
+| Shared 250 µs half first B2 | 250.005 | 0.228 / 0.117 | 4.218 / 4.546 / 4.944 / 5.387 | 15 | 0.058 / 0.127 | 0.272 / 1.678 |
+
+Keep the first pair's 250 µs phase and even recovery. The later phase
+raised frame SD in both runs. Repaying half of small advances on the
+first interval produced worse primary P99 in B1. Neither experiment
+ships. There were no frames ≥8 ms. The retained build's primary sample
+P99 was higher than spread90a's 1.659 ms, despite the lower mean.
+Repeat with PresentMon before drawing conclusions about display latency.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows

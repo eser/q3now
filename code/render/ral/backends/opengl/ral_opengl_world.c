@@ -1216,32 +1216,51 @@ static void wired_gl_ui_vertices( effectVertex_t *vertices, const renderUiPrimit
 }
 
 #define WIRED_GL_UI_BATCH 64u
-static qboolean wired_gl_draw_ui_batch( const worldDispatch_t *gl,
-		glName_t uniformBuffer, glName_t materialUniformBuffer,
-		productDrawUniforms_t *uniforms,
-		const renderSubmissionState_t *frontend, const glName_t *textures,
-		const renderUiPrimitive_t *ui, uint32_t count, qboolean msdf ) {
+/* Share one upload across material changes and the character preview.
+ * Keep the common small HUD on the stack. */
+static qboolean wired_gl_upload_ui( const worldDispatch_t *gl,
+		const renderUiPrimitive_t *ui, uint32_t count, transientGeometry_t *geometry ) {
 	static const uint32_t order[6] = { 0u, 1u, 2u, 2u, 1u, 3u };
-	productBeamParams_t materialParams;
-	effectVertex_t vertices[4 * WIRED_GL_UI_BATCH];
-	uint32_t indices[6 * WIRED_GL_UI_BATCH];
-	transientGeometry_t geometry;
+	effectVertex_t localVertices[4 * WIRED_GL_UI_BATCH];
+	uint32_t localIndices[6 * WIRED_GL_UI_BATCH];
+	effectVertex_t *vertices = localVertices;
+	uint32_t *indices = localIndices;
+	if ( count > UINT32_MAX / 6u ) return qfalse;
+	if ( count > WIRED_GL_UI_BATCH ) {
+		vertices = calloc( 4u * count, sizeof( *vertices ) );
+		indices = calloc( 6u * count, sizeof( *indices ) );
+		if ( !vertices || !indices ) {
+			free( vertices );
+			free( indices );
+			return qfalse;
+		}
+	}
 	for ( uint32_t i = 0; i < count; ++i ) {
 		wired_gl_ui_vertices( vertices + 4 * i, &ui[i] );
 		for ( uint32_t j = 0; j < 6; ++j ) indices[6 * i + j] = 4 * i + order[j];
 	}
-	memset( &materialParams, 0, sizeof( materialParams ) );
+	const qboolean ok = TransientCreate( gl, vertices, 4 * count, indices, 6 * count, geometry );
+	if ( count > WIRED_GL_UI_BATCH ) {
+		free( vertices );
+		free( indices );
+	}
+	return ok;
+}
+
+static void wired_gl_draw_ui_batch( const worldDispatch_t *gl,
+		glName_t uniformBuffer, glName_t materialUniformBuffer,
+		productDrawUniforms_t *uniforms,
+		const renderSubmissionState_t *frontend, const glName_t *textures,
+		const renderUiPrimitive_t *ui, uint32_t first, uint32_t count, qboolean msdf ) {
+	productBeamParams_t materialParams = { 0 };
 	materialParams.flags[1] = msdf ? 1u : 0u;
-	if ( !TransientCreate( gl, vertices, 4 * count, indices, 6 * count, &geometry ) ) return qfalse;
-	gl->BindVertexArray( geometry.vao );
 	gl->BindTextureUnit( 0u, MaterialTexture( frontend, textures, ui->material ) );
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, &materialParams,
 		RENDER_ALPHA_BLEND,
 		0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL,
 		NULL, 1.0f, NULL, NULL );
-	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)(6 * count), GL_UNSIGNED_INT_VALUE, NULL );
-	TransientDestroy( gl, &geometry );
-	return qtrue;
+	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)(6 * count), GL_UNSIGNED_INT_VALUE,
+		(const void *)(uintptr_t)(6u * first * sizeof( uint32_t )) );
 }
 
 static void ResolveEffectBeamEndpoint( const renderSubmissionState_t *frontend,
@@ -1311,6 +1330,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	const renderUiPrimitive_t *ui = NULL;
 	uint32_t polygonCommandCount = 0u, polyVertexCount = 0u, lightCount = 0u;
 	uint32_t entityCount = 0u, uiCount = 0u;
+	transientGeometry_t uiGeometry = { 0 };
 	glName_t buffers[6] = { 0u }, vaos[3] = { 0u };
 	glName_t uniformBuffer = 0u, materialUniformBuffer = 0u;
 	productDrawUniforms_t uniforms = { 0 };
@@ -2018,6 +2038,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			info->atmosphereBufferName );
 	}
 	if ( uiCount ) {
+		if ( !wired_gl_upload_ui( &gl, ui, uiCount, &uiGeometry ) ) goto cleanup;
 		gl.Disable( GL_DEPTH_TEST_VALUE );
 		uniforms.viewOriginDrawSpace[3] = 1.0f;
 		memset( uniforms.atmosphereFroxelGrid, 0,
@@ -2057,10 +2078,11 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 				(!preview || i + count != world.uiPrimitiveInsertionIndex) &&
 				ui[i + count].material == ui[i].material ) ++count;
 		renderMaterialSnapshot_t material;
-		if ( !RenderSubmission_MaterialSnapshot( frontend, ui[i].material, &material )
-				|| !wired_gl_draw_ui_batch( &gl, uniformBuffer, materialUniformBuffer,
-					&uniforms, frontend, textures,
-					&ui[i], count, material.msdf ) ) goto cleanup;
+		if ( !RenderSubmission_MaterialSnapshot( frontend, ui[i].material, &material ) ) goto cleanup;
+		if ( !i || (preview && i == world.uiPrimitiveInsertionIndex) )
+			gl.BindVertexArray( uiGeometry.vao );
+		wired_gl_draw_ui_batch( &gl, uniformBuffer, materialUniformBuffer,
+			&uniforms, frontend, textures, &ui[i], i, count, material.msdf );
 		receipt.uiPrimitiveCount += count;
 		receipt.texturedUiPrimitiveCount += count;
 		if ( material.msdf ) receipt.msdfUiPrimitiveCount += count;
@@ -2153,6 +2175,7 @@ cleanup:
 	if ( gl.Disable ) gl.Disable( GL_CULL_FACE_VALUE );
 	/* Leave the attachment-1 colour mask open: it is global state, and the next pass clears through it. */
 	if ( info->coverageActive && gl.ColorMaski ) gl.ColorMaski( 1u, 1u, 1u, 1u, 1u );
+	TransientDestroy( &gl, &uiGeometry );
 	free( entityMotionStates );
 	if ( materialUniformBuffer ) gl.DeleteBuffers( 1, &materialUniformBuffer );
 	if ( uniformBuffer ) gl.DeleteBuffers( 1, &uniformBuffer );
