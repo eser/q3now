@@ -27,9 +27,18 @@ static inline int wired_input_wake_budget( int period, int interval, int carry, 
 
 /* Repay an early release in small steps. The regular limiter already
  * included the entire advance in requested. Carry only the unused part. */
-static inline int wired_input_repay( int period, int requested, int *carry ) {
+static inline int wired_input_repay( int period, int requested, int *carry, int due ) {
 	const int total = requested + *carry;
-	const int limit = period + period / 10;
+	/* A button between two predictable reports can advance a frame far
+	 * enough to sample just before the next report. Divide the advance
+	 * over the remaining intervals so that report need not wake a second
+	 * short frame. Never add more than a fifth of a period in one step. */
+	int step = period / 10;
+	if ( due > 0 && total > period ) {
+		const int share = ( total - period ) / due;
+		if ( share > step ) step = share < period / 5 ? share : period / 5;
+	}
+	const int limit = period + step;
 	const int excess = total > limit ? total - limit : 0;
 	*carry = excess < period * 3 / 4 ? excess : period * 3 / 4;
 	return total - *carry;

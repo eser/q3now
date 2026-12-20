@@ -221,6 +221,9 @@ typedef struct wired_gl_world_state {
 	productDrawUniforms_t draw;
 	productMaterialUniforms_t material;
 	glName_t textures[5];
+	/* The frontend light array is immutable for this lowering call. */
+	const renderLightCommand_t *lightKeys[16];
+	wiredSurfaceLight_t packedLights[16];
 	renderAlphaMode_t alpha;
 	renderCullMode_t cull;
 	qboolean depthWrite;
@@ -745,7 +748,17 @@ static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 	wiredSurfaceSelection_t selection;
 	uint32_t count = wired_surface_lights( frontend, batch->boundsCenter, batch->boundsRadius, &selection );
 	wiredSurfaceLights_t direct = {0};
-	wired_pack_selection( &selection, count, &direct );
+	/* Reuse linearized radiance across batches, preserving selection order. */
+	wired_gl_world_state_t *state = gl->worldState;
+	for ( uint32_t i = 0; i < count; ++i ) {
+		const renderLightCommand_t *light = selection.lights[i];
+		const size_t slot = ( light - frontend->lights ) % ARRAY_LEN( state->lightKeys );
+		if ( state->lightKeys[slot] != light ) {
+			wired_pack_light( light, &state->packedLights[slot] );
+			state->lightKeys[slot] = light;
+		}
+		direct.lights[i] = state->packedLights[slot];
+	}
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, NULL,
 		batch->alphaMode, batch->alphaCutoff, batch->depthWrite,
 		( binding && binding->legacyLightmapBound ) ? info->lightmapBoost : 0.0f, batch->sky, NULL, binding,

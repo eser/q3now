@@ -3128,6 +3128,14 @@ int main( int argc, char **argv )
 		wiredSurfaceSelection_t selected;
 		wiredSurfaceLights_t packed;
 		vec3_t center = {0}, farPoint = {10000,0,0};
+		/* Only a segment light reaches a distant endpoint. Point and cone
+		 * lights can store other parameters in the same field. */
+		renderLightCommand_t segment = state.lights[0];
+		VectorCopy( farPoint, segment.end );
+		segment.hasEnd = qtrue;
+		CHECK( wired_select_surface_lights( &segment, 1, farPoint, 0, &selected ) == 1 );
+		segment.hasEnd = qfalse;
+		CHECK( wired_select_surface_lights( &segment, 1, farPoint, 0, &selected ) == 0 );
 		CHECK( wired_surface_lights( &state, farPoint, 0, &selected ) == 0 );
 		CHECK( wired_surface_lights( &state, center, 1, &selected ) == 3 );
 		wired_pack_selection( &selected, 3, &packed );

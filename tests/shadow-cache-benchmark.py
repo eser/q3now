@@ -147,7 +147,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
             # Keep initialization evidence, then stop printing two temporal
             # receipts per frame during the latency trial.
             commands.insert(commands.index('echo START_BENCH'), 'log renderer.ral warn')
-        commands.insert(commands.index('echo START_BENCH'), 'wait 500' if args.etw_probe else 'wait 2500')
+        commands.insert(commands.index('echo START_BENCH'), 'wait 500' if args.etw_probe or args.aim_fire else 'wait 2500')
         # Stay below MAX_CONSOLE_LINES with both +log commands and +exec.
         for key in ('com_maxfps', 'r_gpuSpeeds', 'r_presentHz', 'r_lightWatch', 'r_shadowModels'):
             if key in settings:
@@ -398,7 +398,7 @@ if __name__ == '__main__':
     parser.add_argument('--profile', action='store_true', help='Record exact frame intervals and GPU page timings')
     mode.add_argument('--editor-scale', type=int, choices=(1, 2), help='WiredUI light editor at 1x or 2x window density')
     mode.add_argument('--renderer-abba', action='store_true',
-                      help='Four focused 600s trials at 250 FPS: synchronous Vulkan, OpenGL, OpenGL, synchronous Vulkan')
+                      help='Four focused 250 FPS trials (600s or 90s with --aim-fire): Vulkan, OpenGL, OpenGL, Vulkan')
     mode.add_argument('--etw-probe', action='store_true',
                       help='One short 10s presentation check with --presentmon and --renderer vulkan or opengl')
     mode.add_argument('--presentation-abba', action='store_true',
@@ -427,8 +427,8 @@ if __name__ == '__main__':
     if args.input_wake and not (args.aim_fire or args.live_input):
         parser.error('--input-wake requires --aim-fire or --live-input')
     if args.aim_fire and (sys.platform != 'win32' or args.live_input or args.replay_mouse
-                         or args.renderer_abba or args.presentation_abba or args.renderer == 'metal'):
-        parser.error('--aim-fire is a standalone Windows Vulkan or OpenGL probe')
+                         or args.presentation_abba or args.renderer == 'metal'):
+        parser.error('--aim-fire requires Windows Vulkan or OpenGL and excludes other input modes and --presentation-abba')
     if args.live_input and (args.replay_mouse or not args.presentmon):
         parser.error('--live-input requires --presentmon and excludes --replay-mouse')
     if args.kernel_etw:
@@ -443,7 +443,7 @@ if __name__ == '__main__':
         parser.error('--mouse-pattern requires --replay-mouse')
     if args.etw_probe and (not args.presentmon or args.renderer == 'metal'):
         parser.error('--etw-probe requires --presentmon and Vulkan or OpenGL')
-    args.etw_probe = args.etw_probe or args.aim_fire
+    args.etw_probe = args.etw_probe or (args.aim_fire and not args.renderer_abba)
     args.presentation_abba = args.presentation_abba or args.renderer_abba or args.etw_probe
     if args.presentmon:
         if sys.platform != 'win32' or not args.presentation_abba or not args.presentmon.is_file():
@@ -496,8 +496,8 @@ if __name__ == '__main__':
                     expected = result['fps'] * (8 if args.etw_probe else 80)
                 if not motion or abs(motion['count'] / expected - 1) > .05:
                     raise SystemExit(f'{label}: check mouse replay coverage before continuing')
-            if args.etw_probe and args.presentmon and not result['etw']:
-                raise SystemExit('ETW probe failed. Check probe.json and probe.etw.txt before running ABBA.')
+            if (args.etw_probe or args.aim_fire) and args.presentmon and not result['etw']:
+                raise SystemExit(f'ETW probe failed. Check {label}.json and {label}.etw.txt before continuing.')
         raise SystemExit
     def finish_profile():
         if args.profile:

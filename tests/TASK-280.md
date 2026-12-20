@@ -368,6 +368,44 @@ and sort keys matched, including separate instance and capacity cases.
 This microbenchmark excludes GPU and presentation time. Keep input
 wake opt-in pending a focused repeat of aim90n.
 
+### Sparse motion and primary presses · 4aa4ee292
+
+Two independent repeats used the aim90n protocol. Each row matched
+4,400 SDL movements and 176 primary presses to 22,501 presents with
+zero drops. Input-to-display values are mean / P95 / P99 in ms.
+
+| Trial | API | Display FPS | Motion | Primary | ≥6 ms motion / press |
+|---|---|---:|---:|---:|---:|
+| aim90p | Vulkan | 250.003 | 4.998 / 5.913 / 6.547 | 5.103 / 6.949 / 7.680 | 165 / 29 |
+| aim90p | OpenGL | 250.009 | 4.887 / 5.752 / 6.027 | 4.796 / 5.733 / 6.001 | 50 / 2 |
+| aim90q | Vulkan | 250.009 | 4.920 / 5.910 / 6.551 | 5.134 / 6.376 / 7.234 | 161 / 26 |
+| aim90q | OpenGL | 250.005 | 4.743 / 5.656 / 5.972 | 4.559 / 5.585 / 6.527 | 37 / 5 |
+
+All means passed. Only one movement P99 passed and neither API met the
+press P99 target consistently. For the 26 late Vulkan presses in aim90q,
+the preceding frame averaged 5.447 ms from present to display. The
+five late OpenGL presses averaged 1.744 ms from SDL to client sampling.
+
+### Recovery between reports
+
+If a button wakes a frame between regular motion reports and the GPU
+slot is ready, distribute the advance over the remaining predicted
+intervals. At 250 FPS the maximum repayment rises from 0.4 to 0.8 ms
+per frame in this case. Keep the normal limit with an occupied slot
+or without a prediction. The 26 s client-only check (due26a, 1,200 moves
+and 48 presses per API) recorded 250.021 FPS on Vulkan and 250.015 on
+OpenGL before the lighting changes. These timings cannot establish
+display latency. Fixed-time four-light arena1 screenshots matched exactly
+within each API after the lighting changes.
+
+The post-change Windows elevation request was cancelled. The local
+ABBA and short retry both stopped before sending input because a
+Windows system dialog held focus. No post-change display P99 or full
+ABBA result is available. Keep `cl_inputWake` opt-in. For the automatic
+ABBA command below, check A1 and A2 separately for Vulkan and B1 and
+B2 for OpenGL. Require both input channels to pass in every run on
+the same GPU, with the 250 FPS cap and valid display timestamps.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows
@@ -401,6 +439,8 @@ foreach ($api in 'vulkan','opengl') {
     py -3 @clientArgs "build/$api-aim" @options --renderer $api --etw-probe --aim-fire
     if ($LASTEXITCODE) { throw "Check $api aim and fire coverage" }
 }
+# Four 90 s automatic trials, synchronous Vulkan / OpenGL / OpenGL / Vulkan
+py -3 @clientArgs build/aim-abba @options --renderer-abba --aim-fire --input-wake
 # Optional physical mouse comparison
 py -3 @clientArgs build/live-abba @options --renderer-abba --live-input
 ```

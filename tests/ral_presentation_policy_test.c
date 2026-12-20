@@ -238,19 +238,32 @@ static int test_motion_pacing( void ) {
 	CHECK( wired_input_wake_budget( 4000, 4000, 1800, 1 ) == 1200 );
 	CHECK( wired_input_wake_budget( 4000, 4000, 3000, 1 ) == 0 );
 	int carry = 0;
-	int total = wired_input_repay( 4000, 6000, &carry );
+	int total = wired_input_repay( 4000, 6000, &carry, 0 );
 	CHECK( total == 4400 && carry == 1600 );
-	for ( int i = 0; i < 4; ++i ) total += wired_input_repay( 4000, 4000, &carry );
+	for ( int i = 0; i < 4; ++i ) total += wired_input_repay( 4000, 4000, &carry, 0 );
 	CHECK( total == 22000 && !carry );
 	/* A busy slot after a 1.6 ms button frame must not turn the next
 	 * interval into a 6.4 ms stall or lose any of the 2.4 ms advance. */
 	total = 1600;
 	for ( int i = 0; i < 6; ++i ) {
-		int paid = wired_input_repay( 4000, i ? 4000 : 6400, &carry );
+		int paid = wired_input_repay( 4000, i ? 4000 : 6400, &carry, 0 );
 		CHECK( wired_ral_frame_interval_us( paid, 4000, 1 ) == 4400 );
 		total += paid;
 	}
 	CHECK( !carry && total == 28000 );
+	/* Recover by the next predicted motion after a button woke at 1.6 ms.
+	 * No advance is lost even when the prediction is just one frame away. */
+	total = 1600;
+	for ( int due = 3; due; --due ) {
+		int paid = wired_input_repay( 4000, due == 3 ? 6400 : 4000, &carry, due );
+		CHECK( paid == 4800 );
+		total += paid;
+	}
+	CHECK( !carry && total == 16000 );
+	CHECK( wired_input_repay( 4000, 6200, &carry, 1 ) == 4800 && carry == 1400 );
+	CHECK( wired_input_repay( 4000, 4000, &carry, 0 ) == 4400 && carry == 1000 );
+	CHECK( wired_input_repay( 4000, 4000, &carry, 2 ) == 4500 && carry == 500 );
+	CHECK( wired_input_repay( 4000, 4000, &carry, 1 ) == 4500 && !carry );
 	/* A confirmed four-frame cadence with 800 us of future repayment.
 	 * The adjusted phase is +125 us. Distribute the net -800 us once. */
 	wired_motion_clock_t paced = { .previousNs = 10000000, .period = 4000,

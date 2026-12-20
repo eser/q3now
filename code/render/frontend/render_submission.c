@@ -2210,7 +2210,14 @@ static float wired_linear_channel( float value ) {
 }
 
 static float wired_light_distance_squared( const renderLightCommand_t *light,
-		const float point[3], float closest[3] ) {
+		const float point[3] ) {
+	/* Point and cone lights have no segment to project onto. In particular,
+	 * a cone's endpoint field carries a direction, not a second position. */
+	if ( !light->hasEnd ) {
+		vec3_t delta;
+		VectorSubtract( point, light->origin, delta );
+		return DotProduct( delta, delta );
+	}
 	float segment[3], relative[3], denominator = 0.0f, projection = 0.0f;
 	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
 		segment[axis] = light->end[axis] - light->origin[axis];
@@ -2218,12 +2225,12 @@ static float wired_light_distance_squared( const renderLightCommand_t *light,
 		denominator += segment[axis] * segment[axis];
 		projection += relative[axis] * segment[axis];
 	}
-	projection = light->hasEnd && denominator > 0.000001f
+	projection = denominator > 0.000001f
 		? fminf( 1.0f, fmaxf( 0.0f, projection / denominator ) ) : 0.0f;
 	float distanceSquared = 0.0f;
 	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-		closest[axis] = light->origin[axis] + segment[axis] * projection;
-		const float delta = point[axis] - closest[axis];
+		const float closest = light->origin[axis] + segment[axis] * projection;
+		const float delta = point[axis] - closest;
 		distanceSquared += delta * delta;
 	}
 	return distanceSquared;
@@ -2243,12 +2250,12 @@ uint32_t wired_select_surface_lights( const renderLightCommand_t *lights, uint32
 	uint32_t count = 0;
 	for ( uint32_t lightIndex = 0u; lightIndex < lightCount; ++lightIndex ) {
 		const renderLightCommand_t *light = &lights[lightIndex];
-		float closest[3], distanceSquared, reach, luminance, score;
+		float distanceSquared, reach, luminance, score;
 		uint32_t insertion = WIRED_SURFACE_LIGHT_LIMIT;
 		if ( !( light->sourceFlags & RAL_LIGHT_CONTRIBUTE_DIRECT )
 				|| !isfinite( light->intensity ) || light->intensity <= 0.0f )
 			continue;
-		distanceSquared = wired_light_distance_squared( light, boundsCenter, closest );
+		distanceSquared = wired_light_distance_squared( light, boundsCenter );
 		reach = light->intensity + fmaxf( boundsRadius, 0.0f );
 		if ( distanceSquared > reach * reach ) continue;
 		luminance = 0.2126f * fmaxf( light->color[0], 0.0f )

@@ -242,21 +242,29 @@ class Evidence(unittest.TestCase):
 
     def test_abba_drivers(self):
         script = Path(__file__).with_name('shadow-cache-benchmark.py')
-        for mode, expected in (
-            ('--renderer-abba', [('vulkan', 0), ('opengl', None), ('opengl', None), ('vulkan', 0)]),
-            ('--presentation-abba', [('vulkan', 0), ('vulkan', 1), ('vulkan', 1), ('vulkan', 0)]),
+        for mode, aim, expected in (
+            ('--renderer-abba', True, [('vulkan', 0), ('opengl', None), ('opengl', None), ('vulkan', 0)]),
+            ('--renderer-abba', False, [('vulkan', 0), ('opengl', None), ('opengl', None), ('vulkan', 0)]),
+            ('--presentation-abba', False, [('vulkan', 0), ('vulkan', 1), ('vulkan', 1), ('vulkan', 0)]),
         ):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+            with self.subTest(mode=mode, aim=aim), tempfile.TemporaryDirectory() as tmp:
                 base = Path(tmp) / 'base'
                 base.mkdir()
                 out = Path(tmp) / 'out'
                 launches = []
+                frames = 23000 if aim else 151000
+                options = ['--aim-fire', '--input-wake'] if aim else []
 
                 def launch(argv, stdout, **kwargs):
                     api = argv[argv.index('cl_renderer') + 1]
                     cfg = (base / argv[-1]).read_text()
                     self.assertIn('set com_maxfps 250', cfg)
-                    self.assertEqual(cfg.count('_loop.cfg'), 302)
+                    self.assertEqual(cfg.count('_loop.cfg'), 0 if aim else 302)
+                    if aim:
+                        self.assertIn('set com_perfTraceQuitFrames 23000', cfg)
+                        self.assertIn('bind MOUSE1 +attack', cfg)
+                        print('mouse sample v2: frame=1 motion_age_ns=500', file=stdout)
+                        print('primary sample v1: frame=2 click_age_ns=600', file=stdout)
                     self.assertLess(cfg.index('set r_dlightShadowProfile 0'), cfg.index('echo START_BENCH'))
                     worker = None
                     if api == 'opengl':
@@ -272,14 +280,16 @@ class Evidence(unittest.TestCase):
                           file=stdout)
                     if worker:
                         print('Vulkan async presentation: active', file=stdout)
-                    print('frame window context v1: bucket=1 count=151000 focused=151000 minimized=0 automated=0', file=stdout)
+                    print(f'frame window context v1: bucket=1 count={frames} focused={frames} minimized=0 automated=0', file=stdout)
                     proc = MagicMock()
                     proc.__enter__.return_value.wait.return_value = 0
                     return proc
 
-                with patch('sys.argv', [str(script), 'wired.exe', tmp, str(out), mode]), \
+                with patch('sys.argv', [str(script), 'wired.exe', tmp, str(out), mode, *options]), \
+                     patch('sys.platform', 'win32'), \
+                     patch('lib.presentation_motion.replay', return_value={'events': 1, 'presses': 1}), \
                      patch('subprocess.Popen', side_effect=launch), patch('sys.stdout'), \
-                     patch('render_profile.exact_frame_intervals', return_value=[4000000] * 150999), \
+                     patch('render_profile.exact_frame_intervals', return_value=[4000000] * (frames - 1)), \
                      self.assertRaises(SystemExit) as done:
                     runpy.run_path(str(script), run_name='__main__')
                 self.assertIsNone(done.exception.code)
@@ -287,6 +297,8 @@ class Evidence(unittest.TestCase):
                 for label, (api, worker) in zip(('A1', 'B1', 'B2', 'A2'), expected):
                     result = json.loads((out / f'{label}.json').read_text())
                     self.assertEqual((result['renderer'], result['r_asyncPresent']), (api, worker))
+                    self.assertEqual(result['seconds'], 90 if aim else 600)
+                    self.assertEqual(result['input_wake'], aim)
                     self.assertIn('Test GPU', result['device'])
                     self.assertEqual(result['p999_ms'], 4)
                     self.assertEqual(result['frame_stddev_ms'], 0)

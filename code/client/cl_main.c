@@ -364,7 +364,9 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	if ( !wakeEnabled || inputPeriodUs != periodUs ) {
 		inputCarryUs = 0;
 	} else if ( inputWoke || inputCarryUs ) {
-		intervalUs = wired_input_repay( periodUs, intervalUs, &inputCarryUs );
+		const int due = backlog == 0 && !motionEventNs && motionClock.locked &&
+			cl_motionPacing && cl_motionPacing->integer ? motionClock.due : 0;
+		intervalUs = wired_input_repay( periodUs, intervalUs, &inputCarryUs, due );
 	}
 	inputWoke = qfalse;
 	inputPeriodUs = periodUs;
