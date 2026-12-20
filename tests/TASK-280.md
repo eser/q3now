@@ -1,5 +1,121 @@
 # TASK-280 · Input and presentation latency
 
+## macOS SDL replay
+
+December 20–21, 2026. **The 250 FPS and sub-6 ms gate failed.** Keep
+the four diagnostic controls. Do not promote the Windows defaults on Mac.
+[All 44 accepted runs](TASK-280-macos-results.md) include frame percentiles,
+SD, median step, hitches, receipt losses, input counts, minutes and stage
+timings. [Earlier Metal work](TASK-280-metal.md) includes the AC-controlled
+cold/hot comparison, pass counters and rejected experiments. Its synthetic
+sample times and the older 5.334/7.847 ms estimates cannot serve as this
+baseline.
+
+### Setup and evidence
+
+Mac16,6, M4 Max 40 GPU cores, macOS 27.0.1 (26A434), internal 120 Hz
+display, AC power mode 0. Release arm64 Ninja build based on dfb8d6a67
+plus local TASK-280 work in the existing development tree. The baseline
+uses the instrumented client with all four controls off (F00/F01).
+It does not isolate the overhead of the port from an untouched binary.
+The initial mixed-rate series preceded the final reset and feedback
+preservation changes. The fixed-weapon series and all long runs include them.
+
+Windowed arena1 at 1280×720 logical, 2560×1440 backing, view
+212 2360 82 -45 0, weapon 2, HUD and gun visible, normal simulation,
+four test lights, two shadow slots, Forward+ and light cache on.
+Metal uses two drawables and display sync off. MoltenVK uses IMMEDIATE
+with three images, synchronous present and split present off except for
+the specified Q/S trials. The game warmed for 760 frames before replay.
+A long Vulkan trial with a two-degree view change was rejected and rerun.
+Early capacity trials switched weapons on depletion and were discarded.
+The replacement and long trials refill ammo every 20 s without queuing
+wait commands. The 10 s verification matched 400/400 and 398/400 moves,
+16/16 presses and all releases on both backends. A separate Metal
+trial lost focus to Finder and cancelled replay with clean shutdown.
+
+Replay pushes timestamped SDL3 events using the Windows aim schedule.
+The client must consume the stamp, change command yaw or assert the
+attack bit, complete that command and submit and request presentation
+for the same timeline ID. Metal captures that ID at handler registration.
+Vulkan carries the image's client ID to the present request and matches
+the returned VK_GOOGLE_display_timing ID before slot reuse. Polling,
+submission and GPU completion never substitute for a display receipt.
+The median of bracketed CLOCK_UPTIME_RAW minus SDL_GetTicksNS samples
+aligns the epochs. Worst per-run P99 residual was 625 ns. Raw values
+remain unchanged. The replay measures SDL to reported presentation,
+excluding peripheral, scanout and pixel response. A press is the command
+edge, not proof of muzzle flash during weapon cooldown.
+
+The APIs may report more distinct presentation times than physical
+refreshes with sync disabled. At 120 Hz a full refresh is 8.33 ms.
+These data do not prove that 240 distinct complete frames reached the
+panel each second. Duplicate presentation times are ambiguous and zero
+receipts have no measured display. Actual physical drops need independent
+display evidence. High-rate motion can merge before command generation.
+Only the last uniquely identified stamp qualifies. The dense rows under
+95% coverage are diagnostic and cannot qualify the latency goal.
+
+### Final 600 s renderer ABBA at 250 FPS
+
+All four controls enabled. Latency pairs give mean and P99 in ms.
+All twelve endurance runs passed both 95% matching gates, included
+1,196 releases each, and stayed on AC in focused play.
+
+|Trial|Client FPS|Present/s|Frame P95/P99/P99.9|Motion|Primary|≥8 ms|
+|---|---:|---:|---|---|---|---:|
+|Metal A1|242.882|242.883|6.547/8.464/11.384|9.009/17.942|10.369/18.077|2423|
+|MoltenVK B1|246.729|246.178|5.214/6.188/8.168|19.766/30.769|19.889/28.529|178|
+|MoltenVK B2|246.936|246.450|5.259/6.182/8.317|19.785/30.653|19.921/29.712|189|
+|Metal A2|243.254|243.252|6.559/8.453/10.867|8.902/17.444|9.363/18.876|2451|
+
+The Vulkan request-to-display mean alone was 17.34–17.40 ms versus
+5.68–5.71 ms for Metal. Command-to-submit was about 1.00 ms versus
+1.81 ms. These intervals can overlap. They cannot separate GPU execution
+from compositor waiting. The Windows RTX 4070 Ti results in the next
+section used different hardware, presentation APIs and input injection.
+
+### Decisions and next investigations
+
+- At 250 FPS, F00/F01 delivered 242.23/248.59 FPS. Admission alone
+  delivered 240.04/247.16. F08/F09 with all controls delivered
+  240.66/247.11. The 500 cap yielded 271.16/274.11, uncapped
+  243.85/258.19. Capacity varies with operating conditions. This series
+  has no matched GPU frequency evidence. Avoid attributing the entire
+  difference to the limiter. No FPS counter smoothing was applied.
+- Spread had no consistent win. Metal movement P99 was 24.45–24.61 ms
+  off and 24.73–25.36 on. Vulkan was 30.74–31.02 off and 30.78–30.80 on.
+  Metal ran much slower in L00–03 than in L08/11. Separate thermal,
+  scheduling and renderer effects before changing defaults.
+- Q reduced Vulkan motion mean from 19.69 to 11.05 ms with async
+  two-image presentation. S isolated two synchronous images, lowering
+  motion from 20.37 to 10.57 ms and primary from 21.26 to 9.73 ms.
+  Frame P99 worsened from 6.12 to 7.26 ms and FPS fell from 246.90
+  to 244.53. Keep this experiment private. Do not force a swapchain
+  change or enable async by default.
+- L00's 63.890 ms frame spent 62.762 ms between command and submit.
+  The worst L01–03 intervals spent 56–58 ms before sampling. Uncapped
+  Vulkan F13 peaked at 122.814 ms, including 122.492 ms between command
+  and submit. Capture CPU scheduling, drawable acquisition, fences and
+  GPU execution around these intervals before attributing a cause.
+  Recheck HUD uploads, pipeline changes and allocation churn with pass
+  counters on the same replay. These runs did not isolate those costs.
+- Keep admission separate from input timing. A no-input comparison and
+  motion-only comparison remain prerequisites for consolidation. Preserve
+  OpenGL's calibrated Windows phase. WebGPU still reports canvas backlog
+  and follows browser callback deadlines without enabling native wake.
+  No new Windows or WebGPU performance claim follows from the Mac run.
+- Windows handoff: rebuild on this revision, verify all four defaults
+  and live toggles, focus/resize resets, OpenGL phase and Vulkan busy-slot
+  handling. Repeat the 90 s rates and 600 s spread and renderer ABBA
+  trials with PresentMon. Check weapon changes, actual attack edges,
+  minute tails, drops and command coverage. Do not remove old cvars.
+- Local checks passed the pacing, async drawable, bloom, TAA and
+  submission contracts. Two existing Metal checks remain red. The
+  runtime shader policy rejects newLibraryWithSource in light page
+  creation. OrderedSkyProjection fails its radiance revision assertion.
+  Neither check was disabled or relaxed to turn this result green.
+
 ## Automatic aim and fire with spread enabled · 2026-12-20
 
 Windows now defaults to `cl_inputWakeSpread 1`. Fresh Vulkan and OpenGL
@@ -47,17 +163,17 @@ the macOS comparison below is complete. The Windows results alone do
 not establish a portable default. Earlier Mac trials used different
 input timestamps and cannot qualify this change.
 
-### macOS test plan · pending
+### macOS test plan · see [macOS SDL replay](#macos-sdl-replay)
 
-- [ ] Port the Windows-only wake and motion controls and automated aim
+- [x] Port the Windows-only wake and motion controls and automated aim
   replay to macOS. Reuse the client pacing logic. Verify sparse movement,
   isolated Mouse1 presses and releases, focus loss and clean cancellation.
   The current Windows `--aim-fire` driver cannot run this test on Mac.
-- [ ] Record the build, Mac model, GPU, OS, power mode, drawable size,
+- [x] Record the build, Mac model, GPU, OS, power mode, drawable size,
   refresh rate, sync mode and swapchain settings. Keep scene, HUD, weapon,
   warmup and replay identical. Use a 250 FPS cap. Report client and
   displayed FPS separately when the compositor limits presentation.
-- [ ] Start with focused 90 s runs on Metal and Vulkan via MoltenVK.
+- [x] Start with focused 90 s runs on Metal and Vulkan via MoltenVK.
   Check wake off, wake only, wake with motion pacing, then add spread.
   Keep frame admission on for these comparisons. Test admission alone
   and all controls off separately. Include 125/500/1000 Hz, irregular

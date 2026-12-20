@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+"""Private macOS SDL to display measurement. Run from the Ninja build."""
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from lib.presentation_motion import aim_fire_schedule, schedule
+from metal_ac_trial import run_on_ac
+
+BIN = Path("task280").resolve()
+POLICY = ["0000", "1000", "1100", "1110", "1111"]
+APIS = ["metal", "vulkan"]
+
+
+def actions(seconds, rates):
+    if rates:
+        for i, pattern in enumerate(("125hz", "500hz", "dense", "irregular", "sweep")):
+            for ms, dx in schedule(True, pattern):
+                yield i * 10000 + ms, dx
+        yield 51000, 100
+        yield 51040, 101
+    offset = 52000 if rates else 0
+    for ms, kind, dx in aim_fire_schedule(seconds - offset // 1000):
+        yield offset + ms, {"move": dx, "down": 100, "up": 101}[kind]
+
+
+def run(folder, api, switches, seconds, cap, rates, async_mode):
+    base = folder / "home/base"
+    base.mkdir(parents=True)
+    for name in ("materials", "pax01.sw3z"):
+        (base / name).symlink_to((BIN / "base" / name).resolve(strict=True))
+    (folder / "schedule.txt").write_text(
+        "".join(f"{ms * 1000000} {action}\n" for ms, action in actions(seconds, rates))
+    )
+    config = {
+        "com_maxfps": cap,
+        "r_dlightShadowTest": 800,
+        "r_dlightShadowTestN": 4,
+        "r_dlightShadowProfile": 1,
+        "r_pinShaderTime": 0,
+        "r_hdrAutoExposure": 0,
+        "fixedtime": 0,
+        "cg_drawHUD": 1,
+        "cg_drawGun": 1,
+        "g_autoBots": 0,
+        "g_minplayers": 0,
+        "s_volume": 0,
+        "s_musicVolume": 0,
+        "con_notifytime": 0,
+        "r_gpuSpeeds": 0,
+    }
+    config.update(
+        zip(
+            (
+                "cl_frameAdmission",
+                "cl_inputWake",
+                "cl_motionPacing",
+                "cl_inputWakeSpread",
+            ),
+            switches,
+        )
+    )
+    cfg = "".join(f"set {k} {v}\n" for k, v in config.items())
+    cfg += "bind MOUSE1 +attack\nmap arena1\nwaitForMap\nwait 260\nviewpos\nwait 500\n"
+    cfg += f"set r_dlightShadowProfile 0\nlog renderer.ral warn\nset wired_trial {seconds}\n"
+    (base / "trial.cfg").write_text(cfg)
+    opts = {
+        "cl_renderer": api,
+        "fs_installpath": BIN / "install",
+        "fs_homepath": base.parent,
+        "r_mode": -1,
+        "r_customwidth": 1280,
+        "r_customheight": 720,
+        "r_fullscreen": 0,
+        "r_swapInterval": 0,
+        "r_renderScale": 0,
+        "com_automated": 0,
+        "in_mouse": 1,
+        "sv_cheats": 1,
+        "sv_pure": 0,
+        "r_forwardPlus": 1,
+        "r_ao": 0,
+        "r_shadows": 1,
+        "r_dlightShadows": 1,
+        "r_dlightShadowK": 2,
+        "r_csm": 0,
+        "r_lightCache": 1,
+        "r_lightWatch": 0,
+        "r_shadowCasterCull": 1,
+        "r_shadowModels": 0,
+    }
+    os.environ.pop("WIRED_TEST_TWO_IMAGES", None)
+    if async_mode == -1:
+        os.environ["WIRED_TEST_TWO_IMAGES"] = "1"
+        async_mode = 0
+    if api == "vulkan":
+        opts.update(r_asyncPresent=async_mode, r_vkSplitPresent=0, r_presentHz=0)
+    args = (
+        [BIN / "wired.arm64"]
+        + [x for k, v in opts.items() for x in ("+set", k, str(v))]
+        + ["+exec", "trial.cfg"]
+    )
+    with (
+        (folder / "client.log").open("w") as log,
+        subprocess.Popen(
+            args,
+            cwd=folder,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+        ) as proc,
+    ):
+        try:
+            time.sleep(1.4)
+            if proc.poll() is None:
+                subprocess.run(
+                    [
+                        "osascript",
+                        "-e",
+                        f'tell application "System Events" to set frontmost of first application process whose unix id is {proc.pid} to true',
+                    ],
+                    check=True,
+                )
+            if proc.wait(seconds + 45):
+                raise RuntimeError(folder)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def matrix(phase):
+    if phase == "long":
+        for api in APIS:
+            for i in (3, 4, 4, 3):
+                yield api, i, 600, 250, 0
+        for api in APIS + APIS[::-1]:
+            yield api, 4, 600, 250, 0
+    elif phase in ("short", "aim"):
+        for cap in (250,) if phase == "short" else (250, 500, 0):
+            for i in range(5) if cap == 250 else [4]:
+                for api in APIS:
+                    yield api, i, 90, cap, int(phase == "short" and cap == 250)
+    elif phase in ("queue", "images"):
+        for _ in range(4):
+            yield "vulkan", 4, 90, 250, 0
+    elif phase == "smoke":
+        for api in APIS:
+            yield api, 0, 10, 250, 0
+    else:
+        raise ValueError(phase)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "one":
+        _, _, folder, api, flags, seconds, cap, rates, mode = sys.argv
+        run(Path(folder), api, flags, int(seconds), int(cap), int(rates), int(mode))
+    else:
+        from mac_results import report
+
+        phase, label = sys.argv[1:]
+        if not label or Path(label).name != label or label == "..":
+            raise ValueError("Use a new run name under task280")
+        for n, (api, i, seconds, cap, rates) in enumerate(matrix(phase)):
+            path = BIN / label / f"{n:02}-{api}-{POLICY[i]}-{cap}"
+            if (path / "summary.json").exists():
+                raise FileExistsError("Use a fresh run label to avoid mixing builds")
+            path.parent.mkdir(exist_ok=True)
+            print(path, flush=True)
+            run_on_ac(
+                [
+                    sys.executable,
+                    "-B",
+                    __file__,
+                    "one",
+                    str(path),
+                    api,
+                    POLICY[i],
+                    str(seconds),
+                    str(cap),
+                    str(rates),
+                    str(
+                        {"queue": 2, "images": -1}.get(sys.argv[1], 0)
+                        if n in (1, 2)
+                        else 0
+                    ),
+                ],
+                path.with_suffix(".power"),
+            )
+            result = report(path, seconds)
+            print(result, flush=True)
+            if (
+                result["weapons"].keys() != {2}
+                or result["releases"] != result["press"]["scheduled"]
+            ):
+                raise RuntimeError("Weapon changed or missing button release")
+            if not result["eligible"]:
+                print(
+                    "Rejected for target validation: insufficient unique display coverage",
+                    flush=True,
+                )

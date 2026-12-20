@@ -1,0 +1,198 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+"""Run from a macOS Ninja build after building the three release targets."""
+
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+OUT = Path("task280").resolve()
+
+
+def edit(source, before, after):
+    if source.count(before) != 1:
+        raise ValueError(before)
+    return source.replace(before, after)
+
+
+def instrument(name, src):
+    if name == "cl_main.c":
+        src = edit(
+            src,
+            "static wired_ral_frame_t *activeFrame;",
+            '#include "mac_replay.h"\nstatic wired_ral_frame_t *activeFrame;',
+        )
+        src = edit(
+            src,
+            "(void)click;",
+            """motion = moving ? motionEventNs : 0;
+        press = primaryPressed && click >= 0 ? wired_button_stamp() : 0;""",
+        )
+        return edit(
+            src,
+            "if ( activeFrame ) activeFrame->endNs = Sys_NanoTime();",
+            """if (activeFrame) {
+            activeFrame->endNs = Sys_NanoTime();
+            wired_trial(activeFrame, gw_active && !gw_minimized && !Key_GetCatcher());
+        }""",
+        )
+    if name == "sdl_input.c":
+        src = edit(
+            src,
+            "static Uint64 wired_motion_timestamp, wired_primary_timestamp;",
+            """static Uint64 wired_motion_timestamp, wired_primary_timestamp, consumed;
+        extern void wired_received(unsigned, Uint64);
+        Uint64 wired_button_stamp(void) { return consumed; }""",
+        )
+        src = edit(
+            src,
+            "const Uint64 stamp = wired_primary_timestamp;",
+            "const Uint64 stamp = consumed = wired_primary_timestamp;",
+        )
+        src = edit(
+            src,
+            "wired_motion_timestamp = e.motion.timestamp;",
+            "wired_received(e.motion.which,e.motion.timestamp); wired_motion_timestamp = e.motion.timestamp;",
+        )
+        return edit(
+            src,
+            "if ( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button",
+            "wired_received(e.button.which,e.button.timestamp); if ( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button",
+        )
+    if name == "ral_metal_module.mm":
+        return edit(
+            src,
+            "refimport_t ri;",
+            """refimport_t ri;
+        uint64_t wired_current(void) { return ri.FrameStage(0,WIRED_FRAME_CURRENT); }""",
+        )
+    if name == "ral_metal_present.mm":
+        src = edit(
+            src,
+            "void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {",
+            "void RalMetal_PresentDestroy( ralMetalPresent_t *present ) { wired_dump_display();",
+        )
+        src = (
+            '#include "mac_display.h"\nextern "C" uint64_t wired_current(void);\n' + src
+        )
+        src = edit(
+            src,
+            "const uint32_t serial = ++present->displaySerial;",
+            'const uint32_t serial = ++present->displaySerial; if(serial==200) fprintf(stderr,"TASK280 drawable=%lux%lu buffers=%lu sync=%d\\n",(unsigned long)present->drawable.texture.width,(unsigned long)present->drawable.texture.height,(unsigned long)present->layer.maximumDrawableCount,(int)present->layer.displaySyncEnabled);',
+        )
+        src = edit(
+            src,
+            "[present->drawable addPresentedHandler:",
+            "const uint64_t frame = wired_current(); [present->drawable addPresentedHandler:",
+        )
+        return edit(
+            src,
+            "if ( drawable.presentedTime > 0 )",
+            """wired_shown(frame,serial,requestNs,(uint64_t)(drawable.presentedTime*1e9));
+                    if ( drawable.presentedTime > 0 )""",
+        )
+    if name == "vk.c":
+        src = edit(
+            src,
+            "if ( v == 0 && !glConfig.isFullscreen && vk.fboActive &&",
+            'if ( v == 0 && !glConfig.isFullscreen && vk.fboActive && (getenv("WIRED_TEST_TWO_IMAGES") || (',
+        )
+        src = edit(
+            src,
+            "wired_vk_present_worker( vk_ral_get_backend(), qtrue ) ) {",
+            "wired_vk_present_worker( vk_ral_get_backend(), qtrue ) ))) {",
+        )
+        return edit(
+            src,
+            "if ( ri.FrameStage ) ri.FrameStage( 0, WIRED_FRAME_PRESENT_REQUESTED );",
+            """extern uint64_t wired_images[64];
+        if (vk.cmd->swapchain_image_index >= 64) abort();
+        wired_images[vk.cmd->swapchain_image_index] = ri.FrameStage(0, WIRED_FRAME_PRESENT_REQUESTED);""",
+        )
+    if name == "ral_vulkan_swapchain.c":
+        src = edit(
+            src,
+            "void Ral_DestroySwapchain( ralSwapchain_t *sc ) {",
+            "void Ral_DestroySwapchain( ralSwapchain_t *sc ) { wired_dump_display();",
+        )
+        src = (
+            '#include "mac_display.h"\nuint64_t wired_images[64];\nstatic uint64_t ids[32];\n'
+            + src
+        )
+        src = edit(
+            src,
+            "wired_vk_record_display( info->swapchains[0], &request );",
+            """wired_vk_record_display( info->swapchains[0], &request );
+        if(request.presentID==200) fprintf(stderr,"TASK280 buffers=%u mode=%d\\n",info->swapchains[0]->imageCount,info->swapchains[0]->vkPresentMode);
+        ids[request.presentID % 32] = wired_images[info->imageIndices[0]];""",
+        )
+        return edit(
+            src,
+            "wired_ral_publish_display( &sc->displaySample,",
+            """wired_shown(ids[slot],id,sc->requests[slot].ns,history[i].actualPresentTime);
+            wired_ral_publish_display( &sc->displaySample,""",
+        )
+    raise ValueError(name)
+
+
+def build():
+    OUT.mkdir(exist_ok=True)
+    for target, files in [
+        ("wired.arm64", ["cl_main.c", "sdl_input.c"]),
+        ("wired_metal_arm64.dylib", ["ral_metal_module.mm", "ral_metal_present.mm"]),
+        ("wired_vulkan_arm64.dylib", ["vk.c", "ral_vulkan_swapchain.c"]),
+    ]:
+        lines = subprocess.check_output(
+            ["ninja", "-t", "commands", target], text=True
+        ).splitlines()
+        link = shlex.split(
+            next(c for c in lines if " -o " + target + " " in c).split(" && ")[1]
+        )
+        includes = []
+        if target == "wired.arm64":
+            sdl = shlex.split(next(c for c in lines if c.endswith("/sdl_input.c")))
+            includes = [arg for arg in sdl if arg.startswith("-I")]
+        for name in files:
+            args = shlex.split(next(c for c in lines if c.endswith("/" + name)))
+            src = Path(args[-1])
+            obj = str(OUT / (name + ".o"))
+            (OUT / name).write_text(instrument(name, src.read_text()))
+            subprocess.run(
+                args[: args.index("-MD")]
+                + includes
+                + [
+                    "-iquote",
+                    str(src.parent),
+                    "-iquote",
+                    str(ROOT),
+                    "-c",
+                    str(OUT / name),
+                    "-o",
+                    obj,
+                ],
+                check=True,
+            )
+            old = args[args.index("-o") + 1]
+            if old in link:
+                link[link.index(old)] = obj
+            elif name == "ral_vulkan_swapchain.c":
+                archive = "libral_vulkan.a"
+                private = OUT / archive
+                shutil.copyfile(archive, private)
+                subprocess.run(["ar", "r", private, obj], check=True)
+                link = [
+                    arg.replace(str(Path(archive).resolve()), str(private))
+                    if arg != archive
+                    else str(private)
+                    for arg in link
+                ]
+            else:
+                link.insert(1, obj)
+        link[link.index("-o") + 1] = str(OUT / target)
+        subprocess.run(link, check=True)
+
+
+if __name__ == "__main__":
+    build()

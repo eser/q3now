@@ -51,11 +51,31 @@ Rebuild the client and renderer modules together for REF_API_VERSION 38.
 - `cl_frameAdmission` defaults to 1 on Windows and 0 elsewhere.
   Set it to 0 to disable both admission and sparse mouse pacing.
   `admission_us` reports the additional requested interval in the main
-  limiter on macOS Metal and Vulkan. The renderer reports elapsed display
+  limiter on the predictive path, including Vulkan. The renderer reports elapsed display
   time per request across up to eight coalesced receipts. Under sustained
   pressure the limiter tracks that cadence in steps of at most 1/64 of
   the target period. The extension is capped at three quarters of the period.
   The client limiter adds no fence wait before mouse sampling.
+- On macOS with the loadable Metal renderer, `cl_frameAdmission 1` polls
+  the older command slot after normal pacing and before final event dispatch.
+  The poll replaces predictive admission, so `admission_us` stays zero.
+  The interval from limiter entry to input includes both normal pacing and
+  slot polling. Polling ends at the first available slot or when the frame
+  reaches its deadline plus at most two periods (capped at 8 ms). Network
+  and event handling continue. Uncapped, unfocused, demo and menu frames
+  skip the additional polling.
+  `WIRED_METAL_ASYNC_DRAWABLE=1` prefetches one drawable on an immediate
+  borrowed layer. Mode `2` also counts a pending drawable as backpressure
+  in the backlog poll. In that mode the client also waits for the newest
+  native command to reach Scheduled before admitting another frame, subject
+  to the same deadline. GPU completion of that command can overlap CPU work.
+  Mode `3` keeps three drawables on unsynchronized windows and checks
+  the newest command's scheduling status under sustained RAL pressure.
+  While at least two recent requests are still unshown it polls until
+  display feedback catches up, the newest GPU command completes or the
+  normal admission budget expires. A stale or missing callback cannot
+  hold the poll open. These modes are launch-time experiments. Leave the variable
+  unset for synchronous acquisition. See [Metal measurements](TASK-280-metal.md).
 - Metal and MoltenVK can limit outstanding work after submission on
   unsynchronized swapchains with more than two images. Two consecutive
   delays of at least 1 ms and one third of the reference interval arm
@@ -333,14 +353,14 @@ starts at the latest SDL event and excludes earlier coalesced events.
 Compare each pattern only with the same pattern.
 
 Windows Vulkan and OpenGL default to `cl_frameAdmission 1`,
-`cl_motionPacing 1` and `cl_inputWake 1`. These settings are temporary.
+`cl_motionPacing 1`, `cl_inputWake 1` and `cl_inputWakeSpread 1`. These settings are temporary.
 Use `+set cl_inputWake 0` to disable early releases independently of
 sparse pacing. A primary press or sparse motion can end a limiter wait
 early. The limiter repays that advance over subsequent frames, so frame
 intervals can vary even at a stable average FPS. The presentation harness
 sets motion pacing and input wake to zero unless explicitly enabled.
-For the current defaults use `--motion-pacing --input-wake` with
-`--aim-fire` or `--live-input`. To isolate wake, omit only `--input-wake`.
+For the current defaults use `--motion-pacing --input-wake --input-wake-spread` with
+`--aim-fire` or `--live-input`. To disable wake, omit both wake flags.
 With `--renderer-abba --aim-fire`, add `--aim-seconds 600` for four
 10-minute runs instead of four 90-second runs.
 
@@ -471,3 +491,43 @@ A client launched from a non-interactive background process never received
 an SDL focus event, so the first attempt failed on B1. Calling
 SetForegroundWindow and SetFocus from a helper did not deliver the event.
 Start the command from a focused PowerShell window.
+
+## TASK-280 · Native macOS SDL replay
+
+Use a release arm64 Ninja build on a 2× Retina desktop. Allow System Events
+to foreground the test client. Keep AC connected. From the build directory,
+use a fresh task280 directory and local paths to your private game content.
+No physical input is needed.
+
+```sh
+ninja wired.arm64 wired_metal_arm64.dylib wired_vulkan_arm64.dylib
+python3 -B ../tests/mac_probe_build.py
+mkdir -p task280/install/Contents
+ln -s ../.. task280/install/Contents/MacOS
+ln -s "$RESOURCES" task280/install/Contents/Resources
+ln -s "$PRIVATE_BASE" task280/base
+ln -s ../libMoltenVK.dylib task280/libMoltenVK.dylib
+python3 -B ../tests/mac_benchmark.py smoke verify
+python3 -B ../tests/mac_benchmark.py short rates
+python3 -B ../tests/mac_benchmark.py aim fixed
+python3 -B ../tests/mac_benchmark.py queue buffers
+python3 -B ../tests/mac_benchmark.py images sync
+python3 -B ../tests/mac_benchmark.py long endurance
+```
+
+RESOURCES must be the absolute installed Contents/Resources path.
+PRIVATE_BASE must contain pax01.sw3z and materials. Use a separate label
+for each new series. Smoke runs for 10 s per renderer. Inspect summary.json
+and both input counts before advancing. Short runs include the Windows
+rate patterns and an isolated press. Aim compares five policies plus
+500 FPS and uncapped. Queue and images are Vulkan-only diagnostics. Long
+runs 12 × 600 s. The probe verifies the arena1 spawn used in these runs,
+the 2560×1440 backing extent, effective controls, HUD, weapon and releases.
+It uses a private process and home directory. Losing focus cancels the
+producer and invalidates the sample. A power transition invalidates the run.
+
+The build script instruments copies of matching Ninja sources, leaving
+the production client and renderer binaries untouched. It fails on changed
+insertion points. Keep traces and private binaries under build/. The four
+controls are temporary and independently opt-in on Mac. See the
+[method, limitations and results](TASK-280.md#macos-sdl-replay).
