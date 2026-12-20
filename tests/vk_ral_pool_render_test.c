@@ -18,12 +18,12 @@ enum { EV_VIEWPORT = 1, EV_SCISSOR, EV_PIPELINE, EV_GROUP, EV_DRAW,
 typedef struct {
 	uint32_t events[32];
 	uint32_t eventCount;
-	ralPipeline_t *pipelines[3];
-	ralBindGroup_t *groups[3];
-	uint32_t setIndices[3];
+	ralPipeline_t *pipelines[12];
+	ralBindGroup_t *groups[12];
+	uint32_t setIndices[12];
 	uint32_t drawCount;
 	uint32_t dispatchCount;
-	uint32_t vertexCount[3], instanceCount[3], firstVertex[3], firstInstance[3];
+	uint32_t vertexCount[12], instanceCount[12], firstVertex[12], firstInstance[12];
 	uint32_t groupCountX, groupCountY, groupCountZ;
 	ralBarrierScope_t barrierScope;
 	ralViewport_t viewport;
@@ -53,8 +53,8 @@ void Ral_CmdBindPipeline( ralCommandBuffer_t *cb, ralPipeline_t *pipeline ) {
 void Ral_CmdBindBindGroup( ralCommandBuffer_t *cb, uint32_t setIndex,
 		ralBindGroup_t *group ) {
 	(void)cb;
-	capture.groups[capture.drawCount] = group;
-	capture.setIndices[capture.drawCount] = setIndex;
+	capture.groups[capture.drawCount + capture.dispatchCount] = group;
+	capture.setIndices[capture.drawCount + capture.dispatchCount] = setIndex;
 	Event( EV_GROUP );
 }
 
@@ -183,9 +183,72 @@ static int RejectsComputeWithoutCommands( vkRalComputePlan_t plan ) {
 	return 0;
 }
 
+// Exercise idle rotation, ring wrap, workgroup boundaries and saturation.
+static int wired_test_particle_slots( void ) {
+	const uint32_t counts[] = { 0u, 0u, 0u, 1u, 63u, 0u, 1u, 127u, 64u, 7u };
+	uint32_t cursor = 0u, extent = 0u;
+	for ( uint32_t i = 0; i < sizeof( counts ) / sizeof( counts[0] ); i++ ) {
+		extent = wired_particle_pool_extent( extent, counts[i], 256u, qfalse );
+		for ( uint32_t j = 0; j < counts[i]; j++ )
+			CHECK( ( ( cursor + j ) % 1024u ) % 256u < extent );
+		cursor = ( cursor + counts[i] + 256u ) % 1024u;
+	}
+	CHECK( extent == 256u );
+	return 0;
+}
+
+static int wired_test_particle_bands( void ) {
+	vkRalPoolRenderPlan_t plan = Fixture( 2u );
+	vkRalComputePlan_t compute = ComputeFixture();
+	ralBindGroup_t *groups[3] = {
+		(ralBindGroup_t *)(uintptr_t)4, (ralBindGroup_t *)(uintptr_t)5,
+		(ralBindGroup_t *)(uintptr_t)6
+	};
+	plan.extraDrawCount = 3u;
+	plan.instanceStride = 4096u;
+	plan.firstInstance = 0u;
+	plan.instanceCount = 65u;
+	memset( &capture, 0, sizeof( capture ) );
+	CHECK( VK_RalPoolRenderExecute( &plan ) );
+	CHECK( capture.drawCount == 8u );
+	for ( uint32_t i = 0; i < 8u; i++ ) {
+		CHECK( capture.firstInstance[i] == ( i % 4u ) * 4096u );
+		CHECK( capture.instanceCount[i] == 65u );
+	}
+	CHECK( capture.pipelines[0] == plan.pipelines[0] );
+	CHECK( capture.pipelines[4] == plan.pipelines[1] );
+	plan.instanceStride = 64u;
+	CHECK( RejectsWithoutCommands( plan ) == 0 );
+	plan.instanceStride = UINT32_MAX;
+	CHECK( RejectsWithoutCommands( plan ) == 0 );
+
+	compute.extraGroupCount = 3u;
+	compute.extraGroups = groups;
+	compute.groupCountX = 2u;
+	memset( &capture, 0, sizeof( capture ) );
+	CHECK( VK_RalComputeExecute( &compute ) );
+	CHECK( capture.dispatchCount == 4u && capture.groupCountX == 2u );
+	CHECK( capture.eventCount == 10u && capture.events[9] == EV_BARRIER );
+	CHECK( capture.groups[0] == compute.bindGroup );
+	for ( uint32_t i = 0; i < 3u; i++ ) CHECK( capture.groups[i + 1u] == groups[i] );
+	groups[2] = NULL;
+	CHECK( RejectsComputeWithoutCommands( compute ) == 0 );
+	compute.extraGroups = NULL;
+	CHECK( RejectsComputeWithoutCommands( compute ) == 0 );
+	return 0;
+}
+
 int main( void ) {
 	vkRalPoolRenderPlan_t plan;
 	vkRalComputePlan_t compute;
+	CHECK( wired_test_particle_slots() == 0 );
+	CHECK( wired_test_particle_bands() == 0 );
+	CHECK( wired_particle_pool_extent( 0u, 0u, 128u, qfalse ) == 0u );
+	CHECK( wired_particle_pool_extent( 63u, 2u, 128u, qfalse ) == 65u );
+	CHECK( wired_particle_pool_extent( 65u, 0u, 128u, qfalse ) == 65u );
+	CHECK( wired_particle_pool_extent( 127u, 2u, 128u, qfalse ) == 128u );
+	CHECK( wired_particle_pool_extent( 128u, 1u, 128u, qfalse ) == 128u );
+	CHECK( wired_particle_pool_extent( 1u, 0u, 128u, qtrue ) == 128u );
 	CHECK( CheckSuccess( 1u ) == 0 );
 	CHECK( CheckSuccess( 2u ) == 0 );
 	CHECK( CheckSuccess( 3u ) == 0 );

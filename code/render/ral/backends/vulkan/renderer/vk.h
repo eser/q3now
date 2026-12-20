@@ -1290,6 +1290,7 @@ _Static_assert( sizeof( VkPrimitiveStageGPU ) == VK_PRIMITIVE_STAGE_BYTES,
 #define PARTICLE_CHILD_EVENT_BYTES      64u
 #define PARTICLE_CHILD_SPAWN_MAX        64u
 #define PARTICLE_CHILD_PARTICLE_MAX    4096u
+#define WIRED_PARTICLE_BANDS ( PARTICLES_PER_POOL / PARTICLE_CHILD_PARTICLE_MAX )
 #define PARTICLE_CHILD_STAGE_COUNTERS \
 	( ATMOSPHERE_EFFECT_MAX_PROFILES * ATMOSPHERE_EFFECT_MAX_STAGES )
 #define PARTICLE_CHILD_PROFILE_COUNTERS ATMOSPHERE_EFFECT_MAX_PROFILES
@@ -2006,7 +2007,8 @@ typedef struct {
 		uint32_t				spawnRequestCount;   // frame-local bounded GPU expansion queue
 		uint32_t				spawnMaxGroups;      // max ceil(request.count / 64)
 		uint32_t				spawnParticleCount;  // frame-local reserved slots; never exceeds pool
-		qboolean				poolStarted, profileSpawned;
+		qboolean				profileSpawned;
+		uint32_t				poolExtent;
 		uint32_t				spawnSeed;           // deterministic monotonic request seed
 		qboolean				atmosphereGraphSmokePending;
 		uint32_t				atmosphereGraphSmokeRequests;
@@ -2055,6 +2057,7 @@ typedef struct {
 		VkDescriptorSet			compute_descriptor[NUM_COMMAND_BUFFERS][2];
 		VkDescriptorSet			render_descriptor [NUM_COMMAND_BUFFERS][2];
 		struct ralBindGroup_s *ral_compute_descriptor[NUM_COMMAND_BUFFERS][2];
+		struct ralBindGroup_s *bandGroups[NUM_COMMAND_BUFFERS][2][WIRED_PARTICLE_BANDS - 1u];
 		struct ralBindGroup_s *ral_render_descriptor[NUM_COMMAND_BUFFERS][2];
 		struct ralTextureView_s *ral_collision_heightgrid_view;
 

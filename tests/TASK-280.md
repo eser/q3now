@@ -539,6 +539,57 @@ frame SD rose from 0.202/0.210 to 0.209/0.212 ms. No interval reached
 two ETW aim probes with split presentation enabled before judging the
 6 ms display goal. Do not combine client timings with older ETW runs.
 
+### Vulkan particle work and input tails · 2026-12-20
+
+The focused control (aim90y, 97f6545ab) used the RTX 4070 Ti, PresentMon,
+motion pacing and input wake at 250 FPS. Each 90 s run matched 4,400 moves
+and 176 primary presses, with 22,501 presents, zero drops and no frame
+interval ≥8 ms. Each latency cell gives SDL-to-display mean / P95 / P99 in ms.
+
+| Run | Display FPS | Frame SD / P95 / P99 / P99.9 ms | Motion | Primary |
+|---|---:|---:|---:|---:|
+| A1 | 250.007 | 0.212 / 4.227 / 4.504 / 4.783 | 4.772 / 5.774 / 6.039 | 4.869 / 5.781 / 6.679 |
+| A2 | 250.010 | 0.213 / 4.232 / 4.511 / 4.798 | 4.788 / 5.788 / 6.045 | 4.844 / 5.959 / 6.236 |
+
+All four means passed 6 ms. All four P99s missed. With 176 presses,
+the second slowest press determines nearest-rank P99.
+
+The candidate preserves the 4,096-slot child reservation and original draw
+order. Until GPU children become possible or cumulative CPU spawns reach
+4,096, it integrates and draws only a conservative prefix of each of four
+bands. The prefix grows for the pool lifetime. Dense or profiled effects
+still cost a full pass. The fast path trades three extra dispatches and
+six extra draws for fewer invocations. No input or frame cap settings changed.
+
+The Windows elevation request timed out. Two local SDL replay attempts
+stopped at the first input deadline with Wired out of focus. No new
+input-to-display result is available. Repeat aim90y with the candidate
+in focus before judging the 6 ms target.
+
+For an isolated GPU check, both ABBA sets used arena1, fixedtime 4,
+32 in-engine attack cycles (14 frames held, 111 released), a 250 FPS
+unfocused cap and 3,999 frame intervals per run. A is the saved control
+DLL, B the candidate. No desktop input was sent. GPU columns average
+the final 19 complete 200-frame timing reports on the RTX 4070 Ti.
+
+| Set / run | FPS | Frame SD / P95 / P99 / P99.9 / max ms | Particle compute / total GPU ms |
+|---|---:|---:|---:|
+| gpuabba1 A1 | 250.003 | 0.056 / 4.077 / 4.148 / 4.414 / 4.855 | — |
+| gpuabba1 B1 | 250.003 | 0.061 / 4.085 / 4.164 / 4.412 / 4.486 | — |
+| gpuabba1 B2 | 250.005 | 0.061 / 4.089 / 4.175 / 4.417 / 4.752 | — |
+| gpuabba1 A2 | 250.004 | 0.053 / 4.068 / 4.120 / 4.335 / 4.958 | — |
+| gpuabba2 A1 | 250.005 | 0.090 / 4.125 / 4.250 / 4.647 / 5.434 | 0.316 / 1.635 |
+| gpuabba2 B1 | 250.003 | 0.064 / 4.097 / 4.185 / 4.391 / 4.603 | 0.013 / 1.243 |
+| gpuabba2 B2 | 250.003 | 0.066 / 4.089 / 4.213 / 4.439 / 4.686 | 0.013 / 1.254 |
+| gpuabba2 A2 | 250.004 | 0.054 / 4.072 / 4.154 / 4.310 / 4.466 | 0.306 / 1.618 |
+
+Total GPU time fell about 23% for this sparse workload. All eight runs
+held 250 FPS without intervals ≥8 ms. Frame SD and P99 did not improve
+consistently. Two control captures differed in 815 pixels around the
+impact, versus 955 for control and candidate. The captures do not prove
+pixel equivalence. Host tests check slot coverage, draw ordering and the
+single final barrier.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows

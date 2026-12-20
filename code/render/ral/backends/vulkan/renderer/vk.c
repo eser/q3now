@@ -242,8 +242,24 @@ static qboolean vk_shadow_storage_descriptor_buffers(
 	return qtrue;
 }
 
+_Static_assert( PARTICLES_PER_POOL % PARTICLE_CHILD_PARTICLE_MAX == 0u
+	&& PARTICLE_CHILD_PARTICLE_MAX % 64u == 0u && WIRED_PARTICLE_BANDS > 1u
+	&& WIRED_PARTICLE_BANDS - 1u <= WIRED_POOL_MAX_EXTRA_RANGES,
+	"Particle bands must cover the pool with whole workgroups" );
+
+static void wired_release_particle_bands(
+		ralBindGroup_t *bands[NUM_COMMAND_BUFFERS][2][WIRED_PARTICLE_BANDS - 1u] ) {
+	for ( uint32_t i = 0; i < NUM_COMMAND_BUFFERS; i++ )
+		for ( uint32_t pool = 0; pool < 2u; pool++ )
+			for ( uint32_t b = 0; b < WIRED_PARTICLE_BANDS - 1u; b++ ) {
+				if ( bands[i][pool][b] ) Ral_DestroyBindGroup( bands[i][pool][b] );
+				bands[i][pool][b] = NULL;
+			}
+}
+
 void vk_ral_release_particle_compute_bindgroups( void ) {
 	uint32_t i, pool;
+	wired_release_particle_bands( vk.particle.bandGroups );
 	for ( i = 0u; i < NUM_COMMAND_BUFFERS; i++ ) {
 		for ( pool = 0u; pool < 2u; pool++ ) {
 			if ( vk.particle.ral_compute_descriptor[i][pool] ) {
@@ -262,6 +278,7 @@ qboolean vk_ral_refresh_particle_compute_bindgroups( void ) {
 	vkRalShadowStorageResourcesReceipt_t profileReceipt, eventReceipt;
 	vkAtmosphericHeightgridReceipt_t heightgridReceipt;
 	ralBackend_t *backend = vk_ral_get_backend();
+	ralBindGroup_t *bands[NUM_COMMAND_BUFFERS][2][WIRED_PARTICLE_BANDS - 1u] = { 0 };
 	ralBindGroup_t *candidates[NUM_COMMAND_BUFFERS][2] = {
 		{ NULL, NULL }, { NULL, NULL }
 	};
@@ -469,6 +486,15 @@ qboolean vk_ral_refresh_particle_compute_bindgroups( void ) {
 		rawCandidates[i][pool] = Ral_GetBindGroupHandle(
 			candidates[i][pool] );
 		if ( rawCandidates[i][pool] == NULL ) goto fail;
+		// Band zero reuses the full group. Rebase both ping-pong SSBOs
+		// together for integration only. Spawns still use absolute slots.
+		for ( uint32_t band = 1u; band < WIRED_PARTICLE_BANDS; band++ ) {
+			const uint64_t bytes = PARTICLE_CHILD_PARTICLE_MAX * PARTICLE_BYTES;
+			values[1].bufferOffset = values[2].bufferOffset = band * bytes;
+			values[1].bufferRange = values[2].bufferRange = bytes;
+			bands[i][pool][band - 1u] = Ral_CreateBindGroup( backend, &createInfo );
+			if ( !bands[i][pool][band - 1u] ) goto fail;
+		}
 		for ( j = 0u; j <= i; j++ ) {
 			for ( otherPool = 0u; otherPool < 2u; otherPool++ ) {
 				if ( j == i && otherPool >= pool ) break;
@@ -484,6 +510,7 @@ qboolean vk_ral_refresh_particle_compute_bindgroups( void ) {
 			vk.particle.compute_descriptor[i][pool] = rawCandidates[i][pool];
 		}
 	}
+	memcpy( vk.particle.bandGroups, bands, sizeof( bands ) );
 	oldHeightgridView = vk.particle.ral_collision_heightgrid_view;
 	vk.particle.ral_collision_heightgrid_view = heightgridViewCandidate;
 	heightgridViewCandidate = NULL;
@@ -495,6 +522,7 @@ fail:
 		for ( pool = 0u; pool < 2u; pool++ )
 			if ( candidates[i][pool] )
 				Ral_DestroyBindGroup( candidates[i][pool] );
+	wired_release_particle_bands( bands );
 	if ( heightgridViewCandidate )
 		Ral_DestroyTextureView( heightgridViewCandidate );
 	return qfalse;
@@ -8206,7 +8234,7 @@ void vk_init_particle( void )
 	vk.particle.prevSceneTime = 0.0f;
 	vk.particle.numClasses    = 0;
 	vk.particle.nextSlot      = 0;
-	vk.particle.poolStarted   = qfalse;
+	vk.particle.poolExtent    = 0u;
 	vk.particle.profileSpawned = qfalse;
 	vk.particle.available     = qtrue;
 
@@ -10628,18 +10656,17 @@ void RB_RunParticleCompute( void )
 		dt = 0.0f;
 	}
 
-	// A fresh pool is empty until its first spawn. Preserve the child slot
-	// rotation and clock even on idle frames. Once started, GPU children
-	// can survive without any further CPU spawn requests.
-	if ( !vk.particle.poolStarted && !vk.particle.spawnRequestCount && !WIRED_FIXTURE_EFFECTS_SMOKE() ) {
-		vk.particle.nextSlot = ( vk.particle.nextSlot + PARTICLE_CHILD_PARTICLE_MAX ) % PARTICLES_PER_POOL;
-		return;
-	}
-	vk.particle.poolStarted = qtrue;
 	/* appendChildEvents rejects all profile-zero particles. Once a profiled
 	 * spawn enters the pool, GPU descendants can outlive its CPU emitter.
 	 * Retain the full path from then on, including on empty request frames. */
 	const qboolean children = vk.particle.profileSpawned || WIRED_FIXTURE_EFFECTS_SMOKE();
+	const uint32_t prefix = wired_particle_pool_extent( vk.particle.poolExtent,
+		vk.particle.spawnParticleCount, PARTICLE_CHILD_PARTICLE_MAX, children );
+	if ( !prefix ) {
+		vk.particle.nextSlot = ( vk.particle.nextSlot + PARTICLE_CHILD_PARTICLE_MAX ) % PARTICLES_PER_POOL;
+		return;
+	}
+	vk.particle.poolExtent = prefix == PARTICLE_CHILD_PARTICLE_MAX ? PARTICLES_PER_POOL : prefix;
 
 	// Update the COMPUTE region of the per-frame UBO (bytes 112..127)
 	// and the SHARED region (bytes 128..143). The render region
@@ -10747,13 +10774,17 @@ void RB_RunParticleCompute( void )
 			RAL_BARRIER_COMPUTE_TO_COMPUTE );
 	}
 
-	// Dispatch ceil(PARTICLES_PER_POOL / 64), then publish the semantic
+	// Dispatch the occupied prefix (rounded up to a workgroup), then publish the semantic
 	// compute-to-graphics boundary used by the vertex-stage pool reader.
 	memset( &plan, 0, sizeof( plan ) );
 	plan.commandBuffer = vk.cmd->ral_cmd;
 	plan.pipeline = vk.particle.ral_compute_pipeline;
 	plan.bindGroup = vk.particle.ral_compute_descriptor[frameIdx][pingRead];
-	plan.groupCountX = ( PARTICLES_PER_POOL + 63u ) / 64u;
+	if ( vk.particle.poolExtent < PARTICLES_PER_POOL ) {
+		plan.extraGroups = vk.particle.bandGroups[frameIdx][pingRead];
+		plan.extraGroupCount = WIRED_PARTICLE_BANDS - 1u;
+	}
+	plan.groupCountX = ( vk.particle.poolExtent + 63u ) / 64u;
 	plan.groupCountY = 1u;
 	plan.groupCountZ = 1u;
 	if ( !VK_RalComputeExecute( &plan ) ) return;
@@ -10814,7 +10845,7 @@ void RB_DrawParticles( void )
 	vkRalPoolRenderPlan_t plan;
 	vkRalFrameUniformReceipt_t frameReceipt;
 
-	if ( !vk.particle.available || !vk.particle.poolStarted
+	if ( !vk.particle.available || !vk.particle.poolExtent
 	  || vk.renderPassIndex != RENDER_PASS_MAIN
 	  || !r_particles->integer )
 		return;
@@ -10889,11 +10920,7 @@ void RB_DrawParticles( void )
 		return;
 	}
 
-	// Two passes: alpha-blend particles, then additive. Each draw
-	// dispatches the full pool (16K instances of 6 vertices); the
-	// vertex shader emits degenerate triangles for slots whose
-	// blend variant doesn't match the bound pipeline (and for dead
-	// slots). 16K of small fully-culled quads is cheap on the GPU.
+	// Preserve blend cohort order and absolute slot order within each pass.
 	memset( &plan, 0, sizeof( plan ) );
 	plan.commandBuffer = vk.cmd->ral_cmd;
 	plan.bindGroup =
@@ -10903,9 +10930,13 @@ void RB_DrawParticles( void )
 	plan.pipelines[1] = vk.particle.ral_render_pipeline_additive;
 	vk_render_domain_viewport_scissor( &plan.viewport, &plan.scissor );
 	plan.vertexCount = 6u;
-	plan.instanceCount = PARTICLES_PER_POOL;
+	plan.instanceCount = vk.particle.poolExtent;
+	if ( vk.particle.poolExtent < PARTICLES_PER_POOL ) {
+		plan.extraDrawCount = WIRED_PARTICLE_BANDS - 1u;
+		plan.instanceStride = PARTICLE_CHILD_PARTICLE_MAX;
+	}
 	if ( !VK_RalPoolRenderExecute( &plan ) ) return;
-	backEnd.pc.c_particleDraws += 2;
+	backEnd.pc.c_particleDraws += 2 * ( 1u + plan.extraDrawCount );
 	vk_frame_uniform_smoke_receipt( 0u, "particle", &frameReceipt );
 	vk_effects_smoke_receipt( VK_EFFECT_SMOKE_PARTICLE, "particle", 2u, 0u );
 

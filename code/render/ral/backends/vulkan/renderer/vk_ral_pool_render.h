@@ -6,7 +6,19 @@
 
 #include "../../../core/ral.h"
 
+// The ring advances one child budget per frame plus CPU spawns. Modulo
+// that budget, all CPU writes fit inside the same prefix length per band.
+// Never shrink it while either buffer may contain survivors. A full band
+// or a possible GPU child switches back to a single full-pool dispatch.
+static inline uint32_t wired_particle_pool_extent( uint32_t extent,
+		uint32_t spawned, uint32_t capacity, qboolean children ) {
+	if ( children || extent >= capacity || spawned >= capacity - extent )
+		return capacity;
+	return extent + spawned;
+}
+
 #define VK_RAL_POOL_RENDER_MAX_PIPELINES 3u
+#define WIRED_POOL_MAX_EXTRA_RANGES 3u
 
 typedef struct {
 	ralCommandBuffer_t *commandBuffer;
@@ -19,9 +31,10 @@ typedef struct {
 	uint32_t instanceCount;
 	uint32_t firstVertex;
 	uint32_t firstInstance;
+	uint32_t extraDrawCount, instanceStride; // optional disjoint ranges per pipeline
 } vkRalPoolRenderPlan_t;
 
-// Emits one backend-neutral instanced pool draw per pipeline. Validation is
+// Emits the same ordered instance ranges for each pipeline. Validation is
 // complete before the first command, so qfalse is guaranteed command-inert.
 qboolean VK_RalPoolRenderExecute( const vkRalPoolRenderPlan_t *plan );
 
@@ -34,9 +47,11 @@ typedef struct {
 	uint32_t groupCountX;
 	uint32_t groupCountY;
 	uint32_t groupCountZ;
+	ralBindGroup_t *const *extraGroups; // independent slices, one final barrier
+	uint32_t extraGroupCount;
 } vkRalComputePlan_t;
 
-// Emits one compute dispatch and the semantic compute-to-graphics boundary.
+// Dispatches independent groups before one compute-to-graphics boundary.
 // Structural validation is complete before the first command. Resource-level
 // state remains owned by the caller; this plan deliberately does not infer it.
 qboolean VK_RalComputeExecute( const vkRalComputePlan_t *plan );
