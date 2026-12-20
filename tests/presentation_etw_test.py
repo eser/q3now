@@ -240,6 +240,16 @@ class Evidence(unittest.TestCase):
             self.assertIsNone(result['etw'])
             self.assertIn('probe.etw.csv', result['etw_error'])
 
+    def test_single_submit_is_standalone_vulkan_only(self):
+        script = Path(__file__).with_name('shadow-cache-benchmark.py')
+        for options in ([], ['--aim-fire', '--renderer', 'opengl'], ['--aim-fire', '--renderer-abba']):
+            argv = [str(script), 'wired.exe', '.', '.', '--vk-split-present', '0', *options]
+            with self.subTest(options=options), patch('sys.argv', argv), patch('sys.platform', 'win32'), \
+                 patch('sys.stderr') as stderr, self.assertRaises(SystemExit) as done:
+                runpy.run_path(str(script), run_name='__main__')
+            self.assertEqual(done.exception.code, 2)
+            self.assertIn('--vk-split-present 0 requires', str(stderr.write.call_args))
+
     def test_abba_drivers(self):
         script = Path(__file__).with_name('shadow-cache-benchmark.py')
         for mode, aim, expected in (
@@ -272,6 +282,7 @@ class Evidence(unittest.TestCase):
                             self.assertNotIn(flag, ' '.join(argv) + cfg)
                     else:
                         self.assertIn('log renderer.init info; gfxinfo', cfg)
+                        self.assertEqual(argv[argv.index('r_vkSplitPresent') + 1], '1')
                         worker = int(argv[argv.index('r_asyncPresent') + 1])
                     launches.append((api, worker))
                     print(f'Initializing {api} display\nlight-cache: GPU page ready', file=stdout)

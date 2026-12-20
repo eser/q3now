@@ -78,7 +78,7 @@ def measure(args, budget, label, cull, *, models=0, csm=0, forward=1, radius=300
     # A prior split-present experiment may have archived its setting in
     # the benchmark home. Pin the production path for comparable sweeps.
     if args.renderer == "vulkan":
-        settings["r_vkSplitPresent"] = 1
+        settings["r_vkSplitPresent"] = args.vk_split_present
         commands.insert(commands.index('set r_gpuSpeeds 1'), 'set r_vkDebugTiming 1')
     if args.warm_light_cache:
         settings.update(r_lightCache=1, r_lightWatch=0)
@@ -423,7 +423,11 @@ if __name__ == '__main__':
     parser.add_argument('--kernel-etw', type=Path, help='Optional hitch_etw.exe helper for separate scheduler diagnostic runs')
     parser.add_argument('--motion-pacing', action='store_true', help='Enable Windows sparse mouse frame pacing')
     parser.add_argument('--input-wake', action='store_true', help='Test early frame release on Mouse1 and sparse motion')
+    parser.add_argument('--vk-split-present', type=int, choices=(0, 1), default=1,
+                        help='Vulkan aim probe: submit the scene and present together (0) or separately (1)')
     args = parser.parse_args()
+    if not args.vk_split_present and (not args.aim_fire or args.renderer != 'vulkan' or args.renderer_abba):
+        parser.error('--vk-split-present 0 requires a standalone Vulkan --aim-fire probe')
     if args.input_wake and not (args.aim_fire or args.live_input):
         parser.error('--input-wake requires --aim-fire or --live-input')
     if args.aim_fire and (sys.platform != 'win32' or args.live_input or args.replay_mouse
@@ -476,6 +480,8 @@ if __name__ == '__main__':
             result = measure(args, 2, label, 1)
             result['motion_pacing'] = args.motion_pacing
             result['input_wake'] = args.input_wake
+            if args.renderer == 'vulkan':
+                result['vk_split_present'] = args.vk_split_present
             result['live_input'] = args.live_input
             if args.presentmon:
                 result['latency_goal'] = presentation_etw.latency_goal(result['etw'])

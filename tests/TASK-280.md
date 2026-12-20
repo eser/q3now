@@ -480,6 +480,65 @@ with the wider OpenGL phase offset did not start because Windows
 elevation was cancelled. Reverted that unmeasured change and retained
 the aim90v settings.
 
+### Vulkan timing follow-ups · RTX 4070 Ti
+
+Each pair below uses two standalone 90 s Vulkan runs at 2560×1440 with
+the 250 FPS limit, synchronous presentation, motion pacing and input wake.
+The replay has 4,400 moves and 176 primary presses per run. Times in ms
+are SDL-to-display via QPC and PresentMon. Frame SD and percentiles use
+client intervals. Compare each run separately with aim90v above.
+
+- The later aim90w retry completed with the OpenGL timing target (+0.375 ms)
+  and split presentation. The two press P99s improved over aim90v but
+  motion P99 did not improve consistently and frame SD rose.
+- aim90x used the committed +0.125 ms target and a single submission
+  (`--vk-split-present 0`). Both motion P99s were higher than in the
+  corresponding aim90v runs. Retain the normal split path.
+
+| Run | Display FPS | Motion mean / P95 / P99 | Press mean / P95 / P99 | ≥6 ms motion / press | Frame SD / P99 / P99.9 |
+|---|---:|---:|---:|---:|---:|
+| aim90w A1 | 250.009 | 4.786 / 5.844 / 6.071 | 4.812 / 5.859 / 6.545 | 95 / 5 | 0.267 / 4.503 / 4.796 |
+| aim90w A2 | 250.008 | 4.818 / 5.859 / 6.127 | 4.790 / 5.742 / 6.531 | 108 / 4 | 0.266 / 4.518 / 4.831 |
+| aim90x A1 | 250.010 | 4.908 / 5.884 / 6.143 | 5.015 / 6.174 / 7.742 | 129 / 13 | 0.213 / 4.575 / 4.988 |
+| aim90x A2 | 250.007 | 4.893 / 5.798 / 6.096 | 4.852 / 5.967 / 6.338 | 94 / 8 | 0.207 / 4.536 / 5.019 |
+
+Both pairs matched all scheduled samples to displayed frames. Each run
+recorded 22,501 presents, zero dropped frames and no intervals ≥8 ms.
+One extra moving frame in aim90w A1 was outside the matched replay.
+
+### Vulkan wake recovery · client measurements
+
+The candidate spreads advances of up to 10% of a frame across the
+intervals before the next predicted motion. At 250 FPS this covers
+up to 400 µs. With no reliable forecast or a busy slot, use the existing
+bounded repayment. The OpenGL path is unchanged.
+
+These runs used the same 90 s sequence without ETW. The control was
+the saved aim90v client (cf76de7e2). aim90yLocal used a target 0.250 ms
+after expected movement versus 0.125 ms in the control. Each row covers
+4,400 moves and 176 presses. Times below end at client sampling. They
+cannot establish input-to-display P99.
+
+| Trial | FPS | Frame SD / P95 / P99 / P99.9 ms | Frames ≥5 ms | Motion mean / P99 ms | Press mean / P99 ms |
+|---|---:|---:|---:|---:|---:|
+| aim90vLocal A1 | 250.006 | 0.202 / 4.219 / 4.505 / 4.916 | 17 | 0.061 / 0.142 | 0.330 / 1.969 |
+| aim90vLocal A2 | 250.007 | 0.210 / 4.225 / 4.586 / 5.076 | 32 | 0.065 / 0.159 | 0.405 / 1.976 |
+| aim90yLocal A1 | 250.006 | 0.209 / 4.220 / 4.464 / 4.823 | 5 | 0.056 / 0.130 | 0.340 / 1.462 |
+| aim90yLocal A2 | 250.006 | 0.212 / 4.226 / 4.486 / 4.805 | 5 | 0.055 / 0.128 | 0.348 / 1.783 |
+| aim90zLocal A1 | 250.006 | 0.201 / 4.227 / 4.523 / 4.925 | 17 | 0.058 / 0.128 | 0.362 / 2.002 |
+| aim90zLocal A2 | 250.007 | 0.201 / 4.191 / 4.515 / 4.972 | 21 | 0.059 / 0.138 | 0.360 / 1.977 |
+
+The run order was Y, control, Z, with two consecutive trials per build.
+Z kept the 0.125 ms target with the new repayment. It had lower frame
+SD than Y, but its press P99 was higher in both trials. Retain Y for the
+opt-in Vulkan wake path. Relative to control it reduced the number of
+frames ≥5 ms from 49 to 10 over two runs, lowered both input sampling
+P99s and improved frame P99 and P99.9. Small fluctuations increased:
+frame SD rose from 0.202/0.210 to 0.209/0.212 ms. No interval reached
+8 ms. The PresentMon elevation request for Y timed out. Repeat the
+two ETW aim probes with split presentation enabled before judging the
+6 ms display goal. Do not combine client timings with older ETW runs.
+
 ## Hitch and live input checks
 
 The 67.6573 ms A2 interval remains open. First run this on the original Windows

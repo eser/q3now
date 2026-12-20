@@ -376,9 +376,12 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	if ( !wakeEnabled || inputPeriodUs != periodUs ) {
 		inputCarryUs = 0;
 	} else if ( inputWoke || inputCarryUs ) {
-		const int due = backlog == 0 && !motionEventNs && motionClock.locked &&
-			cl_motionPacing && cl_motionPacing->integer ? motionClock.due : 0;
-		intervalUs = wired_input_repay( periodUs, intervalUs, &inputCarryUs, due );
+		const int locked = backlog == 0 && motionClock.locked &&
+			cl_motionPacing && cl_motionPacing->integer;
+		const int due = locked && !motionEventNs ? motionClock.due : 0;
+		const int intervals = locked && wired_motion_renderer == WIRED_MOTION_VULKAN
+			? (motionEventNs ? motionClock.spacing : due) - 1 : 0;
+		intervalUs = wired_motion_repay( periodUs, intervalUs, &inputCarryUs, due, intervals );
 	}
 	inputWoke = qfalse;
 	inputPeriodUs = periodUs;
@@ -401,7 +404,11 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	/* Keep the sample just behind the established device phase. Sampling
 	 * before it on intervening frames can leave a button queued throughout
 	 * rendering, even when the following motion report is on time. */
-	motionClock.sampleOffsetUs = wake && eligible ? periodUs / (wired_motion_renderer == WIRED_MOTION_OPENGL ? 8 : 16) : 0;
+	motionClock.sampleOffsetUs = 0;
+	if ( wake && eligible ) {
+		motionClock.sampleOffsetUs = wired_motion_renderer == WIRED_MOTION_OPENGL ? periodUs / 8 :
+			wired_motion_renderer == WIRED_MOTION_VULKAN ? 3 * periodUs / 32 : periodUs / 16;
+	}
 	motionClock.pendingUs = inputCarryUs;
 	const int adjusted = wired_motion_interval( &motionClock, periodUs, paced,
 		eligible && cl_motionPacing && cl_motionPacing->integer, motionEventNs, motionAgeUs );
