@@ -686,7 +686,8 @@ qboolean CL_GetModeInfo( int *width, int *height, float *windowAspect, int mode,
 void CL_InitInput( void );
 void CL_ClearInput( void );
 void wired_client_sample_input( qboolean primaryPressed );
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
+void wired_client_reset_pacing( void );
 int64_t wired_take_primary_age_ns( void );
 qboolean wired_primary_pending( void );
 int64_t wired_take_motion_age_ns( uint64_t *eventNs );

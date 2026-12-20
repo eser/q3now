@@ -246,6 +246,9 @@ static void NotifyPresentationChanged( uint32_t dirty,
 	glw_state.window_width = pixelWidth;
 	glw_state.window_height = pixelHeight;
 	s_presentationGeneration++;
+#if defined(_WIN32) || defined(__APPLE__)
+	wired_client_reset_pacing();
+#endif
 	memset( &change, 0, sizeof( change ) );
 	change.schemaVersion = REF_PRESENTATION_CHANGE_SCHEMA_VERSION;
 	change.generation = s_presentationGeneration;

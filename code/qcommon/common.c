@@ -3629,6 +3629,8 @@ void Com_Frame( qboolean noDelay ) {
 				Com_EventLoop();
 				int remaining = Com_TimeValUsec( minUsec );
 				if ( remaining < timeValUsec ) timeValUsec = remaining;
+				// Honor already queued input before committing to the hybrid sleep.
+				if ( remaining > 0 && wired_client_input_wake( remaining ) ) break;
 				static int reserve = WIRED_FRAME_SPIN_US;
 				const int wait = wired_frame_sleep_us( timeValUsec, com_yieldCPU->integer * 1000, reserve );
 				if ( wait > 0 ) {
@@ -3660,13 +3662,24 @@ void Com_Frame( qboolean noDelay ) {
 #endif
 			NET_Sleep( sleepUsec - 500 );
 		}
-#if defined(_WIN32) && !defined(HEADLESS)
+#if (defined(_WIN32) || defined(__APPLE__)) && !defined(HEADLESS)
 		} while ( (timeValUsec = Com_TimeValUsec( minUsec )) != 0 &&
 			(!com_cl_running->integer || !wired_client_input_wake( timeValUsec )) );
 #else
 		} while ( Com_TimeValUsec( minUsec ) );
 #endif
-#if defined(_WIN32) && !defined(HEADLESS)
+#if defined(__APPLE__) && !defined(HEADLESS)
+		// Wait before the last event pump, never after sampling the command.
+		// Cap relative to the previous frame so a long render spends its
+		// own wait allowance. Keep sockets and application events live.
+		const int budget = com_cl_running->integer ? wired_client_slot_budget() : 0;
+		while ( budget && Com_TimeValUsec( minUsec + budget ) && wired_client_slot_busy() ) {
+			Com_EventLoop();
+			if ( com_sv_running->integer ) SV_SendQueuedPackets();
+			NET_Sleep( com_busyWait->integer ? 0 : 100 );
+		}
+#endif
+#if (defined(_WIN32) || defined(__APPLE__)) && !defined(HEADLESS)
 		// Only extend a predicted report's deadline. Pump real events until
 		// it arrives or the bounded grace expires. Normal bias repays the wait.
 		if ( com_cl_running->integer ) {

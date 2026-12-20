@@ -1491,7 +1491,11 @@ void wired_client_trace_frame( uint64_t index, uint64_t released, uint64_t serve
 void wired_client_trace_flush( void );
 qboolean wired_perf_tracing( void );
 int wired_client_frame_start( int intervalUs, int periodUs );
-#ifdef _WIN32
+#ifdef __APPLE__
+int wired_client_slot_budget( void );
+qboolean wired_client_slot_busy( void );
+#endif
+#if defined(_WIN32) || defined(__APPLE__)
 int wired_client_motion_grace( void );
 int wired_client_input_wake( int remainingUs );
 #endif

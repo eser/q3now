@@ -20,7 +20,7 @@ static SDL_Joystick *stick = NULL;
 
 static qboolean mouseAvailable = qfalse;
 static qboolean mouseActive = qfalse;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 static Uint64 wired_motion_timestamp, wired_primary_timestamp;
 
 qboolean wired_primary_pending( void ) {
@@ -533,8 +533,9 @@ static void IN_DeactivateMouse( void )
 		}
 
 		mouseActive = qfalse;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 		wired_motion_timestamp = wired_primary_timestamp = 0;
+		wired_client_reset_pacing();
 #endif
 	}
 
@@ -1306,7 +1307,7 @@ void HandleEvents( void )
 				{
 					if( !e.motion.xrel && !e.motion.yrel )
 						break;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 					wired_motion_timestamp = e.motion.timestamp;
 #endif
 					// SE_MOUSE carries dx/dy as float (bit-cast) — pass SDL's native
@@ -1321,7 +1322,7 @@ void HandleEvents( void )
 			case SDL_EVENT_MOUSE_BUTTON_UP:
 				{
 					int b;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 					if ( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT && mouseActive )
 						wired_primary_timestamp = e.button.timestamp;
 #endif

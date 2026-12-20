@@ -4,6 +4,9 @@
 // cl_main.c  -- client main loop
 
 #include "client.h"
+#if defined(__APPLE__)
+#include <time.h>
+#endif
 #include "cl_motion_pacing.h"
 #include "../render/ral/core/ral_hitch.h"
 #include "cl_console_close_policy.h"
@@ -290,7 +293,7 @@ static cvar_t *cl_frameAdmission;
 #endif
 static wired_ral_frame_timeline_t frameTimeline;
 static wired_ral_frame_t *activeFrame;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 static cvar_t *cl_motionPacing;
 static cvar_t *cl_inputWake, *cl_inputWakeSpread;
 static int inputWakeUs, primaryWakeUs, inputCarryUs, inputPeriodUs;
@@ -298,12 +301,14 @@ static qboolean inputWoke, inputRecheckSlot;
 static uint64_t lastMotionFrame;
 static enum {
 	WIRED_MOTION_DEFAULT,
+	WIRED_MOTION_METAL,
 	WIRED_MOTION_VULKAN,
 	WIRED_MOTION_OPENGL
 } wired_motion_renderer;
 static wired_motion_clock_t motionClock;
 static uint64_t motionEventNs;
 static int motionAgeUs;
+#ifdef _WIN32
 typedef struct {
 	uint64_t frame;
 	int64_t sample, next, ageNs, clickNs;
@@ -312,6 +317,24 @@ typedef struct {
  * per moving/clicking frame, enough for 10 minutes at 250 Hz. */
 static wired_input_row_t wired_mouse_trace, wired_input_rows[152000];
 static unsigned wired_input_count, wired_input_lost;
+
+#endif
+#ifdef __APPLE__
+static int wired_slot_budget;
+static uint32_t wired_pending_delay, wired_pending_cadence;
+#endif
+
+void wired_client_reset_pacing( void ) {
+	memset( &motionClock, 0, sizeof motionClock );
+	inputWakeUs = primaryWakeUs = inputCarryUs = 0;
+	lastMotionFrame = motionEventNs = 0;
+	inputWoke = inputRecheckSlot = qfalse;
+	frameTimeline.deadline.periodUs = 0;
+#ifdef __APPLE__
+	wired_slot_budget = 0;
+	wired_pending_delay = wired_pending_cadence = 0;
+#endif
+}
 
 int wired_client_input_wake( int remainingUs ) {
 	if ( !primaryWakeUs || remainingUs > primaryWakeUs || !gw_active || gw_minimized ||
@@ -325,7 +348,14 @@ int wired_client_input_wake( int remainingUs ) {
 	if ( inputRecheckSlot ) {
 		uint32_t delay = 0, cadence = 0;
 		inputRecheckSlot = qfalse;
-		if ( !cls.rendererStarted || !re.FrameBacklog || re.FrameBacklog( &delay, &cadence ) != 0 ) {
+		const int busy = cls.rendererStarted && re.FrameBacklog ? re.FrameBacklog( &delay, &cadence ) : -1;
+#ifdef __APPLE__
+		if ( delay ) {
+			wired_pending_delay = delay;
+			wired_pending_cadence = cadence;
+		}
+#endif
+		if ( busy != 0 ) {
 			inputWakeUs = primaryWakeUs = 0;
 			return 0;
 		}
@@ -355,19 +385,46 @@ static uint64_t wired_client_frame_stage( uint64_t id, wiredFrameStage_t stage )
 	return f->id;
 }
 
+#if defined(__APPLE__)
+
+int wired_client_slot_budget( void ) {
+	return wired_slot_budget;
+}
+
+qboolean wired_client_slot_busy( void ) {
+	uint32_t delay = 0, cadence = 0;
+	if ( !gw_active || gw_minimized || !cls.rendererStarted || !re.FrameBacklog ||
+			!clientActiveApp || clientActiveApp->state != CA_ACTIVE || Key_GetCatcher() ) return qfalse;
+	const int busy = re.FrameBacklog( &delay, &cadence );
+	// Preserve feedback consumed by a poll until the next timeline update.
+	if ( delay ) {
+		wired_pending_delay = delay;
+		wired_pending_cadence = cadence;
+	}
+	return busy > 0 ? qtrue : qfalse;
+}
+#endif
+
 int wired_client_frame_start( int intervalUs, int periodUs ) {
 	int backlog = -1;
 	uint32_t displayDelayUs = 0, cadenceUs = 0;
 	const uint64_t now = Sys_NanoTime();
 	if ( cls.rendererStarted && re.FrameBacklog && gw_active && !gw_minimized )
 		backlog = re.FrameBacklog( &displayDelayUs, &cadenceUs );
+#if defined(__APPLE__)
+	if ( !displayDelayUs && backlog >= 0 ) {
+		displayDelayUs = wired_pending_delay;
+		cadenceUs = wired_pending_cadence;
+	}
+	wired_pending_delay = wired_pending_cadence = 0;
+#endif
 	const wired_ral_frame_t *prev = wired_ral_find_frame( &frameTimeline, frameTimeline.serial );
 	activeFrame = wired_ral_open_frame( &frameTimeline, now, backlog );
 	activeFrame->displayDelayUs = displayDelayUs;
 	const int interactive = cl_frameAdmission && cl_frameAdmission->integer && gw_active &&
 		!gw_minimized && clientActiveApp && clientActiveApp->state == CA_ACTIVE &&
 		!clientActiveApp->clc.demoplaying && !Key_GetCatcher();
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 	/* Repay an earlier release before the GPU admission decision. A busy
 	 * slot prevents new borrowing but must not concentrate all outstanding
 	 * time in one frame. Admission can still extend the resulting delay. */
@@ -388,10 +445,27 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	inputPeriodUs = periodUs;
 #endif
 	const int base = wired_ral_plan_interval( &frameTimeline.deadline, prev, activeFrame, intervalUs, periodUs );
+	int usePrediction = interactive;
+#if defined(__APPLE__)
+	// Metal exposes nonblocking slot readiness. Avoid stacking a predicted
+	// delay on top of the measured one.
+#ifdef USE_RENDERER_DLOPEN
+	const int pollSlots = interactive && s_cl_renderer_mod == cl_renderer->modificationCount &&
+		!Q_stricmp( cl_renderer->string, "metal" );
+#else
+	const int pollSlots = 0;
+#endif
+#ifdef WIRED_METAL_RECOVERY_PROBE
+	wired_slot_budget = wired_ral_recovery_budget_us( periodUs, backlog, pollSlots, &frameTimeline.deadline );
+#else
+	wired_slot_budget = wired_ral_slot_budget_us( periodUs, backlog, pollSlots );
+#endif
+	if ( pollSlots ) usePrediction = 0;
+#endif
 	const int paced = wired_ral_admit_interval( &frameTimeline.deadline, activeFrame, base,
-		cadenceUs, interactive );
+		cadenceUs, usePrediction );
 	activeFrame->deferredUs = base - intervalUs;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 	const int unadjusted =
 #ifdef USE_RENDERER_DLOPEN
 		wired_motion_renderer &&
@@ -449,13 +523,13 @@ void wired_client_sample_input( qboolean primaryPressed ) {
 #endif
 	if ( gw_active && !gw_minimized && clientActiveApp->state == CA_ACTIVE &&
 			!clientActiveApp->clc.demoplaying && !Key_GetCatcher() ) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 		/* The late pump may enqueue a button for the next command. Do not
 		 * consume that timestamp until the normal event loop runs. */
 		const qboolean hadClick = wired_primary_pending();
 #endif
 		wired_sample_late_motion();
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 		const int64_t click = hadClick ? wired_take_primary_age_ns() : -1;
 		const int index = clientActiveApp->cl.mouseIndex;
 		const qboolean moving = clientActiveApp->cl.mouseDx[index] || clientActiveApp->cl.mouseDy[index];
@@ -465,6 +539,7 @@ void wired_client_sample_input( qboolean primaryPressed ) {
 			age = wired_take_motion_age_ns( &motionEventNs );
 			motionAgeUs = age >= 0 && age < 100000000 ? (int)(age / 1000) : -1;
 		}
+#ifdef _WIN32
 		if ( trace && activeFrame && (moving || (primaryPressed && click >= 0)) ) {
 			int64_t hz;
 			wired_mouse_trace.ageNs = age;
@@ -472,17 +547,35 @@ void wired_client_sample_input( qboolean primaryPressed ) {
 			wired_trace_qpc( &wired_mouse_trace.sample, &hz );
 			wired_mouse_trace.frame = activeFrame->id;
 		}
+#else
+		(void)click;
+#endif
 #endif
 	}
 	if ( activeFrame ) activeFrame->inputNs = Sys_NanoTime();
 }
 
 void wired_client_command_ready( void ) {
-	if ( activeFrame ) activeFrame->commandNs = Sys_NanoTime();
+	if ( !activeFrame ) return;
+	activeFrame->commandNs = Sys_NanoTime();
+#ifdef __APPLE__
+	if ( wired_perf_tracing() )
+		activeFrame->commandCpuNs = clock_gettime_nsec_np( CLOCK_THREAD_CPUTIME_ID );
+#endif
 }
 
 void wired_client_render_start( void ) {
-	if ( activeFrame && !activeFrame->renderNs ) activeFrame->renderNs = Sys_NanoTime();
+	if ( !activeFrame || activeFrame->renderNs ) return;
+	activeFrame->renderNs = Sys_NanoTime();
+#ifdef __APPLE__
+	if ( activeFrame->commandCpuNs ) {
+		const uint64_t cpu = clock_gettime_nsec_np( CLOCK_THREAD_CPUTIME_ID );
+		if ( cpu >= activeFrame->commandCpuNs )
+			activeFrame->preRenderCpuNs = cpu - activeFrame->commandCpuNs;
+		else
+			activeFrame->commandCpuNs = 0;
+	}
+#endif
 }
 
 void wired_client_render_end( void ) {
@@ -512,13 +605,15 @@ static void wired_trace_print_row( const wired_hitch_row_t *r ) {
 	const wired_ral_frame_t *f = &r->frame;
 #define OFFSET_US(t) ((t) >= r->previous && (t) <= r->end ? (long long)(((t) - r->previous) / 1000) : -1LL)
 	Com_Log( SEV_INFO, LOG_CH(ch_client),
-		"hitch v1: interval=%llu frame=%llu backlog=%d limiter=%lld release=%lld server=%lld events=%lld client=%lld input=%lld command=%lld render=%lld slot_begin=%lld slot_end=%lld acquire_begin=%lld acquire_end=%lld submit=%lld present=%lld return=%lld end=%lld\n",
+		"hitch v1: interval=%llu frame=%llu backlog=%d limiter=%lld release=%lld server=%lld events=%lld client=%lld input=%lld command=%lld render=%lld slot_begin=%lld slot_end=%lld acquire_begin=%lld acquire_end=%lld submit=%lld present=%lld return=%lld end=%lld send_end=%lld game_time_end=%lld screen=%lld pre_render_cpu=%lld\n",
 		(unsigned long long)r->index, (unsigned long long)f->id, f->id ? f->backlog : -1,
 		OFFSET_US(f->limiterNs), OFFSET_US(r->released), OFFSET_US(r->server), OFFSET_US(r->events),
 		OFFSET_US(r->client), OFFSET_US(f->inputNs), OFFSET_US(f->commandNs), OFFSET_US(f->renderNs),
 		OFFSET_US(f->slotBeginNs), OFFSET_US(f->slotEndNs), OFFSET_US(f->acquireBeginNs),
 		OFFSET_US(f->acquireEndNs), OFFSET_US(f->submitNs), OFFSET_US(f->presentNs),
-		OFFSET_US(f->endNs), OFFSET_US(r->end) );
+		OFFSET_US(f->endNs), OFFSET_US(r->end), OFFSET_US(f->sendEndNs),
+		OFFSET_US(f->gameTimeEndNs), OFFSET_US(f->screenNs),
+		f->commandCpuNs ? (long long)(f->preRenderCpuNs / 1000) : -1LL );
 #undef OFFSET_US
 }
 
@@ -533,11 +628,15 @@ void wired_client_trace_flush( void ) {
 	WIRED_REPORT_COST(server);
 	WIRED_REPORT_COST(events);
 	WIRED_REPORT_COST(command);
+	WIRED_REPORT_COST(preRender);
+	WIRED_REPORT_COST(preRenderCpu);
+	WIRED_REPORT_COST(preRenderOffCpu);
 	WIRED_REPORT_COST(render);
 	WIRED_REPORT_COST(slot);
 	WIRED_REPORT_COST(acquire);
 	WIRED_REPORT_COST(present);
 	WIRED_REPORT_COST(tailWork);
+	WIRED_REPORT_COST(display);
 #undef WIRED_REPORT_COST
 	for ( unsigned i = 0; i < t->count; ++i ) wired_trace_print_row( &t->rows[i] );
 	if ( t->lost && t->peak.index > t->rows[t->count-1].index ) wired_trace_print_row( &t->peak );
@@ -4613,6 +4712,7 @@ void CL_Frame( int msec, int realMsec ) {
 	if ( !clientActiveApp->clc.demoplaying ) { CL_PROF(misc, CL_CheckConnectError()); }
 	if ( !clientActiveApp->clc.demoplaying ) { CL_PROF(misc, CL_CheckTimeout()); }
 	CL_PROF(send,    CL_SendCmd());
+	if ( activeFrame && wired_perf_tracing() ) activeFrame->sendEndNs = Sys_NanoTime();
 	/* Per-app outbound ACK (in-process-queue L5): the input-focused app sent its
 	 * acks via CL_SendCmd above (with real usercmds); every OTHER live app must
 	 * still ack-send each frame so the server's delta baseline for its connection
@@ -4669,6 +4769,7 @@ void CL_Frame( int msec, int realMsec ) {
 	cl_frameApp = clientActiveApp;
 	CL_PROF(resend,  CL_CheckForResend());
 	CL_PROF(cgtime,  CL_SetCGameTime( clientActiveApp ));
+	if ( activeFrame && wired_perf_tracing() ) activeFrame->gameTimeEndNs = Sys_NanoTime();
 	CL_PROF(misc,    CL_CheckMatchAlerts());
 	cls.framecount++;
 #if FEAT_WIRED_UI
@@ -4682,6 +4783,7 @@ void CL_Frame( int msec, int realMsec ) {
 	CL_PublishLoadingState();
 	CL_PublishConnectState();
 #endif
+	if ( activeFrame && wired_perf_tracing() ) activeFrame->screenNs = Sys_NanoTime();
 	SCR_UpdateScreen();
 	CL_PROF(sound,   S_Update( realMsec ));
 	CL_PROF(misc,    SCR_RunCinematic());
@@ -5164,9 +5266,14 @@ static void CL_InitRef( void ) {
 	}
 
 	s_cl_renderer_mod = cl_renderer->modificationCount;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 	wired_motion_renderer = !Q_stricmp( cl_renderer->string, "vulkan" ) ? WIRED_MOTION_VULKAN :
-		!Q_stricmp( cl_renderer->string, "opengl" ) ? WIRED_MOTION_OPENGL : WIRED_MOTION_DEFAULT;
+		!Q_stricmp( cl_renderer->string, "opengl" ) ? WIRED_MOTION_OPENGL :
+#ifdef __APPLE__
+		!Q_stricmp( cl_renderer->string, "metal" ) ? WIRED_MOTION_METAL :
+#endif
+		WIRED_MOTION_DEFAULT;
+	wired_client_reset_pacing();
 #endif
 #endif
 
@@ -6021,19 +6128,19 @@ void CL_Init( void ) {
 	cl_dlURL                  = clInitHandles[CLI_DLURL];
 	cl_wiredRconPassword      = clInitHandles[CLI_WIREDRCONPASSWORD];
 	cl_frameAdmission         = clInitHandles[CLI_FRAMEADMISSION];
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 	{
-		static const cvarDesc_t desc = CVAR_BOOL( "cl_motionPacing", "1", CVAR_TEMP,
+		static const cvarDesc_t desc = CVAR_BOOL( "cl_motionPacing", WIRED_FRAME_ADMISSION_DEFAULT, CVAR_TEMP,
 			"With cl_frameAdmission, align the frame limiter to regular sparse mouse input." );
 		cl_motionPacing = Cvar_Register( &desc );
 	}
 	{
-		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWake", "1", CVAR_TEMP,
+		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWake", WIRED_FRAME_ADMISSION_DEFAULT, CVAR_TEMP,
 			"Allow primary presses and sparse motion to end the frame limiter wait early without GPU backlog." );
 		cl_inputWake = Cvar_Register( &desc );
 	}
 	{
-		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWakeSpread", "1", CVAR_TEMP,
+		static const cvarDesc_t desc = CVAR_BOOL( "cl_inputWakeSpread", WIRED_FRAME_ADMISSION_DEFAULT, CVAR_TEMP,
 			"With cl_inputWake and cl_motionPacing, spread recovery across frames between regular motion reports." );
 		cl_inputWakeSpread = Cvar_Register( &desc );
 	}
