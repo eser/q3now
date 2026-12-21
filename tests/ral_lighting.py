@@ -11,6 +11,7 @@ import argparse
 import json
 import re
 import runpy
+import statistics
 import struct
 import subprocess
 from pathlib import Path
@@ -73,6 +74,26 @@ def compare(reference, candidate):
     return result
 
 
+def pass_profile(log):
+    """Read only the settled interval between full benchmark buckets.
+
+    Metal callbacks also cover loading and shutdown. Never add stage samples
+    to the parent GPU time or count unsampled passes as zero.
+    """
+    boundaries = list(re.finditer(r"frame intervals v1: bucket=\d+", log))
+    if len(boundaries) < 2:
+        return {}
+    window = log[boundaries[0].end():boundaries[-1].start()]
+    samples = {}
+    for name, ns in re.findall(r"\bVK_PASS (\w+) (\d+)", window):
+        samples.setdefault(name, []).append(int(ns))
+    for name, layer, ns in re.findall(r"\bMETAL_PASS (\w+) (\d+) (\d+) \d+", window):
+        samples.setdefault(f"{name}/{layer}", []).append(int(ns))
+    return {key: dict(samples=len(values), median_ms=statistics.median(values) / 1e6,
+                      mean_ms=statistics.mean(values) / 1e6)
+            for key, values in samples.items()}
+
+
 def capture(args, api, folder):
     folder.mkdir(parents=True, exist_ok=True)
     for name in ("frame.png", "timestamps.json"):
@@ -95,8 +116,12 @@ def capture(args, api, folder):
     if len(rows) != args.frames // 200 or any(n <= 0 or ms <= 0 for n, ms in rows):
         raise ValueError(f"Incomplete GPU timing in {folder}")
     samples = sum(n for n, _ in rows)
-    return dict(fps=fps, gpu_samples=samples,
-                gpu_ms=sum(n * ms for n, ms in rows)/samples if samples else None)
+    result = dict(fps=fps, gpu_samples=samples,
+                  gpu_ms=sum(n * ms for n, ms in rows)/samples if samples else None)
+    details = pass_profile(log)
+    if details:
+        result["diagnostic_passes"] = details
+    return result
 
 
 def main():

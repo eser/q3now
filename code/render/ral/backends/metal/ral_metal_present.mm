@@ -6752,7 +6752,7 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 #ifdef WIRED_METAL_PASS_PROBE
 		// Walk across faces so the sampling cadence cannot alias six cubemap sides.
 		static thread_local unsigned faceSequence;
-		if ( ++faceSequence % 17 == 0 ) wired_metal_sample_fragment(command, pass, "shadow", i, true);
+		if ( ++faceSequence % 17 == 0 ) wired_metal_sample_fragment(command, pass, cascade ? WIRED_PASS_CSM : "shadow", i, true);
 #endif
 		id<MTLRenderCommandEncoder> enc = [command renderCommandEncoderWithDescriptor:pass];
 		if (!enc) return false;
@@ -8313,6 +8313,10 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					toneMapPass.colorAttachments[0].texture = present->smaaColor;
 					toneMapPass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 					toneMapPass.colorAttachments[0].storeAction = MTLStoreActionStore;
+#ifdef WIRED_GPU_PASS_PROBE
+					if ( presentGeneration % 17 == 0 )
+						wired_metal_sample_fragment(command, toneMapPass, WIRED_PASS_TONEMAP, 0);
+#endif
 					toneMapEncoder = [command renderCommandEncoderWithDescriptor:toneMapPass];
 				}
 				if ( !present->smaa || !toneMapEncoder ) {
@@ -8371,6 +8375,15 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			// Tone mapping and SMAA output both overwrite the complete target.
 			outputPass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
 			outputPass.colorAttachments[0].storeAction = MTLStoreActionStore;
+#ifdef WIRED_GPU_PASS_PROBE
+			// Splitting this encoder would add a full-frame store/load on tile GPUs.
+			if ( presentGeneration % 17 == 0 ) {
+				const char *label = smaaAfterToneMap ? "copy" : bloomOutput.glow ? "bloom_tonemap" : WIRED_PASS_TONEMAP;
+				if ( uiPrimitiveCount )
+					label = smaaAfterToneMap ? "copy_hud" : bloomOutput.glow ? "bloom_tonemap_hud" : "tonemap_hud";
+				wired_metal_sample_fragment(command, outputPass, label, 0);
+			}
+#endif
 			id<MTLRenderCommandEncoder> outputEncoder =
 				[command renderCommandEncoderWithDescriptor:outputPass];
 			if ( !outputEncoder ) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #include "ral_metal_bloom.h"
+#include "ral_metal_pass_probe.h"
 #include "ral_metal_ui_metallib.h"
 #include "ral_metal_bloom_metallib.h"
 #include "ral_metal_downsample_metallib.h"
@@ -186,6 +187,14 @@ static bool wired_bloom_pass(id<MTLCommandBuffer> command, id<MTLRenderPipelineS
     pd.colorAttachments[0].texture = target;
     pd.colorAttachments[0].loadAction = additive ? MTLLoadActionLoad : MTLLoadActionDontCare;
     pd.colorAttachments[0].storeAction = MTLStoreActionStore;
+#ifdef WIRED_GPU_PASS_PROBE
+    static thread_local unsigned sequence;
+    if (++sequence % 17 == 0) {
+        const char *label = wide ? WIRED_PASS_BLOOM_COMPOSITE : additive ? WIRED_PASS_BLOOM_UP :
+            source.width == target.width && source.height == target.height ? WIRED_PASS_BLOOM_EXTRACT : WIRED_PASS_BLOOM_DOWN;
+        wired_metal_sample_fragment(command, pd, label, (unsigned)target.width);
+    }
+#endif
     id<MTLRenderCommandEncoder> e = [command renderCommandEncoderWithDescriptor:pd];
     if (!e) return false;
     e.label = @"wired.bloom";

@@ -6,6 +6,16 @@ CMAKE_MINIMUM_REQUIRED(VERSION 3.25...4.4)
 
 PROJECT(wired LANGUAGES C CXX ASM)
 
+OPTION(WIRED_GPU_PASS_PROBE "Collect diagnostic Metal and Vulkan pass timestamps" OFF)
+IF(WIRED_GPU_PASS_PROBE)
+	SET_PROPERTY(SOURCE
+		code/render/ral/backends/vulkan/renderer/vk.c
+		code/render/ral/backends/metal/ral_metal_present.mm
+		code/render/ral/backends/metal/ral_metal_taa.mm
+		code/render/ral/backends/metal/ral_metal_bloom.mm
+		APPEND PROPERTY COMPILE_DEFINITIONS WIRED_GPU_PASS_PROBE=1)
+ENDIF()
+
 IF(APPLE)
 	ENABLE_LANGUAGE(OBJCXX)
 	SET(CMAKE_OBJCXX_STANDARD 17)

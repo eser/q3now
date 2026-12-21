@@ -16,6 +16,31 @@ with Forward+ disabled in a fresh process. The mean absolute RGB error
 must stay below 3 byte levels at 320 × 180. This detects missing additive
 lighting on coplanar surfaces. The short captures do not measure FPS.
 
+## Arena7 pass timestamps
+
+Use a separate build with `-DWIRED_GPU_PASS_PROBE=ON` for attribution.
+Run `tests/ral_lighting.py --apis vulkan metal` with that build's client,
+renderer libraries and content. The benchmark writes `diagnostic_passes`
+to `results.json` when the device supplies timestamps. It summarizes
+the interval between the first and last frame bucket reports to exclude
+startup, capture and shutdown. Keep the probe off for FPS and GPU totals.
+
+Vulkan reports time from the preceding timestamp to each encoder boundary.
+`pre_csm` includes work after atmosphere compute. `csm0` through `csm2`
+cover the sun cascades. The parent `dlight_shadow_start` still covers
+all of them. The separate `dlight_shadow` lane covers point lights.
+Bloom extraction, downsampling, upsampling and composition precede
+`tonemap` (including exposure work) and `hud`. An interval may include
+resource transitions. Never add nested intervals to their parents.
+
+Metal samples at encoder boundaries on devices with stage counters.
+Bloom suffixes identify destination widths. Shadow suffixes identify
+atlas slices. `csm_span` covers vertex start to fragment end, including
+overlap. Other render samples measure the fragment stage. The output
+pass may combine tone mapping, bloom composition and HUD. The probe
+preserves that fusion and reports the combined name. Compare like stages
+within a backend. Metal stages and Vulkan intervals have different scopes.
+
 ## Controls
 
 * `r_shadows` gates `r_dlightShadows`. Vulkan retains its enabled default.

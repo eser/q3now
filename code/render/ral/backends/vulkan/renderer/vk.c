@@ -42,6 +42,17 @@
 #include "../../../../frontend/render_iqm_preview.h"
 #include "../../../../frontend/render_submission.h"
 #include "../../../core/ral_lighting.h"
+#include "../../../core/ral_pass_probe.h"
+
+// Extra timestamps can force encoder boundaries on tile GPUs. Only enable
+// these in a dedicated diagnostic build, never in throughput benchmarks.
+#ifdef WIRED_GPU_PASS_PROBE
+#define WIRED_VK_DETAIL(name) vk_gpu_ts_write( "@" name )
+#define WIRED_VK_EXTRA_QUERIES 10
+#else
+#define WIRED_VK_DETAIL(name) ((void)0)
+#define WIRED_VK_EXTRA_QUERIES 0
+#endif
 #include "vk_ral_textures.h"   // parallel-paths RAL texture migration lifecycle
 #include "../../../core/ral.h"   // Ral_CreateGraphics/ComputePipeline + Ral_DestroyPipeline
 #include "vk_sky_capture.h"
@@ -32219,6 +32230,7 @@ void vk_tonemap( void )
 	vk.renderHeight = glConfig.vidHeight;
 	vk.renderScaleX = vk.renderScaleY = 1.0f;
 
+	if ( backEnd.doneBloom ) WIRED_VK_DETAIL( WIRED_PASS_BLOOM_COMPOSITE );
 	// Write this frame's scene-exposure block into the per-frame UBO. This must
 	// happen BEFORE the exposure-reduce compute dispatch below, because the reduce
 	// reads the tuning fields (key/pct/rates/min/max) and brightness from this same
@@ -32679,6 +32691,8 @@ void vk_tonemap( void )
 		Ral_CmdDraw( vk.cmd->ral_cmd, 4, 1, 0, 0 );
 
 		Ral_EndRendering( vk.cmd->ral_cmd );
+
+		WIRED_VK_DETAIL( WIRED_PASS_TONEMAP );
 
 		// Publish the attachment write to the gamma/capture fragment samplers via
 		// the backend-neutral whole-resource state contract. Vulkan lowers this
@@ -34232,7 +34246,7 @@ static void vk_diag_attempt_begin( void )
 // Usage: r_gpuSpeeds 0=off 1=200f-avg N>=2=per-frame when total>=N ms
 // ---------------------------------------------------------------------------
 
-#define VK_GPU_TS_MAX ( RAL_PROFILE_MAX_LANES + 1 ) // interval lanes plus initial timestamp
+#define VK_GPU_TS_MAX ( RAL_PROFILE_MAX_LANES + 1 + WIRED_VK_EXTRA_QUERIES ) // interval lanes plus initial timestamp
 
 static qboolean       vk_gpu_ts_active;
 static ralQueryPool_t *vk_gpu_ts_ral_pool;  // native RAL ownership; no renderer-side VkQueryPool bridge
@@ -34654,16 +34668,28 @@ static void vk_gpu_ts_frame_begin( void )
 			vk_gpu_ts_inflight[ slot ].base,
 			vk_gpu_ts_inflight[ slot ].count, results, qfalse ) ) {
 			// Accumulate inter-timestamp deltas: label[i] covers [i-1 .. i].
-			sampleLanes = vk_gpu_ts_inflight[ slot ].count - 1;
+			uint32_t previous = 0;
+			sampleLanes = 0;
 			for ( i = 1; i < vk_gpu_ts_inflight[ slot ].count; i++ ) {
 				double delta_ns;
 				if ( results[i] < results[i - 1] ) {
 					sampleLanes = 0;
 					break;
 				}
-				delta_ns = (double)( results[i] - results[i-1] ) * (double)vk.timestampPeriodNs;
-				sampleMs[i - 1] = delta_ns * 1e-6;
-				sampleLabels[i - 1] = vk_gpu_ts_inflight[ slot ].labels[i];
+				const char *label = vk_gpu_ts_inflight[ slot ].labels[i];
+#ifdef WIRED_GPU_PASS_PROBE
+				// Nested intervals share the completed query readback. Preserve
+				// parent endpoints and the public telemetry lane count.
+				if ( label[0] == '@' ) {
+					R_LOG( rch_timing, SEV_DEBUG, "VK_PASS %s %.0f\n", label + 1,
+						(double)( results[i] - results[i-1] ) * (double)vk.timestampPeriodNs );
+					continue;
+				}
+#endif
+				delta_ns = (double)( results[i] - results[previous] ) * (double)vk.timestampPeriodNs;
+				previous = i;
+				sampleMs[sampleLanes] = delta_ns * 1e-6;
+				sampleLabels[sampleLanes++] = label;
 			}
 			accumulateResult = sampleLanes ? Ral_ProfileAccumulatorAdd( &vk_gpu_ts_accum,
 				sampleLabels, sampleMs, sampleLanes ) : -1;
@@ -35893,6 +35919,7 @@ _retry:
 #endif
 
 #if FEAT_SHADOW_MAPPING
+	WIRED_VK_DETAIL( "pre_csm" );
 	// Sun shadow cascades — a per-frame PRE-PASS, recorded here (like the
 	// particle compute above) while no render pass is open and before the
 	// main / screenmap pass begins, so the PMLIGHT lit pass can sample a
@@ -36262,6 +36289,7 @@ void vk_end_frame( void )
 			// there is no pass open — skip.
 			if ( ( backEnd.screenshotMask && vk.capture.ral_image ) || backEnd.doneUIPass )
 				vk_end_render_pass();
+			if ( backEnd.doneUIPass && !backEnd.screenshotMask ) WIRED_VK_DETAIL( WIRED_PASS_HUD );
 			vk.renderWidth = gls.windowWidth;
 			vk.renderHeight = gls.windowHeight;
 
@@ -38875,6 +38903,10 @@ void vk_render_shadow_map( void ) {
 		}
 
 		Ral_EndRendering( vk.cmd->ral_cmd );
+#ifdef WIRED_GPU_PASS_PROBE
+		static const char *const cascadeLabels[] = { "@" WIRED_PASS_CSM "0", "@" WIRED_PASS_CSM "1", "@" WIRED_PASS_CSM "2" };
+		vk_gpu_ts_write( cascadeLabels[casc] );
+#endif
 	}
 
 	// Per-cascade-cull diagnostic (opt-in r_csmCullDebug, throttled ~1/sec): how
@@ -39441,6 +39473,7 @@ qboolean vk_bloom( void )
 	Ral_CmdDraw( vk.cmd->ral_cmd, 4, 1, 0, 0 );
 	vk_end_render_pass();
 
+	WIRED_VK_DETAIL( WIRED_PASS_BLOOM_EXTRACT );
 	{
 	const int num_bloom_passes = (int)bloomPlan.levels;
 
@@ -39467,6 +39500,7 @@ qboolean vk_bloom( void )
 		vk_end_render_pass();
 	}
 
+	WIRED_VK_DETAIL( WIRED_PASS_BLOOM_DOWN );
 	// upsample: for lvl = N-1 .. 1, tent of slot lvl+1 additively onto slot lvl.
 	// After the loop slot 1 holds the full reconstruction.
 	// Read exact planned extents; doubling a truncated odd mip loses pixels.
@@ -39481,6 +39515,7 @@ qboolean vk_bloom( void )
 		vk_end_render_pass();
 	}
 
+	WIRED_VK_DETAIL( WIRED_PASS_BLOOM_UP );
 	// composite top mip (slot 1) additively into the scene.
 	vk_begin_post_bloom_render_pass();
 	Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.ral_bloom_dual_composite_pipeline );
