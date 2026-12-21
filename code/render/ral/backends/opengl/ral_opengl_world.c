@@ -126,7 +126,8 @@ typedef void ( RAL_GL_APIENTRY *clearColorFn )( float, float, float, float );
 typedef void ( RAL_GL_APIENTRY *clearFn )( unsigned int );
 typedef glEnum_t ( RAL_GL_APIENTRY *getErrorFn )( void );
 
-typedef struct wired_gl_world_dispatch {
+typedef struct {
+	wired_gl_world_dispatch_t *storage;
 	createBuffersFn CreateBuffers;
 	namedBufferStorageFn NamedBufferStorage;
 	namedBufferStorageFn NamedBufferData;
@@ -172,6 +173,20 @@ typedef struct wired_gl_world_dispatch {
 } worldDispatch_t;
 
 typedef renderWorldVertex_t effectVertex_t;
+
+typedef struct {
+	float current[3];
+	float previous[3];
+} motionVertex_t;
+
+/* Context-local CPU streams. Draws retain only the prefix needed for
+ * motion or a second material pass. The remaining space can be reused
+ * immediately after NamedBufferData has copied a mesh. */
+struct wired_gl_world_dispatch {
+	worldDispatch_t gl;
+	effectVertex_t vertices[16384];
+	motionVertex_t motion[4096];
+};
 
 typedef struct wired_gl_geometry {
 	glName_t vertexBuffer;
@@ -323,11 +338,11 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core,
 }
 
 static qboolean wired_gl_world_dispatch( ralOpenGlCore_t *core, worldDispatch_t *gl ) {
-	worldDispatch_t **slot = wired_gl_world_dispatch_slot( core );
+	wired_gl_world_dispatch_t **slot = wired_gl_world_dispatch_slot( core );
 	if ( !slot ) return qfalse;
 	if ( !*slot ) {
-		worldDispatch_t *dispatch = malloc( sizeof( *dispatch ) );
-		if ( !dispatch || !LoadDispatch( core, dispatch ) ) {
+		wired_gl_world_dispatch_t *dispatch = malloc( sizeof( *dispatch ) );
+		if ( !dispatch || !LoadDispatch( core, &dispatch->gl ) ) {
 			free( dispatch );
 			return qfalse;
 		}
@@ -335,7 +350,8 @@ static qboolean wired_gl_world_dispatch( ralOpenGlCore_t *core, worldDispatch_t 
 	}
 	/* Each draw pass installs its own transient geometry and raster state
 	 * on the local copy. Never retain those pointers across frames. */
-	*gl = **slot;
+	*gl = (*slot)->gl;
+	gl->storage = *slot;
 	return qtrue;
 }
 
@@ -962,14 +978,14 @@ static qboolean EntityBatchWritesMotion( const renderSubmissionState_t *frontend
  * Both authored UI colours and legacy grid bytes need this transfer. */
 static const float wired_gl_vertex_srgb[4] = { 0, 0, 0, -1 };
 
-static effectVertex_t *wired_gl_model_vertices( const renderModelSnapshot_t *model, const renderEntityCommand_t *command, qboolean grid ) {
-	effectVertex_t *vertices = calloc( model->vertexCount, sizeof( *vertices ) );
-	if ( !vertices ) return NULL;
+static void wired_gl_model_vertices( const renderModelSnapshot_t *model,
+		const renderEntityCommand_t *command, qboolean grid, effectVertex_t *vertices ) {
 	for ( uint32_t i = 0u; i < model->vertexCount; ++i ) {
 		float local[3], localNormal[3];
 		wired_model_lerp( model, command->entity.frame, command->entity.oldframe, command->entity.backlerp, i, local, localNormal );
 		EntityTransform( &command->entity, local, vertices[i].position );
 		EntityTransformNormal( &command->entity, localNormal, vertices[i].normal );
+		vertices[i].lightmapCoord[0] = vertices[i].lightmapCoord[1] = 0.0f;
 		memcpy( vertices[i].texCoord, model->texCoords + (size_t)i * 2u,
 			sizeof( vertices[i].texCoord ) );
 		/* Model vertices carry the model's own colours (white when it has none), as on Metal; the entity colour is a stage
@@ -989,7 +1005,6 @@ static effectVertex_t *wired_gl_model_vertices( const renderModelSnapshot_t *mod
 			}
 		}
 	}
-	return vertices;
 }
 
 typedef struct {
@@ -1038,14 +1053,22 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 	}
 	const qboolean grid = command->legacyLightGrid && model.format == RENDER_MODEL_MD3;
 	effectVertex_t *vertices = pass->vertices;
-	if ( !vertices ) vertices = wired_gl_model_vertices( &model, command, grid );
-	if ( !vertices ) return qfalse;
-	/* Bound retained storage even for scenes containing many large meshes.
-	 * Rebuild from the same sealed command when the budget is exhausted. */
-	if ( view && !phase && ((pass->phases & 2u) || (motion && motion->hasPrevious))
-			&& model.vertexCount <= 16384u - view->retained ) {
-		pass->vertices = vertices;
-		view->retained += model.vertexCount;
+	effectVertex_t *overflow = NULL;
+	if ( !vertices ) {
+		const uint32_t first = view ? view->retained : 0u;
+		if ( model.vertexCount <= ARRAY_LEN( gl->storage->vertices ) - first ) {
+			vertices = gl->storage->vertices + first;
+			if ( view && !phase && ((pass->phases & 2u) || (motion && motion->hasPrevious)) ) {
+				pass->vertices = vertices;
+				view->retained += model.vertexCount;
+			}
+		} else {
+			/* Oversized meshes are rebuilt if another pass needs them. */
+			overflow = calloc( model.vertexCount, sizeof( *overflow ) );
+			if ( !overflow ) return qfalse;
+			vertices = overflow;
+		}
+		wired_gl_model_vertices( &model, command, grid, vertices );
 	}
 	if ( !TransientCreate( gl, vertices, model.vertexCount, model.indices,
 		model.indexCount, gl->entities ) ) goto cleanup;
@@ -1091,7 +1114,7 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 	}
 	ok = qtrue;
 cleanup:
-	if ( !pass->vertices ) free( vertices );
+	free( overflow );
 	return ok;
 }
 
@@ -1126,11 +1149,6 @@ static void PrepareEntityMotion( const ralOpenGlWorldLowerInfo_t *info, const re
 	}
 }
 
-typedef struct {
-	float current[3];
-	float previous[3];
-} motionVertex_t;
-
 /* The object motion draw of one entity: its motion-carrying batches over the finished opaque scene, depth-tested without depth
  * write, writing previous minus current world position into the effect mask's gba (the program from RalOpenGl_AaObjectMotion
  * Program). The current position is the one DrawModelEntity drew; the previous one is the model at its previous animation frame
@@ -1158,7 +1176,8 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 	oldFrame = command->entity.oldframe < 0 ? 0u : (uint32_t)command->entity.oldframe;
 	if ( frame >= model.frameCount || oldFrame >= model.frameCount
 			|| command->entity.backlerp < 0.0f || command->entity.backlerp > 1.0f ) return qfalse;
-	vertices = calloc( model.vertexCount, sizeof( *vertices ) );
+	vertices = model.vertexCount <= ARRAY_LEN( gl->storage->motion )
+		? gl->storage->motion : calloc( model.vertexCount, sizeof( *vertices ) );
 	if ( !vertices ) return qfalse;
 	for ( uint32_t i = 0u; i < model.vertexCount; ++i ) {
 		float local[3];
@@ -1192,7 +1211,7 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 	}
 	gl->NamedBufferData( stream->vertexBuffer, (glSizePtr_t)( model.vertexCount * sizeof( *vertices ) ), vertices, GL_STREAM_DRAW_VALUE );
 	gl->NamedBufferData( stream->indexBuffer, (glSizePtr_t)( model.indexCount * sizeof( *model.indices ) ), model.indices, GL_STREAM_DRAW_VALUE );
-	free( vertices );
+	if ( vertices != gl->storage->motion ) free( vertices );
 	gl->BindVertexArray( stream->vao );
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
 		if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
@@ -1292,17 +1311,18 @@ static void wired_gl_ui_vertices( effectVertex_t *vertices, const renderUiPrimit
 }
 
 #define WIRED_GL_UI_BATCH 64u
+#define WIRED_GL_UI_LOCAL (2u * WIRED_GL_UI_BATCH)
 /* Share one upload across material changes and the character preview.
  * Keep the common small HUD on the stack. */
 static qboolean wired_gl_upload_ui( const worldDispatch_t *gl,
 		const renderUiPrimitive_t *ui, uint32_t count, transientGeometry_t *geometry ) {
 	static const uint32_t order[6] = { 0u, 1u, 2u, 2u, 1u, 3u };
-	effectVertex_t localVertices[4 * WIRED_GL_UI_BATCH];
-	uint32_t localIndices[6 * WIRED_GL_UI_BATCH];
+	effectVertex_t localVertices[4 * WIRED_GL_UI_LOCAL];
+	uint32_t localIndices[6 * WIRED_GL_UI_LOCAL];
 	effectVertex_t *vertices = localVertices;
 	uint32_t *indices = localIndices;
 	if ( count > UINT32_MAX / 6u ) return qfalse;
-	if ( count > WIRED_GL_UI_BATCH ) {
+	if ( count > WIRED_GL_UI_LOCAL ) {
 		vertices = calloc( 4u * count, sizeof( *vertices ) );
 		indices = calloc( 6u * count, sizeof( *indices ) );
 		if ( !vertices || !indices ) {
@@ -1316,7 +1336,7 @@ static qboolean wired_gl_upload_ui( const worldDispatch_t *gl,
 		for ( uint32_t j = 0; j < 6; ++j ) indices[6 * i + j] = 4 * i + order[j];
 	}
 	const qboolean ok = TransientCreate( gl, vertices, 4 * count, indices, 6 * count, geometry );
-	if ( count > WIRED_GL_UI_BATCH ) {
+	if ( count > WIRED_GL_UI_LOCAL ) {
 		free( vertices );
 		free( indices );
 	}
@@ -1390,6 +1410,8 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	renderWorldSnapshot_t world = { 0 };
 	uint32_t culledWorld = 0;
 	wired_gl_model_view_t modelView = { 0 };
+	wired_gl_model_pass_t localPasses[64];
+	entityMotionState_t localMotion[64];
 	qboolean entityTwoSided = qfalse;
 	const renderDistantWorldSubmission_t *distant = info
 		? info->distantWorld : NULL;
@@ -2032,11 +2054,17 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	const qboolean preview = entityTwoSided && entityCount && uiCount && world.viewportWidth
 		&& world.viewportHeight && world.uiPrimitiveInsertionIndex <= uiCount ? qtrue : qfalse;
 	if ( entityCount && world.batchCount && !preview ) {
-		modelView.passes = calloc( entityCount, sizeof( *modelView.passes ) );
+		if ( entityCount <= ARRAY_LEN( localPasses ) ) {
+			modelView.passes = localPasses;
+			memset( localPasses, 0, entityCount * sizeof( *localPasses ) );
+		} else modelView.passes = calloc( entityCount, sizeof( *modelView.passes ) );
 		if ( !modelView.passes ) goto cleanup;
 	}
 	if ( entityCount && info->coverageActive && info->entityMotionActive ) {
-		entityMotionStates = calloc( entityCount, sizeof( *entityMotionStates ) );
+		if ( entityCount <= ARRAY_LEN( localMotion ) ) {
+			entityMotionStates = localMotion;
+			memset( localMotion, 0, entityCount * sizeof( *localMotion ) );
+		} else entityMotionStates = calloc( entityCount, sizeof( *entityMotionStates ) );
 		if ( !entityMotionStates ) goto cleanup;
 		PrepareEntityMotion( info, frontend, entities, entityCount, entityMotionStates, &receipt );
 	}
@@ -2293,11 +2321,8 @@ cleanup:
 	TransientDestroy( &gl, &uiGeometry );
 	TransientDestroy( &gl, &entitiesGeometry );
 	TransientDestroy( &gl, &motionGeometry );
-	if ( modelView.passes ) {
-		for ( uint32_t i = 0; i < entityCount; ++i ) free( modelView.passes[i].vertices );
-		free( modelView.passes );
-	}
-	free( entityMotionStates );
+	if ( modelView.passes != localPasses ) free( modelView.passes );
+	if ( entityMotionStates != localMotion ) free( entityMotionStates );
 	if ( materialUniformBuffer ) gl.DeleteBuffers( 1, &materialUniformBuffer );
 	if ( uniformBuffer ) gl.DeleteBuffers( 1, &uniformBuffer );
 	if ( vaos[0] || vaos[1] || vaos[2] ) gl.DeleteVertexArrays( 3, vaos );

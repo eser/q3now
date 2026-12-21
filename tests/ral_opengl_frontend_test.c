@@ -62,6 +62,8 @@ static struct { fakeSizePtr_t size; unsigned flags; unsigned char bytes[192]; } 
 static qboolean s_bufferLive[8192];
 static unsigned s_liveBuffers, s_bufferLifetimeErrors, s_bufferCreateCalls[12];
 static const void *s_worldVertices;
+static uintptr_t s_modelStream;
+static unsigned s_modelUploads;
 static unsigned s_worldUploads;
 static struct {
 	unsigned count, attempts, storageCalls, failures;
@@ -281,6 +283,15 @@ static void FakeCreateTextures( fakeEnum_t target, fakeSize_t count,
 static void FakeNamedBufferStorage( fakeName_t name, fakeSizePtr_t size,
 		const void *data, unsigned int flags ) {
 	if ( data && data == s_worldVertices ) ++s_worldUploads;
+	/* The fixture's inline model is the only streamed triangle. */
+	if ( flags == 0x88e0u && size == 3 * sizeof( renderWorldVertex_t ) && data ) {
+		const renderWorldVertex_t *vertices = data;
+		s_modelStream = (uintptr_t)data;
+		++s_modelUploads;
+		for ( unsigned i = 0; i < 3; ++i )
+			if ( vertices[i].lightmapCoord[0] || vertices[i].lightmapCoord[1] )
+				s_gl.error = 0x0502;
+	}
 	for ( unsigned i = 0; i < s_bufferFault.count; ++i )
 		if ( name && name == s_bufferFault.names[i] &&
 				(int)s_bufferFault.storageCalls++ == s_bufferFault.storageIndex ) {
@@ -1850,6 +1861,9 @@ int main( void ) {
 		renderWorldBatch_t batch = saved[0];
 		ralOpenGlWorldReceipt_t culled;
 		frontend.worldSnapshot.batches = &batch;
+		const uintptr_t stream = s_modelStream;
+		const unsigned uploadsBefore = s_modelUploads;
+		CHECK( stream && uploadsBefore );
 		for ( int i = 0; i < 3; ++i ) {
 			batch.visible = i != 0;
 			batch.boundsRadius = i == 2 ? 1024.0f : 1.0f;
@@ -1859,6 +1873,7 @@ int main( void ) {
 			s_gl.drawCount = 0;
 			CHECK( RalOpenGl_WorldLower( coreOwner, &core, &frontend, &submission,
 				&plan, &lowerInfo, &culled ) );
+			CHECK( s_modelStream == stream && s_modelUploads == uploadsBefore + (unsigned)i + 1u );
 			CHECK( culled.worldDrawCount == (i == 2 ? 1u : 0u)
 				&& culled.nativeDrawCount == s_gl.drawCount
 				&& culled.uploadedWorldIndexCount == 3u );
