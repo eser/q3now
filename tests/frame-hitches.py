@@ -1,12 +1,24 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-"""Reprocess one existing trial, including older TASK-280 Windows captures."""
+"""Reprocess one existing trial, including older TASK-280 Windows captures.
+
+For Windows OpenGL, capture GPUView-Present while running r_asyncPresent 1
+with r_gpuSpeeds 1 and renderer.timing debug. For each tid in the renderer's
+"opengl swap stall v1" records, export that worker's QPC events before running
+this script, e.g. for run.log and tid 1234:
+
+    hitch_etw.exe 1234 capture.etl > run.swap-1234.csv
+    python tests/frame-hitches.py run.log
+
+Use the matching trace from the same run. A missing sidecar leaves scheduler
+timings unknown. The worker's swap overlaps the main thread's join.
+"""
 import argparse
 import json
 from pathlib import Path
 
-from lib.frame_hitches import summarize_hitches, attach_scheduler
+from lib.frame_hitches import summarize_hitches, attach_scheduler, swap_stalls
 from lib.frame_interval_evidence import exact_frame_intervals
 from lib.presentation_etw import summarize
 
@@ -28,6 +40,9 @@ def report(log):
         scheduler = log.with_suffix('.scheduler.csv')
         if scheduler.exists():
             attach_scheduler(result, scheduler, etw['qpc_hz'])
+    swaps = swap_stalls(text, log)
+    if swaps:
+        result['swap_workers'] = swaps
     return result
 
 

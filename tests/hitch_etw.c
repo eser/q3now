@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-/* Diagnostic only. Stream QPC events for one Wired main thread. No stacks,
+/* Diagnostic only. Stream QPC events for one Wired thread. No stacks,
  * filenames, command lines or other processes' thread ids are recorded. */
 #define _WIN32_WINNT 0x0a00
 #define WIN32_LEAN_AND_MEAN
@@ -52,8 +52,37 @@ static DWORD WINAPI wired_consume( void *unused ) {
 	return ProcessTrace( &reader, 1, NULL, NULL );
 }
 
+/* Read GPUView's QPC trace without starting another privileged session.
+ * Use the worker tid from "opengl swap stall v1", not the game thread. */
+static int wired_read_etl( char *path ) {
+	EVENT_TRACE_LOGFILEA log = {0};
+	log.LogFileName = path;
+	log.ProcessTraceMode = PROCESS_TRACE_MODE_EVENT_RECORD | PROCESS_TRACE_MODE_RAW_TIMESTAMP;
+	log.EventRecordCallback = wired_kernel_event;
+	TRACEHANDLE file = OpenTraceA( &log );
+	if ( file == INVALID_PROCESSTRACE_HANDLE ) {
+		fprintf( stderr, "OpenTrace failed (%lu)\n", GetLastError() );
+		return 3;
+	}
+	if ( log.LogfileHeader.ReservedFlags != 1 ) {
+		fprintf( stderr, "Expected a QPC trace\n" );
+		CloseTrace( file );
+		return 3;
+	}
+	printf( "qpc,event\n" );
+	ULONG status = ProcessTrace( &file, 1, NULL, NULL );
+	CloseTrace( file );
+	if ( status || log.LogfileHeader.EventsLost || log.LogfileHeader.BuffersLost || ferror(stdout) ) {
+		fprintf( stderr, "Incomplete ETL %lu, lost %lu/%lu\n",
+			status, log.LogfileHeader.EventsLost, log.LogfileHeader.BuffersLost );
+		return 4;
+	}
+	return 0;
+}
+
 int main( int argc, char **argv ) {
-	if ( argc != 2 || !(tid = strtoul( argv[1], NULL, 10 )) ) return 2;
+	if ( ( argc != 2 && argc != 3 ) || !(tid = strtoul( argv[1], NULL, 10 )) ) return 2;
+	if ( argc == 3 ) return wired_read_etl( argv[2] );
 	struct wired_session { EVENT_TRACE_PROPERTIES p; WCHAR name[96]; } data = {0};
 	WCHAR name[96];
 	swprintf( name, 96, L"WiredHitch-%lu", GetCurrentProcessId() );

@@ -663,13 +663,17 @@ static qboolean PublishMaterialRuntimeWorld( const mapFile_t *bsp,
  * drawing thread flushes. Keep the GL context and all SDL calls on the
  * main thread. The two events hand ownership of one back buffer back
  * and forth. There is never a queue of frames to present. */
+enum { WIRED_SWAP_COMPLETE, WIRED_SWAP_PENDING, WIRED_SWAP_WAITING };
+
 static struct {
 	HANDLE thread, submit, done;
+	volatile LONG completion;
 	HDC dc;
 	void (APIENTRY *flush)(void);
 	BOOL ok;
 	qboolean timing;
-	LARGE_INTEGER duration;
+	LARGE_INTEGER begin, duration;
+	DWORD workerId;
 	uint64_t swapTicks, waitTicks, maxSwapTicks, maxWaitTicks;
 	uint64_t frequency;
 	unsigned slowSwaps, slowWaits;
@@ -681,14 +685,17 @@ static DWORD WINAPI wired_gl_present_thread( LPVOID arg ) {
 	(void)arg;
 	while ( WaitForSingleObject( s_present.submit, INFINITE ) == WAIT_OBJECT_0 ) {
 		if ( s_present.stopping ) break;
-		LARGE_INTEGER start, end;
-		if ( s_present.timing ) QueryPerformanceCounter( &start );
+		LARGE_INTEGER end;
+		if ( s_present.timing ) QueryPerformanceCounter( &s_present.begin );
 		s_present.ok = SwapBuffers( s_present.dc );
 		if ( s_present.timing ) {
 			QueryPerformanceCounter( &end );
-			s_present.duration.QuadPart = end.QuadPart - start.QuadPart;
+			s_present.duration.QuadPart = end.QuadPart - s_present.begin.QuadPart;
 		}
-		SetEvent( s_present.done );
+		/* Publish the result before waking a registered waiter. The common
+		 * case completes during frontend work and needs no kernel event. */
+		if ( InterlockedExchange( &s_present.completion, WIRED_SWAP_COMPLETE ) == WIRED_SWAP_WAITING )
+			SetEvent( s_present.done );
 	}
 	return 0;
 }
@@ -703,7 +710,11 @@ static void wired_gl_join_present( void ) {
 	if ( !s_present.pending ) return;
 	LARGE_INTEGER start, end;
 	if ( s_present.timing ) QueryPerformanceCounter( &start );
-	WaitForSingleObject( s_present.done, INFINITE );
+	/* Register atomically with completion so the worker cannot miss the
+	 * wakeup. Only this thread submits, and there is at most one waiter. */
+	if ( InterlockedCompareExchange( &s_present.completion, WIRED_SWAP_WAITING,
+			WIRED_SWAP_PENDING ) == WIRED_SWAP_PENDING )
+		WaitForSingleObject( s_present.done, INFINITE );
 	s_present.pending = qfalse;
 	if ( !s_present.ok ) {
 		s_present.disabled = qtrue;
@@ -721,7 +732,16 @@ static void wired_gl_join_present( void ) {
 		if ( wait > s_present.maxWaitTicks ) s_present.maxWaitTicks = wait;
 		/* Compare ticks before rounding to microseconds. A slow swap may
 		 * overlap CPU work and cost less than 4 ms on the main thread. */
-		s_present.slowSwaps += swap * 250 > hz;
+		if ( swap * 250 > hz ) {
+			++s_present.slowSwaps;
+			/* Raw QPC timestamps correlate the worker with GPUView/CSwitch.
+			 * Log on the main thread only, after measuring the join. */
+			ri.LogCh( s_module.timingChannel, SEV_DEBUG,
+				"opengl swap stall v1: tid=%lu start_qpc=%llu end_qpc=%llu hz=%llu join_ticks=%llu\n",
+				(unsigned long)s_present.workerId, (unsigned long long)s_present.begin.QuadPart,
+				(unsigned long long)( s_present.begin.QuadPart + swap ),
+				(unsigned long long)hz, (unsigned long long)wait );
+		}
 		s_present.slowWaits += wait * 250 > hz;
 		if ( ++s_present.samples == 200 ) {
 			ri.LogCh( s_module.timingChannel, SEV_DEBUG,
@@ -769,7 +789,7 @@ static qboolean wired_gl_async_swap( void ) {
 		s_present.submit = CreateEventW( NULL, FALSE, FALSE, NULL );
 		s_present.done = CreateEventW( NULL, FALSE, FALSE, NULL );
 		if ( s_present.dc && s_present.flush && s_present.submit && s_present.done )
-			s_present.thread = CreateThread( NULL, 0, wired_gl_present_thread, NULL, 0, NULL );
+			s_present.thread = CreateThread( NULL, 0, wired_gl_present_thread, NULL, 0, &s_present.workerId );
 		if ( ri.LogCh && s_module.logChannel >= 0 )
 			ri.LogCh( s_module.logChannel, SEV_INFO, "OpenGL async presentation: %s\n",
 				s_present.thread ? "active" : "unavailable" );
@@ -782,6 +802,7 @@ static qboolean wired_gl_async_swap( void ) {
 	s_present.timing = ri.LogCh && s_module.timingChannel >= 0
 		&& s_module.gpuSpeeds && s_module.gpuSpeeds->integer == 1;
 	s_present.flush();
+	InterlockedExchange( &s_present.completion, WIRED_SWAP_PENDING );
 	if ( !SetEvent( s_present.submit ) ) {
 		s_present.disabled = qtrue;
 		return qfalse;

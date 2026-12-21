@@ -81,3 +81,27 @@ def attach_scheduler(hitches, path, hz):
                                   observed_ready_ms=None if runnable is None else runnable*1000/hz,
                                   **{k: sum(a <= t < b and kind == k for t, kind in events)
                                      for k in ('hard_fault', 'disk_read', 'disk_write')})
+
+
+def swap_stalls(text, log):
+    """Match each WGL worker to its own optional hitch_etw CSV, independent of PresentMon."""
+    workers = {}
+    for row in re.finditer(r'opengl swap stall v1: tid=(\d+) start_qpc=(\d+) end_qpc=(\d+) '
+                           r'hz=(\d+) join_ticks=(\d+)', text):
+        tid, start, end, hz, wait = map(int, row.groups())
+        if not tid or not hz or end <= start:
+            raise ValueError('Invalid swap timing')
+        worker = workers.setdefault(tid, dict(qpc_hz=hz, slowest=[]))
+        if worker['qpc_hz'] != hz:
+            raise ValueError('Inconsistent swap clock')
+        worker['slowest'].append(dict(qpc_start=start, qpc_end=end, swap_ms=(end-start)*1000/hz,
+                                      join_ms=wait*1000/hz))
+    for tid, worker in workers.items():
+        rows = worker['slowest']
+        worker['count'] = len(rows)
+        rows.sort(key=lambda r: -r['swap_ms'])
+        del rows[32:]
+        csv = log.with_suffix(f'.swap-{tid}.csv')
+        if csv.exists():
+            attach_scheduler(worker, csv, worker['qpc_hz'])
+    return workers

@@ -13,6 +13,20 @@ from lib.presentation_motion import aim_fire_schedule, aim_fire_ticks, anchor, s
 
 
 class Evidence(unittest.TestCase):
+    def test_swap_worker_clock(self):
+        from lib.frame_hitches import swap_stalls
+        text = 'opengl swap stall v1: tid=7 start_qpc=100 end_qpc=160 hz=10000 join_ticks=43'
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'run.log'
+            self.assertNotIn('scheduler', swap_stalls(text, log)[7]['slowest'][0])
+            log.with_suffix('.swap-7.csv').write_text('qpc,event\n90,in\n110,out\n140,ready\n150,in\n180,out\n')
+            row = swap_stalls(text, log)[7]['slowest'][0]
+            self.assertEqual((row['swap_ms'], row['join_ms']), (6, 4.3))
+            self.assertEqual(row['scheduler']['off_cpu_ms'], 4)
+            self.assertEqual(row['scheduler']['observed_ready_ms'], 1)
+            with self.assertRaises(ValueError):
+                swap_stalls(text.replace('hz=10000', 'hz=0'), log)
+
     def test_aim_fire_replay(self):
         actions = list(aim_fire_schedule())
         self.assertEqual(sum(dx for _, _, dx in actions), 0)
