@@ -58,6 +58,16 @@ qboolean RalOpenGl_FrontendPlanReceiptExact(
 		&& !memcmp( a, b, sizeof( *a ) );
 }
 
+static qboolean wired_gl_world_material_ready( const renderSubmissionState_t *frontend,
+		qhandle_t handle, qhandle_t *ready ) {
+	if ( handle <= 0 ) return qfalse;
+	qhandle_t *slot = &ready[(unsigned)handle & 255u];
+	if ( *slot == handle ) return qtrue;
+	if ( !MaterialReady( frontend, handle, NULL ) ) return qfalse;
+	*slot = handle;
+	return qtrue;
+}
+
 qboolean RalOpenGl_FrontendPlanBuild(
 		const ralOpenGlCoreReceipt_t *coreReceipt,
 		const renderSubmissionState_t *frontend,
@@ -141,14 +151,17 @@ qboolean RalOpenGl_FrontendPlanBuild(
 			candidate.loweredWorldIndexCount = world.indexCount;
 			candidate.loweredWorldBatchCount = world.batchCount;
 			candidate.patchWorldBatchCount = world.patchBatchCount;
+			/* A sealed frame cannot change a validated material. Cache positive
+			 * results only, and compare the full handle on every hit. */
+			qhandle_t ready[256] = { 0 };
 			for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
 				const renderWorldBatch_t *batch = &world.batches[i];
 				if ( batch->noDraw ) continue;
-				if ( MaterialReady( frontend, batch->baseMaterial, NULL ) )
+				if ( wired_gl_world_material_ready( frontend, batch->baseMaterial, ready ) )
 					candidate.texturedWorldBatchCount++;
 				else candidate.unresolvedCount++;
 				if ( batch->lightmapMaterial > 0 ) {
-					if ( MaterialReady( frontend, batch->lightmapMaterial, NULL ) )
+					if ( wired_gl_world_material_ready( frontend, batch->lightmapMaterial, ready ) )
 						candidate.lightmappedWorldBatchCount++;
 					else candidate.unresolvedCount++;
 				}

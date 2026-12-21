@@ -821,6 +821,7 @@ static ralOpenGlProc_t FakeResolve( const char *name, void *userData ) {
 	if ( !strcmp( name, "glColorMaski" ) ) RETURN_PROC( FakeColorMaski );
 	if ( !strcmp( name, "glBlendEquationi" ) ) RETURN_PROC( FakeBlendEquationi );
 	if ( !strcmp( name, "glCreateBuffers" ) ) RETURN_PROC( FakeCreateBuffers );
+	if ( !strcmp( name, "glNamedBufferData" ) ) RETURN_PROC( FakeNamedBufferStorage );
 	if ( !strcmp( name, "glNamedBufferStorage" ) ) RETURN_PROC( FakeNamedBufferStorage );
 	if ( !strcmp( name, "glNamedBufferSubData" ) ) RETURN_PROC( FakeNamedBufferSubData );
 	if ( !strcmp( name, "glGetNamedBufferSubData" ) ) RETURN_PROC( FakeGetNamedBufferSubData );

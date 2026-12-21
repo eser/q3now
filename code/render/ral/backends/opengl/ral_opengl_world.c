@@ -53,6 +53,7 @@ enum {
 	GL_CLAMP_TO_EDGE_VALUE = 0x812f,
 	GL_BLEND_VALUE = 0x0be2,
 	GL_CULL_FACE_VALUE = 0x0b44,
+	GL_STREAM_DRAW_VALUE = 0x88e0,
 	GL_FRONT_VALUE = 0x0404,
 	GL_BACK_VALUE = 0x0405,
 	GL_CW_VALUE = 0x0900,
@@ -127,6 +128,8 @@ typedef glEnum_t ( RAL_GL_APIENTRY *getErrorFn )( void );
 typedef struct {
 	createBuffersFn CreateBuffers;
 	namedBufferStorageFn NamedBufferStorage;
+	namedBufferStorageFn NamedBufferData;
+	struct wired_gl_geometry *entities, *motion;
 	namedBufferSubDataFn NamedBufferSubData;
 	bindBufferBaseFn BindBufferBase;
 	deleteBuffersFn DeleteBuffers;
@@ -168,7 +171,7 @@ typedef struct {
 
 typedef renderWorldVertex_t effectVertex_t;
 
-typedef struct {
+typedef struct wired_gl_geometry {
 	glName_t vertexBuffer;
 	glName_t indexBuffer;
 	glName_t vao;
@@ -267,6 +270,7 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core,
 } while ( 0 )
 	memset( gl, 0, sizeof( *gl ) );
 	LOAD_GL( CreateBuffers, "glCreateBuffers", createBuffersFn );
+	LOAD_GL( NamedBufferData, "glNamedBufferData", namedBufferStorageFn );
 	LOAD_GL( NamedBufferStorage, "glNamedBufferStorage", namedBufferStorageFn );
 	LOAD_GL( NamedBufferSubData, "glNamedBufferSubData", namedBufferSubDataFn );
 	LOAD_GL( BindBufferBase, "glBindBufferBase", bindBufferBaseFn );
@@ -823,16 +827,16 @@ static qboolean TransientCreate( const worldDispatch_t *gl,
 		transientGeometry_t *out ) {
 	glName_t buffers[2] = { 0u };
 	if ( !vertices || !vertexCount || !indices || !indexCount || !out ) return qfalse;
-	memset( out, 0, sizeof( *out ) );
-	gl->CreateBuffers( 2, buffers );
-	gl->NamedBufferStorage( buffers[0],
-		(glSizePtr_t)( vertexCount * sizeof( *vertices ) ), vertices, 0u );
-	gl->NamedBufferStorage( buffers[1],
-		(glSizePtr_t)( indexCount * sizeof( *indices ) ), indices, 0u );
-	gl->CreateVertexArrays( 1, &out->vao );
-	out->vertexBuffer = buffers[0]; out->indexBuffer = buffers[1];
-	ConfigureVertexArray( gl, out->vao, out->vertexBuffer, out->indexBuffer,
-		(glSize_t)sizeof( *vertices ) );
+	if ( !out->vao ) {
+		gl->CreateBuffers( 2, buffers );
+		gl->CreateVertexArrays( 1, &out->vao );
+		out->vertexBuffer = buffers[0]; out->indexBuffer = buffers[1];
+		ConfigureVertexArray( gl, out->vao, out->vertexBuffer, out->indexBuffer,
+			(glSize_t)sizeof( *vertices ) );
+	}
+	/* Replace the stores without waiting for the preceding draw. */
+	gl->NamedBufferData( out->vertexBuffer, (glSizePtr_t)( vertexCount * sizeof( *vertices ) ), vertices, GL_STREAM_DRAW_VALUE );
+	gl->NamedBufferData( out->indexBuffer, (glSizePtr_t)( indexCount * sizeof( *indices ) ), indices, GL_STREAM_DRAW_VALUE );
 	return qtrue;
 }
 
@@ -946,7 +950,6 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		qboolean twoSided, uint32_t *outIndices, uint32_t *outDraws ) {
 	renderModelSnapshot_t model;
 	effectVertex_t *vertices = NULL;
-	transientGeometry_t geometry;
 	uint32_t frame, oldFrame;
 	float backlerp;
 	qboolean ok = qfalse;
@@ -997,8 +1000,8 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		}
 	}
 	if ( !TransientCreate( gl, vertices, model.vertexCount, model.indices,
-		model.indexCount, &geometry ) ) goto cleanup;
-	gl->BindVertexArray( geometry.vao );
+		model.indexCount, gl->entities ) ) goto cleanup;
+	gl->BindVertexArray( gl->entities->vao );
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
 		if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
 		qhandle_t material = RenderSubmission_EntityBatchMaterial(
@@ -1039,7 +1042,6 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		*outIndices += model.batches[i].indexCount; ( *outDraws )++;
 	}
 	ok = qtrue;
-	TransientDestroy( gl, &geometry );
 cleanup:
 	free( vertices );
 	return ok;
@@ -1089,7 +1091,7 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 		const renderEntityCommand_t *command, const entityMotionState_t *motion, uint32_t *outDraws ) {
 	renderModelSnapshot_t model;
 	motionVertex_t *vertices;
-	glName_t buffers[2] = { 0u }, vao = 0u;
+	transientGeometry_t *stream = gl->motion;
 	const temporalEntityPose_t *previousPose = &motion->previous;
 	uint32_t frame, oldFrame, batches = 0u;
 	if ( !RenderSubmission_ModelSnapshot( frontend, command->entity.hModel, &model ) || !model.ready
@@ -1121,20 +1123,25 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 				+ previousPose->axis[1u * 3u + axis] * local[1]
 				+ previousPose->axis[2u * 3u + axis] * local[2];
 	}
-	gl->CreateBuffers( 2, buffers );
-	gl->NamedBufferStorage( buffers[0], (glSizePtr_t)( model.vertexCount * sizeof( *vertices ) ), vertices, 0u );
-	gl->NamedBufferStorage( buffers[1], (glSizePtr_t)( model.indexCount * sizeof( *model.indices ) ), model.indices, 0u );
-	free( vertices );
-	gl->CreateVertexArrays( 1, &vao );
-	gl->VertexArrayVertexBuffer( vao, 0u, buffers[0], 0, (glSize_t)sizeof( motionVertex_t ) );
-	gl->VertexArrayElementBuffer( vao, buffers[1] );
-	for ( unsigned int attribute = 0u; attribute < 2u; ++attribute ) {
-		gl->EnableVertexArrayAttrib( vao, attribute );
-		gl->VertexArrayAttribBinding( vao, attribute, 0u );
-		gl->VertexArrayAttribFormat( vao, attribute, 3, GL_FLOAT_VALUE, 0u,
-			attribute ? (unsigned int)offsetof( motionVertex_t, previous ) : (unsigned int)offsetof( motionVertex_t, current ) );
+	if ( !stream->vao ) {
+		glName_t buffers[2] = { 0u };
+		gl->CreateBuffers( 2, buffers );
+		stream->vertexBuffer = buffers[0];
+		stream->indexBuffer = buffers[1];
+		gl->CreateVertexArrays( 1, &stream->vao );
+		gl->VertexArrayVertexBuffer( stream->vao, 0u, buffers[0], 0, (glSize_t)sizeof( motionVertex_t ) );
+		gl->VertexArrayElementBuffer( stream->vao, buffers[1] );
+		for ( unsigned int attribute = 0u; attribute < 2u; ++attribute ) {
+			gl->EnableVertexArrayAttrib( stream->vao, attribute );
+			gl->VertexArrayAttribBinding( stream->vao, attribute, 0u );
+			gl->VertexArrayAttribFormat( stream->vao, attribute, 3, GL_FLOAT_VALUE, 0u,
+				attribute ? (unsigned int)offsetof( motionVertex_t, previous ) : (unsigned int)offsetof( motionVertex_t, current ) );
+		}
 	}
-	gl->BindVertexArray( vao );
+	gl->NamedBufferData( stream->vertexBuffer, (glSizePtr_t)( model.vertexCount * sizeof( *vertices ) ), vertices, GL_STREAM_DRAW_VALUE );
+	gl->NamedBufferData( stream->indexBuffer, (glSizePtr_t)( model.indexCount * sizeof( *model.indices ) ), model.indices, GL_STREAM_DRAW_VALUE );
+	free( vertices );
+	gl->BindVertexArray( stream->vao );
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
 		if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
 		const qhandle_t material = RenderSubmission_EntityBatchMaterial( frontend, command, &model.batches[i] );
@@ -1146,8 +1153,6 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 			(const void *)(uintptr_t)( model.batches[i].firstIndex * sizeof( uint32_t ) ) );
 		( *outDraws )++;
 	}
-	gl->DeleteVertexArrays( 1, &vao );
-	gl->DeleteBuffers( 2, buffers );
 	return qtrue;
 }
 
@@ -1160,7 +1165,6 @@ static qboolean DrawPrimitiveEntity( const worldDispatch_t *gl,
 	const refEntity_t *entity;
 	effectVertex_t vertices[8];
 	uint32_t indices[36];
-	transientGeometry_t geometry;
 	uint32_t vertexCount, indexCount;
 	if ( !command ) return qfalse;
 	entity = &command->entity;
@@ -1202,8 +1206,8 @@ static qboolean DrawPrimitiveEntity( const worldDispatch_t *gl,
 		memcpy( indices, box, sizeof( box ) );
 	} else return qfalse;
 	if ( !TransientCreate( gl, vertices, vertexCount, indices, indexCount,
-		&geometry ) ) return qfalse;
-	gl->BindVertexArray( geometry.vao );
+		gl->entities ) ) return qfalse;
+	gl->BindVertexArray( gl->entities->vao );
 	gl->BindTextureUnit( 0u, MaterialTexture( frontend, textures,
 		entity->customShader ) );
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, &s_coverageParams,
@@ -1212,7 +1216,6 @@ static qboolean DrawPrimitiveEntity( const worldDispatch_t *gl,
 		NULL, 1.0f, NULL, NULL );
 	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)indexCount,
 		GL_UNSIGNED_INT_VALUE, NULL );
-	TransientDestroy( gl, &geometry );
 	*outIndices += indexCount; ( *outDraws )++;
 	return qtrue;
 }
@@ -1272,14 +1275,15 @@ static void wired_gl_draw_ui_batch( const worldDispatch_t *gl,
 		glName_t uniformBuffer, glName_t materialUniformBuffer,
 		productDrawUniforms_t *uniforms,
 		const renderSubmissionState_t *frontend, const glName_t *textures,
-		const renderUiPrimitive_t *ui, uint32_t first, uint32_t count, qboolean msdf ) {
-	productBeamParams_t materialParams = { 0 };
-	materialParams.flags[1] = msdf ? 1u : 0u;
+		const renderUiPrimitive_t *ui, uint32_t first, uint32_t count, qboolean msdf, qboolean updateRaster ) {
 	gl->BindTextureUnit( 0u, MaterialTexture( frontend, textures, ui->material ) );
-	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, &materialParams,
-		RENDER_ALPHA_BLEND,
-		0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, wired_gl_vertex_srgb,
-		NULL, 1.0f, NULL, NULL );
+	if ( updateRaster ) {
+		productBeamParams_t materialParams = { 0 };
+		materialParams.flags[1] = msdf ? 1u : 0u;
+		ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, &materialParams,
+			RENDER_ALPHA_BLEND, 0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, wired_gl_vertex_srgb,
+			NULL, 1.0f, NULL, NULL );
+	}
 	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)(6 * count), GL_UNSIGNED_INT_VALUE,
 		(const void *)(uintptr_t)(6u * first * sizeof( uint32_t )) );
 }
@@ -1351,7 +1355,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	const renderUiPrimitive_t *ui = NULL;
 	uint32_t polygonCommandCount = 0u, polyVertexCount = 0u, lightCount = 0u;
 	uint32_t entityCount = 0u, uiCount = 0u;
-	transientGeometry_t uiGeometry = { 0 };
+	transientGeometry_t uiGeometry = { 0 }, entitiesGeometry = { 0 }, motionGeometry = { 0 };
 	glName_t buffers[6] = { 0u }, vaos[3] = { 0u };
 	glName_t uniformBuffer = 0u, materialUniformBuffer = 0u;
 	productDrawUniforms_t uniforms = { 0 };
@@ -1401,6 +1405,8 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			|| plan->frontendFrameDigest != submission->frameDigest
 			|| !frontend->frameSealed || frontend->frameOpen
 			|| !LoadDispatch( core, &gl ) ) return qfalse;
+	gl.entities = &entitiesGeometry;
+	gl.motion = &motionGeometry;
 	if ( distant && ( !RenderSubmission_DistantWorldSubmissionExact(
 			distant, distant ) || distant->backendType != RAL_BACKEND_OPENGL
 			|| distant->frameGeneration != info->generation ) ) return qfalse;
@@ -2070,10 +2076,13 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		memset( uniforms.atmosphereFroxelGrid, 0,
 			sizeof( uniforms.atmosphereFroxelGrid ) );
 	}
+	/* Only MSDF changes the draw blocks between ordinary UI batches. */
+	const renderMaterialSnapshot_t *previousUi = NULL;
 	for ( uint32_t i = 0u; i <= uiCount; ) {
 		if ( preview && i == world.uiPrimitiveInsertionIndex ) {
 			// The display pass has already resolved the scene. Composite the
 			// character between its panel background and foreground widgets.
+			previousUi = NULL;
 			productDrawUniforms_t view = uniforms;
 			if ( !ApplyWorldView( &view, &world ) ) goto cleanup;
 			gl.Viewport( world.viewportX, (glInt_t)info->outputHeight - world.viewportY - (glInt_t)world.viewportHeight,
@@ -2098,6 +2107,8 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			gl.Viewport( 0, 0, (glSize_t)info->outputWidth, (glSize_t)info->outputHeight );
 		}
 		if ( i == uiCount ) break;
+		if ( !i || (preview && i == world.uiPrimitiveInsertionIndex) )
+			gl.BindVertexArray( uiGeometry.vao );
 		/* Preserve alpha order and the preview's position between UI layers. */
 		uint32_t count = 1;
 		while ( count < WIRED_GL_UI_BATCH && count < uiCount - i &&
@@ -2105,10 +2116,10 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 				ui[i + count].material == ui[i].material ) ++count;
 		const renderMaterialSnapshot_t *material = RenderSubmission_MaterialSnapshotView( frontend, ui[i].material );
 		if ( !material ) goto cleanup;
-		if ( !i || (preview && i == world.uiPrimitiveInsertionIndex) )
-			gl.BindVertexArray( uiGeometry.vao );
 		wired_gl_draw_ui_batch( &gl, uniformBuffer, materialUniformBuffer,
-			&uniforms, frontend, textures, &ui[i], i, count, material->msdf );
+			&uniforms, frontend, textures, &ui[i], i, count, material->msdf,
+			!previousUi || previousUi->msdf != material->msdf );
+		previousUi = material;
 		receipt.uiPrimitiveCount += count;
 		receipt.texturedUiPrimitiveCount += count;
 		if ( material->msdf ) receipt.msdfUiPrimitiveCount += count;
@@ -2202,6 +2213,8 @@ cleanup:
 	/* Leave the attachment-1 colour mask open: it is global state, and the next pass clears through it. */
 	if ( info->coverageActive && gl.ColorMaski ) gl.ColorMaski( 1u, 1u, 1u, 1u, 1u );
 	TransientDestroy( &gl, &uiGeometry );
+	TransientDestroy( &gl, &entitiesGeometry );
+	TransientDestroy( &gl, &motionGeometry );
 	free( entityMotionStates );
 	if ( materialUniformBuffer ) gl.DeleteBuffers( 1, &materialUniformBuffer );
 	if ( uniformBuffer ) gl.DeleteBuffers( 1, &uniformBuffer );
