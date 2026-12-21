@@ -36283,7 +36283,14 @@ void vk_end_frame( void )
 
 			// Keep the profiler layout stable across render-only frames. Adjacent
 			// timestamps represent the absence of a cross-submit wait.
-			const qboolean traceSplit = r_vkSplitPresent && r_vkSplitPresent->integer
+			qboolean splitPresent = r_vkSplitPresent && r_vkSplitPresent->integer;
+#ifdef __APPLE__
+			// TASK-280: MoltenVK crashed queuing a drawable with two images
+			// and separate scene/present submits. Keep the same gamma pass
+			// in the scene command buffer for this swapchain generation.
+			if ( vk.swapchain_image_count == 2 ) splitPresent = qfalse;
+#endif
+			const qboolean traceSplit = splitPresent
 				&& r_vkDebugTiming && r_vkDebugTiming->integer && vk_gpu_ts_count + 3 <= VK_GPU_TS_MAX;
 			if ( !vk.cmd->swapchain_image_acquired ) {
 				if ( traceSplit ) {
@@ -36298,7 +36305,7 @@ void vk_end_frame( void )
 			// while MoltenVK still waits for a drawable; the present blit below is
 			// recorded into the per-slot present command buffer, which alone waits
 			// on the acquire (and on this scene submit) in vk_end_frame's submit.
-			if ( r_vkSplitPresent && r_vkSplitPresent->integer && vk.fboActive
+			if ( splitPresent && vk.fboActive
 					&& vk.cmd->swapchain_image_acquired && !vk.cmd->split_active ) {
 				// Preserve the final present_prep query even on long post chains.
 				// The cross-submit interval includes scheduling and drawable waits.

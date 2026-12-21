@@ -60,6 +60,7 @@ def windows(path, seconds):
                         dest.append(samples[f[0], key])
             if frame:
                 yield {
+                    "cpu": float(after[4]) if len(after) > 4 else None,
                     "mhz": freq,
                     "temp": temp,
                     "state": state,
@@ -106,7 +107,9 @@ def describe(group):
 
 
 if __name__ == "__main__":
-    groups = [list(windows(Path(p), int(sys.argv[1]))) for p in sys.argv[2:]]
+    groups = [
+        list(windows(Path(p), int(sys.argv[1]))) for p in sys.argv[2:] if p != "--quiet"
+    ]
     for g in groups:
         if not g:
             raise ValueError("No complete sensor windows")
@@ -117,6 +120,11 @@ if __name__ == "__main__":
                 for _, rows in itertools.groupby(g, key=lambda x: x["minute"])
             ]
         )
+    if "--quiet" in sys.argv:
+        groups = [
+            [x for x in g if x["cpu"] is not None and 0 <= x["cpu"] <= 20]
+            for g in groups
+        ]
     pairs = list(match(groups))
     if not pairs:
         raise ValueError("No matching windows")

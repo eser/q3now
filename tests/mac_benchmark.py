@@ -2,7 +2,9 @@
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 """Private macOS SDL to display measurement. Run from the Ninja build."""
 
+import csv
 import os
+import statistics
 import subprocess
 import sys
 import time
@@ -14,6 +16,31 @@ from metal_ac_trial import run_on_ac
 BIN = Path("task280").resolve()
 POLICY = ["0000", "1000", "1100", "1110", "1111"]
 APIS = ["metal", "vulkan"]
+
+
+def quiet_host(samples):
+    # Discard the first cumulative CPU reading. GPU utilization may be
+    # unavailable (-1), which cannot establish a quiet preflight.
+    return (
+        len(samples) == 5
+        and all(0 <= cpu <= 20 and 0 <= gpu <= 30 for cpu, gpu in samples)
+        and statistics.mean(cpu for cpu, _ in samples) <= 15
+    )
+
+
+def wait_for_quiet_host(sensor, path):
+    if not sensor:
+        raise ValueError("Low-load trials require WIRED_TEST_SENSOR")
+    with path.open("x") as log:
+        for _ in range(50):
+            data = subprocess.check_output(
+                [sensor, "6"], text=True, stderr=subprocess.DEVNULL, timeout=15
+            )
+            print(data, file=log, flush=True)
+            rows = list(csv.DictReader(data.splitlines()))[1:]
+            if quiet_host([(float(row["cpu"]), float(row["gpu"])) for row in rows]):
+                return
+    raise RuntimeError("No quiet preflight in five minutes")
 
 
 def actions(seconds, rates):
@@ -94,11 +121,14 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False)
         "r_shadowModels": 0,
     }
     os.environ.pop("WIRED_TEST_TWO_IMAGES", None)
-    if async_mode == -1:
+    split = int(async_mode in (-2, -3))
+    if async_mode in (-1, -2):
         os.environ["WIRED_TEST_TWO_IMAGES"] = "1"
         async_mode = 0
+    elif async_mode == -3:
+        async_mode = 0
     if api == "vulkan":
-        opts.update(r_asyncPresent=async_mode, r_vkSplitPresent=0, r_presentHz=0)
+        opts.update(r_asyncPresent=async_mode, r_vkSplitPresent=split, r_presentHz=0)
     args = (
         [BIN / "wired.arm64"]
         + [x for k, v in opts.items() for x in ("+set", k, str(v))]
@@ -132,6 +162,14 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False)
                 proc.kill()
 
 
+def mode_for_trial(phase, n):
+    if phase == "guard":
+        return (-2, -3)[n]
+    if n in (1, 2):
+        return {"queue": 2, "images": -1}.get(phase, 0)
+    return 0
+
+
 def matrix(phase):
     if phase in ("spike", "gpu"):
         yield "vulkan", 4, 90, 0, 0
@@ -151,6 +189,9 @@ def matrix(phase):
                     yield api, i, 90, cap, int(phase == "short" and cap == 250)
     elif phase in ("queue", "images"):
         for _ in range(4):
+            yield "vulkan", 4, 90, 250, 0
+    elif phase == "guard":
+        for _ in range(2):
             yield "vulkan", 4, 90, 250, 0
     elif phase == "smoke":
         for api in APIS:
@@ -190,6 +231,8 @@ if __name__ == "__main__":
             path.parent.mkdir(exist_ok=True)
             print(path, flush=True)
             sensor = os.getenv("WIRED_TEST_SENSOR")
+            if os.getenv("WIRED_TEST_QUIET") == "1":
+                wait_for_quiet_host(sensor, path.with_suffix(".preflight"))
             monitor = None
             if sensor:
                 with path.with_suffix(".csv").open("w") as out:
@@ -211,11 +254,7 @@ if __name__ == "__main__":
                         str(seconds),
                         str(cap),
                         str(rates),
-                        str(
-                            {"queue": 2, "images": -1}.get(phase, 0)
-                            if n in (1, 2)
-                            else 0
-                        ),
+                        str(mode_for_trial(phase, n)),
                         str(int(phase == "gpu")),
                     ],
                     path.with_suffix(".power"),
@@ -227,6 +266,10 @@ if __name__ == "__main__":
             if monitor and not path.with_suffix(".csv").stat().st_size:
                 raise RuntimeError("Missing sensor data")
             result = report(path, seconds)
+            if phase == "guard":
+                expected = f"TASK280 images={2 + n} requested=1 split={n}"
+                if expected not in result["meta"]:
+                    raise RuntimeError(f"Expected {expected}, saw {result['meta']}")
             print(result, flush=True)
             if (
                 result["weapons"].keys() != {2}

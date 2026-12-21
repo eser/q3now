@@ -111,6 +111,15 @@ def instrument(name, src):
     if name == "vk.c":
         src = edit(
             src,
+            "if ( !vk.cmd->split_active && vk.cmd->present_fence_pending ) {",
+            r"""static unsigned wired_submit_count;
+        if (++wired_submit_count == 200)
+            fprintf(stderr,"TASK280 images=%u requested=%d split=%d\n",
+                vk.swapchain_image_count, r_vkSplitPresent->integer, vk.cmd->split_active);
+        if ( !vk.cmd->split_active && vk.cmd->present_fence_pending ) {""",
+        )
+        src = edit(
+            src,
             "static void vk_gpu_ts_frame_begin( void )\n{",
             """static uint64_t wired_query_frame[NUM_COMMAND_BUFFERS];
 extern uint64_t wired_gpu_span[500000];

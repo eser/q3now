@@ -1,5 +1,14 @@
 # TASK-280 · Input and presentation latency
 
+## macOS low-load follow-up · December 21, 2026
+
+[Metal System Trace, guarded split presentation and ABBA results](TASK-280-macos-quiet.md)
+cover four 600 s trials and 146 comparable low-load windows per leg.
+The worst full-run frame took 23.977 ms. Metal had lower input latency,
+MoltenVK higher throughput. Keep the four controls and the Windows
+handoff. The Apple two-image guard is independent of the three-image
+benchmark path.
+
 ## macOS stall follow-up · December 21, 2026
 
 [AC ABBA and stall breakdown](TASK-280-macos-stalls.md) shows 106 matched

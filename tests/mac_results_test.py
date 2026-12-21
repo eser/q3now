@@ -126,6 +126,19 @@ class MatchedTrials(unittest.TestCase):
             self.assertFalse(list(match([[a], [invalid]])))
         self.assertFalse(list(match([[a], [b], [dict(a, mhz=990)]])))
 
+    def test_quiet_preflight(self):
+        from mac_benchmark import quiet_host
+
+        self.assertTrue(quiet_host([(12, 9)] * 5))
+        for bad in (
+            [(16, 8)] * 5,
+            [(10, -1)] * 5,
+            [(8, 0)] * 4,
+            [(9, 1)] * 4 + [(26, 1)],
+            [(10, 40)] * 5,
+        ):
+            self.assertFalse(quiet_host(bad))
+
     def test_backend_order(self):
         self.assertEqual(
             list(matrix("matched")),
