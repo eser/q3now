@@ -99,8 +99,28 @@ def async_present_profile(log, frames):
     if not rows or len(rows) * 200 != frames or "OpenGL async swap failed" in log:
         raise ValueError("Incomplete asynchronous OpenGL presentation")
     # The worker runs concurrently. The main thread's join is part of EndFrame.
-    return dict(frames=frames, **{key: sum(map(int, lane)) / (1000 * frames)
-                for key, lane in zip(("swap_ms", "wait_ms"), zip(*rows))})
+    result = dict(frames=frames, **{key: sum(map(int, lane)) / (1000 * frames)
+                  for key, lane in zip(("swap_ms", "wait_ms"), zip(*rows))})
+    # Older renderers report means only. Never treat missing peaks as zero.
+    if "max_swap_us=" in log or "swap_gt4ms=" in log:
+        peaks = re.findall(r"opengl async present v1: frames=200 swap_us=\d+ wait_us=\d+ "
+                           r"max_swap_us=(\d+) max_wait_us=(\d+) swap_gt4ms=(\d+) wait_gt4ms=(\d+)", log)
+        if len(peaks) != len(rows):
+            raise ValueError("Incomplete OpenGL presentation peaks")
+        swap, wait, slow_swap, slow_wait = (list(map(int, lane)) for lane in zip(*peaks))
+        if max(slow_swap + slow_wait) > 200:
+            raise ValueError("Invalid OpenGL presentation count")
+        result.update(max_swap_ms=max(swap) / 1000, max_wait_ms=max(wait) / 1000,
+                      swap_gt4ms=sum(slow_swap), wait_gt4ms=sum(slow_wait))
+    cpu = re.findall(r"frame trace \(200f\): bucket=\d+ count=200 valid=200 "
+                     r"cpu_work_total=(\d+)us scr_end_total=(\d+)us", log)
+    if cpu:
+        if len(cpu) != len(rows):
+            raise ValueError("Incomplete OpenGL CPU timings")
+        work, end = zip(*cpu)
+        result.update(cpu_work_ms=sum(map(int, work)) / (1000 * frames),
+                      end_frame_ms=sum(map(int, end)) / (1000 * frames))
+    return result
 
 
 def capture(args, api, folder):

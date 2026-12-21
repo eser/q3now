@@ -15,6 +15,26 @@ class PassProfileTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 async_present_profile(log, 400)
 
+    def test_async_present_peaks(self):
+        row = "opengl async present v1: frames=200 swap_us=50000 wait_us=6000"
+        a = row + " max_swap_us=5100 max_wait_us=3600 swap_gt4ms=2 wait_gt4ms=0\n"
+        b = row + " max_swap_us=4500 max_wait_us=4090 swap_gt4ms=1 wait_gt4ms=1\n"
+        self.assertEqual(async_present_profile(a + b, 400),
+                         dict(frames=400, swap_ms=0.25, wait_ms=0.03, max_swap_ms=5.1,
+                              max_wait_ms=4.09, swap_gt4ms=3, wait_gt4ms=1))
+        for log in (a + row, a + b.replace("swap_gt4ms=1", "swap_gt4ms=201")):
+            with self.assertRaises(ValueError):
+                async_present_profile(log, 400)
+
+    def test_async_present_cpu(self):
+        row = "opengl async present v1: frames=200 swap_us=50000 wait_us=6000\n"
+        cpu = "frame trace (200f): bucket=1 count=200 valid=200 cpu_work_total=180000us scr_end_total=80000us\n"
+        profile = async_present_profile(row + cpu, 200)
+        self.assertEqual(profile["cpu_work_ms"], 0.9)
+        self.assertEqual(profile["end_frame_ms"], 0.4)
+        with self.assertRaises(ValueError):
+            async_present_profile(row * 2 + cpu, 400)
+
     def test_partial_and_uninstrumented(self):
         self.assertEqual(pass_profile("VK_PASS csm0 120000"), {})
         self.assertEqual(pass_profile("frame intervals v1: bucket=1\nframe intervals v1: bucket=2"), {})

@@ -670,7 +670,9 @@ static struct {
 	BOOL ok;
 	qboolean timing;
 	LARGE_INTEGER duration;
-	uint64_t swapTicks, waitTicks;
+	uint64_t swapTicks, waitTicks, maxSwapTicks, maxWaitTicks;
+	uint64_t frequency;
+	unsigned slowSwaps, slowWaits;
 	unsigned samples;
 	qboolean stopping, pending, disabled;
 } s_present;
@@ -691,6 +693,12 @@ static DWORD WINAPI wired_gl_present_thread( LPVOID arg ) {
 	return 0;
 }
 
+static void wired_gl_reset_present_stats( void ) {
+	s_present.samples = s_present.slowSwaps = s_present.slowWaits = 0;
+	s_present.swapTicks = s_present.waitTicks = 0;
+	s_present.maxSwapTicks = s_present.maxWaitTicks = 0;
+}
+
 static void wired_gl_join_present( void ) {
 	if ( !s_present.pending ) return;
 	LARGE_INTEGER start, end;
@@ -704,19 +712,30 @@ static void wired_gl_join_present( void ) {
 		s_module.imports.GLimp_EndFrame();
 	} else if ( s_present.timing ) {
 		QueryPerformanceCounter( &end );
-		s_present.swapTicks += s_present.duration.QuadPart;
-		s_present.waitTicks += end.QuadPart - start.QuadPart;
+		const uint64_t swap = s_present.duration.QuadPart;
+		const uint64_t wait = end.QuadPart - start.QuadPart;
+		const uint64_t hz = s_present.frequency;
+		s_present.swapTicks += swap;
+		s_present.waitTicks += wait;
+		if ( swap > s_present.maxSwapTicks ) s_present.maxSwapTicks = swap;
+		if ( wait > s_present.maxWaitTicks ) s_present.maxWaitTicks = wait;
+		/* Compare ticks before rounding to microseconds. A slow swap may
+		 * overlap CPU work and cost less than 4 ms on the main thread. */
+		s_present.slowSwaps += swap * 250 > hz;
+		s_present.slowWaits += wait * 250 > hz;
 		if ( ++s_present.samples == 200 ) {
-			LARGE_INTEGER hz;
-			QueryPerformanceFrequency( &hz );
 			ri.LogCh( s_module.timingChannel, SEV_DEBUG,
-				"opengl async present v1: frames=200 swap_us=%llu wait_us=%llu\n",
-				(unsigned long long)( s_present.swapTicks * 1000000 / hz.QuadPart ),
-				(unsigned long long)( s_present.waitTicks * 1000000 / hz.QuadPart ) );
-			s_present.samples = s_present.swapTicks = s_present.waitTicks = 0;
+				"opengl async present v1: frames=200 swap_us=%llu wait_us=%llu "
+				"max_swap_us=%llu max_wait_us=%llu swap_gt4ms=%u wait_gt4ms=%u\n",
+				(unsigned long long)( s_present.swapTicks * 1000000 / hz ),
+				(unsigned long long)( s_present.waitTicks * 1000000 / hz ),
+				(unsigned long long)( s_present.maxSwapTicks * 1000000 / hz ),
+				(unsigned long long)( s_present.maxWaitTicks * 1000000 / hz ),
+				s_present.slowSwaps, s_present.slowWaits );
+			wired_gl_reset_present_stats();
 		}
-	} else {
-		s_present.samples = s_present.swapTicks = s_present.waitTicks = 0;
+	} else if ( s_present.samples ) {
+		wired_gl_reset_present_stats();
 	}
 }
 
@@ -739,6 +758,9 @@ static qboolean wired_gl_async_swap( void ) {
 			|| !ri.Cvar_VariableString || strcmp( ri.Cvar_VariableString( "r_drawBuffer" ), "GL_BACK" )
 			|| ( ri.CL_IsMinimized && ri.CL_IsMinimized() ) ) return qfalse;
 	if ( !s_present.thread ) {
+		LARGE_INTEGER hz;
+		QueryPerformanceFrequency( &hz );
+		s_present.frequency = hz.QuadPart;
 		HMODULE gl = GetModuleHandleA( "opengl32.dll" );
 		HDC (WINAPI *current)(void) = gl ? (HDC (WINAPI *)(void))GetProcAddress( gl, "wglGetCurrentDC" ) : NULL;
 		int (WINAPI *interval)(void) = (int (WINAPI *)(void))ResolveGl( "wglGetSwapIntervalEXT", &s_module );
