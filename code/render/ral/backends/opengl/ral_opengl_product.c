@@ -78,6 +78,7 @@ typedef glEnum_t( RAL_GL_APIENTRY *clientWaitSyncFn )( glSync_t, unsigned int,
 typedef void( RAL_GL_APIENTRY *deleteSyncFn )( glSync_t );
 typedef void( RAL_GL_APIENTRY *genQueriesFn )( glSize_t, glName_t * );
 typedef void( RAL_GL_APIENTRY *deleteQueriesFn )( glSize_t, const glName_t * );
+typedef void( RAL_GL_APIENTRY *wired_gl_query_counter_fn )( glName_t, glEnum_t );
 typedef void( RAL_GL_APIENTRY *beginQueryFn )( glEnum_t, glName_t );
 typedef void( RAL_GL_APIENTRY *endQueryFn )( glEnum_t );
 typedef void( RAL_GL_APIENTRY *getQueryObjectui64vFn )( glName_t, glEnum_t,
@@ -162,6 +163,8 @@ enum {
 	GL_CONDITION_SATISFIED_VALUE		= 0x911c,
 	GL_WAIT_FAILED_VALUE				= 0x911d,
 	GL_TIME_ELAPSED_VALUE				= 0x88bf,
+	GL_TIMESTAMP_VALUE = 0x8e28,
+	GL_QUERY_RESULT_AVAILABLE_VALUE = 0x8867,
 	GL_QUERY_RESULT_VALUE				= 0x8866,
 	GL_QUERY_RESULT_NO_WAIT_VALUE = 0x9194,
 	GL_RGB_VALUE						= 0x1907,
@@ -240,6 +243,7 @@ typedef struct {
 	genQueriesFn GenQueries;
 	deleteQueriesFn DeleteQueries;
 	beginQueryFn BeginQuery;
+	wired_gl_query_counter_fn QueryCounter;
 	endQueryFn EndQuery;
 	getQueryObjectui64vFn GetQueryObjectui64v;
 	pixelStoreiFn		 PixelStorei;
@@ -388,6 +392,8 @@ typedef struct {
 typedef char productLensPushMustMatchStd140[sizeof( productLensPush_t ) == 32u ? 1 : -1];
 typedef char productLensSourceMustMatchStd430[sizeof( productLensSource_t ) == 32u ? 1 : -1];
 
+#define WIRED_GL_TIMER_SLOTS 8u
+
 struct ralOpenGlProduct_s {
 	ralExposureSettings_t exposureSettings;
 	glName_t pointProgram, pointVao, pointFbo, pointTexture, pointBuffers[7];
@@ -470,6 +476,10 @@ struct ralOpenGlProduct_s {
 	uint32_t               skyRadianceSubmittedSliceMask;
 	uint64_t               skyRadianceSubmittedRevision;
 	glName_t               skyTimingQueries[2];
+	glName_t frameTimes[WIRED_GL_TIMER_SLOTS * 2];
+	glInt_t minFilter, magFilter, anisotropy;
+	unsigned timeRead, timeWrite, timeCount, samples;
+	uint64_t elapsedNs;
 	ralSkyGpuTimingState_t skyTimingState[2];
 	uint64_t               skyTimingFrameGeneration[2];
 	uint64_t               skyTimingDurationNanoseconds[2];
@@ -587,6 +597,7 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core, productDispatch_t *gl
 	LOAD_GL( DeleteSync, "glDeleteSync", deleteSyncFn );
 	LOAD_GL( GenQueries, "glGenQueries", genQueriesFn );
 	LOAD_GL( DeleteQueries, "glDeleteQueries", deleteQueriesFn );
+	LOAD_GL( QueryCounter, "glQueryCounter", wired_gl_query_counter_fn );
 	LOAD_GL( BeginQuery, "glBeginQuery", beginQueryFn );
 	LOAD_GL( EndQuery, "glEndQuery", endQueryFn );
 	LOAD_GL( GetQueryObjectui64v, "glGetQueryObjectui64v",
@@ -603,6 +614,15 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core, productDispatch_t *gl
 	LOAD_GL( ClearNamedFramebufferfv, "glClearNamedFramebufferfv", pointClearNamedFramebufferfvFn );
 #undef LOAD_GL
 	return qtrue;
+}
+
+/* Insert the fog and sky entry points after the generated version line.
+ * The shader catalog owns its version and line ending. */
+static glInt_t wired_gl_version_length( const char *text, unsigned length )
+{
+	const char *end = memchr( text, '\n', length );
+	if ( !end || length < 9 || memcmp( text, "#version ", 9 ) ) return 0;
+	return (glInt_t)(end - text + 1);
 }
 
 static glName_t Compile( const productDispatch_t *gl, glEnum_t stage, const unsigned char *source,
@@ -629,7 +649,11 @@ static glName_t Compile( const productDispatch_t *gl, glEnum_t stage, const unsi
 			" vec3 eye=productDraw.atmosphereEyeDensity.xyz;"
 			" vec4 lamp=wiredFog[13].w==float(i)?wiredFog[12]:vec4(0); vec3 transfer=wired_fog_stops(eye,worldPosition-eye,wiredFog[i],wiredFog[i+1],tint.w,lamp,wiredFog[14],wiredFog[15]);"
 			" outColor.rgb=outColor.rgb*transfer.x+((mode==3||mode==4)?vec3(0):tint.rgb*transfer.y+wiredFog[13].rgb*transfer.z);}}";
-		const glInt_t version = (glInt_t)strlen( "#version 460\n" );
+		const glInt_t version = wired_gl_version_length( sourceText, sourceByteCount );
+		if ( !version ) {
+			gl->DeleteShader( shader );
+			return 0u;
+		}
 		const glChar_t *parts[] = { sourceText, prefix, sourceText + version, suffix };
 		const glInt_t lengths[] = { version, sizeof(prefix)-1, sourceLength-version, sizeof(suffix)-1 };
 		gl->ShaderSource( shader, 4, parts, lengths );
@@ -663,7 +687,8 @@ static glName_t wired_gl_cloud_program( const productDispatch_t *gl, glName_t ve
 		"  outColor = vec4(wired_display_visibility(b + a),1.0);\n"
 		"}\n";
 	const char *body = (const char *)ralOpenGlProductSkyMaterialSource;
-	const glInt_t version = (glInt_t)strlen( "#version 460\n" );
+	const glInt_t version = wired_gl_version_length( body, ralOpenGlProductSkyMaterialByteCount );
+	if ( !version ) return 0u;
 	const glChar_t *parts[] = { body, prefix, body + version, suffix };
 	const glInt_t lengths[] = { version, sizeof(prefix)-1,
 		(glInt_t)ralOpenGlProductSkyMaterialByteCount - version, sizeof(suffix)-1 };
@@ -1327,6 +1352,47 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 	return qtrue;
 }
 
+/* Timestamp pairs can enclose the individual GL_TIME_ELAPSED pass timers.
+ * Retire completed pairs without waiting, even after profiling is disabled. */
+uint64_t wired_gl_frame_timer_begin( ralOpenGlProduct_t *p, qboolean enabled )
+{
+	uint64_t block = 0;
+	if ( !enabled && !p->timeCount && !p->samples ) return 0;
+	if ( p->timeCount ) {
+		glUInt64_t ready = 0, start = 0, end = 0;
+		const glName_t *pair = &p->frameTimes[p->timeRead];
+		p->gl.GetQueryObjectui64v( pair[1], GL_QUERY_RESULT_AVAILABLE_VALUE, &ready );
+		if ( ready ) {
+			p->gl.GetQueryObjectui64v( pair[0], GL_QUERY_RESULT_VALUE, &start );
+			p->gl.GetQueryObjectui64v( pair[1], GL_QUERY_RESULT_VALUE, &end );
+			p->timeRead = (p->timeRead + 2) % (WIRED_GL_TIMER_SLOTS * 2);
+			--p->timeCount;
+			if ( end > start ) {
+				p->elapsedNs += end - start;
+				if ( ++p->samples == 200 ) {
+					block = p->elapsedNs;
+					p->elapsedNs = p->samples = 0;
+				}
+			}
+		}
+	}
+	if ( enabled && p->timeCount < WIRED_GL_TIMER_SLOTS ) {
+		if ( !p->frameTimes[0] ) p->gl.GenQueries( WIRED_GL_TIMER_SLOTS * 2, p->frameTimes );
+		if ( p->frameTimes[0] ) p->gl.QueryCounter( p->frameTimes[p->timeWrite], GL_TIMESTAMP_VALUE );
+	} else if ( !enabled && !p->timeCount ) {
+		p->elapsedNs = p->samples = 0;
+	}
+	return block;
+}
+
+void wired_gl_frame_timer_end( ralOpenGlProduct_t *p )
+{
+	if ( !p->frameTimes[0] || p->timeCount == WIRED_GL_TIMER_SLOTS ) return;
+	p->gl.QueryCounter( p->frameTimes[p->timeWrite + 1], GL_TIMESTAMP_VALUE );
+	p->timeWrite = (p->timeWrite + 2) % (WIRED_GL_TIMER_SLOTS * 2);
+	++p->timeCount;
+}
+
 void wired_gl_frame_mark( ralOpenGlProduct_t *product )
 {
 	glSync_t *slot = &product->frameFences[product->nextFrameFence];
@@ -1442,6 +1508,7 @@ void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 		product->gl.DeleteBuffers( WIRED_OPENGL_ATMOSPHERE_BUFFER_COUNT, product->atmosphereBuffers );
 	if ( product->program )
 		product->gl.DeleteProgram( product->program );
+	if ( product->frameTimes[0] ) product->gl.DeleteQueries( WIRED_GL_TIMER_SLOTS * 2, product->frameTimes );
 	if ( product->shadowTimer ) product->gl.DeleteQueries( 1, &product->shadowTimer );
 	if ( product->skyTimingQueries[0] )
 		product->gl.DeleteQueries( 2, product->skyTimingQueries );
@@ -2064,6 +2131,17 @@ static void ReleaseMaterialTexture( ralOpenGlProduct_t *product, productMaterial
 	entry->texture = 0u;
 }
 
+/* Configure the immutable material textures before registration. */
+void wired_gl_texture_sampling( ralOpenGlProduct_t *p, const ralSamplerCreateInfo_t *sampling )
+{
+	const glInt_t nearest = 0x2600, nearestMipNearest = 0x2700, nearestMipLinear = 0x2702;
+	p->magFilter = sampling->magFilter == RAL_FILTER_LINEAR ? GL_LINEAR_VALUE : nearest;
+	p->minFilter = sampling->maxLod > 0 ? p->magFilter :
+		(sampling->mipmapMode == RAL_MIPMAP_LINEAR ? nearestMipLinear : nearestMipNearest)
+			+ (sampling->minFilter == RAL_FILTER_LINEAR);
+	p->anisotropy = (glInt_t)fminf( sampling->maxAnisotropy, p->coreReceipt.caps.maxSamplerAnisotropy );
+}
+
 static qboolean SyncTexture( ralOpenGlProduct_t *product,
 		const renderTextureSnapshot_t *texture, productMaterialEntry_t *entry ) {
 		glName_t candidate = 0u;
@@ -2118,9 +2196,11 @@ static qboolean SyncTexture( ralOpenGlProduct_t *product,
 			GL_RGBA_VALUE, GL_UNSIGNED_BYTE_VALUE, texture->rgba8 );
 		if ( mipLevels > 1u ) product->gl.GenerateTextureMipmap( candidate );
 		product->gl.TextureParameteri( candidate, GL_TEXTURE_MIN_FILTER_VALUE,
-			mipLevels > 1u ? GL_LINEAR_MIPMAP_LINEAR_VALUE : GL_LINEAR_VALUE );
+			mipLevels > 1u ? (product->minFilter ? product->minFilter : GL_LINEAR_MIPMAP_LINEAR_VALUE) : GL_LINEAR_VALUE );
 		product->gl.TextureParameteri( candidate, GL_TEXTURE_MAG_FILTER_VALUE,
-			GL_LINEAR_VALUE );
+			mipLevels > 1u && product->magFilter ? product->magFilter : GL_LINEAR_VALUE );
+		if ( mipLevels > 1u && product->anisotropy > 1 )
+			product->gl.TextureParameteri( candidate, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY */, product->anisotropy );
 		product->gl.TextureParameteri( candidate, GL_TEXTURE_WRAP_S_VALUE,
 			texture->clampToEdge ? GL_CLAMP_TO_EDGE_VALUE : GL_REPEAT_VALUE );
 		product->gl.TextureParameteri( candidate, GL_TEXTURE_WRAP_T_VALUE,
@@ -2170,8 +2250,17 @@ static qboolean SyncMaterialTextures( ralOpenGlProduct_t *product,
 		renderTextureSnapshot_t texture;
 		productMaterialEntry_t *entry = &product->materials[i];
 		if ( !RenderSubmission_TextureSnapshot( frontend,
-				frontend->materials[i].snapshot.handle, &texture )
-				|| !SyncTexture( product, &texture, entry ) ) return qfalse;
+				frontend->materials[i].snapshot.handle, &texture ) ) return qfalse;
+		if ( !texture.rgba8 && frontend->materials[i].snapshot.noDraw ) {
+			/* Non-drawing volumes still occupy a material index. */
+			if ( entry->texture ) {
+				ReleaseMaterialTexture( product, entry );
+				memset( entry, 0, sizeof( *entry ) );
+			}
+			product->materialTextureNames[i] = 0;
+			continue;
+		}
+		if ( !SyncTexture( product, &texture, entry ) ) return qfalse;
 		if ( product->cookedMaterialReady[i]
 				&& product->cookedMaterialTextureNames[i] != entry->texture )
 			return qfalse;

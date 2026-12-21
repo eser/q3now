@@ -70,6 +70,9 @@ qboolean RalOpenGl_ProductCreate( ralOpenGlCore_t *core,
 	const ralOpenGlCoreReceipt_t *coreReceipt, uint64_t generation,
 	ralOpenGlProduct_t **outProduct );
 int wired_gl_frame_backlog( ralOpenGlProduct_t *product );
+uint64_t wired_gl_frame_timer_begin( ralOpenGlProduct_t *product, qboolean enabled );
+void wired_gl_frame_timer_end( ralOpenGlProduct_t *product );
+void wired_gl_texture_sampling( ralOpenGlProduct_t *product, const ralSamplerCreateInfo_t *sampling );
 void wired_gl_frame_mark( ralOpenGlProduct_t *product );
 void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product );
 qboolean RalOpenGl_ProductSetOutputExtent( ralOpenGlProduct_t *product,

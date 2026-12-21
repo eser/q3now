@@ -92,7 +92,7 @@ def capture(args, api, folder):
     log = (folder / "log").read_text(errors="replace")
     if "maps/arena7.bsp" not in log or not re.search(r"1224 -204 -183 168 0\s*$", log, re.M):
         raise ValueError("Unexpected map or camera")
-    if api != "opengl" and (len(rows) != args.frames // 200 or any(n <= 0 or ms <= 0 for n, ms in rows)):
+    if len(rows) != args.frames // 200 or any(n <= 0 or ms <= 0 for n, ms in rows):
         raise ValueError(f"Incomplete GPU timing in {folder}")
     samples = sum(n for n, _ in rows)
     return dict(fps=fps, gpu_samples=samples,

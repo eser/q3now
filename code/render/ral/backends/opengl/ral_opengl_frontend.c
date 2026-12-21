@@ -127,6 +127,7 @@ qboolean RalOpenGl_FrontendPlanBuild(
 	candidate.submittedPolygonCount = submission->polygonCount;
 	candidate.submittedLightCount = submission->lightCount;
 	for ( uint32_t i = 0u; i < frontend->materialCount; ++i ) {
+		if ( frontend->materials[i].snapshot.noDraw && !frontend->materials[i].snapshot.rgba8 ) continue;
 		if ( frontend->materials[i].snapshot.ready != qtrue
 				|| !frontend->materials[i].snapshot.rgba8 ) candidate.unresolvedCount++;
 		else candidate.loweredMaterialCount++;
@@ -143,6 +144,7 @@ qboolean RalOpenGl_FrontendPlanBuild(
 			candidate.patchWorldBatchCount = world.patchBatchCount;
 			for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
 				const renderWorldBatch_t *batch = &world.batches[i];
+				if ( batch->noDraw ) continue;
 				if ( MaterialReady( frontend, batch->baseMaterial, NULL ) )
 					candidate.texturedWorldBatchCount++;
 				else candidate.unresolvedCount++;

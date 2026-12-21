@@ -5,6 +5,7 @@
 #include "../../core/ral_ui_policy.h"
 #include "ral_opengl_module.h"
 #include "render_pbr_control.h"
+#include "render_texture_sampling.h"
 #include "render_dynamic_light_control.h"
 #include "ral_opengl_lighting.h"
 #include "maps/map_format_registry.h"
@@ -17,6 +18,7 @@
 #include "render_world_material_usage.h"
 #include "render_material_runtime_owner.h"
 #include "render_lighting_sidecar.h"
+#include "render_submission_lighting.h"
 #include "render_material_script.h"
 #include "render_local_fog.h"
 #include "tr_public.h"
@@ -78,6 +80,8 @@ typedef struct {
 	cvar_t *aerialHaze;
 	cvar_t aerialHazeFallback;
 	cvar_t *shaderTimeOverride;
+	cvar_t *gpuSpeeds, *ambientScale, *directedScale;
+	int timingChannel;
 	cvar_t *lightmapBoost;
 	cvar_t lightmapBoostFallback;
 	cvar_t *skyPhysicalBlend;
@@ -381,6 +385,13 @@ static qhandle_t RegisterImageSource( renderAssetKind_t kind, const char *name, 
 	 * fallback; every other unresolved authored name remains a hard failure. */
 	if ( name && ( name[0] == '*' || !strcmp( name, "noshader" ) ) )
 		return RenderSubmission_RegisterMaterialImage( &s_module.frontend, kind, name, qtrue, white, 1u, 1u );
+	/* Stage-less fog volumes carry material metadata without a drawable
+	 * image. Keep the authored identity for the shared BSP fog loader. */
+	if ( scripted.noDraw && !scripted.stageCount ) {
+		handle = RenderSubmission_RegisterMaterialImage( &s_module.frontend,
+			kind, name, clamp, NULL, 0u, 0u );
+		return ApplyScriptedMaterial( kind, &scripted, handle ) ? handle : 0;
+	}
 	if ( scripted.skyBoxPrefix[0] ) {
 		if ( !wired_sky_atlas_decode( &ri, scripted.skyBoxPrefix, &pixels,
 				&width, &height ) ) return 0;
@@ -793,6 +804,16 @@ static qboolean InitializeOwners( void )
 		LogFailure( "product-create" );
 		goto fail;
 	}
+	if ( ri.Cvar_Get ) {
+		const int flags = CVAR_ARCHIVE | CVAR_NODEFAULT | CVAR_LATCH;
+		cvar_t *mode = ri.Cvar_Get( "r_textureMode", WIRED_TEXTURE_MODE_DEFAULT, flags );
+		cvar_t *enable = ri.Cvar_Get( "r_ext_texture_filter_anisotropic", "1", flags );
+		cvar_t *limit = ri.Cvar_Get( "r_ext_max_anisotropy", WIRED_TEXTURE_ANISOTROPY_DEFAULT, flags );
+		ralSamplerCreateInfo_t sampling;
+		if ( mode && enable && limit && wired_texture_sampling_policy( mode->string,
+				enable->integer ? qtrue : qfalse, limit->value, &sampling ) )
+			wired_gl_texture_sampling( s_module.product, &sampling );
+	}
 	if ( !RalOpenGl_ProductSetOutputExtent( s_module.product, (uint32_t)s_module.config.vidWidth,
 											(uint32_t)s_module.config.vidHeight ) ) {
 		LogFailure( "product-output-extent" );
@@ -908,6 +929,11 @@ static void BeginRegistration( glconfig_t *config )
 				"Aerial-perspective tint of analytic weather media by sky radiance (0 = flat media colour)." );
 			if ( ri.Cvar_SetGroup ) ri.Cvar_SetGroup( s_module.aerialHaze, CVG_RENDERER );
 		}
+	}
+	if ( ri.Cvar_Get ) {
+		s_module.gpuSpeeds = ri.Cvar_Get( "r_gpuSpeeds", "0", CVAR_CHEAT );
+		s_module.ambientScale = ri.Cvar_Get( "r_ambientScale", "0.6", CVAR_CHEAT );
+		s_module.directedScale = ri.Cvar_Get( "r_directedScale", "1", CVAR_CHEAT );
 	}
 	if ( !s_module.shaderTimeOverride && ri.Cvar_Get )
 		s_module.shaderTimeOverride = ri.Cvar_Get( "r_pinShaderTime", "0", CVAR_CHEAT | CVAR_TEMP );
@@ -1110,6 +1136,8 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		s_module.frameOpen = qfalse; s_module.currentFrameGeneration = 0u;
 		LogFailure( "exposure-state" ); return;
 	}
+	const qboolean timing = s_module.gpuSpeeds && s_module.gpuSpeeds->integer == 1;
+	const uint64_t block = wired_gl_frame_timer_begin( s_module.product, timing );
 	if ( !RalOpenGl_ProductRender( s_module.product, &s_module.frontend, &receipt.frontend, receipt.frameGeneration,
 								   &receipt.product ) ) {
 		s_module.frameOpen				= qfalse;
@@ -1117,6 +1145,10 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		LogFailure( "product-render" );
 		return;
 	}
+	if ( timing ) wired_gl_frame_timer_end( s_module.product );
+	if ( block && s_module.timingChannel >= 0 )
+		s_module.imports.LogCh( s_module.timingChannel, SEV_DEBUG,
+			"opengl gpu timeline v1: frames=200 execution_ns=%llu\n", (unsigned long long)block );
 	receipt.atmosphere = receipt.product.atmosphere;
 	if ( !CompleteScreenshot() ) {
 		s_module.frameOpen				= qfalse;
@@ -1258,6 +1290,13 @@ static qboolean PrepareEntity( const refEntity_t *entity, refEntity_t *outSubmit
 		outSubmitted->customShader = s_module.defaultMaterial;
 	return qtrue;
 }
+static void wired_gl_sample_model_lighting( uint32_t index )
+{
+	wired_sample_model_lighting( &s_module.frontend, index,
+		s_module.ambientScale ? s_module.ambientScale->value : 0.6f,
+		s_module.directedScale ? s_module.directedScale->value : 1.0f );
+}
+
 static void AddEntity( const refEntity_t *entity, qboolean shaderTime )
 {
 	refEntity_t submitted;
@@ -1267,8 +1306,10 @@ static void AddEntity( const refEntity_t *entity, qboolean shaderTime )
 		return;
 	if ( submitted.characterSkin && s_module.imports.GetCharacterSkin )
 		skin = s_module.imports.GetCharacterSkin( submitted.characterSkin );
+	const uint32_t index = s_module.frontend.entityCount;
 	if ( !RenderSubmission_AddEntitySkinned( &s_module.frontend, &submitted, NULL, skin ) )
 		LogFailure( "entity" );
+	else wired_gl_sample_model_lighting( index );
 }
 static void AddEntityTemporal( const refEntity_t *entity, const refEntityMotion_t *motion )
 {
@@ -1280,8 +1321,10 @@ static void AddEntityTemporal( const refEntity_t *entity, const refEntityMotion_
 		return;
 	if ( submitted.characterSkin && s_module.imports.GetCharacterSkin )
 		skin = s_module.imports.GetCharacterSkin( submitted.characterSkin );
+	const uint32_t index = s_module.frontend.entityCount;
 	if ( !RenderSubmission_AddEntitySkinned( &s_module.frontend, &submitted, motion, skin ) )
 		LogFailure( "temporal-entity" );
+	else wired_gl_sample_model_lighting( index );
 }
 static void AddPoly( qhandle_t shader, int vertices, const polyVert_t *data, int count )
 {
@@ -1700,8 +1743,10 @@ Q_EXPORT refexport_t *QDECL GetRefAPI( int apiVersion, refimport_t *imports )
 	s_module.nextGeneration	   = s_module.moduleGeneration;
 	s_module.logChannel		   = -1;
 	s_module.receiptLogChannel = -1;
+	s_module.timingChannel = -1;
 	if ( imports->GetLogChannel && imports->LogCh ) {
 		s_module.logChannel		   = imports->GetLogChannel( "renderer.init" );
+		s_module.timingChannel = imports->GetLogChannel( "renderer.timing" );
 		s_module.receiptLogChannel = imports->GetLogChannel( "renderer.receipt" );
 	}
 	FillExports( &s_module.exports );

@@ -137,6 +137,8 @@ def native(args, api, out, settings, actions):
         commands = [f"set {k} {settings.pop(k)}" for k in (
             "con_notifytime", "g_minplayers", "g_autoBots", "g_gameflags", "cg_drawHUD",
             "cg_drawGun", "cg_fov", "fixedtime", "sv_cheats", "com_maxfps")]
+        if lighting and api == "vulkan":
+            commands.extend(["log renderer.init info", "log renderer.vk info", "gfxinfo"])
         if api == "vulkan" and args.vk_split is not None:
             commands.append(f"set r_vkSplitPresent {args.vk_split}")
         commands.extend(["set attract_enabled 0", "map arena7" if lighting else "map arena17", "waitForMap", "wait 180"])
@@ -160,7 +162,8 @@ def native(args, api, out, settings, actions):
         (out / "frame.png").write_bytes((base / "screenshots/bench.png").read_bytes())
     text = log.read_text(errors="replace")
     if api == "opengl":
-        rows = []  # This backend does not publish Vulkan timestamp blocks.
+        rows = [(200, int(ns) / 200e6) for ns in re.findall(
+            r"opengl gpu timeline v1: frames=200 execution_ns=(\d+)", text)]
     elif api == "metal":
         rows = [(int(n), int(ns) / int(n) / 1e6) for n, ns in re.findall(
             r"metal gpu timeline v1: frames=200 samples=(\d+) .*?execution_ns=(\d+)", text) if int(n)]

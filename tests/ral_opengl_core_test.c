@@ -74,6 +74,7 @@ static void FakeGetIntegerv( fakeEnum_t name, fakeInt_t *out ) {
 	case 0x821C: *out = s_gl.minor; break;
 	case 0x9126: *out = s_gl.profile; break;
 	case 0x8CDF: *out = 8; break;
+	case 0x84ff: *out = 16; break;
 	case 0x0D33: *out = 16384; break;
 	case 0x8073: *out = 2048; break;
 	case 0x88FF: *out = 2048; break;

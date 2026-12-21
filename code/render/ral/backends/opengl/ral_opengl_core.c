@@ -40,6 +40,7 @@ enum {
 	GL_CONTEXT_CORE_PROFILE_BIT_VALUE = 0x00000001,
 	GL_MAX_COLOR_ATTACHMENTS_VALUE = 0x8CDF,
 	GL_MAX_TEXTURE_SIZE_VALUE = 0x0D33,
+	GL_MAX_TEXTURE_MAX_ANISOTROPY_VALUE = 0x84FF,
 	GL_MAX_3D_TEXTURE_SIZE_VALUE = 0x8073,
 	GL_MAX_ARRAY_TEXTURE_LAYERS_VALUE = 0x88FF,
 	GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS_VALUE = 0x90EB,
@@ -190,7 +191,9 @@ static qboolean BuildCaps( ralOpenGlCore_t *core ) {
 	caps.maxBindlessTextures = 64u;
 	caps.maxPushConstantSize = 256u;
 	caps.maxStorageBufferRange = UINT64_C(134217728);
-	caps.maxSamplerAnisotropy = 1.0f;
+	if ( !QueryPositive( &core->gl, GL_MAX_TEXTURE_MAX_ANISOTROPY_VALUE, &value ) )
+		return qfalse;
+	caps.maxSamplerAnisotropy = (float)value;
 	caps.independentBlend = qtrue;
 	caps.textureCompressionBC = qtrue;
 	caps.offscreenPresentation = qtrue;

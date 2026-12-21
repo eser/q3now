@@ -235,6 +235,7 @@ static void FakeGetIntegerv( fakeEnum_t name, fakeInt_t *out ) {
 	case 0x821c: *out = 6; break;
 	case 0x9126: *out = 1; break;
 	case 0x8cdf: *out = 8; break;
+	case 0x84ff: *out = 16; break;
 	case 0x0d33: *out = 16384; break;
 	case 0x8073: *out = 2048; break;
 	case 0x88ff: *out = 2048; break;
@@ -730,6 +731,11 @@ static void FakeDeleteSync( void *sync ) {
 	for ( unsigned i = 1; i <= s_fenceIndex; ++i )
 		if ( sync == &s_fences[i] ) s_fences[i].deleted = qtrue;
 }
+static fakeUInt64_t wired_test_stamp[8192], wired_test_clock;
+static void wired_test_counter( fakeName_t query, fakeEnum_t target ) {
+	if ( !query || query >= 8192 || target != 0x8e28u ) s_gl.error = 0x0501;
+	else wired_test_stamp[query] = (wired_test_clock += 1000);
+}
 static void FakeBeginQuery( fakeEnum_t target, fakeName_t query ) {
 	if ( target != 0x88bfu || !query || s_gl.activeTimeElapsedQuery )
 		s_gl.error = 0x0501;
@@ -745,6 +751,10 @@ static void FakeEndQuery( fakeEnum_t target ) {
 }
 static void FakeGetQueryObjectui64v( fakeName_t query, fakeEnum_t name,
 		fakeUInt64_t *value ) {
+	if ( query < 8192 && wired_test_stamp[query] && value ) {
+		*value = name == 0x8867u ? 1 : wired_test_stamp[query];
+		return;
+	}
 	if ( !query || name != 0x8866u || !value ) s_gl.error = 0x0501;
 	else {
 		*value = 250000u;
@@ -882,6 +892,7 @@ static ralOpenGlProc_t FakeResolve( const char *name, void *userData ) {
 	if ( !strcmp( name, "glDeleteSync" ) ) RETURN_PROC( FakeDeleteSync );
 	if ( !strcmp( name, "glGenQueries" ) ) RETURN_PROC( FakeCreateNames );
 	if ( !strcmp( name, "glDeleteQueries" ) ) RETURN_PROC( FakeDeleteNames );
+	if ( !strcmp( name, "glQueryCounter" ) ) RETURN_PROC( wired_test_counter );
 	if ( !strcmp( name, "glBeginQuery" ) ) RETURN_PROC( FakeBeginQuery );
 	if ( !strcmp( name, "glEndQuery" ) ) RETURN_PROC( FakeEndQuery );
 	if ( !strcmp( name, "glGetQueryObjectui64v" ) )
@@ -924,6 +935,10 @@ static int CheckAtmosphereAllocationLifecycle( ralOpenGlCore_t *core,
 	const byte pixel[4] = {0, 255, 0, 255};
 	CHECK( RenderSubmission_RegisterMaterialImage( &frontend, RENDER_ASSET_MATERIAL,
 		"textures/green", qtrue, pixel, 1, 1 ) > 0 );
+	/* A stage-less fog volume owns a material slot but no texture. */
+	const qhandle_t volume = RenderSubmission_RegisterMaterialImage( &frontend,
+		RENDER_ASSET_MATERIAL, "textures/test/fog", qtrue, NULL, 0, 0 );
+	CHECK( volume && RenderSubmission_SetMaterialNoDraw( &frontend, volume, qtrue ) );
 	CHECK( RenderSubmission_LoadWorld( &frontend, map, 0 ) );
 	CHECK( Ral_AtmosphereConformanceFixture( RAL_ATMOSPHERE_FIXTURE_FOG, &fixture ) );
 	view.width = 1280; view.height = 720; view.fov_x = 90; view.fov_y = 70;
@@ -1340,6 +1355,12 @@ int main( void ) {
 		s_gl.textureUploadCount = 0u;
 	}
 	CHECK( RalOpenGl_ProductCreate( coreOwner, &core, 72u, &product ) );
+	for ( unsigned i = 0; i < 200; ++i ) {
+		CHECK( wired_gl_frame_timer_begin( product, qtrue ) == 0 );
+		wired_gl_frame_timer_end( product );
+	}
+	CHECK( wired_gl_frame_timer_begin( product, qfalse ) == 200000 );
+	CHECK( wired_gl_frame_timer_begin( product, qfalse ) == 0 );
 	CHECK( RalOpenGl_ProductSetDirectionalLighting( product, &lightingReceipt ) );
 	CHECK( RalOpenGl_ProductSetOutputExtent( product, 2u, 2u )
 		&& RalOpenGl_ProductReadbackRgb( product, readback,

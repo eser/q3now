@@ -934,6 +934,10 @@ static qboolean EntityBatchWritesMotion( const renderSubmissionState_t *frontend
 		&& RenderTemporal_EntityBatchWritesMotion( frontend, material, motion->rotated ) ? qtrue : qfalse;
 }
 
+/* Negative emission.w selects the product shader's vertex sRGB decode.
+ * Both authored UI colours and legacy grid bytes need this transfer. */
+static const float wired_gl_vertex_srgb[4] = { 0, 0, 0, -1 };
+
 static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		glName_t uniformBuffer, glName_t materialUniformBuffer,
 		productDrawUniforms_t *uniforms,
@@ -965,6 +969,7 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		}
 		if ( !any ) return qtrue;   /* nothing of this entity in this phase: no geometry */
 	}
+	const qboolean grid = command->legacyLightGrid && model.format == RENDER_MODEL_MD3;
 	vertices = calloc( model.vertexCount, sizeof( *vertices ) );
 	if ( !vertices ) return qfalse;
 	for ( uint32_t i = 0u; i < model.vertexCount; ++i ) {
@@ -978,6 +983,18 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		 * generator input, applied per batch below. */
 		if ( model.colors ) memcpy( vertices[i].color, model.colors[i].rgba, sizeof( vertices[i].color ) );
 		else memset( vertices[i].color, 255, sizeof( vertices[i].color ) );
+		if ( grid ) {
+			/* Match the legacy vertex calculation: backfaces retain ambient.
+			 * Interpolate the quantized bytes before decoding in the fragment. */
+			const ralIrradianceEntitySampleReceipt_t *light = &command->localIrradiance;
+			for ( int c = 0; c < 3; ++c ) {
+				float directed = 0;
+				for ( int axis = 0; axis < 3; ++axis )
+					directed += vertices[i].normal[axis] * light->blendedCoefficientsQ16[axis + 1][c];
+				const float value = (light->blendedCoefficientsQ16[0][c] + fmaxf( 0, directed )) / RAL_LIGHT_Q16_ONE;
+				vertices[i].color[c] = (byte)(255 * fminf( 1, fmaxf( 0, value ) ));
+			}
+		}
 	}
 	if ( !TransientCreate( gl, vertices, model.vertexCount, model.indices,
 		model.indexCount, &geometry ) ) goto cleanup;
@@ -1001,7 +1018,8 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms,
 			EntityBatchWritesMotion( frontend, material, motion ) ? NULL : &s_coverageParams,
 			raster.alphaMode,
-			raster.alphaCutoff, raster.depthWrite, 0.0f, qfalse, command, NULL, NULL, NULL,
+			raster.alphaCutoff, raster.depthWrite, 0.0f, qfalse, grid ? NULL : command,
+			NULL, NULL, grid ? wired_gl_vertex_srgb : NULL,
 			NULL, 1.0f, entityColor, count ? &direct : NULL );
 		const renderModelBatch_t *batch = &model.batches[i];
 		const qboolean maps = wired_model_uses_maps( &model, &command->entity, batch, material );
@@ -1260,7 +1278,7 @@ static void wired_gl_draw_ui_batch( const worldDispatch_t *gl,
 	gl->BindTextureUnit( 0u, MaterialTexture( frontend, textures, ui->material ) );
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, &materialParams,
 		RENDER_ALPHA_BLEND,
-		0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, NULL,
+		0.5f, qfalse, 0.0f, qfalse, NULL, NULL, NULL, wired_gl_vertex_srgb,
 		NULL, 1.0f, NULL, NULL );
 	gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)(6 * count), GL_UNSIGNED_INT_VALUE,
 		(const void *)(uintptr_t)(6u * first * sizeof( uint32_t )) );
@@ -2131,7 +2149,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	receipt.generation = info->generation;
 	receipt.frontendFrameDigest = plan->frontendFrameDigest;
 	receipt.loweringDigest = plan->loweringDigest;
-	receipt.uploadedMaterialCount = frontend->materialCount;
+	receipt.uploadedMaterialCount = frontend->resolvedMaterialCount;
 	receipt.uploadedWorldVertexCount = world.vertexCount;
 	receipt.uploadedWorldIndexCount = world.indexCount;
 	receipt.worldDrawCount = world.batchCount - culledWorld;
