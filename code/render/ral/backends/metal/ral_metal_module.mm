@@ -1126,6 +1126,12 @@ static void SubmitScene( const refdef_t *refdef, int worldIndex ) {
 	if ( !s_module.frameOpen ) return;
 	if ( !RenderSubmission_RenderScene( &s_module.frontend, refdef, worldIndex ) )
 		MarkFailed( "frontend-scene" );
+	else if ( refdef->rdflags & WIRED_RDF_SUBVIEW ) {
+		const uint64_t acquire = NextGeneration();
+		if ( !wired_metal_encode_subview( s_module.presentation, &s_module.coreReceipt,
+				&s_module.presentationReceipt, &s_module.frontend, acquire, NextGeneration() ) )
+			MarkFailed( "subview" );
+	}
 }
 static void SubmitColor( const float *color ) {
 	if ( !RenderSubmission_SetColor( &s_module.frontend, color ) )

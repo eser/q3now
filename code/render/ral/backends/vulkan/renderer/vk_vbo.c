@@ -79,7 +79,14 @@ typedef struct vbo_s {
 
 static vbo_t world_vbo;
 
+// Attribute addresses belong to the world buffer even when a shader is shared.
+typedef struct {
+	uint32_t color[NUM_TEXTURE_BUNDLES];
+	uint32_t uv[NUM_TEXTURE_BUNDLES];
+} wired_stage_offsets_t;
+
 typedef struct vboShaderWorldState_s {
+	wired_stage_offsets_t *attributes;
 	qboolean isStaticShader;
 	int      svarsSize;
 	int      iboOffset;
@@ -140,6 +147,15 @@ static void VBO_CaptureWorld( int worldIndex )
 		shader_t *shader = tr.shaders[i];
 		vboShaderWorldState_t *state = &slot->shaders[i];
 		if ( !shader ) { memset( state, 0, sizeof( *state ) ); continue; }
+		state->attributes = NULL;
+		if ( shader->isStaticShader && shader->numUnfoggedPasses > 0 ) {
+			state->attributes = R_WorldLevelAlloc( shader->numUnfoggedPasses * sizeof( *state->attributes ) );
+			for ( int j = 0; j < shader->numUnfoggedPasses; ++j ) {
+				wired_stage_offsets_t *a = &state->attributes[j];
+				memcpy( a->color, shader->stages[j]->rgb_offset, sizeof( a->color ) );
+				memcpy( a->uv, shader->stages[j]->tex_offset, sizeof( a->uv ) );
+			}
+		}
 		state->isStaticShader = shader->isStaticShader;
 		state->svarsSize = shader->svarsSize;
 		state->iboOffset = shader->iboOffset;
@@ -177,6 +193,13 @@ void VBO_SelectWorld( int worldIndex )
 		shader_t *shader = tr.shaders[i];
 		const vboShaderWorldState_t *state = &slot->shaders[i];
 		if ( !shader ) continue;
+		if ( state->attributes ) {
+			for ( int j = 0; j < shader->numUnfoggedPasses; ++j ) {
+				const wired_stage_offsets_t *a = &state->attributes[j];
+				memcpy( shader->stages[j]->rgb_offset, a->color, sizeof( a->color ) );
+				memcpy( shader->stages[j]->tex_offset, a->uv, sizeof( a->uv ) );
+			}
+		}
 		shader->isStaticShader = state->isStaticShader;
 		shader->svarsSize = state->svarsSize;
 		shader->iboOffset = state->iboOffset;

@@ -254,6 +254,7 @@ void SCR_UpdateScreen( void ) {
 		}
 		wired_client_render_end();
 		CL_ProfileTelemetry_AfterEndFrame( &re );
+		wired_finish_view_frame();
 	}
 
 	scr_updateActive = qfalse;

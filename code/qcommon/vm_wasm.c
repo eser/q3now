@@ -334,7 +334,7 @@ int32_t VM_CallWasm( vm_t *vm, int nargs, int32_t *args )
 		COM_ERROR( LOG_CH(ch_system), "WASM: %s trap: %s\n",
 		            vm->name, exception ? exception : "unknown error" );
 		wasm_runtime_clear_exception( inst );
-		vm->wasmExecEnv = NULL;
+		// VM_WasmDropInstance owns the execution environment even after a trap.
 		Com_Terminate( TERM_CLIENT_DROP, "WASM: %s trap", vm->name );
 		return 0;
 	}

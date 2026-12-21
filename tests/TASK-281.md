@@ -241,3 +241,113 @@ this Mac. Both legacy variants rejected image type 78 in gfx/misc/sun.tga
 before map load. Repeat the rotation test on supported OpenGL and WebGPU
 hosts. Remote reconnect stress, failed loads, game switches and sanitizer
 coverage remain open.
+
+## TASK-281.5–10 · Local viewer prototype, December 22, 2026
+
+A mod is an application package. Launches have separate mutable state even
+when they load the same package. The current prototype exercises two WASM
+instances in one integrated session. It supports one additional drawing
+peer. The host still owns the local server, shared HUD and map lifetime.
+Closing the peer keeps the host alive. Changing the host level retires the
+viewer. Native DLLs with shared module globals cannot start a second view.
+
+### Controls and compositor contract
+
+In an active local game with a free slot use `spawn_view_client` for a
+second player or `view_demo name` for a recording in the current profile.
+Use `close_view_client` to release the peer. `focus_view_client 0` and
+`focus_view_client 1` select the input owner. `cl_soundSource focus` follows
+input by default. A numeric slot pins the listener while that slot is live.
+The test runs without an audio device and checks selection only.
+
+The existing `world_main.wui` declaration with `type viewport` and
+`id "main_scene_full"` defines the desktop bounds. The compositor resolves
+the additional provider by slot suffix and verifies VM ownership. Mod code
+cannot choose a sibling VM by supplying a window title. Split mode is the
+default. `view_window 1` enters the two-surface prototype. Click a surface
+to raise and focus it, drag the title bar to move it or the bottom right
+corner to resize it. `view_window 2` makes the viewer modal.
+`view_window 0` returns to split mode. Menus and the console take precedence.
+The game mode owns pause policy. No automatic pause occurs on focus change.
+
+The proposed general .wui surface declaration carries provider ID, title,
+initial normalized rectangle, modal parent and input region. Wired owns
+z-order and pointer capture. Publish complete layouts at frame boundaries,
+retire referenced worlds after EndFrame and redraw live surfaces on every
+frame. Persistent per-window textures, dirty regions and independent frame
+callbacks remain future work. The prototype draws directly into viewport
+rectangles and uses one shared HUD.
+
+### Reproduction
+
+Run on an arm64 macOS build with installed content and a matching AOT
+module. Use the existing png2raw tool. The test fixture links a private
+interpreter module with a trap in a reserved viewport call. No installed
+content changes.
+
+```sh
+ninja -C build wired.arm64 wired_metal_arm64.dylib wired_vulkan_arm64.dylib gamecl_wasm
+(cd build && python3 ../tests/client-view-trap.py &&
+ WIRED_TEST_VIEWS=1 WIRED_TEST_CLIENT_ONLY=1 WIRED_TEST_OUT=views python3 ../tests/mac_probe_build.py)
+export WIRED_BUILD_ROOT="$PWD/build" WIRED_CONTENT_ROOT="$HOME/wired/q3now-preview"
+export WIRED_CGAME_AOT="$PWD/build/phase1/gamecl.aot"
+for api in vulkan metal; do
+  for check in views views-drop views-leave views-trap views-demo; do
+    mode=2
+    if [ "$check" = views-trap ]; then mode=1; fi
+    WIRED_RENDERER="$api" WIRED_CGAME_MODE="$mode" tests/client-app-memory-check.sh build/views/wired-probe.arm64 "$check" || exit 1
+  done
+done
+```
+
+The ten hidden runs passed. The checker reads both halves away from the
+HUD, verifies distinct VM, module and arena addresses, observes scope and
+arena retirement and rejects crash logs even when the process exits with
+success. The live cases inject forward movement, mouse and joystick events.
+The fault cases inject TERM_CLIENT_DROP, TERM_CLIENT_LEAVE or an actual
+WASM unreachable instruction. A viewer failure during composition defers
+disconnect until EndFrame. Previously Vulkan could retain a pointer into a
+released Level and crash on host shutdown. A dismissible viewer notice
+allows the host to continue. This is a local disconnect-path test, not a
+network outage or an OS process boundary.
+
+### Short hidden measurements
+
+Requested 1280×720, captured 2560×1440. Median client frame interval in ms,
+using up to 60 samples per interval after ten warm-up frames. Solo includes
+intervals before opening and after closing. Demo samples include map and
+layout changes. These are diagnostic wall times with logging enabled and
+an unfocused window. They do not measure GPU time or presentation latency.
+
+| Renderer | arena1 solo (48) | arena1 pair (60) | demo solo (99) | arena1 + arena7 demo (60) |
+| --- | ---: | ---: | ---: | ---: |
+| Metal | 8.150 | 34.402 | 8.068 | 66.121 |
+| Vulkan | 7.953 | 8.342 | 8.222 | 8.212 |
+
+Each AOT instance reported 32 MiB linear memory, 812 KiB gamecl arena use
+and 131,328 App bytes. Level usage for arena1 and arena7 was 833 and 2,002
+KiB on Metal, 3,771 and 7,689 KiB on Vulkan. These are allocator counters,
+not total resident memory. The second instance released 96 scoped cvars.
+24 associated CTest contracts passed. Metal encodes the first view into the
+scene color attachment before the final view and is well over budget.
+Profile world resource churn and duplicate encoding before expanding N.
+Vulkan uses regular geometry submission while multiple worlds are resident.
+Per-stage offsets are saved per world for restoration. Restoring them alone
+did not prevent a dark host scene with concurrent static VBO batches.
+
+### Isolation decisions and remaining implementation
+
+TASK-281.8.1 assigns instance generations, lazy independent Lua states,
+private preference and command namespaces and connection-local mod cvars.
+Only engine settings are global. TASK-281.8.2 adds per-instance mount order,
+pure rules, downloads and private writable profiles. Resolve permissions
+before reusing an immutable cache entry keyed by verified content, format,
+version and options. Keep data alive through the last reader and GPU fence.
+TASK-281.8.3 prepares and validates an operator mod switch in a new context
+before replacing the target instance. Preserve the prior context on failure.
+
+Today peer cgame file handles check owner slot, secondary writes and host
+console injection are blocked, and peer mod cvars follow the connection.
+Lua and operator fs_game restart remain process-wide. The prototype does
+not provide a sandbox for untrusted mods or simultaneous distinct fs_game
+roots. OpenGL and WebGPU multi-view output has not been validated.

@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-OUT = Path("task280").resolve()
+OUT = Path(os.getenv("WIRED_TEST_OUT", "task280")).resolve()
 
 
 def edit(source, before, after):
@@ -19,6 +19,11 @@ def edit(source, before, after):
 
 
 def instrument(name, src):
+    if name == "vm_wasm.c":
+        marker = "len = FS_FOpenFileRead( path, &h, qfalse );"
+        return edit(src, marker, """if (getenv("WIRED_TEST_TRAP") && !strcmp(path, "vm/gamecl.wasm"))
+        path = "vm/view_trap.wasm";
+    """ + marker)
     if name == "common.c":
         # Observe the actual retirement boundary without changing allocator behavior.
         decl = "static void Com_Meminfo_f( void ) {"
@@ -49,6 +54,54 @@ void wired_probe_level_retired( void ) {
         call = next(line for line in after.splitlines() if "CM_TransformedBoxTrace(" in line)
         return before + marker + edit(after, call, call + '\n#include "client_live_trace_probe.h"')
     if name == "cl_main.c":
+        if os.getenv("WIRED_TEST_VIEWS") == "1":
+            timing = "CL_PROF(cgtime,  CL_SetCGameTime( clientActiveApp ));"
+            src = edit(src, timing, timing + """
+    {
+        static int64_t last;
+        static int prior = -1, frames;
+        const int pair = clientApps[1].viewClient && clientApps[1].state == CA_ACTIVE;
+        const int64_t now = Sys_Microseconds();
+        static int exercised;
+        if (pair && !exercised && !clientApps[1].clc.demoplaying && wired_input_app() == &clientApps[1]) {
+            clientActive_t *a = &clientApps[0].cl, *b = &clientApps[1].cl;
+            if (b->cmds[b->cmdNumber & CMD_MASK].forwardmove > 0) {
+                float priorX = a->mouseDx[a->mouseIndex], priorB = b->mouseDx[b->mouseIndex];
+                int priorAxis = a->joystickAxis[0];
+                CL_MouseEvent(3, 0);
+                CL_JoystickEvent(0, 7, 0);
+                if (!a->cmds[a->cmdNumber & CMD_MASK].forwardmove &&
+                    a->mouseDx[a->mouseIndex] == priorX && b->mouseDx[b->mouseIndex] == priorB+3 &&
+                    a->joystickAxis[0] == priorAxis && b->joystickAxis[0] == 7 && wired_sound_app() == &clientApps[1])
+                    Com_Log(SEV_INFO, LOG_CH(ch_client), "VIEW routed controls and listener to peer\\n");
+                CL_JoystickEvent(0, 0, 0);
+                exercised = 1;
+            }
+        }
+        int click = Cvar_VariableIntegerValue("test_pointer");
+        if (pair && click) {
+            Cvar_Set("test_pointer", "0");
+            wired_window_pointer(-10000,-10000,-1);
+            wired_window_pointer(60,10,-1);
+            wired_window_pointer(0,0,1);
+            wired_window_pointer(40,32,-1);
+            wired_window_pointer(0,0,0);
+            Com_Log(SEV_INFO, LOG_CH(ch_client), "VIEW click=%d slot=%d\\n", click, (int)(wired_input_app()-clientApps));
+        }
+        if (pair != prior || clientActiveApp->state != CA_ACTIVE) frames = 0;
+        if (++frames > 10 && frames <= 70)
+            Com_Log(SEV_INFO, LOG_CH(ch_client), "VIEW count=%d us=%lld\\n", 1+pair, (long long)(now-last));
+        prior = pair;
+        last = now;
+    }
+""")
+            marker = "CL_RenderCGameViewport( app->cgvm, key, x, y, w, h );"
+            src = edit(src, marker, """
+    const char *fault = Cvar_VariableString("test_view_fault");
+    if (!strcmp(fault, "-trap")) key = -281;
+    if (!strcmp(fault, "-drop")) Com_Terminate(TERM_CLIENT_DROP, "View test drop");
+    if (!strcmp(fault, "-leave")) Com_Terminate(TERM_CLIENT_LEAVE, "View test leave");
+    """ + marker)
         if os.getenv("WIRED_TEST_COLLISION") == "1":
             marker = "static qboolean CL_WaitForMap_Ready( void ) {"
             src = edit(src, marker, '#include "client_collision_probe.h"\n' + marker)
@@ -288,6 +341,8 @@ def build():
         ("wired_metal_arm64.dylib", ["ral_metal_module.mm", "ral_metal_present.mm"]),
         ("wired_vulkan_arm64.dylib", ["vk.c", "ral_vulkan_swapchain.c"]),
     ]:
+        if os.getenv("WIRED_TEST_CLIENT_ONLY") == "1" and target != "wired.arm64":
+            continue
         if (
             target == "wired_metal_arm64.dylib"
             and os.getenv("WIRED_TEST_PASSES") == "1"
@@ -301,6 +356,8 @@ def build():
         )
         includes = []
         if target == "wired.arm64":
+            if os.getenv("WIRED_TEST_VIEWS") == "1":
+                files.append("vm_wasm.c")
             if os.getenv("WIRED_TEST_COLLISION") == "1":
                 files.append("cl_cgame.c")
             if (os.getenv("WIRED_TEST_LEVEL_RETIREMENT") == "1" or

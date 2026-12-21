@@ -161,6 +161,54 @@ void CL_SetFrameAbortArmed( qboolean armed ) {
 	cl_frameAbortArmed = armed;
 }
 
+// Input focus is independent of the integrated host and transport owner.
+static int inputSlot;
+static cvar_t *soundSource;
+
+clientApp_t *wired_sound_app( void ) {
+	if ( soundSource && soundSource->string[0] >= '0' &&
+			soundSource->string[0] <= '9' && !soundSource->string[1] ) {
+		int slot = soundSource->string[0] - '0';
+		if ( slot < MAX_LOCAL_CGAME_VMS && ( !slot ||
+				( clientApps[slot].viewClient && clientApps[slot].state == CA_ACTIVE ) ) )
+			return &clientApps[slot];
+	}
+	return wired_input_app();
+}
+
+static void wired_sync_listener( void ) {
+	static clientApp_t *listener;
+	clientApp_t *selected = wired_sound_app();
+	if ( listener && listener != selected ) S_StopAllSounds();
+	listener = selected;
+}
+
+clientApp_t *wired_input_app( void ) {
+	clientApp_t *app = &clientApps[inputSlot];
+	return app->viewClient && app->state == CA_ACTIVE ? app : clientActiveApp;
+}
+
+void wired_focus( int slot ) {
+	if ( slot == inputSlot ) return;
+	if ( slot < 0 || slot >= MAX_LOCAL_CGAME_VMS ) return;
+	if ( slot && ( !clientApps[slot].viewClient || clientApps[slot].state != CA_ACTIVE ) ) return;
+	Key_ClearStates();
+	wired_reset_game_input( &clientApps[inputSlot] );
+	Key_SetCatcher( Key_GetCatcher() & ~KEYCATCH_CGAME );
+	inputSlot = slot;
+	wired_sync_listener();
+	Com_Log( SEV_INFO, LOG_CH(ch_client), "Input focus slot=%d\n", slot );
+}
+
+static void wired_focus_f( void ) {
+#if FEAT_WIRED_UI
+	if ( wired_window_modal() ) return;
+#endif
+	if ( Cmd_Argc() == 2 && strlen( Cmd_Argv(1) ) == 1 ) wired_focus( Cmd_Argv(1)[0] - '0' );
+}
+
+static void wired_close_view_f( void );
+
 // Active-app accessor — pull-model source for the WUI activation predicates.
 // Single-app: the pinned slot 0. clientActiveApp is initialised to &clientApps[0]
 // and never cleared, so this is never NULL.
@@ -1411,56 +1459,59 @@ static void CL_DemoFailed( clDemoFrameStatus_t status ) {
 CL_ReadDemoMessage
 =================
 */
-void CL_ReadDemoMessage( void ) {
+void CL_ReadDemoMessage( clientApp_t *app ) {
 	msg_t		buf;
 	byte		bufData[ MAX_MSGLEN_BUF ];
 	clDemoFrame_t frame;
 	clDemoFrameStatus_t frameStatus;
 	clDemoFileReadContext_t readContext;
 
-	if ( clientActiveApp->clc.demofile == FS_INVALID_HANDLE ) {
-		CL_DemoCompleted();
+	if ( app->clc.demofile == FS_INVALID_HANDLE ) {
+		if ( app->viewClient ) CL_Disconnect( app, qfalse );
+		else CL_DemoCompleted();
 		return;
 	}
 
 	MSG_Init( &buf, bufData, MAX_MSGLEN );
-	readContext.app = clientActiveApp;
-	readContext.file = clientActiveApp->clc.demofile;
+	readContext.app = app;
+	readContext.file = app->clc.demofile;
 	frameStatus = CL_DemoFrameRead( CL_DemoFileRead,
 		&readContext, buf.data, (size_t)buf.maxsize, &frame );
 	if ( frameStatus == CL_DEMO_FRAME_END ) {
-		CL_DemoCompleted();
+		if ( app->viewClient ) CL_Disconnect( app, qfalse );
+		else CL_DemoCompleted();
 		return;
 	}
 	if ( frameStatus != CL_DEMO_FRAME_MESSAGE ) {
+		if ( app->viewClient ) Com_Terminate( TERM_CLIENT_DROP, "Invalid demo frame" );
 		CL_DemoFailed( frameStatus );
 		return;
 	}
-	clientActiveApp->clc.serverMessageSequence = frame.sequence;
+	app->clc.serverMessageSequence = frame.sequence;
 	buf.cursize = (int)frame.payloadLength;
 
-	clientActiveApp->clc.lastPacketTime = cls.realtime;
+	app->clc.lastPacketTime = cls.realtime;
 	buf.readcount = 0;
 
-	clientActiveApp->clc.demoCommandSequence = clientActiveApp->clc.serverCommandSequence;
+	app->clc.demoCommandSequence = app->clc.serverCommandSequence;
 
 	// Demo playback parses into the active app. The frame envelope may be valid
 	// while its payload contains a bounded typed semantic failure (currently an
 	// illegal top-level svc or an oversized snapshot areamask declaration). Arm a
 	// file-local recovery boundary only for this parse; live network messages stay
 	// on the generic TERM_CLIENT_DROP path in CL_ParseServerMessage.
-	clientActiveApp->demoMessageAbortArmed = qtrue;
-	clientActiveApp->demoMessageAbortCommand = -1;
-	clientActiveApp->demoMessageAbortKind = DEMO_MESSAGE_ABORT_NONE;
-	clientActiveApp->demoMessageAbortDetail = -1;
-	if ( Q_setjmp( clientActiveApp->demoMessageAbort ) ) {
-		const int recoveredCommand = clientActiveApp->demoMessageAbortCommand;
-		const demoMessageAbortKind_t recoveredKind = clientActiveApp->demoMessageAbortKind;
-		const int recoveredDetail = clientActiveApp->demoMessageAbortDetail;
-		clientActiveApp->demoMessageAbortArmed = qfalse;
-		clientActiveApp->demoMessageAbortCommand = -1;
-		clientActiveApp->demoMessageAbortKind = DEMO_MESSAGE_ABORT_NONE;
-		clientActiveApp->demoMessageAbortDetail = -1;
+	app->demoMessageAbortArmed = qtrue;
+	app->demoMessageAbortCommand = -1;
+	app->demoMessageAbortKind = DEMO_MESSAGE_ABORT_NONE;
+	app->demoMessageAbortDetail = -1;
+	if ( Q_setjmp( app->demoMessageAbort ) ) {
+		const int recoveredCommand = app->demoMessageAbortCommand;
+		const demoMessageAbortKind_t recoveredKind = app->demoMessageAbortKind;
+		const int recoveredDetail = app->demoMessageAbortDetail;
+		app->demoMessageAbortArmed = qfalse;
+		app->demoMessageAbortCommand = -1;
+		app->demoMessageAbortKind = DEMO_MESSAGE_ABORT_NONE;
+		app->demoMessageAbortDetail = -1;
 		if ( recoveredKind == DEMO_MESSAGE_ABORT_SNAPSHOT_AREAMASK ) {
 			Com_Log( SEV_DEBUG, LOG_CH(ch_client),
 				"Demo semantic parse recovered command=%d detail=snapshot-areamask areabytes=%d generic_teardown=0\n",
@@ -1470,22 +1521,23 @@ void CL_ReadDemoMessage( void ) {
 				"Demo semantic parse recovered command=%d generic_teardown=0\n",
 				recoveredCommand );
 		}
+		if ( app->viewClient ) Com_Terminate( TERM_CLIENT_DROP, "Invalid demo message" );
 		CL_DemoFailedWithText( "semantic-payload",
 			"The demo contains an invalid server message." );
 		return;
 	}
-	CL_ParseServerMessage( clientActiveApp, &buf );
-	clientActiveApp->demoMessageAbortArmed = qfalse;
-	clientActiveApp->demoMessageAbortCommand = -1;
-	clientActiveApp->demoMessageAbortKind = DEMO_MESSAGE_ABORT_NONE;
-	clientActiveApp->demoMessageAbortDetail = -1;
+	CL_ParseServerMessage( app, &buf );
+	app->demoMessageAbortArmed = qfalse;
+	app->demoMessageAbortCommand = -1;
+	app->demoMessageAbortKind = DEMO_MESSAGE_ABORT_NONE;
+	app->demoMessageAbortDetail = -1;
 
-	if ( clientActiveApp->clc.demorecording ) {
+	if ( app->clc.demorecording ) {
 		// track changes and write new message
-		if ( clientActiveApp->clc.eventMask & EM_GAMESTATE ) {
+		if ( app->clc.eventMask & EM_GAMESTATE ) {
 			CL_WriteGamestate( qfalse );
 			// nothing should came after gamestate in current message
-		} else if ( clientActiveApp->clc.eventMask & (EM_SNAPSHOT|EM_COMMAND) ) {
+		} else if ( app->clc.eventMask & (EM_SNAPSHOT|EM_COMMAND) ) {
 			CL_WriteSnapshot();
 		}
 	}
@@ -1853,7 +1905,7 @@ static void CL_PlayDemoCommand( qboolean uiOwned ) {
 	// the phase ticks here too — otherwise the load is deferred forever and
 	// CA_PRIMED is never reached (demo / timedemo would hang at CA_LOADING).
 	while ( clientActiveApp->state >= CA_CONNECTED && clientActiveApp->state < CA_PRIMED ) {
-		CL_ReadDemoMessage();
+		CL_ReadDemoMessage( clientActiveApp );
 		CL_DownloadsComplete_Tick();
 	}
 
@@ -1927,6 +1979,7 @@ Must NOT be called from process-exit paths — use CL_ShutdownAll for those.
 =====================
 */
 void CL_ShutdownLevel( void ) {
+	wired_close_view_f();
 	int residentWorlds;
 	qboolean rendererWasStarted;
 	if ( !com_cl_running->integer ) {
@@ -2478,6 +2531,8 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 		CL_CloseAVI( qfalse );
 	}
 
+	if ( app == clientActiveApp ) wired_close_view_f();
+	if ( app == &clientApps[inputSlot] ) wired_focus( 0 );
 	if ( app->residentCgame ) {
 		// do that right after we rendered last video frame
 		CL_ShutdownCGame( app );
@@ -2532,7 +2587,7 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 	{
 		conn_handle_t disc = app->clc.quic_conn != CONN_INVALID
 			? app->clc.quic_conn : CONN_CLIENT_QUIC;
-		if ( transport_for_handle( disc )->disconnect )
+		if ( !app->clc.demoplaying && transport_for_handle( disc )->disconnect )
 			transport_for_handle( disc )->disconnect( disc, "client disconnect" );
 	}
 
@@ -2560,6 +2615,14 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 	CL_ClearContentManifestReceipt( app );
 	(void)CL_ReleaseContentScope( app );
 
+	if ( app->viewClient ) {
+#if FEAT_WIRED_UI
+		wired_window_reset();
+#endif
+		app->viewClient = qfalse;
+		app->commands = NULL;
+		AppMemory_Destroy( &app->memory );
+	}
 	app->disconnecting = qfalse;
 
 #ifndef HEADLESS
@@ -2820,7 +2883,62 @@ sends READY. CL_DriveHeadlessApp advances it to CA_ACTIVE on the first usable
 snapshot. The focused client keeps its own input and rendering path.
 ================
 */
+static clientApp_t *failedView;
+static char failedViewMessage[128];
+
+static void wired_peer_failed( clientApp_t *app, const char *message ) {
+	cl_frameApp = clientActiveApp;
+	VM_Forced_Unload_Start();
+	CL_Disconnect( app, qfalse );
+	VM_Forced_Unload_Done();
+	if ( re.SelectWorld ) re.SelectWorld( (int)( clientActiveApp - clientApps ) );
+#if FEAT_WIRED_UI
+	wired_window_error( message );
+#endif
+	Com_ClearLastError();
+}
+
+void wired_finish_view_frame( void ) {
+	if ( failedView ) {
+		clientApp_t *app = failedView;
+		failedView = NULL;
+		wired_peer_failed( app, failedViewMessage );
+	}
+}
+
+// A compositor callback occurs after the per-client service loop returned.
+// Arm a fresh recovery point for this synchronous VM entry.
+void wired_render_peer( clientApp_t *app, int key, int x, int y, int w, int h ) {
+	if ( failedView ) return;
+	cl_frameApp = app;
+	if ( Q_setjmp( app->appAbortFrame ) ) {
+		wired_clear_view_clip();
+		cl_frameApp = clientActiveApp;
+		failedView = app;
+		Q_strncpyz( failedViewMessage, com_errorMessage, sizeof( failedViewMessage ) );
+		return;
+	}
+	CL_RenderCGameViewport( app->cgvm, key, x, y, w, h );
+	cl_frameApp = clientActiveApp;
+}
+
+static void wired_close_view_f( void ) {
+	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		if ( clientApps[i].viewClient ) CL_Disconnect( &clientApps[i], qfalse );
+	}
+}
+
 static void CL_SpawnHeadlessApp_f( void ) {
+	qboolean demo = !Q_stricmp( Cmd_Argv( 0 ), "view_demo" );
+	qboolean view = demo || !Q_stricmp( Cmd_Argv( 0 ), "spawn_view_client" );
+	if ( view ) {
+		if ( !clientActiveApp->cgvm || clientActiveApp->cgvm->dllHandle || !Cvar_VariableIntegerValue( "vm_cgame" ) || clientActiveApp->state != CA_ACTIVE ) {
+			Com_Log( SEV_WARN, LOG_CH(ch_client), "A live WASM host is required for a second view.\n" );
+			return;
+		}
+		for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i )
+			if ( clientApps[i].viewClient ) return;
+	}
 	int          slot;
 	clientApp_t *app;
 	char         info[MAX_INFO_STRING];
@@ -2843,11 +2961,32 @@ static void CL_SpawnHeadlessApp_f( void ) {
 		return;
 	}
 	app = &clientApps[slot];
-	CL_InitAppMemory( app, slot );
+	if ( demo ) {
+		char path[MAX_QPATH];
+		fileHandle_t file;
+		const char *name = Cmd_Argv( 1 );
+		if ( Cmd_Argc() != 2 || !*name || strlen( name ) + 16 >= sizeof(path)
+				|| strpbrk( name, "/\\:" ) || strstr( name, ".." )
+				|| CL_WalkDemoExt( name, path, sizeof( path ), &file ) < 0 ) {
+			Com_Log( SEV_WARN, LOG_CH(ch_client), "view_demo requires a local recording name without extension.\n" );
+			return;
+		}
+		CL_InitAppMemory( app, slot );
+		CL_ClearConnection( app );
+		CL_ClearState( app );
+		app->viewClient = qtrue;
+		app->clc.demofile = file;
+		app->clc.demoplaying = qtrue;
+		app->connectionGeneration = CL_NextConnectionGeneration();
+		Q_strncpyz( app->clc.demoName, name, sizeof( app->clc.demoName ) );
+		CL_SetState( app, CA_CONNECTED );
+		return;
+	}
 
-	/* Minimal userinfo for a non-rendering bot/MCP client. */
+	CL_InitAppMemory( app, slot );
+	/* Minimal userinfo for the local client. */
 	info[0] = '\0';
-	Info_SetValueForKey_s( info, MAX_INFO_STRING, "name", "headless" );
+	Info_SetValueForKey_s( info, MAX_INFO_STRING, "name", view ? "viewer" : "headless" );
 	Info_SetValueForKey_s( info, MAX_INFO_STRING, "rate", "25000" );
 	Info_SetValueForKey_s( info, MAX_INFO_STRING, "snaps", "20" );
 
@@ -2865,7 +3004,8 @@ static void CL_SpawnHeadlessApp_f( void ) {
 	memset( &app->cl, 0, sizeof( app->cl ) );
 	app->clc.quic_conn = handle;
 	app->connectionGeneration = CL_NextConnectionGeneration();
-	app->cgvm = NULL;                 /* runtime-headless: no cgame VM */
+	app->cgvm = NULL;
+	app->viewClient = view;
 	Q_strncpyz( app->servername, "localhost", sizeof( app->servername ) );
 	CL_SetState( app, CA_CONNECTING );
 
@@ -4755,7 +4895,7 @@ void CL_Frame( int msec, int realMsec ) {
 	if ( !clientActiveApp->clc.demoplaying ) { CL_PROF(misc, CL_CheckTimeout()); }
 	CL_PROF(send,    CL_SendCmd());
 	if ( activeFrame && wired_perf_tracing() ) activeFrame->sendEndNs = Sys_NanoTime();
-	/* Per-app outbound ACK (in-process-queue L5): the input-focused app sent its
+	/* Per-app outbound ACK (in-process-queue L5): the integrated host sent its
 	 * acks via CL_SendCmd above (with real usercmds); every OTHER live app must
 	 * still ack-send each frame so the server's delta baseline for its connection
 	 * does not starve. At N=1 there is no non-focused live app -> zero iterations
@@ -4775,26 +4915,40 @@ void CL_Frame( int msec, int realMsec ) {
 			 * survive. N=1: this loop has zero iterations, so EDIT 5 never runs. */
 			cl_frameApp = other;
 			if ( Q_setjmp( other->appAbortFrame ) ) {
-				CL_AbortFrame();                 // this app dropped; teardown already done in Com_Terminate
-				cl_frameApp = clientActiveApp;   // restore cursor before next iteration
+				CL_AbortFrame();
+				wired_peer_failed( other, com_errorMessage );
 				continue;                        // survive: skip to the next app
 			}
-			CL_SendAckOnly( other );
+			if ( other->viewClient && other->clc.demoplaying ) {
+				if ( other->state == CA_CONNECTED && !other->cgvm ) {
+					if ( !CL_ConfigureContentScope( other, clientActiveApp->contentGameDir ) )
+						Com_Terminate( TERM_CLIENT_DROP, "Demo content unavailable" );
+					CL_ReadDemoMessage( other );
+					if ( other->state != CA_CONNECTED ) continue;
+				}
+			} else if ( !other->viewClient || other->state != CA_ACTIVE ) {
+				CL_SendAckOnly( other );
+			}
 			/* A non-focused client without a cgame VM (a runtime-headless
 			 * bot/MCP client) advances its own state machine here — the
 			 * input-focused client runs the full CL_SetCGameTime path below.
-			 * A non-focused client that DOES have a cgvm (a future split-screen
-			 * view) is left to a cgame-aware driver, not this VM-less one. */
+			 * Graphical peers initialize and advance their own VM below. */
 			if ( !other->cgvm ) {
 				/* Once its gamestate has been ingested (CA_CONNECTED), prime the
 				 * headless client to CA_PRIMED without a cgame VM and tell the
 				 * server it is ready; from CA_PRIMED, CL_DriveHeadlessApp enters
 				 * the world on the first snapshot. */
 				if ( other->state == CA_CONNECTED && other->cl.gameState.dataCount > 1 ) {
-					CL_PrimeHeadlessApp( other );
-					WN_ClientSendReady( (int)( other - clientApps ) );
+					if ( other->viewClient ) {
+						other->cgameStarted = qtrue;
+						CL_InitCGame( other );
+						if ( re.SelectWorld ) re.SelectWorld( (int)( clientActiveApp - clientApps ) );
+					} else {
+						CL_PrimeHeadlessApp( other );
+					}
+					if ( !other->clc.demoplaying ) WN_ClientSendReady( (int)( other - clientApps ) );
 				}
-				CL_DriveHeadlessApp( other );
+				if ( !other->cgvm ) CL_DriveHeadlessApp( other );
 			} else {
 				/* A non-focused client that has its own cgame VM advances its own
 				 * snapshot interpolation + world time each frame so its viewport
@@ -4811,6 +4965,7 @@ void CL_Frame( int msec, int realMsec ) {
 	cl_frameApp = clientActiveApp;
 	CL_PROF(resend,  CL_CheckForResend());
 	CL_PROF(cgtime,  CL_SetCGameTime( clientActiveApp ));
+	wired_sync_listener();
 	if ( activeFrame && wired_perf_tracing() ) activeFrame->gameTimeEndNs = Sys_NanoTime();
 	CL_PROF(misc,    CL_CheckMatchAlerts());
 	cls.framecount++;
@@ -6258,6 +6413,7 @@ void CL_Init( void ) {
 	// Cold-menu master queries run before cgame has published its per-game
 	// identity.  PRODUCT_NAME is the packaged product authority at that point;
 	// cgame may still replace this ROM cvar from GAMENAME_FOR_MASTER at init.
+	soundSource = Cvar_Get( "cl_soundSource", "focus", CVAR_ARCHIVE );
 	Cvar_Get( "cl_gamename", PRODUCT_NAME, CVAR_ROM );
 
 
@@ -6325,6 +6481,13 @@ void CL_Init( void ) {
 	 * The handler is currently an inert stub (spawns nothing); the transport
 	 * scaffold to drive an additional in-process client already exists. */
 	Cmd_AddCommand ("spawn_headless_client", CL_SpawnHeadlessApp_f);
+	Cmd_AddCommand ("view_demo", CL_SpawnHeadlessApp_f);
+	Cmd_AddCommand ("spawn_view_client", CL_SpawnHeadlessApp_f);
+	Cmd_AddCommand ("close_view_client", wired_close_view_f);
+	Cmd_AddCommand ("focus_view_client", wired_focus_f);
+#if FEAT_WIRED_UI
+	Cmd_AddCommand ("view_window", wired_window_command);
+#endif
 	Cmd_AddCommand ("rcon_login", CL_RconLogin_f);
 	Cmd_AddCommand ("rcon", CL_Rcon_f);
 	Cmd_AddCommand ("localservers", CL_LocalServers_f);

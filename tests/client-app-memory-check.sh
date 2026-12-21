@@ -100,6 +100,12 @@ if [[ ${WIRED_CGAME_MODE:-1} == 2 ]]; then
     mkdir -p "$home/base/vm"
     cp "${WIRED_CGAME_AOT:?provide compiled gamecl.aot}" "$home/base/vm/gamecl.aot"
 fi
+if [[ ${2:-} == views-trap ]]; then
+    [[ ${WIRED_CGAME_MODE:-1} == 1 ]] || exit 2
+    mkdir -p "$home/base/vm"
+    cp "$pack/views/trap.wasm" "$home/base/vm/view_trap.wasm"
+    export WIRED_TEST_TRAP=1
+fi
 install="$pack"
 if [[ $(uname) == Darwin ]]; then
     install="$root/fixture.app"
@@ -112,6 +118,76 @@ timeout=90
 port=0
 scenario="${2:-memory}"
 case "$scenario" in
+views-demo)
+    cat >"$home/base/appcheck.cfg" <<'CFG'
+set attract_enabled 0
+set sv_maxclients 8
+set sv_seed 42
+map arena7
+waitForMap
+wait 15
+record viewtest
+waitms 8500
+stoprecord
+map arena1
+waitForMap
+wait 25
+view_demo viewtest
+wait 50
+meminfo
+screenshot views png silent
+wait 5
+view_window 1
+wait 10
+screenshot floating png silent
+wait 5
+set test_pointer 1
+wait 10
+screenshot raised png silent
+wait 5
+view_window 2
+set test_pointer 2
+wait 10
+screenshot modal png silent
+wait 5
+close_view_client
+wait 25
+screenshot survivor png silent
+wait 5
+meminfo
+quit
+CFG
+    ;;
+views|views-drop|views-leave|views-trap)
+    cat >"$home/base/appcheck.cfg" <<CFG
+set attract_enabled 0
+set sv_maxclients 8
+set sv_seed 42
+map arena1
+waitForMap
+wait 20
+spawn_view_client
+wait 70
+focus_view_client 1
++forward
+wait 15
+-forward
+wait 5
+focus_view_client 0
+wait 15
+meminfo
+screenshot views png silent
+wait 5
+set test_view_fault ${scenario#views}
+wait 10
+close_view_client
+wait 40
+screenshot survivor png silent
+wait 5
+meminfo
+quit
+CFG
+    ;;
 rotation)
     timeout=1400
     {
@@ -194,6 +270,8 @@ WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 "$here/run-with-timeout.py"
 # /map after disconnect must establish a second in-process connection.
 if [[ $scenario == memory ]]; then
     analyze "$home/qconsole.jsonl"
+elif [[ $scenario == views* ]]; then
+    python3 "$here/client-view-check.py" "$root" "$scenario"
 else
     # The paired/rotation runner checks both logs after the clients exit.
     [[ ${WIRED_KEEP_ARTIFACTS:-0} == 1 ]] || exit 2

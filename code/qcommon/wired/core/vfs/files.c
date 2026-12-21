@@ -8128,12 +8128,18 @@ int FS_VM_OpenFile( const char *qpath, fileHandle_t *f, fsMode_t mode, handleOwn
 }
 
 
+// The class alone cannot distinguish two cgame modules in this process.
+static qboolean wired_vm_owns_file( fileHandle_t f, handleOwner_t owner ) {
+	return fsh[f].owner == owner && ( owner != H_CGAME ||
+		fsh[f].ownerAppSlot == VM_CgameInstance( VM_ActiveNativeVM() ) );
+}
+
 int FS_VM_ReadFile( void *buffer, int len, fileHandle_t f, handleOwner_t owner ) {
 
 	if ( f <= 0 || f >= MAX_FILE_HANDLES )
 		return 0;
 
-	if ( fsh[f].owner != owner )
+	if ( !wired_vm_owns_file( f, owner ) )
 		return 0;
 
 	/* sw3z files have no OS file handle — data lives in sw3zData buffer */
@@ -8153,7 +8159,7 @@ void FS_VM_WriteFile( void *buffer, int len, fileHandle_t f, handleOwner_t owner
 	if ( f <= 0 || f >= MAX_FILE_HANDLES )
 		return;
 
-	if ( fsh[f].owner != owner || !fsh[f].handleFiles.file.v )
+	if ( !wired_vm_owns_file( f, owner ) || !fsh[f].handleFiles.file.v )
 		return;
 
 	FS_Write( buffer, len, f );
@@ -8164,7 +8170,7 @@ int FS_VM_SeekFile( fileHandle_t f, long offset, fsOrigin_t origin, handleOwner_
 	if ( f <= 0 || f >= MAX_FILE_HANDLES )
 		return -1;
 
-	if ( fsh[f].owner != owner )
+	if ( !wired_vm_owns_file( f, owner ) )
 		return -1;
 
 	if ( !fsh[f].handleFiles.file.v
@@ -8184,7 +8190,7 @@ void FS_VM_CloseFile( fileHandle_t f, handleOwner_t owner ) {
 	if ( f <= 0 || f >= MAX_FILE_HANDLES )
 		return;
 
-	if ( fsh[f].owner != owner )
+	if ( !wired_vm_owns_file( f, owner ) )
 		return;
 
 	if ( !fsh[f].handleFiles.file.v

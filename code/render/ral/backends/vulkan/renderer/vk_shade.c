@@ -256,7 +256,8 @@ void RB_BeginSurface( shader_t *shader, int fogNum ) {
 	shader_t *state;
 
 #ifdef USE_VBO
-	if ( shader->isStaticShader && !shader->remappedShader ) {
+	// Concurrent worlds must not consume another view's static batches.
+	if ( shader->isStaticShader && !shader->remappedShader && R_ResidentWorldCount() <= 1 ) {
 		tess.allowVBO = qtrue;
 	} else {
 		tess.allowVBO = qfalse;

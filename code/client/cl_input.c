@@ -49,6 +49,24 @@ static kbutton_t in_strafe, in_speed;
 static kbutton_t in_up, in_down;
 static kbutton_t in_buttons[16];
 
+void wired_reset_game_input( clientApp_t *app ) {
+	kbutton_t *buttons[] = { &in_left, &in_right, &in_forward, &in_back, &in_lookup, &in_lookdown,
+		&in_moveleft, &in_moveright, &in_strafe, &in_speed, &in_up, &in_down };
+	for ( size_t i = 0; i < ARRAY_LEN( buttons ); ++i ) memset( buttons[i], 0, sizeof( *buttons[i] ) );
+	memset( in_buttons, 0, sizeof( in_buttons ) );
+	memset( app->cl.mouseDx, 0, sizeof( app->cl.mouseDx ) );
+	memset( app->cl.mouseDy, 0, sizeof( app->cl.mouseDy ) );
+	memset( app->cl.joystickAxis, 0, sizeof( app->cl.joystickAxis ) );
+}
+
+static void wired_idle_command( clientApp_t *app ) {
+	usercmd_t *cmd = &app->cl.cmds[++app->cl.cmdNumber & CMD_MASK];
+	memset( cmd, 0, sizeof( *cmd ) );
+	cmd->serverTime = app->cl.serverTime;
+	cmd->weapon = app->cl.cgameUserCmdValue;
+	for ( int i = 0; i < 3; ++i ) cmd->angles[i] = ANGLE2SHORT( app->cl.viewangles[i] );
+}
+
 static cvar_t *cl_nodelta;
 
 static cvar_t *cl_showSend;
@@ -78,7 +96,7 @@ static cvar_t *m_filter;
 static qboolean in_mlooking;
 
 static void IN_CenterView( void ) {
-	clientActiveApp->cl.viewangles[PITCH] = -SHORT2ANGLE(clientActiveApp->cl.snap.ps.delta_angles[PITCH]);
+	wired_input_app()->cl.viewangles[PITCH] = -SHORT2ANGLE(wired_input_app()->cl.snap.ps.delta_angles[PITCH]);
 }
 
 static void IN_MLookDown( void ) {
@@ -278,12 +296,12 @@ static void CL_AdjustAngles( void ) {
 	}
 
 	if ( !in_strafe.active ) {
-		clientActiveApp->cl.viewangles[YAW] -= speed*cl_yawspeed->value*CL_KeyState (&in_right);
-		clientActiveApp->cl.viewangles[YAW] += speed*cl_yawspeed->value*CL_KeyState (&in_left);
+		wired_input_app()->cl.viewangles[YAW] -= speed*cl_yawspeed->value*CL_KeyState (&in_right);
+		wired_input_app()->cl.viewangles[YAW] += speed*cl_yawspeed->value*CL_KeyState (&in_left);
 	}
 
-	clientActiveApp->cl.viewangles[PITCH] -= speed*cl_pitchspeed->value * CL_KeyState (&in_lookup);
-	clientActiveApp->cl.viewangles[PITCH] += speed*cl_pitchspeed->value * CL_KeyState (&in_lookdown);
+	wired_input_app()->cl.viewangles[PITCH] -= speed*cl_pitchspeed->value * CL_KeyState (&in_lookup);
+	wired_input_app()->cl.viewangles[PITCH] += speed*cl_pitchspeed->value * CL_KeyState (&in_lookdown);
 }
 
 
@@ -341,6 +359,7 @@ CL_MouseEvent
 */
 void CL_MouseEvent( float dx, float dy /*, int time*/ ) {
 #if FEAT_WIRED_UI
+	if ( wired_window_pointer( dx, dy, -1 ) ) return;
 	if ( Key_GetCatcher() & KEYCATCH_UI ) {
 		UI_CALL_MOUSE_EVENT( dx, dy );
 	} else
@@ -349,10 +368,10 @@ void CL_MouseEvent( float dx, float dy /*, int time*/ ) {
 		// Float dx/dy cross the VM boundary bit-cast to int (4 bytes on wasm32
 		// and x64 alike); the cgame decodes them back to float. This preserves
 		// sub-pixel precision end-to-end.
-		VM_Call( clientActiveApp->cgvm, 2, CG_MOUSE_EVENT, SE_MouseEnc( dx ), SE_MouseEnc( dy ) );
+		VM_Call( wired_input_app()->cgvm, 2, CG_MOUSE_EVENT, SE_MouseEnc( dx ), SE_MouseEnc( dy ) );
 	} else {
-		clientActiveApp->cl.mouseDx[clientActiveApp->cl.mouseIndex] += dx;
-		clientActiveApp->cl.mouseDy[clientActiveApp->cl.mouseIndex] += dy;
+		wired_input_app()->cl.mouseDx[wired_input_app()->cl.mouseIndex] += dx;
+		wired_input_app()->cl.mouseDy[wired_input_app()->cl.mouseIndex] += dy;
 	}
 }
 
@@ -368,7 +387,7 @@ void CL_JoystickEvent( int axis, int value, int time ) {
 	if ( axis < 0 || axis >= MAX_JOYSTICK_AXIS ) {
 		Com_Terminate( TERM_CLIENT_DROP, "CL_JoystickEvent: bad axis %i", axis );
 	} else {
-		clientActiveApp->cl.joystickAxis[axis] = value;
+		wired_input_app()->cl.joystickAxis[axis] = value;
 	}
 }
 
@@ -396,18 +415,18 @@ static void CL_JoystickMove( usercmd_t *cmd ) {
 	}
 
 	if ( !in_strafe.active ) {
-		clientActiveApp->cl.viewangles[YAW] += anglespeed * cl_yawspeed->value * clientActiveApp->cl.joystickAxis[AXIS_SIDE];
+		wired_input_app()->cl.viewangles[YAW] += anglespeed * cl_yawspeed->value * wired_input_app()->cl.joystickAxis[AXIS_SIDE];
 	} else {
-		cmd->rightmove = ClampCharMove( cmd->rightmove + clientActiveApp->cl.joystickAxis[AXIS_SIDE] );
+		cmd->rightmove = ClampCharMove( cmd->rightmove + wired_input_app()->cl.joystickAxis[AXIS_SIDE] );
 	}
 
 	if ( in_mlooking ) {
-		clientActiveApp->cl.viewangles[PITCH] += anglespeed * cl_pitchspeed->value * clientActiveApp->cl.joystickAxis[AXIS_FORWARD];
+		wired_input_app()->cl.viewangles[PITCH] += anglespeed * cl_pitchspeed->value * wired_input_app()->cl.joystickAxis[AXIS_FORWARD];
 	} else {
-		cmd->forwardmove = ClampCharMove( cmd->forwardmove + clientActiveApp->cl.joystickAxis[AXIS_FORWARD] );
+		cmd->forwardmove = ClampCharMove( cmd->forwardmove + wired_input_app()->cl.joystickAxis[AXIS_FORWARD] );
 	}
 
-	cmd->upmove = ClampCharMove( cmd->upmove + clientActiveApp->cl.joystickAxis[AXIS_UP] );
+	cmd->upmove = ClampCharMove( cmd->upmove + wired_input_app()->cl.joystickAxis[AXIS_UP] );
 }
 
 
@@ -423,18 +442,18 @@ static void CL_MouseMove( usercmd_t *cmd )
 	// allow mouse smoothing
 	if (m_filter->integer)
 	{
-		mx = (clientActiveApp->cl.mouseDx[0] + clientActiveApp->cl.mouseDx[1]) * 0.5f;
-		my = (clientActiveApp->cl.mouseDy[0] + clientActiveApp->cl.mouseDy[1]) * 0.5f;
+		mx = (wired_input_app()->cl.mouseDx[0] + wired_input_app()->cl.mouseDx[1]) * 0.5f;
+		my = (wired_input_app()->cl.mouseDy[0] + wired_input_app()->cl.mouseDy[1]) * 0.5f;
 	}
 	else
 	{
-		mx = clientActiveApp->cl.mouseDx[clientActiveApp->cl.mouseIndex];
-		my = clientActiveApp->cl.mouseDy[clientActiveApp->cl.mouseIndex];
+		mx = wired_input_app()->cl.mouseDx[wired_input_app()->cl.mouseIndex];
+		my = wired_input_app()->cl.mouseDy[wired_input_app()->cl.mouseIndex];
 	}
 
-	clientActiveApp->cl.mouseIndex ^= 1;
-	clientActiveApp->cl.mouseDx[clientActiveApp->cl.mouseIndex] = 0;
-	clientActiveApp->cl.mouseDy[clientActiveApp->cl.mouseIndex] = 0;
+	wired_input_app()->cl.mouseIndex ^= 1;
+	wired_input_app()->cl.mouseDx[wired_input_app()->cl.mouseIndex] = 0;
+	wired_input_app()->cl.mouseDy[wired_input_app()->cl.mouseIndex] = 0;
 
 	if (mx == 0.0f && my == 0.0f)
 		return;
@@ -491,17 +510,17 @@ static void CL_MouseMove( usercmd_t *cmd )
 	}
 
 	// ingame FOV
-	mx *= clientActiveApp->cl.cgameSensitivity;
-	my *= clientActiveApp->cl.cgameSensitivity;
+	mx *= wired_input_app()->cl.cgameSensitivity;
+	my *= wired_input_app()->cl.cgameSensitivity;
 
 	// add mouse X/Y movement to cmd
 	if ( in_strafe.active )
 		cmd->rightmove = ClampCharMove( cmd->rightmove + m_side->value * mx );
 	else
-		clientActiveApp->cl.viewangles[YAW] -= m_yaw->value * mx;
+		wired_input_app()->cl.viewangles[YAW] -= m_yaw->value * mx;
 
 	if ( (in_mlooking || cl_freelook->integer) && !in_strafe.active )
-		clientActiveApp->cl.viewangles[PITCH] += m_pitch->value * my;
+		wired_input_app()->cl.viewangles[PITCH] += m_pitch->value * my;
 	else
 		cmd->forwardmove = ClampCharMove( cmd->forwardmove - m_forward->value * my );
 }
@@ -544,19 +563,19 @@ CL_FinishMove
 */
 static void CL_FinishMove( usercmd_t *cmd ) {
 	// copy the state that the cgame is currently sending
-	cmd->weapon = clientActiveApp->cl.cgameUserCmdValue;
+	cmd->weapon = wired_input_app()->cl.cgameUserCmdValue;
 
 	// send the current server time so the amount of movement
 	// can be determined without allowing cheating
-	cmd->serverTime = clientActiveApp->cl.serverTime;
+	cmd->serverTime = wired_input_app()->cl.serverTime;
 
 	for (int i=0 ; i<3 ; i++) {
-		cmd->angles[i] = ANGLE2SHORT(clientActiveApp->cl.viewangles[i]);
+		cmd->angles[i] = ANGLE2SHORT(wired_input_app()->cl.viewangles[i]);
 	}
-	cmd->aimMode = clientActiveApp->cl.cgameAimMode;
+	cmd->aimMode = wired_input_app()->cl.cgameAimMode;
 	if ( cmd->aimMode != UCMD_AIM_NONE ) {
-		cmd->aimAngles[PITCH] = clientActiveApp->cl.cgameAimAngles[PITCH];
-		cmd->aimAngles[YAW] = clientActiveApp->cl.cgameAimAngles[YAW];
+		cmd->aimAngles[PITCH] = wired_input_app()->cl.cgameAimAngles[PITCH];
+		cmd->aimAngles[YAW] = wired_input_app()->cl.cgameAimAngles[YAW];
 	}
 }
 
@@ -570,7 +589,7 @@ static usercmd_t CL_CreateCmd( void ) {
 	usercmd_t	cmd;
 	vec3_t		oldAngles;
 
-	VectorCopy( clientActiveApp->cl.viewangles, oldAngles );
+	VectorCopy( wired_input_app()->cl.viewangles, oldAngles );
 
 	// keyboard angle adjustment
 	CL_AdjustAngles ();
@@ -589,10 +608,10 @@ static usercmd_t CL_CreateCmd( void ) {
 	CL_JoystickMove( &cmd );
 
 	// check to make sure the angles haven't wrapped
-	if ( clientActiveApp->cl.viewangles[PITCH] - oldAngles[PITCH] > 90 ) {
-		clientActiveApp->cl.viewangles[PITCH] = oldAngles[PITCH] + 90;
-	} else if ( oldAngles[PITCH] - clientActiveApp->cl.viewangles[PITCH] > 90 ) {
-		clientActiveApp->cl.viewangles[PITCH] = oldAngles[PITCH] - 90;
+	if ( wired_input_app()->cl.viewangles[PITCH] - oldAngles[PITCH] > 90 ) {
+		wired_input_app()->cl.viewangles[PITCH] = oldAngles[PITCH] + 90;
+	} else if ( oldAngles[PITCH] - wired_input_app()->cl.viewangles[PITCH] > 90 ) {
+		wired_input_app()->cl.viewangles[PITCH] = oldAngles[PITCH] - 90;
 	}
 
 	// store out the final values
@@ -604,7 +623,7 @@ static usercmd_t CL_CreateCmd( void ) {
 	// is a pure client-view decision — the usercmd still flows through the
 	// normal cl.cmds[] ring, so prediction replays it identically and never
 	// snaps. View angles are left intact (the scene owns the camera anyway).
-	if ( clientActiveApp->cl.cgameFreezeMove ) {
+	if ( wired_input_app()->cl.cgameFreezeMove ) {
 		cmd.forwardmove = 0;
 		cmd.rightmove = 0;
 		cmd.upmove = 0;
@@ -615,9 +634,9 @@ static usercmd_t CL_CreateCmd( void ) {
 	// draw debug graphs of turning for mouse testing
 	if ( cl_debugMove->integer ) {
 		if ( cl_debugMove->integer == 1 ) {
-			SCR_DebugGraph( fabsf( clientActiveApp->cl.viewangles[YAW] - oldAngles[YAW] ) );
+			SCR_DebugGraph( fabsf( wired_input_app()->cl.viewangles[YAW] - oldAngles[YAW] ) );
 		} else if ( cl_debugMove->integer == 2 ) {
-			SCR_DebugGraph( fabsf( clientActiveApp->cl.viewangles[PITCH] - oldAngles[PITCH] ) );
+			SCR_DebugGraph( fabsf( wired_input_app()->cl.viewangles[PITCH] - oldAngles[PITCH] ) );
 		}
 	}
 
@@ -634,7 +653,7 @@ Create a new usercmd_t structure for this frame
 */
 static void CL_CreateNewCommands( void ) {
 	// no need to create usercmds until we have a gamestate
-	if ( clientActiveApp->state < CA_PRIMED ) {
+	if ( wired_input_app()->state < CA_PRIMED ) {
 		return;
 	}
 
@@ -656,9 +675,9 @@ static void CL_CreateNewCommands( void ) {
 
 	wired_client_sample_input( in_buttons[0].wasPressed );
 	// generate a command for this frame
-	clientActiveApp->cl.cmdNumber++;
-	int cmdNum = clientActiveApp->cl.cmdNumber & CMD_MASK;
-	clientActiveApp->cl.cmds[cmdNum] = CL_CreateCmd();
+	wired_input_app()->cl.cmdNumber++;
+	int cmdNum = wired_input_app()->cl.cmdNumber & CMD_MASK;
+	wired_input_app()->cl.cmds[cmdNum] = CL_CreateCmd();
 	wired_client_command_ready();
 }
 
@@ -922,6 +941,12 @@ void CL_SendCmd( void ) {
 
 	// we create commands even if a demo is playing,
 	CL_CreateNewCommands();
+	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		clientApp_t *peer = &clientApps[i];
+		if ( !peer->viewClient || peer->state != CA_ACTIVE ) continue;
+		wired_idle_command( wired_input_app() == peer ? clientActiveApp : peer );
+		if ( !peer->clc.demoplaying ) CL_WritePacket( peer, 0 );
+	}
 
 	// don't send a packet if the last packet was sent too recently
 	if ( !CL_ReadyToSendPacket() ) {

@@ -131,6 +131,18 @@ resolve; slot i>0 gets "<id>#<i>". Returns the bare id pointer for slot 0, or
 through this with the same slot so the two stay symmetric.
 ====================
 */
+// A local peer must never adopt another connection's VM cvar. Engine-owned
+// controls retain their public names. Private copies retire with the mount.
+static const char *wired_peer_cvar( clientApp_t *app, const char *name, char *key, size_t size ) {
+	if ( !app->viewClient || !name ) return name;
+	cvar_t *cv = Cvar_FindVarPublic( name );
+	if ( cv && !cv->ownerScopeId && !( cv->flags & ( CVAR_USER_CREATED | CVAR_CMDLINE_CREATED ) ) )
+		return name;
+	if ( strlen( name ) + 24 >= size ) Com_Terminate( TERM_CLIENT_DROP, "Peer cvar name too long" );
+	Com_sprintf( key, size, "view_%u_%s", (unsigned)app->contentScopeId, name );
+	return key;
+}
+
 static const char *CL_ViewportProviderId( const char *id, int slot, char *buf, int bufSize ) {
 	if ( slot <= 0 )
 		return id;   /* bare id verbatim — the focused app's lookups resolve this */
@@ -1538,12 +1550,16 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		clientApp_t *app = CL_AppForActiveCgame();
 		CL_UnmarshalCgame( &cl_desc_CG_CVAR_REGISTER, args, t );
 		CL_TYPED_PARITY( CG_CVAR_REGISTER, args, t );
+		char key[MAX_STRING_CHARS];
+		const char *name = wired_peer_cvar( app, t[1].p, key, sizeof( key ) );
+		int flags = (int)t[3].i;
+		if ( name == key ) flags &= ~( CVAR_ARCHIVE | CVAR_USERINFO | CVAR_SERVERINFO | CVAR_SYSTEMINFO );
 		if ( app->contentScopeId != FS_MOUNT_SCOPE_GLOBAL ) {
 			Cvar_VM_RegisterScoped( (cvarScopeId_t)app->contentScopeId,
-				t[0].p, t[1].p, t[2].p, (int)t[3].i,
+				t[0].p, name, t[2].p, flags,
 				VM_ActiveNativeVM()->privateFlag );
 		} else {
-			Cvar_VM_Register( t[0].p, t[1].p, t[2].p, (int)t[3].i,
+			Cvar_VM_Register( t[0].p, name, t[2].p, flags,
 				VM_ActiveNativeVM()->privateFlag );
 		}
 		return 0;
@@ -1559,7 +1575,14 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_CVAR_SET, args, t );
 		CL_TYPED_PARITY( CG_CVAR_SET, args, t );
-		Cvar_SetSafe( t[0].p, t[1].p );
+		char key[MAX_STRING_CHARS];
+		clientApp_t *app = CL_AppForActiveCgame();
+		const char *name = wired_peer_cvar( app, t[0].p, key, sizeof( key ) );
+		if ( app->viewClient ) {
+			cvar_t *cv = Cvar_FindVarPublic( name );
+			if ( !cv || cv->ownerScopeId != app->contentScopeId ) return 0;
+		}
+		Cvar_SetSafe( name, t[1].p );
 		return 0;
 	}
 	case CG_CVAR_VARIABLESTRINGBUFFER: {
@@ -1568,7 +1591,9 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_CVAR_VARIABLESTRINGBUFFER, args, t );
 		CL_TYPED_PARITY( CG_CVAR_VARIABLESTRINGBUFFER, args, t );
-		Cvar_VariableStringBufferSafe( t[0].p, t[1].p, (int)t[2].i, CVAR_PRIVATE );
+		char key[MAX_STRING_CHARS];
+		Cvar_VariableStringBufferSafe( wired_peer_cvar( CL_AppForActiveCgame(), t[0].p, key, sizeof( key ) ),
+			t[1].p, (int)t[2].i, CVAR_PRIVATE );
 		return 0;
 	}
 	case CG_L10N_GET: {
@@ -1604,6 +1629,11 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_FS_FOPENFILE, args, t );
 		CL_TYPED_PARITY( CG_FS_FOPENFILE, args, t );
+		// Pending per-instance writable mounts, secondary viewers are read-only.
+		if ( CL_AppForActiveCgame()->viewClient && t[2].i != FS_READ ) {
+			if ( t[1].p ) *(fileHandle_t *)t[1].p = 0;
+			return -1;
+		}
 		return FS_VM_OpenFile( t[0].p, t[1].p, (fsMode_t)t[2].i, H_CGAME );
 	}
 	case CG_FS_READ: {
@@ -1640,14 +1670,14 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_SENDCONSOLECOMMAND, args, t );
 		CL_TYPED_PARITY( CG_SENDCONSOLECOMMAND, args, t );
-		Cbuf_NestedAdd( (const char *)t[0].p );
+		if ( !CL_AppForActiveCgame()->viewClient ) Cbuf_NestedAdd( (const char *)t[0].p );
 		return 0;
 	}
 	case CG_ADDCOMMAND:
 		CL_AddCgameCommand( VMA(1) );
 		return 0;
 	case CG_REMOVECOMMAND:
-		Cmd_RemoveCommandSafe( VMA(1) );
+		if ( !CL_AppForActiveCgame()->viewClient ) Cmd_RemoveCommandSafe( VMA(1) );
 		return 0;
 	case CG_SENDCLIENTCOMMAND: {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
@@ -1761,35 +1791,43 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		return re.MarkFragments( (int)t[0].i, t[1].p, t[2].p, (int)t[3].i, t[4].p, (int)t[5].i, t[6].p );
 	}
 	case CG_S_STARTSOUND: {
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		CL_RSND( &cl_desc_CG_S_STARTSOUND, 4 );
 		S_StartSound( t[0].p, (int)t[1].i, (int)t[2].i, (int)t[3].i );
 		return 0;
 	}
 	case CG_S_STARTLOCALSOUND:
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		S_StartLocalSound( args[1], args[2] );
 		return 0;
 	case CG_S_CLEARLOOPINGSOUNDS:
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		S_ClearLoopingSounds(args[1]);
 		return 0;
 	case CG_S_ADDLOOPINGSOUND: {
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		CL_RSND( &cl_desc_CG_S_ADDLOOPINGSOUND, 4 );
 		S_AddLoopingSound( (int)t[0].i, t[1].p, t[2].p, (int)t[3].i );
 		return 0;
 	}
 	case CG_S_ADDREALLOOPINGSOUND: {
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		CL_RSND( &cl_desc_CG_S_ADDREALLOOPINGSOUND, 4 );
 		S_AddRealLoopingSound( (int)t[0].i, t[1].p, t[2].p, (int)t[3].i );
 		return 0;
 	}
 	case CG_S_STOPLOOPINGSOUND:
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		S_StopLoopingSound( args[1] );
 		return 0;
 	case CG_S_UPDATEENTITYPOSITION: {
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		CL_RSND( &cl_desc_CG_S_UPDATEENTITYPOSITION, 2 );
 		S_UpdateEntityPosition( (int)t[0].i, t[1].p );
 		return 0;
 	}
 	case CG_S_RESPATIALIZE: {
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		CL_RSND( &cl_desc_CG_S_RESPATIALIZE, 4 );
 		S_Respatialize( (int)t[0].i, t[1].p, t[2].p, (int)t[3].i );
 		return 0;
@@ -1811,6 +1849,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		// returns sound length in milliseconds (0 if invalid).
 		return S_SoundDuration( args[1] );
 	case CG_S_STARTBACKGROUNDTRACK: {
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		CL_RSND( &cl_desc_CG_S_STARTBACKGROUNDTRACK, 2 );
 		S_StartBackgroundTrack( t[0].p, t[1].p );
 		return 0;
@@ -2098,7 +2137,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		CL_RSND( &cl_desc_CG_R_RENDERSCENE, 1 );
 		refdef_t *fd = t[0].p;
 		if ( fd ) CL_WiredFx_ServiceScene( fd );
-		if ( fd ) CL_Crowd_AddToScene( clientActiveApp, fd );
+		if ( fd ) CL_Crowd_AddToScene( CL_AppForActiveCgame(), fd );
 		/* Clip the world scene to the viewport's on-screen rect. The cgame
 		 * builds a fullscreen refdef; intersecting it with the current viewport
 		 * rect makes a non-full-screen viewport render only inside its panel.
@@ -2109,6 +2148,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		 * shrinks (the renderer uses fov_x and fov_y verbatim, so a size change
 		 * without it would distort); skipping it on a no-op preserves the
 		 * cgame's fov_y exactly, including its underwater warp. */
+		if ( fd ) fd->rdflags &= ~WIRED_RDF_SUBVIEW;
 		if ( fd && s_viewportClip.active ) {
 			int nx = MAX( fd->x, s_viewportClip.x );
 			int ny = MAX( fd->y, s_viewportClip.y );
@@ -2119,6 +2159,9 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 			if ( nw > 0 && nh > 0 &&
 			     ( nx != fd->x || ny != fd->y || nw != fd->width || nh != fd->height ) ) {
 				fd->x = nx; fd->y = ny; fd->width = nw; fd->height = nh;
+				fd->rdflags &= ~RDF_TEMPORAL_PRIMARY;
+				if ( CL_AppForActiveCgame()->compositeFirst && !(fd->rdflags & RDF_NOWORLDMODEL) )
+					fd->rdflags |= WIRED_RDF_SUBVIEW;
 				/* Mirror the cgame's fov derivation exactly: half-angle
 				 * fov_x/360*PI, then fov_y from the height-to-projection ratio. */
 				double xproj = fd->width / tan( fd->fov_x / 360.0 * M_PI );
@@ -2188,10 +2231,11 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 	case CG_MEMORY_REMAINING:
 		return Hunk_MemoryRemaining();
 	case CG_KEY_ISDOWN:
-		return Key_IsDown( args[1] );
+		return CL_AppForActiveCgame() == wired_input_app() && Key_IsDown( args[1] );
 	case CG_KEY_GETCATCHER:
-		return Key_GetCatcher();
+		return CL_AppForActiveCgame() == wired_input_app() ? Key_GetCatcher() : 0;
 	case CG_KEY_SETCATCHER:
+		if ( CL_AppForActiveCgame() != wired_input_app() ) return 0;
 		// Don't allow the cgame module to close the console
 		Key_SetCatcher( args[1] | ( Key_GetCatcher( ) & KEYCATCH_CONSOLE ) );
 		return 0;
@@ -2249,6 +2293,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		return botlib_export->PC_SourceFileAndLine( args[1], VMA(2), VMA(3) );
 
 	case CG_S_STOPBACKGROUNDTRACK:
+		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		S_StopBackgroundTrack();
 		return 0;
 
@@ -2328,7 +2373,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_CVAR_SETDESCRIPTION, args, t );
 		CL_TYPED_PARITY( CG_CVAR_SETDESCRIPTION, args, t );
-		Cvar_SetDescription2( (const char*)t[0].p, (const char*)t[1].p );
+		if ( !CL_AppForActiveCgame()->viewClient ) Cvar_SetDescription2( (const char*)t[0].p, (const char*)t[1].p );
 		return 0;
 	}
 
@@ -2873,6 +2918,10 @@ the executing VM at register time) — i.e. the owning app's cgvm. Entering that
 VM (not the focused app's) renders each app's own scene into its viewport.
 =====================
 */
+void wired_clear_view_clip( void ) {
+	s_viewportClip.active = qfalse;
+}
+
 void CL_RenderCGameViewport( void *ownerCgvm, int vmKey, int x, int y, int w, int h ) {
 	vm_t *cgvm = (vm_t *)ownerCgvm;
 	int worldIndex;
@@ -2881,7 +2930,7 @@ void CL_RenderCGameViewport( void *ownerCgvm, int vmKey, int x, int y, int w, in
 	}
 	worldIndex = VM_CgameInstance( cgvm );
 	if ( worldIndex < 0 || worldIndex >= MAX_LOCAL_CGAME_VMS ) return;
-	if ( re.SelectWorld ) (void)re.SelectWorld( worldIndex );
+	if ( re.SelectWorld && !re.SelectWorld( worldIndex ) ) return;
 	/* Publish this viewport's on-screen rect so the scene-render syscall clips
 	 * the cgame's fullscreen refdef to it. Cleared after — the VM_Call is
 	 * synchronous on the single-threaded compositor walk, so exactly one
@@ -3103,7 +3152,8 @@ void CL_SetCGameTime( clientApp_t *app ) {
 				app->clc.firstDemoFrameSkipped = qtrue;
 				return;
 			}
-			CL_ReadDemoMessage();
+			CL_ReadDemoMessage( app );
+			if ( app->state != CA_PRIMED ) return;
 		}
 		if ( app->cl.newSnapshots ) {
 #ifdef _DEBUG
@@ -3220,7 +3270,7 @@ void CL_SetCGameTime( clientApp_t *app ) {
 	while ( app->cl.serverTime - app->cl.snap.serverTime >= 0 ) {
 		// feed another message, which should change
 		// the contents of cl.snap
-		CL_ReadDemoMessage();
+		CL_ReadDemoMessage( app );
 		if ( app->state != CA_ACTIVE ) {
 			return; // end of demo
 		}

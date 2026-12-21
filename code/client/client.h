@@ -479,6 +479,8 @@ typedef struct clientApp_s {
 	cl_dlcomplete_state_t dlcomplete;	// async CL_DownloadsComplete machine
 
 	vm_t		*residentCgame; // App owner, also valid between levels
+	qboolean	viewClient; // local graphical peer, independent of VM readiness
+	qboolean compositeFirst;
 	vm_t		*cgvm;			// per-app cgame VM handle (the deglobalized cgvm)
 
 	// per-connection CL_Frame-op state relocated out of cl_main.c file-statics
@@ -547,6 +549,20 @@ extern	clientApp_t		*clientActiveApp;
 // — see the tier note). Single-app returns &clientApps[0]; a later pass repoints
 // it from input focus. Never NULL.
 clientApp_t *CL_ActiveApp( void );
+clientApp_t *wired_input_app( void );
+void wired_focus( int slot );
+void wired_clear_view_clip( void );
+void wired_finish_view_frame( void );
+#if FEAT_WIRED_UI
+void wired_window_command( void );
+qboolean wired_window_modal( void );
+void wired_window_reset( void );
+void wired_window_error( const char *message );
+qboolean wired_window_pointer( float dx, float dy, int button );
+#endif
+clientApp_t *wired_sound_app( void );
+void wired_reset_game_input( clientApp_t *app );
+void wired_render_peer( clientApp_t *app, int key, int x, int y, int w, int h );
 
 // The active app's cgame slot index (== its cgameInstance). Lets engine-side
 // level-transition teardown scope its VM clear to the active app. Single-app: 0.
@@ -656,7 +672,7 @@ qboolean CL_RefreshContentScope( clientApp_t *app );
 void CL_StartHunkUsers( void );
 
 void CL_Disconnect_f( void );
-void CL_ReadDemoMessage( void );
+void CL_ReadDemoMessage( clientApp_t *app );
 void CL_StopRecord_f( void );
 // Close the console as part of entering a connection/demo, preserving it under
 // an attract reel. Interim single decision point; folds into the CL_SetState

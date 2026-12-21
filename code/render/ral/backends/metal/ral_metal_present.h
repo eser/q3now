@@ -286,6 +286,9 @@ typedef enum {
 	RAL_METAL_SUBMIT_PRESENTED,
 	RAL_METAL_SUBMIT_DRAWABLE_UNAVAILABLE
 } ralMetalSubmitResult_t;
+qboolean wired_metal_encode_subview( ralMetalPresent_t *, const ralMetalCoreReceipt_t *,
+		const ralMetalPresentLayerReceipt_t *, renderSubmissionState_t *, uint64_t, uint64_t );
+
 ralMetalSubmitResult_t RalMetal_PresentRenderAndSubmit( ralMetalPresent_t *present,
 	const ralMetalCoreReceipt_t *coreReceipt,
 	const ralMetalPresentLayerReceipt_t *layerReceipt,

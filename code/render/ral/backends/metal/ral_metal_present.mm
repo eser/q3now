@@ -344,6 +344,7 @@ qboolean effectParity;
 	/* 1x1 depth stand-in bound at texture 19 whenever a world-fragment draw
 	 * has no scene-depth snapshot (sceneFogParams.w == 0 never reads it). */
 	id<MTLTexture> depthFallbackTexture;
+	uint64_t subviewFrame;
 	id<MTLTexture> sceneColorCache;
 	/* Last completed auto-exposure accumulator (1-frame delay, like Vulkan's
 	 * host-coherent exposure UBO); 0 until the first completion. */
@@ -6785,7 +6786,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		const ralMetalDrawableReceipt_t *drawableReceipt,
 		ralMetalLateAcquire_t *lateAcquire, renderSubmissionState_t *frontend,
 		const float clearColor[4], uint64_t presentGeneration,
-		ralMetalPresentReceipt_t *outReceipt ) {
+		ralMetalPresentReceipt_t *outReceipt, bool subview = false ) {
 	ralMetalPresentReceipt_t receipt;
 	ralCommandLifecycle_t lifecycle;
 	ralCommandReceipt_t recording, executable;
@@ -7136,6 +7137,12 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		|| !weatherPlan.zeroWork
 		|| genericEffects )
 		&& !( sceneView.rdflags & RDF_NOWORLDMODEL ) ? qtrue : qfalse;
+	if ( subview && !offscreenScene ) {
+		[worldVertices release]; [worldIndices release];
+		free( entityBatches ); free( entityVertexBytes ); free( entityIndexBytes );
+		free( worldVertexBytes ); free( uiVertexBytes );
+		return qfalse;
+	}
 	worldColorFormat = offscreenScene ? MTLPixelFormatRGBA16Float
 		: present->layer.pixelFormat;
 	/* Temporal AA: plan the frame (jitter, history slots, resets) and bake the sub-pixel jitter into the world view parameters before
@@ -7392,7 +7399,9 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
 		pass.colorAttachments[0].texture = offscreenScene
 			? present->sceneColorCache : present->drawable.texture;
-		pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+		const bool composite = !subview && offscreenScene && present->subviewFrame
+			&& present->subviewFrame == RenderSubmission_FrameSerial( frontend );
+		pass.colorAttachments[0].loadAction = composite ? MTLLoadActionLoad : MTLLoadActionClear;
 		pass.colorAttachments[0].storeAction = MTLStoreActionStore;
 		pass.colorAttachments[0].clearColor = MTLClearColorMake( clearColor[0], clearColor[1],
 			clearColor[2], clearColor[3] );
@@ -8196,6 +8205,27 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				uiPrimitiveCount, receipt.width, receipt.height );
 		}
 		[encoder endEncoding];
+		// The sibling will reuse the frontend command lists immediately. Encode
+		// this view now and let queue ordering preserve the shared HDR target.
+		if ( subview ) {
+			qboolean ok = qfalse;
+			if ( Ral_CommandLifecyclePublishEnd( &lifecycle, &recording, &executable ) == ralSuccess ) {
+				[command commit];
+				wired_publish_simulation();
+				wired_metal_track_command( present, command );
+				uniforms.wired_publish_cache( command );
+				entityVertexUpload.wired_publish( command );
+				entityIndexUpload.wired_publish( command );
+				particleUploads.wired_publish( command );
+				atmosphereUpload.wired_publish( command );
+				ok = RalMetal_CorePublishSubmission( present->core, &lifecycle, &executable, &receipt.submission );
+				if ( ok ) present->subviewFrame = RenderSubmission_FrameSerial( frontend );
+			}
+			[worldVertices release]; [worldIndices release]; [worldDepth release];
+			[entityVertices release]; [entityIndices release]; free( entityBatches );
+			[uiVertices release]; [readback release];
+			return ok;
+		}
 		if ( offscreenScene ) {
 			id<MTLTexture> postColor = present->sceneColorCache;
 			id<MTLBuffer> adaptedExposure = nil;
@@ -8651,6 +8681,16 @@ qboolean RalMetal_PresentClearAndSubmit( ralMetalPresent_t *present,
 		uint64_t presentGeneration, ralMetalPresentReceipt_t *outReceipt ) {
 	return RenderAndSubmit( present, coreReceipt, layerReceipt, drawableReceipt,
 		NULL, frontend, clearColor, presentGeneration, outReceipt );
+}
+
+qboolean wired_metal_encode_subview( ralMetalPresent_t *present, const ralMetalCoreReceipt_t *core,
+		const ralMetalPresentLayerReceipt_t *layer, renderSubmissionState_t *frontend,
+		uint64_t acquire, uint64_t generation ) {
+	ralMetalLateAcquire_t late = {};
+	late.generation = acquire;
+	ralMetalPresentReceipt_t receipt;
+	const float clear[4] = { 0, 0, 0, 1 };
+	return RenderAndSubmit( present, core, layer, NULL, &late, frontend, clear, generation, &receipt, true );
 }
 
 ralMetalSubmitResult_t RalMetal_PresentRenderAndSubmit( ralMetalPresent_t *present,

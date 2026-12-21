@@ -996,7 +996,7 @@ static void CL_KeyDownEvent( int key, unsigned time )
 		// escape always gets out of CGAME stuff
 		if (Key_GetCatcher( ) & KEYCATCH_CGAME) {
 			Key_SetCatcher( Key_GetCatcher( ) & ~KEYCATCH_CGAME );
-			VM_Call( clientActiveApp->cgvm, 1, CG_EVENT_HANDLING, CGAME_EVENT_NONE );
+			VM_Call( wired_input_app()->cgvm, 1, CG_EVENT_HANDLING, CGAME_EVENT_NONE );
 			return;
 		}
 
@@ -1029,8 +1029,8 @@ static void CL_KeyDownEvent( int key, unsigned time )
 			UI_CALL_KEY_EVENT( key, qtrue );
 		}
 	} else if ( Key_GetCatcher( ) & KEYCATCH_CGAME ) {
-		if ( clientActiveApp->cgvm ) {
-			VM_Call( clientActiveApp->cgvm, 2, CG_KEY_EVENT, key, qtrue );
+		if ( wired_input_app()->cgvm ) {
+			VM_Call( wired_input_app()->cgvm, 2, CG_KEY_EVENT, key, qtrue );
 		}
 	} else if ( Key_GetCatcher( ) & KEYCATCH_MESSAGE ) {
 		Message_Key( key );
@@ -1095,8 +1095,8 @@ static void CL_KeyUpEvent( int key, unsigned time )
 			UI_CALL_KEY_EVENT( key, qfalse );
 		}
 	} else if ( Key_GetCatcher() & KEYCATCH_CGAME ) {
-		if ( clientActiveApp->cgvm ) {
-			VM_Call( clientActiveApp->cgvm, 2, CG_KEY_EVENT, key, qfalse );
+		if ( wired_input_app()->cgvm ) {
+			VM_Call( wired_input_app()->cgvm, 2, CG_KEY_EVENT, key, qfalse );
 		}
 	}
 }
@@ -1111,6 +1111,9 @@ Called by the system for both key up and key down events
 */
 void CL_KeyEvent( int key, qboolean down, unsigned time )
 {
+#if FEAT_WIRED_UI
+	if ( key == K_MOUSE1 && wired_window_pointer( 0, 0, down ) ) return;
+#endif
 	if ( down )
 		CL_KeyDownEvent( key, time );
 	else
