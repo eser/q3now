@@ -1122,7 +1122,9 @@ static msSjPred_t *MS_SjPredAlloc( bot_state_t *bs, int time, int elapsed, const
    arm W (no jump; the steering core walks and the controller is not asked until
    W's landing frame).  W where L's rollout drops its hop within the first 8
    frames, W is valid (no stop, a world landing, route status 0/4, dry) and W
-   reaches the goal at least 50/320 s sooner, R2's margin.  Measured shadow
+   reaches the goal at least 50/320 s sooner, R2's margin, or L has no route
+   landing at all (no world landing within the cap, or off the route: SAK3/1337
+   followed L into slime at err 0 while W landed on the route).  Measured shadow
    (STE/SJS batches): every L abort at f<=8 aborted for real (62/62, out of
    sample 60/60); on clean windows the margin-passing W picks carried +5.5 s of
    the +6.7 s predicted, with W worse at one pick.  would= keeps the earlier
@@ -1134,7 +1136,7 @@ static int MS_SjPick( bot_state_t *bs, int time, int kind, const msSjOut_t *l, c
 	const float etaW   = ( w->lF >= 0 && w->lRem >= 0.0f ) ? w->lF * 0.05f + w->lRem / 320.0f : -1.0f;
 	const float etaH   = ( hd->lF >= 0 && hd->lRem >= 0.0f ) ? hd->lF * 0.05f + hd->lRem / 320.0f : -1.0f;
 	const int   would  = ( kind == SJ_LAUNCH && early && wValid ) ? 1 : 0;
-	const int   margin = ( etaL >= 0.0f && etaW >= 0.0f && etaW < etaL - 50.0f / 320.0f ) ? 1 : 0;
+	const int   margin = ( etaW >= 0.0f && ( etaL < 0.0f || etaW < etaL - 50.0f / 320.0f ) ) ? 1 : 0;
 	const int   pick   = ( would && margin ) ? 1 : 0;
 
 	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
