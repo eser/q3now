@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+#include "../../core/ral_taa_resolve.h"
 #include "ral_webgpu_taa.h"
 #include "ral_webgpu_taa_resolve.h"
 #include "ral_webgpu_taa_bootstrap.h"
 #include <stdlib.h>
 #include <string.h>
-
-/* Same constants as the Vulkan and Metal renderers (vk_temporal_resolve.c, ral_metal_taa.mm). */
-#define WIRED_TAA_DEPTH_ABSOLUTE 0.125f
-#define WIRED_TAA_DEPTH_RELATIVE 0.02f
-#define WIRED_TAA_HISTORY_WEIGHT 0.875f
-#define WIRED_TAA_QUALITY_FLAGS 7u
 
 enum { TAA_MOTION, TAA_BOOTSTRAP, TAA_RESOLVE, TAA_PIPELINE_COUNT };
 enum { TEX_VELOCITY, TEX_VALIDITY, TEX_REVERSE_DEPTH, TEX_OUTPUT, TEX_HISTORY_COLOR0, TEX_HISTORY_COLOR1,
@@ -19,11 +14,6 @@ enum { BUF_MOTION, BUF_BOOTSTRAP, BUF_RESOLVE, BUF_COUNT };
 
 typedef struct { float co[4], cf[4], cl[4], cu[4], cp[4], po[4], pf[4], pl[4], pu[4], pp[4], jitter[4]; uint32_t extent[4]; } taaMotionParams_t;
 typedef struct { uint32_t extent[2]; float zNear, zFar; } taaBootstrapParams_t;
-typedef struct {
-	uint32_t extent[2]; float currentJitterUv[2], previousJitterUv[2];
-	float zNear, zFar, depthAbsolute, depthRelative, historyWeight;
-	uint32_t historyReadIndex, qualityFlags, pad;
-} taaResolveParams_t;
 
 /* Inverse of ProjectVertices (ral_webgpu_product.c): clip = (side / tanHalfX, up / tanHalfY, forward * f/(f-n) - n f/(f-n), forward)
  * with side = -dot(delta, left). The scene depth is standard (0 near .. 1 far): rd = 1 - d gives forward = n f / (n + rd (f - n)),
@@ -155,7 +145,7 @@ static qboolean Pipelines( ralWebGpuTaa_t *t, ralWebGpuRuntimeReceipt_t *rr ) {
 		SAMPLED( 2u, RAL_SHADER_SAMPLE_FLOAT ), SAMPLED( 3u, RAL_SHADER_SAMPLE_UNFILTERABLE_FLOAT ),
 		SAMPLED( 4u, RAL_SHADER_SAMPLE_FLOAT ), SAMPLED( 5u, RAL_SHADER_SAMPLE_FLOAT ), SAMPLER( 6u ),
 		STORAGE( 7u, RAL_FORMAT_R16G16B16A16_SFLOAT ), STORAGE( 8u, RAL_FORMAT_R16G16B16A16_SFLOAT ),
-		STORAGE( 9u, RAL_FORMAT_R32_SFLOAT ), UNIFORM( 10u, sizeof( taaResolveParams_t ) ) };
+		STORAGE( 9u, RAL_FORMAT_R32_SFLOAT ), UNIFORM( 10u, sizeof( wiredTaaUniform_t ) ) };
 	return Pipeline( t, rr, TAA_MOTION, s_motionWgsl, (uint32_t)sizeof( s_motionWgsl ) - 1u, motion, 6u )
 		&& Pipeline( t, rr, TAA_BOOTSTRAP, (const char *)ral_webgpu_taa_bootstrap_wgsl,
 			(uint32_t)sizeof( ral_webgpu_taa_bootstrap_wgsl ), bootstrap, 7u )
@@ -236,7 +226,7 @@ qboolean RalWebGpu_TaaCreate( ralWebGpuRuntime_t *runtime, ralWebGpuRuntimeRecei
 	if ( !t ) return qfalse;
 	t->runtime = runtime; t->bridge = bridge; t->generation = generation;
 	ralWebGpuResourceLayer_t *r = RalWebGpu_RuntimeResources( runtime, rr );
-	const uint64_t sizes[BUF_COUNT] = { sizeof( taaMotionParams_t ), sizeof( taaBootstrapParams_t ), sizeof( taaResolveParams_t ) };
+	const uint64_t sizes[BUF_COUNT] = { sizeof( taaMotionParams_t ), sizeof( taaBootstrapParams_t ), sizeof( wiredTaaUniform_t ) };
 	if ( !r || !Pipelines( t, rr ) ) goto fail;
 	for ( int i = 0; i < BUF_COUNT; ++i ) {
 		ralWebGpuBufferDesc_t d;
@@ -306,14 +296,9 @@ qboolean RalWebGpu_TaaRecord( ralWebGpuTaa_t *t, const ralWebGpuRuntimeReceipt_t
 			{ s_taaFailure = 3u; return qfalse; }
 	}
 	if ( frame->historyValid ) {
-		taaResolveParams_t p;
-		memset( &p, 0, sizeof( p ) );
-		p.extent[0] = frame->width; p.extent[1] = frame->height;
-		p.currentJitterUv[0] = frame->currentJitterUv[0]; p.currentJitterUv[1] = frame->currentJitterUv[1];
-		p.previousJitterUv[0] = frame->previousJitterUv[0]; p.previousJitterUv[1] = frame->previousJitterUv[1];
-		p.zNear = frame->current.zNear; p.zFar = frame->current.zFar;
-		p.depthAbsolute = WIRED_TAA_DEPTH_ABSOLUTE; p.depthRelative = WIRED_TAA_DEPTH_RELATIVE;
-		p.historyWeight = WIRED_TAA_HISTORY_WEIGHT; p.historyReadIndex = frame->readIndex; p.qualityFlags = WIRED_TAA_QUALITY_FLAGS | frame->flashMask;
+		wiredTaaUniform_t p = { wired_taa_resolve_params(
+			frame->width, frame->height, frame->currentJitterUv, frame->previousJitterUv,
+			frame->current.zNear, frame->current.zFar, frame->readIndex, WIRED_TAA_QUALITY_FLAGS | frame->flashMask ), 0u };
 		if ( !RalWebGpu_WriteBuffer( r, t->buffers[BUF_RESOLVE], &t->bufferReceipts[BUF_RESOLVE], 0u, &p, sizeof( p ), &wr ) )
 			{ s_taaFailure = 4u; return qfalse; }
 	} else {

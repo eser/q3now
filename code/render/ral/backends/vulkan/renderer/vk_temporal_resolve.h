@@ -6,6 +6,7 @@
 
 #include "vk_temporal_resolve_authority.h"
 #include "../../../core/ral_command.h"
+#include "../../../core/ral_taa_resolve.h"
 #include "../../../core/ral_pipeline.h"
 
 typedef struct {
@@ -31,17 +32,7 @@ typedef struct {
 	size_t computeSpirvSize;
 } vkTemporalResolveKey_t;
 
-typedef struct {
-	uint32_t extent[2];
-	float currentEffectiveJitterUv[2];
-	float previousEffectiveJitterUv[2];
-	float zNear, zFar;
-	float depthThresholdAbsolute, depthThresholdRelative;
-	float historyWeight;
-	uint32_t historyReadIndex;
-	/* Resolve quality switches (bit 0: variance clipping, bit 1: velocity dilation, bit 2: spatial fallback), driven by r_dbgTemporalQuality for A/B work. */
-	uint32_t qualityFlags;
-} vkTemporalResolvePush_t;
+typedef wiredTaaResolve_t vkTemporalResolvePush_t;
 
 typedef struct {
 	vkTemporalResolveKey_t key;

@@ -350,6 +350,7 @@ static void RE_AddDynamicLightToScene( const vec3_t org, float intensity, float 
 	dl->color[1] = g;
 	dl->color[2] = b;
 	dl->additive = additive;
+	dl->shadowPriority = 0;
 	dl->coneCode = 0;
 	dl->linear = qfalse;
 }
@@ -404,6 +405,7 @@ void RE_AddLinearLightToScene( const vec3_t start, const vec3_t end, float inten
 	dl->color[1] = g;
 	dl->color[2] = b;
 	dl->additive = 0;
+	dl->shadowPriority = 0;
 	dl->coneCode = 0;
 	dl->linear = qtrue;
 }
@@ -411,6 +413,12 @@ void RE_AddLinearLightToScene( const vec3_t start, const vec3_t end, float inten
 void RE_AddHybridLightToScene( const wiredHybridLight_t *light ) {
 	int before = r_numdlights;
 	vec3_t end;
+	if ( light->shadowPriority == WIRED_FX_UNSHADOWED_POINT ) {
+		RE_AddDynamicLightToScene( light->origin, light->radius,
+			light->color[0], light->color[1], light->color[2], 0 );
+		if ( r_numdlights > before ) backEndData->dlights[before].shadowPriority = light->shadowPriority;
+		return;
+	}
 	// Reuse the transformed line vector in the existing per-surface pipeline.
 	VectorMA( light->origin, 32.0f, light->direction, end );
 	RE_AddLinearLightToScene( light->origin, end, light->radius,

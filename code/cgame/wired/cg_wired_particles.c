@@ -1286,3 +1286,24 @@ void CG_RegisterAtmosphereParticleClasses( void )
 
 #undef REGISTER_ATMOSPHERE_PROFILE
 }
+
+// Short, unlit ion burst. WiredFX owns timing, position and spawn count.
+void CG_RegisterTeleportParticles( void ) {
+	particleClass_t cls = {0};
+	cls.shader = trap_R_RegisterShader( "railDisc" );
+	cls.renderFlags = PRIM_FLAG_ADDITIVE;
+	cls.emitMode = EMIT_POINT;
+	cls.scatterShape = SCATTER_PERP_DISC;
+	cls.scatterMagnitude = 16;
+	cls.velocityShape = VEL_AXIAL_PLUS_CUBE;
+	cls.axialSpeed = 100;
+	cls.cubeJitter = 38;
+	cls.lifetimeMean = .32f;
+	cls.lifetimeJitter = .09f;
+	cls.paletteCount = 1;
+	Vector4Set( cls.colorPalette[0], .35f, .76f, 1, .85f );
+	Vector4Set( cls.colorEndMult, .65f, .8f, 1, 0 );
+	cls.sizeStart = 1.5f;
+	cls.sizeEnd = .15f;
+	(void)CG_RegisterParticleClass( "teleport_ions", &cls );
+}

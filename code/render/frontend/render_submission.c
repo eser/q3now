@@ -4,6 +4,7 @@
 #include "render_submission.h"
 #include "render_temporal_view.h"
 #include "maps/map_format_registry.h"
+#include "render_bsp_vertex_light.h"
 
 #include <limits.h>
 #include <math.h>
@@ -696,6 +697,14 @@ static qboolean wired_material_fits( const renderSubmissionState_t *state, rende
 	return used <= limit && bytes <= limit - used ? qtrue : qfalse;
 }
 
+/* Vulkan filters BSP lightmap bytes before decoding sRGB. Use UNORM views
+ * for these pages so the portable shaders can follow the same order.
+ * Regular materials registered with a lightmap index retain sRGB views. */
+static qboolean wired_material_srgb( renderAssetKind_t kind, const char *name ) {
+	return kind != RENDER_ASSET_MSDF && kind != RENDER_ASSET_LINEAR_DATA &&
+		!(kind == RENDER_ASSET_LIGHTMAP && !strncmp( name, "*lightmap/", 10 ));
+}
+
 qhandle_t RenderSubmission_RegisterMaterialImage( renderSubmissionState_t *state, renderAssetKind_t kind,
 												  const char *name, qboolean clampToEdge, const byte *rgba8,
 												  uint32_t width, uint32_t height )
@@ -734,7 +743,7 @@ qhandle_t RenderSubmission_RegisterMaterialImage( renderSubmissionState_t *state
 			snapshot->msdf		  = kind == RENDER_ASSET_MSDF ? qtrue : qfalse;
 			/* Legacy lightmaps are authored colour data. Decode them to linear
 			 * before applying r_lightmapBoost on every RAL backend. */
-			snapshot->srgb		  = (snapshot->msdf || kind == RENDER_ASSET_LINEAR_DATA) ? qfalse : qtrue;
+			snapshot->srgb		  = wired_material_srgb( kind, name );
 			DefaultMaterialRasterPolicy( kind, owned, byteCount, snapshot );
 			snapshot->ready	 = qtrue;
 			snapshot->digest = MaterialSnapshotDigest( state->materials[i].name, snapshot );
@@ -780,7 +789,7 @@ qhandle_t RenderSubmission_RegisterMaterialImage( renderSubmissionState_t *state
 	record->snapshot.rgba8		 = owned;
 	record->snapshot.clampToEdge = clampToEdge;
 	record->snapshot.msdf		 = kind == RENDER_ASSET_MSDF ? qtrue : qfalse;
-	record->snapshot.srgb		 = (record->snapshot.msdf || kind == RENDER_ASSET_LINEAR_DATA) ? qfalse : qtrue;
+	record->snapshot.srgb		 = wired_material_srgb( kind, name );
 	DefaultMaterialRasterPolicy( kind, owned, byteCount, &record->snapshot );
 	record->snapshot.ready	= owned ? qtrue : qfalse;
 	record->snapshot.digest = MaterialSnapshotDigest( record->name, &record->snapshot );
@@ -1617,6 +1626,7 @@ qboolean RenderSubmission_LowerWorldSurface( renderSubmissionState_t *state, con
 		renderWorldVertex_t *vertices, uint32_t *vertexCursor, uint32_t *indices, uint32_t *indexCursor,
 		renderWorldBatch_t *batch ) {
 	const dsurface_t *surface = &bsp->surfaces[surfaceIndex];
+	const qboolean vertexLit = bsp->ident == BSP_IDENT && surface->lightmapNum < 0;
 	batch->sourceSurfaceIndex = (uint32_t)surfaceIndex;
 	batch->firstIndex		  = (*indexCursor);
 	batch->shaderIndex		  = surface->shaderNum;
@@ -1677,6 +1687,7 @@ qboolean RenderSubmission_LowerWorldSurface( renderSubmissionState_t *state, con
 			memcpy( target->texCoord, source->st, sizeof( target->texCoord ) );
 			memcpy( target->lightmapCoord, source->lightmap, sizeof( target->lightmapCoord ) );
 			memcpy( target->color, source->color.rgba, sizeof( target->color ) );
+			if ( vertexLit ) wired_bsp_vertex_light( source->color.rgba, target->color );
 		}
 		for ( int i = 0; i < surface->numIndexes; ++i ) {
 			int local = bsp->drawIndexes[surface->firstIndex + i];
@@ -1713,8 +1724,12 @@ qboolean RenderSubmission_LowerWorldSurface( renderSubmissionState_t *state, con
 									target->texCoord[uv] += control->st[uv] * weight;
 									target->lightmapCoord[uv] += control->lightmap[uv] * weight;
 								}
-								for ( uint32_t channel = 0u; channel < 4u; ++channel )
-									color[channel] += control->color.rgba[channel] * weight;
+								uint8_t restored[3];
+								if ( vertexLit ) wired_bsp_vertex_light( control->color.rgba, restored );
+								const uint8_t *rgba = vertexLit ? restored : control->color.rgba;
+								for ( uint32_t channel = 0u; channel < 3u; ++channel )
+									color[channel] += rgba[channel] * weight;
+								color[3] += control->color.rgba[3] * weight;
 							}
 						}
 						for ( uint32_t channel = 0u; channel < 4u; ++channel )
@@ -2327,6 +2342,15 @@ uint32_t wired_model_lights( const renderSubmissionState_t *frontend,
 }
 
 qboolean RenderSubmission_AddHybridLight( renderSubmissionState_t *state, const wiredHybridLight_t *light ) {
+	if ( light && light->shadowPriority == WIRED_FX_UNSHADOWED_POINT ) {
+		if ( light->coneCode != 0 || !( light->radius > 0 && isfinite(light->radius) ) ) return qfalse;
+		for ( unsigned i = 0; i < 3; ++i )
+			if ( !isfinite(light->origin[i]) || !isfinite(light->color[i]) || light->color[i] < 0 ) return qfalse;
+		if ( !RenderSubmission_AddLight( state, light->origin, NULL, light->radius,
+			light->color[0], light->color[1], light->color[2] ) ) return qfalse;
+		state->lights[state->lightCount-1].shadowPriority = light->shadowPriority;
+		return qtrue;
+	}
 	// Reject malformed packed data before mutating the scene or allocating a slot.
 	if ( !light || !( light->coneCode <= -1 && light->coneCode >= -16777216 ) ||
 		 !( light->radius > 0 && isfinite( light->radius ) ) ) return qfalse;

@@ -257,7 +257,7 @@ require_order(BACKEND "(void)vk_temporal_motion_seal_primary();"
 	"vk_temporal_recursive_record();"
 	"UI path must seal before shared H4 transaction")
 require_order(BACKEND "vk_temporal_recursive_record();"
-	"if ( r_bloom->integer )"
+	"vk_bloom();"
 	"UI path must complete H4 producer/Store before bloom")
 
 string(FIND "${VKC}" "void vk_temporal_recursive_record( void )" recursive_start)

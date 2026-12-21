@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+#include "../../core/ral_taa_resolve.h"
 #include "ral_metal_taa.h"
 #include "ral_metal_pass_probe.h"
 #ifdef WIRED_METAL_HISTORY_PROBE
@@ -13,21 +14,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Same constants as the Vulkan resolve (vk_temporal_resolve.c). */
-#define WIRED_TAA_DEPTH_ABSOLUTE 0.125f
-#define WIRED_TAA_DEPTH_RELATIVE 0.02f
-#define WIRED_TAA_HISTORY_WEIGHT 0.875f
-#define WIRED_TAA_QUALITY_FLAGS 7u
 /* The shared linearization is zNear * zFar / (zNear + z * (zFar - zNear)). Metal's forward distance is near / reverseDepth, which that
  * form reproduces with zNear = near and a very large zFar (the denominator is then ~ z * zFar). */
 #define WIRED_TAA_FAR_SCALE 1.0e6f
 
-typedef struct {
-	uint32_t extent[2];
-	float currentJitterUv[2], previousJitterUv[2];
-	float zNear, zFar, depthAbsolute, depthRelative, historyWeight;
-	uint32_t historyReadIndex, qualityFlags, pad;
-} wiredTaaResolvePush;
 typedef struct { uint32_t extent[2]; float zNear, zFar; } wiredTaaBootstrapPush;
 typedef struct { float current[20], previous[20], jitterNdc[2]; uint32_t extent[2]; } wiredTaaMotionParams;
 
@@ -254,17 +244,10 @@ id<MTLTexture> RalMetal_TaaEncode(ralMetalTaa_t *s, id<MTLCommandBuffer> command
 #endif
 		if (!e) return nil;
 		if (frame->historyValid) {
-			wiredTaaResolvePush push;
-			memset(&push, 0, sizeof(push));
-			push.extent[0] = frame->width; push.extent[1] = frame->height;
-			/* The projection shifts the image by +(jx, jy) pixels (y down), so the effective jitter the resolve compensates is +(jx, jy)
-			 * in UV; the Vulkan path passes -jy because its projection chain flips y. */
-			push.currentJitterUv[0] = frame->currentJitterUv[0]; push.currentJitterUv[1] = frame->currentJitterUv[1];
-			push.previousJitterUv[0] = frame->previousJitterUv[0]; push.previousJitterUv[1] = frame->previousJitterUv[1];
-			push.zNear = zNear; push.zFar = zNear * WIRED_TAA_FAR_SCALE;
-			push.depthAbsolute = WIRED_TAA_DEPTH_ABSOLUTE; push.depthRelative = WIRED_TAA_DEPTH_RELATIVE;
-			push.historyWeight = WIRED_TAA_HISTORY_WEIGHT;
-			push.historyReadIndex = frame->readIndex; push.qualityFlags = WIRED_TAA_QUALITY_FLAGS | frame->flashMask;
+			/* Metal projection already expresses y in image coordinates. */
+			wiredTaaUniform_t push = { wired_taa_resolve_params(
+				frame->width, frame->height, frame->currentJitterUv, frame->previousJitterUv,
+				zNear, zNear * WIRED_TAA_FAR_SCALE, frame->readIndex, WIRED_TAA_QUALITY_FLAGS | frame->flashMask ), 0u };
 			id<MTLBuffer> args = c->resolveArgs[frame->readIndex];
 			e.label = @"wired.taa.resolve";
 #ifdef WIRED_METAL_HISTORY_PROBE

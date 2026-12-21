@@ -38,4 +38,6 @@ return {
     { handle = 31, path = "scripts/effects/plasma-flash.lua" },
     { handle = 32, path = "scripts/effects/gauntlet-flash.lua" },
     { handle = 33, path = "scripts/effects/lightning-flash.lua" },
+    { handle = 34, path = "scripts/effects/teleport-in.lua" },
+    { handle = 35, path = "scripts/effects/teleport-out.lua" },
 }

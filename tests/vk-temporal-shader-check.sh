@@ -17,6 +17,7 @@ check_shader_dir="$tmp/render/ral/backends/vulkan/renderer/shaders"
 mkdir -p "$(dirname "$check_shader_dir")" "$tmp/render/ral/core" "$tmp/render/frontend"
 cp -R "$shader_dir" "$check_shader_dir"
 cp "$root"/code/render/ral/core/*.glsl "$tmp/render/ral/core/"
+cp "$root/code/render/ral/core/ral_shadow_layout.h" "$tmp/render/ral/core/"
 cp "$root/code/render/frontend/render_material_noise.h" "$tmp/render/frontend/"
 (cd "$check_shader_dir" && node compile.mjs --check)
 awk 'NR==1 { print; print "#extension GL_GOOGLE_include_directive : require"; next } { print }' \

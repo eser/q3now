@@ -46,6 +46,19 @@ Three texel-snapped directional cascades use separate world, opaque model and sh
 at 512² with half widths 192, 768 and 3072. The indoor model layer can
 darken a floor even under a roof. All four use the same camera snap and projection.
 The world and near model visibility factors are 0.88 and 0.48 respectively.
+
+The four world shaders use `wired_csm_receiver` from `ral_csm.glsl`.
+A static lighting operand receives the cascade. Vertex-lit props and additive
+fire layers have no such operand, so their authored light stays intact.
+Point-light visibility and caster selection are independent of this test.
+
+Run `python3 tests/ral_lighting.py` with a matching client and content build.
+Repeat with `--mid-flame --out build/ral-lighting-mid` to sample the crossfade
+at 5.05 seconds. Both runs use Arena7 with fixed camera and 1280×720 physical
+pixels. The crops cover both torches, the bright core, and the dark joint below
+the left torch. Each backend is compared to the Vulkan frame from the same run.
+Use `--apis vulkan opengl` on a desktop OpenGL host when testing across machines.
+
 The shared `ral_csm.glsl` rejects a model projection when the nearest
 world depth lies between the caster and biased receiver. Keep contact
 shadows when that depth belongs to a roof above both. A single world

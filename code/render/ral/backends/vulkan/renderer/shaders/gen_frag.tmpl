@@ -417,6 +417,7 @@ vec3 wired_apply_sun_shadow( vec3 rgb, vec2 lm_uv ) {
 // bundle[1]-gated behaviours (r_lightmap whiten #213, LIGHTMAP_BOOST #215, sun
 // shadow) onto one operand-keyed path.
 vec3 wired_apply_sun_shadow_operand( vec3 rgb ) {
+	if ( !wired_csm_receiver(lightmap_slot) ) return rgb;
 	if ( lightmap_slot == 1 )
 		return wired_apply_sun_shadow( rgb, frag_tex_coord0 );
 #if defined(USE_TX1)
@@ -927,7 +928,7 @@ frag_color.w = identity_alpha;
 	// exact identity because all three channels are zero. Wetness darkens porous
 	// diffuse response; frost cools/desaturates it. Snow is slope-gated below only
 	// where a world-space material normal already exists, avoiding wall coverage.
-	if ( lightmap_slot != 0 ) {
+	if ( lightmap_slot != 0 && any( greaterThan( worldLightParams.yzw, vec3( 0.0 ) ) ) ) {
 		float wetness = clamp( worldLightParams.y, 0.0, 1.0 );
 		float frost = clamp( worldLightParams.z, 0.0, 1.0 );
 		float luminance = dot( base.rgb, vec3( 0.2126, 0.7152, 0.0722 ) );
@@ -992,12 +993,18 @@ frag_color.w = identity_alpha;
 		vec3  F_amb       = fresnelSchlickRoughness( NdotV, F0, roughness );
 		vec3  R           = reflect( -ibl_v, ibl_n );
 		float environmentBlend = clamp( materialFactors.w, 0.0, 1.0 );
-		vec3 currentPrefiltered = textureLod( radianceCube, R,
-			roughness * float( textureQueryLevels( radianceCube ) - 1 ) ).rgb;
-		vec3 previousPrefiltered = textureLod( previousRadianceCube, R,
-			roughness * float( textureQueryLevels( previousRadianceCube ) - 1 ) ).rgb;
-		vec3 prefiltered = mix( previousPrefiltered, currentPrefiltered,
-			environmentBlend );
+		// Match Metal's endpoint policy. The blend is uniform across the draw.
+		vec3 previousPrefiltered = vec3( 0.0 );
+		if ( environmentBlend < 1.0 )
+			previousPrefiltered = textureLod( previousRadianceCube, R,
+				roughness * float( textureQueryLevels( previousRadianceCube ) - 1 ) ).rgb;
+		vec3 prefiltered = previousPrefiltered;
+		if ( environmentBlend > 0.0 ) {
+			vec3 currentPrefiltered = textureLod( radianceCube, R,
+				roughness * float( textureQueryLevels( radianceCube ) - 1 ) ).rgb;
+			prefiltered = environmentBlend == 1.0 ? currentPrefiltered
+				: mix( previousPrefiltered, currentPrefiltered, environmentBlend );
+		}
 		vec2  envBRDF     = textureLod( brdfLut, vec2( NdotV, roughness ), 0.0 ).rg;
 		vec3  specularIBL = prefiltered * ( F_amb * envBRDF.x + envBRDF.y ) * ao;
 		// Screen-space AO modulates ONLY this additive indirect (IBL-specular)

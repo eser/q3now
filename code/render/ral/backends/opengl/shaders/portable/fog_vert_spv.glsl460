@@ -15,7 +15,7 @@ layout(binding = 0, std140) uniform UBO
 } _19;
 
 layout(location = 0) in vec3 in_position;
-layout(location = 4) out vec2 fog_tex_coord;
+layout(location = 4) out vec3 fog_tex_coord;
 
 void main()
 {
@@ -44,6 +44,15 @@ void main()
             t = 0.03125 + ((0.9375 * t) / (t - _19.fogEyeT.x));
         }
     }
-    fog_tex_coord = vec2(s, t);
+    vec3 _98;
+    if (_19.fogEyeT.w > 0.0)
+    {
+        _98 = in_position;
+    }
+    else
+    {
+        _98 = vec3(s, t, 0.0);
+    }
+    fog_tex_coord = _98;
 }
 

@@ -157,7 +157,10 @@ foreach(REQUIREMENT
 	endif()
 endforeach()
 foreach(REQUIREMENT
-		"if ( lightmap_slot != 0 )"
+		"if ( lightmap_slot != 0 && any( greaterThan( worldLightParams.yzw, vec3( 0.0 ) ) ) )"
+		"if ( environmentBlend < 1.0 )"
+		"if ( environmentBlend > 0.0 )"
+		"mix( previousPrefiltered, currentPrefiltered, environmentBlend )"
 		"float wetness = clamp( worldLightParams.y"
 		"float frost = clamp( worldLightParams.z"
 		"smoothstep( 0.35, 0.85, normalize( ibl_N ).z )"

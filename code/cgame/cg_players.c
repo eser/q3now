@@ -2485,16 +2485,20 @@ static void CG_PlayerSplash( centity_t *cent ) {
 
 
 
+// Resolve once at spawn so a later team change cannot recolor a live effect.
+void wired_player_color( const clientInfo_t *ci, byte rgb[3] ) {
+	const char *hex = ci == &cgs.clientinfo[cg.clientNum] ? cg_playerTint.string : "";
+	if ( cgs.gametypeIsTeamGame && ci->team > TEAM_FREE && ci->team < TEAM_NUM_TEAMS )
+		hex = cg_teamTint[ci->team].string;
+	if ( !wired_rgb_hex( hex, rgb ) ) memcpy( rgb, ci->c1RGBA, 3 );
+}
+
 #if FEAT_IQM
 // Entity colours stay independent even when two players share a skin.
 static void wired_player_tint( refEntity_t *ent, const clientInfo_t *ci ) {
-	const char *hex = ci == &cgs.clientinfo[cg.clientNum] ? cg_playerTint.string : "";
 	if ( !ci->iqmPaintable || !ent->characterSkin || ent->hModel != ci->bodyModel ) return;
-	if ( cgs.gametypeIsTeamGame && ci->team > TEAM_FREE && ci->team < TEAM_NUM_TEAMS )
-		hex = cg_teamTint[ci->team].string;
 	ent->renderfx |= WIRED_RF_IQM_TINT;
-	if ( !wired_rgb_hex( hex, ent->shaderRGBA ) )
-		memcpy( ent->shaderRGBA, ci->c1RGBA, 3 );
+	wired_player_color( ci, ent->shaderRGBA );
 }
 #endif
 

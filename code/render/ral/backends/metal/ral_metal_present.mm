@@ -41,6 +41,7 @@ extern "C" {
 #include "render_temporal_entity_submission.h"
 #include "render_temporal_view.h"
 #include "render_submission_world.h"
+#include "render_world_visibility.h"
 
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -115,6 +116,7 @@ typedef struct {
 	id<MTLBuffer> indices;
 	struct Batch {
 		float bounds[6];
+		int facingAxis;
 		uint32_t baseVertex;
 		NSUInteger offset;
 		MTLIndexType type;
@@ -1919,6 +1921,28 @@ static qboolean PrepareWorldSnapshotBuffers( ralMetalPresent_t *present,
 					if ( value > box[axis + 3u] ) box[axis + 3u] = value;
 				}
 			}
+			// Only axis-aligned planes with consistent triangle winding can
+			// be rejected with one eye-coordinate comparison.
+			if ( batch->surfaceType == RENDER_WORLD_SURFACE_PLANAR && !batch->sky
+					&& batch->alphaMode == RENDER_ALPHA_OPAQUE && batch->cullMode == RENDER_CULL_BACK ) {
+				for ( int axis = 0; axis < 3; ++axis ) {
+					if ( box[axis] != box[axis + 3] ) continue;
+					const int u = (axis + 1) % 3, v = (axis + 2) % 3;
+					int sign = 0;
+					for ( uint32_t k = 0; k < batch->indexCount; k += 3 ) {
+						const uint32_t *tri = indexBytes + batch->firstIndex + k;
+						const float *a = snapshot->vertices[tri[0]].position;
+						const float *b = snapshot->vertices[tri[1]].position;
+						const float *c = snapshot->vertices[tri[2]].position;
+						const double area = (double(b[u])-a[u]) * (double(c[v])-a[v])
+							- (double(b[v])-a[v]) * (double(c[u])-a[u]);
+						if ( area == 0 || area * sign < 0 ) { sign = 0; break; }
+						sign = area > 0 ? 1 : -1;
+					}
+					info.facingAxis = sign * (axis + 1);
+					break;
+				}
+			}
 			/* Keep triangle order and vertex IDs. Reserve the restart index
 			 * and align each draw independently, including odd triangle counts. */
 			const bool narrow = high - low < UINT16_MAX;
@@ -2008,21 +2032,10 @@ static void wired_world_planes( const ralMetalWorldViewParams_t *view, float pla
 
 static qboolean WorldBatchVisible( const ralMetalWorldViewParams_t *view,
 		const float planes[5][3], const float bounds[6] ) {
-	float center[3], extent[3];
 	if ( !bounds ) return qfalse;
-	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-		center[axis] = ( bounds[axis] + bounds[axis + 3u] ) * 0.5f;
-		extent[axis] = ( bounds[axis + 3u] - bounds[axis] ) * 0.5f;
-	}
 	for ( uint32_t plane = 0u; plane < 5u; ++plane ) {
-		float distance = 0.0f, radius = 0.0f;
-		for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
-			distance += planes[plane][axis]
-				* ( center[axis] - view->viewOrigin[axis] );
-			radius += fabsf( planes[plane][axis] ) * extent[axis];
-		}
-		if ( plane == 0u ) distance -= view->projection[2];
-		if ( distance + radius < 0.0f ) return qfalse;
+		if ( wired_world_box_outside( bounds, bounds + 3, planes[plane],
+				view->viewOrigin, plane == 0u ? view->projection[2] : 0.0f ) ) return qfalse;
 	}
 	return qtrue;
 }
@@ -7601,6 +7614,12 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				if ( batch->noDraw ) continue;
 				if ( !worldCache || !WorldBatchVisible( &worldViewParams, planes,
 						worldCache->batchInfo[batchIndex].bounds ) ) continue;
+				const auto &info = worldCache->batchInfo[batchIndex];
+				if ( !distantCohort && info.facingAxis ) {
+					const int axis = abs( info.facingAxis ) - 1;
+					const float side = worldViewParams.viewOrigin[axis] - info.bounds[axis];
+					if ( info.facingAxis > 0 ? side > 8.0f : side < -8.0f ) continue;
+				}
 				const MTLCullMode cull = batch->cullMode == RENDER_CULL_NONE ? MTLCullModeNone
 					: ( batch->cullMode == RENDER_CULL_FRONT ? MTLCullModeFront : MTLCullModeBack );
 				if ( cullState.wired_changed( cull ) ) [encoder setCullMode:cull];
@@ -7798,8 +7817,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					if ( params.stageProgram[0] == 0u && !params.hasLocalIrradiance
 							&& !( params.hasLightmap & ~( 1u | 2u | 64u ) )
 							&& params.materialFactors[0] < 0.0f ) {
-						const bool clearWorld = !hasMedia && params.staticLightingMode <= 1u
-							&& !present->shadowParams.config[2] && present->clearWorldPipeline;
+						const bool clearWorld = !distantCohort && !hasMedia && params.staticLightingMode <= 1u
+							&& !params.directLightMeta[0] && present->clearWorldPipeline;
 						pipeline = clearWorld ? present->clearWorldPipeline : present->solidWorldPipeline;
 					}
 				}
@@ -7873,7 +7892,6 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					[encoder setViewport:skyViewport];
 					skyDepthRangeActive = batch->sky ? qtrue : qfalse;
 				}
-				const auto &info = worldCache->batchInfo[batchIndex];
 				[encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
 					indexCount:batch->indexCount indexType:info.type
 					indexBuffer:worldIndices indexBufferOffset:info.offset

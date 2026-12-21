@@ -9,12 +9,12 @@
 #define WIRED_FX_KNOWN_ACTION_FLAGS ( WIRED_FX_ACTION_RESTART | WIRED_FX_ACTION_LOOP | \
 	WIRED_FX_ACTION_NO_SHADOWS | WIRED_FX_ACTION_FILTER_HIGH_VIOLENCE | \
 	WIRED_FX_ACTION_OPTIONAL_RESOURCE | WIRED_FX_ACTION_TRACK_VELOCITY | \
-	WIRED_FX_ACTION_USE_GPU_LIFECYCLE | WIRED_FX_ACTION_VIEW_DEPTH_HACK )
+	WIRED_FX_ACTION_USE_GPU_LIFECYCLE | WIRED_FX_ACTION_VIEW_DEPTH_HACK | WIRED_FX_ACTION_ANALYTIC_BURST )
 
 #define WIRED_FX_KNOWN_EVENT_FLAGS \
 	( WIRED_FX_EVENT_HAS_END_ORIGIN | WIRED_FX_EVENT_HAS_VELOCITY \
 		| WIRED_FX_EVENT_UNDERWATER | WIRED_FX_EVENT_FREE_AIR \
-		| WIRED_FX_EVENT_HAS_SOURCE_ENTITY | WIRED_FX_EVENT_HAS_SHAKE_OVERRIDE )
+		| WIRED_FX_EVENT_HAS_SOURCE_ENTITY | WIRED_FX_EVENT_HAS_SHAKE_OVERRIDE | WIRED_FX_EVENT_OPTIONAL_TINT )
 
 static const char *const wiredFxActionTypeNames[WIRED_FX_ACTION_COUNT] = {
 	"light", "particle", "decal", "decal2", "model", "sound", "screenShake",
@@ -110,6 +110,12 @@ static wiredFxValidationError_t WiredFx_ValidatePayload( const wiredFxAction_t *
 			return WIRED_FX_INVALID_ACTION_RANGE;
 		break;
 	case WIRED_FX_ACTION_MODEL:
+		if ( !WiredFx_FiniteArray( action->payload.model.radialScale, 2u ) ||
+			 action->payload.model.radialScale[0] < 0 || action->payload.model.radialScale[1] < 0 ||
+			 !WiredFx_Finite( action->payload.model.twistDegrees ) ||
+			 !WiredFx_Finite( action->payload.model.warp ) ||
+			 fabsf( action->payload.model.warp ) > 0.25f )
+			return WIRED_FX_INVALID_ACTION_RANGE;
 		if ( !WiredFx_ResourcePresent( action, action->payload.model.model ) )
 			return WIRED_FX_INVALID_ACTION_RESOURCE;
 		break;
@@ -224,6 +230,9 @@ static wiredFxValidationError_t WiredFx_ValidatePayload( const wiredFxAction_t *
 			return WIRED_FX_INVALID_ACTION_RANGE;
 		break;
 	case WIRED_FX_ACTION_SPRITE:
+		if ( !WiredFx_FiniteArray( action->payload.sprite.orbit, 4u ) ||
+			 action->payload.sprite.orbit[0] < 0 || action->payload.sprite.orbit[1] < 0 )
+			return WIRED_FX_INVALID_ACTION_RANGE;
 		if ( !WiredFx_ResourcePresent( action, action->payload.sprite.material ) )
 			return WIRED_FX_INVALID_ACTION_RESOURCE;
 		if ( !WiredFx_FiniteArray( action->payload.sprite.radius, 2u ) ||
@@ -300,6 +309,12 @@ wiredFxValidationError_t WiredFx_ValidateProfile( const wiredFxProfile_t *profil
 			if ( !earlierInherited && profile->actions[j].actionId == action->actionId )
 				return WIRED_FX_INVALID_ACTION_ID;
 		}
+		if ( ( action->flags & WIRED_FX_ACTION_ANALYTIC_BURST ) &&
+			 ( action->type != WIRED_FX_ACTION_PARTICLE || !( action->flags & WIRED_FX_ACTION_LOOP ) ||
+			   ( action->flags & WIRED_FX_ACTION_USE_GPU_LIFECYCLE ) ||
+			   action->payload.particle.maxParticles > 32u || action->payload.particle.spawnRate ||
+			   action->payload.particle.trailSpacing || action->delay[0] != action->delay[1] ) )
+			return WIRED_FX_INVALID_ACTION_FLAGS;
 		if ( ( action->flags & ~WIRED_FX_KNOWN_ACTION_FLAGS ) != 0u )
 			return WIRED_FX_INVALID_ACTION_FLAGS;
 		if ( ( action->flags & ( WIRED_FX_ACTION_LOOP | WIRED_FX_ACTION_RESTART ) ) != 0u &&
@@ -310,6 +325,10 @@ wiredFxValidationError_t WiredFx_ValidateProfile( const wiredFxProfile_t *profil
 			 ( action->parentAction != WIRED_FX_NO_ACTION && action->parentAction >= i ) ||
 			 ( action->fireAction != WIRED_FX_NO_ACTION && action->fireAction >= profile->actionCount ) )
 			return WIRED_FX_INVALID_ACTION_GRAPH;
+		if ( action->colorSource > WIRED_FX_COLOR_EVENT || !WiredFx_Finite( action->tintStrength ) ||
+			 action->tintStrength < 0 || action->tintStrength > 1 ||
+			 ( action->colorSource == WIRED_FX_COLOR_DEFAULT && action->tintStrength != 0 ) )
+			return WIRED_FX_INVALID_ACTION_RANGE;
 		if ( !WiredFx_FiniteArray( action->delay, 2u ) || !WiredFx_Finite( action->duration ) ||
 			 !WiredFx_Finite( action->fadeInTime ) || !WiredFx_Finite( action->fadeOutTime ) ||
 			 !WiredFx_Finite( action->lodNear ) || !WiredFx_Finite( action->lodFar ) ||

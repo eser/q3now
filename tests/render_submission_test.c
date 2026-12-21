@@ -3,6 +3,8 @@
 
 #include "render_iqm_portable.h"
 #include "render_submission.h"
+#include "render_additive_layers.h"
+#include "render_world_visibility.h"
 #include "wired_fog_optics.h"
 #include "render_work_budget.h"
 #include "render_lighting_sidecar.h"
@@ -383,6 +385,7 @@ static int TestLightPageCache( void )
 	wired_light_cache_update( &state, &view );
 	CHECK( state.lightPagesPublished == 1 );
 	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( !mat.srgb ); /* Filter encoded BSP bytes before the shader decodes them. */
 	CHECK( mat.rgba8[0] > mat.rgba8[1] && mat.rgba8[1] < 40 && !source[0][0] );
 	RenderSubmission_CancelFrame( &state );
 	CHECK( RenderSubmission_BeginFrame( &state, 2 ) );
@@ -2572,8 +2575,97 @@ static int CheckLocalFog( void ) {
 	return 0;
 }
 
+static int TestWorldBoxPlanes( void )
+{
+	const float lo[3] = { 101, -13, 7 };
+	const float hi[3] = { 111, -11, 9 };
+	const float eye[3] = { 104, -10, 8 };
+	for ( int signs = 0; signs < 8; ++signs ) {
+		const float n[3] = { signs & 1 ? -1 : 1, signs & 2 ? -2 : 2, signs & 4 ? -3 : 3 };
+		float support = -INFINITY;
+		for ( int corner = 0; corner < 8; ++corner ) {
+			float d = 0;
+			for ( int i = 0; i < 3; ++i )
+				d += n[i] * ( ( corner & ( 1 << i ) ? hi[i] : lo[i] ) - eye[i] );
+			if ( d > support ) support = d;
+		}
+		CHECK( !wired_world_box_outside( lo, hi, n, eye, support ) );
+		CHECK( wired_world_box_outside( lo, hi, n, eye, support + 0.125f ) );
+	}
+	return 0;
+}
+
+static int TestWorldVisibilityCache( void )
+{
+	renderSubmissionState_t *state = calloc( 1, sizeof( *state ) );
+	mapFile_t map = { 0 };
+	dplane_t plane = { 0 };
+	dnode_t node = { 0 };
+	dleaf_t leaves[2] = { 0 };
+	int surfaces[2] = { 0, 1 };
+	byte rows[2] = { 1, 2 }, visible = 0;
+	renderWorldBatch_t batches[2] = { 0 };
+	refdef_t view = { 0 };
+	CHECK( state );
+	renderSubmissionWorldSlot_t *slot = &state->worlds[0];
+	state->initialized = slot->loaded = slot->snapshot.ready = qtrue;
+	slot->map = &map;
+	slot->surfaceVisibility = &visible;
+	slot->surfaceVisibilityBytes = 1;
+	slot->snapshot.batches = batches;
+	slot->snapshot.batchCount = 2;
+	batches[1].sourceSurfaceIndex = 1;
+	map.planes = &plane;
+	map.nodes = &node;
+	map.numNodes = map.numPlanes = 1;
+	plane.normal[0] = 1;
+	node.children[0] = -1;
+	node.children[1] = -2;
+	map.leafs = leaves;
+	map.leafSurfaces = surfaces;
+	map.numLeafs = map.numLeafSurfaces = map.numSurfaces = 2;
+	leaves[0].numLeafSurfaces = leaves[1].numLeafSurfaces = 1;
+	leaves[1].firstLeafSurface = leaves[1].cluster = 1;
+	leaves[1].area = 9;
+	map.visibility = rows;
+	map.numClusters = map.visibilityLength = 2;
+	map.clusterBytes = 1;
+	CHECK( RenderSubmission_UpdateWorldVisibilityForView( state, 0, &view ) );
+	CHECK( visible == 1 && batches[0].visible && !batches[1].visible );
+	view.vieworg[0] = 5;
+	CHECK( RenderSubmission_UpdateWorldVisibilityForView( state, 0, &view ) );
+	CHECK( visible == 1 && slot->visibilityValid );
+	view.vieworg[0] = -5;
+	CHECK( RenderSubmission_UpdateWorldVisibilityForView( state, 0, &view ) );
+	CHECK( visible == 2 && !batches[0].visible && batches[1].visible );
+	view.areamask[1] = 2;
+	CHECK( RenderSubmission_UpdateWorldVisibilityForView( state, 0, &view ) );
+	CHECK( visible == 0 && !batches[1].visible );
+	view.areamask[1] = 0;
+	CHECK( RenderSubmission_UpdateWorldVisibilityForView( state, 0, &view ) );
+	CHECK( visible == 2 && batches[1].visible );
+	slot->surfaceVisibility = NULL;
+	CHECK( RenderSubmission_UpdateWorldVisibilityForView( state, 0, &view ) );
+	CHECK( !slot->visibilityValid && batches[0].visible && batches[1].visible );
+	slot->surfaceVisibility = &visible;
+	CHECK( RenderSubmission_UpdateWorldVisibilityForView( state, 0, &view ) );
+	CHECK( !batches[0].visible && batches[1].visible );
+	free( state );
+	return 0;
+}
+
 int main( int argc, char **argv )
 {
+	renderMaterialStageSnapshot_t wave = {0};
+	wave.rgbGen = RAL_MATERIAL_COLOR_WAVE;
+	wave.rgbWave.function = RAL_MATERIAL_WAVE_SAWTOOTH;
+	wave.rgbWave.amplitude = 1;
+	wave.rgbWave.frequency = 10;
+	/* Half-cycle generator is byte 127, then decoded as sRGB. */
+	CHECK( fabsf(wired_layer_gain(&wave, 0.05f) - 0.212231f) < 0.00001f );
+	CHECK( wired_layer_gain(&wave, 0.1f) == 0 );
+	CHECK( TestWorldVisibilityCache() == 0 );
+	CHECK( TestWorldBoxPlanes() == 0 );
 	CHECK( CheckLocalFog() == 0 );
 	if ( argc == 3 && !strcmp(argv[1], "--check-iqm") )
 		return wired_check_iqm(argv[2]);
@@ -3196,6 +3288,12 @@ int main( int argc, char **argv )
 		wired_pack_selection( &selected, 3, &packed );
 		CHECK( packed.lights[1].endpoint[3] == -64 && packed.lights[1].endpoint[0] == 1 );
 		CHECK( packed.lights[2].endpoint[3] == hybrid.coneCode );
+		hybrid.shadowPriority = WIRED_FX_UNSHADOWED_POINT;
+		CHECK( !RenderSubmission_AddHybridLight( &state, &hybrid ) );
+		hybrid.coneCode = 0;
+		CHECK( RenderSubmission_AddHybridLight( &state, &hybrid ) && state.lightCount == 4 );
+		CHECK( state.lights[3].shadowPriority == WIRED_FX_UNSHADOWED_POINT );
+		CHECK( state.lights[3].sourceFlags & RAL_LIGHT_INJECT_ATMOSPHERE );
 		for ( unsigned j = 0; j < 5; ++j )
 			CHECK( RenderSubmission_AddLight( &state, center, NULL, 200 + j, 1, 1, 1 ) );
 		CHECK( wired_surface_lights( &state, center, 0, &selected ) == WIRED_SURFACE_LIGHT_LIMIT );
@@ -3645,6 +3743,33 @@ int main( int argc, char **argv )
 	RenderSubmission_CancelFrame( &state );
 	CHECK( RenderSubmission_UiPrimitives( &state, &uiPrimitiveCount ) == NULL );
 	CHECK( !RenderSubmission_EndFrame( &state, 43u, &receipt ) );
+	{
+		// A Q3 map prop carries vertex light in display bytes, including
+		// highlights with only one saturated channel. Keep coverage intact.
+		mapFile_t propWorld = world;
+		dsurface_t prop = surface;
+		drawVert_t source[3];
+		renderWorldVertex_t lowered[3] = { 0 };
+		renderWorldBatch_t batch = { 0 };
+		uint32_t vc = 0, ic = 0, outIndices[3];
+		const byte dim[] = { 32, 70, 127, 90 }, bright[] = { 200, 100, 50, 17 };
+		const byte expectedDim[] = { 64, 140, 254, 90 }, expectedBright[] = { 255, 127, 63, 17 };
+		memcpy( source, world.drawVerts, sizeof( source ) );
+		memcpy( source[0].color.rgba, dim, 4 );
+		memcpy( source[1].color.rgba, bright, 4 );
+		prop.surfaceType = MST_TRIANGLE_SOUP;
+		prop.lightmapNum = -1;
+		propWorld.ident = BSP_IDENT;
+		propWorld.surfaces = &prop;
+		propWorld.drawVerts = source;
+		CHECK( RenderSubmission_LowerWorldSurface( &state, &propWorld, 0, lowered, &vc, outIndices, &ic, &batch ) );
+		CHECK( vc == 3 && ic == 3 && !memcmp( lowered[0].color, expectedDim, 4 )
+			&& !memcmp( lowered[1].color, expectedBright, 4 ) );
+		vc = ic = 0;
+		propWorld.ident = 0;
+		CHECK( RenderSubmission_LowerWorldSurface( &state, &propWorld, 0, lowered, &vc, outIndices, &ic, &batch ) );
+		CHECK( !memcmp( lowered[0].color, dim, 4 ) );
+	}
 	{
 		mapFile_t  filteredWorld		= world;
 		dsurface_t filteredSurfaces[2]	= { surface, surface };

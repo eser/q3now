@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "ral_webgpu_product.h"
+#include "render_world_visibility.h"
 #include "maps/map_format_registry.h"
 
 #include <stdio.h>
@@ -398,7 +399,33 @@ static ralWebGpuRuntimeCreateInfo_t RuntimeInfo( fakeHost_t *host ) {
 	return info;
 }
 
+static int CheckWorldClipPlanes( void ) {
+	const float origin[3] = { 0 }, forward[3] = { 1, 0, 0 };
+	const float left[3] = { 0, 1, 0 }, up[3] = { 0, 0, 1 };
+	const float projection[2] = { 1, 2 }, jitter[2] = { -0.001f, 0 };
+	wiredWorldPlane_t planes[4];
+	renderWorldBatch_t batch = { 0 };
+	batch.visible = qtrue;
+	batch.boundsCenter[0] = 1000;
+	batch.boundsCenter[1] = 1001;
+	batch.boundsRadius = 0.25f;
+	wired_world_clip_planes( planes, forward, left, up, projection, NULL );
+	CHECK( !wired_world_batch_visible( planes, origin, &batch ) );
+	wired_world_clip_planes( planes, forward, left, up, projection, jitter );
+	CHECK( wired_world_batch_visible( planes, origin, &batch ) );
+	batch.boundsCenter[2] = -502;
+	CHECK( !wired_world_batch_visible( planes, origin, &batch ) );
+	batch.boundsRadius = 3;
+	CHECK( wired_world_batch_visible( planes, origin, &batch ) );
+	batch.visible = qfalse;
+	CHECK( !wired_world_batch_visible( planes, origin, &batch ) );
+	batch.visible = batch.noDraw = qtrue;
+	CHECK( !wired_world_batch_visible( planes, origin, &batch ) );
+	return 0;
+}
+
 int main( void ) {
+	CHECK( CheckWorldClipPlanes() == 0 );
 	static const char vertexWgsl[] =
 		"@vertex fn main(@location(0) p:vec3<f32>)->@builtin(position) vec4<f32>{return vec4<f32>(p,1.0);}\n";
 	static const char fragmentWgsl[] =
@@ -888,6 +915,8 @@ int main( void ) {
 		for ( unsigned gap = 0u; gap < 4u; ++gap ) {
 			const uint64_t frame = 84u + gap;
 			view.rdflags = (gap & 1u) ? 0 : RDF_NOWORLDMODEL | RDF_HYPERSPACE | RDF_CAMERA_CUT;
+			// Move past both surfaces, then return to the same resident world.
+			view.vieworg[0] = gap == 1u ? 100.0f : 0.0f;
 			view.time += 50;
 			CHECK( RenderSubmission_BeginFrame( &frontend, frame ) );
 			CHECK( RenderSubmission_RenderScene( &frontend, &view, 1 ) );
@@ -921,7 +950,15 @@ int main( void ) {
 				productExact = productReceipt;
 				productExact.worldVertexBuffer.resourceIdentity = 0x1234u;
 				CHECK( !RalWebGpu_ProductFrameReceiptExact( &productExact, &productExact ) );
-			} else CHECK( productReceipt.worldDrawCount && productReceipt.plan.worldVertexCount );
+			} else if ( gap == 1u ) {
+				CHECK( productReceipt.plan.worldBatchCount == 2u && !productReceipt.worldDrawCount
+					&& productReceipt.culledWorldBatchCount == 2u && !productReceipt.worldEmissiveDrawCount
+					&& !productReceipt.deferredNonWorldDrawCount );
+				productExact = productReceipt;
+				productExact.culledWorldBatchCount--;
+				CHECK( !RalWebGpu_ProductFrameReceiptExact( &productExact, &productExact ) );
+			} else CHECK( productReceipt.worldDrawCount == 2u && !productReceipt.culledWorldBatchCount
+				&& productReceipt.plan.worldVertexCount );
 			CHECK( RalWebGpu_ProductPoll( product, &productReceipt ) == RAL_WEBGPU_ASYNC_READY );
 		}
 		/* Real product uploads: transient resubmit, persistent age, pause,

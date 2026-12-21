@@ -233,10 +233,11 @@ static const char s_effectVertexWgsl[] =
 	" out.beam=draw.flags.x; if(out.beam!=0u){"
 	" out.color=mix(draw.startColor,draw.endColor,packedUv.x);"
 	" out.uv=packedUv.xy*draw.scaleOffset.xy+draw.scaleOffset.zw;} return out; }\n";
+#define WIRED_SRGB_DECODE_WGSL "fn wired_srgb_to_linear(c:vec3<f32>)->vec3<f32>{" \
+	" return select(pow((c+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),c/12.92,c<=vec3<f32>(0.04045));}"
 static const char s_effectFragmentWgsl[] =
 	"@id(0) override wired_additive:u32=0u;"
-	"fn wired_srgb_to_linear(c:vec3<f32>)->vec3<f32>{"
-	" return select(pow((c+vec3<f32>(0.055))/1.055,vec3<f32>(2.4)),c/12.92,c<=vec3<f32>(0.04045));}"
+	WIRED_SRGB_DECODE_WGSL
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>,"
 	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32> };"
 	"struct Froxels { values: array<vec4<f32>> };"
@@ -636,8 +637,9 @@ static const char s_worldFragmentWgsl[] =
 	" if (l>0.0 && l<atmosphere.displayVisibility.z && atmosphere.displayVisibility.y!=1.0) {"
 	" let curved=pow(l/atmosphere.displayVisibility.z,atmosphere.displayVisibility.y)"
 	" *atmosphere.displayVisibility.z; exposed*=curved/l; } return exposed; }"
+	WIRED_SRGB_DECODE_WGSL
 	"fn wired_boost_legacy_lightmap(rgb:vec3<f32>,boost:f32)->vec3<f32>{"
-	" let boosted=rgb*boost; let peak=max(boosted.r,max(boosted.g,boosted.b));"
+	" let boosted=wired_srgb_to_linear(rgb)*boost; let peak=max(boosted.r,max(boosted.g,boosted.b));"
 	" if(peak>1.0){return boosted/peak;} return boosted; }"
 	"@fragment fn main(@location(0) color: vec4<f32>,"
 	" @location(1) fogCoord: vec2<f32>, @location(2) emission: vec3<f32>,"
@@ -655,7 +657,7 @@ static const char s_worldFragmentWgsl[] =
 	/* Legacy lightmaps carry the overbright lighting; the BSP vertex colour
 	 * is the lighting source only for vertex-lit surfaces (Metal/Vulkan). */
 	" let lm=select(vec3<f32>(1.0),wired_boost_legacy_lightmap(lmTex,materialExtra.y),lightmapped);"
-	" let vertexColor=select(color.rgb,vec3<f32>(1.0),lightmapped);"
+	" var vertexColor=vec3<f32>(1.0); if(!lightmapped && !layered){vertexColor=wired_srgb_to_linear(color.rgb);}"
 	" var authored=vertexColor*baseColor.rgb*tex.rgb*lm;"
 	/* A reflected base, an alpha-composited coating and a lightmap.
 	 * materialExtra.x selects DST_COLOR with ZERO (2) or ONE_MINUS_DST_ALPHA (3). */
@@ -721,7 +723,7 @@ static const char s_worldFragmentWgsl[] =
 	" if (materialExtra.w > 0.0 && skySurface < 0.5) {"
 	" let start=u32(materialExtra.z);" \
 	" let cfg=surfaceData.values[start+1u];" \
-	" if(cfg.z>0.0){" \
+	" var staticLighting=select(0i,1i,lightmapped); if(cfg.z>0.0 && wired_csm_receiver(&staticLighting)){" \
 	"  let ndc=vec2<f32>(pixel.x*atmosphere.skyControl.y*2.0-1.0,1.0-pixel.y*atmosphere.skyControl.z*2.0)-surfaceData.values[start].xy;" \
 	"  let ray=atmosphere.viewForward.xyz-atmosphere.viewLeft.xyz*(ndc.x*atmosphere.skyControl.w)+atmosphere.viewUp.xyz*(ndc.y*atmosphere.viewUp.w);" \
 	"  let pos=atmosphere.eyeDensity.xyz+ray/pixel.w;" \

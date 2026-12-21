@@ -176,6 +176,13 @@ vec4 pointTaps(uint i, uint stride) {
 
 void main() {
 	vec4 base = texture(sampler2D(baseTexture, baseSampler), texCoord);
+	// ONE/ONE world layers have their own linear rgbGen, with no vertex light.
+	if (productDraw.emissiveRadiance.w == -2.0) {
+		vec3 layer = base.rgb * productMaterial.baseColor.rgb * wired_atmosphere_sample().w;
+		outColor = vec4(wired_display_visibility(layer), base.a);
+		wiredWriteTrust(outColor);
+		return;
+	}
 	if (productMaterial.beamFlags.y != 0u) {
 		base = vec4(1.0, 1.0, 1.0, wired_ui_coverage(base.rgb));
 	}
@@ -250,13 +257,19 @@ void main() {
 			|| productDraw.projectionLightmap.w >= 0.5) {
 		// r_lightmapBoost (projectionLightmap.w) in linear space with the established hue-preserving overflow, as the Metal
 		// wired_boost_legacy_lightmap: scale, then normalise all channels by the peak when it exceeds one.
-		vec3 boosted = texture(sampler2D(lightmapTexture, lightmapSampler), lightmapCoord).rgb
+		vec3 boosted = wired_iqm_linear(texture(sampler2D(lightmapTexture, lightmapSampler), lightmapCoord).rgb)
 			* max(productDraw.projectionLightmap.w, 1.0);
 		float peak = max(boosted.r, max(boosted.g, boosted.b));
 		lighting = peak > 1.0 ? boosted / peak : boosted;
 	} else lighting = productDraw.localSh[0].w >= 0.5
 		? localSh : vec3(1.0);
-	vec3 lit = base.rgb * lighting * color.rgb
+	// BSP draws use negative emissive.w to distinguish the world from
+	// entities. Match the other paths: one lighting source per surface.
+	vec3 modulation = color.rgb;
+	if (productDraw.emissiveRadiance.w < 0.0)
+		modulation = productDraw.staticLighting.x == 0u && productDraw.projectionLightmap.w < 0.5
+			? wired_iqm_linear(color.rgb) : vec3(1.0);
+	vec3 lit = base.rgb * lighting * modulation
 		+ base.rgb * productDraw.emissiveRadiance.rgb;
 	vec3 surfaceNormal = normalize(worldNormal);
 	vec3 orm = vec3(-1.0);
@@ -298,7 +311,8 @@ void main() {
 		// contributes only the independent view-dependent reflection term.
 		lit += specularIbl * occlusion;
 	}
-	if (productDraw.viewOriginDrawSpace.w < 0.5 && pointDepth.config.z > 0.0) {
+	if (productDraw.viewOriginDrawSpace.w < 0.5 && wired_csm_receiver(int(productDraw.staticLighting.x))
+			&& pointDepth.config.z > 0.0) {
 		for (int c=0; c<3; ++c) {
 			vec3 p = (pointDepth.cascade[c]*vec4(worldPosition,1.0)).xyz;
 			if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0.0 || p.z >= 1.0) continue;

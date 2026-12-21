@@ -3,8 +3,10 @@
 
 #include "render_iqm_portable.h"
 #include "ral_webgpu_product.h"
+#include "render_world_visibility.h"
 #include "ral_webgpu_browser_bridge.h"
 #include "render_mipmap.h"
+#include "render_additive_layers.h"
 #include "render_material_script.h"
 #include "ral_beam_geometry.h"
 #include "ral_sky_radiance.h"
@@ -129,6 +131,8 @@ struct ralWebGpuProduct_s {
 	ralWebGpuResource_t *miscVertices;
 	ralWebGpuResource_t *miscIndices;
 	ralWebGpuResourceReceipt_t worldMaterialReceipt;
+	// Rewritten for the active view. Keep original firstInstance material slots.
+	byte worldVisible[RENDER_SUBMISSION_MAX_WORLD_BATCHES];
 	ralWebGpuResourceReceipt_t entityVertexReceipt;
 	ralWebGpuResourceReceipt_t entityIndexReceipt;
 	ralWebGpuResourceReceipt_t entityLightingReceipt;
@@ -308,7 +312,8 @@ static qboolean ReceiptValid( const ralWebGpuProductFrameReceipt_t *receipt ) {
 		&& entityResourcesValid
 		&& miscResourcesValid
 		&& distantResourcesValid
-		&& receipt->worldDrawCount == receipt->plan.worldBatchCount
+		&& receipt->worldDrawCount <= receipt->plan.worldBatchCount
+		&& receipt->culledWorldBatchCount == receipt->plan.worldBatchCount - receipt->worldDrawCount
 		&& receipt->worldEmissiveDrawCount <= receipt->worldDrawCount
 			+ receipt->distantWorldDrawCount
 		&& receipt->modelEntityCount == receipt->plan.modelEntityCount
@@ -365,7 +370,7 @@ static qboolean ReceiptValid( const ralWebGpuProductFrameReceipt_t *receipt ) {
 			&receipt->weather )
 		&& receipt->weatherDrawCount == ( receipt->weather.zeroWork ? 0u : 1u )
 		&& receipt->deferredNonWorldDrawCount
-			== receipt->plan.drawCount - receipt->worldDrawCount
+			== receipt->plan.drawCount - receipt->plan.worldBatchCount
 				- receipt->entityDrawCount - receipt->polygonDrawCount
 				- receipt->lightDrawCount - receipt->effectSpriteDrawCount
 				- receipt->effectDecalDrawCount - receipt->effectRibbonDrawCount
@@ -2596,41 +2601,6 @@ static materialEntry_t *wired_resolved_texture( const renderSubmissionState_t *f
 	return index < count ? resolved[index] : NULL;
 }
 
-/* Three texture slots are available on a non-lightmapped world draw.
- * Only fuse ONE/ONE stages with matching UVs and supported generators. */
-static qboolean wired_additive_layers( const renderWorldBatch_t *batch,
-		const renderMaterialSnapshot_t *material ) {
-	if ( batch->alphaMode != RENDER_ALPHA_ADDITIVE || batch->lightmapMaterial > 0
-			|| batch->sky || material->stageCount < 2 || material->stageCount > 3
-			|| !material->stageDepth.singleDraw ) return qfalse;
-	for ( unsigned i=0; i<material->stageCount; ++i ) {
-		const renderMaterialStageSnapshot_t *s = &material->stages[i];
-		if ( s->sourceBlend != RENDER_MATERIAL_BLEND_ONE || s->destinationBlend != RENDER_MATERIAL_BLEND_ONE
-				|| s->imageSource || s->tcGen || s->tcModCount || s->alphaTest ) return qfalse;
-		if ( s->rgbGen == RAL_MATERIAL_COLOR_WAVE ) {
-			if ( s->rgbWave.function != RAL_MATERIAL_WAVE_SIN
-					&& s->rgbWave.function != RAL_MATERIAL_WAVE_SAWTOOTH
-					&& s->rgbWave.function != RAL_MATERIAL_WAVE_INVERSE_SAWTOOTH ) return qfalse;
-		} else if ( s->rgbGen > RAL_MATERIAL_COLOR_IDENTITY ) return qfalse;
-	}
-	return qtrue;
-}
-
-/* Match ral_material_stage.glsl table truncation and byte quantization.
- * Evaluate once per layer, not per fragment. */
-static float wired_layer_gain( const renderMaterialStageSnapshot_t *s, float seconds ) {
-	if ( s->rgbGen != RAL_MATERIAL_COLOR_WAVE ) return 1.0f;
-	const ralMaterialSourceWave_t *wave = &s->rgbWave;
-	float phase = wave->phase + seconds * wave->frequency;
-	if ( !isfinite(phase) ) return 0.0f;
-	unsigned index = (int)(fmodf(phase, 1.0f) * 1024.0f) & 1023u;
-	float value = index ? index / 1024.0f : 0.000001f;
-	if ( wave->function == RAL_MATERIAL_WAVE_INVERSE_SAWTOOTH ) value = 1.0f - value;
-	if ( wave->function == RAL_MATERIAL_WAVE_SIN )
-		value = sinf(index * (6.28318530718f / 1024.0f) + 0.0001f);
-	return floorf(fminf(1.0f, fmaxf(0.0f, wave->base + wave->amplitude * value)) * 255.0f) / 255.0f;
-}
-
 static qboolean RecordWorldBatch( ralWebGpuProduct_t *product,
 		const ralWebGpuRuntimeReceipt_t *runtimeReceipt,
 		ralWebGpuCommand_t *command, const renderSubmissionState_t *frontend,
@@ -3093,6 +3063,16 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	// Keep the material stride. Extra.zw stores the table and list offsets.
 	size_t worldTable = 0;
 	size_t materialFloats = (size_t)worldMaterialEntryCount * RAL_WEBGPU_WORLD_MATERIAL_FLOATS;
+	wiredWorldPlane_t planes[4];
+	uint32_t skyDrawCount = 0u;
+	if ( world.batchCount > RENDER_SUBMISSION_MAX_WORLD_BATCHES ) goto fail;
+	if ( world.batchCount ) {
+		float projection[4];
+		if ( !RalWebGpu_ProductProjection( &world, projection ) ) goto fail;
+		const float scale[2] = { 1.0f / projection[0], 1.0f / projection[1] };
+		wired_world_clip_planes( planes, world.viewAxis[0], world.viewAxis[1],
+			world.viewAxis[2], scale, taaJitterNdc );
+	}
 	if ( worldMaterialEntryCount ) {
 		size_t lightCapacity = wired_light_tail_capacity( world.batchCount, frontend );
 		worldMaterialData = (float *)calloc( materialFloats + lightCapacity,
@@ -3102,6 +3082,12 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 			product->worldMaterialReceipt.byteSize );
 	}
 	for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
+		product->worldVisible[i] = wired_world_batch_visible( planes, world.viewOrigin, &world.batches[i] );
+		if ( !product->worldVisible[i] ) {
+			candidate.culledWorldBatchCount++;
+			continue;
+		}
+		if ( world.batches[i].sky ) ++skyDrawCount;
 		const renderMaterialSnapshot_t *material = RenderSubmission_MaterialSnapshotView(
 			frontend, world.batches[i].baseMaterial );
 		if ( !material ) goto fail;
@@ -3436,8 +3422,6 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 				&& ( !resolved[i] || product->cookedMaterialTextureIdentities[i]
 					!= resolved[i]->textureReceipt.resourceIdentity ) ) goto fail;
 	s_productFailureStage = 6u; memset( &vertexDesc, 0, sizeof( vertexDesc ) );
-	uint32_t skyDrawCount=0;
-	for(uint32_t i=0;i<world.batchCount;++i) if(world.batches[i].sky) ++skyDrawCount;
 	if(skyDrawCount) {
 		const uint64_t generation=frontend->worlds[worldIndex].lifecycleGeneration;
 		const uint64_t size=(uint64_t)world.vertexCount*sizeof(world.vertices[0]);
@@ -3594,6 +3578,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	commandActive = qtrue;
 	s_productFailureStage = 8u;
 	for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
+		if ( !product->worldVisible[i] ) continue;
 		const renderWorldBatch_t *batch = &world.batches[i];
 		if ( !batch->sky && (distantWorldReady || wired_blend_index(batch->alphaMode)) ) continue;
 		s_productFailureStage = 84u;
@@ -3641,6 +3626,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		recording = updated;
 		candidate.distantWorldDepthReset = qtrue;
 		for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
+			if ( !product->worldVisible[i] ) continue;
 			const renderWorldBatch_t *batch = &world.batches[i];
 			if ( batch->sky || wired_blend_index(batch->alphaMode) ) continue;
 			if ( !RecordWorldBatch( product, runtimeReceipt, command, frontend, materialCount,
@@ -3659,6 +3645,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	for ( uint32_t phase=0; phase<2; ++phase ) {
 		if ( phase ) {
 			for ( uint32_t i=0; i<world.batchCount; ++i ) {
+				if ( !product->worldVisible[i] ) continue;
 				const renderWorldBatch_t *batch = &world.batches[i];
 				if ( batch->sky || !wired_blend_index(batch->alphaMode) ) continue;
 				if ( !RecordWorldBatch( product, runtimeReceipt, command, frontend, materialCount,
@@ -3904,7 +3891,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	candidate.primitiveEntityCount = candidate.plan.primitiveEntityCount;
 	candidate.temporalEntityCount = candidate.plan.temporalEntityCount;
 	candidate.deferredNonWorldDrawCount = candidate.plan.drawCount
-		- candidate.worldDrawCount - candidate.entityDrawCount
+		- candidate.plan.worldBatchCount - candidate.entityDrawCount
 		- candidate.polygonDrawCount - candidate.lightDrawCount
 		- candidate.effectSpriteDrawCount - candidate.effectDecalDrawCount
 		- candidate.effectRibbonDrawCount

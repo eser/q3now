@@ -33,11 +33,11 @@ int main( void ) {
 	static const char *const source =
 		"return { schemaVersion=1, maxActiveActions=19, maxInstances=128, seed=225,"
 		" duration=4, lodNear=0, lodFar=4096, boundsRadius=512, actions={"
-		"{type='light',id='core',fire='smoke',material='hot',radius={32,48,64},radiusEnd={96,112,128},intensity=3,lightLifetime=.1,flags={'noShadows'},startCondition={3,1}},"
+		"{type='light',id='core',colorSource='event',tintStrength=.5,fire='smoke',material='hot',radius={32,48,64},radiusEnd={96,112,128},intensity=3,lightLifetime=.1,flags={'noShadows'},startCondition={3,1}},"
 		"{type='particle',id='smoke',parent='core',particle='smoke',maxInstances=64,maxParticles=64,spawnRate=20,velocityScale=1,flags={'gpuLifecycle'}},"
 		"{type='decal',id='mark1',material='burn',size=32,depth=4},"
 		"{type='decal2',id='mark2',material='scorch',size=48,depth=8},"
-		"{type='model',id='debris',model='chunk',material='charred',origin='trackLocal',rotation='angles',angles={10,20,30}},"
+		"{type='model',id='debris',colorSource='event',model='chunk',material='charred',origin='trackLocal',rotation='angles',angles={10,20,30}},"
 		"{type='sound',id='boom',sound='rocket',channel=2,looping=1,sourceBound=1},"
 		"{type='screenShake',id='quake',magnitude=4,controllerScale=.5,maxAngles={1,2,3},maxOffset={4,5,6}},"
 		"{type='controllerShake',id='rumble',highMagnitude=1,lowMagnitude=.5,highDuration=.2,lowDuration=.4,amplitudeCurve='pulse'},"
@@ -64,6 +64,25 @@ int main( void ) {
 	assert( PushResult( L, source ) );
 	assert( WiredFxAuthoring_ReadProfile( &profile, L, -1, &resolver, error, sizeof( error ) ) );
 	assert( profile.actionCount == WIRED_FX_ACTION_COUNT );
+	{
+		wiredFxEvent_t event = {0};
+		const float blue[4] = {0, 0, 1, .5f};
+		float out[4];
+		event.flags = WIRED_FX_EVENT_OPTIONAL_TINT;
+		Vector4Set( event.color, 1, 0, 0, .5f );
+		WiredFx_ResolveColor( out, blue, &profile.actions[0], &event );
+		assert( out[0] == .5f && out[1] == 0 && out[2] == .5f && out[3] == .25f );
+		WiredFx_ResolveColor( out, blue, &profile.actions[4], &event );
+		assert( out[0] == 1 && out[2] == 0 );
+		WiredFx_ResolveColor( out, blue, &profile.actions[2], &event );
+		assert( out[0] == 0 && out[2] == 1 );
+		event.flags = 0;
+		WiredFx_ResolveColor( out, blue, &profile.actions[2], &event );
+		assert( out[0] == 0 && out[2] == 0 && out[3] == .25f );
+		profile.actions[0].tintStrength = 1.1f;
+		assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_INVALID_ACTION_RANGE );
+		profile.actions[0].tintStrength = .5f;
+	}
 	assert( profile.actions[0].fireAction == 1u );
 	assert( profile.actions[0].payload.light.lifetime == .1f );
 	assert( profile.actions[0].payload.light.radiusEnd[2] == 128.0f );
@@ -98,7 +117,8 @@ int main( void ) {
 		"shotgun-smoke.lua", "shotgun-smoke-wide.lua",
 		"rocket-layered-explosion.lua", "rocket-layered-detonation.lua",
 		"rocket-layered-underwater.lua", "cinematic-lens-flare.lua", "energy-flash.lua",
-		"plasma-flash.lua", "gauntlet-flash.lua", "lightning-flash.lua"
+		"plasma-flash.lua", "gauntlet-flash.lua", "lightning-flash.lua",
+		"teleport-in.lua", "teleport-out.lua"
 	};
 	uint32_t profileIndex;
 	char profilePath[512];
@@ -158,6 +178,36 @@ int main( void ) {
 		assert( lua_pcall( L, 0, 1, 0 ) == 0 );
 		assert( WiredFxAuthoring_ReadProfile( &profile, L, -1, &resolver, error, sizeof( error ) ) );
 		assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_VALID );
+		if ( !strncmp( partOneProfiles[profileIndex], "teleport-", 9 ) ) {
+			int arriving = !strcmp( partOneProfiles[profileIndex], "teleport-in.lua" );
+			const wiredFxModelAction_t *shell = &profile.actions[1].payload.model;
+			assert( profile.actionCount == 13 && profile.actions[0].type == WIRED_FX_ACTION_PARTICLE );
+			assert( profile.actions[0].flags & WIRED_FX_ACTION_ANALYTIC_BURST );
+			assert( profile.actions[0].payload.particle.maxParticles == 12 );
+			assert( profile.actions[1].type == WIRED_FX_ACTION_MODEL );
+			assert( profile.actions[2].type == WIRED_FX_ACTION_LIGHT );
+			assert( profile.actions[1].flags & WIRED_FX_ACTION_NO_SHADOWS );
+			assert( profile.actions[2].flags & WIRED_FX_ACTION_NO_SHADOWS );
+			assert( (shell->radialScale[1] > shell->radialScale[0]) == arriving );
+			for ( unsigned i = 3; i < profile.actionCount; ++i ) {
+				const float *orbit = profile.actions[i].payload.sprite.orbit;
+				assert( profile.actions[i].type == WIRED_FX_ACTION_SPRITE );
+				assert( (orbit[1] > orbit[0]) == arriving );
+				assert( (orbit[3] > 0) == arriving );
+			}
+			// One burst must never start both the persistent GPU emitter and the sprite path.
+			profile.actions[0].flags |= WIRED_FX_ACTION_USE_GPU_LIFECYCLE;
+			assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_INVALID_ACTION_FLAGS );
+			profile.actions[0].flags &= ~WIRED_FX_ACTION_USE_GPU_LIFECYCLE;
+			profile.actions[0].flags &= ~WIRED_FX_ACTION_LOOP;
+			assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_INVALID_ACTION_FLAGS );
+			profile.actions[0].flags |= WIRED_FX_ACTION_LOOP;
+			profile.actions[0].payload.particle.maxParticles = profile.actions[0].maxInstances = 33;
+			assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_INVALID_ACTION_FLAGS );
+			profile.actions[0].payload.particle.maxParticles = profile.actions[0].maxInstances = 12;
+			profile.actions[1].payload.model.warp = 1;
+			assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_INVALID_ACTION_RANGE );
+		}
 		if ( !strcmp( partOneProfiles[profileIndex], "grenade-bounce.lua" ) ) {
 			assert( profile.actionCount == 2u );
 			assert( profile.actions[0].type == WIRED_FX_ACTION_SOUND );
@@ -416,16 +466,17 @@ int main( void ) {
 	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/modfiles/scripts/effects/manifest.lua" ) == 0 );
 	assert( lua_pcall( L, 0, 1, 0 ) == 0 );
 	assert( lua_istable( L, -1 ) );
-	const char *const flashes[] = { "energy-flash", "plasma-flash", "gauntlet-flash", "lightning-flash" };
-	assert( lua_objlen( L, -1 ) == WIRED_FX_PROFILE_LIGHTNING_FLASH );
-	for ( unsigned i = 0; i < sizeof( flashes ) / sizeof( flashes[0] ); ++i ) {
+	const char *const names[] = { "energy-flash", "plasma-flash", "gauntlet-flash", "lightning-flash",
+		"teleport-in", "teleport-out" };
+	assert( lua_objlen( L, -1 ) == WIRED_FX_PROFILE_TELEPORT_OUT );
+	for ( unsigned i = 0; i < ARRAY_LEN( names ); ++i ) {
 		unsigned handle = WIRED_FX_PROFILE_ENERGY_FLASH + i;
 		lua_rawgeti( L, -1, handle );
 		lua_getfield( L, -1, "handle" );
 		assert( (uint32_t)lua_tointeger( L, -1 ) == handle );
 		lua_pop( L, 1 );
 		lua_getfield( L, -1, "path" );
-		snprintf( profilePath, sizeof( profilePath ), "scripts/effects/%s.lua", flashes[i] );
+		snprintf( profilePath, sizeof( profilePath ), "scripts/effects/%s.lua", names[i] );
 		assert( !strcmp( lua_tostring( L, -1 ), profilePath ) );
 		lua_pop( L, 2 );
 	}

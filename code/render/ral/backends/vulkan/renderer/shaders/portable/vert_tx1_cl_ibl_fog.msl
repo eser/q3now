@@ -41,7 +41,7 @@ struct main0_out
     float4 frag_color0 [[user(locn0)]];
     float2 frag_tex_coord0 [[user(locn1)]];
     float2 frag_tex_coord1 [[user(locn2)]];
-    float2 fog_tex_coord [[user(locn4)]];
+    float3 fog_tex_coord [[user(locn4)]];
     float4 frag_color1 [[user(locn5)]];
     float3 ibl_N [[user(locn8)]];
     float3 ibl_V [[user(locn9)]];
@@ -102,7 +102,16 @@ vertex main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBu
             t = 0.03125 + ((0.9375 * t) / (t - (*spvDescriptorSet0.ubo).fogEyeT.x));
         }
     }
-    out.fog_tex_coord = float2(s, t);
+    float3 _144;
+    if ((*spvDescriptorSet0.ubo).fogEyeT.w > 0.0)
+    {
+        _144 = in.in_position;
+    }
+    else
+    {
+        _144 = float3(s, t, 0.0);
+    }
+    out.fog_tex_coord = _144;
     return out;
 }
 

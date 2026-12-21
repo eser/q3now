@@ -77,6 +77,7 @@ typedef struct {
 	cvar_t						  brightnessFallback;
 	cvar_t *aerialHaze;
 	cvar_t aerialHazeFallback;
+	cvar_t *shaderTimeOverride;
 	cvar_t *lightmapBoost;
 	cvar_t lightmapBoostFallback;
 	cvar_t *skyPhysicalBlend;
@@ -908,6 +909,8 @@ static void BeginRegistration( glconfig_t *config )
 			if ( ri.Cvar_SetGroup ) ri.Cvar_SetGroup( s_module.aerialHaze, CVG_RENDERER );
 		}
 	}
+	if ( !s_module.shaderTimeOverride && ri.Cvar_Get )
+		s_module.shaderTimeOverride = ri.Cvar_Get( "r_pinShaderTime", "0", CVAR_CHEAT | CVAR_TEMP );
 	/* r_lightmapBoost is shared with the Vulkan, Metal and WebGPU renderers (same name, default and range). */
 	if ( !s_module.lightmapBoost ) {
 		if ( !ri.Cvar_Get || !ri.Cvar_CheckRange ) {
@@ -1074,6 +1077,8 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		LogFailure( "frontend-end-frame" );
 		return;
 	}
+	RalOpenGl_ProductSetShaderTime( s_module.product,
+		s_module.shaderTimeOverride ? s_module.shaderTimeOverride->value : 0 );
 	if ( !s_module.brightness
 			|| !Ral_DisplayVisibilityPlanBuild( s_module.brightness->value, &visibility )
 			|| !RalOpenGl_ProductSetDisplayVisibility( s_module.product, &visibility )

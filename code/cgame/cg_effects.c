@@ -182,32 +182,19 @@ CG_SpawnEffect
 Player teleporting in or out
 ==================
 */
-void CG_SpawnEffect( vec3_t org ) {
-	localEntity_t	*le;
-	refEntity_t		*re;
-
-	le = CG_AllocLocalEntity();
-	le->leFlags = 0;
-	le->leType = LE_FADE_RGB;
-	le->startTime = cg.time;
-	le->endTime = cg.time + 1200; // 500
-	le->lifeRate = 1.0 / ( le->endTime - le->startTime );
-
-	le->color[0] = le->color[1] = le->color[2] = le->color[3] = 1.0;
-
-	re = &le->refEntity;
-
-	re->reType = RT_MODEL;
-	re->shaderTime.f =cg.time / 1000.0f;
-
-	// The fading teleport shell surrounds the player and transmits light.
-	re->renderfx |= RF_NOSHADOW;
-	re->customShader = cgs.media.teleportEffectShader;
-	re->hModel = cgs.media.teleportEffectModel;
-	AxisClear( re->axis );
-
-	VectorCopy( org, re->origin );
-	re->origin[2] -= 24;
+void CG_SpawnEffect( const vec3_t org, qboolean arriving, int clientNum ) {
+	wiredFxEvent_t event;
+	CG_WiredFx_InitEvent( &event, arriving ? WIRED_FX_PROFILE_TELEPORT_IN :
+		WIRED_FX_PROFILE_TELEPORT_OUT, org, NULL );
+	if ( clientNum >= 0 && clientNum < MAX_CLIENTS && cgs.clientinfo[clientNum].infoValid ) {
+		byte rgb[3];
+		wired_player_color( &cgs.clientinfo[clientNum], rgb );
+		event.flags |= WIRED_FX_EVENT_OPTIONAL_TINT;
+		for ( int i = 0; i < 3; ++i ) event.color[i] = rgb[i] / 255.0f;
+	}
+	// The shell and spiral are authored in world space.
+	AxisClear( (vec3_t *)event.axis );
+	trap_WiredFx_EmitEvent( &event );
 }
 
 // eser - lightning discharge

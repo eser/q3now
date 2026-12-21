@@ -90,6 +90,7 @@ void RalOpenGl_ProductEntityMotionCounts( const ralOpenGlProduct_t *product, uin
 void RalOpenGl_ProductAntiAliasingCounts( const ralOpenGlProduct_t *product, uint32_t *taaResolved, uint32_t *taaBootstrap,
 	uint32_t *smaa );
 /* r_lightmapBoost: world-lightmap overbright in linear space (1..24, default 4.6), as on every RAL backend. */
+void RalOpenGl_ProductSetShaderTime( ralOpenGlProduct_t *product, float seconds );
 qboolean RalOpenGl_ProductSetLightmapBoost( ralOpenGlProduct_t *product,
 	float lightmapBoost );
 qboolean RalOpenGl_ProductResetLevelResources( ralOpenGlProduct_t *product );

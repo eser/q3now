@@ -4,7 +4,9 @@
 """Opt-in Arena17 GPU benchmark. Build wired, its renderers and build-web-client first."""
 import argparse
 import json
+import os
 import re
+import shutil
 import statistics
 import struct
 import subprocess
@@ -118,13 +120,26 @@ def native(args, api, out, settings, actions):
                 (install / "Contents" / folder).symlink_to(args.engine.resolve().parent)
         base = home / "base"
         (base / "screenshots").mkdir(parents=True)
-        (base / "pax01.sw3z").symlink_to((CONTENT / "pax01.sw3z").resolve(strict=True))
+        package = (getattr(args, "pax01", None) or CONTENT / "pax01.sw3z").resolve(strict=True)
+        if sys.platform == "win32":
+            # Windows developer mode is not required for the benchmark.
+            shutil.copyfile(package, base / "pax01.sw3z")
+        else:
+            (base / "pax01.sw3z").symlink_to(package)
+        lighting = getattr(args, "lighting", False)
+        if lighting:
+            materials = args.engine.resolve().parent / "base/materials"
+            if materials.is_dir():
+                if sys.platform == "win32":
+                    shutil.copytree(materials, base / "materials")
+                else:
+                    (base / "materials").symlink_to(materials, target_is_directory=True)
         commands = [f"set {k} {settings.pop(k)}" for k in (
             "con_notifytime", "g_minplayers", "g_autoBots", "g_gameflags", "cg_drawHUD",
             "cg_drawGun", "cg_fov", "fixedtime", "sv_cheats", "com_maxfps")]
         if api == "vulkan" and args.vk_split is not None:
             commands.append(f"set r_vkSplitPresent {args.vk_split}")
-        commands.extend(["set attract_enabled 0", "map arena17", "waitForMap", "wait 180"])
+        commands.extend(["set attract_enabled 0", "map arena7" if lighting else "map arena17", "waitForMap", "wait 180"])
         for command, delay in actions:
             commands.extend([command, f"wait {delay}"])
         commands.extend(["screenshot bench png silent", "wait 30", "log renderer.timing debug",
@@ -140,10 +155,13 @@ def native(args, api, out, settings, actions):
         log = out / "log"
         with log.open("w") as stream:
             subprocess.run([args.engine.resolve(), *flags(settings), "+exec", "bench.cfg"],
+                           env={**os.environ, "WIRED_TEST_HIDDEN": "1", "SDL_MAC_BACKGROUND_APP": "1"} if lighting else None,
                            cwd=BUILD, stdout=stream, stderr=subprocess.STDOUT, timeout=120, check=True)
         (out / "frame.png").write_bytes((base / "screenshots/bench.png").read_bytes())
     text = log.read_text(errors="replace")
-    if api == "metal":
+    if api == "opengl":
+        rows = []  # This backend does not publish Vulkan timestamp blocks.
+    elif api == "metal":
         rows = [(int(n), int(ns) / int(n) / 1e6) for n, ns in re.findall(
             r"metal gpu timeline v1: frames=200 samples=(\d+) .*?execution_ns=(\d+)", text) if int(n)]
     else:
@@ -181,13 +199,14 @@ def browser(args, api, out, settings, actions):
     settings["com_maxfps"] = args.webgpu_fps_limit
     launch = flags(settings)
     if args.arena1:
-        launch.extend(["+map", "arena1"])
+        launch.extend(["+map", "arena7" if getattr(args, "lighting", False) else "arena1"])
     options = dict(args=launch, actions=actions, frames=args.frames,
                    arena1=args.arena1, motion=out.parent.name.startswith("motion"),
                    framesInFlight=args.webgpu_frames_in_flight, throughput=args.webgpu_throughput,
                    windowed=args.webgpu_windowed)
     done = threading.Event()
-    assets = json.loads((CONTENT / "manifest.json").read_text())["assets"]
+    web_build = getattr(args, "web_build", BUILD).resolve()
+    assets = json.loads((web_build / "browser-content/manifest.json").read_text())["assets"]
     allowed = {"/build/browser-content/" + a["url"].removeprefix("./") for a in assets}
     allowed.update(["/build/browser-content/manifest.json", "/build/wired_web_client.mjs",
                     "/build/wired_web_client.wasm", "/tests/ral_gpu_benchmark.mjs"])
@@ -201,6 +220,13 @@ def browser(args, api, out, settings, actions):
 
         def log_message(self, *values):
             pass
+
+        def translate_path(self, path):
+            if path in allowed and path.startswith("/build/"):
+                relative = Path(path.removeprefix("/build/"))
+                if not relative.is_absolute() and ".." not in relative.parts:
+                    return str(web_build / relative)
+            return super().translate_path(path)
 
         def do_GET(self):
             if self.path in allowed:

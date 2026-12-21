@@ -2,17 +2,17 @@
 
 layout(constant_id = 4) const int tex_domain = 0;
 layout(constant_id = 3) const int alpha_to_coverage = 0;
-const bool _614 = (alpha_to_coverage != 0);
+const bool _1206 = (alpha_to_coverage != 0);
 layout(constant_id = 0) const int alpha_test_func = 0;
-const bool _618 = (alpha_test_func == 1);
-const bool _627 = (alpha_test_func == 2);
+const bool _1210 = (alpha_test_func == 1);
+const bool _1219 = (alpha_test_func == 2);
 layout(constant_id = 1) const float alpha_test_value = 0.0;
-const bool _641 = (alpha_test_func == 3);
-const bool _653 = (alpha_test_func == 1);
-const bool _663 = (alpha_test_func == 2);
-const bool _673 = (alpha_test_func == 3);
+const bool _1233 = (alpha_test_func == 3);
+const bool _1245 = (alpha_test_func == 1);
+const bool _1255 = (alpha_test_func == 2);
+const bool _1265 = (alpha_test_func == 3);
 layout(constant_id = 5) const int abs_light = 0;
-const bool _841 = (abs_light != 0);
+const bool _1432 = (abs_light != 0);
 
 layout(binding = 0, std140) uniform UBO
 {
@@ -29,17 +29,122 @@ layout(binding = 0, std140) uniform UBO
     vec4 _pad_worldLightParams;
     vec4 advancedFogColorDensity;
     vec4 advancedFogTypeFarEnabled;
-} _159;
+} _171;
 
 layout(binding = 0) uniform texture2D wired_bindless_images[64];
 layout(binding = 0) uniform sampler wired_bindless_samplers[32];
 
-layout(location = 4) in vec2 fog_tex_coord;
+layout(location = 4) in vec3 fog_tex_coord;
 layout(location = 0) centroid in vec2 frag_tex_coord;
 layout(location = 1) in vec3 N;
 layout(location = 2) in vec4 L;
 layout(location = 3) in vec4 V;
 layout(location = 0) out vec4 out_color;
+
+vec3 wired_fog_stops(vec3 eye, vec3 ray, vec4 lower, vec4 upper, float extinction, vec4 lamp, vec4 maskA, vec4 maskB)
+{
+    vec3 lo = lower.xyz;
+    vec3 hi = upper.xyz;
+    vec3 inv = mix(vec3(-1.0), vec3(1.0), step(vec3(0.0), ray)) / max(abs(ray), vec3(9.9999997473787516355514526367188e-06));
+    vec3 a = (lo - eye) * inv;
+    vec3 b = (hi - eye) * inv;
+    vec3 nearT = min(a, b);
+    vec3 farT = max(a, b);
+    float enter = max(0.0, max(nearT.x, max(nearT.y, nearT.z)));
+    float leave = min(1.0, min(farT.x, min(farT.y, farT.z)));
+    if (leave <= enter)
+    {
+        return vec3(1.0, 0.0, 0.0);
+    }
+    vec4 scale = vec4(1.0, 64.0, 4096.0, 262144.0);
+    vec4 p = floor(vec4(lower.w) / scale);
+    vec4 q = floor(vec4(upper.w) / scale);
+    p = (p - (floor(p / vec4(64.0)) * 64.0)) / vec4(63.0);
+    q = (q - (floor(q / vec4(64.0)) * 64.0)) / vec4(63.0);
+    vec3 extent = (hi - lo) + vec3(0.0, 0.0, 128.0);
+    vec3 lightA = lo + (p.xyz * extent);
+    vec3 lightB = lo + (q.xyz * extent);
+    float edge = max(0.001000000047497451305389404296875, min(28.0, (hi.z - lo.z) * 0.4000000059604644775390625));
+    float distanceToSurface = max(length(ray), 9.9999997473787516355514526367188e-05);
+    vec3 direction = ray / vec3(distanceToSurface);
+    float strideT = (leave - enter) * 0.25;
+    float stepStops = (distanceToSurface * strideT) * extinction;
+    float transmission = 1.0;
+    float scatter = 0.0;
+    float shaft = 0.0;
+    vec3 gridLo = max(lo, lamp.xyz - vec3(lamp.w));
+    vec3 gridHi = min(hi, lamp.xyz + vec3(lamp.w));
+    vec3 gridScale = vec3(8.0, 8.0, 3.0) / max(gridHi - gridLo, vec3(0.001000000047497451305389404296875));
+    float _983;
+    float _999;
+    for (int i = 0; i < 4; i++)
+    {
+        vec3 pos = eye + (ray * (enter + ((float(i) + 0.5) * strideT)));
+        float height = max(hi.z - pos.z, 0.0);
+        float fold = sin(dot(pos, vec3(0.02300000004470348358154296875, 0.0130000002682209014892578125, 0.0170000009238719940185546875)));
+        float strata = fold * sin(dot(pos, vec3(-0.0089999996125698089599609375, 0.0309999994933605194091796875, 0.01200000010430812835693359375)) + fold);
+        float layer = max(0.0, height * (1.0 + (0.319999992847442626953125 * strata)));
+        float density = (smoothstep(0.0, edge, layer) * (0.7799999713897705078125 + (0.4199999868869781494140625 * min(height / 64.0, 1.0)))) * (1.0 + (0.2199999988079071044921875 * strata));
+        float nextT = transmission * exp2((-stepStops) * density);
+        vec3 da = lightA - pos;
+        vec3 db = lightB - pos;
+        float fallA = 16384.0 / (16384.0 + dot(da, da));
+        float fallB = 16384.0 / (16384.0 + dot(db, db));
+        float direct = ((p.w * fallA) * (1.0 + (((0.64999997615814208984375 * dot(direction, da)) * sqrt(fallA)) / 128.0))) + ((q.w * fallB) * (1.0 + (((0.64999997615814208984375 * dot(direction, db)) * sqrt(fallB)) / 128.0)));
+        float source = (1.0 - (0.119999997317790985107421875 * max(p.w, q.w))) + (1.10000002384185791015625 * direct);
+        scatter += ((transmission - nextT) * source);
+        vec3 toLamp = lamp.xyz - pos;
+        float d2 = dot(toLamp, toLamp);
+        bool _941 = lamp.w > 0.0;
+        bool _951;
+        if (_941)
+        {
+            _951 = d2 < (lamp.w * lamp.w);
+        }
+        else
+        {
+            _951 = _941;
+        }
+        if (_951)
+        {
+            vec3 uv = clamp(((pos - gridLo) * gridScale) - vec3(0.5), vec3(0.0), vec3(7.0, 7.0, 2.0));
+            vec3 cell = min(floor(uv), vec3(6.0, 6.0, 1.0));
+            vec3 w = uv - cell;
+            int x = int(cell.x);
+            if (x < 4)
+            {
+                _983 = maskA[x & 3];
+            }
+            else
+            {
+                _983 = maskB[x & 3];
+            }
+            float a0 = _983;
+            if (x < 3)
+            {
+                _999 = maskA[(x + 1) & 3];
+            }
+            else
+            {
+                _999 = maskB[(x + 1) & 3];
+            }
+            float a1 = _999;
+            vec4 packedBits = (vec4(a0, a1, a0, a1) * exp2((-cell.y) - (8.0 * cell.z))) * vec4(1.0, 1.0, 0.00390625, 0.00390625);
+            vec4 bits = floor(packedBits);
+            vec4 shifted = floor(bits * 0.5);
+            vec4 vis = mix(bits - (shifted * 2.0), shifted - (floor(shifted * 0.5) * 2.0), vec4(w.y));
+            vec2 slices = mix(vis.xz, vis.yw, vec2(w.x));
+            float visibility = mix(slices.x, slices.y, w.z);
+            float radial = 1.0 - (d2 / (lamp.w * lamp.w));
+            float mu = dot(direction, toLamp) / sqrt(d2 + 64.0);
+            float denom = 1.20249998569488525390625 - (0.89999997615814208984375 * mu);
+            float phase = 0.79750001430511474609375 / (denom * sqrt(denom));
+            shaft += (((((transmission - nextT) * visibility) * radial) * radial) * phase);
+        }
+        transmission = nextT;
+    }
+    return vec3(transmission, scatter, shaft);
+}
 
 vec3 sRGBToLinear(inout vec3 c)
 {
@@ -52,26 +157,26 @@ vec3 sRGBToLinear(inout vec3 c)
 
 vec4 wired_bl_sample_domain(uint role, vec2 uv, int slot)
 {
-    uint _542 = _159.packed_indices[role / 4u][role % 4u] & 4095u;
-    uint _553 = (_159.packed_indices[role / 4u][role % 4u] >> uint(12)) & 255u;
-    vec4 c = texture(sampler2D(wired_bindless_images[_542], wired_bindless_samplers[_553]), uv);
+    uint _553 = _171.packed_indices[role / 4u][role % 4u] & 4095u;
+    uint _564 = (_171.packed_indices[role / 4u][role % 4u] >> uint(12)) & 255u;
+    vec4 c = texture(sampler2D(wired_bindless_images[_553], wired_bindless_samplers[_564]), uv);
     if ((tex_domain & (1 << slot)) != 0)
     {
         return c;
     }
     vec3 param = c.xyz;
-    vec3 _571 = sRGBToLinear(param);
-    c.x = _571.x;
-    c.y = _571.y;
-    c.z = _571.z;
+    vec3 _582 = sRGBToLinear(param);
+    c.x = _582.x;
+    c.y = _582.y;
+    c.z = _582.z;
     return c;
 }
 
 float CorrectAlpha(float threshold, float alpha, vec2 tc)
 {
-    uint _168 = _159.packed_indices[0].x & 4095u;
-    uint _182 = (_159.packed_indices[0].x >> uint(12)) & 255u;
-    ivec2 ts = textureSize(sampler2D(wired_bindless_images[_168], wired_bindless_samplers[_182]), 0);
+    uint _180 = _171.packed_indices[0].x & 4095u;
+    uint _194 = (_171.packed_indices[0].x >> uint(12)) & 255u;
+    ivec2 ts = textureSize(sampler2D(wired_bindless_images[_180], wired_bindless_samplers[_194]), 0);
     float dx = max(abs(dFdx(tc.x * float(ts.x))), 0.001000000047497451305389404296875);
     float dy = max(abs(dFdy(tc.y * float(ts.y))), 0.001000000047497451305389404296875);
     float dxy = max(dx, dy);
@@ -96,54 +201,54 @@ vec2 wired_hybrid_light(float tag, vec3 axis, vec3 toLight, float distance2)
         vec3 up = mix(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), bvec3(abs(axis.z) < 0.9900000095367431640625));
         vec3 right = normalize(cross(up, axis));
         vec2 uv = vec2(dot(toLight, right), dot(toLight, cross(axis, right))) / vec2(max(cosine, 0.0500000007450580596923828125));
-        float _330;
+        float _342;
         if (cookie == 1u)
         {
-            _330 = min(abs(uv.x), abs(uv.y));
+            _342 = min(abs(uv.x), abs(uv.y));
         }
         else
         {
-            float _343;
+            float _355;
             if (cookie == 2u)
             {
-                _343 = abs(dot(uv, uv) - 0.23999999463558197021484375);
+                _355 = abs(dot(uv, uv) - 0.23999999463558197021484375);
             }
             else
             {
-                _343 = abs(abs(uv.x) - 0.319999992847442626953125);
+                _355 = abs(abs(uv.x) - 0.319999992847442626953125);
             }
-            _330 = _343;
+            _342 = _355;
         }
-        float pattern = _330;
+        float pattern = _342;
         cone *= (1.0 - (0.3499999940395355224609375 * smoothstep(0.02999999932944774627685546875, 0.319999992847442626953125, pattern)));
     }
     float edge = max(1.0 - distance2, 0.0);
-    float _376;
+    float _388;
     if (curve == 0u)
     {
-        _376 = edge;
+        _388 = edge;
     }
     else
     {
-        float _383;
+        float _395;
         if (curve == 1u)
         {
-            _383 = edge * edge;
+            _395 = edge * edge;
         }
         else
         {
-            _383 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
+            _395 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
         }
-        _376 = _383;
+        _388 = _395;
     }
-    float radial = _376;
+    float radial = _388;
     return vec2(radial * mix(fill, 1.0, cone), (bounce * edge) * edge);
 }
 
 bool wired_advanced_fog_enabled()
 {
-    int fogType = int(_159.advancedFogTypeFarEnabled.x + 0.5);
-    return ((_159.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
+    int fogType = int(_171.advancedFogTypeFarEnabled.x + 0.5);
+    return ((_171.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
 }
 
 float wired_advanced_fog_amount()
@@ -153,16 +258,16 @@ float wired_advanced_fog_amount()
         return 0.0;
     }
     float viewDepth = 1.0 / max(gl_FragCoord.w, 9.9999999747524270787835121154785e-07);
-    int fogType = int(_159.advancedFogTypeFarEnabled.x + 0.5);
+    int fogType = int(_171.advancedFogTypeFarEnabled.x + 0.5);
     if (fogType == 1)
     {
-        if (_159.advancedFogTypeFarEnabled.y <= 0.0)
+        if (_171.advancedFogTypeFarEnabled.y <= 0.0)
         {
             return 0.0;
         }
-        return clamp(viewDepth / _159.advancedFogTypeFarEnabled.y, 0.0, 1.0);
+        return clamp(viewDepth / _171.advancedFogTypeFarEnabled.y, 0.0, 1.0);
     }
-    float opticalDepth = max(_159.advancedFogColorDensity.w, 0.0) * viewDepth;
+    float opticalDepth = max(_171.advancedFogColorDensity.w, 0.0) * viewDepth;
     if (fogType == 2)
     {
         return clamp(1.0 - exp(-opticalDepth), 0.0, 1.0);
@@ -203,45 +308,63 @@ vec3 FresnelSchlick(float cosTheta, vec3 F0)
 
 void main()
 {
-    uint _585 = _159.packed_indices[0].y & 4095u;
-    uint _592 = (_159.packed_indices[0].y >> uint(12)) & 255u;
-    vec4 fog = texture(sampler2D(wired_bindless_images[_585], wired_bindless_samplers[_592]), fog_tex_coord);
+    vec4 fog;
+    if (_171.fogEyeT.w > 0.0)
+    {
+        vec3 param = _171.fogEyeT.xyz;
+        vec3 param_1 = fog_tex_coord - _171.fogEyeT.xyz;
+        vec4 param_2 = _171.fogDistanceVector;
+        vec4 param_3 = _171.fogDepthVector;
+        float param_4 = _171.fogEyeT.w;
+        vec4 param_5 = vec4(0.0);
+        vec4 param_6 = vec4(0.0);
+        vec4 param_7 = vec4(0.0);
+        vec3 transfer = wired_fog_stops(param, param_1, param_2, param_3, param_4, param_5, param_6, param_7);
+        float opacity = 1.0 - transfer.x;
+        fog = vec4(vec3(transfer.y / max(opacity, 9.9999999747524270787835121154785e-07)), opacity);
+    }
+    else
+    {
+        uint _1178 = _171.packed_indices[0].y & 4095u;
+        uint _1185 = (_171.packed_indices[0].y >> uint(12)) & 255u;
+        fog = texture(sampler2D(wired_bindless_images[_1178], wired_bindless_samplers[_1185]), fog_tex_coord.xy);
+    }
     vec2 parallax_tc = frag_tex_coord;
     vec3 Np = N;
-    uint param = 0u;
-    vec2 param_1 = parallax_tc;
-    int param_2 = 0;
-    vec4 base = wired_bl_sample_domain(param, param_1, param_2);
-    if (_614)
+    uint param_8 = 0u;
+    vec2 param_9 = parallax_tc;
+    int param_10 = 0;
+    vec4 base = wired_bl_sample_domain(param_8, param_9, param_10);
+    if (_1206)
     {
-        if (_618)
+        if (_1210)
         {
             base.w = float(base.w > 0.0);
         }
         else
         {
-            if (_627)
+            if (_1219)
             {
-                float param_3 = alpha_test_value;
-                float param_4 = 1.0 - base.w;
-                vec2 param_5 = frag_tex_coord;
-                base.w = CorrectAlpha(param_3, param_4, param_5);
+                float param_11 = alpha_test_value;
+                float param_12 = 1.0 - base.w;
+                vec2 param_13 = frag_tex_coord;
+                base.w = CorrectAlpha(param_11, param_12, param_13);
             }
             else
             {
-                if (_641)
+                if (_1233)
                 {
-                    float param_6 = alpha_test_value;
-                    float param_7 = base.w;
-                    vec2 param_8 = frag_tex_coord;
-                    base.w = CorrectAlpha(param_6, param_7, param_8);
+                    float param_14 = alpha_test_value;
+                    float param_15 = base.w;
+                    vec2 param_16 = frag_tex_coord;
+                    base.w = CorrectAlpha(param_14, param_15, param_16);
                 }
             }
         }
     }
     else
     {
-        if (_653)
+        if (_1245)
         {
             if (base.w == alpha_test_value)
             {
@@ -250,7 +373,7 @@ void main()
         }
         else
         {
-            if (_663)
+            if (_1255)
             {
                 if (base.w >= alpha_test_value)
                 {
@@ -259,7 +382,7 @@ void main()
             }
             else
             {
-                if (_673)
+                if (_1265)
                 {
                     if (base.w < alpha_test_value)
                     {
@@ -269,18 +392,18 @@ void main()
             }
         }
     }
-    vec4 lightColorRadius = _159.lightColor;
-    float _690;
-    if (_159.lightVector.w < 0.0)
+    vec4 lightColorRadius = _171.lightColor;
+    float _1281;
+    if (_171.lightVector.w < 0.0)
     {
-        _690 = 0.0;
+        _1281 = 0.0;
     }
     else
     {
-        _690 = clamp(dot(-L.xyz, _159.lightVector.xyz) * _159.lightVector.w, 0.0, 1.0);
+        _1281 = clamp(dot(-L.xyz, _171.lightVector.xyz) * _171.lightVector.w, 0.0, 1.0);
     }
-    float scale = _690;
-    vec4 LL = (_159.lightVector * scale) + L;
+    float scale = _1281;
+    vec4 LL = (_171.lightVector * scale) + L;
     vec3 nL = normalize(LL.xyz);
     vec3 nV = normalize(V.xyz);
     float intensFactor = 1.0 - (dot(LL.xyz, LL.xyz) * lightColorRadius.w);
@@ -289,13 +412,13 @@ void main()
         discard;
     }
     float spill = 0.0;
-    if (_159.lightVector.w < 0.0)
+    if (_171.lightVector.w < 0.0)
     {
-        float param_9 = _159.lightVector.w;
-        vec3 param_10 = _159.lightVector.xyz;
-        vec3 param_11 = nL;
-        float param_12 = 1.0 - intensFactor;
-        vec2 weights = wired_hybrid_light(param_9, param_10, param_11, param_12);
+        float param_17 = _171.lightVector.w;
+        vec3 param_18 = _171.lightVector.xyz;
+        vec3 param_19 = nL;
+        float param_20 = 1.0 - intensFactor;
+        vec2 weights = wired_hybrid_light(param_17, param_18, param_19, param_20);
         intensFactor = weights.x;
         spill = weights.y;
     }
@@ -305,14 +428,14 @@ void main()
     {
         fogAmount = fog.w;
     }
-    vec4 _777 = base;
-    vec3 _779 = _777.xyz * (1.0 - fogAmount);
-    base.x = _779.x;
-    base.y = _779.y;
-    base.z = _779.z;
-    uint _790 = _159.packed_indices[0].w & 4095u;
-    uint _797 = (_159.packed_indices[0].w >> uint(12)) & 255u;
-    vec3 pbr = texture(sampler2D(wired_bindless_images[_790], wired_bindless_samplers[_797]), parallax_tc).xyz;
+    vec4 _1368 = base;
+    vec3 _1370 = _1368.xyz * (1.0 - fogAmount);
+    base.x = _1370.x;
+    base.y = _1370.y;
+    base.z = _1370.z;
+    uint _1381 = _171.packed_indices[0].w & 4095u;
+    uint _1388 = (_171.packed_indices[0].w >> uint(12)) & 255u;
+    vec3 pbr = texture(sampler2D(wired_bindless_images[_1381], wired_bindless_samplers[_1388]), parallax_tc).xyz;
     float ao = pbr.x;
     float roughness = clamp(pbr.y, 0.039999999105930328369140625, 1.0);
     float metalness = pbr.z;
@@ -321,7 +444,7 @@ void main()
     float NdotV = max(dot(Np, nV), 0.001000000047497451305389404296875);
     float NdotH = max(dot(Np, halfVec), 0.0);
     float HdotV = max(dot(halfVec, nV), 0.0);
-    if (_841)
+    if (_1432)
     {
         if ((NdotL * NdotV) <= 0.0)
         {
@@ -331,24 +454,24 @@ void main()
         NdotV = abs(NdotV);
     }
     vec3 F0 = mix(vec3(0.039999999105930328369140625), base.xyz, vec3(metalness));
-    float param_13 = NdotH;
-    float param_14 = roughness;
-    float D = DistributionGGX(param_13, param_14);
-    float param_15 = NdotV;
-    float param_16 = NdotL;
-    float param_17 = roughness;
-    float G = GeometrySmith(param_15, param_16, param_17);
-    float param_18 = HdotV;
-    vec3 param_19 = F0;
-    vec3 F = FresnelSchlick(param_18, param_19);
+    float param_21 = NdotH;
+    float param_22 = roughness;
+    float D = DistributionGGX(param_21, param_22);
+    float param_23 = NdotV;
+    float param_24 = NdotL;
+    float param_25 = roughness;
+    float G = GeometrySmith(param_23, param_24, param_25);
+    float param_26 = HdotV;
+    vec3 param_27 = F0;
+    vec3 F = FresnelSchlick(param_26, param_27);
     vec3 specular = (F * (D * G)) / vec3(max((4.0 * NdotV) * NdotL, 0.001000000047497451305389404296875));
     vec3 kD = (vec3(1.0) - F) * (1.0 - metalness);
     vec3 diffuseColor = (kD * base.xyz) / vec3(3.1415927410125732421875);
     out_color = vec4(((diffuseColor + specular) * NdotL) * intens, base.w);
-    vec4 _930 = out_color;
-    vec3 _932 = _930.xyz + ((base.xyz * lightColorRadius.xyz) * spill);
-    out_color.x = _932.x;
-    out_color.y = _932.y;
-    out_color.z = _932.z;
+    vec4 _1521 = out_color;
+    vec3 _1523 = _1521.xyz + ((base.xyz * lightColorRadius.xyz) * spill);
+    out_color.x = _1523.x;
+    out_color.y = _1523.y;
+    out_color.z = _1523.z;
 }
 

@@ -30,7 +30,7 @@ layout(location = 1) out vec2 frag_tex_coord0;
 layout(location = 2) in vec2 in_tex_coord0;
 layout(location = 2) out vec2 frag_tex_coord1;
 layout(location = 3) in vec2 in_tex_coord1;
-layout(location = 4) out vec2 fog_tex_coord;
+layout(location = 4) out vec3 fog_tex_coord;
 
 void main()
 {
@@ -73,6 +73,15 @@ void main()
             t = 0.03125 + ((0.9375 * t) / (t - ubo.fogEyeT.x));
         }
     }
-    fog_tex_coord = vec2(s, t);
+    vec3 _137;
+    if (ubo.fogEyeT.w > 0.0)
+    {
+        _137 = in_position;
+    }
+    else
+    {
+        _137 = vec3(s, t, 0.0);
+    }
+    fog_tex_coord = _137;
 }
 

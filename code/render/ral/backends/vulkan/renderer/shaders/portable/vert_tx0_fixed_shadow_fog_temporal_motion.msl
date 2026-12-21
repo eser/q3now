@@ -59,7 +59,7 @@ struct spvDescriptorSetBuffer3
 struct main0_out
 {
     float2 frag_tex_coord0 [[user(locn1)]];
-    float2 fog_tex_coord [[user(locn4)]];
+    float3 fog_tex_coord [[user(locn4)]];
     float4 shadowData [[user(locn7)]];
     float4 temporalCurrentClip [[user(locn10)]];
     float4 temporalPreviousClip [[user(locn11)]];
@@ -121,7 +121,16 @@ vertex main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBu
             t = 0.03125 + ((0.9375 * t) / (t - (*spvDescriptorSet0.ubo).fogEyeT.x));
         }
     }
-    out.fog_tex_coord = float2(s, t);
+    float3 _177;
+    if ((*spvDescriptorSet0.ubo).fogEyeT.w > 0.0)
+    {
+        _177 = in.in_position;
+    }
+    else
+    {
+        _177 = float3(s, t, 0.0);
+    }
+    out.fog_tex_coord = _177;
     return out;
 }
 

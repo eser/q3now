@@ -47,6 +47,7 @@ typedef struct {
 	const ralOpenGlLightingReceipt_t *directionalLighting;
 	ralDisplayVisibilityPlan_t displayVisibility;
 	float aerialHaze; /* r_atmosphereAerialHaze weight, 0..1 */
+	int pinnedShaderMs;
 	float lightmapBoost; /* r_lightmapBoost, linear world-lightmap overbright (1..24) */
 	/* TAA: the sub-pixel jitter (NDC) folded into the world view axes, and colour attachment 1 (the RGBA16F effect mask) being
 	 * bound: r = history trust (cleared to 1, reduced by the draws that mark it), gba = the object motion offset (the surface's

@@ -15,7 +15,7 @@
 extern "C" {
 #endif
 
-#define RAL_WEBGPU_PRODUCT_SCHEMA_VERSION 12u
+#define RAL_WEBGPU_PRODUCT_SCHEMA_VERSION 13u
 
 /* Adapter-private std430 draw data. Record zero is an ordinary primitive;
  * beams use float endpoint colours and an unmodified [0,1] quad on the GPU. */
@@ -111,6 +111,7 @@ typedef struct {
 	uint32_t uploadedMaterialCount;
 	uint32_t reusedMaterialCount;
 	uint32_t worldDrawCount;
+	uint32_t culledWorldBatchCount;
 	uint32_t worldEmissiveDrawCount;
 	uint32_t distantWorldCandidateCount;
 	uint32_t distantWorldDrawCount;

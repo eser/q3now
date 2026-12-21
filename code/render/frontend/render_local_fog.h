@@ -42,7 +42,7 @@ static inline void wired_load_local_fog( renderSubmissionState_t *state, int ind
 		}
 		if ( side != 6 ) continue;
 		for ( int axis = 0; axis < 3; ++axis ) {
-			float c = fminf(1, fmaxf(0, material.fogColor[axis]));
+			float c = wired_fog_color_byte( material.fogColor[axis] ) / 255.0f;
 			box.data[2][axis] = c <= 0.04045f ? c / 12.92f : powf((c+0.055f)/1.055f,2.4f);
 		}
 		float probes[2];

@@ -23,7 +23,7 @@ struct VertexOutput {
     @builtin(position) gl_Position: vec4<f32>,
     @location(0) member: vec4<f32>,
     @location(1) member_1: vec2<f32>,
-    @location(4) member_2: vec2<f32>,
+    @location(4) member_2: vec3<f32>,
 }
 
 @id(16) override ENTITY_SSBO: i32 = 0i;
@@ -40,61 +40,70 @@ var<private> frag_color0_: vec4<f32>;
 var<private> in_color0_1: vec4<f32>;
 var<private> frag_tex_coord0_: vec2<f32>;
 var<private> in_tex_coord0_1: vec2<f32>;
-var<private> fog_tex_coord: vec2<f32>;
+var<private> fog_tex_coord: vec3<f32>;
 
 fn main_1() {
     var mvp: mat4x4<f32>;
     var local: mat4x4<f32>;
     var s: f32;
     var t: f32;
+    var local_1: vec3<f32>;
 
     if override_type_5_ {
-        let _e31 = gl_InstanceIndex_1;
-        let _e35 = unnamed.entMat[(_e31 * 2i)];
-        local = _e35;
+        let _e32 = gl_InstanceIndex_1;
+        let _e36 = unnamed.entMat[(_e32 * 2i)];
+        local = _e36;
     } else {
-        let _e37 = ubo.mvp;
-        local = _e37;
+        let _e38 = ubo.mvp;
+        local = _e38;
     }
-    let _e38 = local;
-    mvp = _e38;
-    let _e39 = mvp;
-    let _e40 = in_position_1;
-    unnamed_1.gl_Position = (_e39 * vec4<f32>(_e40.x, _e40.y, _e40.z, 1f));
-    let _e47 = in_color0_1;
-    frag_color0_ = _e47;
-    let _e48 = in_tex_coord0_1;
-    frag_tex_coord0_ = _e48;
-    let _e49 = in_position_1;
-    let _e51 = ubo.fogDistanceVector;
-    let _e56 = ubo.fogDistanceVector[3u];
-    s = (dot(_e49, _e51.xyz) + _e56);
-    let _e58 = in_position_1;
-    let _e60 = ubo.fogDepthVector;
-    let _e65 = ubo.fogDepthVector[3u];
-    t = (dot(_e58, _e60.xyz) + _e65);
-    let _e69 = ubo.fogEyeT[1u];
-    if (_e69 == 1f) {
-        let _e71 = t;
-        if (_e71 < 0f) {
+    let _e39 = local;
+    mvp = _e39;
+    let _e40 = mvp;
+    let _e41 = in_position_1;
+    unnamed_1.gl_Position = (_e40 * vec4<f32>(_e41.x, _e41.y, _e41.z, 1f));
+    let _e48 = in_color0_1;
+    frag_color0_ = _e48;
+    let _e49 = in_tex_coord0_1;
+    frag_tex_coord0_ = _e49;
+    let _e50 = in_position_1;
+    let _e52 = ubo.fogDistanceVector;
+    let _e57 = ubo.fogDistanceVector[3u];
+    s = (dot(_e50, _e52.xyz) + _e57);
+    let _e59 = in_position_1;
+    let _e61 = ubo.fogDepthVector;
+    let _e66 = ubo.fogDepthVector[3u];
+    t = (dot(_e59, _e61.xyz) + _e66);
+    let _e70 = ubo.fogEyeT[1u];
+    if (_e70 == 1f) {
+        let _e72 = t;
+        if (_e72 < 0f) {
             t = 0.03125f;
         } else {
             t = 0.96875f;
         }
     } else {
-        let _e73 = t;
-        if (_e73 < 1f) {
+        let _e74 = t;
+        if (_e74 < 1f) {
             t = 0.03125f;
         } else {
-            let _e75 = t;
-            let _e77 = t;
-            let _e80 = ubo.fogEyeT[0u];
-            t = (0.03125f + ((0.9375f * _e75) / (_e77 - _e80)));
+            let _e76 = t;
+            let _e78 = t;
+            let _e81 = ubo.fogEyeT[0u];
+            t = (0.03125f + ((0.9375f * _e76) / (_e78 - _e81)));
         }
     }
-    let _e84 = s;
-    let _e85 = t;
-    fog_tex_coord = vec2<f32>(_e84, _e85);
+    let _e87 = ubo.fogEyeT[3u];
+    if (_e87 > 0f) {
+        let _e89 = in_position_1;
+        local_1 = _e89;
+    } else {
+        let _e90 = s;
+        let _e91 = t;
+        local_1 = vec3<f32>(_e90, _e91, 0f);
+    }
+    let _e93 = local_1;
+    fog_tex_coord = _e93;
     return;
 }
 

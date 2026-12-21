@@ -176,6 +176,7 @@ static uint32_t WiredFxAuthoring_Flag( const char *name ) {
 	if ( !strcmp( name, "filterHighViolence" ) ) return WIRED_FX_ACTION_FILTER_HIGH_VIOLENCE;
 	if ( !strcmp( name, "optionalResource" ) ) return WIRED_FX_ACTION_OPTIONAL_RESOURCE;
 	if ( !strcmp( name, "trackVelocity" ) ) return WIRED_FX_ACTION_TRACK_VELOCITY;
+	if ( !strcmp( name, "analyticBurst" ) ) return WIRED_FX_ACTION_ANALYTIC_BURST;
 	if ( !strcmp( name, "gpuLifecycle" ) ) return WIRED_FX_ACTION_USE_GPU_LIFECYCLE;
 	if ( !strcmp( name, "viewDepthHack" ) ) return WIRED_FX_ACTION_VIEW_DEPTH_HACK;
 	return 0u;
@@ -232,6 +233,11 @@ static qboolean WiredFxAuthoring_EnumField( lua_State *L, int table, const char 
 	lua_pop( L, 1 ); return qtrue;
 }
 
+static int WiredFxAuthoring_ColorSource( const char *name ) {
+	if ( !strcmp( name, "event" ) ) return WIRED_FX_COLOR_EVENT;
+	return -1;
+}
+
 static qboolean WiredFxAuthoring_Common( lua_State *L, int table, wiredFxAction_t *action,
 	wiredFxAuthoringRefs_t *refs ) {
 	static const float white[4] = { 1, 1, 1, 1 };
@@ -254,6 +260,10 @@ static qboolean WiredFxAuthoring_Common( lua_State *L, int table, wiredFxAction_
 		 !WiredFxAuthoring_Vector( L, table, "offset", action->offset, 3u, NULL ) ||
 		 !WiredFxAuthoring_Vector( L, table, "angles", action->rotationDegrees, 3u, NULL ) ||
 		 !WiredFxAuthoring_Vector( L, table, "color", action->color, 4u, white ) ||
+		 !WiredFxAuthoring_EnumField( L, table, "colorSource", WIRED_FX_COLOR_DEFAULT,
+			WiredFxAuthoring_ColorSource, &action->colorSource ) ||
+		 !WiredFxAuthoring_Number( L, table, "tintStrength",
+			action->colorSource == WIRED_FX_COLOR_EVENT ? 1.0f : 0.0f, &action->tintStrength ) ||
 		 !WiredFxAuthoring_U64( L, table, "startCondition", &action->startConditionMask ) ||
 		 !WiredFxAuthoring_U64( L, table, "stopCondition", &action->stopConditionMask ) ||
 		 !WiredFxAuthoring_U64( L, table, "extraCondition", &action->extraConditionMask ) ) return qfalse;
@@ -310,7 +320,10 @@ static qboolean WiredFxAuthoring_Payload( lua_State *L, int table, wiredFxAction
 			FX_NUM( "size", 1, &a->payload.decal.size );
 	case WIRED_FX_ACTION_MODEL:
 		return FX_RES( "model", WIRED_FX_RESOURCE_MODEL, &a->payload.model.model ) &&
-			FX_RES( "material", WIRED_FX_RESOURCE_MATERIAL, &a->payload.model.material );
+			FX_RES( "material", WIRED_FX_RESOURCE_MATERIAL, &a->payload.model.material ) &&
+			FX_VEC( "radialScale", a->payload.model.radialScale, 2u, NULL ) &&
+			FX_NUM( "twistDegrees", 0, &a->payload.model.twistDegrees ) &&
+			FX_NUM( "warp", 0, &a->payload.model.warp );
 	case WIRED_FX_ACTION_SOUND:
 		return FX_RES( "sound", WIRED_FX_RESOURCE_SOUND, &a->payload.sound.sound ) &&
 			FX_U32( "channel", 0u, (uint32_t *)&a->payload.sound.channel ) &&
@@ -390,6 +403,7 @@ static qboolean WiredFxAuthoring_Payload( lua_State *L, int table, wiredFxAction
 		return FX_RES( "material", WIRED_FX_RESOURCE_MATERIAL, &a->payload.sprite.material ) &&
 			FX_VEC( "radius", a->payload.sprite.radius, 2u, NULL ) &&
 			FX_VEC( "velocity", a->payload.sprite.velocity, 3u, NULL ) &&
+			FX_VEC( "orbit", a->payload.sprite.orbit, 4u, NULL ) &&
 			FX_NUM( "spriteLifetime", 0, &a->payload.sprite.lifetime ) &&
 			FX_NUM( "startTimeJitter", 0, &a->payload.sprite.startTimeJitter ) &&
 			FX_U32( "startTimeJitterSteps", 0, &a->payload.sprite.startTimeJitterSteps ) &&

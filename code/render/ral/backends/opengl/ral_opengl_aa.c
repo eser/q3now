@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+#include "../../core/ral_taa_resolve.h"
 #include "ral_opengl_aa.h"
 #include "ral_opengl_internal.h"
 #include "../vulkan/renderer/smaa_area_texture.h"
@@ -82,11 +83,6 @@ typedef struct {
 	aaEnum_t ( RAL_GL_APIENTRY *GetError )( void );
 } aaDispatch_t;
 
-/* Same constants as the Vulkan, Metal and WebGPU renderers (vk_temporal_resolve.c, ral_metal_taa.mm, ral_webgpu_taa.c). */
-#define WIRED_TAA_DEPTH_ABSOLUTE 0.125f
-#define WIRED_TAA_DEPTH_RELATIVE 0.02f
-#define WIRED_TAA_HISTORY_WEIGHT 0.875f
-#define WIRED_TAA_QUALITY_FLAGS 7u
 /* The catalog resolve linearises its device depth as zNear * zFar / (zNear + rd * (zFar - zNear)); the motion pass writes rd for
  * this far plane, so the pair reproduces the product's view distance exactly (the product projection itself has no far plane). */
 #define WIRED_TAA_FAR 65536.0f
@@ -106,14 +102,10 @@ enum { PROGRAM_MOTION, PROGRAM_BOOTSTRAP, PROGRAM_RESOLVE, PROGRAM_SMAA_EDGE, PR
 
 typedef struct { float co[4], cf[4], cl[4], cu[4], cp[4], po[4], pf[4], pl[4], pu[4], pp[4], jitter[4]; uint32_t extent[4]; } motionParams_t;
 typedef struct { uint32_t extent[2]; float zNear, zFar; } bootstrapParams_t;
-typedef struct {
-	uint32_t extent[2]; float currentJitterUv[2], previousJitterUv[2];
-	float zNear, zFar, depthAbsolute, depthRelative, historyWeight;
-	uint32_t historyReadIndex, qualityFlags, pad;
-} resolveParams_t;
+
 typedef char motionParamsStd140[sizeof( motionParams_t ) == 192u ? 1 : -1];
 /* The resolve block's last member sits at offset 48 (std140 block size 64; the buffer is allocated rounded up to 16). */
-typedef char resolveParamsStd140[sizeof( resolveParams_t ) == 56u ? 1 : -1];
+typedef char resolveParamsStd140[sizeof( wiredTaaUniform_t ) == 56u ? 1 : -1];
 
 /* Camera motion from the scene depth, object motion from the effect mask. Texel row 0 is the bottom of the GL image (NDC y = -1); every AA texture uses that same
  * orientation, so the velocity is a GL texture-space uv offset (current - previous) like the other backends' in theirs. The product
@@ -358,7 +350,7 @@ static void Camera( float origin[4], float forward[4], float left[4], float up[4
 
 qboolean RalOpenGl_AaCreate( const ralOpenGlCore_t *core, const ralOpenGlAaSources_t *sources, ralOpenGlAa_t **out ) {
 	static const aaSizePtr_t sizes[UBO_COUNT] = { sizeof( motionParams_t ), sizeof( bootstrapParams_t ),
-		sizeof( resolveParams_t ), 4u * sizeof( float ) };
+		sizeof( wiredTaaUniform_t ), 4u * sizeof( float ) };
 	ralOpenGlAa_t *aa;
 	if ( !core || !sources || !out || *out ) return qfalse;
 	aa = calloc( 1, sizeof( *aa ) );
@@ -449,14 +441,9 @@ qboolean RalOpenGl_AaTaa( ralOpenGlAa_t *aa, uint32_t sceneColor, uint32_t scene
 	gl->DispatchCompute( groupsX, groupsY, 1u );
 	gl->MemoryBarrier( AA_GL_TEXTURE_FETCH_BARRIER_BIT | AA_GL_SHADER_IMAGE_ACCESS_BARRIER_BIT );
 	if ( frame->historyValid ) {
-		resolveParams_t r;
-		memset( &r, 0, sizeof( r ) );
-		r.extent[0] = frame->width; r.extent[1] = frame->height;
-		r.currentJitterUv[0] = frame->currentJitterUv[0]; r.currentJitterUv[1] = frame->currentJitterUv[1];
-		r.previousJitterUv[0] = frame->previousJitterUv[0]; r.previousJitterUv[1] = frame->previousJitterUv[1];
-		r.zNear = RAL_OPENGL_AA_NEAR; r.zFar = WIRED_TAA_FAR;
-		r.depthAbsolute = WIRED_TAA_DEPTH_ABSOLUTE; r.depthRelative = WIRED_TAA_DEPTH_RELATIVE;
-		r.historyWeight = WIRED_TAA_HISTORY_WEIGHT; r.historyReadIndex = read; r.qualityFlags = WIRED_TAA_QUALITY_FLAGS | frame->flashMask;
+		wiredTaaUniform_t r = { wired_taa_resolve_params(
+			frame->width, frame->height, frame->currentJitterUv, frame->previousJitterUv,
+			RAL_OPENGL_AA_NEAR, WIRED_TAA_FAR, read, WIRED_TAA_QUALITY_FLAGS | frame->flashMask ), 0u };
 		gl->NamedBufferSubData( aa->buffers[UBO_RESOLVE], 0, (aaSizePtr_t)sizeof( r ), &r );
 		gl->UseProgram( aa->programs[PROGRAM_RESOLVE] );
 		gl->BindBufferBase( AA_GL_UNIFORM_BUFFER, 10u, aa->buffers[UBO_RESOLVE] );

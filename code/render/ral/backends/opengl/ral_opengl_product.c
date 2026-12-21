@@ -488,6 +488,7 @@ struct ralOpenGlProduct_s {
 	qboolean                 hasDirectionalLighting;
 	ralDisplayVisibilityPlan_t displayVisibility;
 	float aerialHaze; /* r_atmosphereAerialHaze weight, 0..1 */
+	int pinnedShaderMs;
 	float lightmapBoost; /* r_lightmapBoost, linear world-lightmap overbright */
 	/* Anti-aliasing (the r_aa plan: TAA, or SMAA at its preset, never both), created on first use. */
 	ralOpenGlAa_t *aa;
@@ -2371,6 +2372,10 @@ static qboolean EnsureAa( ralOpenGlProduct_t *product ) {
 	return RalOpenGl_AaCreate( product->core, &sources, &product->aa );
 }
 
+void RalOpenGl_ProductSetShaderTime( ralOpenGlProduct_t *product, float seconds ) {
+	if ( product ) product->pinnedShaderMs = seconds > 0 && seconds <= 86400 ? (int)lroundf(seconds * 1000) : 0;
+}
+
 qboolean RalOpenGl_ProductSetLightmapBoost( ralOpenGlProduct_t *product,
 		float lightmapBoost ) {
 	if ( !product || !isfinite( lightmapBoost ) || lightmapBoost < 1.0f || lightmapBoost > 24.0f )
@@ -3606,6 +3611,7 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 	lower.atmosphere		   = receipt.atmosphere;
 	if ( !Ral_DisplayVisibilityPlanBuild( 1.0f, &lower.displayVisibility ) ) return qfalse;
 	lower.aerialHaze = product->aerialHaze;
+	lower.pinnedShaderMs = product->pinnedShaderMs;
 	lower.lightmapBoost = product->lightmapBoost;
 	lower.atmosphereBufferName = product->atmosphereBuffers[receipt.atmosphere.computeDispatchCount != 0u
 												? RAL_OPENGL_ATMOSPHERE_INTEGRATED

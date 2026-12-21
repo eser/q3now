@@ -15,6 +15,7 @@
 #include "../code/render/frontend/render_shadow_fixture.h"
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -615,6 +616,10 @@ static void FakeBlendEquationi( unsigned int buffer, unsigned int mode ) { (void
 static void FakeColorMaski( unsigned int index, fakeBool_t r, fakeBool_t g, fakeBool_t b, fakeBool_t a ) {
 	(void)index; (void)r; (void)g; (void)b; (void)a;
 }
+static void FakeFogUniform( fakeInt_t location, fakeSize_t count, const float *data ) {
+	if ( !data || !( ( location == 0 && count == 12 ) || ( location == 12 && count == 4 ) ) )
+		s_gl.error = 0x0501;
+}
 static void FakeDepthMask( fakeBool_t enabled ) {
 	s_gl.depthWriteEnabled = enabled;
 }
@@ -758,8 +763,11 @@ static void FakeShaderSource( fakeName_t shader, fakeSize_t count,
 	}
 	if ( !shader || (count != 1 && count != 3 && count != 4) || !source || !source[0]
 			|| !length || length[0] <= 0 ) s_gl.error = 0x0501;
-	if ( count == 4 && (!source[3] || length[3] <= 0 ||
-			!strstr( source[1], "#define main wired_full_sky" ) ||
+	if ( count == 4 && (!source[1] || !source[3] || length[3] <= 0 ||
+			(!strstr( source[1], "#define main wired_full_sky" ) &&
+			 !(strstr( source[1], "#define main wired_surface_main" ) &&
+			   strstr( source[3], "wired_surface_main();" ) &&
+			   strstr( source[3], "wired_fog_stops(" ))) ||
 			!strstr( source[3], "#undef main" )) ) s_gl.error = 0x0501;
 	if ( count >= 3 && (!source[1] || length[1] <= 0
 			|| !source[2] || length[2] <= 0) ) s_gl.error = 0x0501;
@@ -845,6 +853,7 @@ static ralOpenGlProc_t FakeResolve( const char *name, void *userData ) {
 	if ( !strcmp( name, "glFrontFace" ) ) RETURN_PROC( FakeFrontFace );
 	if ( !strcmp( name, "glCullFace" ) ) RETURN_PROC( FakeCullFace );
 	if ( !strcmp( name, "glBlendFunc" ) ) RETURN_PROC( FakeBlendFunc );
+	if ( !strcmp( name, "glUniform4fv" ) ) RETURN_PROC( FakeFogUniform );
 	if ( !strcmp( name, "glDepthMask" ) ) RETURN_PROC( FakeDepthMask );
 	if ( !strcmp( name, "glDepthFunc" ) ) RETURN_PROC( FakeState );
 	if ( !strcmp( name, "glDepthRange" ) ) RETURN_PROC( FakeDepthRange );
@@ -1003,6 +1012,9 @@ static float ShadowSmoothStep(float lo, float hi, float x) {
 #undef smoothstep
 
 static int CheckShadowPolicy(void) {
+	// No static lighting on vertex-lit props or additive flame layers.
+	CHECK(!wired_csm_receiver(0));
+	CHECK(wired_csm_receiver(1) && wired_csm_receiver(2) && wired_csm_receiver(3));
 	CHECK(WIRED_POINT_EDGE == 128 && WIRED_CSM_EDGE == 512);
 	CHECK(WIRED_POINT_FACES == WIRED_SHADOW_LIGHTS * WIRED_SHADOW_FACES);
 	unsigned end = 0;

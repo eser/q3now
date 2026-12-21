@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+// Only the static lighting operand receives cascaded shadows. Zero denotes
+// a vertex-lit or emissive draw. Direct lights have separate visibility.
+bool wired_csm_receiver(int staticLighting) {
+    return staticLighting > 0;
+}
+
 // Depth grows away from the light. Only a world hit *between* the model
 // and the biased receiver blocks the projection. A roof before the model
 // must not erase indoor contact shadows. The nearest world hit can hide

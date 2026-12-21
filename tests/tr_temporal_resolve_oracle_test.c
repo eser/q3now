@@ -6,6 +6,8 @@
 // filtering), so the expected values are hand-computable.
 
 #include "tr_temporal_resolve_oracle.h"
+#include "../code/render/ral/core/ral_taa_resolve.h"
+#include <stddef.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -62,6 +64,21 @@ static void Setup( temporalResolveOraclePlanes_t *p, temporalResolveOracleParams
 static int Near( float a, float b ) { return fabsf( a - b ) <= 1.0e-5f; }
 
 int main( void ) {
+	// The same 52 bytes drive native push constants and translated uniforms.
+	{
+		const float current[2] = { .125f, -.25f }, previous[2] = { -.25f, .125f };
+		const wiredTaaUniform_t u = { wired_taa_resolve_params( 1279, 719, current, previous,
+			4.f, 65536.f, 1, WIRED_TAA_QUALITY_FLAGS | 0x80ab1200u ), 0u };
+		CHECK( sizeof( u.params ) == 52 && sizeof( u ) == 56 );
+		CHECK( offsetof( wiredTaaResolve_t, qualityFlags ) == 48 );
+		CHECK( u.params.extent[0] == 1279 && u.params.extent[1] == 719 );
+		CHECK( !memcmp( current, u.params.currentEffectiveJitterUv, sizeof( current ) ) );
+		CHECK( !memcmp( previous, u.params.previousEffectiveJitterUv, sizeof( previous ) ) );
+		CHECK( u.params.zNear == 4.f && u.params.zFar == 65536.f );
+		CHECK( u.params.depthThresholdAbsolute == .125f && u.params.depthThresholdRelative == .02f );
+		CHECK( u.params.historyWeight == .875f && u.params.historyReadIndex == 1 );
+		CHECK( u.params.qualityFlags == 0x80ab1207u );
+	}
 	temporalResolveOraclePlanes_t p; temporalResolveOracleParams_t k;
 	temporalResolveOracleResult_t r;
 	const float current = 0.25f; // (4,4) is an even square of the checker

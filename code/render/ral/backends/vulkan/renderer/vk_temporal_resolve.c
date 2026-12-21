@@ -4,7 +4,7 @@
 #include "vk_temporal_resolve.h"
 
 uint32_t vk_temporal_dbg_repeat_resolve = 1u;
-uint32_t vk_temporal_dbg_quality_flags = 7u;
+uint32_t vk_temporal_dbg_quality_flags = WIRED_TAA_QUALITY_FLAGS;
 
 #include <limits.h>
 #include <math.h>
@@ -43,9 +43,6 @@ static qboolean FeedbackSourceEqualExact(
 #include "../include/vulkan/vulkan.h"
 
 #define VK_TEMPORAL_RESOLVE_BINDINGS 10u
-#define VK_TEMPORAL_RESOLVE_DEPTH_ABSOLUTE 0.125f
-#define VK_TEMPORAL_RESOLVE_DEPTH_RELATIVE 0.02f
-#define VK_TEMPORAL_RESOLVE_HISTORY_WEIGHT 0.875f
 
 _Static_assert( sizeof( vkTemporalResolvePush_t ) == 52u,
 	"temporal resolve push ABI must remain 52 bytes" );
@@ -569,18 +566,9 @@ qboolean VK_TemporalResolveRecord( vkTemporalResolveOwner_t *owner,
 			|| !VK_TemporalResolvedHdrRouteSource(
 				current, target, &content, &route ) || !route.resolved ) return qfalse;
 	readIndex = authority->historyReadIndex;
-	memset( &push, 0, sizeof( push ) );
-	push.extent[0] = authority->width; push.extent[1] = authority->height;
-	push.currentEffectiveJitterUv[0] = authority->currentEffectiveJitterUv[0];
-	push.currentEffectiveJitterUv[1] = authority->currentEffectiveJitterUv[1];
-	push.previousEffectiveJitterUv[0] = authority->previousEffectiveJitterUv[0];
-	push.previousEffectiveJitterUv[1] = authority->previousEffectiveJitterUv[1];
-	push.zNear = authority->zNear; push.zFar = authority->zFar;
-	push.depthThresholdAbsolute = VK_TEMPORAL_RESOLVE_DEPTH_ABSOLUTE;
-	push.depthThresholdRelative = VK_TEMPORAL_RESOLVE_DEPTH_RELATIVE;
-	push.historyWeight = VK_TEMPORAL_RESOLVE_HISTORY_WEIGHT;
-	push.historyReadIndex = readIndex;
-	push.qualityFlags = vk_temporal_dbg_quality_flags;
+	push = wired_taa_resolve_params( authority->width, authority->height,
+		authority->currentEffectiveJitterUv, authority->previousEffectiveJitterUv,
+		authority->zNear, authority->zFar, readIndex, vk_temporal_dbg_quality_flags );
 	memset( &ticket, 0, sizeof( ticket ) );
 	ticket.authority = *authority;
 	ticket.products = *products;
@@ -936,9 +924,9 @@ qboolean VK_TemporalResolveTicketValidateRecordedExact(
 		&& push->previousEffectiveJitterUv[0] == a->previousEffectiveJitterUv[0]
 		&& push->previousEffectiveJitterUv[1] == a->previousEffectiveJitterUv[1]
 		&& push->zNear == a->zNear && push->zFar == a->zFar
-		&& push->depthThresholdAbsolute == VK_TEMPORAL_RESOLVE_DEPTH_ABSOLUTE
-		&& push->depthThresholdRelative == VK_TEMPORAL_RESOLVE_DEPTH_RELATIVE
-		&& push->historyWeight == VK_TEMPORAL_RESOLVE_HISTORY_WEIGHT
+		&& push->depthThresholdAbsolute == WIRED_TAA_DEPTH_ABSOLUTE
+		&& push->depthThresholdRelative == WIRED_TAA_DEPTH_RELATIVE
+		&& push->historyWeight == WIRED_TAA_HISTORY_WEIGHT
 		&& push->historyReadIndex == a->historyReadIndex
 		&& c->batchToken == a->batchToken && c->frameId == a->frameId
 		&& c->commandSlot == a->commandSlot && c->frameCount == a->frameCount

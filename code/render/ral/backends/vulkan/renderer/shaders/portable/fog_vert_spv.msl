@@ -24,7 +24,7 @@ struct spvDescriptorSetBuffer0
 
 struct main0_out
 {
-    float2 fog_tex_coord [[user(locn4)]];
+    float3 fog_tex_coord [[user(locn4)]];
     float4 gl_Position [[position]];
 };
 
@@ -61,7 +61,16 @@ vertex main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBu
             t = 0.03125 + ((0.9375 * t) / (t - (*spvDescriptorSet0.m_19).fogEyeT.x));
         }
     }
-    out.fog_tex_coord = float2(s, t);
+    float3 _98;
+    if ((*spvDescriptorSet0.m_19).fogEyeT.w > 0.0)
+    {
+        _98 = in.in_position;
+    }
+    else
+    {
+        _98 = float3(s, t, 0.0);
+    }
+    out.fog_tex_coord = _98;
     return out;
 }
 

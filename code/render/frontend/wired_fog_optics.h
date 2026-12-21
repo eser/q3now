@@ -11,6 +11,12 @@ void wired_fog_probes( const struct mapFile_s *map, const float lo[3], const flo
  * transmits 40% at the old cutoff. Two more depths still obscure distance. */
 #define WIRED_FOG_STOPS 1.321928095f
 
+// Q3 stores fog colour as display bytes. Quantize before linearization
+// so the portable map loader and Vulkan start from the same RGB triplet.
+static inline unsigned char wired_fog_color_byte( float c ) {
+	return (unsigned char)( fminf( 1.0f, fmaxf( 0.0f, c ) ) * 255.0f );
+}
+
 static inline float wired_fog_opacity( float depths ) {
 	return 1.0f - exp2f( -WIRED_FOG_STOPS * depths );
 }

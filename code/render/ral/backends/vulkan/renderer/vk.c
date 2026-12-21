@@ -14038,7 +14038,7 @@ void vk_temporal_recursive_record( void ) {
 	}
 	if ( !R_TemporalBackendGetPending( worldIndex, frameId, &plan, &history )
 			|| !plan || !history ) return;
-	vk_temporal_dbg_quality_flags = r_dbgTemporalQuality ? (uint32_t)r_dbgTemporalQuality->integer : 7u;
+	vk_temporal_dbg_quality_flags = r_dbgTemporalQuality ? (uint32_t)r_dbgTemporalQuality->integer : WIRED_TAA_QUALITY_FLAGS;
 	wiredFlashBloom_t flash = wired_view_flash();
 	vk_temporal_dbg_quality_flags |= wired_flash_temporal_mask( &flash );
 	vk_temporal_dbg_repeat_resolve = r_dbgTemporalRepeatResolve ? (uint32_t)r_dbgTemporalRepeatResolve->integer : 1u;
@@ -38971,7 +38971,8 @@ void vk_dlight_shadow_capture_light( void )
 	for ( i = 0; i < (int)backEnd.viewParms.num_dlights; i++ ) {
 		const dlight_t *dl = &backEnd.viewParms.dlights[i];
 		float score;
-		if ( dl->radius <= 0.0f || ( dl->coneCode < 0 && !dl->shadowPriority ) ) continue;
+		if ( dl->radius <= 0.0f || dl->shadowPriority == WIRED_FX_UNSHADOWED_POINT ||
+			 ( dl->coneCode < 0 && !dl->shadowPriority ) ) continue;
 		score = wired_shadow_score( dl->origin, dl->color, dl->radius, backEnd.viewParms.or.origin );
 		wired_shadow_select( choices, &selCount, kBudget, i, score, dl->origin, fmaxf(dl->radius,8.0f) );
 	}

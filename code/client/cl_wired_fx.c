@@ -30,6 +30,7 @@ event ABI.
 typedef struct {
 	char name[CL_WIRED_FX_PARTICLE_NAME];
 	particleClassHandle_t handle;
+	particleClass_t definition;
 } clWiredFxParticleName_t;
 
 typedef struct {
@@ -119,12 +120,14 @@ void CL_WiredFx_RegisterParticleClass( particleClassHandle_t handle,
 	for ( i = 0u; i < s_fx.particleNameCount; ++i ) {
 		if ( !Q_stricmp( s_fx.particleNames[i].name, name ) ) {
 			s_fx.particleNames[i].handle = handle;
+			s_fx.particleNames[i].definition = *particleClass;
 			return;
 		}
 	}
 	if ( s_fx.particleNameCount >= ARRAY_LEN( s_fx.particleNames ) ) return;
 	Q_strncpyz( s_fx.particleNames[s_fx.particleNameCount].name, name,
 		sizeof( s_fx.particleNames[s_fx.particleNameCount].name ) );
+	s_fx.particleNames[s_fx.particleNameCount].definition = *particleClass;
 	s_fx.particleNames[s_fx.particleNameCount++].handle = handle;
 }
 
@@ -262,11 +265,6 @@ void CL_WiredFx_LoadProfiles( void ) {
 
 qboolean CL_WiredFx_SubmitEvent( const wiredFxEvent_t *event ) {
 	return WiredFx_SubmitEvent( &s_fx.runtime, &s_fx.registry, event );
-}
-
-static void CL_WiredFx_Color( float out[4], const wiredFxAction_t *action,
-		const wiredFxEvent_t *event ) {
-	int i; for ( i = 0; i < 4; ++i ) out[i] = action->color[i] * event->color[i];
 }
 
 typedef struct {
@@ -453,6 +451,54 @@ static uint32_t CL_WiredFx_SpatialSeed( const float origin[3] ) {
 	return seed ? seed : 1u;
 }
 
+/* Short ballistic bursts need no persistent particle buffer. Replay the same
+ * random sequence at each age, including the draws for expired particles. */
+static wiredFxDispatchResult_t CL_WiredFx_AnalyticBurst( const wiredFxAction_t *action,
+		const wiredFxEvent_t *event, const vec3_t origin, vec3_t axis[3], float age ) {
+	const particleClass_t *cls = NULL;
+	uint32_t seed = event->seed ^ action->actionId;
+	for ( unsigned i = 0; i < s_fx.particleNameCount; ++i ) {
+		if ( s_fx.particleNames[i].handle == (particleClassHandle_t)action->payload.particle.particleClass ) {
+			cls = &s_fx.particleNames[i].definition;
+			break;
+		}
+	}
+	if ( !cls || !re.AddRefEntityToScene || cls->emitMode != EMIT_POINT ||
+		 cls->scatterShape != SCATTER_PERP_DISC || cls->velocityShape != VEL_AXIAL_PLUS_CUBE ||
+		 cls->paletteCount != 1 || cls->gravityScale || cls->drag || cls->frameCount > 1 )
+		return WIRED_FX_DISPATCH_UNSUPPORTED;
+	if ( age < 0 || age >= cls->lifetimeMean + cls->lifetimeJitter ) return WIRED_FX_DISPATCH_EXECUTED;
+	refEntity_t sprite = {0};
+	sprite.reType = RT_SPRITE;
+	sprite.customShader = cls->shader;
+	sprite.renderfx = RF_NOSHADOW;
+	sprite.shaderTime.f = event->startTimeSeconds + action->delay[0];
+	vec4_t palette;
+	Vector4Copy( cls->colorPalette[0], palette );
+	if ( action->colorSource == WIRED_FX_COLOR_EVENT )
+		WiredFx_ResolveColor( palette, cls->colorPalette[0], action, event );
+	for ( unsigned i = 0; i < action->payload.particle.maxParticles; ++i ) {
+		float life = cls->lifetimeMean + cls->lifetimeJitter * (2 * CL_WiredFx_Random01( &seed ) - 1);
+		float angle = 2 * M_PI * CL_WiredFx_Random01( &seed );
+		float r = cls->scatterMagnitude * sqrtf( CL_WiredFx_Random01( &seed ) );
+		vec3_t jitter;
+		for ( int j = 0; j < 3; ++j ) jitter[j] = cls->cubeJitter * (2 * CL_WiredFx_Random01( &seed ) - 1);
+		if ( age >= life ) continue;
+		float t = age / life;
+		VectorMA( origin, r * cosf( angle ), axis[0], sprite.origin );
+		VectorMA( sprite.origin, r * sinf( angle ), axis[1], sprite.origin );
+		VectorMA( sprite.origin, age * cls->axialSpeed, axis[2], sprite.origin );
+		VectorMA( sprite.origin, age, jitter, sprite.origin );
+		sprite.radius = cls->sizeStart + t * (cls->sizeEnd - cls->sizeStart);
+		for ( int j = 0; j < 4; ++j ) {
+			float c = palette[j] * (1 + t * (cls->colorEndMult[j] - 1));
+			sprite.shader.rgba[j] = (byte)(255 * Com_Clamp( 0, 1, c ));
+		}
+		re.AddRefEntityToScene( &sprite, qfalse );
+	}
+	return WIRED_FX_DISPATCH_EXECUTED;
+}
+
 static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *profile,
 		const wiredFxAction_t *action, const wiredFxEvent_t *event, uint32_t actionIndex,
 		uint32_t cycle, float scheduledTime, void *userData ) {
@@ -463,7 +509,7 @@ static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *prof
 	float fade = CL_WiredFx_Fade( profile, action, event, context->now );
 	wiredFxDispatchResult_t transformResult;
 	(void)cycle;
-	CL_WiredFx_Color( color, action, event );
+	WiredFx_ResolveColor( color, action->color, action, event );
 	color[3] *= fade;
 	if ( action->type < WIRED_FX_ACTION_COUNT ) s_fx.actionDispatches[action->type]++;
 	transformResult = CL_WiredFx_ActionTransform( origin, actionAxis, action, event );
@@ -544,19 +590,20 @@ static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *prof
 				return WIRED_FX_DISPATCH_EXECUTED;
 			}
 			lightRadius = startRadius + ( endRadius - startRadius ) * radiusFraction + jitter;
-			if ( animatedRadius ) {
-				/* Animated explosion lights expand spatially while their radiance
-				 * fades. Applying the envelope to radius would make the light collapse
-				 * back into the impact point instead of following the fire shell. */
-				re.AddLightToScene( origin,
-					action->payload.light.intensity * event->intensity * lightRadius,
-					color[0] * lightFade, color[1] * lightFade, color[2] * lightFade );
+			// Animated emitters fade in radiance. Legacy lights shrink instead.
+			lightRadius *= action->payload.light.intensity * event->intensity;
+			if ( animatedRadius ) VectorScale( color, lightFade, color );
+			else lightRadius *= lightFade;
+			if ( (action->flags & WIRED_FX_ACTION_NO_SHADOWS) && re.AddHybridLightToScene ) {
+				wiredHybridLight_t point = {0};
+				if ( lightRadius <= 0 || lightFade <= 0 ) return WIRED_FX_DISPATCH_EXECUTED;
+				VectorCopy( origin, point.origin );
+				VectorCopy( color, point.color );
+				point.radius = lightRadius;
+				point.shadowPriority = WIRED_FX_UNSHADOWED_POINT;
+				re.AddHybridLightToScene( &point );
 			} else {
-				/* Preserve the established shrink-to-black behavior for every existing
-				 * light action that does not opt into radius animation. */
-				re.AddLightToScene( origin,
-					action->payload.light.intensity * event->intensity * lightRadius * lightFade,
-					color[0], color[1], color[2] );
+				re.AddLightToScene( origin, lightRadius, color[0], color[1], color[2] );
 			}
 		return WIRED_FX_DISPATCH_EXECUTED;
 		}
@@ -569,6 +616,9 @@ static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *prof
 		qboolean usesPath = ( event->flags & WIRED_FX_EVENT_HAS_END_ORIGIN ) != 0u &&
 			( event->pathSpacing > 0.0f || action->payload.particle.trailSpacing > 0.0f ||
 			  action->payload.particle.spawnRate > 0.0f );
+		if ( action->flags & WIRED_FX_ACTION_ANALYTIC_BURST )
+			return CL_WiredFx_AnalyticBurst( action, event, origin, actionAxis,
+				context->now - scheduledTime + cycle * action->duration );
 		if ( !re.EmitParticles ) return WIRED_FX_DISPATCH_UNSUPPORTED;
 		if ( usesPath ) {
 			float spacing = event->pathSpacing > 0.0f ? event->pathSpacing
@@ -658,14 +708,38 @@ static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *prof
 		re.AddDecalToScene( &desc ); return WIRED_FX_DISPATCH_EXECUTED;
 	}
 	case WIRED_FX_ACTION_MODEL: {
-		refEntity_t entity; int i;
-		if ( action->type == WIRED_FX_ACTION_GODRAY && !re.AddRefEntityToScene )
-			return WIRED_FX_DISPATCH_UNSUPPORTED;
-		memset( &entity, 0, sizeof( entity ) ); entity.reType = RT_MODEL;
-		entity.hModel = (qhandle_t)action->payload.model.model; entity.customShader = (qhandle_t)action->payload.model.material;
-		VectorCopy( origin, entity.origin ); for ( i = 0; i < 3; ++i ) VectorCopy( actionAxis[i], entity.axis[i] );
-		for ( i = 0; i < 4; ++i ) entity.shader.rgba[i] = (byte)( Com_Clamp( 0, 1, color[i] ) * 255.0f );
-		re.AddRefEntityToScene( &entity, qfalse ); return WIRED_FX_DISPATCH_EXECUTED;
+		const wiredFxModelAction_t *model = &action->payload.model;
+		refEntity_t entity = {0};
+		if ( !re.AddRefEntityToScene ) return WIRED_FX_DISPATCH_UNSUPPORTED;
+		entity.reType = RT_MODEL;
+		entity.hModel = (qhandle_t)model->model;
+		entity.customShader = (qhandle_t)model->material;
+		entity.shaderTime.f = event->startTimeSeconds;
+		if ( action->flags & WIRED_FX_ACTION_NO_SHADOWS ) entity.renderfx |= RF_NOSHADOW;
+		VectorCopy( origin, entity.origin );
+		AxisCopy( actionAxis, entity.axis );
+		if ( model->radialScale[0] || model->radialScale[1] || model->twistDegrees || model->warp ) {
+			// A rotating elliptical wave distorts the energy surface locally.
+			// Evaluate from event time so frame rate does not affect the motion.
+			float t = profile->duration > 0 ? Com_Clamp( 0, 1,
+				(context->now - event->startTimeSeconds) / profile->duration ) : 0;
+			float u = t * t * (3 - 2 * t);
+			float radius = (model->radialScale[0] ? model->radialScale[0] : 1) * (1-u)
+				+ (model->radialScale[1] ? model->radialScale[1] : 1) * u;
+			float wave = model->warp * sinf( DEG2RAD( 720 * t ) );
+			float angle = DEG2RAD( model->twistDegrees * u );
+			float cs = cosf( angle ), sn = sinf( angle );
+			for ( int i = 0; i < 3; ++i ) {
+				entity.axis[0][i] = radius * (1+wave) * (cs*actionAxis[0][i] + sn*actionAxis[1][i]);
+				entity.axis[1][i] = radius * (1-wave) * (cs*actionAxis[1][i] - sn*actionAxis[0][i]);
+			}
+			entity.nonNormalizedAxes = qtrue;
+		}
+		// Additive model shaders use rgbGen entity for their fade.
+		for ( int i = 0; i < 4; ++i )
+			entity.shader.rgba[i] = (byte)( Com_Clamp( 0, 1, color[i] * (i < 3 ? fade : 1) ) * 255.0f );
+		re.AddRefEntityToScene( &entity, qfalse );
+		return WIRED_FX_DISPATCH_EXECUTED;
 	}
 	case WIRED_FX_ACTION_SOUND: {
 		if ( action->payload.sound.looping ) {
@@ -935,6 +1009,13 @@ static wiredFxDispatchResult_t CL_WiredFx_Dispatch( const wiredFxProfile_t *prof
 			entity.renderfx = RF_DEPTHHACK | RF_FIRST_PERSON;
 		VectorCopy( origin, entity.origin );
 		VectorMA( entity.origin, age, action->payload.sprite.velocity, entity.origin );
+		const float *orbit = action->payload.sprite.orbit;
+		if ( orbit[0] || orbit[1] ) {
+			float angle = DEG2RAD( orbit[2] + orbit[3] * fraction );
+			float radius = (orbit[0] + (orbit[1] - orbit[0]) * fraction) * event->sizeScale;
+			VectorMA( entity.origin, radius * cosf( angle ), actionAxis[0], entity.origin );
+			VectorMA( entity.origin, radius * sinf( angle ), actionAxis[1], entity.origin );
+		}
 		for ( int channel = 0; channel < 4; ++channel )
 			entity.shader.rgba[channel] = (byte)( Com_Clamp( 0, 1, color[channel] ) * 255.0f );
 		re.AddRefEntityToScene( &entity, qfalse );

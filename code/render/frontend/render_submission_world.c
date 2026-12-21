@@ -119,12 +119,14 @@ qboolean RenderSubmission_UpdateWorldVisibilityForView(
 	bsp = slot->map;
 	batches = (renderWorldBatch_t *)slot->snapshot.batches;
 	if ( slot->snapshot.batchCount && !batches ) return qfalse;
-	for ( uint32_t batch = 0u; batch < slot->snapshot.batchCount; ++batch )
-		batches[batch].visible = qtrue;
 	if ( !slot->surfaceVisibility || !slot->surfaceVisibilityBytes
 			|| bsp->numNodes <= 0 || !bsp->nodes || bsp->numLeafs <= 0
-			|| !bsp->leafs || bsp->numLeafSurfaces <= 0 || !bsp->leafSurfaces )
+			|| !bsp->leafs || bsp->numLeafSurfaces <= 0 || !bsp->leafSurfaces ) {
+		slot->visibilityValid = qfalse;
+		for ( uint32_t batch = 0u; batch < slot->snapshot.batchCount; ++batch )
+			batches[batch].visible = qtrue;
 		return qtrue;
+	}
 	while ( nodeIndex >= 0 ) {
 		const dnode_t *node;
 		const dplane_t *plane;
@@ -142,6 +144,12 @@ qboolean RenderSubmission_UpdateWorldVisibilityForView(
 	viewLeaf = -1 - nodeIndex;
 	if ( viewLeaf < 0 || viewLeaf >= bsp->numLeafs ) return qfalse;
 	viewCluster = bsp->leafs[viewLeaf].cluster;
+	// The BSP and batch layout are immutable for this slot's lifetime.
+	// Camera orientation and frustum tests do not participate in the PVS.
+	if ( slot->visibilityValid && slot->visibilityCluster == viewCluster
+			&& !memcmp( slot->visibilityAreaMask, view->areamask, sizeof( view->areamask ) ) )
+		return qtrue;
+	slot->visibilityValid = qfalse;
 	if ( viewCluster >= 0 && viewCluster < bsp->numClusters
 			&& bsp->visibility && bsp->clusterBytes > 0
 			&& bsp->visibilityLength >= bsp->clusterBytes * bsp->numClusters )
@@ -173,6 +181,9 @@ qboolean RenderSubmission_UpdateWorldVisibilityForView(
 			&& ( slot->surfaceVisibility[surface >> 3]
 				& ( 1u << ( surface & 7u ) ) ) ? qtrue : qfalse;
 	}
+	slot->visibilityCluster = viewCluster;
+	memcpy( slot->visibilityAreaMask, view->areamask, sizeof( view->areamask ) );
+	slot->visibilityValid = qtrue;
 	return qtrue;
 }
 

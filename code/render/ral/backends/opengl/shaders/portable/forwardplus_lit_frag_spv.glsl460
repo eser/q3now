@@ -12,7 +12,7 @@ layout(binding = 2, std140) uniform DlightShadowParams
     mat4 shadowFaceMVP[24];
     vec4 shadowLights[4];
     vec4 shadowMeta;
-} _132;
+} _632;
 
 layout(binding = 0, std140) uniform UBO
 {
@@ -27,33 +27,33 @@ layout(binding = 0, std140) uniform UBO
     vec4 _pad_worldLightParams;
     vec4 advancedFogColorDensity;
     vec4 advancedFogTypeFarEnabled;
-} _731;
+} _849;
 
 layout(binding = 1, std430) readonly buffer DLightParams
 {
     Light dlights[];
-} _815;
+} _933;
 
 layout(binding = 1, std140) uniform TileParams
 {
     vec4 tileParams;
-} _988;
+} _1106;
 
 layout(binding = 0, std430) readonly buffer TileLights
 {
     uint tileLights[];
-} _1026;
+} _1144;
 
 layout(binding = 3, std140) uniform ClusterGridParams
 {
     vec4 gridOrigin;
     ivec4 gridDims;
-} _1079;
+} _1197;
 
 layout(binding = 2, std430) readonly buffer ClusterLights
 {
     uint clusterLights[];
-} _1140;
+} _1258;
 
 layout(binding = 1) uniform texture2D dlightShadowAtlas;
 layout(binding = 1) uniform sampler dlightShadowSampler;
@@ -91,47 +91,47 @@ vec2 wired_hybrid_light(float tag, vec3 axis, vec3 toLight, float distance2)
         vec3 up = mix(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), bvec3(abs(axis.z) < 0.9900000095367431640625));
         vec3 right = normalize(cross(up, axis));
         vec2 uv = vec2(dot(toLight, right), dot(toLight, cross(axis, right))) / vec2(max(cosine, 0.0500000007450580596923828125));
-        float _342;
+        float _192;
         if (cookie == 1u)
         {
-            _342 = min(abs(uv.x), abs(uv.y));
+            _192 = min(abs(uv.x), abs(uv.y));
         }
         else
         {
-            float _355;
+            float _205;
             if (cookie == 2u)
             {
-                _355 = abs(dot(uv, uv) - 0.23999999463558197021484375);
+                _205 = abs(dot(uv, uv) - 0.23999999463558197021484375);
             }
             else
             {
-                _355 = abs(abs(uv.x) - 0.319999992847442626953125);
+                _205 = abs(abs(uv.x) - 0.319999992847442626953125);
             }
-            _342 = _355;
+            _192 = _205;
         }
-        float pattern = _342;
+        float pattern = _192;
         cone *= (1.0 - (0.3499999940395355224609375 * smoothstep(0.02999999932944774627685546875, 0.319999992847442626953125, pattern)));
     }
     float edge = max(1.0 - distance2, 0.0);
-    float _388;
+    float _237;
     if (curve == 0u)
     {
-        _388 = edge;
+        _237 = edge;
     }
     else
     {
-        float _395;
+        float _244;
         if (curve == 1u)
         {
-            _395 = edge * edge;
+            _244 = edge * edge;
         }
         else
         {
-            _395 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
+            _244 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
         }
-        _388 = _395;
+        _237 = _244;
     }
-    float radial = _388;
+    float radial = _237;
     return vec2(radial * mix(fill, 1.0, cone), (bounce * edge) * edge);
 }
 
@@ -193,21 +193,33 @@ vec3 wired_surface_light(vec4 source, vec4 radiance, vec4 endpoint, vec3 positio
     return (albedo * radiance.xyz) * (((diffuse + (0.20000000298023223876953125 * pow(spec, 10.0))) * weights.x) + weights.y);
 }
 
+float wired_point_pcf(vec4 depths, vec2 weight, float z)
+{
+    float a = mix(step(z, depths.x), step(z, depths.y), weight.x);
+    float b = mix(step(z, depths.z), step(z, depths.w), weight.x);
+    return mix(a, b, weight.y);
+}
+
+float wired_point_transmission(float solid, float shell)
+{
+    return solid * (0.64999997615814208984375 + (0.3499999940395355224609375 * shell));
+}
+
 float dlightShadowOcclusion(vec3 worldPos, vec3 lightToFrag, int lightSlot)
 {
     vec3 a = abs(lightToFrag);
-    bool _77 = a.x >= a.y;
-    bool _86;
-    if (_77)
+    bool _579 = a.x >= a.y;
+    bool _587;
+    if (_579)
     {
-        _86 = a.x >= a.z;
+        _587 = a.x >= a.z;
     }
     else
     {
-        _86 = _77;
+        _587 = _579;
     }
     int face;
-    if (_86)
+    if (_587)
     {
         face = (lightToFrag.x >= 0.0) ? 0 : 1;
     }
@@ -223,67 +235,85 @@ float dlightShadowOcclusion(vec3 worldPos, vec3 lightToFrag, int lightSlot)
         }
     }
     int col = (lightSlot * 6) + face;
-    vec4 clip = _132.shadowFaceMVP[col] * vec4(worldPos, 1.0);
+    vec4 clip = _632.shadowFaceMVP[col] * vec4(worldPos, 1.0);
     if (clip.w <= 0.0)
     {
         return 1.0;
     }
     vec3 ndc = clip.xyz / vec3(clip.w);
-    bool _161 = ndc.x < (-1.0);
-    bool _168;
-    if (!_161)
+    bool _659 = ndc.x < (-1.0);
+    bool _666;
+    if (!_659)
     {
-        _168 = ndc.x > 1.0;
+        _666 = ndc.x > 1.0;
     }
     else
     {
-        _168 = _161;
+        _666 = _659;
     }
-    bool _175;
-    if (!_168)
+    bool _673;
+    if (!_666)
     {
-        _175 = ndc.y < (-1.0);
+        _673 = ndc.y < (-1.0);
     }
     else
     {
-        _175 = _168;
+        _673 = _666;
     }
-    bool _182;
-    if (!_175)
+    bool _680;
+    if (!_673)
     {
-        _182 = ndc.y > 1.0;
+        _680 = ndc.y > 1.0;
     }
     else
     {
-        _182 = _175;
+        _680 = _673;
     }
-    bool _189;
-    if (!_182)
+    bool _687;
+    if (!_680)
     {
-        _189 = ndc.z > 1.0;
+        _687 = ndc.z > 1.0;
     }
     else
     {
-        _189 = _182;
+        _687 = _680;
     }
-    if (_189)
+    if (_687)
     {
         return 1.0;
     }
     vec2 faceUV = (ndc.xy * 0.5) + vec2(0.5);
-    float cols = max(_132.shadowMeta.y, 6.0);
-    vec2 atlasUV = vec2((float(col) + faceUV.x) / cols, faceUV.y);
-    float storedDepth = texture(sampler2D(dlightShadowAtlas, dlightShadowSampler), atlasUV).x;
-    float receiverDepth = ndc.z;
-    return ((receiverDepth - _132.shadowLights[lightSlot].z) > storedDepth) ? 0.0 : 1.0;
+    ivec2 size = textureSize(sampler2D(dlightShadowAtlas, dlightShadowSampler), 0);
+    int edge = size.y / 2;
+    vec2 local = clamp((faceUV * float(edge)) - vec2(0.5), vec2(0.0), vec2(float(edge - 1)));
+    ivec2 base = min(ivec2(local), ivec2(edge - 2));
+    vec2 weight = local - vec2(base);
+    vec2 uv = vec2(base + ivec2((col * edge) + 1, 1)) / vec2(size);
+    float z = ndc.z - _632.shadowLights[lightSlot].z;
+    vec4 depths = textureGather(sampler2D(dlightShadowAtlas, dlightShadowSampler), uv).wzxy;
+    vec4 param = depths;
+    vec2 param_1 = weight;
+    float param_2 = z;
+    float solid = wired_point_pcf(param, param_1, param_2);
+    if ((uint(_632.shadowLights[lightSlot].w) & (1u << uint(face))) == 0u)
+    {
+        return solid;
+    }
+    depths = textureGather(sampler2D(dlightShadowAtlas, dlightShadowSampler), uv + vec2(0.0, 0.5)).wzxy;
+    vec4 param_3 = depths;
+    vec2 param_4 = weight;
+    float param_5 = z;
+    float param_6 = solid;
+    float param_7 = wired_point_pcf(param_3, param_4, param_5);
+    return wired_point_transmission(param_6, param_7);
 }
 
 vec3 fp_light_contrib(uint li, vec3 Np, vec3 nV, vec4 base, vec3 world_pos_1)
 {
     Light L;
-    L.posRadius = _815.dlights[li].posRadius;
-    L.color = _815.dlights[li].color;
-    L.posRadius2 = _815.dlights[li].posRadius2;
+    L.posRadius = _933.dlights[li].posRadius;
+    L.color = _933.dlights[li].color;
+    L.posRadius2 = _933.dlights[li].posRadius2;
     vec4 param = L.posRadius;
     vec4 param_1 = L.color;
     vec4 param_2 = L.posRadius2;
@@ -297,17 +327,17 @@ vec3 fp_light_contrib(uint li, vec3 Np, vec3 nV, vec4 base, vec3 world_pos_1)
     if (L.posRadius2.w == 0.0)
     {
         int slot = int(L.posRadius2.x) - 1;
-        bool _860 = slot >= 0;
-        bool _868;
-        if (_860)
+        bool _978 = slot >= 0;
+        bool _986;
+        if (_978)
         {
-            _868 = slot < int(_132.shadowMeta.x);
+            _986 = slot < int(_632.shadowMeta.x);
         }
         else
         {
-            _868 = _860;
+            _986 = _978;
         }
-        if (_868)
+        if (_986)
         {
             vec3 param_8 = world_pos_1;
             vec3 param_9 = world_pos_1 - L.posRadius.xyz;
@@ -316,20 +346,20 @@ vec3 fp_light_contrib(uint li, vec3 Np, vec3 nV, vec4 base, vec3 world_pos_1)
         }
         return contribution * occ;
     }
-    int numShadowLights = int(_132.shadowMeta.x + 0.5);
+    int numShadowLights = int(_632.shadowMeta.x + 0.5);
     for (int s = 0; s < numShadowLights; s++)
     {
-        bool _903 = _132.shadowLights[s].y > 0.5;
-        bool _913;
-        if (_903)
+        bool _1021 = _632.shadowLights[s].y > 0.5;
+        bool _1031;
+        if (_1021)
         {
-            _913 = uint(_132.shadowLights[s].x + 0.5) == li;
+            _1031 = uint(_632.shadowLights[s].x + 0.5) == li;
         }
         else
         {
-            _913 = _903;
+            _1031 = _1021;
         }
-        if (_913)
+        if (_1031)
         {
             vec3 param_11 = world_pos_1;
             vec3 param_12 = world_pos_1 - L.posRadius.xyz;
@@ -343,8 +373,8 @@ vec3 fp_light_contrib(uint li, vec3 Np, vec3 nV, vec4 base, vec3 world_pos_1)
 
 bool wired_advanced_fog_enabled()
 {
-    int fogType = int(_731.advancedFogTypeFarEnabled.x + 0.5);
-    return ((_731.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
+    int fogType = int(_849.advancedFogTypeFarEnabled.x + 0.5);
+    return ((_849.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
 }
 
 float wired_advanced_fog_amount()
@@ -354,16 +384,16 @@ float wired_advanced_fog_amount()
         return 0.0;
     }
     float viewDepth = 1.0 / max(gl_FragCoord.w, 9.9999999747524270787835121154785e-07);
-    int fogType = int(_731.advancedFogTypeFarEnabled.x + 0.5);
+    int fogType = int(_849.advancedFogTypeFarEnabled.x + 0.5);
     if (fogType == 1)
     {
-        if (_731.advancedFogTypeFarEnabled.y <= 0.0)
+        if (_849.advancedFogTypeFarEnabled.y <= 0.0)
         {
             return 0.0;
         }
-        return clamp(viewDepth / _731.advancedFogTypeFarEnabled.y, 0.0, 1.0);
+        return clamp(viewDepth / _849.advancedFogTypeFarEnabled.y, 0.0, 1.0);
     }
-    float opticalDepth = max(_731.advancedFogColorDensity.w, 0.0) * viewDepth;
+    float opticalDepth = max(_849.advancedFogColorDensity.w, 0.0) * viewDepth;
     if (fogType == 2)
     {
         return clamp(1.0 - exp(-opticalDepth), 0.0, 1.0);
@@ -373,18 +403,18 @@ float wired_advanced_fog_amount()
 
 void main()
 {
-    uint _945 = _731.packed_indices[0].x & 4095u;
-    uint _957 = (_731.packed_indices[0].x >> uint(12)) & 255u;
-    vec4 base = texture(sampler2D(wired_bindless_images[_945], wired_bindless_samplers[_957]), frag_tex_coord);
+    uint _1063 = _849.packed_indices[0].x & 4095u;
+    uint _1075 = (_849.packed_indices[0].x >> uint(12)) & 255u;
+    vec4 base = texture(sampler2D(wired_bindless_images[_1063], wired_bindless_samplers[_1075]), frag_tex_coord);
     vec3 param = base.xyz;
-    vec3 _968 = sRGBToLinear(param);
-    base.x = _968.x;
-    base.y = _968.y;
-    base.z = _968.z;
+    vec3 _1086 = sRGBToLinear(param);
+    base.x = _1086.x;
+    base.y = _1086.y;
+    base.z = _1086.z;
     uint tx = uint(gl_FragCoord.x) / 16u;
     uint ty = uint(gl_FragCoord.y) / 16u;
-    uint tilesX = uint(_988.tileParams.z);
-    uint tilesY = uint(_988.tileParams.w);
+    uint tilesX = uint(_1106.tileParams.z);
+    uint tilesY = uint(_1106.tileParams.w);
     if (tilesX == 0u)
     {
         tilesX = 1u;
@@ -398,7 +428,7 @@ void main()
         ty = tilesY - 1u;
     }
     uint tileBase = ((ty * tilesX) + tx) * 33u;
-    uint count = _1026.tileLights[tileBase];
+    uint count = _1144.tileLights[tileBase];
     if (count > 32u)
     {
         count = 32u;
@@ -408,39 +438,39 @@ void main()
     vec3 lit = vec3(0.0);
     for (uint k = 0u; k < count; k++)
     {
-        uint param_1 = _1026.tileLights[(tileBase + 1u) + k];
+        uint param_1 = _1144.tileLights[(tileBase + 1u) + k];
         vec3 param_2 = Np;
         vec3 param_3 = nV;
         vec4 param_4 = base;
         vec3 param_5 = world_pos;
         lit += fp_light_contrib(param_1, param_2, param_3, param_4, param_5);
     }
-    float cs = _1079.gridOrigin.w;
+    float cs = _1197.gridOrigin.w;
     if (cs > 0.0)
     {
-        ivec3 cell = ivec3(floor((world_pos - _1079.gridOrigin.xyz) / vec3(cs)));
-        bool _1103 = all(greaterThanEqual(cell, ivec3(0)));
-        bool _1113;
-        if (_1103)
+        ivec3 cell = ivec3(floor((world_pos - _1197.gridOrigin.xyz) / vec3(cs)));
+        bool _1221 = all(greaterThanEqual(cell, ivec3(0)));
+        bool _1231;
+        if (_1221)
         {
-            _1113 = all(lessThan(cell, _1079.gridDims.xyz));
+            _1231 = all(lessThan(cell, _1197.gridDims.xyz));
         }
         else
         {
-            _1113 = _1103;
+            _1231 = _1221;
         }
-        if (_1113)
+        if (_1231)
         {
-            int ci = (((cell.z * _1079.gridDims.y) + cell.y) * _1079.gridDims.x) + cell.x;
+            int ci = (((cell.z * _1197.gridDims.y) + cell.y) * _1197.gridDims.x) + cell.x;
             uint cBase = uint(ci) * 33u;
-            uint cN = _1140.clusterLights[cBase];
+            uint cN = _1258.clusterLights[cBase];
             if (cN > 32u)
             {
                 cN = 32u;
             }
             for (uint k_1 = 0u; k_1 < cN; k_1++)
             {
-                uint param_6 = _1140.clusterLights[(cBase + 1u) + k_1];
+                uint param_6 = _1258.clusterLights[(cBase + 1u) + k_1];
                 vec3 param_7 = Np;
                 vec3 param_8 = nV;
                 vec4 param_9 = base;

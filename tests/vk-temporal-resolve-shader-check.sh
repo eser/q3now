@@ -50,12 +50,23 @@ text="\n".join(lines)
 if " FMix " in text or " Fract " in text:
     raise SystemExit("contracted/opaque temporal interpolation survived")
 divisions=[result for result,op in opcode.items() if op=="OpFDiv"]
-# The precise linearizeDepth division (%result) is the only division in this shader. The history commit folded into it linearizes
-# the depth it stores WITHOUT a division (inversesqrt(d*d)), with the same expression as temporal_history_store.comp, and that
-# value must not be NoContraction-decorated.
+# Only linearizeDepth may divide for depth. The flash footprint also divides
+# when unpacking its center/radius and computing the normalized distance.
+inputs={parts[0]:parts[3:] for line in lines if len(parts:=line.split())>=3 and parts[1]=="="}
+def flash_divisions(variable):
+    pending=list(stored.get(variable,[]))
+    seen=set()
+    while pending:
+        value=pending.pop()
+        if value in seen or opcode.get(value)=="OpLoad":
+            continue
+        seen.add(value)
+        pending.extend(inputs.get(value,[]))
+    return seen.intersection(divisions)
+flash=[flash_divisions(name) for name in ("%delta","%radius","%mask")]
 precise_division=stored.get("%result",[])
-if divisions!=precise_division:
-    raise SystemExit(f"unexpected OpFDiv besides the precise linearizeDepth one: {divisions}")
+if any(len(group)!=1 for group in flash) or len(divisions)!=4 or set(divisions)!=set(precise_division).union(*flash):
+    raise SystemExit(f"unexpected OpFDiv outside linearizeDepth and flash footprint: {divisions}")
 if " InverseSqrt " not in text:
     raise SystemExit("the history depth must be linearized with inversesqrt, not a division")
 

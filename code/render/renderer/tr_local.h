@@ -915,6 +915,7 @@ typedef struct srfGridMesh_s {
 typedef struct {
 	surfaceType_t	surfaceType;
 	cplane_t	plane;
+	vec3_t		faceBounds[2];
 
 	// dynamic lighting information
 #ifdef USE_VBO

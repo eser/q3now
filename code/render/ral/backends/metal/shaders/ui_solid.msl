@@ -1085,7 +1085,7 @@ vertex WorldVertexOut wired_world_vertex(WorldVertexIn in [[stage_in]],
  * boost in linear space, then normalize all channels by the peak when needed.
  * Authored emission is added later and deliberately remains unbounded. */
 static float3 wired_boost_legacy_lightmap(float3 rgb, float boost) {
-    float3 boosted = rgb * boost;
+    float3 boosted = wired_srgb_to_linear(rgb) * boost;
     float peak = max(boosted.r, max(boosted.g, boosted.b));
     if (peak > 1.0)
         boosted /= peak;
@@ -1447,7 +1447,8 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         }
         if ((localFlags & 6u) == 2u)
             lighting = max(lighting, float3(0.25));
-        if ((material.hasLightmap & 2u) != 0u) vertexColor = in.color.rgb;
+        if ((material.hasLightmap & 2u) != 0u)
+            vertexColor = (material.hasLightmap & 64u) != 0u ? wired_srgb_to_linear(in.color.rgb) : in.color.rgb;
     }
 	float3 directLighting = float3(0.0);
 	float3 surfaceNormal = normalize(in.normal);
@@ -1471,7 +1472,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 	const float3 viewDirection = normalize(atmosphere.eyeDensity.xyz
 		- in.worldPosition);
 	for (uint lightIndex = 0u;
-			lightIndex < min(material.directLightMeta.x, 4u); ++lightIndex) {
+			!wired_clear && lightIndex < min(material.directLightMeta.x, 4u); ++lightIndex) {
 		const float4 positionRadius =
 			material.directLightPositionRadius[lightIndex];
 		const float4 colorFalloff = material.directLightColorFalloff[lightIndex];
@@ -1559,7 +1560,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		// diffuse bounce from sky irradiance; environment is specular-only.
 		lit += specularIbl * occlusion;
 	}
-    if (!wired_clear && (material.hasLightmap & 64u) != 0u && shadows.config.z > 0) {
+    if ((material.hasLightmap & 64u) != 0u && wired_csm_receiver(int(material.staticLightingMode)) && shadows.config.z > 0) {
         for (uint c=0; c<3; ++c) {
             float3 p = (shadows.cascade[c]*float4(in.worldPosition,1)).xyz;
             if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0 || p.z >= 1) continue;

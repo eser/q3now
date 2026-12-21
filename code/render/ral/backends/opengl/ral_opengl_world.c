@@ -3,9 +3,10 @@
 
 #include "render_iqm_portable.h"
 #include "ral_opengl_world.h"
+#include "render_world_visibility.h"
 #include "ral_beam_geometry.h"
 #include "ral_opengl_internal.h"
-#include "render_material_stage_gpu.h"
+#include "render_additive_layers.h"
 #include "render_material_script.h"
 #include "render_fog_view.h"
 #include "render_temporal_entity_submission.h"
@@ -645,7 +646,7 @@ static qboolean DrawSkyBatch( const worldDispatch_t *gl,
 	const glName_t owner = MaterialTexture( frontend, textures, batch->baseMaterial );
 	if ( !info->skyProgramName || !owner
 			|| !wired_sky_material_pack(material, batch->lightmapMaterial,
-				frontend->worldSnapshot.timeMs, &params, handles) ) return qfalse;
+				info->pinnedShaderMs ? info->pinnedShaderMs : frontend->worldSnapshot.timeMs, &params, handles) ) return qfalse;
 	for ( uint32_t i = 0u; i < RENDER_MATERIAL_MAX_STAGES; ++i ) {
 		images[i] = MaterialTexture(frontend, textures, handles[i]);
 		if (!images[i]) return qfalse;
@@ -675,32 +676,6 @@ static qboolean DrawSkyBatch( const worldDispatch_t *gl,
 	return qtrue;
 }
 
-/* Match the four side planes of the jittered product vertex shader.
- * Keep the normal length so the sphere test also works off axis. */
-typedef struct {
-	float normal[3], length;
-} wired_gl_clip_plane_t;
-
-static void wired_gl_clip_planes( const productDrawUniforms_t *view, wired_gl_clip_plane_t planes[4] ) {
-	for ( unsigned i = 0; i < 4; ++i ) {
-		const float *axis = i < 2 ? view->viewLeft : view->viewUp;
-		const float scale = view->projectionLightmap[i / 2] * ( i & 1 ? -1.0f : 1.0f );
-		for ( unsigned j = 0; j < 3; ++j )
-			planes[i].normal[j] = view->viewForward[j] + scale * axis[j];
-		planes[i].length = sqrtf( DotProduct( planes[i].normal, planes[i].normal ) );
-	}
-}
-
-static qboolean wired_gl_outside_view( const wired_gl_clip_plane_t planes[4],
-		const float origin[3], const renderWorldBatch_t *batch ) {
-	float delta[3];
-	if ( batch->boundsRadius <= 0.0f ) return qfalse;
-	VectorSubtract( batch->boundsCenter, origin, delta );
-	for ( unsigned i = 0; i < 4; ++i )
-		if ( DotProduct( planes[i].normal, delta ) < -(batch->boundsRadius + 0.125f) * planes[i].length )
-			return qtrue;
-	return qfalse;
-}
 
 static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 		glName_t uniformBuffer, glName_t materialUniformBuffer,
@@ -726,6 +701,30 @@ static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 		baseTexture = textures[index];
 	}
 	if ( !MaterialEmission( material, emissiveRadiance ) ) return qfalse;
+	if ( material && wired_additive_layers(batch, material) ) {
+		/* The product pipeline owns one base sampler. Accumulate the same
+		 * linear layers as WebGPU with native ONE/ONE blending. */
+		const float seconds = (info->pinnedShaderMs ? info->pinnedShaderMs : frontend->worldSnapshot.timeMs) * .001f;
+		const float layerMode[4] = {0, 0, 0, -2};
+		wired_gl_flush_world( gl );
+		gl->worldState->valid = qfalse;
+		ApplyCull( gl, batch->cullMode );
+		for ( unsigned i = 0; i < material->stageCount; ++i ) {
+			const renderMaterialStageSnapshot_t *stage = &material->stages[i];
+			float gain = wired_layer_gain(stage, seconds);
+			if ( gain == 0 && !batch->depthWrite ) continue;
+			const float scale[4] = {gain, gain, gain, 1};
+			glName_t image = MaterialTexture(frontend, textures, wired_stage_image(stage, seconds));
+			if ( !image ) return qfalse;
+			gl->BindTextureUnit( 0u, image );
+			ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, NULL,
+				batch->alphaMode, 0, batch->depthWrite, 0, qfalse, NULL, NULL, NULL,
+				layerMode, NULL, 0, scale, NULL );
+			gl->DrawElements( GL_TRIANGLES_VALUE, (glSize_t)batch->indexCount,
+				GL_UNSIGNED_INT_VALUE, (const void *)(uintptr_t)(batch->firstIndex * sizeof(uint32_t)) );
+		}
+		return qtrue;
+	}
 	if ( batch->sky ) {
 		/* The sky shader replaces the material block and texture units. */
 		wired_gl_flush_world( gl );
@@ -1806,15 +1805,16 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 					( b->alphaMode != RENDER_ALPHA_OPAQUE && b->alphaMode != RENDER_ALPHA_MASK ) ) break;
 			++opaqueEnd;
 		}
-		wired_gl_clip_plane_t planes[4];
-		wired_gl_clip_planes( &uniforms, planes );
+		wiredWorldPlane_t planes[4];
+		wired_world_clip_planes( planes, uniforms.viewForward, uniforms.viewLeft,
+			uniforms.viewUp, uniforms.projectionLightmap, NULL );
 		const uint32_t ranges[][2] = { { skyEnd, opaqueEnd }, { 0, skyEnd }, { opaqueEnd, world.batchCount } };
 		for ( unsigned pass = 0; pass < 3; ++pass ) {
 			const qboolean deferredSky = pass == 1 && opaqueEnd > skyEnd;
 			if ( deferredSky ) gl.DepthRange( 1.0, 1.0 );
 			for ( uint32_t i = ranges[pass][0]; i < ranges[pass][1]; ++i ) {
 				const renderWorldBatch_t *batch = &world.batches[i];
-				if ( batch->noDraw || !batch->visible || wired_gl_outside_view( planes, world.viewOrigin, batch ) ) {
+				if ( !wired_world_batch_visible( planes, world.viewOrigin, batch ) ) {
 					++culledWorld;
 					continue;
 				}

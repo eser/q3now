@@ -4,6 +4,7 @@
 // tr_map.c
 
 #include "vk_local.h"
+#include "../../../../frontend/render_bsp_vertex_light.h"
 #include "../../../../frontend/wired_fog_optics.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.assets
 #include "../../../../../qcommon/maps/map_format_registry.h"
@@ -283,20 +284,11 @@ void R_ColorShiftLightingBytes( const byte in[4], byte out[4], qboolean hasAlpha
 		g = in[1];
 		b = in[2];
 	} else {
-		// Byte-space << 1 overbright boost — vertex colours / light grid
-		// (no shader-side compensation path yet; see the header comment).
-		const int shift = 1;
-		r = in[0] << shift;
-		g = in[1] << shift;
-		b = in[2] << shift;
-		// normalize by color instead of saturating to white
-		if ( ( r | g | b ) > 255 ) {
-			int max = r > g ? r : g;
-			max = max > b ? max : b;
-			r = r * 255 / max;
-			g = g * 255 / max;
-			b = b * 255 / max;
-		}
+		byte restored[4];
+		wired_bsp_vertex_light( in, restored );
+		r = restored[0];
+		g = restored[1];
+		b = restored[2];
 	}
 
 	if ( r_lightmapSaturation->value != 1.0f ) {
@@ -1401,7 +1393,9 @@ static srfSurfaceFace_t *ParseFaceCommon( const dsurface_t *ds, const drawVert_t
 
 	// drawVert fields (xyz/st/lightmap) arrive already LittleFloat-swapped from
 	// the neutral map, so they are copied verbatim here (no re-swap).
+	ClearBounds( cv->faceBounds[0], cv->faceBounds[1] );
 	for ( i = 0; i < numPoints; i++ ) {
+		AddPointToBounds( verts[i].xyz, cv->faceBounds[0], cv->faceBounds[1] );
 		for ( j = 0; j < 3; j++ )
 			cv->points[i][j] = verts[i].xyz[j];
 		for ( j = 0; j < 2; j++ ) {
@@ -2931,9 +2925,9 @@ static void R_LoadFogs( const mapFile_t *bsp ) {
 
 		/* dropped `* tr.identityLight` halving from
 		 * fog vertex-color bake. Linear pipeline. */
-		out->colorInt.rgba[0] = fogColor[0] * 255.0f;
-		out->colorInt.rgba[1] = fogColor[1] * 255.0f;
-		out->colorInt.rgba[2] = fogColor[2] * 255.0f;
+		out->colorInt.rgba[0] = wired_fog_color_byte( fogColor[0] );
+		out->colorInt.rgba[1] = wired_fog_color_byte( fogColor[1] );
+		out->colorInt.rgba[2] = wired_fog_color_byte( fogColor[2] );
 		out->colorInt.rgba[3] = 255;
 
 		for ( n = 0; n < 4; n++ )

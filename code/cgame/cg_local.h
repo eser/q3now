@@ -1010,8 +1010,6 @@ typedef struct {
 	qhandle_t bloodExplosionShader;
 
 	// special effects models
-	qhandle_t teleportEffectModel;
-	qhandle_t teleportEffectShader;
 	qhandle_t kamikazeEffectModel;
 	qhandle_t kamikazeShockWave;
 	qhandle_t kamikazeHeadModel;
@@ -1838,6 +1836,7 @@ void CG_RegisterPlayerTrailDefs( void );
 // expiry wins.
 void CG_TriggerPlayerTrail( int clientNum, playerTrailType_t type, int durationMs );
 
+void CG_RegisterTeleportParticles( void );
 void CG_RegisterPushParticleClasses( void );	  // cg_wired_particles.c
 void CG_RegisterExplosionParticleClasses( void ); // cg_wired_particles.c
 void CG_RegisterRocketTrailParticleClass( void ); // cg_wired_particles.c (MIG-trail-1)
@@ -1873,7 +1872,8 @@ void CG_WaterSplash( vec3_t point );
 // given a hitscan segment [start,end], emit CG_WaterSplash() at
 // wherever it pierces a liquid surface (entry and/or exit). No-op unless cgs.q1Map.
 void CG_WaterCrossingSplashes( vec3_t start, vec3_t end );
-void CG_SpawnEffect( vec3_t org );
+void wired_player_color( const clientInfo_t *ci, byte rgb[3] );
+void CG_SpawnEffect( const vec3_t org, qboolean arriving, int clientNum );
 void CG_KamikazeEffect( vec3_t org );
 #if FEAT_OVERLOAD
 void CG_ObeliskExplode( vec3_t org, int entityNum );

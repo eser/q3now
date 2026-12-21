@@ -47,7 +47,7 @@ function(require_before_after source_text marker first second label)
   require_before("${scoped_source}" "${first}" "${second}" "${label}")
 endfunction()
 
-require_in("${public_source}" "REF_API_VERSION\t\t32" "versioned append-only ABI")
+require_in("${public_source}" "REF_API_VERSION\t\t38" "versioned append-only ABI")
 require_in("${public_source}" "MAX_RENDER_APP_WORLDS       4" "bounded app world range")
 require_in("${public_source}" "RENDER_DISTANT_WORLD_BASE   MAX_RENDER_APP_WORLDS" "paired distant-world range")
 require_in("${public_source}" "MAX_RENDER_WORLDS           ( MAX_RENDER_APP_WORLDS * 2 )" "non-aliasing world-slot capacity")

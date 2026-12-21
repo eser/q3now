@@ -5,6 +5,7 @@
 #include "tr_backend.h"
 #include "../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.assets
 #include "../frontend/r_q1_texture.h"
+#include "../frontend/render_world_visibility.h"
 
 R_LOG_DECLARE_CHANNEL( rch_assets, "renderer.assets" );
 
@@ -110,6 +111,20 @@ static qboolean	R_CullSurface( const surfaceType_t *surface, shader_t *shader ) 
 		return qfalse;
 	}
 
+	// Leaves can span the frustum even when individual faces are outside.
+	// Restrict the tighter test to static opaque geometry in world space.
+	sface = (srfSurfaceFace_t *)surface;
+	if ( tr.currentEntityNum == REFENTITYNUM_WORLD && shader->sort == SS_OPAQUE
+			&& !shader->numDeforms && !shader->isSky && tr.viewParms.portalView == PV_NONE ) {
+		for ( int i = 0; i < 4; ++i ) {
+			const cplane_t *p = &tr.viewParms.frustum[i];
+			const float *eye = tr.viewParms.or.origin;
+			if ( wired_world_box_outside( sface->faceBounds[0], sface->faceBounds[1],
+					p->normal, eye, p->dist - DotProduct( p->normal, eye ) - 8.0f ) )
+				return qtrue;
+		}
+	}
+
 	if ( shader->cullType == CT_TWO_SIDED ) {
 		return qfalse;
 	}
@@ -119,7 +134,6 @@ static qboolean	R_CullSurface( const surfaceType_t *surface, shader_t *shader ) 
 		return qfalse;
 	}
 
-	sface = ( srfSurfaceFace_t * ) surface;
 	d = DotProduct (tr.or.viewOrigin, sface->plane.normal);
 
 	// don't cull exactly on the plane, because there are levels of rounding

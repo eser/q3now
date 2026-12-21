@@ -261,6 +261,7 @@ static void wired_shadow_prepare( renderSubmissionState_t *state, const refdef_t
 		const renderLightCommand_t *l = &state->lights[i];
 		if (!s->enabled->integer) break;
 		if ( !(l->sourceFlags & RAL_LIGHT_CONTRIBUTE_DIRECT) || l->hasEnd ||
+				l->shadowPriority == WIRED_FX_UNSHADOWED_POINT ||
 				l->coneCode != 0 || !(l->intensity > 4) || !isfinite(l->intensity) ) continue;
 		float score = wired_shadow_score(l->origin,l->color,l->intensity,view->vieworg);
 		wired_shadow_select(choices, &s->count, k, i, score, l->origin, l->intensity);

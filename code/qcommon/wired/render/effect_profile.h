@@ -56,6 +56,8 @@ profile can cross the native/WASM seam once at registration time.
 #define WIRED_FX_PROFILE_PLASMA_FLASH 31u
 #define WIRED_FX_PROFILE_GAUNTLET_FLASH 32u
 #define WIRED_FX_PROFILE_LIGHTNING_FLASH 33u
+#define WIRED_FX_PROFILE_TELEPORT_IN 34u
+#define WIRED_FX_PROFILE_TELEPORT_OUT 35u
 
 typedef enum {
 	WIRED_FX_ACTION_LIGHT = 0,
@@ -117,6 +119,7 @@ typedef enum {
 #define WIRED_FX_ACTION_TRACK_VELOCITY          0x00000020u
 #define WIRED_FX_ACTION_USE_GPU_LIFECYCLE       0x00000040u
 #define WIRED_FX_ACTION_VIEW_DEPTH_HACK          0x00000080u
+#define WIRED_FX_ACTION_ANALYTIC_BURST          0x00000100u
 
 typedef struct {
 	uint32_t handle;
@@ -167,6 +170,10 @@ typedef struct {
 	wiredFlashBloom_t bloom;
 } wiredHybridLight_t;
 
+/* Explicitly unshadowed point source. Priority zero is already used by
+ * ordinary point lights and non-shadowing cones. */
+#define WIRED_FX_UNSHADOWED_POINT 0xffffffffu
+
 typedef struct {
 	uint32_t particleClass;
 	uint32_t maxParticles;
@@ -189,6 +196,8 @@ typedef struct {
 typedef struct {
 	uint32_t model;
 	uint32_t material;
+	/* Zero scale endpoints preserve unit axes in older profiles. */
+	float radialScale[2], twistDegrees, warp;
 } wiredFxModelAction_t;
 
 typedef struct {
@@ -287,6 +296,8 @@ typedef struct {
 	/* Zero keeps continuous sampling; values >= 2 quantize the inclusive range. */
 	uint32_t startTimeJitterSteps;
 	uint32_t randomRotation;
+	/* Initial/final orbit radius, initial angle and sweep in degrees. */
+	float orbit[4];
 } wiredFxSpriteAction_t;
 
 typedef struct {
@@ -338,7 +349,9 @@ typedef struct {
 	float rotationDegrees[3];
 	float color[4];
 	uint32_t maxInstances;         // hard action-local admission budget
-	uint32_t reserved[3];
+	uint32_t colorSource;          // WIRED_FX_COLOR_* (formerly reserved)
+	float tintStrength;            // RGB interpolation only, never changes opacity
+	uint32_t reserved;
 	wiredFxActionPayload_t payload;
 } wiredFxAction_t;
 
@@ -359,12 +372,17 @@ typedef struct {
 	uint32_t reserved[8];
 } wiredFxProfile_t;
 
+#define WIRED_FX_COLOR_DEFAULT 0u
+#define WIRED_FX_COLOR_EVENT   1u
+
 #define WIRED_FX_EVENT_HAS_END_ORIGIN 0x00000001u
 #define WIRED_FX_EVENT_HAS_VELOCITY   0x00000002u
 #define WIRED_FX_EVENT_UNDERWATER     0x00000004u
 #define WIRED_FX_EVENT_FREE_AIR       0x00000008u
 #define WIRED_FX_EVENT_HAS_SOURCE_ENTITY 0x00000010u
 #define WIRED_FX_EVENT_HAS_SHAKE_OVERRIDE 0x00000020u
+// RGB is an optional palette, not a multiplier for unmodified actions.
+#define WIRED_FX_EVENT_OPTIONAL_TINT 0x00000040u
 
 #define WIRED_FX_CONDITION_MATERIAL_DEFAULT 0x0000000000000001ull
 #define WIRED_FX_CONDITION_MATERIAL_METAL   0x0000000000000002ull
@@ -416,6 +434,20 @@ typedef struct {
 	float shakeFadeOutSeconds;
 	float shakeRadius;
 } wiredFxEvent_t;
+
+// A missing palette leaves authored RGB alone. Older events retain their
+// original multiplicative modulation, including the alpha channel.
+static inline void WiredFx_ResolveColor( float out[4], const float base[4],
+		const wiredFxAction_t *action, const wiredFxEvent_t *event ) {
+	for ( int i = 0; i < 3; ++i ) {
+		if ( event->flags & WIRED_FX_EVENT_OPTIONAL_TINT )
+			out[i] = action->colorSource == WIRED_FX_COLOR_EVENT
+				? base[i] + ( event->color[i] - base[i] ) * action->tintStrength : base[i];
+		else
+			out[i] = base[i] * event->color[i];
+	}
+	out[3] = base[3] * event->color[3];
+}
 
 /*
 Per-frame presentation state produced by typed actions that affect the whole

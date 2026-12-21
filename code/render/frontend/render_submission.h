@@ -142,6 +142,9 @@ typedef struct {
 	renderAtmosphereHeightgrid_t heightgrid;
 	byte                     *surfaceVisibility;
 	uint32_t                  surfaceVisibilityBytes;
+	qboolean                  visibilityValid;
+	int                       visibilityCluster;
+	byte                      visibilityAreaMask[MAX_MAP_AREA_BYTES];
 	renderWorldSnapshot_t     snapshot;
 	uint64_t                  digest;
 	uint64_t                  contentIdentity;
