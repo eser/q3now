@@ -1263,7 +1263,7 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 		gl->VertexArrayAttribBinding(p->pointVao, 0, 0);
 		gl->VertexArrayElementBuffer(p->pointVao, p->pointBuffers[1]);
 		gl->CreateTextures(GL_TEXTURE_2D_VALUE, 1, &p->pointTexture);
-		gl->TextureStorage2D(p->pointTexture, 1, depth32f, edge, edge);
+		gl->TextureStorage2D(p->pointTexture, 1, depth32f, edge, edge * WIRED_CSM_COUNT);
 		gl->CreateFramebuffers(1, &p->pointFbo);
 		gl->NamedFramebufferTexture(p->pointFbo, GL_DEPTH_ATTACHMENT_VALUE, p->pointTexture, 0);
 		gl->NamedFramebufferDrawBuffer(p->pointFbo, 0);
@@ -1291,6 +1291,7 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 	}
 	glInt_t previousPack = 0;
 	qboolean drawing = qfalse;
+	unsigned packed = 0;
 	for (unsigned i = 0; i < WIRED_SHADOW_TILES; ++i) {
 		if (!wired_shadow_active(s,i)) continue;
 		const wiredShadowFace_t *face = &s->faces[i];
@@ -1316,9 +1317,11 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 		gl->VertexArrayVertexBuffer(p->pointVao,0,p->pointBuffers[slot],0,sizeof(*s->vertices));
 		gl->VertexArrayElementBuffer(p->pointVao,p->pointBuffers[slot+1]);
 		unsigned rows = wired_shadow_point_model(i) && face->ranges[3].end ? extent*2 : extent;
-		/* Clear only the rows copied out of the shared cascade-sized attachment. */
-		gl->Scissor(0,0,extent,rows);
-		gl->Viewport(0,0,extent,extent);
+		/* Consecutive dirty cascades have contiguous destinations in the
+		 * lighting buffer. Rasterize into adjacent rows before one pack. */
+		const unsigned row = packed * edge;
+		gl->Scissor(0,row,extent,rows);
+		gl->Viewport(0,row,extent,extent);
 		const float clear = 1.0f;
 		gl->ClearNamedFramebufferfv(p->pointFbo, depth, 0, &clear);
 		/* The generated Vulkan depth vertex shader takes an entity matrix
@@ -1337,9 +1340,15 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 				(const void *)(uintptr_t)(r.first * sizeof(uint32_t)));
 		}
 		/* Pixel pack targets the lighting SSBO directly. No host mapping. */
-		gl->ReadPixels(0, 0, extent, rows, depthComponent, floatType,
-			(void *)(uintptr_t)(sizeof(s->params) + wired_shadow_offset(i) * sizeof(float)));
 		p->pointRevision[i] = face->revision;
+		if (i >= WIRED_CSM_BASE && packed + 1 < WIRED_CSM_COUNT && i + 1 < WIRED_SHADOW_TILES &&
+				wired_shadow_active(s, i+1) && p->pointRevision[i+1] != s->faces[i+1].revision) {
+			++packed;
+			continue;
+		}
+		gl->ReadPixels(0, 0, extent, row + rows, depthComponent, floatType,
+			(void *)(uintptr_t)(sizeof(s->params) + wired_shadow_offset(i - packed) * sizeof(float)));
+		packed = 0;
 	}
 	if (drawing) {
 		gl->Disable(scissor);

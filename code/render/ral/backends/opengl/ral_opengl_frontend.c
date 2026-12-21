@@ -25,11 +25,10 @@ static qboolean AddU32( uint32_t *value, uint32_t amount ) {
 }
 
 static qboolean MaterialReady( const renderSubmissionState_t *frontend,
-		qhandle_t handle, renderMaterialSnapshot_t *out ) {
-	renderMaterialSnapshot_t snapshot;
-	if ( handle <= 0 || !RenderSubmission_MaterialSnapshot( frontend, handle,
-			&snapshot ) || snapshot.ready != qtrue || !snapshot.rgba8
-			|| !snapshot.byteCount || !snapshot.width || !snapshot.height ) return qfalse;
+		qhandle_t handle, const renderMaterialSnapshot_t **out ) {
+	const renderMaterialSnapshot_t *snapshot = RenderSubmission_MaterialSnapshotView( frontend, handle );
+	if ( !snapshot || !snapshot->ready || !snapshot->rgba8 || !snapshot->byteCount
+			|| !snapshot->width || !snapshot->height ) return qfalse;
 	if ( out ) *out = snapshot;
 	return qtrue;
 }
@@ -199,12 +198,12 @@ qboolean RalOpenGl_FrontendPlanBuild(
 				if ( !wired_model_surface_selected( &model, entity, batch ) ) continue;
 				qhandle_t material = RenderSubmission_EntityBatchMaterial(
 					frontend, &entities[i], &model.batches[batch] );
-				renderMaterialSnapshot_t snapshot;
-				if ( !MaterialReady( frontend, material, NULL ) ) {
+				const renderMaterialSnapshot_t *snapshot;
+				if ( !MaterialReady( frontend, material, &snapshot ) ) {
 					candidate.unresolvedCount++; continue;
 				}
 				/* A nodraw batch is not drawn (DrawModelEntity), so it is not planned either: the world pass compares the two. */
-				if ( material > 0 && RenderSubmission_MaterialSnapshot( frontend, material, &snapshot ) && snapshot.noDraw )
+				if ( snapshot->noDraw )
 					continue;
 				if ( !AddU32( &candidate.loweredEntityIndexCount, model.batches[batch].indexCount )
 						|| !AddU32( &candidate.loweredEntityBatchCount, 1u ) )
@@ -238,14 +237,14 @@ qboolean RalOpenGl_FrontendPlanBuild(
 	if ( uiCount != submission->uiPrimitiveCount || ( uiCount && !ui ) )
 		candidate.unresolvedCount++;
 	for ( uint32_t i = 0u; ui && i < uiCount; ++i ) {
-		renderMaterialSnapshot_t material;
+		const renderMaterialSnapshot_t *material;
 		if ( ( ui[i].kind != RENDER_UI_QUAD && ui[i].kind != RENDER_UI_LINE )
 				|| !MaterialReady( frontend, ui[i].material, &material ) ) {
 			candidate.unresolvedCount++; continue;
 		}
 		candidate.loweredUiPrimitiveCount++;
 		candidate.texturedUiPrimitiveCount++;
-		if ( material.msdf ) candidate.msdfUiPrimitiveCount++;
+		if ( material->msdf ) candidate.msdfUiPrimitiveCount++;
 	}
 	if ( !RenderSubmission_EffectSnapshots( frontend, &polygons,
 			&polygonCommandCount, &polyVertices, &polyVertexCount,

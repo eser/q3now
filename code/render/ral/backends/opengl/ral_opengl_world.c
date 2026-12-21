@@ -873,10 +873,10 @@ static void EntityTransformNormal( const refEntity_t *entity,
  * stage, so that stage selects the tint. */
 static void EntityStageColor( const renderSubmissionState_t *frontend, qhandle_t material, const refEntity_t *entity,
 		float out[4] ) {
-	renderMaterialSnapshot_t snapshot;
+	const renderMaterialSnapshot_t *snapshot = RenderSubmission_MaterialSnapshotView( frontend, material );
 	out[0] = out[1] = out[2] = out[3] = 1.0f;
-	if ( RenderSubmission_MaterialSnapshot( frontend, material, &snapshot ) && snapshot.stageCount ) {
-		const renderMaterialStageSnapshot_t *stage = &snapshot.stages[0];
+	if ( snapshot && snapshot->stageCount ) {
+		const renderMaterialStageSnapshot_t *stage = &snapshot->stages[0];
 		for ( uint32_t c = 0u; c < 3u; ++c ) {
 			if ( stage->rgbGen == RAL_MATERIAL_COLOR_ENTITY ) out[c] = entity->shader.rgba[c] / 255.0f;
 			else if ( stage->rgbGen == RAL_MATERIAL_COLOR_ONE_MINUS_ENTITY ) out[c] = 1.0f - entity->shader.rgba[c] / 255.0f;
@@ -900,13 +900,13 @@ typedef struct {
 
 static modelBatchRaster_t ModelBatchRaster( const renderSubmissionState_t *frontend, qhandle_t material, qboolean paint ) {
 	modelBatchRaster_t raster = { RENDER_ALPHA_OPAQUE, 0.5f, qtrue, qtrue, RENDER_CULL_BACK };
-	renderMaterialSnapshot_t snapshot;
-	if ( material > 0 && RenderSubmission_MaterialSnapshot( frontend, material, &snapshot ) ) {
-		raster.alphaMode = snapshot.alphaMode;
-		raster.alphaCutoff = snapshot.alphaCutoff;
-		raster.depthWrite = snapshot.depthWrite;
-		raster.cullMode = snapshot.cullMode;
-		if ( snapshot.noDraw ) raster.visible = qfalse;
+	const renderMaterialSnapshot_t *snapshot = RenderSubmission_MaterialSnapshotView( frontend, material );
+	if ( snapshot ) {
+		raster.alphaMode = snapshot->alphaMode;
+		raster.alphaCutoff = snapshot->alphaCutoff;
+		raster.depthWrite = snapshot->depthWrite;
+		raster.cullMode = snapshot->cullMode;
+		if ( snapshot->noDraw ) raster.visible = qfalse;
 	}
 	if ( paint ) {
 		raster.alphaMode = RENDER_ALPHA_OPAQUE;
@@ -2103,15 +2103,15 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		while ( count < WIRED_GL_UI_BATCH && count < uiCount - i &&
 				(!preview || i + count != world.uiPrimitiveInsertionIndex) &&
 				ui[i + count].material == ui[i].material ) ++count;
-		renderMaterialSnapshot_t material;
-		if ( !RenderSubmission_MaterialSnapshot( frontend, ui[i].material, &material ) ) goto cleanup;
+		const renderMaterialSnapshot_t *material = RenderSubmission_MaterialSnapshotView( frontend, ui[i].material );
+		if ( !material ) goto cleanup;
 		if ( !i || (preview && i == world.uiPrimitiveInsertionIndex) )
 			gl.BindVertexArray( uiGeometry.vao );
 		wired_gl_draw_ui_batch( &gl, uniformBuffer, materialUniformBuffer,
-			&uniforms, frontend, textures, &ui[i], i, count, material.msdf );
+			&uniforms, frontend, textures, &ui[i], i, count, material->msdf );
 		receipt.uiPrimitiveCount += count;
 		receipt.texturedUiPrimitiveCount += count;
-		if ( material.msdf ) receipt.msdfUiPrimitiveCount += count;
+		if ( material->msdf ) receipt.msdfUiPrimitiveCount += count;
 		receipt.uiDrawCount++;
 		i += count;
 	}
