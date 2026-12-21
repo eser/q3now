@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 """Synthetic checks for the Vulkan-relative screenshot gate."""
+import argparse
 import unittest
 
-from ral_lighting import async_present_profile, compare, pass_profile, REGIONS
+from ral_lighting import async_present_profile, frame_count, swap_under_budget, compare, pass_profile, REGIONS
 
 
 class PassProfileTest(unittest.TestCase):
@@ -34,6 +35,27 @@ class PassProfileTest(unittest.TestCase):
         self.assertEqual(profile["end_frame_ms"], 0.4)
         with self.assertRaises(ValueError):
             async_present_profile(row * 2 + cpu, 400)
+
+    def test_strict_swap_budget(self):
+        self.assertTrue(swap_under_budget(dict(max_swap_ms=3.999, swap_gt4ms=0)))
+        self.assertFalse(swap_under_budget(dict(max_swap_ms=4.0, swap_gt4ms=0)))
+        self.assertFalse(swap_under_budget(dict(max_swap_ms=4.1, swap_gt4ms=1)))
+        self.assertFalse(swap_under_budget(dict(swap_ms=0.3)))
+
+    def test_long_frame_window(self):
+        self.assertEqual(frame_count("26000"), 26000)
+        for count in ("0", "-200", "201"):
+            with self.assertRaises(argparse.ArgumentTypeError):
+                frame_count(count)
+        row = "opengl async present v1: frames=200 swap_us=50000 wait_us=6000\n"
+        a = "frame intervals v1: bucket=1 count=199 invalid=0 total_ns=230000000 max_ns=5020100 gt4ms=2\n"
+        b = "frame intervals v1: bucket=2 count=200 invalid=0 total_ns=210000000 max_ns=4100000 gt4ms=1\n"
+        profile = async_present_profile(row * 2 + a + b, 400)
+        self.assertEqual(profile["max_interval_ms"], 5.0201)
+        self.assertEqual(profile["intervals_gt4ms"], 3)
+        for log in (a, b + a, a + a, a + b.replace("invalid=0", "invalid=1")):
+            with self.assertRaises(ValueError):
+                async_present_profile(row * 2 + log, 400)
 
     def test_partial_and_uninstrumented(self):
         self.assertEqual(pass_profile("VK_PASS csm0 120000"), {})

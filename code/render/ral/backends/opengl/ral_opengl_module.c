@@ -1336,10 +1336,6 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		s_module.imports.LogCh( s_module.timingChannel, SEV_DEBUG,
 			"opengl gpu timeline v1: frames=200 execution_ns=%llu\n", (unsigned long long)block );
 	receipt.atmosphere = receipt.product.atmosphere;
-#ifdef _WIN32
-	const qboolean asyncEligible = receipt.frontend.sceneRendered && receipt.frontend.worldLoaded
-		&& !s_module.screenshotPending;
-#endif
 	if ( !CompleteScreenshot() ) {
 		s_module.frameOpen				= qfalse;
 		s_module.currentFrameGeneration = 0u;
@@ -1352,7 +1348,9 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 	}
 	wired_gl_frame_mark( s_module.product );
 #ifdef _WIN32
-	if ( !asyncEligible || !wired_gl_async_swap() )
+	/* Screenshot readback and PNG encoding have already completed on the
+	 * context thread. Keep the same swap owner across captured frames. */
+	if ( !receipt.frontend.sceneRendered || !receipt.frontend.worldLoaded || !wired_gl_async_swap() )
 #endif
 		s_module.imports.GLimp_EndFrame();
 	receipt.presentedFrames			= ++s_module.presentedFrames;

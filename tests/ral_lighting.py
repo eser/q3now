@@ -94,6 +94,13 @@ def pass_profile(log):
             for key, values in samples.items()}
 
 
+def frame_count(raw):
+    count = int(raw)
+    if count <= 0 or count % 200:
+        raise argparse.ArgumentTypeError("Use a positive multiple of 200 frames")
+    return count
+
+
 def async_present_profile(log, frames):
     rows = re.findall(r"opengl async present v1: frames=200 swap_us=(\d+) wait_us=(\d+)", log)
     if not rows or len(rows) * 200 != frames or "OpenGL async swap failed" in log:
@@ -120,7 +127,25 @@ def async_present_profile(log, frames):
         work, end = zip(*cpu)
         result.update(cpu_work_ms=sum(map(int, work)) / (1000 * frames),
                       end_frame_ms=sum(map(int, end)) / (1000 * frames))
+    # Compare presentation stalls against complete frame intervals. A short
+    # join alone can also mean the driver blocked earlier in the next frame.
+    intervals = re.findall(r"frame intervals v1: bucket=(\d+) count=(\d+) invalid=(\d+) "
+                           r"total_ns=\d+ max_ns=(\d+) gt4ms=(\d+)", log)
+    if intervals:
+        if len(intervals) != len(rows):
+            raise ValueError("Incomplete frame interval coverage")
+        for index, (bucket, count, invalid, _, slow) in enumerate(intervals, 1):
+            expected = 199 if index == 1 else 200
+            if int(bucket) != index or int(count) != expected or int(invalid) or int(slow) > expected:
+                raise ValueError("Invalid frame interval bucket")
+        result.update(max_interval_ms=max(int(r[3]) for r in intervals) / 1e6,
+                      intervals_gt4ms=sum(int(r[4]) for r in intervals))
     return result
+
+
+def swap_under_budget(profile):
+    # Peaks are truncated to whole microseconds. 4000 us itself is out of budget.
+    return (profile.get("max_swap_ms", 4) < 4 and profile.get("swap_gt4ms") == 0)
 
 
 def capture(args, api, folder):
@@ -171,15 +196,21 @@ def main():
     parser.add_argument("--out", type=Path, default=bench["BUILD"] / "ral-lighting")
     parser.add_argument("--mid-flame", action="store_true",
                         help="Capture halfway through the 10 Hz flame crossfade instead of at its boundary")
+    parser.add_argument("--frames", type=frame_count, default=600,
+                        help="Timed frames per API, in complete 200-frame blocks")
     parser.add_argument("--gl-async-present", action="store_true",
                         help="Require a successful Windows OpenGL worker swap for every timed frame")
+    parser.add_argument("--require-gl-swap-under-4ms", action="store_true",
+                        help="Fail the live OpenGL comparison if any async swap reaches 4 ms or peak data is absent")
     parser.add_argument("--compare-only", action="store_true")
-    parser.set_defaults(lighting=True, arena1=True, frames=600, vk_split=None,
+    parser.set_defaults(lighting=True, arena1=True, vk_split=None,
                         webgpu_fps_limit=0, webgpu_frames_in_flight=2,
                         webgpu_throughput=False, webgpu_windowed=False)
     args = parser.parse_args()
     if "vulkan" not in args.apis or len(set(args.apis)) < 2:
         parser.error("Include vulkan and at least one other backend")
+    if args.require_gl_swap_under_4ms and (args.compare_only or "opengl" not in args.apis or not args.gl_async_present):
+        parser.error("The swap budget requires a live OpenGL run with --gl-async-present")
     args.out.mkdir(parents=True, exist_ok=True)
     report = {}
     failed = False
@@ -190,6 +221,9 @@ def main():
         folder = args.out / api
         try:
             row = {} if args.compare_only else capture(args, api, folder)
+            if api == "opengl" and args.require_gl_swap_under_4ms:
+                row["swap_under_4ms"] = swap_under_budget(row["async_present"])
+                failed |= not row["swap_under_4ms"]
             data = decode(folder / "frame.png")
             if api == "vulkan":
                 if shadow_contrast(data) <= 15:
