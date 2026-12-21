@@ -1428,20 +1428,15 @@ int Z_FreeTags( memtag_t tag );
 int Z_AvailableMemory( void );
 void Z_LogHeap( void );
 
-void Hunk_ClearLevel( void );
-void Hunk_ClearToMark( void );
-void Hunk_SetMark( void );
-qboolean Hunk_CheckMark( void );
 void Hunk_ClearTempMemory( void );
 void *Hunk_AllocateTempMemory( size_t size );
 void Hunk_FreeTempMemory( void *buf );
 int	Hunk_MemoryRemaining( void );
-void Hunk_Log( void);
 
 unsigned int Com_TouchMemory( void );
 
 /* Per-subsystem persistent arena allocators.
-   Use instead of Hunk_Alloc for state that must survive Hunk_ClearLevel(). */
+   Use for state that must survive map changes. */
 #include "arena.h"
 #include "app_memory.h"
 
@@ -1527,9 +1522,7 @@ const char *CL_RendererLoadPath( void );
 
 void CL_MapLoading( const char *mapname );
 // do a screen update before starting to load a map
-// when the server is going to load a new map, the entire hunk
-// will be cleared, so the client must shutdown cgame, ui, and
-// the renderer
+// CL_ShutdownLevel retires map-owned state before the next load.
 
 void	CL_ForwardCommandToServer( const char *string );
 // adds the current command line as a clc_clientCommand to the client message.
@@ -1554,7 +1547,7 @@ void CL_FlushMemory( void );
 // dump all memory on an error
 
 void CL_StartHunkUsers( void );
-// start all the client stuff using the hunk
+// restart client subsystems after level teardown
 
 void CL_Snd_Restart(void);
 // Restart sound subsystem

@@ -16,7 +16,7 @@
 //
 // Storage lifetime: maps_list[] entries and their remap_table_t allocations
 // live in Maps_Arena (created in Com_Init, reset on FS_Restart, destroyed in
-// Com_Shutdown). They survive Hunk_ClearLevel, so the active map's remap
+// Com_Shutdown). They survive level teardown, so the active map's remap
 // table is valid for the whole match.
 
 #ifndef __META_H

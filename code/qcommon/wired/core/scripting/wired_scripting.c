@@ -26,7 +26,7 @@ LOG_DECLARE_CHANNEL( ch_scripting, "scripting" );
 
 /* ---- Persistent arena ------------------------------------------------ */
 /* Engine-side control block for the LuaJIT runtime.  Lives in a persistent
-   arena so it shows up in /meminfo and outlives Hunk_ClearLevel(). */
+   arena so it shows up in /meminfo and outlives map changes. */
 
 #define MAX_BINDING_REGISTRARS 16
 #define WIREDSCRIPT_ARENA_SIZE (16 * 1024)  /* 16 KB — header + registrar table */

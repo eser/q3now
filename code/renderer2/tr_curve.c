@@ -358,10 +358,10 @@ static void R_CreateSurfaceGridMesh(srfBspSurface_t *grid, int width, int height
 	memset(grid, 0, sizeof(*grid));
 
 #ifdef PATCH_STITCHING
-	grid->widthLodError = /*ri.Hunk_Alloc*/ ri.Malloc( width * 4 );
+	grid->widthLodError = ri.Malloc( width * 4 );
 	memcpy( grid->widthLodError, errorTable[0], width * 4 );
 
-	grid->heightLodError = /*ri.Hunk_Alloc*/ ri.Malloc( height * 4 );
+	grid->heightLodError = ri.Malloc( height * 4 );
 	memcpy( grid->heightLodError, errorTable[1], height * 4 );
 
 	grid->numIndexes = numIndexes;
@@ -371,18 +371,18 @@ static void R_CreateSurfaceGridMesh(srfBspSurface_t *grid, int width, int height
 	grid->numVerts = (width * height);
 	grid->verts = ri.Malloc(grid->numVerts * sizeof(srfVert_t));
 #else
-	grid->widthLodError = ri.Hunk_Alloc( width * 4 );
+	grid->widthLodError = ri.RegistrationAlloc( width * 4 );
 	memcpy( grid->widthLodError, errorTable[0], width * 4 );
 
-	grid->heightLodError = ri.Hunk_Alloc( height * 4 );
+	grid->heightLodError = ri.RegistrationAlloc( height * 4 );
 	memcpy( grid->heightLodError, errorTable[1], height * 4 );
 
 	grid->numIndexes = numIndexes;
-	grid->indexes = ri.Hunk_Alloc(grid->numIndexes * sizeof(glIndex_t), h_low);
+	grid->indexes = ri.RegistrationAlloc(grid->numIndexes * sizeof(glIndex_t) );
 	memcpy(grid->indexes, indexes, numIndexes * sizeof(glIndex_t));
 
 	grid->numVerts = (width * height);
-	grid->verts = ri.Hunk_Alloc(grid->numVerts * sizeof(srfVert_t), h_low);
+	grid->verts = ri.RegistrationAlloc(grid->numVerts * sizeof(srfVert_t) );
 #endif
 
 	grid->width = width;

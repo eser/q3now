@@ -114,7 +114,7 @@ vao_t *R_CreateVao(const char *name, byte *vertexes, int vertexesSize, byte *ind
 
 	R_IssuePendingRenderCommands();
 
-	vao = tr.vaos[tr.numVaos] = ri.Hunk_Alloc(sizeof(*vao), h_low);
+	vao = tr.vaos[tr.numVaos] = ri.RegistrationAlloc(sizeof(*vao) );
 	tr.numVaos++;
 
 	memset(vao, 0, sizeof(*vao));
@@ -181,7 +181,7 @@ vao_t *R_CreateVao2(const char *name, int numVertexes, srfVert_t *verts, int num
 
 	R_IssuePendingRenderCommands();
 
-	vao = tr.vaos[tr.numVaos] = ri.Hunk_Alloc(sizeof(*vao), h_low);
+	vao = tr.vaos[tr.numVaos] = ri.RegistrationAlloc(sizeof(*vao) );
 	tr.numVaos++;
 
 	memset(vao, 0, sizeof(*vao));

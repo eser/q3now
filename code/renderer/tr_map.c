@@ -378,7 +378,7 @@ static void R_LoadMergedLightmaps( const lump_t *l, byte *image, qboolean isQ1Li
 
 	tr.numLightmaps = SetLightmapParams( tr.numLightmaps, glConfig.maxTextureSize );
 
-	tr.lightmaps = ri.Hunk_Alloc( tr.numLightmaps * sizeof(image_t *), h_low );
+	tr.lightmaps = ri.RegistrationAlloc( tr.numLightmaps * sizeof(image_t *) );
 
 	for ( offs = 0, i = 0 ; i < tr.numLightmaps; i++ ) {
 
@@ -469,7 +469,7 @@ static void R_LoadLightmaps( const lump_t *l, qboolean isQ1Lightmap ) {
 	// we are about to upload textures
 	//R_IssuePendingRenderCommands();
 
-	tr.lightmaps = ri.Hunk_Alloc( tr.numLightmaps * sizeof(image_t *), h_low );
+	tr.lightmaps = ri.RegistrationAlloc( tr.numLightmaps * sizeof(image_t *) );
 
 	for ( i = 0 ; i < tr.numLightmaps ; i++ ) {
 		maxIntensity = R_ProcessLightmap( image, buf + i * LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3, maxIntensity, isQ1Lightmap );
@@ -506,7 +506,7 @@ static void R_LoadVisibility( const lump_t *l ) {
 	byte	*buf;
 
 	len = PAD( s_worldData.numClusters, 64 ) >> 3;
-	s_worldData.novis = ri.Hunk_Alloc( len, h_low );
+	s_worldData.novis = ri.RegistrationAlloc( len );
 	memset( s_worldData.novis, 0xff, len );
 
 	len = l->filelen;
@@ -545,7 +545,7 @@ static void R_LoadVisibility( const lump_t *l ) {
 	} else {
 		byte	*dest;
 
-		dest = ri.Hunk_Alloc( len, h_low );
+		dest = ri.RegistrationAlloc( len );
 		memcpy( dest, buf, len );
 		s_worldData.vis = dest;
 	}
@@ -602,7 +602,7 @@ static void GenerateNormals( srfSurfaceFace_t *face )
 	indices = ((int *)((byte *)face + face->ofsIndices));
 
 	// store as vec4_t so we can simply use memcpy() during tesselation
-	face->normals = ri.Hunk_Alloc( face->numPoints * sizeof( tess.normal[0] ), h_low );
+	face->normals = ri.RegistrationAlloc( face->numPoints * sizeof( tess.normal[0] ) );
 
 	for ( i = 0; i < face->numIndices; i += 3 ) {
 		i0 = indices[i+0];
@@ -672,7 +672,7 @@ static void ParseFace( const dsurface_t *ds, const drawVert_t *verts, int numPoi
 	ofsIndexes = sfaceSize;
 	sfaceSize += sizeof( int ) * numIndexes;
 
-	cv = ri.Hunk_Alloc( sfaceSize, h_low );
+	cv = ri.RegistrationAlloc( sfaceSize );
 	cv->surfaceType = SF_FACE;
 	cv->numPoints = numPoints;
 	cv->numIndices = numIndexes;
@@ -865,8 +865,8 @@ static void ParseTriSurf( const dsurface_t *ds, const drawVert_t *verts, int num
 	// get shader
 	surf->shader = ShaderForShaderNum( LittleLong( ds->shaderNum ), LIGHTMAP_BY_VERTEX );
 
-	tri = ri.Hunk_Alloc( sizeof( *tri ) + numVerts * sizeof( tri->verts[0] )
-		+ numIndexes * sizeof( tri->indexes[0] ), h_low );
+	tri = ri.RegistrationAlloc( sizeof( *tri ) + numVerts * sizeof( tri->verts[0] )
+		+ numIndexes * sizeof( tri->indexes[0] ) );
 	tri->surfaceType = SF_TRIANGLES;
 	tri->numVerts = numVerts;
 	tri->numIndexes = numIndexes;
@@ -918,7 +918,7 @@ static void ParseFlare( const dsurface_t *ds, msurface_t *surf ) {
 	// get shader
 	surf->shader = ShaderForShaderNum( LittleLong( ds->shaderNum ), LIGHTMAP_BY_VERTEX );
 
-	flare = ri.Hunk_Alloc( sizeof( *flare ), h_low );
+	flare = ri.RegistrationAlloc( sizeof( *flare ) );
 	flare->surfaceType = SF_FLARE;
 
 	surf->data = (surfaceType_t *)flare;
@@ -1625,13 +1625,13 @@ static void R_MovePatchSurfacesToHunk( void ) {
 			}
 		}
 
-		hunkgrid = ri.Hunk_Alloc( size, h_low );
+		hunkgrid = ri.RegistrationAlloc( size );
 		memcpy(hunkgrid, grid, size);
 
-		hunkgrid->widthLodError = ri.Hunk_Alloc( grid->width * 4, h_low );
+		hunkgrid->widthLodError = ri.RegistrationAlloc( grid->width * 4 );
 		memcpy( hunkgrid->widthLodError, grid->widthLodError, grid->width * 4 );
 
-		hunkgrid->heightLodError = ri.Hunk_Alloc( grid->height * 4, h_low );
+		hunkgrid->heightLodError = ri.RegistrationAlloc( grid->height * 4 );
 		memcpy( hunkgrid->heightLodError, grid->heightLodError, grid->height * 4 );
 
 		R_FreeSurfaceGridMesh( grid );
@@ -1676,7 +1676,7 @@ static void R_LoadSurfaces( const lump_t *surfs, const lump_t *verts, const lump
 		ri.Terminate( TERM_CLIENT_DROP, "%s(): funny lump size in %s", __func__, s_worldData.name );
 	totalIndexes = indexLump->filelen / sizeof(*indexes);
 
-	out = ri.Hunk_Alloc( count * sizeof(*out), h_low );
+	out = ri.RegistrationAlloc( count * sizeof(*out) );
 
 	s_worldData.surfaces = out;
 	s_worldData.numsurfaces = count;
@@ -1774,7 +1774,7 @@ static void R_LoadSubmodels( const lump_t *l ) {
 		ri.Terminate( TERM_CLIENT_DROP, "%s(): funny lump size in %s", __func__, s_worldData.name );
 	count = l->filelen / sizeof(*in);
 
-	s_worldData.bmodels = out = ri.Hunk_Alloc( count * sizeof(*out), h_low );
+	s_worldData.bmodels = out = ri.RegistrationAlloc( count * sizeof(*out) );
 
 	for ( i=0 ; i<count ; i++, in++, out++ ) {
 		model_t *model;
@@ -1854,7 +1854,7 @@ static void R_LoadNodesAndLeafs( const lump_t *nodeLump, const lump_t *leafLump 
 	numNodes = nodeLump->filelen / sizeof(dnode_t);
 	numLeafs = leafLump->filelen / sizeof(dleaf_t);
 
-	out = ri.Hunk_Alloc ( (numNodes + numLeafs) * sizeof(*out), h_low);
+	out = ri.RegistrationAlloc( (numNodes + numLeafs) * sizeof(*out) );
 
 	s_worldData.nodes = out;
 	s_worldData.numnodes = numNodes + numLeafs;
@@ -1966,7 +1966,7 @@ static void R_LoadShaders( const lump_t *l ) {
 	if (l->filelen % sizeof(*in))
 		ri.Terminate( TERM_CLIENT_DROP, "%s(): funny lump size in %s", __func__, s_worldData.name );
 	count = l->filelen / sizeof(*in);
-	out = ri.Hunk_Alloc ( count*sizeof(*out), h_low );
+	out = ri.RegistrationAlloc( count*sizeof(*out) );
 
 	s_worldData.shaders = out;
 	s_worldData.numShaders = count;
@@ -1998,7 +1998,7 @@ static void R_LoadMarksurfaces( const lump_t *l )
 	if (l->filelen % sizeof(*in))
 		ri.Terminate( TERM_CLIENT_DROP, "%s(): funny lump size in %s", __func__, s_worldData.name );
 	count = l->filelen / sizeof(*in);
-	out = ri.Hunk_Alloc ( count*sizeof(*out), h_low);
+	out = ri.RegistrationAlloc( count*sizeof(*out) );
 
 	s_worldData.marksurfaces = out;
 	s_worldData.nummarksurfaces = count;
@@ -2030,7 +2030,7 @@ static	void R_LoadPlanes( const lump_t *l ) {
 	if (l->filelen % sizeof(*in))
 		ri.Terminate( TERM_CLIENT_DROP, "%s(): funny lump size in %s", __func__, s_worldData.name );
 	count = l->filelen / sizeof(*in);
-	out = ri.Hunk_Alloc( count*2*sizeof(*out), h_low );
+	out = ri.RegistrationAlloc( count*2*sizeof(*out) );
 
 	s_worldData.planes = out;
 	s_worldData.numplanes = count;
@@ -2076,7 +2076,7 @@ static void R_LoadFogs( const lump_t *l, const lump_t *brushesLump, const lump_t
 
 	// create fog structures for them
 	s_worldData.numfogs = count + 1;
-	s_worldData.fogs = ri.Hunk_Alloc( s_worldData.numfogs*sizeof(*out), h_low);
+	s_worldData.fogs = ri.RegistrationAlloc( s_worldData.numfogs*sizeof(*out) );
 	out = s_worldData.fogs + 1;
 
 	if ( !count ) {
@@ -2227,7 +2227,7 @@ static void R_LoadLightGrid( const lump_t *l ) {
 		w->lightGridBounds[i] = bounds[i];
 	}
 
-	w->lightGridData = ri.Hunk_Alloc( l->filelen, h_low );
+	w->lightGridData = ri.RegistrationAlloc( l->filelen );
 	memcpy( w->lightGridData, (void *)(fileBase + l->fileofs), l->filelen );
 
 	// deal with overbright bits
@@ -2256,7 +2256,7 @@ static void R_LoadEntities( const lump_t *l ) {
 	w->lightGridSize[2] = 128;
 
 	// store for reference by the cgame
-	w->entityString = ri.Hunk_Alloc( l->filelen + 1, h_low );
+	w->entityString = ri.RegistrationAlloc( l->filelen + 1 );
 	memcpy( w->entityString, fileBase + l->fileofs, l->filelen );
 	w->entityString[l->filelen] = 0;
 	w->entityParsePoint = w->entityString;
@@ -2420,7 +2420,7 @@ void RE_LoadWorldMap( const mapFile_t *bsp, int worldIndex ) {
 	Q_strncpyz( s_worldData.baseName, COM_SkipPath( s_worldData.name ), sizeof( s_worldData.name ) );
 	COM_StripExtension(s_worldData.baseName, s_worldData.baseName, sizeof(s_worldData.baseName));
 
-	startMarker = ri.Hunk_Alloc(0, h_low);
+	startMarker = ri.RegistrationAlloc(0 );
 	c_gridVerts = 0;
 
 	header = (dheader_t *)buffer.b;
@@ -2464,7 +2464,7 @@ void RE_LoadWorldMap( const mapFile_t *bsp, int worldIndex ) {
 
 	tr.mapLoading = qfalse;
 
-	s_worldData.dataSize = (byte *)ri.Hunk_Alloc(0, h_low) - startMarker;
+	s_worldData.dataSize = (byte *)ri.RegistrationAlloc(0 ) - startMarker;
 
 	// only set tr.world now that we know the entire level has loaded properly
 	tr.world = &s_worldData;

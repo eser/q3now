@@ -10,7 +10,7 @@
 | Transport, files and mount handles | Connection-owned. CL_Disconnect and CL_ReleaseContentScope release external resources. CL_Crowd_Free releases the Zone view before CL_ClearState clears its pointer. |
 | residentCgame and vmArena | App owns the VM via &app->memory. VM_Create in qcommon/vm.c gives it an independent arena so failed loads and policy changes can release module bytes separately. Disconnect ends the content trust scope and frees the VM. |
 | cgvm, module execution and registrations | Level. CL_ShutdownCGameLevel in cl_cgame.c retires the callable alias once, invokes CG_SHUTDOWN and sweeps commands, files and providers by owner. Final VM callbacks stay registered once. |
-| Renderer allocations and BSP references | Level:clientN via CL_RefWorldLevelAlloc. Unload world slots before releasing map-cache references and resetting the arena in CL_ShutdownLevel. |
+| Per-world renderer allocations and BSP references | Level:clientN via CL_RefWorldLevelAlloc. Unload world slots before releasing map-cache references and resetting the arena in CL_ShutdownLevel. |
 
 Ordinary map changes retain the VM, arena and loaded WASM module.
 VM_WasmResetInstance destroys the execution environment and instance before
@@ -76,54 +76,23 @@ A separate live headless client joined arena1 and reached its first
 snapshot. The two-map fixture does not simulate two networked cgames,
 moving entities or concurrent worker execution.
 
-### Hunk_Alloc inventory
+### Registration and VM ownership
 
-Code-relative lines include conditional builds and both deprecated renderer
-trees. Exclude comments, declarations, definitions and temp blocks.
-CL_InitRef wires the renderer import and its debug variant. Registration
-arenas must survive until the last referencing world and GPU submission retire.
+Rebuild client and renderer modules together for REF_API_VERSION 39.
+The RegistrationAlloc import returns zeroed, 64-byte aligned storage from
+on-demand 8 MiB chunks, with larger chunks for oversized requests. Shared
+models, shaders, Vulkan image records and legacy renderer allocations live
+until the last resident world leaves or the renderer shuts down. Release
+these chunks after the renderer shutdown callback. Per-world BSP data
+continues to use WorldLevelAlloc. Vulkan clears cached bindless image
+pointers for every command buffer after waiting for the device in
+R_DeleteTextures. Retaining them caused a crash on reconnect.
 
-| File | Lines | Target |
-|---|---|---|
-| qcommon/vm.c | 408 | VM arena (debug symbols) |
-| render/ral/backends/vulkan/renderer/vk_image.c | 948, 1294, 1736, 3215, 3223, 3282, 3300, 3303 | Client renderer registration |
-| render/ral/backends/vulkan/renderer/vk_model_iqm.c | 865 | Client renderer registration |
-| render/ral/backends/vulkan/renderer/vk_shader.c | 2951, 2967, 2973, 5015, 5070 | Client renderer registration |
-| render/renderer/tr_model.c | 242, 416, 672 | Client renderer registration |
-| renderer/tr_curve.c | 288, 291, 294 | Client world Level |
-| renderer/tr_image.c | 777, 1695, 1705, 1764, 1782, 1785 | Client renderer registration |
-| renderer/tr_init.c | 1941 | Renderer device and registration |
-| renderer/tr_map.c | 381, 472, 509, 548, 605, 675, 868, 921, 1628, 1631, 1634, 1679, 1777, 1857, 1969, 2001, 2033, 2079, 2230, 2259, 2423, 2467 | Client world Level |
-| renderer/tr_model.c | 246, 417, 673 | Client renderer registration |
-| renderer/tr_model_iqm.c | 646 | Client renderer registration |
-| renderer/tr_shader.c | 2546, 2562, 2568, 3756, 3811 | Client renderer registration |
-| renderer/tr_vbo.c | 871, 875, 890, 895, 899 | Client world Level |
-| renderer2/tr_curve.c | 374, 377, 381, 385 | Client world Level |
-| renderer2/tr_fbo.c | 89 | Renderer device and registration |
-| renderer2/tr_image.c | 2097, 3099, 3109, 3168, 3186, 3189 | Client renderer registration |
-| renderer2/tr_init.c | 1549 | Renderer device and registration |
-| renderer2/tr_map.c | 286, 289, 600, 739, 742, 919, 922, 1690, 1695, 1700, 1705, 1744, 1748, 1749, 1750, 1779, 1782, 1785, 1788, 1857, 1927, 1997, 2026, 2055, 2102, 2233, 2260, 2286, 2324, 2535, 2586, 2817, 3060 | Client world Level |
-| renderer2/tr_model.c | 254, 432, 454, 470, 485, 495, 549, 569, 581, 613, 692, 901 | Client renderer registration |
-| renderer2/tr_model_iqm.c | 644, 1040 | Client renderer registration |
-| renderer2/tr_shader.c | 2872, 2894, 2900, 3993, 4048 | Client renderer registration |
-| renderer2/tr_vbo.c | 117, 184 | Renderer device and registration |
-
-### Exit criteria for Hunk_ClearLevel
-
-1. Move remaining VM symbols and renderer registrations. Preserve zero initialization
-   and alignment. Require zero permanent callers including callbacks and debug
-   builds. Remove imports and ensure every enabled backend links.
-2. Require zero outstanding temp blocks on both banks at reset. Replace the
-   startup reset in common.c with explicit initialization preserving statistics
-   and mark semantics.
-3. Alternate traces, point contents and portal queries on two different BSPs.
-   Require identical hit fractions, normals, visibility and contents against
-   isolated runs, including while switching maps and reusing a sibling slot.
-4. Run 100 rotations and reconnects with clearing disabled on local and remote
-   clients, headless server and four renderers. Require zero permanent hunk
-   growth, stable warmed App and VM usage, zero stale handles or sanitizer
-   findings. Include failed loads and game switches. Only then remove the
-   calls in SV_SpawnServer and CL_ClearMemory and retire the symbol.
+VM debug symbols use the owning VM arena. Debug compilation covers the
+loader, which is currently inactive at runtime. The permanent hunk API,
+marks and Hunk_ClearLevel have been removed. File and upload scratch
+allocations still require paired frees. The permanent counters in meminfo
+stay zero for compatibility.
 
 ### Hidden graphics and rotation checks
 
@@ -151,9 +120,8 @@ Both slots must register non-penetrating contacts with a translating box.
 This checks shared-process state without requiring two graphics windows
 inside a single engine instance.
 
-The AOT rotation scenario keeps the regular level clear enabled. Compare
-each map's permanent hunk usage and arena usage to its first visit. This
-does not cover the future clearing-disabled gate or total process RSS.
+The original AOT baseline below used regular level clearing. It compared
+each map to its first visit and tracked allocator usage only.
 
 On December 22, 2026 three hidden arm64 Metal processes ran concurrently.
 Two arena1 clients recorded at least 1,057 and 1,185 changed bot origins
@@ -178,16 +146,8 @@ map matched its original low and high permanent allocation totals.
 
 ### Hunk reset disabled before server migration, December 22, 2026
 
-The test-only build keeps hunk initialization, skips subsequent
-Hunk_ClearLevel resets and counts aligned permanent server CM allocations.
-Normal engine builds are unchanged. Use the same AOT file and environment
-as the enabled run above. Rebuild without WIRED_TEST_NO_LEVEL_CLEAR for
-the regular probe afterwards.
-
-```sh
-(cd build && WIRED_TEST_COLLISION=1 WIRED_TEST_NO_LEVEL_CLEAR=1 python3 ../tests/mac_probe_build.py)
-python3 tests/client-isolation-check.py rotation --no-level-clear --client build/task280/wired-probe.arm64
-```
+The historical probe skipped resets and counted aligned permanent server
+CM allocations. The current probe below only observes level retirement.
 
 **Failed memory stability.** The hidden Metal process completed 100
 transitions and shut down cleanly. All 101 loads matched the enabled run's
@@ -209,8 +169,7 @@ its own allocator. Q1 conversion keeps its explicit Zone frees and temporary
 BSP work still uses paired scratch allocations.
 
 On rotation, join navigation, stop game and client level users, release
-CM references and clear box and debug pointers before Level_Reset. The
-legacy hunk clear follows the reset in regular builds. On full shutdown,
+CM references and clear box and debug pointers before Level_Reset. On full shutdown,
 select the server even if a client error interrupted a scoped binding,
 stop navigation and VMs, clear CM and detach its allocator before
 AppMemory_Destroy. The nav teardown contract checks both sequences.
@@ -218,7 +177,6 @@ AppMemory_Destroy. The nav teardown contract checks both sequences.
 The Debug headless zone check uses arena1 → e1m1 → arena7. Configure with
 USE_WASM=ON when the development build supplies a loose gamesv.wasm.
 The harness copies that module into its scratch home alongside the archives.
-Keep regular hunk clearing enabled until the remaining exit criteria hold.
 
 ### Hunk reset disabled after server migration, December 22, 2026
 
@@ -243,5 +201,43 @@ gamecl at 812 KiB. These are allocator samples, not process RSS.
 The Debug zone check passed both transitions and shutdown. Eight contract
 tests passed. Reversing either teardown order in a scratch source tree
 failed the policy check. The previous growing run failed replay as expected.
-This covers a local listen server. Remote reconnects and the other
-renderers remain separate gates for removal of Hunk_ClearLevel.
+
+### After removal, December 22, 2026
+
+Build the probe with WIRED_TEST_COLLISION=1 and WIRED_TEST_LEVEL_RETIREMENT=1.
+The previous WIRED_TEST_NO_LEVEL_CLEAR and --no-level-clear spellings remain
+available for existing scripts. Neither changes engine memory management.
+
+```sh
+(cd build && WIRED_TEST_COLLISION=1 WIRED_TEST_LEVEL_RETIREMENT=1 python3 ../tests/mac_probe_build.py)
+python3 tests/client-isolation-check.py rotation --check-retirement --client build/task280/wired-probe.arm64
+```
+
+Set WIRED_RENDERER=vulkan to repeat the default Metal check on Vulkan.
+Both hidden arm64 AOT runs completed 100 changes and clean shutdown.
+All 101 retirements per run had zero outstanding temporary bytes. The
+101 collision probes and 101 VM records matched the previous server
+migration run exactly after excluding process-specific pointer addresses.
+Each process loaded one AOT module. All 98 revisits matched the first
+sample for the map, including registration chunk count and used KiB.
+
+| Map | Metal client Level KiB | Vulkan client Level KiB | Vulkan registration KiB |
+|---|---:|---:|---:|
+| arena7 | 2002 | 7686 | 4678 |
+| arena17 | 313 | 2386 | 2402 |
+| arena1 | 833 | 3769 | 4415 |
+
+Vulkan used one registration chunk and Metal used none. These numbers
+exclude backend-private allocations. Server Level usage matched the
+previous table. Native Vulkan passed 20,480 prediction steps. Metal and
+Vulkan passed the AOT reconnect check. Debug headless passed arena1 →
+e1m1 → arena7. All 21 selected contract tests passed. The rebuilt native
+executables and renderer libraries contained no permanent hunk symbols.
+
+WebGPU passed the five-frame browser lifecycle probe. The broader browser
+probe failed the exposure check (64 vs 13), reproduced on a separately
+built 21dd314f4. Modern OpenGL could not create its requested context on
+this Mac. Both legacy variants rejected image type 78 in gfx/misc/sun.tga
+before map load. Repeat the rotation test on supported OpenGL and WebGPU
+hosts. Remote reconnect stress, failed loads, game switches and sanitizer
+coverage remain open.

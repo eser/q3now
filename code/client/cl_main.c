@@ -676,6 +676,41 @@ static void wired_frame_timeline_f( void ) {
 }
 
 static void CL_ShutdownRef( refShutdownCode_t code );
+
+/* Registrations are shared by all resident worlds. Grow on demand instead
+ * of reserving another full hunk, especially on WebAssembly. Each chunk
+ * owns its list node so shutdown needs no external allocation. */
+typedef struct registrationChunk_s {
+	arena_t *arena;
+	struct registrationChunk_s *previous;
+} registrationChunk_t;
+static registrationChunk_t *registrationHead;
+
+static void *wired_registration_alloc( size_t size ) {
+	const size_t chunkSize = 8u * 1024u * 1024u;
+	arena_t *arena = registrationHead ? registrationHead->arena : NULL;
+	if ( size > INT_MAX ) {
+		Com_Terminate( TERM_CLIENT_DROP, "Renderer registration too large" );
+	}
+	if ( !size ) size = 1;
+	if ( !arena || Arena_Size( arena ) - Arena_Used( arena ) < size + 63 ) {
+		size_t needed = sizeof( registrationChunk_t ) + size + 128;
+		arena = Arena_Create( "RendererRegistration", needed > chunkSize ? needed : chunkSize );
+		registrationChunk_t *chunk = Arena_Alloc( arena, sizeof( *chunk ), _Alignof( registrationChunk_t ) );
+		chunk->arena = arena;
+		chunk->previous = registrationHead;
+		registrationHead = chunk;
+	}
+	return memset( Arena_Alloc( arena, size, 64 ), 0, size );
+}
+
+static void wired_release_registrations( void ) {
+	while ( registrationHead ) {
+		arena_t *arena = registrationHead->arena;
+		registrationHead = registrationHead->previous;
+		Arena_Destroy( arena );
+	}
+}
 static void CL_InitGLimp_Cvars( void );
 static void CL_GpuMemReport( void );
 static void CL_RconLogin_f( void );
@@ -1920,6 +1955,7 @@ void CL_ShutdownLevel( void ) {
 	 * images, pipelines and descriptor state. */
 	if ( rendererWasStarted && residentWorlds == 0 && re.Shutdown ) {
 		re.Shutdown( REF_LEVEL_ONLY );
+		wired_release_registrations();
 	}
 	/* Retire only this app's map-owned CPU allocations.  App-owned connection,
 	 * VM/module and content-scope state remains valid. */
@@ -1980,15 +2016,8 @@ CL_ClearMemory
 =================
 */
 void CL_ClearMemory( void ) {
-	// if not running a server clear the whole hunk
 	if ( !com_sv_running->integer ) {
-		// clear the level-scoped hunk (persistent arenas survive)
-		Hunk_ClearLevel();
-		// clear collision map data
 		CM_ClearMap();
-	} else {
-		// clear all the client data on the hunk
-		Hunk_ClearToMark();
 	}
 }
 
@@ -2019,8 +2048,7 @@ void CL_FlushMemory( void ) {
 CL_MapLoading
 
 A local server is starting to load a map, so update the
-screen to let the user know about it, then dump all client
-memory on the hunk from cgame, ui, and renderer
+screen before the caller retires the previous client level.
 =====================
 */
 void CL_MapLoading( const char *mapname ) {
@@ -3427,7 +3455,7 @@ void CL_DownloadsComplete_Tick( void ) {
 
 	/* ---- Phase 2: Flush memory + CGame init (atomic pair) ---------------- */
 	//
-	// CL_FlushMemory clears the client hunk, shuts down VMs, and restarts
+	// CL_FlushMemory retires the client level and restarts
 	// hunk users into a partially-initialised state — the renderer is alive
 	// again but cgame is inactive.  If we yield to Com_Frame in that
 	// window, CL_Frame may try to render a loading screen whose dependencies
@@ -4845,6 +4873,7 @@ static void CL_ShutdownRef( refShutdownCode_t code ) {
 	if ( re.Shutdown ) {
 		re.Shutdown( code );
 	}
+	wired_release_registrations();
 
 #ifdef USE_RENDERER_DLOPEN
 	if ( rendererLib ) {
@@ -4979,7 +5008,7 @@ static void CL_InitRenderer( void ) {
 ============================
 CL_StartHunkUsers
 
-After the server has cleared the hunk, these will need to be restarted
+Restart client subsystems as needed after level teardown.
 This is the only place that any of these functions are called from
 ============================
 */
@@ -5444,11 +5473,7 @@ static void CL_InitRef( void ) {
 	rimp.Arena_Alloc   = Arena_Alloc;
 	rimp.WorldLevelAlloc = CL_RefWorldLevelAlloc;
 	rimp.WorldLevelUsed = CL_RefWorldLevelUsed;
-#ifdef HUNK_DEBUG
-	rimp.Hunk_AllocDebug = Hunk_AllocDebug;
-#else
-	rimp.Hunk_Alloc = Hunk_Alloc;
-#endif
+	rimp.RegistrationAlloc = wired_registration_alloc;
 	rimp.Hunk_AllocateTempMemory = Hunk_AllocateTempMemory;
 	rimp.Hunk_FreeTempMemory = Hunk_FreeTempMemory;
 

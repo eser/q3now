@@ -37,13 +37,14 @@ def rotation(root, no_level_clear=False):
     require(len(starts) == 101, f"expected cold load and 100 changes, found {len(starts)} loads")
     identity = messages[starts[0]]
     require("slot=0 reused=0 " in identity and "hooks=3 " in identity, identity)
-    skipped = [m for m in messages if m.startswith("probe skipped level clear")]
+    boundary = ("probe level retired ", "probe skipped level clear ")
+    retired = [m for m in messages if m.startswith(boundary)]
     if no_level_clear:
-        require(len(skipped) >= len(starts), "missing level clear bypass evidence")
-        require(all(m.endswith("lowTemp=0 highTemp=0") for m in skipped),
+        require(len(retired) == len(starts), "missing or duplicate retirement sample")
+        require(all(m.endswith("lowTemp=0 highTemp=0") for m in retired),
                 "outstanding temporary allocations during level change")
     else:
-        require(not skipped, "use --no-level-clear with a bypass probe")
+        require(not retired, "use --no-level-clear with a retirement probe")
     drift = []
     cm_total = 0
     cm_sizes = {}
@@ -66,8 +67,8 @@ def rotation(root, no_level_clear=False):
                 f"wrong collision signature at {i}")
         if no_level_clear:
             before = messages[starts[i-1] if i else 0:begin]
-            require(any(m.startswith("probe skipped level clear") for m in before),
-                    f"missing bypass marker before load {i}")
+            require(any(m.startswith(boundary) for m in before),
+                    f"missing retirement marker before load {i}")
             counter = [int(m.split("=")[1]) for m in block if m.startswith("probe server CM bytes=")]
             require(len(counter) == 1, f"missing CM allocation counter at {i}")
             allocated = counter[0] - cm_total
@@ -83,6 +84,10 @@ def rotation(root, no_level_clear=False):
             values = [int(m.split()[2][:-1]) for m in block if re.match(rf"^{key}\s+\d+K\s+\d+K ", m)]
             require(len(values) == 1, f"{key} at load {i}: {values}")
             sample[key] = values[0]
+        # Registrations may span multiple chunks. Metal can use none.
+        chunks = [m.split() for m in block if m.startswith("RendererRegistration ")]
+        sample["registration chunks"] = len(chunks)
+        sample["registration KiB"] = sum(int(row[2][:-1]) for row in chunks)
         if no_level_clear:
             # meminfo truncates arena usage to whole KiB.
             require((sample["Level:server"] + 1) * 1024 > allocated,
@@ -92,7 +97,7 @@ def rotation(root, no_level_clear=False):
         if baseline != sample:
             drift.append((i, name, {k: v - baseline[k] for k, v in sample.items() if baseline[k] != v}))
     if no_level_clear:
-        print(f"{len(skipped)} resets skipped, 0 outstanding temp bytes, 101 VM and CM checks passed")
+        print(f"{len(retired)} levels retired, 0 outstanding temp bytes, 101 VM and CM checks passed")
         print(f"Server CM bytes per load {cm_sizes}, cumulative {cm_total}, peak hunk {max(history)}")
         require(not any(history), "expected zero permanent hunk usage throughout rotation")
     if drift:
@@ -135,8 +140,8 @@ def run(client, cases):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", choices=["pair", "same-map", "rotation"])
-    parser.add_argument("--no-level-clear", action="store_true",
-                        help="require WIRED_TEST_NO_LEVEL_CLEAR=1 build evidence, still fail on growth")
+    parser.add_argument("--no-level-clear", "--check-retirement", action="store_true",
+                        help="require WIRED_TEST_LEVEL_RETIREMENT=1 counters and stable usage")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--client", type=Path)
     source.add_argument("--replay", type=Path, nargs="+")

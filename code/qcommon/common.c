@@ -405,7 +405,7 @@ contiguous free memblocks.
 The rover can be left pointing at a non-empty block
 
 The zone calls are pretty much only used for small strings and structures,
-all big things are allocated on the hunk.
+longer-lived bulk storage belongs to the owning subsystem.
 ==============================================================================
 */
 
@@ -1187,33 +1187,10 @@ char *CopyString( const char *in )
 /*
 ==============================================================================
 
-Goals:
-	reproducible without history effects -- no out of memory errors on weird map to map changes
-	allow restarting of the client without fragmentation
-	minimize total pages in use at run time
-	minimize total pages needed during load time
-
-  Single block of memory with stack allocators coming from both ends towards the middle.
-
-  One side is designated the temporary memory allocator.
-
-  Temporary memory can be allocated and freed in any order.
-
-  A highwater mark is kept of the most in use at any time.
-
-  When there is no temporary memory allocated, the permanent and temp sides
-  can be switched, allowing the already touched temp memory to be used for
-  permanent storage.
-
-  Temp memory must never be allocated on two ends at once, or fragmentation
-  could occur.
-
-  If we have any in-use temp memory, additional temp allocations must come from
-  that side.
-
-  If not, we can choose to make either side the new temp side and push future
-  permanent allocations to the other side.  Permanent allocations should be
-  kept on the side that has the current greatest wasted highwater mark.
+The hunk is temporary scratch storage for file reads and uploads.
+It grows down from the high end. The legacy bank fields remain in meminfo
+for tools that compare old and new captures. Permanent storage belongs to
+the subsystem arenas and no map transition resets this stack.
 
 ==============================================================================
 */
@@ -1234,19 +1211,8 @@ typedef struct {
 	int		tempHighwater;
 } hunkUsed_t;
 
-typedef struct hunkblock_s {
-	int size;
-	byte printed;
-	struct hunkblock_s *next;
-	const char *label;
-	const char *file;
-	int line;
-} hunkblock_t;
-
-static	hunkblock_t *hunkblocks;
-
 static	hunkUsed_t	hunk_low, hunk_high;
-static	hunkUsed_t	*hunk_permanent, *hunk_temp;
+static	hunkUsed_t	*hunk_temp;
 
 static	byte	*s_hunkData = NULL;
 static	int		s_hunkTotal;
@@ -1782,74 +1748,6 @@ void Com_InitZoneMemory( void ) {
 
 /*
 =================
-Hunk_Log
-=================
-*/
-void Hunk_Log( void ) {
-	int size = 0, numBlocks = 0;
-	char buf[4096];
-	Com_sprintf(buf, sizeof(buf), "\r\n================\r\nHunk log\r\n================\r\n");
-	Com_Log( SEV_DEBUG, LOG_CH(ch_system), "%s", buf );
-	for (hunkblock_t *block = hunkblocks ; block; block = block->next) {
-#ifdef HUNK_DEBUG
-		Com_sprintf(buf, sizeof(buf), "size = %8d: %s, line: %d (%s)\r\n", block->size, block->file, block->line, block->label);
-		Com_Log( SEV_DEBUG, LOG_CH(ch_system), "%s", buf );
-#endif
-		size += block->size;
-		numBlocks++;
-	}
-	Com_sprintf(buf, sizeof(buf), "%d Hunk memory\r\n", size);
-	Com_Log( SEV_DEBUG, LOG_CH(ch_system), "%s", buf );
-	Com_sprintf(buf, sizeof(buf), "%d hunk blocks\r\n", numBlocks);
-	Com_Log( SEV_DEBUG, LOG_CH(ch_system), "%s", buf );
-}
-
-
-/*
-=================
-Hunk_SmallLog
-=================
-*/
-#ifdef HUNK_DEBUG
-void Hunk_SmallLog( void ) {
-	for (hunkblock_t *block = hunkblocks ; block; block = block->next) {
-		block->printed = qfalse;
-	}
-	int size = 0, numBlocks = 0;
-	char buf[4096];
-	Com_sprintf(buf, sizeof(buf), "\r\n================\r\nHunk Small log\r\n================\r\n");
-	Com_Log( SEV_DEBUG, LOG_CH(ch_system), "%s", buf );
-	for (hunkblock_t *block = hunkblocks; block; block = block->next) {
-		if (block->printed) {
-			continue;
-		}
-		int locsize = block->size;
-		for (hunkblock_t *block2 = block->next; block2; block2 = block2->next) {
-			if (block->line != block2->line) {
-				continue;
-			}
-			if (Q_stricmp(block->file, block2->file)) {
-				continue;
-			}
-			size += block2->size;
-			locsize += block2->size;
-			block2->printed = qtrue;
-		}
-		Com_sprintf(buf, sizeof(buf), "size = %8d: %s, line: %d (%s)\r\n", locsize, block->file, block->line, block->label);
-		Com_Log( SEV_DEBUG, LOG_CH(ch_system), "%s", buf );
-		size += block->size;
-		numBlocks++;
-	}
-	Com_sprintf(buf, sizeof(buf), "%d Hunk memory\r\n", size);
-	Com_Log( SEV_DEBUG, LOG_CH(ch_system), "%s", buf );
-	Com_sprintf(buf, sizeof(buf), "%d hunk blocks\r\n", numBlocks);
-	Com_Log( SEV_DEBUG, LOG_CH(ch_system), "%s", buf );
-}
-#endif
-
-
-/*
-=================
 Com_InitHunkMemory
 =================
 */
@@ -1883,7 +1781,10 @@ static void Com_InitHunkMemory( void ) {
 
 	// cacheline align
 	s_hunkData = PADP( s_hunkData, 64 );
-	Hunk_ClearLevel();
+	// Only temporary file and upload buffers use this stack.
+	memset( &hunk_low, 0, sizeof( hunk_low ) );
+	memset( &hunk_high, 0, sizeof( hunk_high ) );
+	hunk_temp = &hunk_high;
 
 	Cmd_AddCommand( "meminfo", Com_Meminfo_f );
 #if FEAT_MEMSTATS
@@ -1904,10 +1805,7 @@ static void Com_InitHunkMemory( void ) {
 #ifdef ZONE_DEBUG
 	Cmd_AddCommand( "zonelog", Z_LogHeap );
 #endif
-#ifdef HUNK_DEBUG
-	Cmd_AddCommand( "hunklog", Hunk_Log );
-	Cmd_AddCommand( "hunksmalllog", Hunk_SmallLog );
-#endif
+
 }
 
 
@@ -1923,191 +1821,6 @@ int	Hunk_MemoryRemaining( void ) {
 	high = hunk_high.permanent > hunk_high.temp ? hunk_high.permanent : hunk_high.temp;
 
 	return s_hunkTotal - ( low + high );
-}
-
-
-/*
-===================
-Hunk_SetMark
-
-The server calls this after the level and game VM have been loaded
-===================
-*/
-void Hunk_SetMark( void ) {
-	hunk_low.mark = hunk_low.permanent;
-	hunk_high.mark = hunk_high.permanent;
-}
-
-
-/*
-=================
-Hunk_ClearToMark
-
-The client calls this before starting a vid_restart or snd_restart
-=================
-*/
-void Hunk_ClearToMark( void ) {
-	hunk_low.permanent = hunk_low.temp = hunk_low.mark;
-	hunk_high.permanent = hunk_high.temp = hunk_high.mark;
-}
-
-
-/*
-=================
-Hunk_CheckMark
-=================
-*/
-qboolean Hunk_CheckMark( void ) {
-	if( hunk_low.mark || hunk_high.mark ) {
-		return qtrue;
-	}
-	return qfalse;
-}
-
-/*
-=================
-Hunk_ClearLevel
-
-Called on every map transition to reset the level-scoped portion of the hunk.
-Persistent subsystems (WiredScript_Arena, Console_Arena, Audio_Arena, renderer
-backEndData) live outside the hunk and are NOT affected by this call.
-=================
-*/
-void Hunk_ClearLevel( void ) {
-	/* Allocation only.  App/VM/UI/video teardown belongs to their explicit
-	 * lifecycle owners and must never be hidden inside a Level allocator reset. */
-	hunk_low.mark = 0;
-	hunk_low.permanent = 0;
-	hunk_low.temp = 0;
-	hunk_low.tempHighwater = 0;
-
-	hunk_high.mark = 0;
-	hunk_high.permanent = 0;
-	hunk_high.temp = 0;
-	hunk_high.tempHighwater = 0;
-
-	hunk_permanent = &hunk_low;
-	hunk_temp = &hunk_high;
-
-#if FEAT_MEMSTATS
-	memStats[MEMTAG_GENERAL].currentBytes = 0;
-	memStats[MEMTAG_GENERAL].currentCount = 0;
-	memStats[MEMTAG_TEMP].currentBytes = 0;
-	memStats[MEMTAG_TEMP].currentCount = 0;
-#endif
-
-	Com_Log( SEV_DEBUG, LOG_CH(ch_system), "Hunk_ClearLevel: reset the hunk ok\n" );
-#ifdef HUNK_DEBUG
-	hunkblocks = NULL;
-#endif
-}
-
-
-static void Hunk_SwapBanks( void ) {
-	hunkUsed_t	*swap;
-
-	// can't swap banks if there is any temp already allocated
-	if ( hunk_temp->temp != hunk_temp->permanent ) {
-		return;
-	}
-
-	// if we have a larger highwater mark on this side, start making
-	// our permanent allocations here and use the other side for temp
-	if ( hunk_temp->tempHighwater - hunk_temp->permanent >
-		hunk_permanent->tempHighwater - hunk_permanent->permanent ) {
-		swap = hunk_temp;
-		hunk_temp = hunk_permanent;
-		hunk_permanent = swap;
-	}
-}
-
-
-/*
-=================
-Hunk_Alloc
-
-Allocate permanent (until the hunk is cleared) memory
-=================
-*/
-#ifdef HUNK_DEBUG
-void *Hunk_AllocDebug( size_t size, ha_pref preference, const char *label, const char *file, int line ) {
-#else
-void *Hunk_Alloc( size_t size, ha_pref preference ) {
-#endif
-	void	*buf;
-
-	if ( s_hunkData == NULL)
-	{
-		Com_Terminate( TERM_UNRECOVERABLE, "Hunk_Alloc: Hunk memory system not initialized" );
-	}
-
-	if ( size > INT_MAX ) {
-		Com_Terminate( TERM_UNRECOVERABLE, "Hunk_Alloc: %"PRIz"u > INT_MAX", size );
-	}
-
-	if ( size > INT_MAX ) {
-		Com_Terminate( TERM_UNRECOVERABLE, "Hunk_Alloc: %"PRIz"u > INT_MAX", size );
-	}
-
-	// can't do preference if there is any temp allocated
-	if (preference == h_dontcare || hunk_temp->temp != hunk_temp->permanent) {
-		Hunk_SwapBanks();
-	} else {
-		if (preference == h_low && hunk_permanent != &hunk_low) {
-			Hunk_SwapBanks();
-		} else if (preference == h_high && hunk_permanent != &hunk_high) {
-			Hunk_SwapBanks();
-		}
-	}
-
-#ifdef HUNK_DEBUG
-	size += sizeof(hunkblock_t);
-#endif
-
-	// round to cacheline
-	size = PAD( size, 64 );
-
-	if ( hunk_low.temp + hunk_high.temp + size > s_hunkTotal ) {
-#ifdef HUNK_DEBUG
-		Hunk_Log();
-		Hunk_SmallLog();
-
-		Com_Terminate( TERM_CLIENT_DROP, "Hunk_Alloc failed on %"PRIz"u: %s, line: %d (%s)", size, file, line, label);
-#else
-		Com_Terminate( TERM_CLIENT_DROP, "Hunk_Alloc failed on %"PRIz"u", size);
-#endif
-	}
-
-	if ( hunk_permanent == &hunk_low ) {
-		buf = (void *)(s_hunkData + hunk_permanent->permanent);
-		hunk_permanent->permanent += size;
-	} else {
-		hunk_permanent->permanent += size;
-		buf = (void *)(s_hunkData + s_hunkTotal - hunk_permanent->permanent );
-	}
-
-	hunk_permanent->temp = hunk_permanent->permanent;
-
-	memset( buf, 0, size );
-
-#ifdef HUNK_DEBUG
-	{
-		hunkblock_t *block;
-
-		block = (hunkblock_t *) buf;
-		block->size = size - sizeof(hunkblock_t);
-		block->file = file;
-		block->label = label;
-		block->line = line;
-		block->next = hunkblocks;
-		hunkblocks = block;
-		buf = ((byte *) buf) + sizeof(hunkblock_t);
-	}
-#endif
-#if FEAT_MEMSTATS
-	MemStats_Alloc( MEMTAG_GENERAL, (int)size );
-#endif
-	return buf;
 }
 
 
@@ -2137,11 +1850,9 @@ void *Hunk_AllocateTempMemory( size_t size ) {
 		Com_Terminate( TERM_UNRECOVERABLE, "Hunk_AllocateTempMemory: %"PRIz"u > INT_MAX", size );
 	}
 
-	Hunk_SwapBanks();
-
 	size = PAD(size, sizeof(intptr_t)) + sizeof( hunkHeader_t );
 
-	if ( hunk_temp->temp + hunk_permanent->permanent + size > s_hunkTotal ) {
+	if ( hunk_temp->temp + size > s_hunkTotal ) {
 		Com_Terminate( TERM_CLIENT_DROP, "Hunk_AllocateTempMemory: failed on %"PRIz"u", size );
 	}
 
@@ -2223,9 +1934,7 @@ void Hunk_FreeTempMemory( void *buf ) {
 =================
 Hunk_ClearTempMemory
 
-The temp space is no longer needed.  If we have left more
-touched but unused memory on this side, have future
-permanent allocs use this side.
+Release temporary file storage when the last outstanding file closes.
 =================
 */
 void Hunk_ClearTempMemory( void ) {
@@ -2372,7 +2081,7 @@ void Com_GameRestart( int checksumFeed, qboolean clientRestart )
 		{
 			CL_Disconnect( CL_ActiveApp(), qfalse );
 			CL_ShutdownAll();
-			CL_ClearMemory(); // Hunk_ClearLevel(); // -EC-
+			CL_ClearMemory();
 		}
 #endif
 

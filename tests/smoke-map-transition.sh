@@ -588,14 +588,11 @@ check_jsonl_invariants() {
     else
         echo "  markers           : $count OK"
     fi
-    # Every successfully activated map must have crossed the Level ownership
-    # barrier first. This pins the current fresh-level contract: the previous
-    # map's hunk offsets are retired and subsequent Hunk_Alloc calls rebuild
-    # zeroed state, while App/connection scopes remain alive.
+    # Each map retires the previous server Level before loading the BSP.
     local level_resets
-    level_resets="$(grep -c 'Hunk_ClearLevel: reset the hunk ok' "$JSONL" || true)"
+    level_resets="$(grep -c 'Server level retired' "$JSONL" || true)"
     if [ "$level_resets" -lt "$expected_markers" ]; then
-        echo "FAIL: expected at least $expected_markers Hunk_ClearLevel reset(s), got $level_resets"
+        echo "FAIL: expected at least $expected_markers server Level retirement(s), got $level_resets"
         fail=1
     else
         echo "  level resets      : $level_resets OK"

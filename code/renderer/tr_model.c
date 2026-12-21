@@ -243,7 +243,7 @@ model_t *R_AllocModel( void ) {
 		return NULL;
 	}
 
-	mod = ri.Hunk_Alloc( sizeof( *tr.models[tr.numModels] ), h_low );
+	mod = ri.RegistrationAlloc( sizeof( *tr.models[tr.numModels] ) );
 	mod->index = tr.numModels;
 	tr.models[tr.numModels] = mod;
 	tr.numModels++;
@@ -414,7 +414,7 @@ static qboolean R_LoadMD3( model_t *mod, int lod, void *buffer, int fileSize, co
 
 	mod->type = MOD_MESH;
 	mod->dataSize += size;
-	mod->md3[lod] = ri.Hunk_Alloc( size, h_low );
+	mod->md3[lod] = ri.RegistrationAlloc( size );
 
 	memcpy( mod->md3[lod], buffer, size );
 
@@ -670,7 +670,7 @@ static qboolean R_LoadMDR( model_t *mod, void *buffer, int filesize, const char 
 	}
 
 	mod->dataSize += size;
-	mod->modelData = mdr = ri.Hunk_Alloc( size, h_low );
+	mod->modelData = mdr = ri.RegistrationAlloc( size );
 
 	// Copy all the values over from the file and fix endian issues in the process, if necessary.
 

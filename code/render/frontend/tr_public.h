@@ -43,7 +43,7 @@ typedef enum {
 	WIRED_FRAME_SLOT_BEGIN, WIRED_FRAME_SLOT_END, WIRED_FRAME_ACQUIRE_BEGIN, WIRED_FRAME_ACQUIRE_END
 } wiredFrameStage_t;
 
-#define	REF_API_VERSION		38	/* measured presentation cadence */
+#define	REF_API_VERSION		39	/* renderer registration lifetime */
 
 #define REF_UI_TRANSFORM_SCHEMA_VERSION 1u
 typedef struct {
@@ -383,13 +383,8 @@ typedef struct {
 
 	int64_t	(*Microseconds)( void );
 
-	// stack based memory allocation for per-level things that
-	// won't be freed
-#ifdef HUNK_DEBUG
-	void	*(*Hunk_AllocDebug)( size_t size, ha_pref pref, const char *label, const char *file, int line );
-#else
-	void	*(*Hunk_Alloc)( size_t size, ha_pref pref );
-#endif
+	// Zero-filled, 64-byte aligned. Shared until global renderer shutdown.
+	void	*(*RegistrationAlloc)( size_t size );
 	void	*(*Hunk_AllocateTempMemory)( size_t size );
 	void	(*Hunk_FreeTempMemory)( void *block );
 

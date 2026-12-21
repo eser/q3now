@@ -28,7 +28,7 @@ endfunction()
 
 check_teardown("void SV_SpawnServer_Tick( void ) {"
 	"Nav_UnloadMap()" "SV_ShutdownGameLevel()" "CL_ShutdownLevel()"
-	"CM_ClearMap()" "Level_Reset( &svs.memory )" "Hunk_ClearLevel()")
+	"CM_ClearMap()" "Level_Reset( &svs.memory )")
 check_teardown("void SV_Shutdown( const char *finalmsg ) {"
 	"CM_BindWorld( NULL )" "Nav_Shutdown()" "SV_ShutdownGameProgs()" "UserVM_Shutdown()"
 	"CM_ClearMap()" "wired_cm_set_server_allocator( NULL, NULL )"

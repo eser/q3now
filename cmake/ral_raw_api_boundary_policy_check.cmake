@@ -81,7 +81,7 @@ strip_c_comments("${vk_header}" vk_header_code)
 strip_c_comments("${vk_buffer_shadow}" vk_buffer_shadow_code)
 strip_c_comments("${vk_buffer_shadow_header}" vk_buffer_shadow_header_code)
 
-require_text("${public_abi}" "#define\tREF_API_VERSION\t\t38" "renderer ABI generation")
+require_text("${public_abi}" "#define\tREF_API_VERSION\t\t39" "renderer ABI generation")
 require_text("${public_abi}" "int (*FrameBacklog)( uint32_t *displayDelayUs, uint32_t *cadenceUs );" "nonblocking backlog callback")
 require_text("${public_abi}" "(*VK_GetInstanceProcAddr)( void *nativeInstance, const char *name )" "opaque proc-loader callback")
 require_text("${public_abi}" "(*VK_CreateSurface)( void *nativeInstance, uint64_t *outNativeSurface )" "fixed-width surface callback")
@@ -281,9 +281,10 @@ string(REGEX MATCHALL "Ral_CmdSetViewport[(]" ral_viewports "${vk_code}")
 list(LENGTH ral_viewports ral_viewport_count)
 string(REGEX MATCHALL "Ral_CmdSetScissor[(]" ral_scissors "${vk_code}")
 list(LENGTH ral_scissors ral_scissor_count)
-if(NOT ral_viewport_count EQUAL 19 OR NOT ral_scissor_count EQUAL 19)
+# Compact PCF casts the model into a subregion, then restores both states.
+if(NOT ral_viewport_count EQUAL 21 OR NOT ral_scissor_count EQUAL 21)
 	message(FATAL_ERROR
-		"portable dynamic-state inventory changed: viewport=${ral_viewport_count}/19, scissor=${ral_scissor_count}/19")
+		"portable dynamic-state inventory changed: viewport=${ral_viewport_count}/21, scissor=${ral_scissor_count}/21")
 endif()
 
 # Tess geometry and the main entity-matrix ring use the same CPU-shadow owner as

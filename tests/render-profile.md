@@ -42,7 +42,7 @@ Run `frameTimeline` in the client console after a sample. The command prints
 completed entries from a 128-frame ring. Each entry uses a client frame ID
 and monotonic nanoseconds. A zero timestamp means the stage was skipped or
 has yet to arrive. Async WebGPU submissions can follow CPU EndFrame.
-Rebuild the client and renderer modules together for REF_API_VERSION 38.
+Rebuild the client and renderer modules together for REF_API_VERSION 39.
 
 - `limiter_ns` marks the queue check before pacing. `backlog` is 1 for an
   outstanding older slot, 0 when ready and -1 when unavailable. WebGPU
@@ -184,7 +184,7 @@ lightEdit create 897 1600 115 0 1 0 2000
 With the same map prerequisites, open the game menu and click **Light editor**
 or press **L**. The console shortcut is `wui_push lighteditor`. Escape or
 right-click returns to the previous menu. The renderer and client must
-both use REF_API_VERSION 38.
+both use REF_API_VERSION 39.
 
 - Click a marker or use the arrows to cycle through lights. Markers include
   lights behind walls. The panel shows the selected ID and pending pages.

@@ -3473,7 +3473,7 @@ R_WorldLevelAlloc / R_WorldLevelUsed
 World-owned renderer data must follow the client app's level-arena lifetime,
 not the process-wide renderer hunk. During a load the pending owner wins;
 runtime BSP registrations belong to the currently selected resident world.
-Keep Hunk_Alloc's zero-filled contract so callers do not gain hidden init
+Keep the zero-filled allocation contract so callers do not gain hidden init
 requirements during the ownership cutover.
 =================
 */

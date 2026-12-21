@@ -2497,7 +2497,7 @@ WiredUI_RegisterAssets
 
 (Re-)registers all WiredUI shader and sound handles.
 Called from WiredUI_Init and WiredUI_SetActiveMenu to
-survive Hunk_ClearLevel cycles.  RegisterShaderNoMip / S_RegisterSound
+survive map changes.  RegisterShaderNoMip / S_RegisterSound
 return cached handles when assets are already loaded, so this is
 essentially free outside of hunk-clear-level transitions.
 =================
@@ -8711,7 +8711,7 @@ void WiredUI_SetActiveMenu( int menu ) {
 			Cvar_Set( "cl_paused", "1" );
 		}
 
-		// re-register all assets — Hunk_ClearLevel on map load invalidates handles
+		// re-register all assets — renderer shutdown invalidates handles
 		WiredUI_RegisterAssets();
 
 		/* Main is a REAL resting surface, not a bare implicit root (Eser

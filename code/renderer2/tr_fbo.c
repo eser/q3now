@@ -86,7 +86,7 @@ static FBO_t          *FBO_Create(const char *name, int width, int height)
 		ri.Terminate( TERM_CLIENT_DROP, "FBO_Create: MAX_FBOS hit");
 	}
 
-	fbo = tr.fbos[tr.numFBOs] = ri.Hunk_Alloc(sizeof(*fbo), h_low);
+	fbo = tr.fbos[tr.numFBOs] = ri.RegistrationAlloc(sizeof(*fbo) );
 	Q_strncpyz(fbo->name, name, sizeof(fbo->name));
 	fbo->index = tr.numFBOs++;
 	fbo->width = width;

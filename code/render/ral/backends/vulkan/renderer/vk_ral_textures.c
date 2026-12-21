@@ -3139,8 +3139,8 @@ void vk_ral_unregister_image( image_t *image ) {
 	}
 	// Scrub any in-flight async-upload entries that reference this image BEFORE
 	// it is freed. R_DeleteTextures calls us for every tr.images[] entry on a
-	// map transition without draining s_ral_pending_uploads; once Hunk_ClearLevel
-	// reuses the image_t storage, a stale p->image here becomes a dangling
+	// map transition without draining s_ral_pending_uploads; once the client releases
+	// the image_t storage, a stale p->image here becomes a dangling
 	// pointer that vk_ral_drain_pending_uploads would later dereference
 	// (use-after-free). Swap-remove each match (and free its fence).
 	{

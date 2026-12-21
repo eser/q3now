@@ -405,11 +405,12 @@ static void VM_LoadSymbols( vm_t *vm ) {
 			break;
 		}
 		int chars = strlen( token );
-		vmSymbol_t *sym = Hunk_Alloc( sizeof( *sym ) + chars, h_high );
+		vmSymbol_t *sym = Arena_Alloc( vm->vmArena, sizeof( *sym ) + chars, _Alignof( vmSymbol_t ) );
 		*prev = sym;
 		prev = &sym->next;
 		sym->next = NULL;
 
+		sym->profileCount = 0;
 		sym->symValue = value;
 		Q_strncpyz( sym->symName, token, chars + 1 );
 

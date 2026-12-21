@@ -42,7 +42,7 @@ R_LOG_DECLARE_CHANNEL( rch_cmd, "renderer.cmd" );
 static int s_r_device_mod = -1;
 
 /* ---- Persistent backend storage (Step 3.6 — Renderer_Arena) -------------
-   backEndData must survive Hunk_ClearLevel across async spawn phases.
+   backEndData must survive level teardown across async spawn phases.
    It is NOT allocated from the hunk — it lives in a named arena so map
    transitions cannot free it AND the allocation shows up in /meminfo
    alongside the other persistent arenas (Maps, WiredScript, Console,
@@ -1835,7 +1835,7 @@ static void R_Register( void )
 #if defined( USE_VULKAN ) && defined( USE_VBO )
 	r_vbo = ri.Cvar_Get( "r_vbo", "1", CVAR_ARCHIVE | CVAR_LATCH );
 	ri.Cvar_SetDescription( r_vbo, "Use Vertex Buffer Objects to cache static map geometry, may improve FPS on modern "
-								   "GPUs, increases hunk memory usage by 15-30MB (map-dependent)." );
+								   "GPUs, increases memory usage by 15-30MB (map-dependent)." );
 #endif
 
 	// r_mapSaturation is baked into world texture pixel data and
@@ -3120,7 +3120,7 @@ void R_Init( void )
 	max_polyverts = r_maxpolyverts->integer;
 
 	// Allocate backEndData in a persistent arena so it survives
-	// Hunk_ClearLevel between async spawn phases AND shows up
+	// level teardown between async spawn phases AND shows up
 	// in /meminfo as "RendererBackEnd". One allocation per arena; the
 	// arena is destroyed only on full-shutdown teardown (RE_Shutdown's
 	// code != REF_LEVEL_ONLY branch below). Re-grows when r_maxpolys /
@@ -3308,7 +3308,7 @@ static void RE_Shutdown( refShutdownCode_t code )
 	ri.Cmd_RemoveCommand( "shaderstate" );
 
 	// Release the prop lightmap page-pointer array. The image_t* within it are
-	// hunk-owned and freed by R_DeleteTextures; only the ri.Malloc'd array itself
+	// registration-owned and retired by R_DeleteTextures; only the ri.Malloc'd array itself
 	// needs explicit cleanup.
 	if ( tr.propLightmaps ) {
 		ri.Free( tr.propLightmaps );
@@ -3319,15 +3319,8 @@ static void RE_Shutdown( refShutdownCode_t code )
 
 	// Destroy textures unconditionally — including for REF_LEVEL_ONLY.
 	//
-	// The original gate `if ( code != REF_LEVEL_ONLY )` was intended to
-	// preserve GPU textures across map-load transitions so the frame loop
-	// could draw the loading screen between spawn phases.  In practice
-	// Wired's Hunk_ClearLevel (qcommon/common.c) zeroes both hunk_high AND
-	// hunk_low, freeing the image_t structs that tr.images[] points to.
-	// Skipping the destroy on the level-only path therefore left VkImages
-	// alive on the GPU with no remaining bookkeeping to find or destroy
-	// them — they leaked until vkDestroyDevice
-	// (VUID-vkDestroyDevice-device-05137).
+	// The host releases registration storage after shutdown returns.
+	// Retire all GPU images while tr.images still points to live records.
 	//
 	// RAL texture children are retired before their texture owners; pair
 	// R_DeleteTextures with vk_release_resources so the order stays exact.

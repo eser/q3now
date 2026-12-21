@@ -5,7 +5,7 @@
 ===========================================================================
 arena.h — Per-subsystem arena allocators
 
-Each persistent subsystem that must survive Hunk_ClearLevel() gets its own
+Each persistent subsystem that must survive map changes gets its own
 arena.  Arenas are bump-pointer allocators backed by a single OS allocation.
 Fragmentation is zero.  Subsystem shutdown = Arena_Destroy = one free().
 

@@ -10,7 +10,7 @@
 #   and headless binaries share the SAME object code for it — qcommon_engine_shared
 #   (CMakeLists.txt:245-249) is injected byte-identically into both (:2872, :2903),
 #   and the transition's zone work is unguarded:
-#     code/server/sv_init.c  CM_ClearMap(); Level_Reset(); Hunk_ClearLevel();  (no #ifndef HEADLESS)
+#     code/server/sv_init.c  CM_ClearMap(); Level_Reset();  (no #ifndef HEADLESS)
 #     code/server/sv_init.c:531      CM_LoadMap()                       (unconditional)
 #     code/server/sv_init.c:115,344,371,1116  the Z_Free() call sites
 #   FEAT_HEADLESS_RENDERER is 0 (code/qcommon/q_feats.h:95), so no renderer is

@@ -283,10 +283,10 @@ static	void R_LoadLightmaps( const lump_t *l, const lump_t *surfs ) {
 		tr.numLightmaps = numLightmaps;
 	}
 
-	tr.lightmaps = ri.Hunk_Alloc( tr.numLightmaps * sizeof(image_t *), h_low );
+	tr.lightmaps = ri.RegistrationAlloc( tr.numLightmaps * sizeof(image_t *) );
 
 	if (tr.worldDeluxeMapping)
-		tr.deluxemaps = ri.Hunk_Alloc( tr.numLightmaps * sizeof(image_t *), h_low );
+		tr.deluxemaps = ri.RegistrationAlloc( tr.numLightmaps * sizeof(image_t *) );
 
 	textureInternalFormat = GL_RGBA8;
 	if (r_hdr->integer)
@@ -597,7 +597,7 @@ static	void R_LoadVisibility( const lump_t *l ) {
 	} else {
 		byte	*dest;
 
-		dest = ri.Hunk_Alloc( len - 8, h_low );
+		dest = ri.RegistrationAlloc( len - 8 );
 		memcpy( dest, buf + 8, len - 8 );
 		s_worldData.vis = dest;
 	}
@@ -731,15 +731,15 @@ static void ParseFace( const dsurface_t *ds, const drawVert_t *verts, float *hdr
 
 	numIndexes = LittleLong(ds->numIndexes);
 
-	//cv = ri.Hunk_Alloc(sizeof(*cv), h_low);
+	//cv = ri.RegistrationAlloc(sizeof(*cv) );
 	cv = (void *)surf->data;
 	cv->surfaceType = SF_FACE;
 
 	cv->numIndexes = numIndexes;
-	cv->indexes = ri.Hunk_Alloc(numIndexes * sizeof(cv->indexes[0]), h_low);
+	cv->indexes = ri.RegistrationAlloc(numIndexes * sizeof(cv->indexes[0]) );
 
 	cv->numVerts = numVerts;
-	cv->verts = ri.Hunk_Alloc(numVerts * sizeof(cv->verts[0]), h_low);
+	cv->verts = ri.RegistrationAlloc(numVerts * sizeof(cv->verts[0]) );
 
 	// copy vertexes
 	surf->cullinfo.type = CULLINFO_PLANE | CULLINFO_BOX;
@@ -911,15 +911,15 @@ static void ParseTriSurf( const dsurface_t *ds, const drawVert_t *verts, float *
 	numVerts = LittleLong(ds->numVerts);
 	numIndexes = LittleLong(ds->numIndexes);
 
-	//cv = ri.Hunk_Alloc(sizeof(*cv), h_low);
+	//cv = ri.RegistrationAlloc(sizeof(*cv) );
 	cv = (void *)surf->data;
 	cv->surfaceType = SF_TRIANGLES;
 
 	cv->numIndexes = numIndexes;
-	cv->indexes = ri.Hunk_Alloc(numIndexes * sizeof(cv->indexes[0]), h_low);
+	cv->indexes = ri.RegistrationAlloc(numIndexes * sizeof(cv->indexes[0]) );
 
 	cv->numVerts = numVerts;
-	cv->verts = ri.Hunk_Alloc(numVerts * sizeof(cv->verts[0]), h_low);
+	cv->verts = ri.RegistrationAlloc(numVerts * sizeof(cv->verts[0]) );
 
 	surf->data = (surfaceType_t *) cv;
 
@@ -991,7 +991,7 @@ static void ParseFlare( const dsurface_t *ds, const drawVert_t *verts, msurface_
 		surf->shader = tr.defaultShader;
 	}
 
-	//flare = ri.Hunk_Alloc( sizeof( *flare ), h_low );
+	//flare = ri.RegistrationAlloc( sizeof( *flare ) );
 	flare = (void *)surf->data;
 	flare->surfaceType = SF_FLARE;
 
@@ -1687,22 +1687,22 @@ static void R_MovePatchSurfacesToHunk(void) {
 		//
 
 		copyFrom = grid->widthLodError;
-		grid->widthLodError = ri.Hunk_Alloc( grid->width * 4, h_low );
+		grid->widthLodError = ri.RegistrationAlloc( grid->width * 4 );
 		memcpy(grid->widthLodError, copyFrom, grid->width * 4);
 		ri.Free(copyFrom);
 
 		copyFrom = grid->heightLodError;
-		grid->heightLodError = ri.Hunk_Alloc(grid->height * 4, h_low);
+		grid->heightLodError = ri.RegistrationAlloc(grid->height * 4 );
 		memcpy(grid->heightLodError, copyFrom, grid->height * 4);
 		ri.Free(copyFrom);
 
 		copyFrom = grid->indexes;
-		grid->indexes = ri.Hunk_Alloc(grid->numIndexes * sizeof(glIndex_t), h_low);
+		grid->indexes = ri.RegistrationAlloc(grid->numIndexes * sizeof(glIndex_t) );
 		memcpy(grid->indexes, copyFrom, grid->numIndexes * sizeof(glIndex_t));
 		ri.Free(copyFrom);
 
 		copyFrom = grid->verts;
-		grid->verts = ri.Hunk_Alloc(grid->numVerts * sizeof(srfVert_t), h_low);
+		grid->verts = ri.RegistrationAlloc(grid->numVerts * sizeof(srfVert_t) );
 		memcpy(grid->verts, copyFrom, grid->numVerts * sizeof(srfVert_t));
 		ri.Free(copyFrom);
 	}
@@ -1741,13 +1741,13 @@ static	void R_LoadSurfaces( const lump_t *surfs, const lump_t *verts, const lump
 	if ( indexLump->filelen % sizeof(*indexes))
 		ri.Terminate( TERM_CLIENT_DROP, "LoadMap: funny lump size in %s",s_worldData.name);
 
-	out = ri.Hunk_Alloc ( count * sizeof(*out), h_low );
+	out = ri.RegistrationAlloc( count * sizeof(*out) );
 
 	s_worldData.surfaces = out;
 	s_worldData.numsurfaces = count;
-	s_worldData.surfacesViewCount = ri.Hunk_Alloc ( count * sizeof(*s_worldData.surfacesViewCount), h_low );
-	s_worldData.surfacesDlightBits = ri.Hunk_Alloc ( count * sizeof(*s_worldData.surfacesDlightBits), h_low );
-	s_worldData.surfacesPshadowBits = ri.Hunk_Alloc ( count * sizeof(*s_worldData.surfacesPshadowBits), h_low );
+	s_worldData.surfacesViewCount = ri.RegistrationAlloc( count * sizeof(*s_worldData.surfacesViewCount) );
+	s_worldData.surfacesDlightBits = ri.RegistrationAlloc( count * sizeof(*s_worldData.surfacesDlightBits) );
+	s_worldData.surfacesPshadowBits = ri.RegistrationAlloc( count * sizeof(*s_worldData.surfacesPshadowBits) );
 
 	// load hdr vertex colors
 	if (r_hdr->integer)
@@ -1776,16 +1776,16 @@ static	void R_LoadSurfaces( const lump_t *surfs, const lump_t *verts, const lump
 	for ( i = 0 ; i < count ; i++, in++, out++ ) {
 		switch ( LittleLong( in->surfaceType ) ) {
 			case MST_PATCH:
-				out->data = ri.Hunk_Alloc( sizeof(srfBspSurface_t), h_low);
+				out->data = ri.RegistrationAlloc( sizeof(srfBspSurface_t) );
 				break;
 			case MST_TRIANGLE_SOUP:
-				out->data = ri.Hunk_Alloc( sizeof(srfBspSurface_t), h_low);
+				out->data = ri.RegistrationAlloc( sizeof(srfBspSurface_t) );
 				break;
 			case MST_PLANAR:
-				out->data = ri.Hunk_Alloc( sizeof(srfBspSurface_t), h_low);
+				out->data = ri.RegistrationAlloc( sizeof(srfBspSurface_t) );
 				break;
 			case MST_FLARE:
-				out->data = ri.Hunk_Alloc( sizeof(srfFlare_t), h_low);
+				out->data = ri.RegistrationAlloc( sizeof(srfFlare_t) );
 				break;
 			default:
 				break;
@@ -1854,7 +1854,7 @@ static	void R_LoadSubmodels( const lump_t *l ) {
 	count = l->filelen / sizeof(*in);
 
 	s_worldData.numBModels = count;
-	s_worldData.bmodels = out = ri.Hunk_Alloc( count * sizeof(*out), h_low );
+	s_worldData.bmodels = out = ri.RegistrationAlloc( count * sizeof(*out) );
 
 	for ( i=0 ; i<count ; i++, in++, out++ ) {
 		model_t *model;
@@ -1924,7 +1924,7 @@ static	void R_LoadNodesAndLeafs (const lump_t *nodeLump, const lump_t *leafLump)
 	numNodes = nodeLump->filelen / sizeof(dnode_t);
 	numLeafs = leafLump->filelen / sizeof(dleaf_t);
 
-	out = ri.Hunk_Alloc ( (numNodes + numLeafs) * sizeof(*out), h_low);
+	out = ri.RegistrationAlloc( (numNodes + numLeafs) * sizeof(*out) );
 
 	s_worldData.nodes = out;
 	s_worldData.numnodes = numNodes + numLeafs;
@@ -1994,7 +1994,7 @@ static	void R_LoadShaders( const lump_t *l ) {
 	if (l->filelen % sizeof(*in))
 		ri.Terminate( TERM_CLIENT_DROP, "LoadMap: funny lump size in %s",s_worldData.name);
 	count = l->filelen / sizeof(*in);
-	out = ri.Hunk_Alloc ( count*sizeof(*out), h_low );
+	out = ri.RegistrationAlloc( count*sizeof(*out) );
 
 	s_worldData.shaders = out;
 	s_worldData.numShaders = count;
@@ -2023,7 +2023,7 @@ static	void R_LoadMarksurfaces (const lump_t *l)
 	if (l->filelen % sizeof(*in))
 		ri.Terminate( TERM_CLIENT_DROP, "LoadMap: funny lump size in %s",s_worldData.name);
 	count = l->filelen / sizeof(*in);
-	out = ri.Hunk_Alloc ( count*sizeof(*out), h_low);
+	out = ri.RegistrationAlloc( count*sizeof(*out) );
 
 	s_worldData.marksurfaces = out;
 	s_worldData.nummarksurfaces = count;
@@ -2052,7 +2052,7 @@ static	void R_LoadPlanes( const lump_t *l ) {
 	if (l->filelen % sizeof(*in))
 		ri.Terminate( TERM_CLIENT_DROP, "LoadMap: funny lump size in %s",s_worldData.name);
 	count = l->filelen / sizeof(*in);
-	out = ri.Hunk_Alloc ( count*2*sizeof(*out), h_low);
+	out = ri.RegistrationAlloc( count*2*sizeof(*out) );
 
 	s_worldData.planes = out;
 	s_worldData.numplanes = count;
@@ -2099,7 +2099,7 @@ static	void R_LoadFogs( const lump_t *l, const lump_t *brushesLump, const lump_t
 
 	// create fog structures for them
 	s_worldData.numfogs = count + 1;
-	s_worldData.fogs = ri.Hunk_Alloc ( s_worldData.numfogs*sizeof(*out), h_low);
+	s_worldData.fogs = ri.RegistrationAlloc( s_worldData.numfogs*sizeof(*out) );
 	out = s_worldData.fogs + 1;
 
 	if ( !count ) {
@@ -2230,7 +2230,7 @@ static void R_LoadLightGrid( const lump_t *l ) {
 		return;
 	}
 
-	w->lightGridData = ri.Hunk_Alloc( l->filelen, h_low );
+	w->lightGridData = ri.RegistrationAlloc( l->filelen );
 	memcpy( w->lightGridData, (void *)(fileBase + l->fileofs), l->filelen );
 
 	// deal with overbright bits
@@ -2257,7 +2257,7 @@ static void R_LoadLightGrid( const lump_t *l ) {
 			if (size != sizeof(float) * 6 * numGridPoints)
 				ri.Terminate( TERM_CLIENT_DROP, "Bad size for %s (%i, expected %i)!", filename, size, (int)(sizeof(float)) * 6 * numGridPoints);
 
-			w->lightGrid16 = ri.Hunk_Alloc(sizeof(w->lightGrid16) * 6 * numGridPoints, h_low);
+			w->lightGrid16 = ri.RegistrationAlloc(sizeof(w->lightGrid16) * 6 * numGridPoints );
 
 			for (i = 0; i < numGridPoints ; i++)
 			{
@@ -2283,7 +2283,7 @@ static void R_LoadLightGrid( const lump_t *l ) {
 		else if (0)
 		{
 			// promote 8-bit lightgrid to 16-bit
-			w->lightGrid16 = ri.Hunk_Alloc(sizeof(w->lightGrid16) * 6 * numGridPoints, h_low);
+			w->lightGrid16 = ri.RegistrationAlloc(sizeof(w->lightGrid16) * 6 * numGridPoints );
 
 			for (i = 0; i < numGridPoints; i++)
 			{
@@ -2321,7 +2321,7 @@ static void R_LoadEntities( const lump_t *l ) {
 	p = (const char *)(fileBase + l->fileofs);
 
 	// store for reference by the cgame
-	w->entityString = ri.Hunk_Alloc( l->filelen + 1, h_low );
+	w->entityString = ri.RegistrationAlloc( l->filelen + 1 );
 	strcpy( w->entityString, p );
 	w->entityParsePoint = w->entityString;
 
@@ -2532,7 +2532,7 @@ static void R_LoadEnvironmentJson(const char *baseName)
 	}
 
 	tr.numCubemaps = JSON_ArrayGetIndex(cubemapArrayJson, bufferEnd, NULL, 0);
-	tr.cubemaps = ri.Hunk_Alloc(tr.numCubemaps * sizeof(*tr.cubemaps), h_low);
+	tr.cubemaps = ri.RegistrationAlloc(tr.numCubemaps * sizeof(*tr.cubemaps) );
 	memset(tr.cubemaps, 0, tr.numCubemaps * sizeof(*tr.cubemaps));
 
 	for (i = 0; i < tr.numCubemaps; i++)
@@ -2583,7 +2583,7 @@ static void R_LoadCubemapEntities(char *cubemapEntityName)
 		return;
 
 	tr.numCubemaps = numCubemaps;
-	tr.cubemaps = ri.Hunk_Alloc(tr.numCubemaps * sizeof(*tr.cubemaps), h_low);
+	tr.cubemaps = ri.RegistrationAlloc(tr.numCubemaps * sizeof(*tr.cubemaps) );
 	memset(tr.cubemaps, 0, tr.numCubemaps * sizeof(*tr.cubemaps));
 
 	numCubemaps = 0;
@@ -2814,7 +2814,7 @@ void RE_LoadWorldMap( const mapFile_t *bsp, int worldIndex ) {
 	Q_strncpyz( s_worldData.baseName, COM_SkipPath( s_worldData.name ), sizeof( s_worldData.name ) );
 	COM_StripExtension(s_worldData.baseName, s_worldData.baseName, sizeof(s_worldData.baseName));
 
-	startMarker = ri.Hunk_Alloc(0, h_low);
+	startMarker = ri.RegistrationAlloc(0 );
 	c_gridVerts = 0;
 
 	header = (dheader_t *)buffer.b;
@@ -3057,7 +3057,7 @@ void RE_LoadWorldMap( const mapFile_t *bsp, int worldIndex ) {
 		}
 	}
 
-	s_worldData.dataSize = (byte *)ri.Hunk_Alloc(0, h_low) - startMarker;
+	s_worldData.dataSize = (byte *)ri.RegistrationAlloc(0 ) - startMarker;
 
 	// only set tr.world now that we know the entire level has loaded properly
 	tr.world = &s_worldData;

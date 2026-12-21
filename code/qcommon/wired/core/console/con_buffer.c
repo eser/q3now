@@ -43,7 +43,7 @@ void Con_MarkClose( void );
 qboolean Con_IsMarkActive( void );
 qboolean Con_MarkCellIsSelected( int row, int col );
 
-/* Console state lives in a persistent arena so it survives Hunk_ClearLevel().
+/* Console state lives in a persistent arena so it survives map changes.
    All code uses `con.field` — the macro expands to (*s_con).field which is
    an lvalue, so assignments (con.field = ...) compile correctly.           */
 static arena_t   *s_conArena = NULL;
@@ -338,7 +338,7 @@ void Con_Init( void )
 {
 	/* Allocate console state from the persistent arena if not already done.
 	   May have been lazily allocated by CL_ConsolePrint before this call.
-	   The arena survives Hunk_ClearLevel() so text and scroll position are
+	   The arena survives map changes so text and scroll position are
 	   preserved across map transitions.  On re-entry (renderer restart),
 	   the arena already exists — just re-init cvars and commands below. */
 	if ( !s_conArena ) {

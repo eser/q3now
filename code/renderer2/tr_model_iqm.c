@@ -641,7 +641,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 	}
 
 	mod->type = MOD_IQM;
-	iqmData = (iqmData_t *)ri.Hunk_Alloc( size, h_low );
+	iqmData = (iqmData_t *)ri.RegistrationAlloc( size );
 	mod->modelData = iqmData;
 
 	// fill header
@@ -1037,7 +1037,7 @@ qboolean R_LoadIQM( model_t *mod, void *buffer, int filesize, const char *mod_na
 		srfIQModel_t *surf;
 
 		iqmData->numVaoSurfaces = iqmData->num_surfaces;
-		iqmData->vaoSurfaces = ri.Hunk_Alloc(sizeof(*iqmData->vaoSurfaces) * iqmData->numVaoSurfaces, h_low);
+		iqmData->vaoSurfaces = ri.RegistrationAlloc(sizeof(*iqmData->vaoSurfaces) * iqmData->numVaoSurfaces );
 
 		vaoSurf = iqmData->vaoSurfaces;
 		surf = iqmData->surfaces;

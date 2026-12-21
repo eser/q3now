@@ -47,7 +47,7 @@ function(require_before_after source_text marker first second label)
   require_before("${scoped_source}" "${first}" "${second}" "${label}")
 endfunction()
 
-require_in("${public_source}" "REF_API_VERSION\t\t38" "versioned append-only ABI")
+require_in("${public_source}" "REF_API_VERSION\t\t39" "versioned append-only ABI")
 require_in("${public_source}" "MAX_RENDER_APP_WORLDS       4" "bounded app world range")
 require_in("${public_source}" "RENDER_DISTANT_WORLD_BASE   MAX_RENDER_APP_WORLDS" "paired distant-world range")
 require_in("${public_source}" "MAX_RENDER_WORLDS           ( MAX_RENDER_APP_WORLDS * 2 )" "non-aliasing world-slot capacity")
@@ -68,13 +68,13 @@ endforeach()
 
 # Persistent BSP/patch/VBO metadata is owned by the app's Level arena. Temporary
 # upload scratch may continue to use Hunk_AllocateTempMemory, but a process-wide
-# persistent Hunk_Alloc would survive a targeted world unload and is forbidden.
+# registration would survive a targeted world unload and is forbidden.
 require_in("${world_source}" "R_WorldLevelAlloc(" "BSP world allocation cutover")
 require_in("${curve_source}" "R_WorldLevelAlloc( size )" "patch-grid allocation cutover")
 require_in("${vbo_source}" "R_WorldLevelAlloc(" "VBO metadata allocation cutover")
-reject_in("${world_source}" "ri.Hunk_Alloc(" "persistent BSP Hunk allocation")
-reject_in("${curve_source}" "ri.Hunk_Alloc(" "persistent patch-grid Hunk allocation")
-reject_in("${vbo_source}" "ri.Hunk_Alloc(" "persistent VBO Hunk allocation")
+reject_in("${world_source}" "ri.RegistrationAlloc(" "shared BSP registration")
+reject_in("${curve_source}" "ri.RegistrationAlloc(" "shared patch-grid registration")
+reject_in("${vbo_source}" "ri.RegistrationAlloc(" "shared VBO registration")
 
 # A targeted unload first quiesces and retires GPU-owned state, then invalidates
 # CPU slot metadata. Idempotent empty-slot handling prevents a second destroy.
@@ -84,6 +84,23 @@ require_before_after("${world_source}" "qboolean R_UnloadWorldSlot( int worldInd
 require_in("${vbo_source}" "if ( vk.active ) vk_wait_idle();" "GPU quiescence before buffer destroy")
 require_before_after("${vbo_source}" "void VBO_UnloadWorld( int worldIndex )" "if ( vk.active ) vk_wait_idle();" "Ral_DestroyBuffer( slot->gpu );" "quiescence before RAL buffer destroy")
 require_before_after("${vbo_source}" "void VBO_UnloadWorld( int worldIndex )" "Ral_DestroyBuffer( slot->gpu );" "memset( slot, 0" "single destroy before slot invalidation")
+
+# The final resident world and full shutdown both retire registrations only
+# after the renderer has released GPU children and their host pointers.
+file(READ "${SOURCE_ROOT}/code/qcommon/common.c" common_source)
+file(READ "${SOURCE_ROOT}/code/qcommon/vm.c" vm_source)
+file(READ "${SOURCE_ROOT}/code/server/sv_init.c" server_source)
+file(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_image.c" image_source)
+foreach(owner IN ITEMS client_source common_source server_source vm_source public_source)
+  foreach(retired IN ITEMS Hunk_ClearLevel Hunk_ClearToMark Hunk_SetMark Hunk_AllocDebug "Hunk_Alloc(")
+    reject_in("${${owner}}" "${retired}" "${owner} permanent hunk dependency")
+  endforeach()
+endforeach()
+require_in("${vm_source}" "Arena_Alloc( vm->vmArena, sizeof( *sym )" "VM-owned debug symbols")
+require_in("${client_source}" "rimp.RegistrationAlloc = wired_registration_alloc;" "registration allocator")
+require_before_after("${client_source}" "void CL_ShutdownLevel( void )" "re.Shutdown( REF_LEVEL_ONLY );" "wired_release_registrations();" "retire final world before registrations")
+require_before_after("${client_source}" "static void CL_ShutdownRef( refShutdownCode_t code ) {" "re.Shutdown( code );" "wired_release_registrations();" "release renderer before registrations")
+require_before_after("${image_source}" "void R_DeleteTextures" "memset( vk.tess[i].bindless_slot_image" "vk_ral_unregister_image( img );" "forget command buffer image roles before retiring images")
 
 # Client map backing storage may be freed only after the renderer relinquishes
 # every borrowed pointer. Shared global renderer teardown is reserved for the

@@ -13,7 +13,7 @@
 LOG_DECLARE_CHANNEL( ch_server, "server" );
 
 // Active per-server map metadata. Points into maps_list[] (owned by
-// Maps_Arena), so survives Hunk_ClearLevel and remains valid for the
+// Maps_Arena), so survives level teardown and remains valid for the
 // whole match. NULL between matches.
 static const map_meta_t *sv_currentMeta = NULL;
 
@@ -471,7 +471,7 @@ void SV_SpawnServer_Tick( void ) {
 		 * server level is still live. All map consumers have stopped. */
 		CM_ClearMap();
 		Level_Reset( &svs.memory );
-		Hunk_ClearLevel(); /* legacy Level allocations; retired incrementally */
+		Com_Log( SEV_DEBUG, LOG_CH(ch_server), "Server level retired\n" );
 
 		Cvar_CheckRange( com_timescale, "0.001", NULL, CV_FLOAT );
 
@@ -763,8 +763,6 @@ void SV_SpawnServer_Tick( void ) {
 		sv.state = SS_GAME;
 
 		SV_Heartbeat_f();
-
-		Hunk_SetMark();
 
 		Com_Log( SEV_INFO, LOG_CH(ch_server), "-----------------------------------\n" );
 
