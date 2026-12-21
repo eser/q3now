@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 import assert from "node:assert/strict";
+import { createCanvasBackpressure } from "../code/render/ral/backends/webgpu/ral_webgpu_canvas_pacing.mjs";
 import {
   RAL_WEBGPU_BROWSER_HOST_SCHEMA_VERSION,
   RalWebGpuBrowserHostError,
@@ -32,6 +33,26 @@ import {
   assert.equal(step(100), false);
   assert.equal(step(4, true), false);
   assert.equal(step(16), false);
+}
+
+// Recreating the canvas must discard any paired-refresh history.
+{
+  let now = 100;
+  const canvas = createCanvasBackpressure(() => now);
+  canvas.hold(false);
+  for (let i = 0; i < 6; ++i) {
+    now += 16;
+    canvas.hold(false);
+    now += 4;
+    canvas.hold(true);
+  }
+  now += 16;
+  assert.equal(canvas.hold(false), true);
+  canvas.reset();
+  now += 4;
+  canvas.hold(true);
+  now += 16;
+  assert.equal(canvas.hold(false), false);
 }
 
 const deferred = () => {

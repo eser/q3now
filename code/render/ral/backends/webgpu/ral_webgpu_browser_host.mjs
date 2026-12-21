@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+import { createCanvasBackpressure } from "./ral_webgpu_canvas_pacing.mjs";
+export { createCanvasPacing } from "./ral_webgpu_canvas_pacing.mjs";
 import { createRalWebGpuLensOracle } from "./ral_webgpu_lens.mjs";
 
 export const RAL_WEBGPU_BROWSER_HOST_SCHEMA_VERSION = 2;
@@ -41,44 +43,11 @@ function normalizedAdapterInfo(info = {}) {
     device: text(info.device), description: text(info.description) });
 }
 
-// Some compositors deliver refreshes in pairs. If a short interval repeatedly
-// overlaps pending GPU work after a long gap, use completion of the first
-// draw in each pair as backpressure. Never sleep or wait on the JS thread.
-export function createCanvasPacing() {
-  const threshold = 6;
-  let last = 0, gap = 0, bursts = 0, paired = false;
-  return (now, pending) => {
-    const elapsed = now - last;
-    last = now;
-    if (elapsed <= 0 || elapsed > 50) {
-      bursts = gap = 0;
-      paired = false;
-      return false;
-    }
-    // Enter only on repeated contention. Allow smaller differences once
-    // paced, then restore full overlap when the refresh cadence stabilizes.
-    const similar = Math.max(gap, elapsed) < 1.5 * Math.min(gap, elapsed);
-    if (paired) {
-      // Require a sustained recovery. A single balanced pair is common
-      // when the browser is also processing input or readback callbacks.
-      bursts = similar ? bursts - 1 : threshold;
-      if (!bursts) paired = false;
-    } else if (gap > 2 * elapsed && pending) {
-      paired = ++bursts === threshold;
-    } else if (similar || elapsed < gap) {
-      bursts = 0;
-    }
-    const hold = paired && !pending && elapsed > gap;
-    gap = elapsed;
-    return hold;
-  };
-}
-
 export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRatio = () => 1,
     frameProbe, framesInFlight = 1 } = {}) {
   if (framesInFlight !== 1 && framesInFlight !== 2) throw new RangeError("invalid WebGPU frame limit");
   const canvasFences = new Set();
-  const paceCanvas = createCanvasPacing();
+  const canvasPacing = createCanvasBackpressure();
   let generation = 0;
   let nextHandle = 1;
   let status = "idle";
@@ -881,7 +850,7 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
         }).finally(() => canvasFences.delete(fence));
         canvasFences.add(fence);
         frameProbe?.canvasDepth?.(canvasFences.size);
-        if (overlap && !paceCanvas(performance.now(), !!previous)) recyclable = previous;
+        if (overlap && !canvasPacing.hold(!!previous)) recyclable = previous;
       }
       lastSubmission = Promise.all([validation, recyclable]).then(async ([error]) => {
         if (error) throw error;
@@ -923,7 +892,7 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       pendingCanvasCapture = null;
       lastSubmission = null;
       canvasFences.clear();
-      paceCanvas(0, false);
+      canvasPacing.reset();
       canvasContext?.unconfigure?.(); canvasDepthTexture?.destroy?.();
       canvasDepthTexture = null; configured = null;
       canvasFrames.clear();
