@@ -200,6 +200,8 @@ void CG_SpawnEffect( vec3_t org ) {
 	re->reType = RT_MODEL;
 	re->shaderTime.f =cg.time / 1000.0f;
 
+	// The fading teleport shell surrounds the player and transmits light.
+	re->renderfx |= RF_NOSHADOW;
 	re->customShader = cgs.media.teleportEffectShader;
 	re->hModel = cgs.media.teleportEffectModel;
 	AxisClear( re->axis );
