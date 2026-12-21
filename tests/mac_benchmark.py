@@ -2,16 +2,17 @@
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 """Private macOS SDL to display measurement. Run from the Ninja build."""
 
+import argparse
+import hashlib
 import csv
 import os
 import statistics
 import subprocess
-import sys
 import time
 from pathlib import Path
 
 from lib.presentation_motion import aim_fire_schedule, schedule
-from metal_ac_trial import run_on_ac
+from metal_ac_trial import on_ac
 
 BIN = Path("task280").resolve()
 POLICY = ["0000", "1000", "1100", "1110", "1111"]
@@ -55,7 +56,16 @@ def actions(seconds, rates):
         yield offset + ms, {"move": dx, "down": 100, "up": 101}[kind]
 
 
-def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False):
+def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False, profile="background"):
+    folder = folder.resolve()
+    if profile not in ("foreground", "background"):
+        raise ValueError(profile)
+    hidden = profile == "background"
+    env = os.environ.copy()
+    env.pop("WIRED_TEST_HIDDEN", None)
+    env.pop("SDL_MAC_BACKGROUND_APP", None)
+    if hidden:
+        env.update(WIRED_TEST_HIDDEN="1", SDL_MAC_BACKGROUND_APP="1")
     base = folder / "home/base"
     base.mkdir(parents=True)
     for name in ("materials", "pax01.sw3z"):
@@ -105,7 +115,8 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False)
         "r_fullscreen": 0,
         "r_swapInterval": 0,
         "r_renderScale": 0,
-        "com_automated": 0,
+        "com_automated": int(hidden),
+        "com_maxfpsUnfocused": 0,
         "in_mouse": 1,
         "sv_cheats": 1,
         "sv_pure": 0,
@@ -120,17 +131,17 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False)
         "r_shadowCasterCull": 1,
         "r_shadowModels": 0,
     }
-    os.environ.pop("WIRED_TEST_TWO_IMAGES", None)
+    env.pop("WIRED_TEST_TWO_IMAGES", None)
     split = int(async_mode in (-2, -3))
     if async_mode in (-1, -2):
-        os.environ["WIRED_TEST_TWO_IMAGES"] = "1"
+        env["WIRED_TEST_TWO_IMAGES"] = "1"
         async_mode = 0
     elif async_mode == -3:
         async_mode = 0
     if api == "vulkan":
         opts.update(r_asyncPresent=async_mode, r_vkSplitPresent=split, r_presentHz=0)
     args = (
-        [BIN / "wired.arm64"]
+        [BIN / "wired-probe.arm64"]
         + [x for k, v in opts.items() for x in ("+set", k, str(v))]
         + ["+exec", "trial.cfg"]
     )
@@ -139,6 +150,7 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False)
         subprocess.Popen(
             args,
             cwd=folder,
+            env=env,
             stdout=log,
             stderr=subprocess.STDOUT,
             stdin=subprocess.DEVNULL,
@@ -146,7 +158,7 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False)
     ):
         try:
             time.sleep(1.4)
-            if proc.poll() is None:
+            if not hidden and proc.poll() is None:
                 subprocess.run(
                     [
                         "osascript",
@@ -202,97 +214,151 @@ def matrix(phase):
         raise ValueError(phase)
 
 
-if __name__ == "__main__":
-    if sys.argv[1] == "one":
-        _, _, folder, api, flags, seconds, cap, rates, mode, trace = sys.argv
-        run(
-            Path(folder),
-            api,
-            flags,
-            int(seconds),
-            int(cap),
-            int(rates),
-            int(mode),
-            int(trace),
-        )
-    else:
-        from mac_results import report
+def gains(before, after):
+    # Do not reward lower thread time bought with worse throughput or tails.
+    if after["fps"] < before["fps"] * 0.99 or after["p99"] > before["p99"] * 1.03:
+        return set()
+    metrics = set()
+    if after["fps"] >= before["fps"] * 1.05:
+        metrics.add("fps")
+    if after["p99"] <= before["p99"] * 0.90:
+        metrics.add("p99")
+    if 0 < after["cpu_ms"] <= before["cpu_ms"] * 0.90:
+        metrics.add("cpu_ms")
+    return metrics
 
-        phase, label = sys.argv[1:]
-        if not label or Path(label).name != label or label == "..":
-            raise ValueError("Use a new run name under task280")
-        first = int(os.getenv("WIRED_TEST_FIRST", "0"))
-        if first and (phase != "matched" or not 0 < first < 4):
-            raise ValueError("Resume only a matched ABBA run")
-        for n, (api, i, seconds, cap, rates) in enumerate(matrix(phase)):
-            if n < first:
-                continue
-            path = BIN / label / f"{n:02}-{api}-{POLICY[i]}-{cap}"
-            if (path / "summary.json").exists():
-                raise FileExistsError("Use a fresh run label to avoid mixing builds")
-            path.parent.mkdir(exist_ok=True)
-            print(path, flush=True)
-            sensor = os.getenv("WIRED_TEST_SENSOR")
-            if os.getenv("WIRED_TEST_QUIET") == "1":
-                wait_for_quiet_host(sensor, path.with_suffix(".preflight"))
-            monitor = None
-            if sensor:
-                with path.with_suffix(".csv").open("w") as out:
-                    monitor = subprocess.Popen(
-                        [sensor, str(seconds + 60)],
-                        stdout=out,
-                        stderr=subprocess.DEVNULL,
-                    )
-            try:
-                run_on_ac(
-                    [
-                        sys.executable,
-                        "-B",
-                        __file__,
-                        "one",
-                        str(path),
-                        api,
-                        POLICY[i],
-                        str(seconds),
-                        str(cap),
-                        str(rates),
-                        str(mode_for_trial(phase, n)),
-                        str(int(phase == "gpu")),
-                    ],
-                    path.with_suffix(".power"),
+
+def binary_id(api):
+    digest = hashlib.sha256()
+    for name in ("wired-probe.arm64", f"wired_{api}_arm64.dylib"):
+        digest.update((BIN / name).read_bytes())
+    return digest.hexdigest()
+
+
+def check_gain(baseline, candidate, api):
+    from mac_frequency import match, windows
+    from mac_results import stats
+
+    groups = []
+    for label in (baseline, candidate):
+        for i in range(2):
+            trial = BIN / label / f"{i:02}-{api}-1111-250"
+            if label == candidate and trial.with_suffix(".build").read_text() != binary_id(api):
+                raise ValueError("Re-screen the current build")
+            if "TASK280 profile=background" not in (trial / "client.log").read_text(errors="replace"):
+                raise ValueError("Expected a hidden screening run")
+            groups.append([x for x in windows(trial, 15) if 0 <= x["cpu"] <= 20])
+    pairs = list(match(groups))
+    if len(pairs) < 5:
+        raise ValueError("Need five matched low-load seconds per trial")
+    metrics = []
+    for group in zip(*pairs):
+        frame = stats([t for w in group for t in w["frame"]])
+        metrics.append(dict(fps=1000/frame["mean"], p99=frame["p99"],
+                            cpu_ms=statistics.mean(t for w in group for t in w["cpu_ms"])))
+    print("Matched seconds", len(pairs), metrics, flush=True)
+    if not (gains(metrics[0], metrics[2]) & gains(metrics[1], metrics[3])):
+        raise ValueError("No repeatable gain, keeping Wired in the background")
+
+
+def trials(args):
+    if args.profile == "foreground":
+        if args.phase != "screen" or not args.compare:
+            raise ValueError("Foreground requires screen --compare BASE CANDIDATE")
+        try:
+            check_gain(*args.compare, args.api)
+        except ValueError as error:
+            print(error, flush=True)
+            return []
+        return [(args.api, 4, 15, 250, 0)]
+    if args.compare:
+        raise ValueError("Use --compare with foreground")
+    if args.phase == "screen":
+        return [(args.api, 4, 15, 250, 0)] * 2
+    return matrix(args.phase)
+
+
+def main():
+    from mac_results import report
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase")
+    parser.add_argument("label")
+    parser.add_argument("--profile", choices=["background", "foreground"], default="background")
+    parser.add_argument("--api", choices=APIS, default="metal")
+    parser.add_argument("--compare", nargs=2, metavar=("BASE", "CANDIDATE"))
+    args = parser.parse_args()
+    phase, label = args.phase, args.label
+    if not label or Path(label).name != label or label == "..":
+        raise ValueError("Use a new run name under task280")
+    first = int(os.getenv("WIRED_TEST_FIRST", "0"))
+    if first and (phase != "matched" or not 0 < first < 4):
+        raise ValueError("Resume only a matched ABBA run")
+    for n, (api, i, seconds, cap, rates) in enumerate(trials(args)):
+        if n < first:
+            continue
+        path = BIN / label / f"{n:02}-{api}-{POLICY[i]}-{cap}"
+        if (path / "summary.json").exists():
+            raise FileExistsError("Use a fresh run label to avoid mixing builds")
+        path.parent.mkdir(exist_ok=True)
+        print(path, flush=True)
+        sensor = os.getenv("WIRED_TEST_SENSOR")
+        if phase == "screen":
+            sensor = sensor or "./lens-review/drawABBA/system"
+            if path.exists():
+                raise FileExistsError(path)
+            path.with_suffix(".build").write_text(binary_id(api))
+        if os.getenv("WIRED_TEST_QUIET") == "1":
+            wait_for_quiet_host(sensor, path.with_suffix(".preflight"))
+        monitor = None
+        if sensor:
+            with path.with_suffix(".csv").open("w") as out:
+                monitor = subprocess.Popen(
+                    [sensor, str(seconds + 60)],
+                    stdout=out,
+                    stderr=subprocess.DEVNULL,
                 )
-            finally:
-                if monitor:
-                    monitor.terminate()
-                    monitor.wait()
-            if monitor and not path.with_suffix(".csv").stat().st_size:
-                raise RuntimeError("Missing sensor data")
-            result = report(path, seconds)
-            has_passes = "METAL_PASS world " in (path / "client.log").read_text(
-                errors="replace"
+        try:
+            with on_ac(path.with_suffix(".power")):
+                run(path, api, POLICY[i], seconds, cap, rates,
+                    mode_for_trial(phase, n), phase == "gpu", args.profile)
+        finally:
+            if monitor:
+                monitor.terminate()
+                monitor.wait()
+        if monitor and not path.with_suffix(".csv").stat().st_size:
+            raise RuntimeError("Missing sensor data")
+        result = report(path, seconds)
+        has_passes = "METAL_PASS world " in (path / "client.log").read_text(
+            errors="replace"
+        )
+        if has_passes != (phase == "passes"):
+            raise RuntimeError(
+                "Rebuild private probe with WIRED_TEST_PASSES=1 only for passes"
             )
-            if has_passes != (phase == "passes"):
-                raise RuntimeError(
-                    "Rebuild private probe with WIRED_TEST_PASSES=1 only for passes"
-                )
-            if (
-                api == "vulkan"
-                and phase == "matched"
-                and "TASK280 images=3 requested=0 split=0" not in result["meta"]
-            ):
-                raise RuntimeError("Unexpected swapchain or split submission")
-            if phase == "guard":
-                expected = f"TASK280 images={2 + n} requested=1 split={n}"
-                if expected not in result["meta"]:
-                    raise RuntimeError(f"Expected {expected}, saw {result['meta']}")
-            print(result, flush=True)
-            if (
-                result["weapons"].keys() != {2}
-                or result["releases"] != result["press"]["scheduled"]
-            ):
-                raise RuntimeError("Weapon changed or missing button release")
-            if not result["eligible"]:
-                print(
-                    "Rejected for target validation: insufficient unique display coverage",
-                    flush=True,
-                )
+        if (
+            api == "vulkan"
+            and phase == "matched"
+            and "TASK280 images=3 requested=0 split=0" not in result["meta"]
+        ):
+            raise RuntimeError("Unexpected swapchain or split submission")
+        if phase == "guard":
+            expected = f"TASK280 images={2 + n} requested=1 split={n}"
+            if expected not in result["meta"]:
+                raise RuntimeError(f"Expected {expected}, saw {result['meta']}")
+        print(result, flush=True)
+        if result["profile"] != args.profile or set(result["weapons"]) != {2}:
+            raise RuntimeError("Wrong profile or weapon")
+        if args.profile == "background":
+            continue
+        if result["releases"] != result["press"]["scheduled"]:
+            raise RuntimeError("Missing button release")
+        if not result["eligible"]:
+            print(
+                "Rejected for target validation: insufficient unique display coverage",
+                flush=True,
+            )
+
+
+if __name__ == "__main__":
+    main()

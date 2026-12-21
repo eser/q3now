@@ -73,7 +73,13 @@ static void wired_finish_probe(void) {
 	fclose(out);
 }
 
-static void wired_trial(wired_ral_frame_t *f, int focused) {
+extern SDL_Window *SDL_window;
+
+int wired_synthetic(unsigned device) {
+	return producer && device >= 10000 && device - 10000 < count && getenv("WIRED_TEST_HIDDEN");
+}
+
+static void wired_trial(wired_ral_frame_t *f, int focused, int ready) {
 	if (!start && Cvar_VariableIntegerValue("wired_trial")) {
 		FILE *in = fopen("schedule.txt","r");
 		if (!in) abort();
@@ -86,6 +92,7 @@ static void wired_trial(wired_ral_frame_t *f, int focused) {
 			Cvar_VariableIntegerValue("cl_inputWake"),Cvar_VariableIntegerValue("cl_motionPacing"),
 			Cvar_VariableIntegerValue("cl_inputWakeSpread"),Cvar_VariableIntegerValue("com_maxfps"),
 			Cvar_VariableIntegerValue("cg_drawHUD"),Cvar_VariableIntegerValue("cg_drawGun"));
+		if (getenv("WIRED_TEST_HIDDEN")) fprintf(stderr,"TASK280 profile=background\n");
 		start = wired_now()+500000000;
 		refill = start;
 		producer = SDL_CreateThread(wired_produce,"aim",NULL);
@@ -94,8 +101,13 @@ static void wired_trial(wired_ral_frame_t *f, int focused) {
 	if (used == ARRAY_LEN(frames)) abort();
 	wired_tick_t a = wired_now(), s = SDL_GetTicksNS(), b = wired_now();
 	const usercmd_t *cmd = &clientActiveApp->cl.cmds[clientActiveApp->cl.cmdNumber & CMD_MASK];
+	// Preserve actual foreground evidence. A hidden sample has its own tag.
+	const SDL_WindowFlags flags = SDL_window ? SDL_GetWindowFlags(SDL_window) : 0;
+	const int state = !ready ? 0 : getenv("WIRED_TEST_HIDDEN")
+		? ((flags & SDL_WINDOW_HIDDEN) && !(flags & SDL_WINDOW_INPUT_FOCUS) ? 2 : 0)
+		: focused;
 	wired_tick_t row[] = {f->id, a, s, b, motion, press, f->commandNs, f->submitNs,
-		f->presentNs, focused, f->limiterNs, f->inputNs, f->backlog+1, cmd->buttons, cmd->weapon, cmd->angles[1]};
+		f->presentNs, state, f->limiterNs, f->inputNs, f->backlog+1, cmd->buttons, cmd->weapon, cmd->angles[1]};
 	wired_tick_t stage[] = {f->id, f->slotBeginNs, f->slotEndNs, f->acquireBeginNs,
 		f->acquireEndNs, f->renderNs, cpu_cost};
 	memcpy(stages[used],stage,sizeof stage);
@@ -106,7 +118,7 @@ static void wired_trial(wired_ral_frame_t *f, int focused) {
 		Cbuf_ExecuteText(EXEC_APPEND,"cmd give ammo\n");
 		refill += 20000000000ULL;
 	}
-	if (!focused || b >= start + (wired_tick_t)Cvar_VariableIntegerValue("wired_trial")*1000000000+300000000) {
+	if (!state || b >= start + (wired_tick_t)Cvar_VariableIntegerValue("wired_trial")*1000000000+300000000) {
 		wired_finish_probe();
 		producer = NULL;
 		Cbuf_ExecuteText(EXEC_INSERT,"quit\n");

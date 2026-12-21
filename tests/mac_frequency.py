@@ -18,13 +18,17 @@ def windows(path, seconds):
         raise ValueError("AC not verified")
     samples = {}
     result = report(path, seconds, samples)
-    if (
-        not result["eligible"]
-        or set(result["weapons"]) != {2}
-        or result["releases"] != result["press"]["scheduled"]
+    if set(result["weapons"]) != {2} or (
+        result["profile"] == "foreground"
+        and (not result["eligible"] or result["releases"] != result["press"]["scheduled"])
     ):
         raise ValueError("Invalid input coverage")
     start = int((path / "events.txt").read_text().split()[0])
+    cpu_time = {}
+    if result["profile"] == "background":
+        cpu_time = {row[0]: row[6] / 1e6 for row in struct.iter_unpack(
+            "<7Q", (path / "stages.bin").read_bytes()
+        )}
     frames = iter(
         itertools.pairwise(
             struct.iter_unpack("<16Q", (path / "frames.bin").read_bytes())
@@ -48,12 +52,14 @@ def windows(path, seconds):
                 or temp <= 0
             ):
                 continue
-            frame, move, press = [], [], []
+            frame, move, press, costs = [], [], [], []
             while pair and pair[1][1] <= right:
                 f, g = pair
                 pair = next(frames, None)
                 if f[1] < left:
                     continue
+                if cpu_time:
+                    costs.append(cpu_time[f[0]])
                 frame.append((g[10] - f[10]) / 1e6)
                 for key, dest in [("move", move), ("press", press)]:
                     if (f[0], key) in samples:
@@ -66,6 +72,7 @@ def windows(path, seconds):
                     "state": state,
                     "minute": (left - start) // 60000000000,
                     "frame": frame,
+                    "cpu_ms": costs,
                     "move": move,
                     "press": press,
                 }

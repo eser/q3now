@@ -34,7 +34,11 @@ def report(path, seconds, samples=None):
     end = start + seconds * 10**9
     events = [tuple(map(int, s.split())) for s in lines[1:]]
     frames = list(struct.iter_unpack("<16Q", (path / "frames.bin").read_bytes()))
-    shown = {
+    log = (path / "client.log").read_text(errors="replace")
+    hidden = "TASK280 profile=background" in log
+    if hidden and "TASK280 activation=prohibited" not in log:
+        raise ValueError("Missing activation policy evidence")
+    shown = {} if hidden else {
         i: (serial, request, t)
         for i, serial, request, t in struct.iter_unpack(
             "<4Q", (path / "shown.bin").read_bytes()
@@ -45,11 +49,11 @@ def report(path, seconds, samples=None):
     if (
         failed
         or count != len(events)
+        or len(frames) < 3
         or frames[-1][1] < end
-        or not all(f[9] for f in frames)
+        or not all(f[9] == (2 if hidden else 1) for f in frames)
     ):
         raise ValueError("Interrupted replay or focus loss")
-    log = (path / "client.log").read_text(errors="replace")
     flags, cap = path.name.split("-")[-2:]
     expected = f"flags={flags} cap={cap} HUD=1 gun=1"
     if expected not in log or "212 2360 82 -45 0" not in log:
@@ -94,6 +98,8 @@ def report(path, seconds, samples=None):
         if cmd and submit >= cmd:
             stages["cmd_to_submit"].append((submit - cmd) / 1e6)
         counts["backlog_" + str(depth - 1)] += 1
+        if hidden:
+            continue
         if not (sample and sample <= cmd <= submit <= requested):
             counts["incomplete"] += 1
         elif i not in shown:
@@ -108,13 +114,14 @@ def report(path, seconds, samples=None):
                 valid[i] = t
                 stages["request_to_display"].append((t - request) / 1e6)
     delta = [(b - a) / 1e6 for a, b in itertools.pairwise(times)]
-    if len(times) < 2 or not valid:
+    if len(times) < 3 or (not hidden and not valid):
         raise ValueError("Missing frame or presentation evidence")
     shift = int(statistics.median(offsets))
     residual = stats([abs(v - shift) for v in offsets])["p99"]
     if residual > 100000 or any(v <= 0 for v in delta):
         raise ValueError("Unstable clocks or non-monotonic client timeline")
     result = {
+        "profile": "background" if hidden else "foreground",
         "stages": {k: stats(v) for k, v in stages.items()},
         "meta": re.findall(r"TASK280 [^\n]+", log),
         "fps": round(1000 / statistics.fmean(delta), 3),
@@ -130,6 +137,41 @@ def report(path, seconds, samples=None):
         "frame": stats(delta),
         "clockP99Ns": residual,
     }
+    result["releases"] = sum(
+        bool(stamp) and action == 101 for _, stamp, action in events
+    )
+    if hidden:
+        # Do not infer visibility or latency from callbacks on an unordered window.
+        del result["displayed"]
+        del result["receipts"]
+        stage_rows = list(struct.iter_unpack("<7Q", (path / "stages.bin").read_bytes()))
+        if len(stage_rows) != len(frames):
+            raise ValueError("Missing CPU evidence")
+        cpu, slot, acquire = [], [], []
+        for f, (index, sb, se, ab, ae, _, cost) in zip(frames, stage_rows):
+            if index != f[0] or not cost:
+                raise ValueError("Mismatched CPU evidence")
+            if start <= f[1] < end:
+                cpu.append(cost / 1e6)
+                if se >= sb > 0:
+                    slot.append((se - sb) / 1e6)
+                if ae >= ab > 0:
+                    acquire.append((ae - ab) / 1e6)
+        result["stages"].update(thread_cpu=stats(cpu), slot_wait=stats(slot),
+                                acquire_wait=stats(acquire))
+        inputs = [f for f in frames if start <= f[1] < end]
+        moves = sum(a[15] != b[15] for a, b in itertools.pairwise(inputs))
+        attacks = sum(not a[13] & 1 and b[13] & 1 for a, b in itertools.pairwise(inputs))
+        scheduled = sum(action == 100 for _, _, action in events)
+        if (not moves or not scheduled or attacks < 0.95 * scheduled
+                or scheduled != result["releases"] or not all(stamp for _, stamp, _ in events)
+                or len(stages["cmd_to_submit"]) != len(times)
+                or "present failure" in log or "lifecycle failure" in log):
+            raise ValueError("Incomplete hidden rendering or input replay")
+        result.update(eligible=False, yaw_changes=moves, attack_edges=attacks,
+                      scheduled_attacks=scheduled)
+        (path / "summary.json").write_text(json.dumps(result, indent=2))
+        return result
     groups = collections.defaultdict(list)
     last = {}
     mixed = seconds == 90 and count > 10000
@@ -180,9 +222,6 @@ def report(path, seconds, samples=None):
     result["eligible"] = all(
         result[k]["n"] >= 0.95 * result[k]["scheduled"]
         for k in (["aim_move", "aim_press"] if mixed else ["move", "press"])
-    )
-    result["releases"] = sum(
-        bool(stamp) and action == 101 for _, stamp, action in events
     )
     (path / "summary.json").write_text(json.dumps(result, indent=2))
     return result

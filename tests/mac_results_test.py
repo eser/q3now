@@ -64,6 +64,57 @@ class MacLatency(unittest.TestCase):
             )
         return report(self.path, 1)
 
+    def test_hidden_is_not_display_evidence(self):
+        with (self.path / "client.log").open("a") as log:
+            log.write("\nTASK280 activation=prohibited\nTASK280 profile=background\n")
+        for row in self.rows:
+            row[9] = 2
+        (self.path / "stages.bin").write_bytes(b"".join(
+            struct.pack("<7Q", row[0], 0, 0, 10, 20, 0, 1100000)
+            for row in self.rows
+        ))
+        result = self.check_rows()
+        self.assertEqual(result["profile"], "background")
+        self.assertEqual(result["stages"]["thread_cpu"]["mean"], 1.1)
+        self.assertFalse(result["eligible"])
+        for field in ("move", "press", "displayed", "receipts"):
+            self.assertNotIn(field, result)
+        from mac_frequency import windows
+        self.path.with_suffix(".power").write_text("AC Power")
+        self.path.with_suffix(".csv").write_text(
+            "ns,mhz,temp,thermal,cpu\n1000000000,900,66,0,5\n2000000000,920,65,0,6\n"
+        )
+        window, = windows(self.path, 1)
+        self.assertEqual(window["cpu_ms"], [1.1, 1.1])
+        self.rows[2][13] = 0
+        with self.assertRaisesRegex(ValueError, "Incomplete hidden"):
+            self.check_rows()
+        self.rows[1][9] = 1
+        with self.assertRaisesRegex(ValueError, "focus loss"):
+            self.check_rows()
+
+    def test_screen_policy(self):
+        from argparse import Namespace
+        from mac_benchmark import gains, trials
+
+        args = Namespace(profile="background", phase="screen", compare=None, api="metal")
+        self.assertEqual(list(trials(args)), [("metal", 4, 15, 250, 0)] * 2)
+        args.profile = "foreground"
+        with self.assertRaisesRegex(ValueError, "requires screen"):
+            trials(args)
+        a = dict(fps=120, p99=10, cpu_ms=2)
+        self.assertFalse(gains(a, dict(a, fps=125)))
+        self.assertEqual(gains(a, dict(a, fps=126)), {"fps"})
+        from unittest.mock import patch
+        args.compare = ["before", "after"]
+        with patch("mac_benchmark.check_gain") as check:
+            self.assertEqual(trials(args), [("metal", 4, 15, 250, 0)])
+            check.assert_called_once_with("before", "after", "metal")
+        self.assertTrue(gains(a, dict(a, p99=9)))
+        self.assertTrue(gains(a, dict(a, cpu_ms=1.8)))
+        self.assertFalse(gains(a, dict(a, cpu_ms=1.7, fps=118)))
+        self.assertFalse(gains(a, dict(a, fps=130, p99=10.4)))
+
     def test_exact_frame_and_clock(self):
         d = self.check_rows()
         self.assertEqual((d["move"]["p99"], d["press"]["mean"]), (5, 3))

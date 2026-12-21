@@ -4,6 +4,51 @@
 Retain the Metal correctness fix. No demonstrated FPS improvement.
 Use short reproductions before authorizing another endurance run.
 
+## macOS benchmark profiles
+
+Use **background** by default. Keep long trials off unless explicitly requested.
+From the configured Ninja build with the existing task280 assets and sensor,
+run the following commands. Replace metal with vulkan for MoltenVK.
+Use new labels for each build. WIRED_TEST_SENSOR overrides the local
+./lens-review/drawABBA/system path.
+
+```sh
+ninja wired.arm64 wired_metal_arm64.dylib wired_vulkan_arm64.dylib
+python3 -B ../tests/mac_probe_build.py
+python3 -B ../tests/mac_benchmark.py screen base1 --api metal
+# After the change, rebuild the three targets and private probe as above.
+python3 -B ../tests/mac_benchmark.py screen candidate1 --api metal
+python3 -B ../tests/mac_benchmark.py screen check1 --api metal --profile foreground --compare base1 candidate1
+```
+
+Each screen consists of two 15 s replays plus loading and warmup. Only the
+private wired-probe.arm64 uses the window changes. Background requests
+prohibited macOS activation, a hidden non-focusable SDL window and no
+frontmost AppleScript. Reject frames without hidden status or with input
+focus. Keep normal rendering, synthetic aim and fire, HUD and weapon checks.
+Frame row field 9 is 2 for hidden, 1 for focused, 0 for invalid.
+Thread CPU covers command to submission. Slot and drawable waits are
+elapsed times. Missing samples mean unavailable. Do not compare hidden
+client FPS directly with focused FPS. Focus-dependent pacing paths can be
+inactive and the compositor may throttle hidden drawables. Hidden summaries
+omit displayed FPS and input-to-display metrics, even if callbacks fire.
+
+Foreground requires explicit comparison and a matching candidate executable
+and renderer. Match at least five non-reused one-second intervals per leg
+across all four AC runs (CPU ≤20%, GPU frequency spread ≤3%, same thermal
+state, within 3 °C of the anchor). Both pairs must improve the same metric, FPS by ≥5%,
+frame P99 by ≥10%, or mean command-to-submit thread CPU by ≥10%.
+Allow at most 1% FPS loss and 3% P99 increase. Passing admits one focused
+15 s trial. Only that profile joins actual presentation timestamps to
+input. Historical focused runs below predate these defaults.
+
+December 21 validation on the internal 120 Hz display at a 250 FPS cap
+produced 120.005/120.010 client FPS on Metal and 119.974/119.981 on
+MoltenVK. Each hidden leg recorded 600 yaw changes and 24 attack edges.
+Excluded a separate MoltenVK run on a power transition. Identical Metal
+inputs failed the gain check. The MoltenVK comparison lacked enough
+matched low-load intervals. No foreground window was requested.
+
 ## macOS visibility follow-up · December 21, 2026
 
 [MoltenVK floor flicker, Metal counters and 600 s ABBA](TASK-280-macos-visibility.md)

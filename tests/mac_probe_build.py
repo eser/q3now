@@ -46,15 +46,41 @@ def instrument(name, src):
             "if ( activeFrame ) activeFrame->endNs = Sys_NanoTime();",
             """if (activeFrame) {
             activeFrame->endNs = Sys_NanoTime();
-            wired_trial(activeFrame, gw_active && !gw_minimized && !Key_GetCatcher());
+            wired_trial(activeFrame, gw_active, !gw_minimized && !Key_GetCatcher());
         }""",
         )
+    if name == "sdl_glimp.c":
+        # Require NSApplicationActivationPolicyProhibited before window creation.
+        src = edit(src, "if ( !sdlInitOk )", """if (sdlInitOk && getenv("WIRED_TEST_HIDDEN")) {
+            id app = GLimp_MacSend((id)objc_getClass("NSApplication"), "sharedApplication");
+            if (!app) abort();
+            ((BOOL (*)(id, SEL, long))objc_msgSend)(app, sel_registerName("setActivationPolicy:"), 2L);
+            long policy = ((long (*)(id, SEL))objc_msgSend)(app, sel_registerName("activationPolicy"));
+            if (policy != 2L) abort();
+            fprintf(stderr, "TASK280 activation=prohibited\\n");
+        }
+        if ( !sdlInitOk )""")
+        # Hidden probes never receive WINDOW_SHOWN to clear the initial minimize.
+        src = edit(src, "gw_minimized = qtrue;", 'gw_minimized = getenv("WIRED_TEST_HIDDEN") ? qfalse : qtrue;')
+        src = edit(
+            src, "SDL_CreateWindow( cl_title, config->vidWidth, config->vidHeight, flags )",
+            """SDL_CreateWindow( cl_title, config->vidWidth, config->vidHeight,
+                flags | (getenv("WIRED_TEST_HIDDEN") ? SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE : 0) )""",
+        )
+        return src.replace("if ( info->requestVisible &&", 'if ( !getenv("WIRED_TEST_HIDDEN") && info->requestVisible &&')
     if name == "sdl_input.c":
+        src = edit(src, "case SDL_EVENT_WINDOW_HIDDEN:", """case SDL_EVENT_WINDOW_HIDDEN:
+                if (getenv("WIRED_TEST_HIDDEN")) break;
+                /* fall through */""")
+        src = edit(src, "if( mouseActive )", """if( mouseActive || wired_synthetic(e.motion.which) )""")
+        src = edit(src, "== SDL_BUTTON_LEFT && mouseActive )",
+                   "== SDL_BUTTON_LEFT && (mouseActive || wired_synthetic(e.button.which)) )")
         src = edit(
             src,
             "static Uint64 wired_motion_timestamp, wired_primary_timestamp;",
             """static Uint64 wired_motion_timestamp, wired_primary_timestamp, consumed;
         extern void wired_received(unsigned, Uint64);
+        extern int wired_synthetic(unsigned);
         Uint64 wired_button_stamp(void) { return consumed; }""",
         )
         src = edit(
@@ -233,7 +259,7 @@ static void vk_gpu_ts_frame_begin( void )
 def build():
     OUT.mkdir(exist_ok=True)
     for target, files in [
-        ("wired.arm64", ["cl_main.c", "sdl_input.c"]),
+        ("wired.arm64", ["cl_main.c", "sdl_input.c", "sdl_glimp.c"]),
         ("wired_metal_arm64.dylib", ["ral_metal_module.mm", "ral_metal_present.mm"]),
         ("wired_vulkan_arm64.dylib", ["vk.c", "ral_vulkan_swapchain.c"]),
     ]:
@@ -293,7 +319,7 @@ def build():
                 ]
             else:
                 link.insert(1, obj)
-        link[link.index("-o") + 1] = str(OUT / target)
+        link[link.index("-o") + 1] = str(OUT / ("wired-probe.arm64" if target == "wired.arm64" else target))
         subprocess.run(link, check=True)
 
 
