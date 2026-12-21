@@ -431,8 +431,9 @@ static void CG_Item( centity_t *cent ) {
 		{
 			if ( ( ent.hModel = cg_items[es->modelindex].models[1] ) != 0 )
 			{
-				if ( item->giType == IT_POWERUP )
-				{
+				if ( item->giType == IT_HEALTH ) {
+					ent.renderfx |= WIRED_RF_SHADOW_SHELL;
+				} else if ( item->giType == IT_POWERUP ) {
 					ent.origin[2] += 12;
 					spinAngles[1] = ( cg.time & 1023 ) * 360 / -1024.0f;
 				}

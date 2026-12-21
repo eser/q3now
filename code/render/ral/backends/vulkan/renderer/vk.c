@@ -16878,18 +16878,10 @@ static qboolean vk_shadow_register_pipeline_layout_abis( void )
 ================
 vk_shadow_alloc_resources
 
-Creates the CSM depth target: a 4-layer 2D-array
-D32 image on dedicated memory, its 2D_ARRAY sampling view + 4 per-cascade 2D
-views, the border-clamp NEAREST sampler, the depth-only render pass, 4
-framebuffers (one per cascade layer), and the depth-only caster pipeline + its
-push-constant pipeline layout. Idempotent (no-op if vk.shadowMap.ral_image is
-already live). Re-derives vk.shadowMap.active / .size from r_shadows /
-r_shadowMapSize at call time; if shadows are off or the FBO is inactive it
-leaves .active == qfalse and creates nothing (the if ( active ) gate below).
-
-The shadow sampler binding lives in the engine-resources RAL bind group; this
-helper creates only the image / views / RP / FB / pipeline, and
-vk_update_attachment_descriptors refreshes that shared binding afterwards.
+Allocate one depth array layer per cascade, its sampling and attachment
+views, the sampler and caster pipeline. Each layer is a horizontal strip
+of world, opaque and shell depth. vk_update_attachment_descriptors
+publishes the sampling view after allocation.
 
 Callers must vk_wait_idle() before re-entry on a live toggle. Reached from
 vk_create_attachments (cold start + r_fbo / r_hdr rebuild) and from
@@ -16904,20 +16896,20 @@ static void vk_shadow_alloc_resources( void )
 	{
 		cvar_t *c_sm   = ri.Cvar_Get( "r_shadows", "1", 0 );
 		vk.shadowMap.active = ( c_sm->integer && vk.fboActive ) ? qtrue : qfalse;
-		vk.shadowMap.size = 2*WIRED_CSM_EDGE;
+		vk.shadowMap.size = WIRED_CSM_EDGE;
 	}
 	if ( vk.shadowMap.active ) {
 		ralTextureCreateInfo_t texture_desc;
 		ralSamplerCreateInfo_t sampler_desc;
 		uint32_t mapSize = vk.shadowMap.size;
 
-		// depth image — 4-layer 2D array (one layer per CSM cascade)
+		// depth image — 3-layer 2D array (one layer per CSM cascade)
 		memset( &texture_desc, 0, sizeof( texture_desc ) );
 		texture_desc.type = RAL_TEXTURE_2D_ARRAY;
 		texture_desc.format = vk_attachment_format_to_ral( vk.depth_format );
-		texture_desc.width = mapSize;
+		texture_desc.width = 3 * mapSize;
 		texture_desc.height = mapSize;
-		texture_desc.depthOrArrayLayers = SHADOWMAP_MAX_CASCADES;
+		texture_desc.depthOrArrayLayers = WIRED_CSM_COUNT;
 		texture_desc.mipLevels = 1u;
 		texture_desc.sampleCount = 1u;
 		texture_desc.usage = RAL_TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT
@@ -17700,10 +17692,8 @@ static void vk_dlight_shadow_alloc_resources( void )
 	if ( !R_ShadowDlightActive() )   /* level >= cast AND r_dlightShadows */
 		return;            // params UBO allocated (binding stays valid); the atlas + render are off
 
-	// A horizontal strip of face tiles: light L occupies columns [L*6 .. L*6+6). Reuse
-	// the CSM resolution but cap per-face at 1024 (6 faces × the bulk geometry). atlas =
-	// tileSize*6*K wide × tileSize tall. K=1 → tileSize*6 wide, byte-identical to a
-	// single-light atlas. Memory = tileSize² × 6 × K × depth-format-bytes.
+	// Light L owns columns [L*6, L*6+6). The opaque and transmitting rows
+	// cost 2 * tileSize² * 6 * K depth texels together.
 	{
 		int kCvar = ( r_dlightShadowK && r_dlightShadowK->integer ) ? r_dlightShadowK->integer : 1;
 		if ( kCvar < 1 ) kCvar = 1;
@@ -17727,7 +17717,7 @@ static void vk_dlight_shadow_alloc_resources( void )
 	}
 	vk.dlightShadow.tileSize = tileSize;
 	atlasW = tileSize * 6u * vk.dlightShadow.atlasK;
-	atlasH = tileSize;
+	atlasH = tileSize * 2u; // Solid depth above, transmitting depth below.
 
 	memset( &texture_desc, 0, sizeof( texture_desc ) );
 	texture_desc.type = RAL_TEXTURE_2D;
@@ -23881,7 +23871,7 @@ qboolean vk_initialize( void )
 	{
 
 		vk.shadowMap.active = ( r_shadows->integer && vk.fboActive ) ? qtrue : qfalse;
-		vk.shadowMap.size = 2*WIRED_CSM_EDGE;
+		vk.shadowMap.size = WIRED_CSM_EDGE;
 	}
 #endif
 
@@ -37276,6 +37266,7 @@ typedef struct {
 	float    worldRadius;    // world-space bounding-sphere radius
 	float    opacity;        // 1 = opaque caster; < 1 = translucent caster, drawn dithered
 	qboolean translucent;    // drawn by the dither pipeline (its opacity rides modelMatrix[3])
+	qboolean shell;          // separate CSM depth, no stochastic discards
 } shadowMeshSlice_t;
 
 static vec4_t            *shadowMeshSnapVerts;     // ri.Malloc'd, lazy-grown (double-on-overflow)
@@ -37682,7 +37673,7 @@ void vk_shadow_capture_mesh( int firstVert, int numVerts, int firstIdx, int numI
 	if ( ent == NULL || ent == &tr.worldEntity ) return; // worldspawn → bmodels[0] caster buffer
 	if ( ent->e.reType != RT_MODEL ) return;
 	if ( ent->e.renderfx & ( RF_FIRST_PERSON | RF_DEPTHHACK | RF_NOSHADOW ) ) return;
-	if ( !SHADOW_CASTER_OK( tess.shader ) ) {
+	if ( !(ent->e.renderfx & WIRED_RF_SHADOW_SHELL) && !SHADOW_CASTER_OK( tess.shader ) ) {
 		opacity = vk_shadow_translucent_opacity( tess.shader );
 		if ( opacity <= 0.0f ) return;
 	}
@@ -37719,6 +37710,7 @@ void vk_shadow_capture_mesh( int firstVert, int numVerts, int firstIdx, int numI
 		sl->indexCount   = (uint32_t)numIdx;
 		sl->vertexOffset = shadowMeshSnapVertCount;
 		wired_shadow_model_to_world( o, sl->modelMatrix );
+		sl->shell        = (ent->e.renderfx & WIRED_RF_SHADOW_SHELL) != 0;
 		sl->opacity      = opacity;
 		sl->translucent  = ( opacity < 1.0f ) ? qtrue : qfalse;
 		// [0][3] of an affine matrix is always 0, so the dither VS reads the opacity here
@@ -38130,6 +38122,7 @@ static void wired_csm_viewport(unsigned tile) {
 	ralViewport_t vp = {0};
 	ralRect_t sc = {0};
 	vp.x = sc.x = tile*WIRED_CSM_EDGE;
+	vp.y = sc.y = 0;
 	vp.width = vp.height = sc.width = sc.height = WIRED_CSM_EDGE;
 	vp.maxDepth = 1.0f;
 	Ral_CmdSetViewport(vk.cmd->ral_cmd,&vp);
@@ -38300,6 +38293,12 @@ void vk_render_shadow_map( void ) {
 	cullEnabled = ri.Cvar_Get( "r_csmCull", "1", CVAR_ARCHIVE )->integer ? qtrue : qfalse;
 	vk_shadow_draws_considered = vk_shadow_draws_culled = vk_shadow_draws_drawn = 0;
 
+	// The fourth split is unused by the three-cascade receiver. It gates
+	// reads from the lower atlas row, cleared only when a shell is present.
+	qboolean hasShell = qfalse;
+	for (int i=0; i<snapSlices; ++i) {
+		if (shadowMeshSnapSlices[i].shell) { hasShell = qtrue; break; }
+	}
 	// --- depth render passes — one per cascade ------------------------------
 	// this runs as a per-frame PRE-PASS from vk_begin_frame
 	// (right after the particle compute, before any render pass opens) — so no
@@ -38309,7 +38308,8 @@ void vk_render_shadow_map( void ) {
 	// the main FBO (the black-screen-on-dlight regression). No more.
 	if ( !vk_shadow_register_pipeline_layout_abis() )
 		return;
-	for ( casc = 0; casc < SHADOWMAP_MAX_CASCADES; casc++ ) {
+	vk.shadowMap.cascadeSplits[3] = (float)hasShell;
+	for ( casc = 0; casc < WIRED_CSM_COUNT; casc++ ) {
 		float *M = vk.shadowMap.cascadeMVP[casc];
 		float mm[16];
 		int slot;
@@ -38335,7 +38335,8 @@ void vk_render_shadow_map( void ) {
 			ri.depthStoreOp              = RAL_STORE_OP_STORE;
 			ri.depthClear                = 1.0f;                 // LESS_OR_EQUAL + clear 1.0 (NOT reversed)
 			ri.renderArea.x = 0; ri.renderArea.y = 0;
-			ri.renderArea.width = 2*WIRED_CSM_EDGE; ri.renderArea.height = WIRED_CSM_EDGE;
+			ri.renderArea.width = (hasShell ? 3 : 2)*WIRED_CSM_EDGE;
+			ri.renderArea.height = WIRED_CSM_EDGE;
 			vk_profile_rendering_marker( &ri, "wired.shadow.cascade", VK_PM_CASCADE_SHADOW );
 			Ral_BeginRendering( vk.cmd->ral_cmd, &ri );
 			wired_csm_viewport(0);
@@ -38369,7 +38370,7 @@ void vk_render_shadow_map( void ) {
 				return;
 		}
 
-		// Cascades [numCascades .. 3] are left at the clear value (depth 1.0 ⇒
+		// Inactive cascades are left at the clear value (depth 1.0 ⇒
 		// the shader's step(receiverDepth-bias, 1.0) == 1 ⇒ fully lit). Only the
 		// enabled cascades carry caster geometry.
 		if ( casc < numCascades ) {
@@ -38587,7 +38588,9 @@ void vk_render_shadow_map( void ) {
 						// per-cascade cull (world sphere captured with the slice).
 						vk_shadow_draws_considered++;
 						if ( vk_shadow_caster_in_cascade( cullEnabled, M, sl->worldCenter, sl->worldRadius ) ) {
+							if (sl->shell) wired_csm_viewport(2);
 							Ral_CmdDrawIndexed( vk.cmd->ral_cmd, sl->indexCount, 1, sl->firstIndex, sl->vertexOffset, ss );
+							if (sl->shell) wired_csm_viewport(1);
 							vk_shadow_draws_drawn++;
 						} else {
 							vk_shadow_draws_culled++;
@@ -38895,7 +38898,7 @@ void vk_render_shadow_map( void ) {
 	// accidentally binding it as a rendering attachment.
 	if ( vk.shadowMap.ral_depthPipeline && vk.shadowMap.ral_image ) {
 		if ( !vk_publish_shadow_sample_handoff( vk.shadowMap.ral_image,
-				SHADOWMAP_MAX_CASCADES ) )
+				WIRED_CSM_COUNT ) )
 			ri.Terminate( TERM_UNRECOVERABLE,
 				"Vulkan: CSM portable sample handoff failed" );
 	}
@@ -38997,14 +39000,16 @@ static qboolean wired_vk_model_face(int light, unsigned face, const float *cente
 		vk.dlightShadow.lightFar[light],face);
 }
 
-static unsigned wired_vk_model_faces(int light) {
+static unsigned wired_vk_model_faces(int light, unsigned *shells) {
 	unsigned mask = 0;
 	for (unsigned f=0; f<6; ++f) {
 		for (int j=0; j<wired_pose.slices; ++j) {
 			const shadowMeshSlice_t *s = shadowMeshSnapSlices+j;
-			if (!s->translucent && wired_vk_model_face(light,f,s->worldCenter,s->worldRadius)) {
+			if (s->translucent && !s->shell) continue;
+			if (wired_vk_model_face(light,f,s->worldCenter,s->worldRadius)) {
 				mask |= 1u<<f;
-				break;
+				if (s->shell) *shells |= 1u<<f;
+				if (*shells & (1u<<f)) break;
 			}
 		}
 		for (int j=0; j<wired_pose.skinned; ++j) {
@@ -39018,7 +39023,8 @@ static unsigned wired_vk_model_faces(int light) {
 	return mask;
 }
 
-static qboolean wired_vk_draw_pose(int light, unsigned face, uint32_t offset) {
+static qboolean wired_vk_draw_pose(int light, unsigned face, uint32_t offset,
+		ralViewport_t vp, ralRect_t sc) {
 	const uint32_t fi = vk.cmd_index;
 	for (int skin=0; skin<=1; ++skin) {
 		int count = skin ? wired_pose.skinned : wired_pose.slices;
@@ -39050,8 +39056,19 @@ static qboolean wired_vk_draw_pose(int light, unsigned face, uint32_t offset) {
 				Ral_CmdDrawIndexed(vk.cmd->ral_cmd,s->numIndexes,1,s->firstIndex,0,slot);
 			} else {
 				const shadowMeshSlice_t *s = shadowMeshSnapSlices+i;
-				if (s->translucent || !wired_vk_model_face(light,face,s->worldCenter,s->worldRadius)) continue;
+				if ((s->translucent && !s->shell) || !wired_vk_model_face(light,face,s->worldCenter,s->worldRadius)) continue;
+				if (s->shell) {
+					vp.y = vp.height;
+					sc.y = sc.height;
+					Ral_CmdSetViewport(vk.cmd->ral_cmd,&vp);
+					Ral_CmdSetScissor(vk.cmd->ral_cmd,&sc);
+				}
 				Ral_CmdDrawIndexed(vk.cmd->ral_cmd,s->indexCount,1,s->firstIndex,s->vertexOffset,slot);
+				if (s->shell) {
+					vp.y = sc.y = 0;
+					Ral_CmdSetViewport(vk.cmd->ral_cmd,&vp);
+					Ral_CmdSetScissor(vk.cmd->ral_cmd,&sc);
+				}
 			}
 			++wired_pose.draws;
 		}
@@ -39061,6 +39078,7 @@ static qboolean wired_vk_draw_pose(int light, unsigned face, uint32_t offset) {
 
 void vk_render_dlight_shadow( void ) {
 	unsigned moving[WIRED_SHADOW_LIGHTS] = {0};
+	unsigned shells[WIRED_SHADOW_LIGHTS] = {0}, anyShell = 0;
 	int    f, L, numLights, cols;
 	unsigned dirty[WIRED_SHADOW_LIGHTS], pending = 0, fullClear = 1;
 	memset( &wired_point_stats, 0, sizeof(wired_point_stats) );
@@ -39178,6 +39196,13 @@ void vk_render_dlight_shadow( void ) {
 		}
 	}
 
+	// Publish the same per-face coverage used for drawing. Stale lower
+	// rows on cached faces are never sampled when a pickup disappears.
+	if (vk.shadowMap.active) for (L=0; L<numLights; ++L) {
+		moving[L] = wired_vk_model_faces(L,&shells[L]);
+		anyShell |= shells[L];
+	}
+
 	// upload the lit-pass params UBO (set2 binding 9): 6*K_MAX face MVPs (tightly packed,
 	// std140 mat4 = 64B; light L face f at index L*6+f) + K_MAX light slots (x=lightIndex,
 	// y=valid, z=bias) + (numShadowLights, column count). The lit fragment matches a
@@ -39199,7 +39224,7 @@ void vk_render_dlight_shadow( void ) {
 				slot[0] = (float)vk.dlightShadow.lightIndex[L]; // dlights[] index in the lit pass
 				slot[1] = 1.0f;            // valid
 				slot[2] = 0.0015f;         // depth-compare bias
-				slot[3] = 0.0f;
+				slot[3] = (float)shells[L];
 				memcpy( p + lightSlotBase + (size_t)L * 16u, slot, sizeof( slot ) );
 			}
 			tail[0] = (float)numLights;    // numShadowLights
@@ -39219,7 +39244,6 @@ void vk_render_dlight_shadow( void ) {
 	for ( L = 0; L < numLights; ++L ) {
 		dirty[L] = wired_shadow_dirty( &wired_point_cache.slots[L],
 			vk.dlightShadow.lightOrigin[L], vk.dlightShadow.lightFar[L] );
-		moving[L] = vk.shadowMap.active ? wired_vk_model_faces(L) : 0;
 		dirty[L] |= moving[L];
 		pending |= dirty[L];
 		if ( dirty[L] != 63u ) fullClear = 0;
@@ -39271,7 +39295,7 @@ void vk_render_dlight_shadow( void ) {
 				ri.depthClear          = 1.0f;
 				ri.renderArea.x = fullClear ? 0 : col * (int)tile;
 				ri.renderArea.width = fullClear ? cols * tile : tile;
-				ri.renderArea.height = tile;
+				ri.renderArea.height = (fullClear ? anyShell : (shells[L] & (1u << f))) ? 2u*tile : tile;
 				vk_profile_rendering_marker( &ri, "wired.shadow.dlight", VK_PM_DLIGHT_SHADOW );
 				Ral_BeginRendering( vk.cmd->ral_cmd, &ri );
 			}
@@ -39312,7 +39336,7 @@ void vk_render_dlight_shadow( void ) {
 				wired_point_stats.draws++;
 				wired_point_stats.triangles += count / 3;
 			}
-			if ((moving[L] & (1u << f)) && !wired_vk_draw_pose(L,f,mvpOff)) {
+			if ((moving[L] & (1u << f)) && !wired_vk_draw_pose(L,f,mvpOff,vp,sc)) {
 				Ral_EndRendering(vk.cmd->ral_cmd);
 				wired_shadow_commit( &wired_point_cache.slots[L], 0, 63u );
 				return;

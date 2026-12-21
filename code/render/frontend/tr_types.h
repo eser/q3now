@@ -42,6 +42,8 @@
 #define WIRED_RF_IQM_SURFACE 0x0400
 // IQM base colour alpha is paint coverage. shader.rgb is the per-draw sRGB tint.
 #define WIRED_RF_IQM_TINT 0x0800
+// Thin transmitting mesh shell. Independent of visible material blending.
+#define WIRED_RF_SHADOW_SHELL 0x1000
 
 // ── Character skin dispatch (shared between engine, cgame, and renderers) ──
 // Handles are resolved at character-load time; renderer looks up via ri.GetCharacterSkin.

@@ -60,19 +60,18 @@ layout(std430, set = 2, binding = 5) readonly buffer DLightParams {
 layout(set = 2, binding = 6, std140) uniform TileParams {
 	vec4 tileParams;   // x=screenW, y=screenH, z=tilesX, w=tilesY
 };
-// Point-light omni shadow (top-K budgeted lights). The atlas is a 6*K-wide strip of
-// depth tiles: light L occupies columns [L*6 .. L*6+6) (one per cube face); each
-// light's 6 face MVPs project world_pos → that face's NDC for the depth compare.
-// shadowLights[s] = a budgeted light slot (x=dlights[] index, y=valid, z=bias);
-// shadowMeta.x = numShadowLights, shadowMeta.y = the atlas column count (6*K, the UV
-// divisor). K_MAX=4 → 6*4=24 face MVPs + 4 light slots. K=1 → only slot 0 + columns
-// 0-5 are used, with /6.0 UV → byte-identical to a single-light atlas.
+#include "../../../../core/ral_hybrid_light.glsl"
+
+// Light L occupies columns [L*6, L*6+6) in both atlas rows. One face
+// matrix projects onto the opaque row and the transmitting row below it.
+// shadowMeta.x is the number of selected lights. Face masks guard reads
+// from unrefreshed lower tiles.
 #define DLIGHT_SHADOW_K_MAX 4
 layout(set = 2, binding = 7) uniform texture2D dlightShadowAtlas;
 layout(set = 2, binding = 8) uniform sampler   dlightShadowSampler;
 layout(set = 2, binding = 9, std140) uniform DlightShadowParams {
 	mat4 shadowFaceMVP[6 * DLIGHT_SHADOW_K_MAX];   // light L face f at index L*6+f
-	vec4 shadowLights[DLIGHT_SHADOW_K_MAX];        // x=lightIndex, y=valid, z=bias, w=unused
+	vec4 shadowLights[DLIGHT_SHADOW_K_MAX];        // x=lightIndex, y=valid, z=bias, w=shell face mask
 	vec4 shadowMeta;                               // x=numShadowLights, y=column count (6*K)
 };
 
@@ -112,14 +111,19 @@ float dlightShadowOcclusion( vec3 worldPos, vec3 lightToFrag, int lightSlot ) {
 	if ( ndc.x < -1.0 || ndc.x > 1.0 || ndc.y < -1.0 || ndc.y > 1.0 || ndc.z > 1.0 ) return 1.0;
 
 	vec2 faceUV = ndc.xy * 0.5 + 0.5;           // [0,1] within the face
-	float cols = max( shadowMeta.y, 6.0 );      // 6*K (K=1 → 6.0, identical to single-light)
-	// atlas column c spans U in [c/cols, (c+1)/cols].
-	vec2 atlasUV = vec2( ( float(col) + faceUV.x ) / cols, faceUV.y );
-	float storedDepth = texture( sampler2D( dlightShadowAtlas, dlightShadowSampler ), atlasUV ).r;
-	float receiverDepth = ndc.z;
-	// LESS_OR_EQUAL depth, clear 1.0: a receiver deeper than the stored caster depth
-	// (by more than bias) is occluded.
-	return ( receiverDepth - shadowLights[lightSlot].z > storedDepth ) ? 0.0 : 1.0;
+	// Gather at the centre of the footprint, clamped inside one cube face.
+	ivec2 size = textureSize(sampler2D(dlightShadowAtlas, dlightShadowSampler), 0);
+	int edge = size.y / 2;
+	vec2 local = clamp(faceUV * float(edge) - 0.5, 0.0, float(edge-1));
+	ivec2 base = min(ivec2(local), ivec2(edge-2));
+	vec2 weight = local - vec2(base);
+	vec2 uv = vec2(base + ivec2(col*edge+1,1)) / vec2(size);
+	float z = ndc.z - shadowLights[lightSlot].z;
+	vec4 depths = textureGather(sampler2D(dlightShadowAtlas,dlightShadowSampler),uv).wzxy;
+	float solid = wired_point_pcf(depths,weight,z);
+	if ((uint(shadowLights[lightSlot].w) & (1u << face)) == 0u) return solid;
+	depths = textureGather(sampler2D(dlightShadowAtlas,dlightShadowSampler),uv+vec2(0,0.5)).wzxy;
+	return wired_point_transmission(solid,wired_point_pcf(depths,weight,z));
 }
 
 layout(location = 0) in vec2 frag_tex_coord;
@@ -129,7 +133,6 @@ layout(location = 3) in vec3 world_view;
 
 layout(location = 0) out vec4 out_color;
 
-#include "../../../../core/ral_hybrid_light.glsl"
 #include "colorspace.glsl"
 #include "advanced_fog.glsl"
 

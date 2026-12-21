@@ -204,7 +204,7 @@ typedef struct {
 	vertexAttribFn EnableVertexArrayAttrib;
 	vertexFormatFn VertexArrayAttribFormat;
 	vertexBindingFn VertexArrayAttribBinding;
-	viewportFn Viewport;
+	viewportFn Viewport, Scissor;
 	shaderSourceFn		 ShaderSource;
 	compileShaderFn		 CompileShader;
 	getShaderivFn		 GetShaderiv;
@@ -541,6 +541,7 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core, productDispatch_t *gl
 	LOAD_GL( VertexArrayAttribFormat, "glVertexArrayAttribFormat", vertexFormatFn );
 	LOAD_GL( VertexArrayAttribBinding, "glVertexArrayAttribBinding", vertexBindingFn );
 	LOAD_GL( Viewport, "glViewport", viewportFn );
+	LOAD_GL( Scissor, "glScissor", viewportFn );
 	LOAD_GL( CheckNamedFramebufferStatus, "glCheckNamedFramebufferStatus", checkNamedFramebufferStatusFn );
 	LOAD_GL( CopyNamedBufferSubData, "glCopyNamedBufferSubData", copyNamedBufferSubDataFn );
 	LOAD_GL( ClearNamedBufferData, "glClearNamedBufferData", clearNamedBufferDataFn );
@@ -1187,7 +1188,7 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 	static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
 	enum { pack = 0x88eb, packBinding = 0x88ed, depth = 0x1801, depthComponent = 0x1902,
 		depth32f = 0x8cac, floatType = 0x1406, scissor = 0x0c11, less = 0x0201,
-		edge = WIRED_SHADOW_EDGE };
+		edge = WIRED_CSM_EDGE };
 	productDispatch_t *gl = &p->gl;
 	if (!s->count && !s->params.config[2]) {
 		if (!p->pointBuffers[2]) {
@@ -1259,16 +1260,19 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 			gl->BindBufferBase(GL_UNIFORM_BUFFER_VALUE, 0, p->pointBuffers[4]);
 			gl->UseProgram(p->pointProgram);
 
-			gl->Disable(scissor);
+			gl->Enable(scissor);
 			gl->Disable(GL_CULL_FACE_VALUE);
 			gl->Enable(GL_DEPTH_TEST_VALUE);
 			gl->DepthMask(1);
 			gl->DepthFunc(less);
 		}
 		unsigned slot = wired_shadow_model_layer(i) ? 5 : 0;
-		unsigned extent = i < 48 ? s->edge : edge;
+		unsigned extent = i < WIRED_CSM_BASE ? s->edge : edge;
 		gl->VertexArrayVertexBuffer(p->pointVao,0,p->pointBuffers[slot],0,sizeof(*s->vertices));
 		gl->VertexArrayElementBuffer(p->pointVao,p->pointBuffers[slot+1]);
+		unsigned rows = wired_shadow_point_model(i) && face->ranges[3].end ? extent*2 : extent;
+		/* Clear only the rows copied out of the shared cascade-sized attachment. */
+		gl->Scissor(0,0,extent,rows);
 		gl->Viewport(0,0,extent,extent);
 		const float clear = 1.0f;
 		gl->ClearNamedFramebufferfv(p->pointFbo, depth, 0, &clear);
@@ -1283,15 +1287,17 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 		gl->NamedBufferSubData(p->pointBuffers[4], 0, sizeof(m), m);
 		for (unsigned j = 0; j < 4; ++j) {
 			wiredShadowRange_t r = face->ranges[j];
+			if (j == 3 && wired_shadow_point_model(i) && r.end) gl->Viewport(0,extent,extent,extent);
 			if (r.end > r.first) gl->DrawElements(0x0004, r.end-r.first, 0x1405,
 				(const void *)(uintptr_t)(r.first * sizeof(uint32_t)));
 		}
 		/* Pixel pack targets the lighting SSBO directly. No host mapping. */
-		gl->ReadPixels(0, 0, extent, extent, depthComponent, floatType,
-			(void *)(uintptr_t)(sizeof(s->params) + i * WIRED_SHADOW_TILE * sizeof(float)));
+		gl->ReadPixels(0, 0, extent, rows, depthComponent, floatType,
+			(void *)(uintptr_t)(sizeof(s->params) + wired_shadow_offset(i) * sizeof(float)));
 		p->pointRevision[i] = face->revision;
 	}
 	if (drawing) {
+		gl->Disable(scissor);
 		gl->BindBuffer(pack, previousPack);
 		if (gl->GetError() != GL_NO_ERROR_VALUE) {
 			memset(p->pointRevision, 0, sizeof(p->pointRevision));

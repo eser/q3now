@@ -11,6 +11,12 @@
 #define WIRED_F2 vec2
 #endif
 
+// Resolve visibility after PCF. A solid silhouette inside glass stays
+// opaque and multiple shell surfaces attenuate direct light only once.
+float wired_point_transmission(float solid, float shell) {
+    return solid * (0.65 + 0.35 * shell);
+}
+
 // Returns direct and diffuse spill weights. The angular mask affects only the
 // spot lobe. Keep the spherical fill continuous behind and beside the source.
 WIRED_F2 wired_hybrid_light(float tag, WIRED_F3 axis, WIRED_F3 toLight, float distance2) {
@@ -49,14 +55,9 @@ WIRED_F2 wired_hybrid_light(float tag, WIRED_F3 axis, WIRED_F3 toLight, float di
 #define WIRED_F4 vec4
 #endif
 // Major-axis perspective depth, face order +X,-X,+Y,-Y,+Z,-Z.
-// The portable depth atlas is packed row-major in 256x256 slots with a packed active region.
-#ifdef __METAL_VERSION__
-// Metal reads a depth array directly. Keep integer texel coordinates
-// separate from the layer rather than decoding a flat buffer address.
-float4 wired_shadow_texel(float3 delta, float slot, float edge) {
-#else
-WIRED_F2 wired_shadow_lookup(WIRED_F3 delta, float slot, float edge) {
-#endif
+// xy is in face-local texels (centres at half integers). Never pack
+// fractional coordinates in the high bits of a flattened buffer address.
+WIRED_F4 wired_shadow_texel(WIRED_F3 delta, float slot, float edge) {
     WIRED_F3 a = abs(delta);
     float depth = max(max(a.x,a.y),a.z);
     float face = 0.0;
@@ -71,13 +72,17 @@ WIRED_F2 wired_shadow_lookup(WIRED_F3 delta, float slot, float edge) {
         face = delta.z < 0.0 ? 5.0 : 4.0;
         uv = delta.xy;
     }
-    uv = floor(clamp(uv * (0.5*edge / max(depth, 0.001)) + 0.5*edge, 0.0, edge-1.0));
+    uv = clamp(uv * (0.5*edge / max(depth, 0.001)) + 0.5*edge, 0.5, edge-0.5);
     float receiver = 1.0 - 4.0 / max(4.0, depth - max(1.0, depth*0.025));
-#ifdef __METAL_VERSION__
-    return float4(uv, slot*6.0 + face, receiver);
-#else
-    return WIRED_F2((slot*6.0 + face)*65536.0 + uv.y*edge + uv.x, receiver);
-#endif
+    return WIRED_F4(uv, slot*6.0 + face, receiver);
+}
+
+// Compare before filtering. Match the hardware linear comparison sampler
+// on Metal. The four depths are in row-major order.
+float wired_point_pcf(WIRED_F4 depths, WIRED_F2 weight, float z) {
+    float a = mix(step(z, depths.x), step(z, depths.y), weight.x);
+    float b = mix(step(z, depths.z), step(z, depths.w), weight.x);
+    return mix(a, b, weight.y);
 }
 
 WIRED_F3 wired_iqm_brdf(WIRED_F3 n, WIRED_F3 v, WIRED_F3 l, WIRED_F3 base, WIRED_F3 orm) {

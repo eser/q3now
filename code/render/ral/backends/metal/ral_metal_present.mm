@@ -144,6 +144,46 @@ typedef struct {
 	uint32_t motionBatchesTotal, motionFrames;
 } ralMetalEntityMotion_t;
 
+// Keep the frontend's logical tile IDs. Only posed point faces need
+// two vertically stacked rows. Cascades have their own resolution.
+static_assert(WIRED_SHADOW_TILES == WIRED_CSM_BASE + 3 * WIRED_CSM_COUNT,
+	"Expected world, posed and shell cascades");
+
+struct wiredMetalShadowDepth {
+	id<MTLTexture> world, posed, cascades;
+
+	void bind(id<MTLRenderCommandEncoder> encoder) const {
+		id<MTLTexture> textures[] = { world, posed, cascades };
+		[encoder setFragmentTextures:textures withRange:NSMakeRange(20,3)];
+	}
+
+	void release() {
+		[world release];
+		[posed release];
+		[cascades release];
+		world = posed = cascades = nil;
+	}
+
+	bool allocate(id<MTLDevice> device) {
+		if (world) return true;
+		MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
+			width:WIRED_POINT_EDGE height:WIRED_POINT_EDGE mipmapped:NO];
+		d.textureType = MTLTextureType2DArray;
+		d.arrayLength = WIRED_POINT_FACES;
+		d.storageMode = MTLStorageModePrivate;
+		d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+		world = [device newTextureWithDescriptor:d];
+		d.height = 2 * WIRED_POINT_EDGE;
+		posed = [device newTextureWithDescriptor:d];
+		d.width = d.height = WIRED_CSM_EDGE;
+		d.arrayLength = 3 * WIRED_CSM_COUNT;
+		cascades = [device newTextureWithDescriptor:d];
+		if (world && posed && cascades) return true;
+		release();
+		return false;
+	}
+};
+
 struct ralMetalPresent_s {
 	ralMetalCore_t *core;
 	CAMetalLayer *layer;
@@ -179,14 +219,14 @@ struct ralMetalPresent_s {
 	id<MTLComputePipelineState> lensVisibilityPipeline;
 	id<MTLBuffer> atmosphereFallback, pointVertices, pointIndices;
 	bool pointNarrow;
-	id<MTLTexture> pointDepth;
+	wiredMetalShadowDepth shadowDepth;
 	id<MTLRenderPipelineState> pointPipeline;
 	id<MTLDepthStencilState> pointTest;
 	wiredShadowParams_t shadowParams;
 	uint64_t pointWorld;
 	uint32_t pointRevision[WIRED_SHADOW_TILES];
 #ifdef WIRED_METAL_SHADOW_ROTATION_PROBE
-	id<MTLTexture> alternatePointDepth;
+	wiredMetalShadowDepth alternateShadowDepth;
 	uint32_t alternatePointRevision[WIRED_SHADOW_TILES];
 #endif
 	id<MTLCounterSampleBuffer> shadowSamples;
@@ -4093,7 +4133,7 @@ static qboolean EncodeAuthoredSkyFace( ralMetalPresent_t *present,
 	[encoder setFragmentBytes:&params length:sizeof( params ) atIndex:0u];
 	[encoder setFragmentBytes:&atmosphere length:sizeof( atmosphere ) atIndex:1u];
 	[encoder setFragmentBuffer:present->atmosphereFallback offset:0u atIndex:2u];
-	[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+	present->shadowDepth.bind(encoder);
 	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 	[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 	[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
@@ -5811,9 +5851,9 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	[present->lensVisibilityPipeline release];
 	[present->shadowSamples release]; [present->shadowCommand release];
 #ifdef WIRED_METAL_SHADOW_ROTATION_PROBE
-	[present->alternatePointDepth release];
+	present->alternateShadowDepth.release();
 #endif
-	[present->pointDepth release]; [present->pointPipeline release]; [present->pointTest release];
+	present->shadowDepth.release(); [present->pointPipeline release]; [present->pointTest release];
 	[present->pointVertices release]; [present->pointIndices release];
 	[present->atmosphereFallback release];
 	ReleaseSkyRadianceResources( present );
@@ -6604,25 +6644,16 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 #ifdef WIRED_METAL_SHADOW_ROTATION_PROBE
 	// Isolate write-after-read dependencies across frames. Keep a separate
 	// validity table per texture so cached slices remain paired with storage.
-	id<MTLTexture> previousDepth = p->pointDepth;
-	p->pointDepth = p->alternatePointDepth;
-	p->alternatePointDepth = previousDepth;
+	const auto previousDepth = p->shadowDepth;
+	p->shadowDepth = p->alternateShadowDepth;
+	p->alternateShadowDepth = previousDepth;
 	for (unsigned i = 0; i < WIRED_SHADOW_TILES; ++i) {
 		const uint32_t previous = p->pointRevision[i];
 		p->pointRevision[i] = p->alternatePointRevision[i];
 		p->alternatePointRevision[i] = previous;
 	}
 #endif
-	if (!p->pointDepth) {
-		MTLTextureDescriptor *d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float
-			width:WIRED_SHADOW_EDGE height:WIRED_SHADOW_EDGE mipmapped:NO];
-		d.textureType = MTLTextureType2DArray;
-		d.arrayLength = WIRED_SHADOW_TILES;
-		d.storageMode = MTLStorageModePrivate;
-		d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-		p->pointDepth = [device newTextureWithDescriptor:d];
-		if (!p->pointDepth) return false;
-	}
+	if (!p->shadowDepth.allocate(device)) return false;
 	if (!p->pointVertices || p->pointWorld != s->world) {
 		id<MTLBuffer> v = [device newBufferWithBytes:s->vertices length:s->vertexCount*sizeof(*s->vertices)
 			options:MTLResourceStorageModeShared];
@@ -6682,7 +6713,8 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 	for (unsigned i=0; i<WIRED_SHADOW_TILES; ++i) {
 		if (!wired_shadow_active(s,i)) continue;
 		bool model = wired_shadow_model_layer(i);
-		double edge = i < 48 ? s->edge : WIRED_SHADOW_EDGE;
+		const bool cascade = i >= WIRED_CSM_BASE;
+		double edge = cascade ? WIRED_CSM_EDGE : s->edge;
 		const wiredShadowFace_t *face = s->faces+i;
 		if (p->pointRevision[i] == face->revision) continue;
 		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
@@ -6694,8 +6726,10 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 			sample.startOfFragmentSampleIndex = MTLCounterDontSample;
 			sample.endOfFragmentSampleIndex = i == last ? 1 : MTLCounterDontSample;
 		}
-		pass.depthAttachment.texture = p->pointDepth;
-		pass.depthAttachment.slice = i;
+		pass.depthAttachment.texture = cascade ? p->shadowDepth.cascades
+			: model ? p->shadowDepth.posed : p->shadowDepth.world;
+		pass.depthAttachment.slice = i - (cascade ? WIRED_CSM_BASE
+			: model ? WIRED_POINT_FACES : 0);
 		pass.depthAttachment.loadAction = MTLLoadActionClear;
 		pass.depthAttachment.clearDepth = 1;
 		pass.depthAttachment.storeAction = MTLStoreActionStore;
@@ -6712,8 +6746,11 @@ static bool EncodePointDepth(ralMetalPresent_t *p, id<MTLCommandBuffer> command,
 		[enc setVertexBuffer:(model ? posed : p->pointVertices) offset:0 atIndex:0];
 		[enc setVertexBytes:face->matrix length:sizeof(face->matrix) atIndex:1];
 		const bool narrow = !model && p->pointNarrow;
-		for (const auto &range : face->ranges) {
-			if (!range.end) break;
+		for (unsigned j=0; j<4; ++j) {
+			const auto &range = face->ranges[j];
+			if (range.end <= range.first) continue;
+			if (j == 3 && wired_shadow_point_model(i))
+				[enc setViewport:MTLViewport{0,edge,edge,edge,0,1}];
 			[enc drawIndexedPrimitives:MTLPrimitiveTypeTriangle indexCount:range.end-range.first
 				indexType:(narrow ? MTLIndexTypeUInt16 : MTLIndexTypeUInt32)
 				indexBuffer:(model ? elements : p->pointIndices)
@@ -7392,7 +7429,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			[encoder setFragmentBuffer:atmospherePlan.computeDispatchCount
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
-			[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+			present->shadowDepth.bind(encoder);
 	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 			[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 			[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
@@ -7486,7 +7523,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				[encoder setFragmentBuffer:atmospherePlan.computeDispatchCount
 					!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 					: present->atmosphereFallback offset:0u atIndex:2u];
-			[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+			present->shadowDepth.bind(encoder);
 	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 				[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 				[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
@@ -7913,7 +7950,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			[encoder setFragmentBuffer:atmospherePlan.computeDispatchCount
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
-			[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+			present->shadowDepth.bind(encoder);
 	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 			[encoder setFragmentTexture:present->skyRadianceConsumer.ready
 				? present->skyIrradiance[0]
@@ -7958,7 +7995,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			[encoder setFragmentBuffer:atmospherePlan.computeDispatchCount
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
-			[encoder setFragmentTexture:present->pointDepth atIndex:20u];
+			present->shadowDepth.bind(encoder);
 	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
 			const float weatherFogParams[4] = { worldViewParams.projection[2],
 				(float)receipt.width, (float)receipt.height, 0.0f };
@@ -8474,7 +8511,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			present->readbackAcquireEndTimes[readbackSlot] = lateAcquire
 				? lateAcquire->acquireEndSeconds : 0.0;
 		}
-		if (frontend && present->pointDepth)
+		if (frontend && present->shadowDepth.world)
 			for (unsigned i=0; i<WIRED_SHADOW_TILES; ++i)
 				if (wired_shadow_active(&frontend->pointShadows,i)) present->pointRevision[i] = frontend->pointShadows.faces[i].revision;
 		if ( traceSubmit ) lateAcquire->commitBegin = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );

@@ -4,6 +4,7 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "lighting_composition.glsl"
+#include "../../../../core/ral_shadow_layout.h"
 #include "../../../../core/ral_csm.glsl"
 #include "../../../../core/ral_sky_cube.glsl"
 
@@ -168,6 +169,11 @@ vec3 wired_iqm_normal(vec3 n, vec3 mapped, vec3 dx, vec3 dy, vec2 du, vec2 dv) {
 #include "iqm_light.glsl"
 #include "../../../../core/ral_ui_msdf.glsl"
 
+vec4 pointTaps(uint i, uint stride) {
+	return vec4(pointDepth.data[i], pointDepth.data[i+1u],
+		pointDepth.data[i+stride], pointDepth.data[i+stride+1u]);
+}
+
 void main() {
 	vec4 base = texture(sampler2D(baseTexture, baseSampler), texCoord);
 	if (productMaterial.beamFlags.y != 0u) {
@@ -296,10 +302,27 @@ void main() {
 		for (int c=0; c<3; ++c) {
 			vec3 p = (pointDepth.cascade[c]*vec4(worldPosition,1.0)).xyz;
 			if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0.0 || p.z >= 1.0) continue;
-			uvec2 xy = uvec2(vec2(p.x,-p.y)*128.0 + 128.0);
-			uint ix = (48u+uint(c))*65536u + xy.y*256u + xy.x;
-			float model = pointDepth.config.y > 0.0 ? pointDepth.data[ix+196608u] : 1.0;
-			lit *= wired_csm_factor(pointDepth.data[ix], model, p.z, (1.5 + float(c*c)*2.0)/8192.0);
+			vec2 texel = (vec2(p.x,-p.y)+1.0)*(0.5*float(WIRED_CSM_EDGE));
+			uvec2 xy = uvec2(texel);
+			uint tile = WIRED_CSM_OFFSET + uint(c)*WIRED_CSM_TEXELS;
+			float world = pointDepth.data[tile + xy.y*WIRED_CSM_EDGE + xy.x];
+			float bias = (1.5 + float(c*c)*2.0)/8192.0;
+			if (pointDepth.config.y > 0.0) {
+				uvec2 q = uvec2(texel - 0.5);
+				vec2 f = fract(texel - 0.5);
+				uint i = tile + WIRED_CSM_PLANE + q.y*WIRED_CSM_EDGE + q.x;
+				float opaque = wired_csm_pcf(world, pointDepth.data[i], pointDepth.data[i+1u],
+					pointDepth.data[i+WIRED_CSM_EDGE], pointDepth.data[i+WIRED_CSM_EDGE+1u], f.x, f.y, p.z, bias);
+				if (pointDepth.config.w > 0.0) {
+					i += WIRED_CSM_PLANE;
+					float shell = wired_csm_pcf(world, pointDepth.data[i], pointDepth.data[i+1u],
+						pointDepth.data[i+WIRED_CSM_EDGE], pointDepth.data[i+WIRED_CSM_EDGE+1u], f.x, f.y, p.z, bias);
+					opaque = wired_csm_shell(opaque, shell, world, p.z, bias);
+				}
+				lit *= opaque;
+			} else {
+				lit *= wired_csm_factor(world, 1.0, p.z, bias);
+			}
 			break;
 		}
 	}
@@ -309,13 +332,27 @@ void main() {
 		for (int i = 0; i < 12; i += 3) {
 			vec4 source = productMaterial.directLights[i];
 			if (source.w <= 0.0) break;
+			float transmission = 1.0;
 			vec4 endpoint = productMaterial.directLights[i+2];
 			if (endpoint.w == 0.0 && endpoint.x > 0.0) {
-				vec2 q = wired_shadow_lookup(worldPosition-source.xyz, endpoint.x-1.0, pointDepth.config.x);
-				if (pointDepth.data[uint(q.x)] < q.y ||
-					(pointDepth.config.y > 0.0 && pointDepth.data[1572864u+uint(q.x)] < q.y)) continue;
+				float edge = pointDepth.config.x;
+				vec4 q = wired_shadow_texel(worldPosition-source.xyz, endpoint.x-1.0, edge);
+				vec2 base = min(floor(q.xy-0.5),vec2(edge-2.0));
+				vec2 weight = q.xy-0.5-base;
+				uint bit = 1u << uint(q.z);
+				uint i0 = uint(q.z)*WIRED_POINT_TEXELS + uint(base.y*edge+base.x);
+				uint posed = i0 + WIRED_POSED_OFFSET + uint(q.z)*WIRED_POINT_TEXELS;
+				uint stride = uint(edge);
+				vec4 depths = pointTaps(i0,stride);
+				if ((uint(max(pointDepth.config.y-1.0,0.0)) & bit) != 0u)
+					depths = min(depths,pointTaps(posed,stride));
+				float solid = wired_point_pcf(depths,weight,q.w);
+				float shell = 1.0;
+				if ((uint(max(pointDepth.config.w-1.0,0.0)) & bit) != 0u)
+					shell = wired_point_pcf(pointTaps(posed+stride*stride,stride),weight,q.w);
+				transmission = wired_point_transmission(solid,shell);
 			}
-			lit += wired_surface_light(source, productMaterial.directLights[i+1],
+			lit += transmission * wired_surface_light(source, productMaterial.directLights[i+1],
 				productMaterial.directLights[i+2], worldPosition, n, viewDir, base.rgb, orm);
 		}
 	}

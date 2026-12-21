@@ -349,7 +349,19 @@ static const char s_taaMotionFragmentWgsl[] =
  * (vertex colour = the entity's shaderRGBA with its lighting, times the base texture). */
 #include "ral_surface_light_wgsl.inc"
 // Undo projection jitter and recover world position from reciprocal clip W.
+#include "../../core/ral_shadow_layout.h"
+#define WIRED_DEPTH_LITERAL_(x) #x
+#define WIRED_DEPTH_LITERAL(x) WIRED_DEPTH_LITERAL_(x)
 #define WIRED_DIRECT_WGSL WIRED_SURFACE_LIGHT_WGSL WIRED_SURFACE_BINDING_WGSL \
+	" const pointTexels=" WIRED_DEPTH_LITERAL(WIRED_POINT_TEXELS) ";" \
+	" const posedOffset=" WIRED_DEPTH_LITERAL(WIRED_POSED_OFFSET) ";" \
+	" const csmEdge=" WIRED_DEPTH_LITERAL(WIRED_CSM_EDGE) ";" \
+	" const csmOffset=" WIRED_DEPTH_LITERAL(WIRED_CSM_OFFSET) ";" \
+	" const csmPlane=" WIRED_DEPTH_LITERAL(WIRED_CSM_PLANE) ";" \
+	" const csmTexels=" WIRED_DEPTH_LITERAL(WIRED_CSM_TEXELS) ";" \
+	" fn wired_point_taps(i:u32,stride:u32)->vec4<f32>{" \
+	"  let j=i+stride;return vec4<f32>(surfaceData.values[i/4u][i%4u],surfaceData.values[(i+1u)/4u][(i+1u)%4u]," \
+	"  surfaceData.values[j/4u][j%4u],surfaceData.values[(j+1u)/4u][(j+1u)%4u]);}" \
 	"fn wired_direct(pixel:vec4<f32>, normal:vec3<f32>, base:vec3<f32>, lights:vec2<f32>, materialOrm:vec3<f32>)->vec3<f32>{" \
 	" if(lights.y==0.0){return vec3<f32>(0.0);}" \
 	" let start=u32(lights.x);" \
@@ -363,14 +375,19 @@ static const char s_taaMotionFragmentWgsl[] =
 	" let refs=surfaceData.values[u32(lights.y)]; for(var i=0u;i<4u;i++){" \
 	" let offset=u32(refs[i]); if(offset==0u){break;}" \
 	" var src=surfaceData.values[offset]; var rgb=surfaceData.values[offset+1u];" \
-	" var end=surfaceData.values[offset+2u];" \
+	" var end=surfaceData.values[offset+2u];var transmission=1.0;" \
 	" if(end.w==0.0 && end.x>0.0){var delta=pos-src.xyz;var slot=end.x-1.0;" \
+	" let d2=dot(delta,delta);if(d2*rgb.w>=1.0 || d2<=1e-10){continue;}" \
 	" var edge=surfaceData.values[start+1u].x;" \
-	" let q=wired_shadow_lookup(&delta,&slot,&edge);let ix=u32(q.x);" \
-	" let addr=u32(surfaceData.values[start].z)+ix/4u;" \
-	" if(surfaceData.values[addr][ix%4u]<q.y ||" \
-	"   (surfaceData.values[start+1u].y>0.0 && surfaceData.values[addr+393216u][ix%4u]<q.y)){continue;}}" \
-	" direct+=wired_surface_light(&src,&rgb,&end,&pos,&n,&v,&albedo,&surfaceOrm); }" \
+	" let q=wired_shadow_texel(&delta,&slot,&edge);let xy=min(floor(q.xy-vec2f(0.5)),vec2f(edge-2.0));" \
+	" var weight=q.xy-vec2f(0.5)-xy;var receiver=q.w;let stride=u32(edge);" \
+	" let addr=u32(surfaceData.values[start].z)*4u + u32(q.z)*pointTexels + u32(xy.y*edge+xy.x);" \
+	" let posed=addr+posedOffset+u32(q.z)*pointTexels;let mask=1u<<u32(q.z);let flags=surfaceData.values[start+1u];var depths=wired_point_taps(addr,stride);" \
+	" if((u32(max(flags.y-1.0,0.0))&mask)!=0u){depths=min(depths,wired_point_taps(posed,stride));}" \
+	" var solid=wired_point_pcf(&depths,&weight,&receiver);if(solid==0.0){continue;}var shell=1.0;" \
+	" if((u32(max(flags.w-1.0,0.0))&mask)!=0u){var taps=wired_point_taps(posed+stride*stride,stride);" \
+	" shell=wired_point_pcf(&taps,&weight,&receiver);}transmission=wired_point_transmission(&solid,&shell);}" \
+	" direct+=transmission*wired_surface_light(&src,&rgb,&end,&pos,&n,&v,&albedo,&surfaceOrm); }" \
 	" return direct; }"
 #define WIRED_ENTITY_BLEND_HEAD_WGSL \
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>," \
@@ -686,12 +703,22 @@ static const char s_worldFragmentWgsl[] =
 	"   let a=start+2u+c*4u;" \
 	"   let p=mat4x4f(surfaceData.values[a],surfaceData.values[a+1u],surfaceData.values[a+2u],surfaceData.values[a+3u])*vec4f(pos,1.0);" \
 	"   if(max(abs(p.x),abs(p.y))>=0.99 || p.z<=0.0 || p.z>=1.0){continue;}" \
-	"   let xy=vec2u(vec2f(p.x,-p.y)*128.0+128.0);" \
-	"   let ix=u32(surfaceData.values[start].z)+(48u+c)*16384u+xy.y*64u+xy.x/4u;" \
+	"   let texel=(vec2f(p.x,-p.y)+vec2f(1.0))*(0.5*f32(csmEdge));let xy=vec2u(texel);" \
+	"   let tile=u32(surfaceData.values[start].z)*4u+csmOffset+c*csmTexels;" \
 	"   var bias=(1.5+f32(c*c)*2.0)/8192.0;var receiver=p.z;" \
-	"   var worldDepth=surfaceData.values[ix][xy.x%4u];var modelDepth=1.0;" \
-	"   if(cfg.y>0.0){modelDepth=surfaceData.values[ix+49152u][xy.x%4u];}" \
-	"   let factor=wired_csm_factor(&worldDepth,&modelDepth,&receiver,&bias);" \
+	"   let wi=tile+xy.y*csmEdge+xy.x;var worldDepth=surfaceData.values[wi/4u][wi%4u];" \
+	"   var factor=1.0;" \
+	"   if(cfg.y>0.0){" \
+	"    let q=vec2u(texel-0.5);let f=fract(texel-0.5);var fx=f.x;var fy=f.y;" \
+	"    let first=tile+csmPlane+q.y*csmEdge+q.x;let taps=wired_point_taps(first,csmEdge);" \
+	"    var d00=taps.x;var d10=taps.y;var d01=taps.z;var d11=taps.w;" \
+	"    factor=wired_csm_pcf(&worldDepth,&d00,&d10,&d01,&d11,&fx,&fy,&receiver,&bias);" \
+	"    if(cfg.w>0.0){" \
+	"     let st=wired_point_taps(first+csmPlane,csmEdge);d00=st.x;d10=st.y;d01=st.z;d11=st.w;fx=f.x;fy=f.y;" \
+	"     var shell=wired_csm_pcf(&worldDepth,&d00,&d10,&d01,&d11,&fx,&fy,&receiver,&bias);" \
+	"     factor=wired_csm_shell(&factor,&shell,&worldDepth,&receiver,&bias);" \
+	"    }" \
+	"   }else{var empty=1.0;factor=wired_csm_factor(&worldDepth,&empty,&receiver,&bias);}" \
 	"   surface=vec4f(surface.rgb*factor,surface.a);" \
 	"   break;" \
 	"  }" \

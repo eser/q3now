@@ -848,7 +848,7 @@ static ralOpenGlProc_t FakeResolve( const char *name, void *userData ) {
 	if ( !strcmp( name, "glDepthMask" ) ) RETURN_PROC( FakeDepthMask );
 	if ( !strcmp( name, "glDepthFunc" ) ) RETURN_PROC( FakeState );
 	if ( !strcmp( name, "glDepthRange" ) ) RETURN_PROC( FakeDepthRange );
-	if ( !strcmp( name, "glViewport" ) ) RETURN_PROC( FakeViewport );
+	if ( !strcmp( name, "glViewport" ) || !strcmp( name, "glScissor" ) ) RETURN_PROC( FakeViewport );
 	if ( !strcmp( name, "glClearColor" ) ) RETURN_PROC( FakeClearColor );
 	if ( !strcmp( name, "glClear" ) ) RETURN_PROC( FakeClear );
 	if ( !strcmp( name, "glPixelStorei" ) ) RETURN_PROC( FakePixelStorei );
@@ -1003,6 +1003,26 @@ static float ShadowSmoothStep(float lo, float hi, float x) {
 #undef smoothstep
 
 static int CheckShadowPolicy(void) {
+	CHECK(WIRED_POINT_EDGE == 128 && WIRED_CSM_EDGE == 512);
+	CHECK(WIRED_POINT_FACES == WIRED_SHADOW_LIGHTS * WIRED_SHADOW_FACES);
+	unsigned end = 0;
+	for (unsigned i = 0; i < WIRED_SHADOW_TILES; ++i) {
+		CHECK(wired_shadow_offset(i) == end);
+		end += i < 24 ? 128*128 : i < 48 ? 128*256 : 512*512;
+	}
+	CHECK(sizeof(wiredShadowParams_t) + end*sizeof(float) == WIRED_SHADOW_BYTES);
+	// A shell-only face must survive culling. Picking up the last shell
+	// disables its cached row without touching the opaque faces.
+	wiredPointShadows_t atlas = {0};
+	atlas.count = 4;
+	atlas.params.config[1] = 2;
+	atlas.params.config[3] = (float)(1u + (1u << 23));
+	CHECK(wired_shadow_active(&atlas,24) && wired_shadow_active(&atlas,47));
+	CHECK(!wired_shadow_active(&atlas,25));
+	atlas.params.config[3] = 0;
+	CHECK(wired_shadow_active(&atlas,24) && !wired_shadow_active(&atlas,47));
+	CHECK(wired_shadow_face_mask(16777216.0f) == 0xffffffu);
+	CHECK(wired_shadow_face_mask(0) == 0 && wired_shadow_face_mask(1) == 0);
 	const float unit = 1.0f / 8192.0f;
 	const float model = 0.5f, floorDepth = model + 32*unit, bias = 1.5f*unit;
 	// Contact, floor below a platform, indoor contact, bias, distance fade.
@@ -1012,6 +1032,29 @@ static int CheckShadowPolicy(void) {
 	CHECK(wired_csm_factor(1, model, model+unit, bias) == 1);
 	CHECK(fabsf(wired_csm_factor(1, model, model+96*unit, bias) - 0.74f) < 1e-6f);
 	CHECK(fabsf(wired_csm_factor(0.25f, model, model+320*unit, bias) - 0.88f) < 1e-6f);
+	// PCF interpolates four comparisons, never the depths themselves.
+	CHECK(wired_csm_pcf(0.25f, 1, 1, 1, 1, 0.5f, 0.5f, floorDepth, bias) == 0.88f);
+	CHECK(wired_csm_pcf(1, 1, 1, 1, 1, 0.5f, 0.5f, floorDepth, bias) == 1);
+	// Quarter coverage at a corner and a fully shaded single-texel core.
+	CHECK(fabsf(wired_csm_pcf(1, model, 1, 1, 1, 0.5f, 0.5f, floorDepth, bias) - 0.781275f) < 1e-6f);
+	CHECK(fabsf(wired_csm_pcf(1, 1, model, 1, 1, 0.75f, 0.25f, floorDepth, bias) - 0.48f) < 1e-6f);
+	CHECK(wired_csm_pcf(1, 1, model, 1, 1, 0.25f, 0, floorDepth, bias) == 1);
+	CHECK(fabsf(wired_csm_pcf(1, model, model, model, model, 0.2f, 0.7f,
+		model+96*unit, bias) - 0.74f) < 1e-6f);
+	CHECK(fabsf(wired_csm_pcf(floorDepth, model, 1, model, model, 0.3f, 0.7f,
+		floorDepth+16*unit, bias) - 0.88f) < 1e-6f);
+	CHECK(fabsf(wired_csm_pcf(0.25f, model, model, model, model, 0.2f, 0.8f,
+		floorDepth, bias) - 0.88f*0.48f) < 1e-6f);
+	// A shell attenuates the receiver once. Its opaque contents retain
+	// full contrast, and the world test still blocks both on lower floors.
+	float solid = wired_csm_factor(1, model, floorDepth, bias);
+	CHECK(fabsf(wired_csm_shell(1, solid, 1, floorDepth, bias) - 0.818f) < 1e-6f);
+	CHECK(wired_csm_shell(solid, solid, 1, floorDepth, bias) == solid);
+	CHECK(wired_csm_shell(solid, 1, 1, floorDepth, bias) == solid);
+	CHECK(fabsf(wired_csm_shell(0.88f, 0.88f*solid, 0.25f, floorDepth, bias)
+		- 0.88f*0.818f) < 1e-6f);
+	float blocked = wired_csm_factor(floorDepth, model, floorDepth+16*unit, bias);
+	CHECK(wired_csm_shell(blocked, blocked, floorDepth, floorDepth+16*unit, bias) == blocked);
 	const float origin[3] = {0}, moved[3] = {1,0,0};
 	wiredShadowCache_t cache = {0};
 	wiredShadowSlot_t *slot = cache.slots;

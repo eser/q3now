@@ -287,39 +287,65 @@
 "    let _e282 = weights[1u];\n" \
 "    return ((_e269 * _e270.xyz) * (((_e273 + (0.2f * pow(_e274, 10f))) * _e279) + _e282));\n" \
 "}\n" \
-"fn wired_shadow_lookup(delta_1: ptr<function, vec3<f32>>, slot: ptr<function, f32>, edge_1: ptr<function, f32>) -> vec2<f32> {\n" \
-"    var a: vec3<f32>;\n" \
+"fn wired_point_transmission(solid: ptr<function, f32>, shell: ptr<function, f32>) -> f32 {\n" \
+"    let _e147 = (*solid);\n" \
+"    let _e148 = (*shell);\n" \
+"    return (_e147 * (0.65f + (0.35f * _e148)));\n" \
+"}\n" \
+"fn wired_point_pcf(depths: ptr<function, vec4<f32>>, weight: ptr<function, vec2<f32>>, z: ptr<function, f32>) -> f32 {\n" \
+"    var a: f32;\n" \
+"    var b: f32;\n" \
+"\n" \
+"    let _e150 = (*z);\n" \
+"    let _e152 = (*depths)[0u];\n" \
+"    let _e154 = (*z);\n" \
+"    let _e156 = (*depths)[1u];\n" \
+"    let _e159 = (*weight)[0u];\n" \
+"    a = mix(step(_e150, _e152), step(_e154, _e156), _e159);\n" \
+"    let _e161 = (*z);\n" \
+"    let _e163 = (*depths)[2u];\n" \
+"    let _e165 = (*z);\n" \
+"    let _e167 = (*depths)[3u];\n" \
+"    let _e170 = (*weight)[0u];\n" \
+"    b = mix(step(_e161, _e163), step(_e165, _e167), _e170);\n" \
+"    let _e172 = a;\n" \
+"    let _e173 = b;\n" \
+"    let _e175 = (*weight)[1u];\n" \
+"    return mix(_e172, _e173, _e175);\n" \
+"}\n" \
+"fn wired_shadow_texel(delta_1: ptr<function, vec3<f32>>, slot: ptr<function, f32>, edge_1: ptr<function, f32>) -> vec4<f32> {\n" \
+"    var a_1: vec3<f32>;\n" \
 "    var depth: f32;\n" \
 "    var face: f32;\n" \
 "    var uv_1: vec2<f32>;\n" \
 "    var receiver: f32;\n" \
-"    var phi_699_: bool;\n" \
+"    var phi_906_: bool;\n" \
 "\n" \
 "    let _e153 = (*delta_1);\n" \
-"    a = abs(_e153);\n" \
-"    let _e156 = a[0u];\n" \
-"    let _e158 = a[1u];\n" \
-"    let _e161 = a[2u];\n" \
+"    a_1 = abs(_e153);\n" \
+"    let _e156 = a_1[0u];\n" \
+"    let _e158 = a_1[1u];\n" \
+"    let _e161 = a_1[2u];\n" \
 "    depth = max(max(_e156, _e158), _e161);\n" \
 "    face = 0f;\n" \
-"    let _e164 = a[0u];\n" \
-"    let _e166 = a[1u];\n" \
+"    let _e164 = a_1[0u];\n" \
+"    let _e166 = a_1[1u];\n" \
 "    let _e167 = (_e164 >= _e166);\n" \
-"    phi_699_ = _e167;\n" \
+"    phi_906_ = _e167;\n" \
 "    if _e167 {\n" \
-"        let _e169 = a[0u];\n" \
-"        let _e171 = a[2u];\n" \
-"        phi_699_ = (_e169 >= _e171);\n" \
+"        let _e169 = a_1[0u];\n" \
+"        let _e171 = a_1[2u];\n" \
+"        phi_906_ = (_e169 >= _e171);\n" \
 "    }\n" \
-"    let _e174 = phi_699_;\n" \
+"    let _e174 = phi_906_;\n" \
 "    if _e174 {\n" \
 "        let _e176 = (*delta_1)[0u];\n" \
 "        face = select(0f, 1f, (_e176 < 0f));\n" \
 "        let _e179 = (*delta_1);\n" \
 "        uv_1 = _e179.yz;\n" \
 "    } else {\n" \
-"        let _e182 = a[1u];\n" \
-"        let _e184 = a[2u];\n" \
+"        let _e182 = a_1[1u];\n" \
+"        let _e184 = a_1[2u];\n" \
 "        if (_e182 >= _e184) {\n" \
 "            let _e187 = (*delta_1)[1u];\n" \
 "            face = select(2f, 3f, (_e187 < 0f));\n" \
@@ -337,42 +363,40 @@
 "    let _e201 = depth;\n" \
 "    let _e205 = (*edge_1);\n" \
 "    let _e209 = (*edge_1);\n" \
-"    uv_1 = floor(clamp(((_e198 * ((0.5f * _e199) / max(_e201, 0.001f))) + vec2((0.5f * _e205))), vec2(0f), vec2((_e209 - 1f))));\n" \
+"    uv_1 = clamp(((_e198 * ((0.5f * _e199) / max(_e201, 0.001f))) + vec2((0.5f * _e205))), vec2(0.5f), vec2((_e209 - 0.5f)));\n" \
+"    let _e214 = depth;\n" \
 "    let _e215 = depth;\n" \
-"    let _e216 = depth;\n" \
-"    receiver = (1f - (4f / max(4f, (_e215 - max(1f, (_e216 * 0.025f))))));\n" \
+"    receiver = (1f - (4f / max(4f, (_e214 - max(1f, (_e215 * 0.025f))))));\n" \
+"    let _e222 = uv_1;\n" \
 "    let _e223 = (*slot);\n" \
 "    let _e225 = face;\n" \
-"    let _e229 = uv_1[1u];\n" \
-"    let _e230 = (*edge_1);\n" \
-"    let _e234 = uv_1[0u];\n" \
-"    let _e236 = receiver;\n" \
-"    return vec2<f32>((((((_e223 * 6f) + _e225) * 65536f) + (_e229 * _e230)) + _e234), _e236);\n" \
+"    let _e227 = receiver;\n" \
+"    return vec4<f32>(_e222.x, _e222.y, ((_e223 * 6f) + _e225), _e227);\n" \
 "}\n" \
 "fn wired_csm_factor(worldDepth: ptr<function, f32>, modelDepth: ptr<function, f32>, receiver_1: ptr<function, f32>, bias: ptr<function, f32>) -> f32 {\n" \
-"    var z: f32;\n" \
+"    var z_1: f32;\n" \
 "    var world: f32;\n" \
 "    var gap: f32;\n" \
-"    var phi_221_: bool;\n" \
+"    var phi_257_: bool;\n" \
 "\n" \
 "    let _e152 = (*receiver_1);\n" \
 "    let _e153 = (*bias);\n" \
-"    z = (_e152 - _e153);\n" \
+"    z_1 = (_e152 - _e153);\n" \
 "    let _e155 = (*worldDepth);\n" \
-"    let _e156 = z;\n" \
+"    let _e156 = z_1;\n" \
 "    world = select(1f, 0.88f, (_e155 < _e156));\n" \
 "    let _e159 = (*modelDepth);\n" \
-"    let _e160 = z;\n" \
+"    let _e160 = z_1;\n" \
 "    let _e161 = (_e159 >= _e160);\n" \
-"    phi_221_ = _e161;\n" \
+"    phi_257_ = _e161;\n" \
 "    if !(_e161) {\n" \
 "        let _e163 = (*worldDepth);\n" \
 "        let _e164 = (*modelDepth);\n" \
 "        let _e166 = (*worldDepth);\n" \
-"        let _e167 = z;\n" \
-"        phi_221_ = ((_e163 > _e164) && (_e166 < _e167));\n" \
+"        let _e167 = z_1;\n" \
+"        phi_257_ = ((_e163 > _e164) && (_e166 < _e167));\n" \
 "    }\n" \
-"    let _e171 = phi_221_;\n" \
+"    let _e171 = phi_257_;\n" \
 "    if _e171 {\n" \
 "        let _e172 = world;\n" \
 "        return _e172;\n" \
@@ -383,27 +407,176 @@
 "    let _e177 = world;\n" \
 "    let _e178 = gap;\n" \
 "    return (_e177 * (0.48f + (0.52f * smoothstep(80f, 112f, _e178))));\n" \
+"}\n" \
+"fn wired_csm_shell(opaque: ptr<function, f32>, shell_1: ptr<function, f32>, worldDepth_1: ptr<function, f32>, receiver_2: ptr<function, f32>, bias_1: ptr<function, f32>) -> f32 {\n" \
+"    var world_1: f32;\n" \
+"    var filtered: f32;\n" \
+"\n" \
+"    let _e152 = (*worldDepth_1);\n" \
+"    let _e153 = (*receiver_2);\n" \
+"    let _e154 = (*bias_1);\n" \
+"    world_1 = select(1f, 0.88f, (_e152 < (_e153 - _e154)));\n" \
+"    let _e158 = world_1;\n" \
+"    let _e159 = (*shell_1);\n" \
+"    let _e160 = world_1;\n" \
+"    filtered = (_e158 + ((_e159 - _e160) * 0.35f));\n" \
+"    let _e164 = (*opaque);\n" \
+"    let _e165 = filtered;\n" \
+"    let _e167 = (*opaque);\n" \
+"    let _e168 = filtered;\n" \
+"    return select(_e168, _e167, (_e164 < _e165));\n" \
+"}\n" \
+"fn wired_csm_pcf(worldDepth_2: ptr<function, f32>, d00_: ptr<function, f32>, d10_: ptr<function, f32>, d01_: ptr<function, f32>, d11_: ptr<function, f32>, x: ptr<function, f32>, y: ptr<function, f32>, receiver_3: ptr<function, f32>, bias_2: ptr<function, f32>) -> f32 {\n" \
+"    var z_2: f32;\n" \
+"    var a_2: f32;\n" \
+"    var param_9: f32;\n" \
+"    var param_10: f32;\n" \
+"    var param_11: f32;\n" \
+"    var param_12: f32;\n" \
+"    var b_1: f32;\n" \
+"    var param_13: f32;\n" \
+"    var param_14: f32;\n" \
+"    var param_15: f32;\n" \
+"    var param_16: f32;\n" \
+"    var c: f32;\n" \
+"    var param_17: f32;\n" \
+"    var param_18: f32;\n" \
+"    var param_19: f32;\n" \
+"    var param_20: f32;\n" \
+"    var d_1: f32;\n" \
+"    var param_21: f32;\n" \
+"    var param_22: f32;\n" \
+"    var param_23: f32;\n" \
+"    var param_24: f32;\n" \
+"    var row0_: f32;\n" \
+"    var row1_: f32;\n" \
+"    var mean: f32;\n" \
+"    var sq0_: f32;\n" \
+"    var sq1_: f32;\n" \
+"    var variance: f32;\n" \
+"\n" \
+"    let _e181 = (*receiver_3);\n" \
+"    let _e182 = (*bias_2);\n" \
+"    z_2 = (_e181 - _e182);\n" \
+"    let _e184 = (*d00_);\n" \
+"    let _e185 = z_2;\n" \
+"    let _e187 = (*d10_);\n" \
+"    let _e188 = z_2;\n" \
+"    let _e191 = (*d01_);\n" \
+"    let _e192 = z_2;\n" \
+"    let _e195 = (*d11_);\n" \
+"    let _e196 = z_2;\n" \
+"    if ((((_e184 >= _e185) && (_e187 >= _e188)) && (_e191 >= _e192)) && (_e195 >= _e196)) {\n" \
+"        let _e199 = (*worldDepth_2);\n" \
+"        let _e200 = z_2;\n" \
+"        return select(1f, 0.88f, (_e199 < _e200));\n" \
+"    }\n" \
+"    let _e203 = (*worldDepth_2);\n" \
+"    param_9 = _e203;\n" \
+"    let _e204 = (*d00_);\n" \
+"    param_10 = _e204;\n" \
+"    let _e205 = (*receiver_3);\n" \
+"    param_11 = _e205;\n" \
+"    let _e206 = (*bias_2);\n" \
+"    param_12 = _e206;\n" \
+"    let _e207 = wired_csm_factor((&param_9), (&param_10), (&param_11), (&param_12));\n" \
+"    a_2 = _e207;\n" \
+"    let _e208 = (*worldDepth_2);\n" \
+"    param_13 = _e208;\n" \
+"    let _e209 = (*d10_);\n" \
+"    param_14 = _e209;\n" \
+"    let _e210 = (*receiver_3);\n" \
+"    param_15 = _e210;\n" \
+"    let _e211 = (*bias_2);\n" \
+"    param_16 = _e211;\n" \
+"    let _e212 = wired_csm_factor((&param_13), (&param_14), (&param_15), (&param_16));\n" \
+"    b_1 = _e212;\n" \
+"    let _e213 = (*worldDepth_2);\n" \
+"    param_17 = _e213;\n" \
+"    let _e214 = (*d01_);\n" \
+"    param_18 = _e214;\n" \
+"    let _e215 = (*receiver_3);\n" \
+"    param_19 = _e215;\n" \
+"    let _e216 = (*bias_2);\n" \
+"    param_20 = _e216;\n" \
+"    let _e217 = wired_csm_factor((&param_17), (&param_18), (&param_19), (&param_20));\n" \
+"    c = _e217;\n" \
+"    let _e218 = (*worldDepth_2);\n" \
+"    param_21 = _e218;\n" \
+"    let _e219 = (*d11_);\n" \
+"    param_22 = _e219;\n" \
+"    let _e220 = (*receiver_3);\n" \
+"    param_23 = _e220;\n" \
+"    let _e221 = (*bias_2);\n" \
+"    param_24 = _e221;\n" \
+"    let _e222 = wired_csm_factor((&param_21), (&param_22), (&param_23), (&param_24));\n" \
+"    d_1 = _e222;\n" \
+"    let _e223 = (*x);\n" \
+"    (*x) = smoothstep(0.25f, 0.75f, _e223);\n" \
+"    let _e225 = (*y);\n" \
+"    (*y) = smoothstep(0.25f, 0.75f, _e225);\n" \
+"    let _e227 = a_2;\n" \
+"    let _e228 = b_1;\n" \
+"    let _e229 = a_2;\n" \
+"    let _e231 = (*x);\n" \
+"    row0_ = (_e227 + ((_e228 - _e229) * _e231));\n" \
+"    let _e234 = c;\n" \
+"    let _e235 = d_1;\n" \
+"    let _e236 = c;\n" \
+"    let _e238 = (*x);\n" \
+"    row1_ = (_e234 + ((_e235 - _e236) * _e238));\n" \
+"    let _e241 = row0_;\n" \
+"    let _e242 = row1_;\n" \
+"    let _e243 = row0_;\n" \
+"    let _e245 = (*y);\n" \
+"    mean = (_e241 + ((_e242 - _e243) * _e245));\n" \
+"    let _e248 = a_2;\n" \
+"    let _e249 = a_2;\n" \
+"    let _e251 = b_1;\n" \
+"    let _e252 = b_1;\n" \
+"    let _e254 = a_2;\n" \
+"    let _e255 = a_2;\n" \
+"    let _e258 = (*x);\n" \
+"    sq0_ = ((_e248 * _e249) + (((_e251 * _e252) - (_e254 * _e255)) * _e258));\n" \
+"    let _e261 = c;\n" \
+"    let _e262 = c;\n" \
+"    let _e264 = d_1;\n" \
+"    let _e265 = d_1;\n" \
+"    let _e267 = c;\n" \
+"    let _e268 = c;\n" \
+"    let _e271 = (*x);\n" \
+"    sq1_ = ((_e261 * _e262) + (((_e264 * _e265) - (_e267 * _e268)) * _e271));\n" \
+"    let _e274 = sq0_;\n" \
+"    let _e275 = sq1_;\n" \
+"    let _e276 = sq0_;\n" \
+"    let _e278 = (*y);\n" \
+"    let _e281 = mean;\n" \
+"    let _e282 = mean;\n" \
+"    variance = ((_e274 + ((_e275 - _e276) * _e278)) - (_e281 * _e282));\n" \
+"    let _e285 = mean;\n" \
+"    let _e286 = variance;\n" \
+"    return (_e285 - (1.75f * _e286));\n" \
 "}\n"
-#define WIRED_IQM_LIGHT_WGSL "fn wired_iqm_linear(c: ptr<function, vec3<f32>>) -> vec3<f32> {\n" \
-"    let _e146 = (*c);\n" \
-"    let _e152 = (*c);\n" \
-"    let _e155 = (*c);\n" \
+#define WIRED_IQM_LIGHT_WGSL "fn wired_iqm_linear(c_1: ptr<function, vec3<f32>>) -> vec3<f32> {\n" \
+"    let _e146 = (*c_1);\n" \
+"    let _e152 = (*c_1);\n" \
+"    let _e155 = (*c_1);\n" \
 "    return select(pow(((_e146 + vec3(0.055f)) / vec3(1.055f)), vec3<f32>(2.4f, 2.4f, 2.4f)), (_e152 / vec3(12.92f)), (_e155 <= vec3<f32>(0.04045f, 0.04045f, 0.04045f)));\n" \
 "}\n" \
-"fn wired_iqm_light(base_1: ptr<function, vec3<f32>>, flags: ptr<function, u32>, n_1: ptr<function, vec3<f32>>, v_1: ptr<function, vec3<f32>>, orm_2: ptr<function, vec3<f32>>, grid: ptr<function, vec3<f32>>, x: ptr<function, vec3<f32>>, y: ptr<function, vec3<f32>>, z_1: ptr<function, vec3<f32>>) -> vec3<f32> {\n" \
+"fn wired_iqm_light(base_1: ptr<function, vec3<f32>>, flags: ptr<function, u32>, n_1: ptr<function, vec3<f32>>, v_1: ptr<function, vec3<f32>>, orm_2: ptr<function, vec3<f32>>, grid: ptr<function, vec3<f32>>, x_1: ptr<function, vec3<f32>>, y_1: ptr<function, vec3<f32>>, z_3: ptr<function, vec3<f32>>) -> vec3<f32> {\n" \
 "    var ambient: vec3<f32>;\n" \
 "    var direct: vec3<f32>;\n" \
-"    var param_9: vec3<f32>;\n" \
-"    var param_10: vec3<f32>;\n" \
+"    var param_25: vec3<f32>;\n" \
+"    var param_26: vec3<f32>;\n" \
 "    var f0_1: vec3<f32>;\n" \
 "    var lit: vec3<f32>;\n" \
 "    var luma: vec3<f32>;\n" \
 "    var l_1: vec3<f32>;\n" \
-"    var param_11: vec3<f32>;\n" \
-"    var param_12: vec3<f32>;\n" \
-"    var param_13: vec3<f32>;\n" \
-"    var param_14: vec3<f32>;\n" \
-"    var param_15: vec3<f32>;\n" \
+"    var param_27: vec3<f32>;\n" \
+"    var param_28: vec3<f32>;\n" \
+"    var param_29: vec3<f32>;\n" \
+"    var param_30: vec3<f32>;\n" \
+"    var param_31: vec3<f32>;\n" \
 "\n" \
 "    ambient = vec3<f32>(1f, 1f, 1f);\n" \
 "    direct = vec3<f32>(0f, 0f, 0f);\n" \
@@ -411,23 +584,23 @@
 "    if ((_e167 & 1u) != 0u) {\n" \
 "        let _e170 = (*grid);\n" \
 "        ambient = max(_e170, vec3<f32>(0f, 0f, 0f));\n" \
-"        let _e172 = (*x);\n" \
+"        let _e172 = (*x_1);\n" \
 "        let _e174 = (*n_1)[0u];\n" \
-"        let _e176 = (*y);\n" \
+"        let _e176 = (*y_1);\n" \
 "        let _e178 = (*n_1)[1u];\n" \
-"        let _e181 = (*z_1);\n" \
+"        let _e181 = (*z_3);\n" \
 "        let _e183 = (*n_1)[2u];\n" \
 "        direct = max((((_e172 * _e174) + (_e176 * _e178)) + (_e181 * _e183)), vec3<f32>(0f, 0f, 0f));\n" \
 "        let _e187 = (*flags);\n" \
 "        if ((_e187 & 4u) != 0u) {\n" \
 "            let _e190 = ambient;\n" \
 "            let _e191 = direct;\n" \
-"            param_9 = clamp((_e190 + _e191), vec3(0f), vec3(1f));\n" \
-"            let _e196 = wired_iqm_linear((&param_9));\n" \
+"            param_25 = clamp((_e190 + _e191), vec3(0f), vec3(1f));\n" \
+"            let _e196 = wired_iqm_linear((&param_25));\n" \
 "            direct = _e196;\n" \
 "            let _e197 = ambient;\n" \
-"            param_10 = clamp(_e197, vec3(0f), vec3(1f));\n" \
-"            let _e201 = wired_iqm_linear((&param_10));\n" \
+"            param_26 = clamp(_e197, vec3(0f), vec3(1f));\n" \
+"            let _e201 = wired_iqm_linear((&param_26));\n" \
 "            ambient = _e201;\n" \
 "            let _e202 = ambient;\n" \
 "            let _e203 = direct;\n" \
@@ -452,11 +625,11 @@
 "    let _e233 = (*orm_2)[0u];\n" \
 "    lit = ((((_e218 * (1f - _e220)) + (_e223 * (1f - (_e225 * 0.5f)))) * _e230) * _e233);\n" \
 "    luma = vec3<f32>(0.2126f, 0.7152f, 0.0722f);\n" \
-"    let _e235 = (*x);\n" \
+"    let _e235 = (*x_1);\n" \
 "    let _e236 = luma;\n" \
-"    let _e238 = (*y);\n" \
+"    let _e238 = (*y_1);\n" \
 "    let _e239 = luma;\n" \
-"    let _e241 = (*z_1);\n" \
+"    let _e241 = (*z_3);\n" \
 "    let _e242 = luma;\n" \
 "    l_1 = vec3<f32>(dot(_e235, _e236), dot(_e238, _e239), dot(_e241, _e242));\n" \
 "    let _e245 = l_1;\n" \
@@ -469,23 +642,23 @@
 "    l_1 = normalize(_e250);\n" \
 "    let _e252 = lit;\n" \
 "    let _e253 = (*n_1);\n" \
-"    param_11 = _e253;\n" \
+"    param_27 = _e253;\n" \
 "    let _e254 = (*v_1);\n" \
-"    param_12 = _e254;\n" \
+"    param_28 = _e254;\n" \
 "    let _e255 = l_1;\n" \
-"    param_13 = _e255;\n" \
+"    param_29 = _e255;\n" \
 "    let _e256 = (*base_1);\n" \
-"    param_14 = _e256;\n" \
+"    param_30 = _e256;\n" \
 "    let _e257 = (*orm_2);\n" \
-"    param_15 = _e257;\n" \
-"    let _e258 = wired_iqm_brdf((&param_11), (&param_12), (&param_13), (&param_14), (&param_15));\n" \
+"    param_31 = _e257;\n" \
+"    let _e258 = wired_iqm_brdf((&param_27), (&param_28), (&param_29), (&param_30), (&param_31));\n" \
 "    let _e259 = direct;\n" \
 "    return (_e252 + (_e258 * _e259));\n" \
 "}\n" \
 "fn wired_iqm_normal(n_2: ptr<function, vec3<f32>>, mapped: ptr<function, vec3<f32>>, dx: ptr<function, vec3<f32>>, dy: ptr<function, vec3<f32>>, du: ptr<function, vec2<f32>>, dv: ptr<function, vec2<f32>>) -> vec3<f32> {\n" \
 "    var orient: f32;\n" \
 "    var t: vec3<f32>;\n" \
-"    var b: vec3<f32>;\n" \
+"    var b_2: vec3<f32>;\n" \
 "\n" \
 "    let _e155 = (*du)[0u];\n" \
 "    let _e157 = (*dv)[1u];\n" \
@@ -513,30 +686,30 @@
 "    t = normalize(_e189);\n" \
 "    let _e191 = (*n_2);\n" \
 "    let _e192 = t;\n" \
-"    b = cross(_e191, _e192);\n" \
-"    let _e194 = b;\n" \
+"    b_2 = cross(_e191, _e192);\n" \
+"    let _e194 = b_2;\n" \
 "    let _e195 = (*dy);\n" \
 "    let _e197 = (*du)[0u];\n" \
 "    let _e199 = (*dx);\n" \
 "    let _e201 = (*dv)[0u];\n" \
 "    let _e204 = orient;\n" \
-"    let _e209 = b;\n" \
-"    b = (_e209 * -(sign(dot(_e194, (((_e195 * _e197) - (_e199 * _e201)) * _e204)))));\n" \
+"    let _e209 = b_2;\n" \
+"    b_2 = (_e209 * -(sign(dot(_e194, (((_e195 * _e197) - (_e199 * _e201)) * _e204)))));\n" \
 "    let _e211 = t;\n" \
 "    let _e213 = (*mapped)[0u];\n" \
-"    let _e215 = b;\n" \
+"    let _e215 = b_2;\n" \
 "    let _e217 = (*mapped)[1u];\n" \
 "    let _e220 = (*n_2);\n" \
 "    let _e222 = (*mapped)[2u];\n" \
 "    return normalize((((_e211 * _e213) + (_e215 * _e217)) + (_e220 * _e222)));\n" \
 "}\n" \
 "fn wired_iqm_paint(texel: ptr<function, vec4<f32>>, tint: ptr<function, vec3<f32>>) -> vec3<f32> {\n" \
-"    var param_17: vec3<f32>;\n" \
+"    var param_33: vec3<f32>;\n" \
 "\n" \
 "    let _e148 = (*texel);\n" \
 "    let _e150 = (*tint);\n" \
-"    param_17 = _e150;\n" \
-"    let _e151 = wired_iqm_linear((&param_17));\n" \
+"    param_33 = _e150;\n" \
+"    let _e151 = wired_iqm_linear((&param_33));\n" \
 "    let _e153 = (*texel)[3u];\n" \
 "    return (_e148.xyz * mix(vec3<f32>(1f, 1f, 1f), _e151, vec3(_e153)));\n" \
 "}\n"

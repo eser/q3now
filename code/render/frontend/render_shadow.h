@@ -3,6 +3,7 @@
 #ifndef WIRED_RENDER_SHADOW_H
 #define WIRED_RENDER_SHADOW_H
 #include "../../qcommon/wired/core/vpage.h"
+#include "../ral/core/ral_shadow_layout.h"
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
@@ -10,13 +11,8 @@
 #define WIRED_SHADOW_LIGHTS 4
 #define WIRED_SHADOW_FACES 6
 #define WIRED_SHADOW_BLOCKS 512
-#define WIRED_SHADOW_EDGE 256u
-#define WIRED_SHADOW_TILE (WIRED_SHADOW_EDGE * WIRED_SHADOW_EDGE)
-#define WIRED_SHADOW_CUBE (WIRED_SHADOW_FACES * WIRED_SHADOW_TILE)
-
-#define WIRED_POINT_EDGE 128u
+#define WIRED_SHADOW_CUBE (WIRED_SHADOW_FACES * WIRED_POINT_TEXELS)
 #define WIRED_CSM_COUNT 3
-#define WIRED_CSM_EDGE 256u
 
 static inline float wired_csm_radius(unsigned cascade) {
 	return 192.0f * (1u << (2 * cascade));
@@ -70,7 +66,7 @@ static inline wiredShadowPlan_t wired_shadow_plan( unsigned requested, unsigned 
 	} else {
 		uint64_t limit = storageBytes / (WIRED_SHADOW_CUBE * sizeof(float));
 		if ( limit < plan.lights ) plan.lights = (unsigned)limit;
-		plan.edge = plan.lights ? WIRED_SHADOW_EDGE : 0;
+		plan.edge = plan.lights ? WIRED_POINT_EDGE : 0;
 	}
 	plan.bytes = (uint64_t)plan.edge * plan.edge * plan.lights * WIRED_SHADOW_FACES * sizeof(float);
 	return plan;
@@ -262,6 +258,26 @@ static inline void wired_shadow_stabilize( wiredShadowChoice_t *choices, unsigne
 /* Preserve the largest gaps. Small gaps cost less to rasterize
  * than a fresh command per visible run on tile-based GPUs. */
 typedef struct { uint32_t first, end; } wiredShadowRange_t;
+static inline unsigned wired_shadow_append_range(wiredShadowRange_t *out, unsigned n,
+		unsigned limit, uint32_t first, uint32_t end) {
+	if ( n && out[n-1].end == first ) { out[n-1].end = end; return n; }
+	if ( n == limit ) {
+		unsigned merge = n-1;
+		uint32_t gap = first - out[n-1].end;
+		for ( unsigned j = 0; j+1 < n; ++j ) {
+			uint32_t candidate = out[j+1].first - out[j].end;
+			if ( candidate < gap ) { gap = candidate; merge = j; }
+		}
+		if ( merge == n-1 ) { out[n-1].end = end; return n; }
+		out[merge].end = out[merge+1].end;
+		for ( unsigned j = merge+1; j+1 < n; ++j ) out[j] = out[j+1];
+		n--;
+	}
+	out[n].first = first;
+	out[n++].end = end;
+	return n;
+}
+
 static inline unsigned wired_shadow_ranges( const wiredShadowBlocks_t *blocks,
 		uint32_t total, const float origin[3], float farPlane, unsigned face,
 		unsigned limit, wiredShadowRange_t out[4] ) {
@@ -271,21 +287,7 @@ static inline unsigned wired_shadow_ranges( const wiredShadowBlocks_t *blocks,
 		if ( !wired_shadow_intersects( &blocks->bounds[i], origin, farPlane, face ) ) continue;
 		uint32_t first = i * blocks->stride, end = first + blocks->stride;
 		if ( end > total ) end = total;
-		if ( n && out[n-1].end == first ) { out[n-1].end = end; continue; }
-		if ( n == limit ) {
-			unsigned merge = n-1;
-			uint32_t gap = first - out[n-1].end;
-			for ( unsigned j = 0; j+1 < n; ++j ) {
-				uint32_t candidate = out[j+1].first - out[j].end;
-				if ( candidate < gap ) { gap = candidate; merge = j; }
-			}
-			if ( merge == n-1 ) { out[n-1].end = end; continue; }
-			out[merge].end = out[merge+1].end;
-			for ( unsigned j = merge+1; j+1 < n; ++j ) out[j] = out[j+1];
-			n--;
-		}
-		out[n].first = first;
-		out[n++].end = end;
+		n = wired_shadow_append_range(out, n, limit, first, end);
 	}
 	return n;
 }

@@ -5,10 +5,28 @@
 #include "render_shadow.h"
 
 /* Static point faces 0..23, posed 24..47, static cascades 48..50,
- * posed cascades 51..53. Buffer backends store params first. */
-#define WIRED_SHADOW_TILES 54u
+ * opaque cascades 51..53, transmitting shells 54..56. Buffer backends store params first. */
+#define WIRED_CSM_MODEL_BASE (WIRED_CSM_BASE + WIRED_CSM_COUNT)
+#define WIRED_SHADOW_SHELL_BASE (WIRED_CSM_MODEL_BASE + WIRED_CSM_COUNT)
+#define WIRED_SHADOW_TILES (WIRED_SHADOW_SHELL_BASE + WIRED_CSM_COUNT)
+/* config.y/w encode opaque/shell presence and face coverage. Zero means
+ * absent, otherwise 1 + a 24-bit mask, exactly representable in binary32.
+ * Each posed point tile packs two 128² maps vertically. Range 3 is reserved
+ * for the shell. World faces and cascades keep their original layout. */
+static inline unsigned wired_shadow_face_mask(float encoded) {
+	return encoded > 0 ? (unsigned)encoded - 1u : 0;
+}
+static inline int wired_shadow_point_model(unsigned i) {
+	return i >= WIRED_POINT_FACES && i < WIRED_CSM_BASE;
+}
 typedef struct { float config[4], cascade[3][16]; } wiredShadowParams_t;
-#define WIRED_SHADOW_BYTES (sizeof(wiredShadowParams_t) + WIRED_SHADOW_TILES * WIRED_SHADOW_TILE * sizeof(float))
+#define WIRED_SHADOW_BYTES (sizeof(wiredShadowParams_t) + (WIRED_CSM_OFFSET + 3u * WIRED_CSM_PLANE) * sizeof(float))
+
+static inline unsigned wired_shadow_offset(unsigned i) {
+	if (i < WIRED_POINT_FACES) return i * WIRED_POINT_TEXELS;
+	if (i < WIRED_CSM_BASE) return WIRED_POSED_OFFSET + (i - WIRED_POINT_FACES) * 2u * WIRED_POINT_TEXELS;
+	return WIRED_CSM_OFFSET + (i - WIRED_CSM_BASE) * WIRED_CSM_TEXELS;
+}
 
 /* Shared GPU draw packet. The browser bridge copies this layout verbatim.
  * Unused ranges have zero length. A new backend can replay every resident
@@ -42,12 +60,17 @@ static inline uint32_t wired_shadow_revision(wiredPointShadows_t *s) {
 }
 
 static inline int wired_shadow_model_layer(unsigned i) {
-	return (i >= 24 && i < 48) || i >= 51;
+	return wired_shadow_point_model(i) || i >= WIRED_CSM_MODEL_BASE;
 }
 
 static inline int wired_shadow_active(const wiredPointShadows_t *s, unsigned i) {
+	if (wired_shadow_point_model(i)) {
+		unsigned mask = wired_shadow_face_mask(s->params.config[1]) | wired_shadow_face_mask(s->params.config[3]);
+		return i-WIRED_POINT_FACES < s->count*WIRED_SHADOW_FACES && (mask & (1u << (i-WIRED_POINT_FACES)));
+	}
+	if (i >= WIRED_SHADOW_SHELL_BASE && !s->params.config[3]) return 0;
 	if (wired_shadow_model_layer(i) && !s->params.config[1]) return 0;
-	return i >= 48 ? s->params.config[2] != 0 : i%24 < s->count*6;
+	return i >= WIRED_CSM_BASE ? s->params.config[2] != 0 : i%WIRED_POINT_FACES < s->count*WIRED_SHADOW_FACES;
 }
 
 /* Column major. Clip W is major-axis distance. Depth 1 - 4/W uses the

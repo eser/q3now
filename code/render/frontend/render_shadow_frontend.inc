@@ -103,13 +103,18 @@ static void wired_shadow_produce(wiredPointShadows_t *s, unsigned slot, const re
 
 /* Build a compact stream of selected model surfaces in world space.
  * Include third-person-only bodies. View models never enter the atlas. */
-static void wired_shadow_models(renderSubmissionState_t *state) {
+// Consecutive posed batches can be on opposite sides of the map. Bound
+// each separately while posing, then merge only the selected draw ranges.
+static void wired_shadow_models(renderSubmissionState_t *state, int shells, int *hasShell) {
+	unsigned runs[WIRED_SHADOW_LIGHTS * WIRED_SHADOW_FACES] = {0};
 	wiredPointShadows_t *s = &state->pointShadows;
-	s->modelVertices = s->modelIndices = 0;
-	if (!s->models->integer) return;
 	for (unsigned i=0; i<state->entityCount; ++i) {
 		const refEntity_t *e = &state->entities[i].entity;
 		renderModelSnapshot_t model;
+		if (e->renderfx & WIRED_RF_SHADOW_SHELL) {
+			*hasShell = 1;
+			if (!shells) continue;
+		} else if (shells) continue;
 		if (e->reType != RT_MODEL || (e->renderfx & (RF_FIRST_PERSON|RF_DEPTHHACK|RF_NOSHADOW))
 				|| !RenderSubmission_ModelSnapshot(state,e->hModel,&model) || !model.frameCount
 				|| !model.positions || !model.indices || !model.batches) continue;
@@ -144,12 +149,27 @@ static void wired_shadow_models(renderSubmissionState_t *state) {
 				s->elements[s->modelIndices+j] = s->modelVertices+local;
 			}
 			if (j != batch->indexCount) continue;
+			wiredShadowBounds_t bounds;
 			for (j=0; j<batch->vertexCount; ++j) {
 				float p[3], *v = s->posed[s->modelVertices+j];
 				wired_model_lerp(&model,frame,old,e->backlerp,batch->firstVertex+j,p,NULL);
 				for (unsigned k=0; k<3; ++k)
 					v[k] = e->origin[k]+p[0]*e->axis[0][k]+p[1]*e->axis[1][k]+p[2]*e->axis[2][k];
 				v[3] = 1;
+				if (s->count && s->cull->integer) {
+					if (j) wired_shadow_extend(&bounds,v);
+					else {
+						memcpy(bounds.lo,v,sizeof(bounds.lo));
+						memcpy(bounds.hi,v,sizeof(bounds.hi));
+					}
+				}
+			}
+			for (unsigned face=0; face<s->count*6; ++face) {
+				const wiredShadowSlot_t *slot = &s->cache.slots[face/6];
+				if (s->cull->integer && !wired_shadow_intersects(&bounds,slot->origin,slot->farPlane,face%6)) continue;
+				wiredShadowRange_t *ranges = s->faces[WIRED_POINT_FACES+face].ranges;
+				runs[face] = wired_shadow_append_range(ranges + (shells ? 3 : 0),runs[face],
+					shells ? 1 : (s->count > 2 ? 2 : 3),s->modelIndices,ni);
 			}
 			s->modelVertices = nv;
 			s->modelIndices = ni;
@@ -159,22 +179,30 @@ static void wired_shadow_models(renderSubmissionState_t *state) {
 
 static void wired_shadow_layers(renderSubmissionState_t *state, const refdef_t *view) {
 	wiredPointShadows_t *s = &state->pointShadows;
-	wired_shadow_models(state);
+	// Pack both categories into a single upload for point lights and cascades.
+	int hasShell = 0;
+	unsigned n = s->count*6;
+	for (unsigned i=0; i<n; ++i)
+		memset(s->faces[WIRED_POINT_FACES+i].ranges,0,sizeof(s->faces[WIRED_POINT_FACES+i].ranges));
+	s->modelVertices = s->modelIndices = 0;
+	if (s->models->integer) wired_shadow_models(state, 0, &hasShell);
+	unsigned opaque = s->modelIndices;
+	if (hasShell) wired_shadow_models(state, 1, &hasShell);
+	s->params.config[3] = s->modelIndices > opaque;
 	s->params.config[0] = s->edge;
 	s->params.config[1] = s->modelIndices != 0;
 	s->params.config[2] = s->csm->integer != 0;
-	unsigned n = s->count*6;
 	if (s->modelIndices && n) {
-		wiredShadowBlocks_t blocks;
-		wired_shadow_build_blocks(&blocks,s->posed,s->elements,s->modelIndices);
+		unsigned solidMask = 0, shellMask = 0;
 		for (unsigned i=0; i<n; ++i) {
-			wiredShadowFace_t *f = &s->faces[24+i];
-			wiredShadowSlot_t *slot = &s->cache.slots[i/6];
+			wiredShadowFace_t *f = &s->faces[WIRED_POINT_FACES+i];
+			if (f->ranges[0].end) solidMask |= 1u << i;
+			if (f->ranges[3].end) shellMask |= 1u << i;
 			memcpy(f->matrix,s->faces[i].matrix,sizeof(f->matrix));
-			wired_shadow_draw_ranges(&blocks,s->modelIndices,slot->origin,slot->farPlane,i%6,
-				s->count,s->cull->integer,f->ranges);
 			f->revision = wired_shadow_revision(s);
 		}
+		if (s->modelIndices > opaque) s->params.config[3] = (float)(1u + shellMask);
+		s->params.config[1] = (float)(1u + solidMask);
 	}
 	if (!s->csm->integer) return;
 	/* Nested, texel-snapped orthographic volumes. Keep static and posed
@@ -182,7 +210,8 @@ static void wired_shadow_layers(renderSubmissionState_t *state, const refdef_t *
 	for (unsigned c=0; c<WIRED_CSM_COUNT; ++c) {
 		float *m = s->params.cascade[c];
 		wired_csm_matrix(m,c,view->vieworg,state->atmosphereReady ? state->atmosphere.sunDirection : NULL);
-		wiredShadowFace_t *world = &s->faces[48+c], *posed = &s->faces[51+c];
+		wiredShadowFace_t *world = &s->faces[WIRED_CSM_BASE+c];
+		wiredShadowFace_t *posed = &s->faces[WIRED_CSM_MODEL_BASE+c];
 		if (!world->revision || memcmp(world->matrix,m,sizeof(world->matrix))) {
 			memcpy(world->matrix,m,sizeof(world->matrix));
 			world->ranges[0].end = s->indexCount;
@@ -190,8 +219,15 @@ static void wired_shadow_layers(renderSubmissionState_t *state, const refdef_t *
 		}
 		if (s->modelIndices) {
 			memcpy(posed->matrix,m,sizeof(posed->matrix));
-			posed->ranges[0].end = s->modelIndices;
+			posed->ranges[0].end = opaque;
 			posed->revision = wired_shadow_revision(s);
+		}
+		if (s->params.config[3]) {
+			wiredShadowFace_t *shell = &s->faces[WIRED_SHADOW_SHELL_BASE+c];
+			memcpy(shell->matrix,m,sizeof(shell->matrix));
+			shell->ranges[0].first = opaque;
+			shell->ranges[0].end = s->modelIndices;
+			shell->revision = wired_shadow_revision(s);
 		}
 	}
 }

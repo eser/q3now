@@ -33,7 +33,7 @@
 #define MAX_VK_SAMPLERS 32
 #define MAX_VK_PIPELINES ((1024 + 128)*2)
 
-#define SHADOWMAP_MAX_CASCADES 4   // CSM cascade count — also sizes the lighting-UBO cascadeMVP[] array
+#define SHADOWMAP_MAX_CASCADES 4   // Lighting UBO capacity. Only WIRED_CSM_COUNT layers are allocated.
 
 // Alpha-tested shadow caster vertex = 8 floats (32 B): position xyzw, diffuse uv,
 // a bit-cast uint (bindless diffuse pack | alpha-test func), and one pad float.
@@ -538,7 +538,7 @@ typedef struct vkUniform_s {
 	// shader's USE_SHADOWMAP UBO declares these at explicit layout(offset=)s
 	// (144 / 400 / 416). Replaces the earlier single-sunMVP-aliased-over-fog hack.
 	float  cascadeMVP[SHADOWMAP_MAX_CASCADES][16];   // offset 144, 256 B — per-cascade light view-proj (column-major)
-	vec4_t cascadeSplits;                            // offset 400, 16 B  — view-space Z for splits 1..4 (split 0 = near is implicit)
+	vec4_t cascadeSplits;                            // offset 400, 16 B  — three cascade radii, then shell presence
 	// Caster/receiver model->world transform — identity for
 	// worldspawn surfaces, the entity's [axis|origin] for entity/brush-model
 	// surfaces. light_vert.tmpl maps in_position through it so the fragment's
@@ -695,7 +695,7 @@ void vk_wait_idle( void );
 void vk_queue_wait_idle( void );
 
 #if FEAT_SHADOW_MAPPING
-// Sun-driven shadow map (4-layer cascade array; cascade 0
+// Sun-driven shadow map (3-layer cascade array; cascade 0
 // is populated with world casters). vk_render_shadow_map() runs once
 // per RB_LightingPass; vk_build_shadow_caster() builds the world caster
 // geometry once per map load (also lazily re-entrant from vk_render_shadow_map).
@@ -2803,14 +2803,14 @@ typedef struct {
 	} sceneDepth;
 
 #if FEAT_SHADOW_MAPPING
-	// Shadow mapping. The depth target is a 4-layer 2D array
+	// Shadow mapping. The depth target is a 3-layer 2D array
 	// (one layer per CSM cascade). The pass renders the world casters into every
 	// cascade using a per-cascade light view-proj fit (Practical Split + stable
 	// texel snap). The sampling view is 2D_ARRAY; each framebuffer wraps a
 	// single-layer 2D view of one cascade. (SHADOWMAP_MAX_CASCADES is defined
 	// at file scope above — it also sizes vkUniform_t.cascadeMVP[].)
 	struct {
-		// Direct 4-layer depth array. RAL owns the full-array sampling view and one
+		// Direct 3-layer depth array. RAL owns the full-array sampling view and one
 		// per-layer attachment view selected by depthAttachmentLayerIndex.
 		struct ralTexture_s *ral_image;
 		VkSampler        sampler;
@@ -2834,9 +2834,9 @@ typedef struct {
 		VkDescriptorSet  cascadeMvpDesc[NUM_COMMAND_BUFFERS]; // UNIFORM_BUFFER_DYNAMIC, base offset 0
 		struct ralBindGroup_s *ral_cascadeMvpDesc[NUM_COMMAND_BUFFERS];
 		qboolean         active;
-		uint32_t         size;            // shadow map resolution per cascade (default 2048)
+		uint32_t         size;            // edge of one square tile in a cascade strip
 		float            cascadeMVP[SHADOWMAP_MAX_CASCADES][16]; // per-cascade light view-proj (column-major), recomputed per frame
-		float            cascadeSplits[4];                        // view-space Z for splits 1..4 (split 0 = near is implicit)
+		float            cascadeSplits[4];                        // three cascade radii, then shell presence
 		// world caster geometry (worldspawn / model 0 only) — position-only,
 		// built lazily once per map load
 		struct ralBuffer_s *ral_casterBuf; // [vec4 positions][uint32 indices], device-local

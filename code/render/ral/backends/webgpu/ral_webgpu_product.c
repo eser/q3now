@@ -3556,8 +3556,8 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	}
 	s_productFailureStage = 7u;
 	const wiredPointShadows_t *shadows = &frontend->pointShadows;
-	_Static_assert(sizeof(wiredShadowFace_t) == 100 && WIRED_SHADOW_EDGE == 256 &&
-		WIRED_SHADOW_TILES == 54 && sizeof(wiredShadowParams_t) == 208, "Browser point depth layout");
+	_Static_assert(sizeof(wiredShadowFace_t) == 100 && WIRED_POINT_EDGE == 128 && WIRED_CSM_EDGE == 512 &&
+		WIRED_SHADOW_TILES == 57 && sizeof(wiredShadowParams_t) == 208, "Browser point depth layout");
 	if (submission->sceneRendered && (shadows->count || shadows->params.config[2])) {
 #ifdef __EMSCRIPTEN__
 		double ns = wired_web_shadow_timing( wired_profile_shadow(frontend) );

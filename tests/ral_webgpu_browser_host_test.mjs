@@ -141,7 +141,7 @@ function fakeBrowser() {
 // A warm point atlas needs no uploads, passes or queue submissions.
 {
   const fixture = fakeBrowser();
-  const draws = [], copies = [];
+  const draws = [], copies = [], viewports = [], sizes = [];
   fixture.device.createRenderPipeline = desc => {
     assert.equal(desc.depthStencil.format, "depth32float");
     return {};
@@ -150,12 +150,13 @@ function fakeBrowser() {
     beginRenderPass(desc) {
       assert.equal(desc.depthStencilAttachment.depthClearValue, 1);
       return {setPipeline() {}, setVertexBuffer() {}, setIndexBuffer() {}, end() {},
+        setViewport(...args) { viewports.push(args); },
         drawIndexed(...args) { draws.push(args); }};
     },
     copyTextureToBuffer(src, dst, extent) {
       assert.equal(src.aspect, "depth-only");
       assert.equal(dst.bytesPerRow, 4 * extent[0]);
-      assert.equal(extent[0], extent[1]);
+      sizes.push(extent);
       copies.push(dst.offset);
     },
     finish() { return {}; }
@@ -164,7 +165,7 @@ function fakeBrowser() {
   await host.initialize(1);
   const a = host.createBuffer(1, {size: 14155776 + 16, usage: 136});
   const b = host.createBuffer(1, {size: 14155776 + 32, usage: 136});
-  const faces = new DataView(new ArrayBuffer(5400));
+  const faces = new DataView(new ArrayBuffer(57 * 100));
   for (let i = 0; i < 6; ++i) faces.setUint32(i*100 + 96, 1, true);
   faces.setUint32(268, 3, true);
   const update = world => host.pointDepth(1, a, b, world, new Uint8Array(48), new Uint8Array(12), faces, 64, new Uint8Array(0), new Uint8Array(0));
@@ -174,20 +175,39 @@ function fakeBrowser() {
   assert.deepEqual([copies.length, fixture.host.submits, fixture.host.writes], [12,1,3]);
   faces.setUint32(296, 2, true);
   update(1);
-  assert.deepEqual(copies.slice(12), [524304,524320]);
+  assert.deepEqual(copies.slice(12), [131088,131104]);
   update(2);
   assert.deepEqual([copies.length, fixture.host.submits, fixture.host.writes], [26,3,7]);
-  // Changing the pose must refresh only the model face and model cascade.
+  // Changing the pose must refresh the model face, opaque cascade and shell cascade.
   for (const revision of [3, 4]) {
-    for (const tile of [24, 48, 51]) {
+    for (const tile of [24, 48, 51, 56]) {
       faces.setUint32(tile*100 + 68, 3, true);
       faces.setUint32(tile*100 + 96, tile === 48 ? 3 : revision, true);
     }
     host.pointDepth(1, a, b, 2, new Uint8Array(48), new Uint8Array(12), faces,
       64, new Uint8Array(48), new Uint8Array(12));
   }
-  assert.deepEqual(draws.slice(-5).map(draw => draw[4]), [24,48,51,24,51]);
-  assert.deepEqual(copies.slice(-4), [24,51].flatMap(tile => [16,32].map(b => b + tile*262144)));
+  assert.deepEqual(draws.slice(-7).map(draw => draw[4]), [24,48,51,56,24,51,56]);
+  assert.deepEqual(copies.slice(-6), [1572864,7864320,13107200].flatMap(offset => [16,32].map(b => b + offset)));
+  assert.ok(sizes.every(([w,h]) => w === h));
+  assert.ok(sizes.some(([w,h]) => w === 512 && h === 512));
+  // A shell shares the opaque face's pass and copy, even across empty ranges.
+  const updatePose = () => host.pointDepth(1, a, b, 2, new Uint8Array(48), new Uint8Array(12),
+    faces, 128, new Uint8Array(96), new Uint8Array(24));
+  faces.setUint32(2488, 3, true);
+  faces.setUint32(2492, 6, true);
+  faces.setUint32(2496, 5, true);
+  assert.throws(() => host.pointDepth(1, a, b, 2, new Uint8Array(48), new Uint8Array(12),
+    faces, 256, new Uint8Array(96), new Uint8Array(24)), /tile overflow/);
+  updatePose();
+  assert.deepEqual(viewports, [[0,0,128,128,0,1],[0,128,128,128,0,1]]);
+  assert.deepEqual(draws.slice(-2), [[3,1,0,0,24],[3,1,3,0,24]]);
+  assert.deepEqual(sizes.slice(-2), [[128,256],[128,256]]);
+  faces.setUint32(2488, 0, true);
+  faces.setUint32(2492, 0, true);
+  faces.setUint32(2496, 6, true);
+  updatePose();
+  assert.deepEqual(sizes.slice(-2), [[128,128],[128,128]]);
   host.destroy(1);
 }
 

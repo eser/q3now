@@ -199,7 +199,7 @@ export function createRalWebGpuBrowserDispatch({ host, memory, canvasIdentity = 
       validateDevice(view);
       const v = view.getUint32(72, true), n = view.getUint32(76, true), f = view.getUint32(80, true);
       const edge = view.getUint32(84,true), pv = view.getUint32(104,true), pi = view.getUint32(108,true);
-      if (!v || !n || n % 3 || f !== 54 || !u64(view, 40) || ![64,128,256].includes(edge) ||
+      if (!v || !n || n % 3 || f !== 57 || !u64(view, 40) || ![64,128].includes(edge) ||
           !!pv !== !!pi || pi % 3)
         throw new RangeError("invalid point depth request");
       host.pointDepth(init.generation, u64(view, 24), u64(view, 32), u64(view, 40),

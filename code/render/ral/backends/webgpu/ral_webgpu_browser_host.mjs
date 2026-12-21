@@ -944,10 +944,17 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
 }
 
 // One scratch attachment per active resolution. The two lighting tables each reserve their last
-// 54 tiles for GPU copies, so neither a host readback nor a new binding is needed.
+// 57 tiles for GPU copies, so neither a host readback nor a new binding is needed.
 function createPointAtlas(device, world, materials, entities, vertices, indices) {
-  const tileBytes = 256 * 256 * 4, revisions = new Uint32Array(54);
-  const atlasBytes = revisions.length * tileBytes;
+  // Matches wired_shadow_offset in render_shadow_depth.h, in bytes.
+  const revisions = new Uint32Array(57);
+  const pointBytes = 128 * 128 * 4, cascadeEdge = 512;
+  function depthOffset(i) {
+    if (i < 24) return i * pointBytes;
+    if (i < 48) return (24 + (i - 24) * 2) * pointBytes;
+    return 72 * pointBytes + (i - 48) * cascadeEdge * cascadeEdge * 4;
+  }
+  const atlasBytes = depthOffset(revisions.length);
   if (materials.size < atlasBytes || entities.size < atlasBytes) throw new RangeError("point atlas");
   const module = device.createShaderModule({code: `
     @vertex fn vs(@location(0) v: vec4f, @location(1) a: vec4f, @location(2) b: vec4f,
@@ -985,6 +992,7 @@ function createPointAtlas(device, world, materials, entities, vertices, indices)
       timer?.read.destroy();
     },
     update(faces,pointEdge,posed,elements,report) {
+      if (pointEdge > 128) throw new RangeError("point depth tile overflow");
       let first = -1, last = -1;
       if (report && !timer?.pending) {
         for (let i = 0; i < revisions.length; i++) {
@@ -1017,13 +1025,18 @@ function createPointAtlas(device, world, materials, entities, vertices, indices)
         const revision = faces.getUint32(offset+96,true);
         if (!revision || revision === revisions[i]) continue;
         const model = (i>=24 && i<48) || i>=51;
-        const edge = i<48 ? pointEdge : 256;
-        if (!scratch.has(edge)) {
-          const texture = device.createTexture({size:[edge,edge],format:"depth32float",
+        const edge = i<48 ? pointEdge : cascadeEdge;
+        // Posed point faces reserve range 3 for the lower, transmitting row.
+        const shell = i>=24 && i<48 && faces.getUint32(offset+92,true)!==0;
+        const rows = shell ? edge*2 : edge;
+        if (rows*edge*4 > depthOffset(i+1) - depthOffset(i)) throw new RangeError("point depth tile overflow");
+        const key = shell ? -edge : edge;
+        if (!scratch.has(key)) {
+          const texture = device.createTexture({size:[edge,rows],format:"depth32float",
             usage:textureUsage.RENDER_ATTACHMENT | textureUsage.COPY_SRC});
-          scratch.set(edge,{texture,view:texture.createView()});
+          scratch.set(key,{texture,view:texture.createView()});
         }
-        const {texture,view} = scratch.get(edge);
+        const {texture,view} = scratch.get(key);
         if (!encoder) {
           encoder = device.createCommandEncoder();
           device.queue.writeBuffer(transforms, 0, faces);
@@ -1042,12 +1055,14 @@ function createPointAtlas(device, world, materials, entities, vertices, indices)
         for (let p = offset + 64; p < offset + 96; p += 8) {
           const first = faces.getUint32(p, true), end = faces.getUint32(p + 4, true);
           if (end < first || end > (model ? elements.byteLength/4 : indexCount)) throw new RangeError("point depth range");
-          if (end > first) pass.drawIndexed(end-first, 1, first, 0, i);
+          if (end <= first) continue;
+          if (shell) pass.setViewport(0,p === offset+88 ? edge : 0,edge,edge,0,1);
+          pass.drawIndexed(end-first, 1, first, 0, i);
         }
         pass.end();
         for (const buffer of [materials, entities]) {
           encoder.copyTextureToBuffer({texture, aspect: "depth-only"},
-            {buffer, offset: buffer.size - atlasBytes + i*tileBytes, bytesPerRow: edge*4}, [edge, edge]);
+            {buffer, offset: buffer.size - atlasBytes + depthOffset(i), bytesPerRow: edge*4}, [edge, rows]);
         }
       }
       if (!encoder) return;

@@ -42,8 +42,8 @@ Colour changes can change selection without changing depth.
 
 Metal, OpenGL and WebGPU cache opaque world depth and refresh a separate
 model layer from the current pose. The point receiver compares both.
-Three texel-snapped directional cascades use separate world and model layers
-at 256² with half widths 192, 768 and 3072. The indoor model layer can
+Three texel-snapped directional cascades use separate world, opaque model and shell layers
+at 512² with half widths 192, 768 and 3072. The indoor model layer can
 darken a floor even under a roof. All four use the same camera snap and projection.
 The world and near model visibility factors are 0.88 and 0.48 respectively.
 The shared `ral_csm.glsl` rejects a model projection when the nearest
@@ -51,7 +51,7 @@ world depth lies between the caster and biased receiver. Keep contact
 shadows when that depth belongs to a roof above both. A single world
 depth cannot resolve every intermediate floor under a roof. Fade the
 model factor to 1 over 80–112 units along the light to bound leakage.
-Point lights are unchanged.
+Point receivers use a separate direct-light comparison described below.
 
 For the arena17 regression, use CSM and model shadows with no synthetic
 lights. Capture the launcher from (300,470,407), pitch 21, yaw 90, then
@@ -62,7 +62,273 @@ pixels more than 8 levels darker than the control. Hidden Metal replay
 went from 4536 to zero. MoltenVK was zero in both runs at this angle.
 The upper launcher still cast a shadow on both. Item rotations differed
 between runs, so upper silhouettes need not match pixel for pixel.
-Vulkan packs the two layers side by side in each cascade. Its point pass reuses the previous view's CSM caster buffers.
+
+### Transmitting shells
+
+The game marks only the outer health pickup mesh with
+`WIRED_RF_SHADOW_SHELL`. The shared receiver filters the two model
+depths independently. A shell applies 35% of the usual model darkening
+(visibility 0.818 in direct light). Where shadows overlap, keep the
+darker factor so the solid cross retains 0.48 visibility. The same
+world rejection and distance fade apply to both. This is a fixed
+thin-shell approximation. It does not accumulate multiple glass layers
+or sample the visible material alpha.
+
+For a shadowed point light, test the world and opaque depth first.
+A blocked sample contributes zero. Otherwise the shared
+`wired_point_transmission` keeps 65% of that light behind glass and
+100% outside the shell. This does not scale baked or ambient lighting.
+Point faces keep their 128² allocation. Compare the receiver against
+each of the four nearest depths before interpolating visibility. For
+solid casters, combine world and posed depth per tap. Filter the shell
+separately. Clamp the footprint to a single face, including the last
+row and column. At a half-texel boundary between solid and unoccluded
+samples the expected visibility is 0.5, or 0.325 inside a full shell.
+A tie in depth counts as lit. Verify these cases on all six faces.
+
+Metal and Vulkan gather a 2×2 footprint at the texel intersection.
+OpenGL and WebGPU index the corresponding four scalar buffer entries.
+All use the same row-major PCF weights and transmission formula. The
+directional 512² filter still tests intervening floors and contact
+distance independently. Compare both light types on the same object.
+A magnified 128² point face can still lose small details as it moves.
+
+The shared frontend bounds each posed batch before combining index
+ranges. Each 128×256 portable point model tile holds a 128² solid row followed
+by a 128² shell row. Range 3 is reserved for the shell. The two rows
+share one pass. `config.y` and `config.w` encode presence as 1 plus a
+24-bit face mask, or zero for absence. Skip both the draw and the
+read on empty faces. Vulkan stores the six shell bits per light in
+`shadowLights.w` and uses a second depth row in its native atlas.
+
+For a point-light comparison repeat the arena17 camera below with
+`r_dlightShadows 1`, `r_dlightShadowTest 450`,
+`r_dlightShadowTestN 1` and `r_dlightShadowTestHeight 200`.
+Keep CSM enabled in both variants. Compare the closest item poses
+across the 12 captures and check the floor outside the rotating cross.
+After collecting the item, verify the previous shell row no longer
+affects any receiver. Repeat with only point shadows enabled.
+
+### Arena17 point-light comparison
+
+Background ABBA on Apple M4 Max, with A passing point light through the
+glass and B retaining 65%. Both kept directional shell shadows enabled.
+The floor darkened around the solid cross on Metal, MoltenVK and WebGPU.
+OpenGL compiled but could not initialize on this Mac.
+
+| Counter (ms) | A | B |
+| --- | ---: | ---: |
+| Metal posed point depth, sum of stage medians | 0.118 | 0.078 |
+| Metal world fragment stage, median | 1.612 | 1.877 |
+| MoltenVK point depth, mean | 0.0345 | 0.0352 |
+| MoltenVK measured GPU interval, mean | 4.540 | 4.712 |
+| WebGPU shadow depth span including cascades, median | 0.291 | 0.204 |
+| WebGPU canvas, mean | 3.598 | 3.612 |
+
+Native tests used 2560×1440. Metal ran four 15 s legs with 23 pairs
+of one-second windows matched within 3% frequency, 3 °C and the same
+thermal state. The point estimate sums vertex and fragment medians
+for sampled model faces. It does not account for stage overlap or
+weight intermittent faces by activity. A second Metal experiment
+moving the glass read before the opaque test did not recover the
+world cost and was reverted. An earlier run with incomplete input
+replay was excluded.
+
+MoltenVK used three 200-frame averages per leg without frequency
+matching. The two A legs spanned 4.207–4.872 ms, including substantial
+variation in temporal resolve. The total delta cannot be attributed
+to point shadows alone. Headless Chromium ran four 200-frame legs at
+1280×720 with HDR and bloom enabled. There were 16 valid depth spans
+per variant after the camera marker. Canvas timestamps exclude the
+offscreen depth encoder. These counters have different scopes and
+cannot establish a whole-frame speedup.
+
+### Arena17 point PCF follow-up
+
+A retained the transmitting shell and used one nearest depth sample.
+B used the 2×2 visibility filter above. Both ran hidden on M4 Max,
+with the same point-light fixture, HDR, bloom, TAA and directional shadows.
+
+| GPU scope in ms | A | B |
+| --- | ---: | ---: |
+| Metal world fragment, median | 2.118 | 1.535 |
+| Metal world fragment, mean | 1.734 | 1.546 |
+| Metal posed point depth, sum of stage medians | 0.079 | 0.070 |
+| MoltenVK point depth, mean | 0.0344 | 0.0332 |
+| MoltenVK opaque to depth interval, mean | 1.679 | 1.488 |
+| MoltenVK measured GPU interval, mean | 4.742 | 4.297 |
+| WebGPU shadow depth including cascades, median | 0.199 | 0.213 |
+| WebGPU canvas, mean | 3.662 | 3.622 |
+
+Metal sampled 139 and 138 world stages in 19 matched window pairs
+(497 and 495 MHz median, same matching rule as above). Each of the
+four 15 s legs replayed 600 yaw changes and 24 attack edges.
+Individual B leg medians were 1.366 and 1.948 ms. The large spread
+limits precision. These are GPU stage times at the background cap.
+MoltenVK used three 200-frame averages per leg without frequency
+matching. Resolve also varied, so the full interval includes unrelated work.
+
+The first Metal attempt failed world pipeline creation. A gather-only
+variant worked but regressed the matched world median from 1.357 to
+1.645 ms in a separate run. B shares the clamp sampler already used
+for all three baked planes. Hardware comparisons handle the shell and
+world-only faces. On faces with posed solids, combine world and posed
+depth per tap before filtering. Cascades gather four depths together.
+
+For a visual check use the native 2560×1440 captures, camera
+(608, 625, 54), pitch 25°, yaw 90°. Across 12 bobbing poses count
+vertical neighbour pairs differing by more than 35 levels in FFmpeg
+8-bit gray within the 320×130 floor crop at (1120, 830). The median
+count fell from 225 to 17 on Metal and 206 to 17 on MoltenVK.
+This includes floor texture. Check the light shell and dark core
+visually too. The footprint still covers several screen pixels.
+
+Headless Chromium used 1280×720 and four 200-frame legs with 16
+valid offscreen shadow spans per variant. Canvas timestamps exclude
+those spans. An initial filter raised canvas time from 3.599 to
+3.680 ms. The final version skips out-of-range light lookups and
+skips shell reads for fully blocked receivers. Depth generation was
+unchanged and its measured median rose slightly. Native OpenGL
+compiled, but the host lacks the required OpenGL context.
+
+### Metal depth allocation and resolution check
+
+Metal keeps the same logical IDs but binds three depth arrays. Slots
+20, 21 and 22 hold 24 world faces at 128×128, 24 posed faces at
+128×256 (solid above shell), and nine square cascades respectively.
+Check the viewport and slice remap with a single test light and with
+four lights. A shell read must use the lower half of a posed face.
+The cascade shader takes its texel scale from the bound texture.
+
+Measured M4 Max `allocatedSize` for private Depth32Float arrays,
+including allocation padding, in MiB. The uniform allocation was
+recreated with the original 57-slice Metal descriptor.
+
+| Cascade edge | Uniform | Separate |
+| --- | ---: | ---: |
+| 256 (previous) | 14.375 | 6.828 |
+| 512 (current) | 57.453 | 13.625 |
+
+The earlier isolated resolution test used the arena17 camera below, no
+test light, and changed only the Metal cascade allocation and viewport
+to 512. The frontend projection and four PCF taps were unchanged.
+In 12 hidden captures at 2560×1440 the median hard-edge count below
+was 303 at 256 and 525 at 512. Median dark coverage was 6790.5 and
+6712 pixels. Smaller texels refine the silhouette but also narrow
+the filter in world space. Inspect the player in third person as
+well. The current default also snaps the projection to the 512² grid.
+
+### Directional shell storage
+
+The shared layout in `ral_shadow_layout.h` assigns 24 static 128² faces,
+24 posed 128×256 faces and three groups of three 512² cascades. The last
+three tiles (54–56) hold the transmitting shells. At four bytes per texel
+this takes 1.5 + 3 + 9 = 13.5 MiB, excluding parameters, scratch targets
+and alignment. Uniform 512² tiles would require 57 MiB. OpenGL uses one
+packed buffer and scissors clears to the copied rectangle. WebGPU reserves
+13.5 MiB in each of two lighting buffers. Update the browser host and
+WASM together. The host test checks byte offsets against the C layout.
+
+Vulkan uses three 1536×512 layers. Each has world, opaque and shell
+depth from left to right. This uses nine square tiles instead of sixteen
+at the same resolution. The fourth split component flags shell presence.
+Without shells, skip the extra draws
+and lookups. Toggle model shadows off and back on and collect the item
+to check for stale depth after the last shell leaves the scene.
+
+For the moving health pickup, use (608,625,54), pitch 25, yaw 90 on
+arena17. Set `fixedtime 8`, settle for 50 frames and take 12 captures
+seven frames apart. Both the outer sphere and the spinning cross must
+cast. Verify the broad sphere footprint throughout the bob cycle.
+The outer area should be lighter than the cross throughout rotation.
+The four model samples share the receiver's
+world-depth test in `wired_csm_pcf`. Repeat the launcher checks above
+to catch any interpolation across floors.
+
+Compare the floor at x=[910,1390), y=[855,1115) against the same backend
+with model shadows disabled. For each grayscale pixel compute
+`max(0, (control - sample) / max(control, 12))`. Count horizontal and
+vertical neighbour differences above 0.18 per image. This measures
+hard edges. Differences between frames include real rotation and bobbing.
+
+Also count pixels above 0.40 darkness to catch thinning silhouettes.
+The current filter narrows the transition to half a texel and uses
+the weighted variance of the four factors to retain contrast. Keep
+the gain below the reciprocal of the 0.52 maximum factor range.
+Check uniform samples at partial distance fade as well as full contact.
+
+### Arena17 transmission comparison
+
+Hidden 2560×1440 captures with 256² PCF gave the following median pixel
+counts across 12 frames. The pairs show opaque → transmitting. Check
+both bands since losing the sphere would also reduce the dark area.
+Rotation phases differ slightly between runs.
+
+| Backend | Darkness (0.09, 0.30] | Darkness above 0.40 |
+| --- | ---: | ---: |
+| Metal | 3696.5 → 34279.5 | 41132.5 → 6676.5 |
+| MoltenVK | 5266.5 → 27904.5 | 13530 → 3058.5 |
+
+Background ABBA timings use different counter scopes. Compare within
+each row only. A uses opaque glass and B uses the transmitting shell.
+
+| Backend | GPU interval | A → B (ms) |
+| --- | --- | ---: |
+| Metal | Animated cascade depth, sum of stage medians | 0.086 → 0.136 |
+| MoltenVK | Opaque through depth | 0.955 → 1.022 |
+| MoltenVK | Total measured GPU interval | 4.422 → 4.616 |
+| WebGPU | Chromium canvas pass | 3.209 → 3.183 |
+
+Metal ran four 15 s legs at a 120 FPS cap with 19 paired one-second
+windows matched within 3% GPU frequency and 3 °C. MoltenVK ran four
+600-frame legs without frequency matching. Chromium ran four 200-frame
+legs at 1280×720 with the same atlas allocation in both variants.
+Its canvas timing excludes offscreen depth copies and presentation.
+The small canvas difference is inconclusive. OpenGL built but failed
+at GLimp_Init on this Mac, so visual and timing checks remain open.
+
+### Opaque sphere baseline before transmission
+
+Hidden arena17 captures at 256² with the opaque sphere casting gave these
+medians across 12 frames. Each pair compares point sampling with the
+current filter. Use a separate control for each backend.
+
+| Backend | Pixels above 0.40 | Hard edges | Pixels changing by over 0.18 between frames |
+| --- | --- | --- | --- |
+| Metal | 41082 / 41132 | 2458 / 1111.5 | 2214 / 1810 |
+| MoltenVK | 12559 / 11138 | 4437.5 / 1821 | 1152 / 804 |
+
+Removing the sphere reduced dark coverage to 6694 on Metal and 2428
+on MoltenVK with the current filter. Reject that configuration even if
+it lowers the edge count. Animation phases differ between launches.
+The lower-floor count stayed zero on both with the sphere restored.
+
+### Initial linear PCF experiment
+
+In a hidden Metal replay the median edge count fell from 987 without
+glass at 256² to 159.5 with four comparisons. A 512² near cascade
+with the same filter gave 219.5. That trial retained 256². The Metal
+512² experiment padded all depth array slices even though only the
+nearest world and model layers used the larger viewport.
+
+MoltenVK at 256² went from 684.5 to 232.5 hard edges. The two backends
+still differed in projected coverage. Across consecutive captures the
+median count of pixels changing by over 0.18 went from 2632 to 2674
+on Metal and 1862 to 1680 on MoltenVK. These short runs cannot isolate
+flicker from the motion of the cross.
+
+Metal world fragment medians across 13 matched one-second windows
+(within 3% GPU clock, same thermal state, within 3 °C of baseline)
+were 0.966, 1.010 and 1.002 ms for point 256, PCF 256 and PCF 512.
+Near model depth fragment medians were 4.5, 4.5 and 5.1 microseconds.
+MoltenVK opaque_to_depth in a separate 256² point/PCF/PCF/point run
+averaged 0.924, 0.839, 0.833 and 0.827 ms over 600 frames each.
+The first leg was slow and clocks were unmatched. Do not infer a
+speedup or compare those intervals directly with Metal fragments.
+
+### Caster buffers
+
+Vulkan packs world and opaque model depth side by side above the shell tile. Its point pass reuses the previous view's CSM caster buffers.
 A face touched by a model is dirty now and stays invalid for the next
 view, so moving away also clears the old silhouette. Only untouched
 faces retain static depth. The shared selection, bounds and draw range
@@ -93,7 +359,7 @@ compares caster culling off and on with warm depth at K=1 and K=4.
 ## Historical model and resolution sweep, 2026-12-15
 
 These measurements predate the fixed 128² point faces and unified CSM.
-Portable storage still reserves space for 256² tiles for the directional layers.
+Portable storage at the time reserved 256² per directional tile.
 
 Native arena1, 1280 × 720 window, 2560 × 1440 drawable, two test lights
 of radius 300, height 55, K=1. Visor in third person. 650 frames per

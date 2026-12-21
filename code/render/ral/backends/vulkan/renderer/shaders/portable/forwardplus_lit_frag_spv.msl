@@ -84,7 +84,7 @@ struct ClusterLights
 
 struct spvDescriptorSetBuffer0
 {
-    constant UBO* m_731 [[id(0)]];
+    constant UBO* m_849 [[id(0)]];
 };
 
 struct spvDescriptorSetBuffer1
@@ -95,14 +95,14 @@ struct spvDescriptorSetBuffer1
 
 struct spvDescriptorSetBuffer2
 {
-    constant DlightShadowParams* m_132 [[id(0)]];
+    constant DlightShadowParams* m_632 [[id(0)]];
     texture2d<float> dlightShadowAtlas [[id(1)]];
     sampler dlightShadowSampler [[id(2)]];
-    const device DLightParams* m_815 [[id(3)]];
-    constant TileParams* m_988 [[id(4)]];
-    const device TileLights* m_1026 [[id(5)]];
-    constant ClusterGridParams* m_1079 [[id(6)]];
-    const device ClusterLights* m_1140 [[id(7)]];
+    const device DLightParams* m_933 [[id(3)]];
+    constant TileParams* m_1106 [[id(4)]];
+    const device TileLights* m_1144 [[id(5)]];
+    constant ClusterGridParams* m_1197 [[id(6)]];
+    const device ClusterLights* m_1258 [[id(7)]];
 };
 
 struct main0_out
@@ -145,47 +145,47 @@ float2 wired_hybrid_light(thread const float& tag, thread const float3& axis, th
         float3 up = select(float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0), bool3(abs(axis.z) < 0.9900000095367431640625));
         float3 right = fast::normalize(cross(up, axis));
         float2 uv = float2(dot(toLight, right), dot(toLight, cross(axis, right))) / float2(fast::max(cosine, 0.0500000007450580596923828125));
-        float _342;
+        float _192;
         if (cookie == 1u)
         {
-            _342 = fast::min(abs(uv.x), abs(uv.y));
+            _192 = fast::min(abs(uv.x), abs(uv.y));
         }
         else
         {
-            float _355;
+            float _205;
             if (cookie == 2u)
             {
-                _355 = abs(dot(uv, uv) - 0.23999999463558197021484375);
+                _205 = abs(dot(uv, uv) - 0.23999999463558197021484375);
             }
             else
             {
-                _355 = abs(abs(uv.x) - 0.319999992847442626953125);
+                _205 = abs(abs(uv.x) - 0.319999992847442626953125);
             }
-            _342 = _355;
+            _192 = _205;
         }
-        float pattern = _342;
+        float pattern = _192;
         cone *= (1.0 - (0.3499999940395355224609375 * smoothstep(0.02999999932944774627685546875, 0.319999992847442626953125, pattern)));
     }
     float edge = fast::max(1.0 - distance2, 0.0);
-    float _388;
+    float _237;
     if (curve == 0u)
     {
-        _388 = edge;
+        _237 = edge;
     }
     else
     {
-        float _395;
+        float _244;
         if (curve == 1u)
         {
-            _395 = edge * edge;
+            _244 = edge * edge;
         }
         else
         {
-            _395 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
+            _244 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
         }
-        _388 = _395;
+        _237 = _244;
     }
-    float radial = _388;
+    float radial = _237;
     return float2(radial * mix(fill, 1.0, cone), (bounce * edge) * edge);
 }
 
@@ -250,21 +250,35 @@ float3 wired_surface_light(thread const float4& source, thread const float4& rad
 }
 
 static inline __attribute__((always_inline))
-float dlightShadowOcclusion(thread const float3& worldPos, thread const float3& lightToFrag, thread const int& lightSlot, constant DlightShadowParams& _132, texture2d<float> dlightShadowAtlas, sampler dlightShadowSampler)
+float wired_point_pcf(thread const float4& depths, thread const float2& weight, thread const float& z)
+{
+    float a = mix(step(z, depths.x), step(z, depths.y), weight.x);
+    float b = mix(step(z, depths.z), step(z, depths.w), weight.x);
+    return mix(a, b, weight.y);
+}
+
+static inline __attribute__((always_inline))
+float wired_point_transmission(thread const float& solid, thread const float& shell)
+{
+    return solid * (0.64999997615814208984375 + (0.3499999940395355224609375 * shell));
+}
+
+static inline __attribute__((always_inline))
+float dlightShadowOcclusion(thread const float3& worldPos, thread const float3& lightToFrag, thread const int& lightSlot, constant DlightShadowParams& _632, texture2d<float> dlightShadowAtlas, sampler dlightShadowSampler)
 {
     float3 a = abs(lightToFrag);
-    bool _77 = a.x >= a.y;
-    bool _86;
-    if (_77)
+    bool _579 = a.x >= a.y;
+    bool _587;
+    if (_579)
     {
-        _86 = a.x >= a.z;
+        _587 = a.x >= a.z;
     }
     else
     {
-        _86 = _77;
+        _587 = _579;
     }
     int face;
-    if (_86)
+    if (_587)
     {
         face = (lightToFrag.x >= 0.0) ? 0 : 1;
     }
@@ -280,68 +294,86 @@ float dlightShadowOcclusion(thread const float3& worldPos, thread const float3& 
         }
     }
     int col = (lightSlot * 6) + face;
-    float4 clip = _132.shadowFaceMVP[col] * float4(worldPos, 1.0);
+    float4 clip = _632.shadowFaceMVP[col] * float4(worldPos, 1.0);
     if (clip.w <= 0.0)
     {
         return 1.0;
     }
     float3 ndc = clip.xyz / float3(clip.w);
-    bool _161 = ndc.x < (-1.0);
-    bool _168;
-    if (!_161)
+    bool _659 = ndc.x < (-1.0);
+    bool _666;
+    if (!_659)
     {
-        _168 = ndc.x > 1.0;
+        _666 = ndc.x > 1.0;
     }
     else
     {
-        _168 = _161;
+        _666 = _659;
     }
-    bool _175;
-    if (!_168)
+    bool _673;
+    if (!_666)
     {
-        _175 = ndc.y < (-1.0);
+        _673 = ndc.y < (-1.0);
     }
     else
     {
-        _175 = _168;
+        _673 = _666;
     }
-    bool _182;
-    if (!_175)
+    bool _680;
+    if (!_673)
     {
-        _182 = ndc.y > 1.0;
+        _680 = ndc.y > 1.0;
     }
     else
     {
-        _182 = _175;
+        _680 = _673;
     }
-    bool _189;
-    if (!_182)
+    bool _687;
+    if (!_680)
     {
-        _189 = ndc.z > 1.0;
+        _687 = ndc.z > 1.0;
     }
     else
     {
-        _189 = _182;
+        _687 = _680;
     }
-    if (_189)
+    if (_687)
     {
         return 1.0;
     }
     float2 faceUV = (ndc.xy * 0.5) + float2(0.5);
-    float cols = fast::max(_132.shadowMeta.y, 6.0);
-    float2 atlasUV = float2((float(col) + faceUV.x) / cols, faceUV.y);
-    float storedDepth = dlightShadowAtlas.sample(dlightShadowSampler, atlasUV).x;
-    float receiverDepth = ndc.z;
-    return ((receiverDepth - _132.shadowLights[lightSlot].z) > storedDepth) ? 0.0 : 1.0;
+    int2 size = int2(dlightShadowAtlas.get_width(), dlightShadowAtlas.get_height());
+    int edge = size.y / 2;
+    float2 local = fast::clamp((faceUV * float(edge)) - float2(0.5), float2(0.0), float2(float(edge - 1)));
+    int2 base = min(int2(local), int2(edge - 2));
+    float2 weight = local - float2(base);
+    float2 uv = float2(base + int2((col * edge) + 1, 1)) / float2(size);
+    float z = ndc.z - _632.shadowLights[lightSlot].z;
+    float4 depths = dlightShadowAtlas.gather(dlightShadowSampler, uv, int2(0), component::x).wzxy;
+    float4 param = depths;
+    float2 param_1 = weight;
+    float param_2 = z;
+    float solid = wired_point_pcf(param, param_1, param_2);
+    if ((uint(_632.shadowLights[lightSlot].w) & (1u << uint(face))) == 0u)
+    {
+        return solid;
+    }
+    depths = dlightShadowAtlas.gather(dlightShadowSampler, (uv + float2(0.0, 0.5)), int2(0), component::x).wzxy;
+    float4 param_3 = depths;
+    float2 param_4 = weight;
+    float param_5 = z;
+    float param_6 = solid;
+    float param_7 = wired_point_pcf(param_3, param_4, param_5);
+    return wired_point_transmission(param_6, param_7);
 }
 
 static inline __attribute__((always_inline))
-float3 fp_light_contrib(thread const uint& li, thread const float3& Np, thread const float3& nV, thread const float4& base, thread const float3& world_pos, constant DlightShadowParams& _132, texture2d<float> dlightShadowAtlas, sampler dlightShadowSampler, const device DLightParams& _815)
+float3 fp_light_contrib(thread const uint& li, thread const float3& Np, thread const float3& nV, thread const float4& base, thread const float3& world_pos, constant DlightShadowParams& _632, texture2d<float> dlightShadowAtlas, sampler dlightShadowSampler, const device DLightParams& _933)
 {
     Light L;
-    L.posRadius = _815.dlights[li].posRadius;
-    L.color = _815.dlights[li].color;
-    L.posRadius2 = _815.dlights[li].posRadius2;
+    L.posRadius = _933.dlights[li].posRadius;
+    L.color = _933.dlights[li].color;
+    L.posRadius2 = _933.dlights[li].posRadius2;
     float4 param = L.posRadius;
     float4 param_1 = L.color;
     float4 param_2 = L.posRadius2;
@@ -355,44 +387,44 @@ float3 fp_light_contrib(thread const uint& li, thread const float3& Np, thread c
     if (L.posRadius2.w == 0.0)
     {
         int slot = int(L.posRadius2.x) - 1;
-        bool _860 = slot >= 0;
-        bool _868;
-        if (_860)
+        bool _978 = slot >= 0;
+        bool _986;
+        if (_978)
         {
-            _868 = slot < int(_132.shadowMeta.x);
+            _986 = slot < int(_632.shadowMeta.x);
         }
         else
         {
-            _868 = _860;
+            _986 = _978;
         }
-        if (_868)
+        if (_986)
         {
             float3 param_8 = world_pos;
             float3 param_9 = world_pos - L.posRadius.xyz;
             int param_10 = slot;
-            occ = dlightShadowOcclusion(param_8, param_9, param_10, _132, dlightShadowAtlas, dlightShadowSampler);
+            occ = dlightShadowOcclusion(param_8, param_9, param_10, _632, dlightShadowAtlas, dlightShadowSampler);
         }
         return contribution * occ;
     }
-    int numShadowLights = int(_132.shadowMeta.x + 0.5);
+    int numShadowLights = int(_632.shadowMeta.x + 0.5);
     for (int s = 0; s < numShadowLights; s++)
     {
-        bool _903 = _132.shadowLights[s].y > 0.5;
-        bool _913;
-        if (_903)
+        bool _1021 = _632.shadowLights[s].y > 0.5;
+        bool _1031;
+        if (_1021)
         {
-            _913 = uint(_132.shadowLights[s].x + 0.5) == li;
+            _1031 = uint(_632.shadowLights[s].x + 0.5) == li;
         }
         else
         {
-            _913 = _903;
+            _1031 = _1021;
         }
-        if (_913)
+        if (_1031)
         {
             float3 param_11 = world_pos;
             float3 param_12 = world_pos - L.posRadius.xyz;
             int param_13 = s;
-            occ = dlightShadowOcclusion(param_11, param_12, param_13, _132, dlightShadowAtlas, dlightShadowSampler);
+            occ = dlightShadowOcclusion(param_11, param_12, param_13, _632, dlightShadowAtlas, dlightShadowSampler);
             break;
         }
     }
@@ -400,30 +432,30 @@ float3 fp_light_contrib(thread const uint& li, thread const float3& Np, thread c
 }
 
 static inline __attribute__((always_inline))
-bool wired_advanced_fog_enabled(constant UBO& _731)
+bool wired_advanced_fog_enabled(constant UBO& _849)
 {
-    int fogType = int(_731.advancedFogTypeFarEnabled.x + 0.5);
-    return ((_731.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
+    int fogType = int(_849.advancedFogTypeFarEnabled.x + 0.5);
+    return ((_849.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
 }
 
 static inline __attribute__((always_inline))
-float wired_advanced_fog_amount(constant UBO& _731, thread float4& gl_FragCoord)
+float wired_advanced_fog_amount(constant UBO& _849, thread float4& gl_FragCoord)
 {
-    if (!wired_advanced_fog_enabled(_731))
+    if (!wired_advanced_fog_enabled(_849))
     {
         return 0.0;
     }
     float viewDepth = 1.0 / fast::max(gl_FragCoord.w, 9.9999999747524270787835121154785e-07);
-    int fogType = int(_731.advancedFogTypeFarEnabled.x + 0.5);
+    int fogType = int(_849.advancedFogTypeFarEnabled.x + 0.5);
     if (fogType == 1)
     {
-        if (_731.advancedFogTypeFarEnabled.y <= 0.0)
+        if (_849.advancedFogTypeFarEnabled.y <= 0.0)
         {
             return 0.0;
         }
-        return fast::clamp(viewDepth / _731.advancedFogTypeFarEnabled.y, 0.0, 1.0);
+        return fast::clamp(viewDepth / _849.advancedFogTypeFarEnabled.y, 0.0, 1.0);
     }
-    float opticalDepth = fast::max(_731.advancedFogColorDensity.w, 0.0) * viewDepth;
+    float opticalDepth = fast::max(_849.advancedFogColorDensity.w, 0.0) * viewDepth;
     if (fogType == 2)
     {
         return fast::clamp(1.0 - exp(-opticalDepth), 0.0, 1.0);
@@ -437,18 +469,18 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     spvDescriptorArray<sampler> wired_bindless_samplers {reinterpret_cast<const device spvDescriptor<sampler>*>(&spvDescriptorSet1.wired_bindless_images)};
 
     main0_out out = {};
-    uint _945 = (*spvDescriptorSet0.m_731).packed_indices[0].x & 4095u;
-    uint _957 = ((*spvDescriptorSet0.m_731).packed_indices[0].x >> uint(12)) & 255u;
-    float4 base = wired_bindless_images[_945].sample(wired_bindless_samplers[_957], in.frag_tex_coord);
+    uint _1063 = (*spvDescriptorSet0.m_849).packed_indices[0].x & 4095u;
+    uint _1075 = ((*spvDescriptorSet0.m_849).packed_indices[0].x >> uint(12)) & 255u;
+    float4 base = wired_bindless_images[_1063].sample(wired_bindless_samplers[_1075], in.frag_tex_coord);
     float3 param = base.xyz;
-    float3 _968 = sRGBToLinear(param);
-    base.x = _968.x;
-    base.y = _968.y;
-    base.z = _968.z;
+    float3 _1086 = sRGBToLinear(param);
+    base.x = _1086.x;
+    base.y = _1086.y;
+    base.z = _1086.z;
     uint tx = uint(gl_FragCoord.x) / 16u;
     uint ty = uint(gl_FragCoord.y) / 16u;
-    uint tilesX = uint((*spvDescriptorSet2.m_988).tileParams.z);
-    uint tilesY = uint((*spvDescriptorSet2.m_988).tileParams.w);
+    uint tilesX = uint((*spvDescriptorSet2.m_1106).tileParams.z);
+    uint tilesY = uint((*spvDescriptorSet2.m_1106).tileParams.w);
     if (tilesX == 0u)
     {
         tilesX = 1u;
@@ -462,7 +494,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         ty = tilesY - 1u;
     }
     uint tileBase = ((ty * tilesX) + tx) * 33u;
-    uint count = (*spvDescriptorSet2.m_1026).tileLights[tileBase];
+    uint count = (*spvDescriptorSet2.m_1144).tileLights[tileBase];
     if (count > 32u)
     {
         count = 32u;
@@ -472,48 +504,48 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     float3 lit = float3(0.0);
     for (uint k = 0u; k < count; k++)
     {
-        uint param_1 = (*spvDescriptorSet2.m_1026).tileLights[(tileBase + 1u) + k];
+        uint param_1 = (*spvDescriptorSet2.m_1144).tileLights[(tileBase + 1u) + k];
         float3 param_2 = Np;
         float3 param_3 = nV;
         float4 param_4 = base;
         float3 param_5 = in.world_pos;
-        lit += fp_light_contrib(param_1, param_2, param_3, param_4, param_5, (*spvDescriptorSet2.m_132), spvDescriptorSet2.dlightShadowAtlas, spvDescriptorSet2.dlightShadowSampler, (*spvDescriptorSet2.m_815));
+        lit += fp_light_contrib(param_1, param_2, param_3, param_4, param_5, (*spvDescriptorSet2.m_632), spvDescriptorSet2.dlightShadowAtlas, spvDescriptorSet2.dlightShadowSampler, (*spvDescriptorSet2.m_933));
     }
-    float cs = (*spvDescriptorSet2.m_1079).gridOrigin.w;
+    float cs = (*spvDescriptorSet2.m_1197).gridOrigin.w;
     if (cs > 0.0)
     {
-        int3 cell = int3(floor((in.world_pos - (*spvDescriptorSet2.m_1079).gridOrigin.xyz) / float3(cs)));
-        bool _1103 = all(cell >= int3(0));
-        bool _1113;
-        if (_1103)
+        int3 cell = int3(floor((in.world_pos - (*spvDescriptorSet2.m_1197).gridOrigin.xyz) / float3(cs)));
+        bool _1221 = all(cell >= int3(0));
+        bool _1231;
+        if (_1221)
         {
-            _1113 = all(cell < (*spvDescriptorSet2.m_1079).gridDims.xyz);
+            _1231 = all(cell < (*spvDescriptorSet2.m_1197).gridDims.xyz);
         }
         else
         {
-            _1113 = _1103;
+            _1231 = _1221;
         }
-        if (_1113)
+        if (_1231)
         {
-            int ci = (((cell.z * (*spvDescriptorSet2.m_1079).gridDims.y) + cell.y) * (*spvDescriptorSet2.m_1079).gridDims.x) + cell.x;
+            int ci = (((cell.z * (*spvDescriptorSet2.m_1197).gridDims.y) + cell.y) * (*spvDescriptorSet2.m_1197).gridDims.x) + cell.x;
             uint cBase = uint(ci) * 33u;
-            uint cN = (*spvDescriptorSet2.m_1140).clusterLights[cBase];
+            uint cN = (*spvDescriptorSet2.m_1258).clusterLights[cBase];
             if (cN > 32u)
             {
                 cN = 32u;
             }
             for (uint k_1 = 0u; k_1 < cN; k_1++)
             {
-                uint param_6 = (*spvDescriptorSet2.m_1140).clusterLights[(cBase + 1u) + k_1];
+                uint param_6 = (*spvDescriptorSet2.m_1258).clusterLights[(cBase + 1u) + k_1];
                 float3 param_7 = Np;
                 float3 param_8 = nV;
                 float4 param_9 = base;
                 float3 param_10 = in.world_pos;
-                lit += fp_light_contrib(param_6, param_7, param_8, param_9, param_10, (*spvDescriptorSet2.m_132), spvDescriptorSet2.dlightShadowAtlas, spvDescriptorSet2.dlightShadowSampler, (*spvDescriptorSet2.m_815));
+                lit += fp_light_contrib(param_6, param_7, param_8, param_9, param_10, (*spvDescriptorSet2.m_632), spvDescriptorSet2.dlightShadowAtlas, spvDescriptorSet2.dlightShadowSampler, (*spvDescriptorSet2.m_933));
             }
         }
     }
-    lit *= (1.0 - wired_advanced_fog_amount((*spvDescriptorSet0.m_731), gl_FragCoord));
+    lit *= (1.0 - wired_advanced_fog_amount((*spvDescriptorSet0.m_849), gl_FragCoord));
     out.out_color = float4(lit, base.w);
     return out;
 }

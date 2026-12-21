@@ -78,7 +78,7 @@ class FakeHost {
   pollSubmission(g,id) { assert.equal(g,7); return this.submissions.get(id); }
   pointDepth(g, a, b, world, positions, indices, faces) {
     assert.deepEqual([g,a,b,world,positions.byteLength,indices.byteLength,faces.byteLength],
-      [7,vertex,index,3,48,12,5400]);
+      [7,vertex,index,3,48,12,5700]);
   }
   beginLensVisibility(g,frame,params,sources) {
     assert.equal(g,7); this.lensInputs={params,sources};
@@ -223,7 +223,7 @@ const depth = (count, expected) => call(OP.POINT_DEPTH, v => {
   put64(v,48,DATA); put64(v,56,DATA+48); put64(v,64,DATA+60);
   v.setUint32(72,3,true); v.setUint32(76,3,true); v.setUint32(80,count,true); v.setUint32(84,64,true);
 }, expected);
-depth(54,1); depth(5,0); depth(30,0);
+depth(57,1); depth(54,0); depth(5,0); depth(30,0);
 const lensParams=DATA+4096, lensSources=DATA+4352, lensOutput=DATA+8192;
 const resetLens=scope=>call(OP.RESET_LENS_VISIBILITY,v=>{put64(v,16,device);put64(v,24,scope);});
 const beginLens=(scope=10,frame=1,expect=1)=>call(OP.BEGIN_LENS_VISIBILITY,v=>{

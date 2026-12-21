@@ -1187,8 +1187,6 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
                                      sampler baseSampler [[sampler(0)]],
                                      sampler lightmapSampler [[sampler(1)]],
                                      sampler staticRadianceSampler [[sampler(2)]],
-                                     sampler staticDirectionSampler [[sampler(3)]],
-                                     sampler staticVisibilitySampler [[sampler(4)]],
 					 sampler skySecondarySampler [[sampler(5)]],
 					 sampler stageSampler0 [[sampler(6)]],
 					 sampler stageSampler1 [[sampler(7)]],
@@ -1204,7 +1202,9 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
                                      constant WorldAtmosphereParams &atmosphere [[buffer(1)]],
                                      device const float4 *atmosphereArena [[buffer(2)]],
                                      constant WiredShadowParams &shadows [[buffer(4)]],
-                                     depth2d_array<float, access::read> pointDepth [[texture(20)]],
+                                     depth2d_array<float> pointDepth [[texture(20)]],
+                                     depth2d_array<float> posedDepth [[texture(21)]],
+                                     depth2d_array<float> cascadeDepth [[texture(22)]],
 					 /* x near plane, yz viewport, w 1 = fog at the opaque scene depth
 					  * behind the fragment (translucent entity batches drawn after the
 					  * opaque scene), 0 = fog at the surface itself. */
@@ -1409,7 +1409,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         if (!wired_clear && material.staticLightingMode == 2u) {
             float3 radiance = staticRadiance.sample(staticRadianceSampler,
                 in.lightmapCoord, material.staticLightingLayer).rgb;
-            float2 oct = staticDirection.sample(staticDirectionSampler,
+            float2 oct = staticDirection.sample(staticRadianceSampler,
                 in.lightmapCoord, material.staticLightingLayer).rg;
             if (material.staticLightingEncoding == 2u) oct = oct * 2.0 - 1.0;
             float3 direction = float3(oct, 1.0 - abs(oct.x) - abs(oct.y));
@@ -1418,7 +1418,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
             direction = normalize(direction);
             float response = max(dot(normalize(in.normal), direction), 0.0);
             float visibility = material.hasStaticVisibility != 0u
-                ? staticVisibility.sample(staticVisibilitySampler,
+                ? staticVisibility.sample(staticRadianceSampler,
                     in.lightmapCoord, material.staticLightingLayer).r : 1.0;
             lighting = radiance * response * visibility;
         } else if (material.staticLightingMode == 1u
@@ -1467,6 +1467,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 			material.directLightPositionRadius[lightIndex];
 		const float4 colorFalloff = material.directLightColorFalloff[lightIndex];
 		const float4 endLinear = material.directLightEndLinear[lightIndex];
+		float transmission = 1.0f;
 		if (endLinear.w == 0 && endLinear.x > 0) {
 			// Match wired_surface_light's point cutoff before either depth read.
 			float3 offset = in.worldPosition - positionRadius.xyz;
@@ -1474,16 +1475,28 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 			if (d2 * colorFalloff.w >= 1.0 || d2 <= 1e-10) continue;
 			float4 q = wired_shadow_texel(offset,
 				endLinear.x - 1.0f, float(shadows.config.x));
-			uint2 xy = uint2(q.xy);
+			// The three baked planes share the same clamp state. This leaves
+			// room for a linear comparison sampler in the world pass.
+			constexpr sampler pcf(coord::normalized, filter::linear, compare_func::less_equal);
 			uint layer = uint(q.z);
-			// The dynamic layer is present for the whole draw. Issue both
-			// independent reads without waiting for the static comparison.
-			float closest = pointDepth.read(xy, layer);
-			if (shadows.config.y > 0)
-				closest = min(closest, pointDepth.read(xy, 24 + layer));
-			if (closest < q.w) continue;
+			uint bit = 1u << layer;
+			float2 uv = q.xy / shadows.config.x;
+			const float2 posedScale(1.0f,0.5f);
+			float solid;
+			if (uint(max(shadows.config.y-1.0f,0.0f)) & bit) {
+				float2 baseTexel = min(floor(q.xy-0.5f),shadows.config.x-2.0f);
+				float2 footprint = (baseTexel+1.0f)/shadows.config.x;
+				float4 depths = min(pointDepth.gather(lightmapSampler,footprint,layer),
+					posedDepth.gather(lightmapSampler,footprint*posedScale,layer));
+				solid = wired_point_pcf(depths.wzxy,q.xy-0.5f-baseTexel,q.w);
+			} else {
+				solid = pointDepth.sample_compare(pcf,uv,layer,q.w,level(0));
+			}
+			float shell = (uint(max(shadows.config.w-1.0f,0.0f)) & bit)
+				? posedDepth.sample_compare(pcf,uv*posedScale+float2(0,0.5f),layer,q.w,level(0)) : 1.0f;
+			transmission = wired_point_transmission(solid,shell);
 		}
-		directLighting += wired_surface_light(positionRadius, colorFalloff, endLinear,
+		directLighting += transmission * wired_surface_light(positionRadius, colorFalloff, endLinear,
 			in.worldPosition, surfaceNormal, viewDirection, base.rgb, iqmPbr ? orm : float3(-1.0));
 	}
     float3 lit = base.rgb * lighting * vertexColor
@@ -1541,9 +1554,27 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         for (uint c=0; c<3; ++c) {
             float3 p = (shadows.cascade[c]*float4(in.worldPosition,1)).xyz;
             if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0 || p.z >= 1) continue;
-            uint2 xy = uint2(float2(p.x,-p.y)*128.0f + 128.0f);
-            float model = shadows.config.y > 0 ? pointDepth.read(xy,51+c) : 1.0f;
-            lit *= wired_csm_factor(pointDepth.read(xy,48+c), model, p.z, (1.5f+float(c*c)*2.0f)/8192.0f);
+            float edge = float(cascadeDepth.get_width());
+            float2 texel = (float2(p.x,-p.y)+1.0f)*(0.5f*edge);
+            float world = cascadeDepth.read(uint2(texel),c);
+            float bias = (1.5f+float(c*c)*2.0f)/8192.0f;
+            if (shadows.config.y > 0) {
+                uint2 q = uint2(texel - 0.5f);
+                float2 f = fract(texel - 0.5f);
+                // Gather at the four texels' intersection. Restore row-major
+                // order for the shared contact and floor rejection checks.
+                float2 uv = (float2(q)+1.0f)/edge;
+                float4 d = cascadeDepth.gather(lightmapSampler,uv,3+c);
+                float opaque = wired_csm_pcf(world,d.w,d.z,d.x,d.y,f.x,f.y,p.z,bias);
+                if (shadows.config.w > 0) {
+                    d = cascadeDepth.gather(lightmapSampler,uv,6+c);
+                    float shell = wired_csm_pcf(world,d.w,d.z,d.x,d.y,f.x,f.y,p.z,bias);
+                    opaque = wired_csm_shell(opaque, shell, world, p.z, bias);
+                }
+                lit *= opaque;
+            } else {
+                lit *= wired_csm_factor(world, 1.0f, p.z, bias);
+            }
             break;
         }
     }
