@@ -34,6 +34,7 @@ const MODULES = [
 	{ symbol: 'hdr_histogram_comp_spv', name: 'HdrHistogram' },
 	{ symbol: 'exposure_comp_spv', name: 'Exposure' },
 	{ symbol: 'gamma_vert_spv', name: 'FullscreenVertex' },
+	{ symbol: 'menubg_frag_spv', name: 'MenuBackdrop' },
 	{ symbol: 'tonemap_tonemap_frag_spv', name: 'Tonemap' },
 	// Anti-aliasing (r_aa): TAA compute and the three SMAA passes, as on Vulkan, Metal and WebGPU.
 	{ symbol: 'temporal_bootstrap_aa_comp_spv', name: 'TemporalBootstrap' },

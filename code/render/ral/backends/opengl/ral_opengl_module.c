@@ -1387,7 +1387,7 @@ static void DrawLine( float x1, float y1, float x2, float y2, float width, qhand
 static void DrawBackdrop( float x, float y, float width, float height, float time, float mouseX, float mouseY,
 						  float transition )
 {
-	DrawPic( x, y, width, height, time, mouseX, mouseY, transition, s_module.defaultMaterial );
+	DrawPic( x, y, width, height, time, mouseX, mouseY, transition, WIRED_UI_BACKDROP_MATERIAL );
 }
 
 static void NoopVoid( void )

@@ -583,8 +583,20 @@ static void FakeDrawElements( fakeEnum_t mode, fakeSize_t count,
 		s_uiOutputDraws++;
 	}
 }
+static unsigned s_backdropDraws, s_clipOrigin;
+static void FakeClipControl( fakeEnum_t origin, fakeEnum_t depth ) {
+	if ( (origin != 0x8ca2u && origin != 0x8ca1u) || depth != 0x935eu ) s_gl.error = 0x0500;
+	s_clipOrigin = origin;
+}
 static void FakeDrawArraysInstanced( fakeEnum_t mode, fakeInt_t first,
 		fakeSize_t count, fakeSize_t instances ) {
+	if ( mode == 5u && !first && count == 4 && instances == 1 ) {
+		const float block[8] = { 2.5f, 0.25f, -0.5f, 0.75f, 1280, 720, 0, 0 };
+		if ( s_clipOrigin != 0x8ca2u || !s_srgbEnabled || !s_ubo[0] ||
+				memcmp( s_buffers[s_ubo[0]].bytes, block, sizeof(block) ) ) s_gl.error = 0x0502;
+		++s_backdropDraws;
+		return;
+	}
 	if ( mode != 4u || first != 0 || count != 6 || instances <= 0 )
 		s_gl.error = 0x0501;
 	else s_gl.weatherDrawCount++;
@@ -822,6 +834,7 @@ static ralOpenGlProc_t FakeResolve( const char *name, void *userData ) {
 	if ( !strcmp( name, "glBlendEquationi" ) ) RETURN_PROC( FakeBlendEquationi );
 	if ( !strcmp( name, "glCreateBuffers" ) ) RETURN_PROC( FakeCreateBuffers );
 	if ( !strcmp( name, "glNamedBufferData" ) ) RETURN_PROC( FakeNamedBufferStorage );
+	if ( !strcmp( name, "glClipControl" ) ) RETURN_PROC( FakeClipControl );
 	if ( !strcmp( name, "glNamedBufferStorage" ) ) RETURN_PROC( FakeNamedBufferStorage );
 	if ( !strcmp( name, "glNamedBufferSubData" ) ) RETURN_PROC( FakeNamedBufferSubData );
 	if ( !strcmp( name, "glGetNamedBufferSubData" ) ) RETURN_PROC( FakeGetNamedBufferSubData );
@@ -2509,11 +2522,15 @@ int main( void ) {
 			view.time = 4000 + frame * 1000;
 			CHECK(RenderSubmission_BeginFrame(&frontend, 720u + frame));
 			CHECK(RenderSubmission_RenderScene(&frontend, &view, 0));
+			CHECK(RenderSubmission_AddUiQuad(&frontend, 0, 0, 1280, 720,
+				2.5f, 0.25f, -0.5f, 0.75f, 0, WIRED_UI_BACKDROP_MATERIAL));
 			CHECK(RenderSubmission_AddUiQuad(&frontend, 0, 0, 32, 32,
 				0, 0, 1, 1, 0, material));
 			CHECK(RenderSubmission_EndFrame(&frontend, 720u + frame, &submission));
 			s_skyDraws = 0;
 			CHECK(RalOpenGl_ProductRender(product, &frontend, &submission, 720u + frame, &productReceipt));
+			CHECK(s_backdropDraws == frame + 1 && s_clipOrigin == 0x8ca1u);
+			CHECK(productReceipt.plan.loweredUiPrimitiveCount == 2u && productReceipt.plan.texturedUiPrimitiveCount == 1u);
 			CHECK(s_skyDraws == 1 && !s_skyDepthWrite && !s_skyPending);
 			CHECK(s_skyParams.meta[0] == 8 && s_skyParams.timeHeight[1] == 256.0f);
 			CHECK(fabsf(s_skyParams.timeHeight[0] - (4.0f + frame)) < 0.00001f);

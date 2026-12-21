@@ -21,7 +21,7 @@ extern "C" {
 typedef struct {
 	uint64_t generation;
 	uint32_t programName;
-	uint32_t skyProgramName, cloudProgramName;
+	uint32_t skyProgramName, cloudProgramName, backdropProgramName;
 	uint32_t outputWidth;
 	uint32_t outputHeight;
 	/* Adapter-local scene-complete boundary; postprocess runs before every UI

@@ -250,6 +250,10 @@ qboolean RalOpenGl_FrontendPlanBuild(
 	if ( uiCount != submission->uiPrimitiveCount || ( uiCount && !ui ) )
 		candidate.unresolvedCount++;
 	for ( uint32_t i = 0u; ui && i < uiCount; ++i ) {
+		if ( ui[i].kind == RENDER_UI_QUAD && ui[i].material == WIRED_UI_BACKDROP_MATERIAL ) {
+			candidate.loweredUiPrimitiveCount++;
+			continue;
+		}
 		const renderMaterialSnapshot_t *material;
 		if ( ( ui[i].kind != RENDER_UI_QUAD && ui[i].kind != RENDER_UI_LINE )
 				|| !MaterialReady( frontend, ui[i].material, &material ) ) {

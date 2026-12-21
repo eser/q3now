@@ -430,7 +430,7 @@ struct ralOpenGlProduct_s {
 	uint32_t			   outputWidth;
 	uint32_t			   outputHeight;
 	glName_t			   program;
-	glName_t               skyMaterialProgram, cloudProgram;
+	glName_t               skyMaterialProgram, cloudProgram, backdropProgram;
 	glName_t               skyCaptureFramebuffer, skyCaptureVao, skyCaptureBuffers[3];
 	int                    skyCaptureTimeMs;
 	qboolean               skyMaterialUsesTime;
@@ -657,6 +657,18 @@ static glName_t Compile( const productDispatch_t *gl, glEnum_t stage, const unsi
 		const glChar_t *parts[] = { sourceText, prefix, sourceText + version, suffix };
 		const glInt_t lengths[] = { version, sizeof(prefix)-1, sourceLength-version, sizeof(suffix)-1 };
 		gl->ShaderSource( shader, 4, parts, lengths );
+	} else if ( source == ralOpenGlProductMenuBackdropSource ) {
+		/* Clip control flips the viewport, but the noise hash also reads
+		 * gl_FragCoord. Match Vulkan's pixel origin for that input. */
+		static const char origin[] = "layout(origin_upper_left) in vec4 gl_FragCoord;\n";
+		const glInt_t version = wired_gl_version_length( sourceText, sourceByteCount );
+		if ( !version ) {
+			gl->DeleteShader( shader );
+			return 0u;
+		}
+		const glChar_t *parts[] = { sourceText, origin, sourceText + version };
+		const glInt_t lengths[] = { version, sizeof(origin)-1, sourceLength-version };
+		gl->ShaderSource( shader, 3, parts, lengths );
 	} else gl->ShaderSource( shader, 1, &sourceText, &sourceLength );
 	gl->CompileShader( shader );
 	gl->GetShaderiv( shader, GL_COMPILE_STATUS_VALUE, &compiled );
@@ -1511,6 +1523,7 @@ void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 		product->gl.DeleteBuffers( 3, product->weatherBuffers );
 	if ( product->weatherHeightgrid )
 		product->gl.DeleteTextures( 1, &product->weatherHeightgrid );
+	if ( product->backdropProgram ) product->gl.DeleteProgram( product->backdropProgram );
 	if ( product->cloudProgram ) product->gl.DeleteProgram( product->cloudProgram );
 	if ( product->skyMaterialProgram ) product->gl.DeleteProgram( product->skyMaterialProgram );
 	if ( product->atmosphereBuffers[0] || product->atmosphereBuffers[RAL_OPENGL_ATMOSPHERE_FALLBACK] )
@@ -1763,11 +1776,10 @@ static void RestoreOutputFramebuffer( productSceneComplete_t *frame ) {
 	gl->BindFramebuffer( GL_READ_FRAMEBUFFER_VALUE, (glName_t)frame->readFramebuffer );
 }
 
-static glName_t CompileBloomProgram( productDispatch_t *gl, unsigned index ) {
-	const char *source = wiredBloomShaders[index];
+static glName_t wired_gl_fullscreen_program( productDispatch_t *gl, const unsigned char *source, size_t size ) {
 	glName_t vs = Compile(gl, GL_VERTEX_SHADER_VALUE, ralOpenGlProductFullscreenVertexSource,
 		ralOpenGlProductFullscreenVertexByteCount);
-	glName_t fs = Compile(gl, GL_FRAGMENT_SHADER_VALUE, (const unsigned char *)source, strlen(source));
+	glName_t fs = Compile(gl, GL_FRAGMENT_SHADER_VALUE, source, size);
 	glName_t program = vs && fs ? gl->CreateProgram() : 0;
 	if ( program ) {
 		glInt_t linked = 0;
@@ -1811,7 +1823,10 @@ static qboolean EncodeBloom( ralOpenGlProduct_t *p, const wiredFlashBloom_t *fla
 	for ( unsigned i=0; i<chain.count; ++i ) {
 		const wiredBloomPass_t *b = &chain.passes[i];
 		glName_t *program = &p->bloomPrograms[b->program], *dst = &p->bloomTextures[b->target];
-		if ( !*program ) *program = CompileBloomProgram(gl,b->program);
+		if ( !*program ) {
+			const char *source = wiredBloomShaders[b->program];
+			*program = wired_gl_fullscreen_program(gl, (const unsigned char *)source, strlen(source));
+		}
 		if ( !*program ) return qfalse;
 		if ( !*dst ) {
 			gl->CreateTextures(GL_TEXTURE_2D_VALUE,1,dst);
@@ -3704,6 +3719,13 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 	lower.programName		   = product->program;
 	lower.skyProgramName = product->skyMaterialProgram;
 	lower.cloudProgramName = product->cloudProgram;
+	/* The backdrop is the only procedural (untextured) UI primitive. */
+	if ( !product->backdropProgram && receipt.plan.loweredUiPrimitiveCount > receipt.plan.texturedUiPrimitiveCount ) {
+		product->backdropProgram = wired_gl_fullscreen_program( &product->gl,
+			ralOpenGlProductMenuBackdropSource, ralOpenGlProductMenuBackdropByteCount );
+		if ( !product->backdropProgram ) return qfalse;
+	}
+	lower.backdropProgramName = product->backdropProgram;
 	lower.outputWidth		   = product->outputWidth;
 	lower.outputHeight		   = product->outputHeight;
 	lower.atmosphere		   = receipt.atmosphere;

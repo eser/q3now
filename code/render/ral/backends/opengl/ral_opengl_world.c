@@ -121,6 +121,7 @@ typedef void ( RAL_GL_APIENTRY *depthRangeFn )( double, double );
 typedef void ( RAL_GL_APIENTRY *depthFuncFn )( glEnum_t );
 typedef void ( RAL_GL_APIENTRY *viewportFn )( glInt_t, glInt_t, glSize_t,
 	glSize_t );
+typedef void ( RAL_GL_APIENTRY *clipControlFn )( glEnum_t, glEnum_t );
 typedef void ( RAL_GL_APIENTRY *clearColorFn )( float, float, float, float );
 typedef void ( RAL_GL_APIENTRY *clearFn )( unsigned int );
 typedef glEnum_t ( RAL_GL_APIENTRY *getErrorFn )( void );
@@ -163,6 +164,7 @@ typedef struct {
 	depthRangeFn DepthRange;
 	depthFuncFn DepthFunc;
 	viewportFn Viewport;
+	clipControlFn ClipControl;
 	clearColorFn ClearColor;
 	clearFn Clear;
 	getErrorFn GetError;
@@ -312,6 +314,7 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core,
 	LOAD_GL( DepthRange, "glDepthRange", depthRangeFn );
 	LOAD_GL( DepthFunc, "glDepthFunc", depthFuncFn );
 	LOAD_GL( Viewport, "glViewport", viewportFn );
+	LOAD_GL( ClipControl, "glClipControl", clipControlFn );
 	LOAD_GL( ClearColor, "glClearColor", clearColorFn );
 	LOAD_GL( Clear, "glClear", clearFn );
 	LOAD_GL( GetError, "glGetError", getErrorFn );
@@ -2109,6 +2112,27 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		if ( i == uiCount ) break;
 		if ( !i || (preview && i == world.uiPrimitiveInsertionIndex) )
 			gl.BindVertexArray( uiGeometry.vao );
+		if ( ui[i].material == WIRED_UI_BACKDROP_MATERIAL ) {
+			/* gamma.vert and menubg.frag use Vulkan's top-left viewport.
+			 * The next ordinary UI draw rewrites the product draw block. */
+			enum { upperLeft = 0x8ca2, lowerLeft = 0x8ca1, negativeOneToOne = 0x935e, strip = 0x0005 };
+			const float block[8] = { ui[i].s1, ui[i].t1, ui[i].s2, ui[i].t2,
+				ui[i].width, ui[i].height, 0, 0 };
+			if ( !info->backdropProgramName ) goto cleanup;
+			previousUi = NULL;
+			gl.Disable( GL_CULL_FACE_VALUE );
+			gl.Disable( GL_BLEND_VALUE );
+			gl.UseProgram( info->backdropProgramName );
+			gl.NamedBufferSubData( uniformBuffer, 0, sizeof( block ), block );
+			gl.ClipControl( upperLeft, negativeOneToOne );
+			gl.DrawArraysInstanced( strip, 0, 4, 1 );
+			gl.ClipControl( lowerLeft, negativeOneToOne );
+			gl.UseProgram( info->programName );
+			receipt.uiPrimitiveCount++;
+			receipt.uiDrawCount++;
+			++i;
+			continue;
+		}
 		/* Preserve alpha order and the preview's position between UI layers. */
 		uint32_t count = 1;
 		while ( count < WIRED_GL_UI_BATCH && count < uiCount - i &&
