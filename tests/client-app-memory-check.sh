@@ -108,6 +108,53 @@ if [[ $(uname) == Darwin ]]; then
     ln -s "$pack" "$install/Contents/MacOS"
 fi
 if [[ -d "$content/materials" ]]; then ln -s "$content/materials" "$home/base/materials"; fi
+timeout=90
+port=0
+scenario="${2:-memory}"
+case "$scenario" in
+rotation)
+    timeout=1400
+    {
+        echo 'set attract_enabled 0'
+        maps=(arena7 arena17 arena1)
+        for ((i=0;i<=100;i++)); do
+            printf 'map %s\nwaitForMap\nwait 15\nmeminfo\n' "${maps[i%3]}"
+        done
+        echo quit
+    } >"$home/base/appcheck.cfg"
+    ;;
+arena7|arena1|arena1-peer)
+    map=${scenario%-peer}
+    port=$((29000 + ${map#arena}))
+    seed=42
+    if [[ $scenario == arena1-peer ]]; then port=29002; seed=43; fi
+    if [[ $scenario == arena7 ]]; then seed=0; fi
+    cat >"$home/base/appcheck.cfg" <<CFG
+set attract_enabled 0
+set com_maxfps 90
+set bot_enable 1
+set sv_maxclients 8
+set g_gametype 0
+set sv_seed $seed
+map $map
+waitForMap
+wait 15
+waitms 18000
++forward
++moveright
+waitms 380
+-moveright
+addbot grunt 4 free 0 Mover
+-forward
+waitms 200
+$(for ((j=0;j<10;j++)); do
+    printf '+attack\nwait 4\n-attack\n+forward\nwaitms 600\n-forward\n+moveleft\nwaitms 400\n-moveleft\n+back\nwaitms 600\n-back\n+moveright\nwaitms 400\n-moveright\n'
+    if (( j == 3 )); then echo 'screenshot isolation png silent'; fi
+done)
+quit
+CFG
+    ;;
+memory)
 cat >"$home/base/appcheck.cfg" <<'CFG'
 set attract_enabled 0
 map arena7
@@ -132,14 +179,22 @@ spawn_headless_client
 wait 150
 quit
 CFG
+    ;;
+*) exit 2 ;;
+esac
 WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 "$here/run-with-timeout.py" \
-    --timeout 90 --kill-after 5 --cwd "$pack" --stdout "$root/stdout" -- "$client" \
+    --timeout "$timeout" --kill-after 5 --cwd "$pack" --stdout "$root/stdout" -- "$client" \
     +set fs_homepath "$home" +set fs_installpath "$install" +set com_automated 1 \
     +set com_noHardReboot 1 +set com_maxfpsUnfocused 0 +set s_initsound 0 \
     +set cl_renderer "${WIRED_RENDERER:-metal}" +set r_fullscreen 0 +set r_mode -1 \
-    +set r_customwidth 1280 +set r_customheight 720 +set net_ip 127.0.0.1 +set net_port 0 \
+    +set r_customwidth 1280 +set r_customheight 720 +set net_ip 127.0.0.1 +set net_port "$port" \
     +set vm_cgame "${WIRED_CGAME_MODE:-1}" +set test_cgameMemory 1 +set sv_pure 0 +set g_autoBots 0 +set g_minPlayers 0 +set log_file_severity DEBUG \
     +set log_file_mode overwrite_synced +exec appcheck.cfg
 # /reconnect ignores localhost and /connect kills a listen server. A fresh
 # /map after disconnect must establish a second in-process connection.
-analyze "$home/qconsole.jsonl"
+if [[ $scenario == memory ]]; then
+    analyze "$home/qconsole.jsonl"
+else
+    # The paired/rotation runner checks both logs after the clients exit.
+    [[ ${WIRED_KEEP_ARTIFACTS:-0} == 1 ]] || exit 2
+fi

@@ -19,6 +19,11 @@ def edit(source, before, after):
 
 
 def instrument(name, src):
+    if name == "cl_cgame.c":
+        marker = "case CG_CM_TRANSFORMEDBOXTRACE: {"
+        before, after = src.split(marker)
+        call = next(line for line in after.splitlines() if "CM_TransformedBoxTrace(" in line)
+        return before + marker + edit(after, call, call + '\n#include "client_live_trace_probe.h"')
     if name == "cl_main.c":
         if os.getenv("WIRED_TEST_COLLISION") == "1":
             marker = "static qboolean CL_WaitForMap_Ready( void ) {"
@@ -272,6 +277,8 @@ def build():
         )
         includes = []
         if target == "wired.arm64":
+            if os.getenv("WIRED_TEST_COLLISION") == "1":
+                files.append("cl_cgame.c")
             sdl = shlex.split(next(c for c in lines if c.endswith("/sdl_input.c")))
             includes = [arg for arg in sdl if arg.startswith("-I")]
         for name in files:

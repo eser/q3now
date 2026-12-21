@@ -125,3 +125,54 @@ arenas must survive until the last referencing world and GPU submission retire.
    growth, stable warmed App and VM usage, zero stale handles or sanitizer
    findings. Include failed loads and game switches. Only then remove the
    calls in SV_SpawnServer and CL_ClearMemory and retire the symbol.
+
+### Hidden graphics and rotation checks
+
+With the instrumented build and environment above, run each scenario from
+the repository root. Each process gets a private game home. The runner
+prints the retained roots for replay with `--replay ROOT [ROOT]`.
+
+```sh
+python3 tests/client-isolation-check.py same-map --client build/task280/wired-probe.arm64
+python3 tests/client-isolation-check.py pair --client build/task280/wired-probe.arm64
+python3 tests/client-isolation-check.py rotation --client build/task280/wired-probe.arm64
+```
+
+The paired runs use distinct native Metal processes, local listen servers
+and ports. Each captures an in-game frame. A single bot per server provides
+a moving solid. The live trace check verifies the executing VM's CM binding
+and repeats transformed box traces against the explicit owner. Count only
+overlapping intervals up to 500 ms between samples in which the living
+player and the bot both moved. A visibility gap cannot satisfy the gate.
+
+A separate deterministic test in each native process interleaves two VM
+dispatch records against different BSPs. It compares full player states
+with direct collision queries for 5,120 static and 5,120 moving steps.
+Both slots must register non-penetrating contacts with a translating box.
+This checks shared-process state without requiring two graphics windows
+inside a single engine instance.
+
+The AOT rotation scenario keeps the regular level clear enabled. Compare
+each map's permanent hunk usage and arena usage to its first visit. This
+does not cover the future clearing-disabled gate or total process RSS.
+
+On December 22, 2026 three hidden arm64 Metal processes ran concurrently.
+Two arena1 clients recorded at least 1,057 and 1,185 changed bot origins
+and 7.355 s of overlapping motion. Comparing the latter with arena7
+(353 or more changes) yielded 3.387 s. All three Pmove checks matched
+their direct references, including 15,360 moving steps. Each process
+captured a different 2560×1440 PNG. A trial with no overlapping movement
+failed as intended. Arena17 produced no navigation polygons and was
+retained only in the rotation and deterministic collision checks.
+
+The AOT run passed 101 gameplay loads (initial arena7 plus 100 changes,
+ending on arena17) with one module load and identical cold memory checksums.
+Client App usage remained 131,328 bytes and gamecl used 812 KiB. Server App
+usage remained 7,168 KiB and gamesv used 939 KiB. Every return to the same
+map matched its original low and high permanent allocation totals.
+
+| Map | Visits | Client Level KiB | Total hunk bytes |
+|---|---:|---:|---:|
+| arena7 | 34 | 2002 | 2051840 |
+| arena17 | 34 | 312 | 314496 |
+| arena1 | 33 | 833 | 852160 |
