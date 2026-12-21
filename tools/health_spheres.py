@@ -9,11 +9,11 @@ from struct import pack, calcsize
 ROOT = Path(__file__).resolve().parents[1] / "modfiles/models/powerups/health"
 # Mesh name, material, centre and radii in MD3 fixed-point units (1/64).
 # Half-unit centres preserve the extrema of odd-width pickup bounds.
+# Mega Health spawns as a medkit, so it has no glass shell override.
 SHELLS = {
     "small": ("h_small1", "green_sphere.TGA", (2, -8, 317), (691, 691, 691)),
     "medium": ("h_medium1", "yellow_sphere.TGA", (1.5, -7.5, 318), (767.5, 767.5, 768)),
     "large": ("h_large1", "red_sphere.tga", (2, -7.5, 318), (783, 783.5, 783)),
-    "mega": ("h_mega1", "mega1.tga", (-1.5, -7.5, 320.5), (781.5, 781.5, 781.5)),
 }
 
 
