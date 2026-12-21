@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 """Run from a macOS Ninja build after building the three release targets."""
 
+import os
 import shlex
 import shutil
 import subprocess
@@ -83,7 +84,48 @@ def instrument(name, src):
             """refimport_t ri;
         uint64_t wired_current(void) { return ri.FrameStage(0,WIRED_FRAME_CURRENT); }""",
         )
+    if name == "ral_metal_taa.mm":
+        return src
+    if name == "ral_metal_bloom.mm":
+        return '#include "ral_metal_pass_probe.h"\n' + edit(
+            src,
+            "id<MTLRenderCommandEncoder> e = [command renderCommandEncoderWithDescriptor:pd];",
+            """static thread_local unsigned sequence;
+    if (++sequence % 17 == 0) wired_metal_sample_fragment(command,pd,"bloom",target.width);
+    id<MTLRenderCommandEncoder> e = [command renderCommandEncoderWithDescriptor:pd];""",
+        )
     if name == "ral_metal_present.mm":
+        if os.getenv("WIRED_TEST_PASSES") == "1":
+            src = edit(
+                src,
+                'wired_metal_sample_fragment(command, pass, "world", 0);',
+                'wired_metal_sample_fragment(command, pass, "world", 0, true);',
+            )
+            src = edit(
+                src,
+                "id<MTLRenderCommandEncoder> outputEncoder =",
+                """static thread_local unsigned outputSequence;
+            const bool separateUi = ++outputSequence % 34 == 0 && uiPrimitiveCount;
+            if (outputSequence % 17 == 0)
+                wired_metal_sample_fragment(command,outputPass,separateUi ? "tonemap" : "output",0);
+            id<MTLRenderCommandEncoder> outputEncoder =""",
+            )
+            src = edit(
+                src,
+                "if ( uiPrimitiveCount )\n\t\t\t\tDrawUiPrimitiveRange( outputEncoder,",
+                """if (separateUi) {
+                [outputEncoder endEncoding];
+                auto hud = [MTLRenderPassDescriptor renderPassDescriptor];
+                hud.colorAttachments[0].texture = present->drawable.texture;
+                hud.colorAttachments[0].loadAction = MTLLoadActionLoad;
+                hud.colorAttachments[0].storeAction = MTLStoreActionStore;
+                wired_metal_sample_fragment(command,hud,"hud",0);
+                outputEncoder = [command renderCommandEncoderWithDescriptor:hud];
+                if (!outputEncoder) abort();
+            }
+            if ( uiPrimitiveCount )
+                DrawUiPrimitiveRange( outputEncoder,""",
+            )
         src = edit(
             src,
             "void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {",
@@ -195,6 +237,11 @@ def build():
         ("wired_metal_arm64.dylib", ["ral_metal_module.mm", "ral_metal_present.mm"]),
         ("wired_vulkan_arm64.dylib", ["vk.c", "ral_vulkan_swapchain.c"]),
     ]:
+        if (
+            target == "wired_metal_arm64.dylib"
+            and os.getenv("WIRED_TEST_PASSES") == "1"
+        ):
+            files += ["ral_metal_taa.mm", "ral_metal_bloom.mm"]
         lines = subprocess.check_output(
             ["ninja", "-t", "commands", target], text=True
         ).splitlines()
@@ -213,6 +260,11 @@ def build():
             subprocess.run(
                 args[: args.index("-MD")]
                 + includes
+                + (
+                    ["-DWIRED_METAL_PASS_PROBE=1"]
+                    if os.getenv("WIRED_TEST_PASSES") == "1" and name.endswith(".mm")
+                    else []
+                )
                 + [
                     "-iquote",
                     str(src.parent),

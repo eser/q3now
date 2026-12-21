@@ -139,6 +139,34 @@ class MatchedTrials(unittest.TestCase):
         ):
             self.assertFalse(quiet_host(bad))
 
+    def test_pass_windows(self):
+        from mac_pass_cost import costs
+
+        with tempfile.TemporaryDirectory() as tmp:
+            trial = Path(tmp) / "trial"
+            trial.mkdir()
+            (trial / "events.txt").write_text("100 0")
+            (trial / "client.log").write_text(
+                "METAL_PASS world 0 800000 100\n"
+                "METAL_PASS world 0 1200000 200\n"
+                "METAL_PASS bloom 320 100000 300\n"
+                "METAL_PASS hud 0 800000 301\n"
+            )
+            csv = trial.with_suffix(".csv")
+            csv.write_text("ns,mhz\n0,0\n100,400\n200,500\n300,1100\n2000000300,400\n")
+            result = costs(trial, 3)
+            self.assertEqual(set(result), {("low", "world"), ("high", "bloom_320")})
+            self.assertEqual(result["low", "world"]["mean"], 1.2)
+            csv.write_text("ns,mhz\n300,500\n200,500\n")
+            with self.assertRaisesRegex(ValueError, "non-monotonic"):
+                costs(trial, 3)
+
+    def test_probe_isolation(self):
+        from mac_benchmark import mode_for_trial
+
+        self.assertEqual(list(matrix("passes")), [("metal", 4, 90, 250, 0)])
+        self.assertEqual([mode_for_trial("matched", i) for i in range(4)], [0] * 4)
+
     def test_backend_order(self):
         self.assertEqual(
             list(matrix("matched")),

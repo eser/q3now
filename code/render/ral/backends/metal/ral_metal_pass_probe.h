@@ -8,6 +8,7 @@
 #ifdef WIRED_METAL_PASS_PROBE
 #import <Metal/Metal.h>
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 
 static inline id<MTLCounterSampleBuffer> wired_metal_timestamps(
@@ -37,6 +38,10 @@ static inline id<MTLCounterSampleBuffer> wired_metal_timestamps(
 			};
 			record(name, 0, 1);
 			if ( shadow ) {
+				if (!strcmp(name, "world")) {
+					record("world_vertex", 2, 3);
+					return;
+				}
 				record("shadow_vertex", 2, 3);
 				// Positive separations only. This span may contain other GPU work.
 				record("shadow_gap", 3, 0);

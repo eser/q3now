@@ -1,5 +1,13 @@
 # TASK-280 · Input and presentation latency
 
+## macOS visibility follow-up · December 21, 2026
+
+[MoltenVK floor flicker, Metal counters and 600 s ABBA](TASK-280-macos-visibility.md)
+covers the camera-turn regression and 217 matched windows per leg.
+Keep three images on MoltenVK. Forced two-image presentation crashed
+even with split disabled. Both renderers missed the pacing and latency
+targets. Keep the Windows regression handoff and existing controls.
+
 ## macOS low-load follow-up · December 21, 2026
 
 [Metal System Trace, guarded split presentation and ABBA results](TASK-280-macos-quiet.md)

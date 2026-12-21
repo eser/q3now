@@ -31888,7 +31888,13 @@ void vk_draw_geometry( Vk_Depth_Range depth_range, qboolean indexed ) {
 // depth slope across a pixel. Restore the ordinary polygon offset afterwards.
 void wired_forwardplus_bias( qboolean active ) {
 	if ( active ) {
+#ifdef __APPLE__
+		// MoltenVK can reject coplanar floor triangles during camera turns.
+		// Keep the slope allowance local to the read-only additive pass.
+		Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 16.0f, 0.0f, 0.02f );
+#else
 		Ral_CmdSetDepthBias( vk.cmd->ral_cmd, 8.0f, 0.0f, 0.002f );
+#endif
 	} else {
 		Ral_CmdSetDepthBias( vk.cmd->ral_cmd, -r_offsetUnits->value, 0.0f, -r_offsetFactor->value );
 	}

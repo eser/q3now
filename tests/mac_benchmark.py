@@ -190,6 +190,8 @@ def matrix(phase):
     elif phase in ("queue", "images"):
         for _ in range(4):
             yield "vulkan", 4, 90, 250, 0
+    elif phase == "passes":
+        yield "metal", 4, 90, 250, 0
     elif phase == "guard":
         for _ in range(2):
             yield "vulkan", 4, 90, 250, 0
@@ -266,6 +268,19 @@ if __name__ == "__main__":
             if monitor and not path.with_suffix(".csv").stat().st_size:
                 raise RuntimeError("Missing sensor data")
             result = report(path, seconds)
+            has_passes = "METAL_PASS world " in (path / "client.log").read_text(
+                errors="replace"
+            )
+            if has_passes != (phase == "passes"):
+                raise RuntimeError(
+                    "Rebuild private probe with WIRED_TEST_PASSES=1 only for passes"
+                )
+            if (
+                api == "vulkan"
+                and phase == "matched"
+                and "TASK280 images=3 requested=0 split=0" not in result["meta"]
+            ):
+                raise RuntimeError("Unexpected swapchain or split submission")
             if phase == "guard":
                 expected = f"TASK280 images={2 + n} requested=1 split={n}"
                 if expected not in result["meta"]:
