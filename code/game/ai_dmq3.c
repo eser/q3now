@@ -5144,6 +5144,38 @@ BotStrafeJumpPerform issues it. The Q3 air acceleration physics
 handle the speed gain automatically.
 ==================
 */
+/* Set while a motion planner runs BotStrafeJumpCheck on a copy of the bot
+   state inside a rollout: the SJ-* log lines and their per-client throttles
+   are skipped, so a simulated think leaves no trace in the real run, and the
+   distance to the next off-mesh link is read from the rollout's own nav copy. */
+static qboolean s_sjSimulated;
+
+void BotStrafeJumpSimulated( qboolean on )
+{
+	s_sjSimulated = on;
+}
+
+/* Which launch check refused, for a planner that weighs the hop a check would
+   have refused against not hopping.  s_sjBypass is read only while simulated:
+   the real bot's checks always apply. */
+static int s_sjVeto;
+static int s_sjBypass;
+static int s_sjRealVeto[MAX_CLIENTS];
+static int s_sjRealVetoTime[MAX_CLIENTS];
+#define SJ_BYPASS( bit ) ( s_sjSimulated && ( s_sjBypass & ( bit ) ) )
+
+void BotStrafeJumpBypass( int mask )
+{
+	s_sjBypass = mask;
+}
+
+int BotStrafeJumpLastVeto( int client, int *timeOut )
+{
+	if ( client < 0 || client >= MAX_CLIENTS ) return 0;
+	if ( timeOut ) *timeOut = s_sjRealVetoTime[client];
+	return s_sjRealVeto[client];
+}
+
 /* A strafe-jump presses forward only: the cmd's movement then follows the
    bot's ACTUAL facing, not strafejump_angles.  The view is a rate-limited
    controller that lags its target, so pressing forward while it still points
@@ -5198,10 +5230,12 @@ static qboolean BotStrafeJumpTrackOnMesh( const bot_state_t *bs, const vec3_t fl
 	   cost ~2.4 s (GD2, seed 1348).  No hop near a link was faster than the
 	   links' own walk. */
 	{
-		const float toLink = BotNav_RouteDistToNextLink( bs->client, bs->origin );
-		if ( toLink >= 0.0f && toLink < hop ) {
+		const float toLink = s_sjSimulated ? BotNav_RollDistToNextLink( bs->origin )
+		                                   : BotNav_RouteDistToNextLink( bs->client, bs->origin );
+		if ( toLink >= 0.0f && toLink < hop && !SJ_BYPASS( SJV_LINK ) ) {
 			static int s_sjLinkLog[MAX_CLIENTS];
-			if ( bs->client >= 0 && bs->client < MAX_CLIENTS &&
+			s_sjVeto = SJV_LINK;
+			if ( !s_sjSimulated && bs->client >= 0 && bs->client < MAX_CLIENTS &&
 			     level.time - s_sjLinkLog[bs->client] >= 500 ) {
 				s_sjLinkLog[bs->client] = level.time;
 				Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
@@ -5217,8 +5251,9 @@ static qboolean BotStrafeJumpTrackOnMesh( const bot_state_t *bs, const vec3_t fl
 	for ( d = 32.0f; ; d += 32.0f ) {
 		if ( d > hop ) d = hop;
 		VectorMA( bs->origin, d, dir, pt );
-		if ( trap_Nav_FindNearestPoly( pt, ext ) == 0 ) {
-			if ( nav_botdebug.integer ) {
+		if ( trap_Nav_FindNearestPoly( pt, ext ) == 0 && !SJ_BYPASS( SJV_FLOOR ) ) {
+			s_sjVeto = SJV_FLOOR;
+			if ( nav_botdebug.integer && !s_sjSimulated ) {
 				static int s_sjRefuseLog[MAX_CLIENTS];
 				if ( bs->client >= 0 && bs->client < MAX_CLIENTS &&
 				     level.time - s_sjRefuseLog[bs->client] >= 500 ) {
@@ -5265,8 +5300,10 @@ static qboolean BotStrafeJumpTrackOnMesh( const bot_state_t *bs, const vec3_t fl
 			trap_Trace( &tr, b, NULL, NULL, down, bs->entitynum, MASK_PLAYERSOLID );
 			if ( !tr.startsolid && tr.fraction < 1.0f ) {
 				tr.endpos[2] += 1.0f;
-				if ( trap_PointContents( tr.endpos, bs->entitynum ) & ( CONTENTS_SLIME | CONTENTS_LAVA ) ) {
-					Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
+				if ( ( trap_PointContents( tr.endpos, bs->entitynum ) & ( CONTENTS_SLIME | CONTENTS_LAVA ) ) &&
+				     !SJ_BYPASS( SJV_HAZARD ) ) {
+					s_sjVeto = SJV_HAZARD;
+					if ( !s_sjSimulated ) Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
 						"cl=%d SJ-HAZARD %s at (%.0f %.0f %.0f) v=%.0f hop=%.0f liquid under the landing at (%.0f %.0f %.0f)\n",
 						bs->client, bs->cur_ps.groundEntityNum == ENTITYNUM_NONE ? "air" : "ground",
 						bs->origin[0], bs->origin[1], bs->origin[2], speed, hop,
@@ -5349,11 +5386,14 @@ static qboolean BotStrafeJumpHeadroom( const bot_state_t *bs, const vec3_t flatv
 		VectorCopy( p1, p0 );
 	}
 	refuse = ( !stepSolid && walkReach - stepReach > 64.0f &&
-	           arcK > 0 && arcN[2] > -0.7f ) ? qtrue : qfalse;
+	           arcK > 0 && arcN[2] > -0.7f && !SJ_BYPASS( SJV_HEADROOM ) ) ? qtrue : qfalse;
+	if ( refuse ) s_sjVeto = SJV_HEADROOM;
 	if ( arcK >= 1 && arcK <= 4 && fabsf( arcN[2] ) < 0.7f &&
-	     dir[0] * arcN[0] + dir[1] * arcN[1] < -0.7f )
+	     dir[0] * arcN[0] + dir[1] * arcN[1] < -0.7f && !SJ_BYPASS( SJV_RISER ) ) {
+		if ( !refuse ) s_sjVeto = SJV_RISER;
 		refuse = qtrue;	/* riser: rising-half wall met head-on */
-	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
+	}
+	if ( !s_sjSimulated ) Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sj),
 		"cl=%d SJ-HEADROOM %s at (%.1f %.1f %.1f) v=%.0f hop=%.0f dir=(%.2f %.2f) step=%.1f%s walk=%.1f "
 		"arc=%d/8 f=%.2f h=%.1f n=(%.2f %.2f %.2f)\n",
 		bs->client, refuse ? "refuse" : "ok", bs->origin[0], bs->origin[1], bs->origin[2],
@@ -5371,6 +5411,12 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult, bot_stra
 	sj->kind  = SJ_NONE;
 	sj->speed = 0.0f;
 	VectorClear( sj->angles );
+	sj->veto  = 0;
+	s_sjVeto  = 0;
+	if ( !s_sjSimulated && bs->client >= 0 && bs->client < MAX_CLIENTS ) {
+		s_sjRealVeto[bs->client]     = 0;
+		s_sjRealVetoTime[bs->client] = level.time;
+	}
 	bs->strafejump_active = qfalse;
 
 	// must have an enemy-free context and no active dodge
@@ -5427,6 +5473,8 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult, bot_stra
 
 	if ( speed < 200.0f || !BotStrafeJumpTrackOnMesh( bs, flatvel, speed ) ) {
 		bs->strafejump_side = 0;
+		sj->veto = s_sjVeto;
+		if ( !s_sjSimulated && bs->client >= 0 && bs->client < MAX_CLIENTS ) s_sjRealVeto[bs->client] = s_sjVeto;
 		return;
 	}
 
@@ -5479,6 +5527,8 @@ void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult, bot_stra
 	}
 	if ( !BotStrafeJumpHeadroom( bs, flatvel, speed ) ) {
 		bs->strafejump_side = 0;
+		sj->veto = s_sjVeto;
+		if ( !s_sjSimulated && bs->client >= 0 && bs->client < MAX_CLIENTS ) s_sjRealVeto[bs->client] = s_sjVeto;
 		return;
 	}
 	bs->strafejump_active = qtrue;

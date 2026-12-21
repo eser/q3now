@@ -2383,6 +2383,21 @@ int AINode_Seek_LTG(bot_state_t *bs)
 	}
 	//map specific code
 	BotMapScripts(bs);
+	/* Choose the objective before combat arbitration.  The enemy branch below
+	 * returns into Battle_Fight before BotLongTermGoal, the only path that arms
+	 * the exit directive (WiredIntel_TrySetExitGoal), so an autopilot that sees
+	 * an enemy on its first thinks fights instead of advancing until it loses
+	 * sight of it.  Measured on e1m1 (16 lanes): grunt 219 at spawn put the bot
+	 * in Battle_Fight at 7.0 s, strafing into the wall at (561 -239) without a
+	 * shot, and the exit was armed at 8.1-9.2 s.  Selection is unchanged (the
+	 * item-vs-exit comparison still decides); only its order against the enemy
+	 * search moves, for a bot with no directive yet on a map with an exit. */
+	if ( bs->wiredIntelActive && bs->directives.tactical.type == DIR_NONE &&
+	     WiredIntel_MapHasExit( bs ) ) {
+		bot_goal_t first;
+		BotTeamGoals( bs, qfalse );
+		(void)BotLongTermGoal( bs, bs->tfl, qfalse, &first );
+	}
 	/* no enemy — same mechanism as the NBG twin above; see the reasoning there.
 	 * The clear is only sound when this frame will exit the node on acquisition, which
 	 * is false on the directive-locked path.  This is where it was measured: 4,161

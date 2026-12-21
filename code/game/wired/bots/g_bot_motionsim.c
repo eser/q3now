@@ -26,6 +26,7 @@ are reassigned by the real Pmove that follows this call in ClientThink_real.
 #include "../../../botlib/be_ai_move.h"
 #include "../../ai_main.h"
 #include "../../g_bot_nav.h"
+#include "../../ai_dmq3.h"
 #include "g_bot_motionsim.h"
 
 LOG_DECLARE_CHANNEL( ch_botnav_sim, "botlib.nav.sim" );
@@ -485,6 +486,7 @@ commits it as a plan that G_BotMotionSim_Drive applies frame by frame.
 
 #define MS_CANDS 7
 #define MS_DRIVE 1          /* 1: apply the planner's pick (drive); 0: shadow only */
+#define MS_LINKREFS 16      /* off-mesh links compared per route (R2 route identity) */
 
 /* A committed plan: the winning candidate's input program, applied frame by
    frame from its think.  Frames 0..endFrame-1 carry the candidate's own move
@@ -509,6 +511,32 @@ typedef struct {
 
 static msCommit_t ms_commit[MS_SIM_CLIENTS];
 
+#define MS_SJ_APPLY 1       /* 1: apply the strafe-jump pick W (walk hold); 0: log it only */
+
+/* A strafe-jump launch replaced by arm W: from the pick think until W's own
+   landing frame the bot walks under the steering core and the strafe-jump
+   controller is not asked (MS_SjArms picks, G_BotMotionSim_Drive strips the
+   pick think's jump and forward, the movement seam skips the controller).  End
+   times, not counts: BotAIStartFrame runs up to three times per frame. */
+typedef struct {
+	int    active;
+	int    startTime;
+	int    endTime;
+	int    elapsed;
+	int    teleBit;
+	int    lastLog;
+	vec3_t goal;
+} msSjHold_t;
+
+static msSjHold_t ms_sjHoldSt[MS_SIM_CLIENTS];
+
+/* Frame 0 of arm W, from the input the think produced: no jump, no forward;
+   the steering core's direction and speed stay.  The rollout and the applied
+   pick both build it here. */
+static int MS_SjWalkFlags( int actionflags ) {
+	return actionflags & ~( ACTION_JUMP | ACTION_DELAYEDJUMP | ACTION_MOVEFORWARD );
+}
+
 #define MS_AFLAGS_PLAN ( ACTION_CROUCH | ACTION_WALK )
 
 static void MS_RotZ( const vec3_t in, float deg, vec3_t out ) {
@@ -518,6 +546,39 @@ static void MS_RotZ( const vec3_t in, float deg, vec3_t out ) {
 	out[0] = in[0] * c - in[1] * s;
 	out[1] = in[0] * s + in[1] * c;
 	out[2] = in[2];
+}
+
+/* Whether a rollout that touched entity n modelled it exactly: the rollout traces
+   every entity where it stands now, which is exact only for one that cannot move or
+   react within the horizon.  A mover-class entity (ET_MOVER: brush entities and
+   solid props) with a stationary trajectory in both position and angles, and neither
+   a mover's arrival callback (reached: doors, plats, buttons, trains, secret doors)
+   nor a touch callback (a Q1 door opens on contact).  explobox, func_wall and
+   func_breakable qualify; one that can be destroyed only stops blocking after it is
+   gone, which the next think sees.  Players and monsters are not ET_MOVER: a monster
+   keeps TR_STATIONARY while its think moves it, so the trajectory alone does not
+   show it holds still. */
+static qboolean MS_TouchStatic( int n ) {
+	const gentity_t *e;
+	if ( n == ENTITYNUM_WORLD ) return qtrue;
+	if ( n < 0 || n >= ENTITYNUM_MAX_NORMAL ) return qfalse;
+	e = &g_entities[n];
+	return ( e->s.eType == ET_MOVER && !e->client && e->s.pos.trType == TR_STATIONARY &&
+	         e->s.apos.trType == TR_STATIONARY && !e->reached && !e->touch ) ? qtrue : qfalse;
+}
+
+/* Rule R2's pick among the valid candidates (see MS_Candidates), or -1. */
+static int MS_R2Pick( const int *valid, const float *eta, int lk[MS_CANDS][6],
+                      navPolyRef_t lr[MS_CANDS][MS_LINKREFS], const int *nlr ) {
+	int c, best = -1;
+	if ( !valid[0] ) return -1;
+	for ( c = 1; c < MS_CANDS; c++ ) {
+		if ( c == 5 || !valid[c] || memcmp( lk[c], lk[0], sizeof( lk[0] ) ) ) continue;
+		if ( nlr[0] < 0 || nlr[c] != nlr[0] || memcmp( lr[c], lr[0], nlr[0] * sizeof( lr[0][0] ) ) ) continue;
+		if ( best < 0 || eta[c] < eta[best] ) best = c;
+	}
+	if ( best < 0 || eta[best] >= eta[0] - 50.0f / 320.0f ) return -1;
+	return best;
 }
 
 static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, int elapsed,
@@ -530,6 +591,8 @@ static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, 
 	int        minFrame = 9;   /* common horizon: no candidate settles before c0 does */
 	float      eta[MS_CANDS];
 	int        valid[MS_CANDS], lk[MS_CANDS][6], setl[MS_CANDS], fp0;
+	navPolyRef_t lr[MS_CANDS][MS_LINKREFS];
+	int        nlr[MS_CANDS];
 	vec3_t     cdir[MS_CANDS], cend[MS_CANDS];
 	msCommit_t *cm = &ms_commit[bs->client];
 	qboolean   held = qfalse;
@@ -538,6 +601,10 @@ static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, 
 	if ( cl->ps.groundEntityNum != ENTITYNUM_WORLD && cl->ps.groundEntityNum != ENTITYNUM_NONE ) return;
 	Q_strncpyz( ms_commit[bs->client].why, bs->strafejump_active ? "sj" : "transit", sizeof( ms_commit[bs->client].why ) );
 	if ( BotNav_InOmcTransit( bs->client ) || bs->strafejump_active ) return;
+	/* A strafe-jump hold owns the input until its end: W's prediction is the
+	   policy that runs, and R2 never ran while the launch it replaces was live. */
+	Q_strncpyz( ms_commit[bs->client].why, "sjhold", sizeof( ms_commit[bs->client].why ) );
+	if ( ms_sjHoldSt[bs->client].active ) return;
 	Q_strncpyz( ms_commit[bs->client].why, "nosteer", sizeof( ms_commit[bs->client].why ) );
 	if ( !BotNav_LastSteerGoal( bs->client, goal ) || !BotNav_LastSteerDir( bs->client, steer0 ) ) return;
 	Q_strncpyz( ms_commit[bs->client].why, "wait/talk/seq", sizeof( ms_commit[bs->client].why ) );
@@ -578,7 +645,7 @@ static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, 
 		playerState_t ps = cl->ps;
 		pmove_t       sim;
 		vec3_t        candDir, steerDir, o10;
-		int           f, t, stop = 0, settled = 0, ent = 0, cmdSame = -1, status, links[6];
+		int           f, t, stop = 0, settled = 0, ent = 0, entMoving = 0, entNum = -1, cmdSame = -1, status, links[6];
 		usercmd_t     cmd0;
 		int           ovFrames = ( c >= 1 && c <= 4 ) ? 4 : ( c == 6 ? 999 : 2 );
 		float         rem;
@@ -636,7 +703,10 @@ static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, 
 			sim.pointcontents = trap_PointContents;
 			Pmove( &sim );
 			for ( t = 0; t < sim.numtouch; t++ ) {
-				if ( sim.touchents[t] != ENTITYNUM_WORLD ) ent = 1;
+				if ( sim.touchents[t] == ENTITYNUM_WORLD ) continue;
+				ent = 1;
+				if ( entNum < 0 ) entNum = sim.touchents[t];
+				if ( !MS_TouchStatic( sim.touchents[t] ) ) entMoving = 1;
 			}
 			if ( f == 9 ) VectorCopy( ps.origin, o10 );
 			if ( f >= minFrame && ps.groundEntityNum == ENTITYNUM_WORLD ) {
@@ -646,24 +716,27 @@ static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, 
 		}
 		if ( settled ) {
 			rem = BotNav_RouteRemaining( bs->client, ps.origin, goal, &status, links );
+			nlr[c] = BotNav_RouteLinkRefs( lr[c], MS_LINKREFS );
 			if ( c == 0 ) { c0rem = rem; minFrame = settled - 1; }
 			else if ( c0rem > 0.0f && rem >= 0.0f && rem < c0rem - 50.0f ) BotNav_RouteDump( bs->client, time, c );
 		} else {
 			memset( links, 0, sizeof( links ) );
+			nlr[c] = -1;
 			rem = -1.0f;
 			status = stop ? 10 + stop : 9;   /* truncated / unsettled at the cap */
 		}
-		valid[c] = ( settled && rem >= 0.0f && ( status == 0 || status == 4 ) && !ent ) ? 1 : 0;
+		valid[c] = ( settled && rem >= 0.0f && ( status == 0 || status == 4 ) && !entMoving ) ? 1 : 0;
 		eta[c]   = settled * 0.05f + rem / 320.0f;
 		setl[c]  = settled;
 		memcpy( lk[c], links, sizeof( links ) );
 		VectorCopy( candDir, cdir[c] );
 		VectorCopy( ps.origin, cend[c] );
 		Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
-		         "cl=%d t=%d cand c=%d rem=%.1f st=%d settle=%d ent=%d cmd0=%d o10=(%.1f %.1f %.1f) end=(%.1f %.1f %.1f) links=%d,%d,%d,%d,%d,%d\n",
+		         "cl=%d t=%d cand c=%d rem=%.1f st=%d settle=%d ent=%d cmd0=%d o10=(%.1f %.1f %.1f) end=(%.1f %.1f %.1f) links=%d,%d,%d,%d,%d,%d touch=%d/%s mov=%d\n",
 		         bs->client, time, c, rem, status, settled, ent, cmdSame,
 		         o10[0], o10[1], o10[2], ps.origin[0], ps.origin[1], ps.origin[2],
-		         links[0], links[1], links[2], links[3], links[4], links[5] );
+		         links[0], links[1], links[2], links[3], links[4], links[5],
+		         entNum, entNum >= 0 && g_entities[entNum].classname ? g_entities[entNum].classname : "-", entMoving );
 	}
 	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim), "cl=%d t=%d cand findpaths=%d\n", bs->client, time, navFindPaths - fp0 );
 
@@ -673,15 +746,21 @@ static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, 
 	   condition was measured on 2026-12-16 (LKS): five of six pit seeds gained,
 	   but the changed trajectory exposed a strafe-jump overshoot into liquid on
 	   the sixth, so the condition stays until the strafe-jump decision is itself
-	   simulated. */
-	if ( held || !valid[0] ) return;
+	   simulated.  "Same route links" is the ordered off-mesh link polyrefs, not
+	   only their per-mode counts: on e1m1 (seed 1337, placed on the start floor
+	   at 29.9 s) c6 scored 601u ahead of c0 over a pit-level route whose two
+	   links merely matched the corridor's in count, and whose mode-3 link lies
+	   inside shut secret door 180; the follower refused it 0.8 s later and the
+	   bot was left on the pit level.  A rollout that touched an entity stays
+	   valid when the rollout modelled it exactly (MS_TouchStatic): on e1m1
+	   (seed 1337, placed at (87 1540 -159)) the bot stood against explobox 271
+	   from 31.7 s to the end of the run while a rotated candidate slid past its corner (c3: 82u
+	   ahead at 33.05 s) on 2201 of the thinks after it, and every candidate was rejected only for
+	   touching it. */
+	if ( held ) return;
 	{
-		int best = -1;
-		for ( c = 1; c < MS_CANDS; c++ ) {
-			if ( c == 5 || !valid[c] || memcmp( lk[c], lk[0], sizeof( lk[0] ) ) ) continue;
-			if ( best < 0 || eta[c] < eta[best] ) best = c;
-		}
-		if ( best < 0 || eta[best] >= eta[0] - 50.0f / 320.0f ) return;
+		int best = MS_R2Pick( valid, eta, lk, lr, nlr );
+		if ( best < 0 ) return;
 		Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
 		         "cl=%d t=%d drive APPLY c=%d eta=%.2f c0eta=%.2f settle=%d pred=(%.1f %.1f %.1f) mode=%d\n",
 		         bs->client, time, best, eta[best], eta[0], setl[best],
@@ -702,6 +781,532 @@ static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, 
 	}
 }
 
+/*
+===========================================================================
+Strafe-jump arms (shadow): at a think where the strafe-jump controller
+launches from the ground, two rollouts from the same state.
+
+L, the controller's own policy: at every simulated think the steering core
+re-aims dry and BotStrafeJumpCheck runs on a copy of the bot state advanced
+to the simulated pose (BotStrafeJumpSimulated: no log lines, no throttles);
+a hop it keeps becomes forward + jump on the view it targets, with the EA's
+jump toggle (a think after a jump presses none), and a hop it drops leaves
+the steering input.  W: the same start with the jump and forward press
+stripped and the controller never asked.  Both run MS_SJ_HORIZON frames,
+then coast (no jump, controller off) until they stand on the world, capped
+at MS_SJ_CAP.  The raw state at the horizon and at the landing is logged;
+nothing is scored or applied.  L's origin at 10/20/30 frames is checked
+against the real bot when those frames come (sjpred).
+===========================================================================
+*/
+
+#define MS_SJ_HORIZON 30
+#define MS_SJ_CAP     50
+#define MS_SJ_H       3
+#define MS_SJ_PENDING 24
+
+static const int ms_sjFrames[MS_SJ_H] = { 10, 20, 30 };
+
+typedef struct {
+	qboolean inuse;
+	int      startTime;
+	int      done;
+	int      due[MS_SJ_H];
+	int      have[MS_SJ_H];
+	int      hops[MS_SJ_H];      /* L's hops kept up to that frame */
+	vec3_t   pred[MS_SJ_H];
+	vec3_t   goal0;
+	int      haveGoal;
+	int      enemySeen;
+	int      goalChange;
+	int      teleBit;           /* EF_TELEPORT_BIT at the launch */
+	int      tele;              /* the origin was reset since (teleport, respawn) */
+	int      drive;             /* a committed plan drove the input in the window */
+	int      nosteer;           /* a think in the window ran no steer (stand, chat) */
+	int      act;               /* a think's input came from another mover: speed not 0/200/400, or a jump outside a strafe-jump */
+	int      arm;               /* the arm predicted: 'L' the controller's policy, 'W' no jump, controller unasked */
+	int      sjl;               /* the real bot was strafe-jumping at a think in the window */
+	int      app;               /* arm W applied at this launch (a hold ran from startTime) */
+	int      ctf;               /* arm L at an applied launch: the counterfactual */
+	int      hold;              /* a strafe-jump hold was active at a think in the window */
+	float    prem[MS_SJ_H];     /* the arm's route remaining at that frame */
+} msSjPred_t;
+
+static msSjPred_t ms_sjPred[MS_SIM_CLIENTS][MS_SJ_PENDING];
+
+static void MS_SjCheck( bot_state_t *bs, const bot_input_t *biRaw, int time ) {
+	gclient_t *cl = g_entities[bs->client].client;
+	int        i, h;
+	vec3_t     g;
+	int        haveG = BotNav_LastSteerGoal( bs->client, g );
+
+	for ( i = 0; i < MS_SJ_PENDING; i++ ) {
+		msSjPred_t *p = &ms_sjPred[bs->client][i];
+		if ( !p->inuse ) continue;
+		if ( bs->enemy >= 0 ) p->enemySeen = 1;
+		if ( ( cl->ps.eFlags & EF_TELEPORT_BIT ) != p->teleBit ) p->tele = 1;
+		if ( ms_commit[bs->client].active ) p->drive = 1;
+		if ( !haveG ) p->nosteer = 1;
+		if ( ( biRaw->speed != 0.0f && biRaw->speed != 200.0f && biRaw->speed != 400.0f ) ||
+		     ( ( biRaw->actionflags & ( ACTION_JUMP | ACTION_DELAYEDJUMP ) ) && !bs->strafejump_active ) ) p->act = 1;
+		if ( haveG && ( !p->haveGoal || !VectorCompare( g, p->goal0 ) ) ) p->goalChange = 1;
+		if ( bs->strafejump_active ) p->sjl = 1;
+		if ( ms_sjHoldSt[bs->client].active ) p->hold = 1;
+		for ( h = 0; h < MS_SJ_H; h++ ) {
+			vec3_t d;
+			float  rr = -1.0f;
+			if ( ( p->done & ( 1 << h ) ) || time != p->due[h] ) continue;
+			p->done |= ( 1 << h );
+			if ( !p->have[h] ) continue;
+			VectorSubtract( cl->ps.origin, p->pred[h], d );
+			/* At an applied launch: the real bot's route remaining, against the
+			   counterfactual L arm's predicted one (prem) at the same frame. */
+			if ( ( p->app || p->ctf ) && p->haveGoal ) {
+				int st, lk[6];
+				rr = BotNav_RouteRemaining( bs->client, cl->ps.origin, p->goal0, &st, lk );
+			}
+			Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+			         "cl=%d t=%d sjpred k=%d err=%.1f herr=%.1f verr=%.1f start=%d hops=%d goalchg=%d en=%d tele=%d drive=%d nosteer=%d act=%d sjnow=%d arm=%c sjl=%d app=%d ctf=%d hold=%d rem=%.1f prem=%.1f\n",
+			         bs->client, time, ms_sjFrames[h], VectorLength( d ), sqrtf( d[0] * d[0] + d[1] * d[1] ), d[2],
+			         p->startTime, p->hops[h], p->goalChange, p->enemySeen, p->tele, p->drive, p->nosteer, p->act, bs->strafejump_active ? 1 : 0,
+			         p->arm ? p->arm : 'L', p->sjl, p->app, p->ctf, p->hold, rr, p->prem[h] );
+		}
+		if ( p->done == ( 1 << MS_SJ_H ) - 1 ) p->inuse = qfalse;
+	}
+}
+
+/* What frame 0 of an arm sends. */
+#define MS_SJF0_REAL    0   /* the command the real bot sent this frame (arm L) */
+#define MS_SJF0_NOJUMP  1   /* the raw input without jump or forward (arm W) */
+#define MS_SJF0_LAUNCH  2   /* the launch the controller decides now, from the raw input (arms C, V) */
+
+typedef struct {
+	int    launched;                  /* MS_SJF0_LAUNCH: the controller launched at frame 0 */
+	int    kind0, veto0;              /* MS_SJF0_LAUNCH: its decision and the check that refused */
+	int    hops, abortF, stop, stopF;
+	vec3_t hOrg;                      /* at the horizon */
+	int    hG, hWl, hWt, hSt;
+	float  hRem;
+	vec3_t lOrg;                      /* first world floor at or past the horizon */
+	int    lF, lWl, lSt;
+	float  lRem;
+	vec3_t tdOrg;                     /* first touchdown after the bot left the ground */
+	int    tdF, tdWl, tdWt;
+	int    nAt;                       /* frames simulated; orgAt[f] is the origin after f frames */
+	vec3_t orgAt[MS_SJ_CAP + 1];
+	int    wlAt[MS_SJ_CAP + 1];
+} msSjOut_t;
+
+/* One arm: the real bot's input on a copy of its state for up to MS_SJ_CAP
+   frames, a think every second frame (EA_ResetInput, the steering core, then,
+   with ctl, the strafe-jump controller with the checks in bypass skipped).
+   ctl 0 never asks the controller; ctl n asks it from frame n-1 on, so 1 is
+   every think and 11 a hold of ten frames. */
+static void MS_SjRoll( bot_state_t *bs, const bot_input_t *biRaw, int time, int elapsed, const msEntry_t *last,
+                       const vec3_t goal, const vec3_t steer0, int f0, int ctl, int bypass, int trace,
+                       msSjPred_t *pp, msSjOut_t *o ) {
+	gclient_t        *cl = g_entities[bs->client].client;
+	playerState_t     ps = cl->ps;
+	pmove_t           sim;
+	bot_strafejump_t  sj;
+	bot_moveresult_t  mr;
+	vec3_t            dir;
+	float             speed = biRaw->speed;
+	int               flags = biRaw->actionflags & ~ACTION_JUMPEDLASTFRAME;
+	int               f, h = 0, prevSj = 1, jumpedLast, links[6], airborne = 0;
+
+	memset( o, 0, sizeof( *o ) );
+	o->abortF = o->stopF = o->hG = o->hSt = o->lF = o->lSt = o->tdF = -1;
+	o->hRem = o->lRem = -1.0f;
+	memcpy( &ms_bsScratch, bs, sizeof( ms_bsScratch ) );
+	BotNav_RollBegin( bs->client );
+	VectorCopy( biRaw->dir, dir );
+	if ( f0 == MS_SJF0_NOJUMP ) flags = MS_SjWalkFlags( flags );
+	if ( f0 == MS_SJF0_LAUNCH ) {
+		/* The think as BotStrafeJumpPerform would finish it: the hop's view
+		   target, forward, and jump unless the last think jumped (EA_Jump). */
+		memset( &mr, 0, sizeof( mr ) );
+		VectorCopy( steer0, mr.movedir );
+		BotStrafeJumpSimulated( qtrue );
+		BotStrafeJumpBypass( bypass );
+		BotStrafeJumpCheck( &ms_bsScratch, &mr, &sj );
+		BotStrafeJumpBypass( 0 );
+		BotStrafeJumpSimulated( qfalse );
+		o->kind0 = sj.kind;
+		o->veto0 = sj.veto;
+		if ( sj.kind != SJ_LAUNCH ) return;
+		o->launched = 1;
+		VectorCopy( sj.angles, ms_bsScratch.ideal_viewangles );
+		flags &= ~( ACTION_JUMP | ACTION_DELAYEDJUMP );
+		flags |= ACTION_MOVEFORWARD;
+		if ( !( biRaw->actionflags & ACTION_JUMPEDLASTFRAME ) ) flags |= ACTION_JUMP;
+	}
+	jumpedLast = ( flags & ACTION_JUMP ) ? 1 : 0;
+	VectorCopy( ps.origin, o->orgAt[0] );
+
+	for ( f = 0; f < MS_SJ_CAP; f++ ) {
+		bot_input_t bi = *biRaw;
+		int         k;
+		if ( f >= 2 && !( f & 1 ) ) {
+			/* A think: EA_ResetInput, the steering core, then the controller. */
+			const int jl = jumpedLast;
+			int       pidx = -1, tk = -1;
+			/* The real caller passes bs->velocity (BotNav_MoveToGoal), which the
+			   waypoint advance radius reads; ps.velocity widened it from 32u to
+			   speed * 0.15 and consumed a waypoint under the airborne bot that the
+			   real steer kept (pit 1340 t=48750: real dir (0 -1) at f=4, L none). */
+			o->stop = BotNav_RollSteer( bs->client, ps.origin, bs->velocity, time + f * elapsed, dir, &pidx );
+			if ( o->stop ) {
+				o->stopF = f;
+				if ( trace ) Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+					"cl=%d t=%d sjtr start=%d f=%d st=%d stop=%d pidx=%d\n",
+					bs->client, time, time, f, time + f * elapsed, o->stop, pidx );
+				break;
+			}
+			speed = 400.0f;
+			flags = 0;
+			/* A think before the controller is asked (arm W throughout, H until its
+			   frame) runs as the applied hold does at the movement seam: not
+			   strafe-jumping, which also lets the view model's roaming scan run. */
+			if ( !ctl || f < ctl - 1 ) ms_bsScratch.strafejump_active = qfalse;
+			if ( ctl && f >= ctl - 1 && f < MS_SJ_HORIZON ) {
+				VectorCopy( ps.origin, ms_bsScratch.origin );
+				ms_bsScratch.cur_ps = ps;
+				memset( &mr, 0, sizeof( mr ) );
+				VectorCopy( dir, mr.movedir );
+				BotStrafeJumpSimulated( qtrue );
+				BotStrafeJumpBypass( bypass );
+				BotStrafeJumpCheck( &ms_bsScratch, &mr, &sj );
+				BotStrafeJumpBypass( 0 );
+				BotStrafeJumpSimulated( qfalse );
+				tk = sj.kind;
+				if ( sj.kind != SJ_NONE ) {
+					VectorCopy( sj.angles, ms_bsScratch.ideal_viewangles );
+					flags |= ACTION_MOVEFORWARD;
+					if ( !jl ) flags |= ACTION_JUMP;
+					if ( sj.kind == SJ_LAUNCH ) o->hops++;
+				} else if ( prevSj && ps.groundEntityNum == ENTITYNUM_NONE && o->abortF < 0 ) {
+					o->abortF = f;
+				}
+				prevSj = ( sj.kind != SJ_NONE ) ? 1 : 0;
+			}
+			jumpedLast = ( flags & ACTION_JUMP ) ? 1 : 0;
+			/* A think without a strafe-jump: the Seek node turns the ideal view to
+			   the nav's view target, the corridor point after the cursor, flat
+			   (ai_dmnet.c, BotNav_MovementViewTarget).  Kept at the last hop's
+			   angles, the simulated view drifted from the real one after every
+			   in-air abort, and the air move, read relative to the view, with it. */
+			if ( tk <= SJ_NONE ) {
+				vec3_t vt, vd;
+				if ( BotNav_RollViewTarget( vt ) ) {
+					VectorSubtract( vt, ps.origin, vd );
+					vd[2] = 0.0f;
+				} else {
+					VectorCopy( dir, vd );
+				}
+				vectoangles( vd, ms_bsScratch.ideal_viewangles );
+				ms_bsScratch.ideal_viewangles[2] *= 0.5f;
+			}
+			/* Per-think trace of arm L, to align with the real think's INAUDIT row
+			   at st: the inputs the controller saw and what it decided. */
+			if ( trace ) Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+				"cl=%d t=%d sjtr start=%d f=%d st=%d org=(%.1f %.1f %.1f) vel=(%.0f %.0f %.0f) g=%d dir=(%.2f %.2f) "
+				"pidx=%d toLink=%.1f view=%.1f ideal=%.1f side=%d kind=%d flags=%x\n",
+				bs->client, time, time, f, time + f * elapsed, ps.origin[0], ps.origin[1], ps.origin[2],
+				ps.velocity[0], ps.velocity[1], ps.velocity[2], ps.groundEntityNum, dir[0], dir[1],
+				pidx, BotNav_RollDistToNextLink( ps.origin ), ps.viewangles[YAW],
+				ms_bsScratch.ideal_viewangles[YAW], ms_bsScratch.strafejump_side, tk, flags );
+		}
+		/* The view model runs after the think, as BotUpdateInput follows BotAI:
+		   a think's new ideal view moves the view in the same frame. */
+		if ( f >= 1 ) {
+			for ( k = 0; k < 3; k++ ) {
+				ms_bsScratch.viewangles[k] = AngleMod( AngleMod( ms_bsScratch.viewangles[k] -
+					SHORT2ANGLE( bs->cur_ps.delta_angles[k] ) ) + SHORT2ANGLE( bs->cur_ps.delta_angles[k] ) );
+			}
+			BotViewIntegrate( &ms_bsScratch, (float)elapsed / 1000.0f, time + f * elapsed );
+		}
+		VectorCopy( dir, bi.dir );
+		bi.speed       = speed;
+		bi.actionflags = flags;
+		VectorCopy( ms_bsScratch.viewangles, bi.viewangles );
+		memset( &sim, 0, sizeof( sim ) );
+		if ( f == 0 && f0 == MS_SJF0_REAL ) sim.cmd = bs->lastucmd;
+		else BotInputToUserCommand( &bi, &sim.cmd, bs->cur_ps.delta_angles, time + f * elapsed );
+		sim.ps             = &ps;
+		sim.cmd.serverTime = ps.commandTime + elapsed;
+		sim.tracemask      = last->tracemask;
+		sim.pmove_fixed    = last->pmove_fixed;
+		sim.pmove_msec     = last->pmove_msec;
+		sim.pmove_flags    = last->pmove_flags;
+		sim.trace          = MS_Trace;
+		sim.pointcontents  = trap_PointContents;
+		Pmove( &sim );
+		VectorCopy( ps.origin, o->orgAt[f + 1] );
+		o->wlAt[f + 1] = sim.waterlevel;
+		o->nAt = f + 1;
+		if ( ps.groundEntityNum == ENTITYNUM_NONE ) {
+			airborne = 1;
+		} else if ( airborne && o->tdF < 0 ) {
+			o->tdF  = f + 1;
+			o->tdWl = sim.waterlevel;
+			o->tdWt = sim.watertype;
+			VectorCopy( ps.origin, o->tdOrg );
+		}
+		if ( pp && h < MS_SJ_H && f + 1 == ms_sjFrames[h] ) {
+			VectorCopy( ps.origin, pp->pred[h] );
+			pp->have[h] = 1;
+			pp->hops[h] = o->hops;
+			{
+				int st, lk[6];
+				pp->prem[h] = BotNav_RouteRemaining( bs->client, ps.origin, goal, &st, lk );
+			}
+			h++;
+		}
+		if ( f + 1 == MS_SJ_HORIZON ) {
+			VectorCopy( ps.origin, o->hOrg );
+			o->hG  = ps.groundEntityNum;
+			o->hWl = sim.waterlevel;
+			o->hWt = sim.watertype;
+			o->hRem = BotNav_RouteRemaining( bs->client, ps.origin, goal, &o->hSt, links );
+		}
+		if ( f + 1 >= MS_SJ_HORIZON && ps.groundEntityNum == ENTITYNUM_WORLD ) {
+			o->lF  = f + 1;
+			o->lWl = sim.waterlevel;
+			VectorCopy( ps.origin, o->lOrg );
+			o->lRem = BotNav_RouteRemaining( bs->client, ps.origin, goal, &o->lSt, links );
+			break;
+		}
+		if ( f + 1 == MS_SJ_CAP ) {
+			o->lWl = sim.waterlevel;
+			VectorCopy( ps.origin, o->lOrg );
+		}
+	}
+}
+
+static void MS_SjArmLog( bot_state_t *bs, int time, const char *name, int kind, int ctlSame, const msSjOut_t *o ) {
+	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+	         "cl=%d t=%d sjarm %s kind=%d ctl=%s hops=%d abort=%d stop=%d@%d hz org=(%.1f %.1f %.1f) g=%d wl=%d wt=%x rem=%.1f st=%d land f=%d org=(%.1f %.1f %.1f) wl=%d rem=%.1f st=%d\n",
+	         bs->client, time, name, kind, ctlSame ? "SAME" : "DIFF", o->hops, o->abortF, o->stop, o->stopF,
+	         o->hOrg[0], o->hOrg[1], o->hOrg[2], o->hG, o->hWl, o->hWt, o->hRem, o->hSt,
+	         o->lF, o->lOrg[0], o->lOrg[1], o->lOrg[2], o->lWl, o->lRem, o->lSt );
+}
+
+static msSjOut_t ms_sjOut[2];
+static msSjOut_t ms_sjHold;
+
+/* A pending prediction of an arm's origin at 10/20/30 frames, checked against
+   the real bot when those frames come (MS_SjCheck, sjpred). */
+static msSjPred_t *MS_SjPredAlloc( bot_state_t *bs, int time, int elapsed, const vec3_t goal, int arm ) {
+	gclient_t  *cl = g_entities[bs->client].client;
+	msSjPred_t *pp = NULL;
+	int         i;
+
+	for ( i = 0; i < MS_SJ_PENDING; i++ ) {
+		if ( !ms_sjPred[bs->client][i].inuse ) { pp = &ms_sjPred[bs->client][i]; break; }
+	}
+	if ( !pp ) return NULL;
+	memset( pp, 0, sizeof( *pp ) );
+	pp->inuse     = qtrue;
+	pp->startTime = time;
+	pp->arm       = arm;
+	pp->haveGoal  = 1;
+	VectorCopy( goal, pp->goal0 );
+	pp->enemySeen = ( bs->enemy >= 0 ) ? 1 : 0;
+	pp->teleBit   = cl->ps.eFlags & EF_TELEPORT_BIT;
+	for ( i = 0; i < MS_SJ_H; i++ ) pp->due[i] = time + ms_sjFrames[i] * elapsed;
+	return pp;
+}
+
+/* The pick at a strafe-jump launch between the controller's own policy L and
+   arm W (no jump; the steering core walks and the controller is not asked until
+   W's landing frame).  W where L's rollout drops its hop within the first 8
+   frames, W is valid (no stop, a world landing, route status 0/4, dry) and W
+   reaches the goal at least 50/320 s sooner, R2's margin.  Measured shadow
+   (STE/SJS batches): every L abort at f<=8 aborted for real (62/62, out of
+   sample 60/60); on clean windows the margin-passing W picks carried +5.5 s of
+   the +6.7 s predicted, with W worse at one pick.  would= keeps the earlier
+   rule without the margin for comparison.  Returns 1 for W. */
+static int MS_SjPick( bot_state_t *bs, int time, int kind, const msSjOut_t *l, const msSjOut_t *w, const msSjOut_t *hd ) {
+	const int   early  = ( l->abortF >= 0 && l->abortF <= 8 ) ? 1 : 0;
+	const int   wValid = ( !w->stop && w->lF >= 0 && ( w->lSt == 0 || w->lSt == 4 ) && w->lRem >= 0.0f && w->lWl == 0 ) ? 1 : 0;
+	const float etaL   = ( l->lF >= 0 && l->lRem >= 0.0f ) ? l->lF * 0.05f + l->lRem / 320.0f : -1.0f;
+	const float etaW   = ( w->lF >= 0 && w->lRem >= 0.0f ) ? w->lF * 0.05f + w->lRem / 320.0f : -1.0f;
+	const float etaH   = ( hd->lF >= 0 && hd->lRem >= 0.0f ) ? hd->lF * 0.05f + hd->lRem / 320.0f : -1.0f;
+	const int   would  = ( kind == SJ_LAUNCH && early && wValid ) ? 1 : 0;
+	const int   margin = ( etaL >= 0.0f && etaW >= 0.0f && etaW < etaL - 50.0f / 320.0f ) ? 1 : 0;
+	const int   pick   = ( would && margin ) ? 1 : 0;
+
+	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+	         "cl=%d t=%d sjpick would=%c kind=%d abortL=%d early=%d wValid=%d etaL=%.2f etaW=%.2f etaH=%.2f hopsH=%d abortH=%d margin=%d pick=%c apply=%d\n",
+	         bs->client, time, would ? 'W' : 'L', kind, l->abortF, early, wValid,
+	         etaL, etaW, etaH, hd->hops, hd->abortF, margin, pick ? 'W' : 'L', ( pick && MS_SJ_APPLY ) ? 1 : 0 );
+	return pick;
+}
+
+/* Starts the hold that applies arm W from this think to W's landing frame. */
+static void MS_SjHoldStart( bot_state_t *bs, int time, int elapsed, const vec3_t goal, const msSjOut_t *w ) {
+	gclient_t  *cl = g_entities[bs->client].client;
+	msSjHold_t *hs = &ms_sjHoldSt[bs->client];
+	msCommit_t *cm = &ms_commit[bs->client];
+
+	if ( cm->active ) {
+		Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim), "cl=%d t=%d drive CANCEL c=%d why=sjhold\n", bs->client, time, cm->cand );
+		cm->active = 0;
+	}
+	memset( hs, 0, sizeof( *hs ) );
+	hs->active    = 1;
+	hs->startTime = time;
+	hs->endTime   = time + w->lF * elapsed;
+	hs->elapsed   = elapsed;
+	hs->teleBit   = cl->ps.eFlags & EF_TELEPORT_BIT;
+	hs->lastLog   = -1;
+	VectorCopy( goal, hs->goal );
+	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+	         "cl=%d t=%d sjhold START end=%d lF=%d org=(%.1f %.1f %.1f) wLand=(%.1f %.1f %.1f) wRem=%.1f\n",
+	         bs->client, time, hs->endTime, w->lF, cl->ps.origin[0], cl->ps.origin[1], cl->ps.origin[2],
+	         w->lOrg[0], w->lOrg[1], w->lOrg[2], w->lRem );
+}
+
+/* At a think: ends the hold at its end time, or cancels it where W's rollout
+   no longer describes what runs (teleport or respawn, a new steer goal, death).
+   A think that changes the goal has already run held; the next one asks the
+   controller again. */
+static void MS_SjHoldThink( bot_state_t *bs, int time ) {
+	gclient_t  *cl = g_entities[bs->client].client;
+	msSjHold_t *hs = &ms_sjHoldSt[bs->client];
+	vec3_t      g;
+	const char *why = NULL;
+
+	if ( !hs->active ) return;
+	if ( time >= hs->endTime ) why = "END";
+	else if ( ( cl->ps.eFlags & EF_TELEPORT_BIT ) != hs->teleBit ) why = "CANCEL tele";
+	else if ( cl->ps.stats[STAT_HEALTH] <= 0 ) why = "CANCEL dead";
+	else if ( !BotNav_LastSteerGoal( bs->client, g ) || !VectorCompare( g, hs->goal ) ) why = "CANCEL goal";
+	if ( !why ) return;
+	hs->active = 0;
+	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim), "cl=%d t=%d sjhold %s start=%d end=%d org=(%.1f %.1f %.1f)\n",
+	         bs->client, time, why, hs->startTime, hs->endTime, cl->ps.origin[0], cl->ps.origin[1], cl->ps.origin[2] );
+}
+
+static void MS_SjArms( bot_state_t *bs, const bot_input_t *biRaw, int time, int elapsed, const msEntry_t *last ) {
+	gclient_t        *cl = g_entities[bs->client].client;
+	vec3_t            goal, steer0;
+	bot_strafejump_t  sj;
+	bot_moveresult_t  mr;
+	msSjPred_t       *pp = NULL, *pw = NULL;
+	int               kind, ctlSame, fp0;
+
+	if ( cl->ps.groundEntityNum != ENTITYNUM_WORLD || !bs->strafejump_active ) return;
+	if ( BotNav_InOmcTransit( bs->client ) ) return;
+	if ( !BotNav_LastSteerGoal( bs->client, goal ) || !BotNav_LastSteerDir( bs->client, steer0 ) ) return;
+	fp0 = navFindPaths;
+
+	/* Known-answer control: the controller run again on the copy, with the
+	   steering core's direction for the move direction, decides this launch. */
+	memcpy( &ms_bsScratch, bs, sizeof( ms_bsScratch ) );
+	memset( &mr, 0, sizeof( mr ) );
+	VectorCopy( steer0, mr.movedir );
+	BotNav_RollBegin( bs->client );
+	BotStrafeJumpSimulated( qtrue );
+	BotStrafeJumpCheck( &ms_bsScratch, &mr, &sj );
+	BotStrafeJumpSimulated( qfalse );
+	kind    = sj.kind;
+	ctlSame = ( sj.kind != SJ_NONE && fabs( AngleDifference( sj.angles[YAW], bs->strafejump_angles[YAW] ) ) < 0.01f ) ? 1 : 0;
+
+	pp = MS_SjPredAlloc( bs, time, elapsed, goal, 'L' );
+
+	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_REAL, 1, 0, 1, pp, &ms_sjOut[0] );
+	MS_SjArmLog( bs, time, "L", kind, ctlSame, &ms_sjOut[0] );
+	/* W's prediction is kept only where W is applied (checked where it runs). */
+	pw = MS_SjPredAlloc( bs, time, elapsed, goal, 'W' );
+	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_NOJUMP, 0, 0, 0, pw, &ms_sjOut[1] );
+	MS_SjArmLog( bs, time, "W", kind, ctlSame, &ms_sjOut[1] );
+	/* Hold arm H: no jump now, the controller back from frame 10 (ctl 11).  It
+	   shows whether walking for one short window suffices, or whether the
+	   controller relaunches into the same abort as soon as it is asked again. */
+	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_NOJUMP, 11, 0, 0, NULL, &ms_sjHold );
+	MS_SjArmLog( bs, time, "H", kind, ctlSame, &ms_sjHold );
+	if ( MS_SjPick( bs, time, kind, &ms_sjOut[0], &ms_sjOut[1], &ms_sjHold ) && MS_SJ_APPLY ) {
+		MS_SjHoldStart( bs, time, elapsed, goal, &ms_sjOut[1] );
+		if ( pp ) pp->ctf = 1;
+		if ( pw ) pw->app = 1;
+	} else if ( pw ) {
+		pw->inuse = qfalse;
+	}
+	/* Control for the counterfactual arm: frame 0 built from the raw input as
+	   at a refused launch; on an admitted launch it must reproduce L. */
+	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_LAUNCH, 1, 0, 0, NULL, &ms_sjOut[1] );
+	MS_SjArmLog( bs, time, "C", ms_sjOut[1].kind0, ctlSame, &ms_sjOut[1] );
+	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim), "cl=%d t=%d sjarm findpaths=%d\n", bs->client, time, navFindPaths - fp0 );
+}
+
+/*
+===========================================================================
+Counterfactual veto arm (shadow)
+
+At the first think of a streak where one launch check refused the real bot's
+ground launch, arm V launches anyway with that one check skipped (on the ground
+and in the air, for the whole arm), and arm W does not jump.  Both are scored
+at V's first touchdown: route length left to the goal from each, liquid, route
+status.  The checks' measured sites are the known answers: V must lose there.
+Nothing is applied.
+===========================================================================
+*/
+static int ms_sjVetoPrev[MS_SIM_CLIENTS];
+
+static void MS_SjVeto( bot_state_t *bs, const bot_input_t *biRaw, int time, int elapsed, const msEntry_t *last ) {
+	gclient_t *cl = g_entities[bs->client].client;
+	vec3_t     goal, steer0, wOrg;
+	int        veto, vt, prev, fp0, links[6], vSt = -1, wSt = -1, wF, wWl;
+	float      vRem = -1.0f, wRem = -1.0f;
+	msSjOut_t *v = &ms_sjOut[0], *w = &ms_sjOut[1];
+
+	veto = BotStrafeJumpLastVeto( bs->client, &vt );
+	if ( !veto || vt != time ) return;
+	prev = ms_sjVetoPrev[bs->client];
+	ms_sjVetoPrev[bs->client] = time;
+	if ( prev > 0 && time - prev <= 2 * elapsed ) return;    /* not the first think of the streak */
+	if ( cl->ps.groundEntityNum != ENTITYNUM_WORLD ) return;
+	if ( BotNav_InOmcTransit( bs->client ) ) return;
+	if ( !BotNav_LastSteerGoal( bs->client, goal ) || !BotNav_LastSteerDir( bs->client, steer0 ) ) return;
+	fp0 = navFindPaths;
+
+	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_LAUNCH, 1, veto, 0, NULL, v );
+	if ( !v->launched ) {
+		Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+		         "cl=%d t=%d sjveto v=%d org=(%.1f %.1f %.1f) blocked kind=%d by=%d\n",
+		         bs->client, time, veto, cl->ps.origin[0], cl->ps.origin[1], cl->ps.origin[2], v->kind0, v->veto0 );
+		return;
+	}
+	if ( v->tdF > 0 ) vRem = BotNav_RouteRemaining( bs->client, v->tdOrg, goal, &vSt, links );
+	/* The real bot walks here (its launch was refused), so W's origin at 10/20/30
+	   frames is checked against it: the W prediction qualified where W is what ran. */
+	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_NOJUMP, 0, 0, 0,
+	           MS_SjPredAlloc( bs, time, elapsed, goal, 'W' ), w );
+	wF = ( v->tdF > 0 ) ? v->tdF : v->nAt;
+	if ( wF > w->nAt ) wF = w->nAt;
+	VectorCopy( w->orgAt[wF], wOrg );
+	wWl = w->wlAt[wF];
+	wRem = BotNav_RouteRemaining( bs->client, wOrg, goal, &wSt, links );
+	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+	         "cl=%d t=%d sjveto v=%d org=(%.1f %.1f %.1f) V td f=%d org=(%.1f %.1f %.1f) wl=%d wt=%x rem=%.1f st=%d hops=%d abort=%d stop=%d@%d"
+	         " | W f=%d org=(%.1f %.1f %.1f) wl=%d rem=%.1f st=%d stop=%d@%d | hz V rem=%.1f st=%d wl=%d W rem=%.1f st=%d wl=%d findpaths=%d\n",
+	         bs->client, time, veto, cl->ps.origin[0], cl->ps.origin[1], cl->ps.origin[2],
+	         v->tdF, v->tdOrg[0], v->tdOrg[1], v->tdOrg[2], v->tdWl, v->tdWt, vRem, vSt, v->hops, v->abortF, v->stop, v->stopF,
+	         wF, wOrg[0], wOrg[1], wOrg[2], wWl, wRem, wSt, w->stop, w->stopF,
+	         v->hRem, v->hSt, v->hWl, w->hRem, w->hSt, w->hWl, navFindPaths - fp0 );
+}
+
+/* Whether the movement seam should skip the strafe-jump controller at this
+   think: a hold that started at an earlier think and has not ended. */
+int G_BotMotionSim_SjHeld( struct bot_state_s *bs, int time ) {
+	const msSjHold_t *hs;
+	if ( !bs || bs->client < 0 || bs->client >= MS_SIM_CLIENTS ) return 0;
+	hs = &ms_sjHoldSt[bs->client];
+	return ( hs->active && time > hs->startTime && time < hs->endTime ) ? 1 : 0;
+}
+
 /* Apply a committed plan to this frame's input.  Returns 1 when the input was
    changed.  A think inside the window that did not confirm the plan
    (ineligible, or a replan trigger) cancels it. */
@@ -712,6 +1317,24 @@ int G_BotMotionSim_Drive( struct bot_state_s *bs, const struct bot_input_s *biRa
 	bot_input_t *bi = &b;
 
 	if ( !bs || !biRaw || !ucmd || bs->client < 0 || bs->client >= MS_SIM_CLIENTS ) return 0;
+	{
+		/* A strafe-jump hold: the pick think's two frames (the think and the frame
+		   after it, which reuses its input) go out without jump or forward, built as
+		   arm W's frame 0; later thinks skip the controller at the movement seam. */
+		msSjHold_t *hs = &ms_sjHoldSt[bs->client];
+		if ( hs->active && time >= hs->startTime && time < hs->startTime + 2 * hs->elapsed ) {
+			const int fw0 = ucmd->forwardmove, up0 = ucmd->upmove;
+			b = *biRaw;
+			b.actionflags = MS_SjWalkFlags( b.actionflags );
+			BotInputToUserCommand( &b, ucmd, bs->cur_ps.delta_angles, time );
+			if ( hs->lastLog != time ) {
+				hs->lastLog = time;
+				Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim), "cl=%d t=%d sjhold FRAME f=%d cmd fw=%d->%d up=%d->%d\n",
+				         bs->client, time, ( time - hs->startTime ) / hs->elapsed, fw0, ucmd->forwardmove, up0, ucmd->upmove );
+			}
+			return 1;
+		}
+	}
 	cm = &ms_commit[bs->client];
 	if ( !cm->active ) return 0;
 	b = *biRaw;
@@ -808,7 +1431,9 @@ void G_BotMotionSim_Input( struct bot_state_s *bs, const struct bot_input_s *biR
 		return;
 	}
 
+	MS_SjHoldThink( bs, time );
 	MS_RollCheck( bs, biRaw, time );
+	MS_SjCheck( bs, biRaw, time );
 
 	/* The steering core's dry prediction for this think against the real call. */
 	{
@@ -898,4 +1523,6 @@ void G_BotMotionSim_Input( struct bot_state_s *bs, const struct bot_input_s *biR
 	MS_RollStart( bs, biRaw, time, elapsed, MS_Entry( &ms_bots[cn], 1 ), 0 );
 	MS_RollStart( bs, biRaw, time, elapsed, MS_Entry( &ms_bots[cn], 1 ), 1 );
 	MS_Candidates( bs, biRaw, time, elapsed, MS_Entry( &ms_bots[cn], 1 ) );
+	MS_SjArms( bs, biRaw, time, elapsed, MS_Entry( &ms_bots[cn], 1 ) );
+	MS_SjVeto( bs, biRaw, time, elapsed, MS_Entry( &ms_bots[cn], 1 ) );
 }

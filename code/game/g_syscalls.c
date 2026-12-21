@@ -1032,8 +1032,14 @@ int trap_WCE_GetSoundEvents( int clientNum, bot_sound_event_t *out, int maxOut )
 // wrappers exist; engine-side stubs return -1 until the traps are wired up.
 // These are guarded by FEAT_RECAST_NAVMESH so the AAS build compiles clean.
 #if FEAT_RECAST_NAVMESH
-int trap_Nav_FindPath( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut ) {
+int trap_Nav_FindPathRaw( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut ) {
 	return syscall( G_NAV_FIND_PATH, origin, goal, agentType, pathOut );
+}
+
+// Every game query goes through G_Nav_FindPath (g_bot_nav.c), which applies the
+// link entries the bots have refused.
+int trap_Nav_FindPath( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut ) {
+	return G_Nav_FindPath( origin, goal, agentType, pathOut );
 }
 
 qboolean trap_Nav_Raycast( vec3_t start, vec3_t end, vec3_t hitPosOut ) {

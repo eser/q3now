@@ -35,6 +35,9 @@ struct bot_state_s;
 void G_BotMotionSim_Input( struct bot_state_s *bs, const struct bot_input_s *biRaw, int time, int elapsed );
 /* Applies a committed plan to this frame's usercmd; returns 1 when it did. */
 int  G_BotMotionSim_Drive( struct bot_state_s *bs, const struct bot_input_s *biRaw, usercmd_t *ucmd, int time, int elapsed );
+/* 1 while a strafe-jump hold (arm W applied) owns this think: the movement
+   seam then leaves the strafe-jump controller unasked. */
+int  G_BotMotionSim_SjHeld( struct bot_state_s *bs, int time );
 #endif
 
 #endif /* G_BOT_MOTIONSIM_H */

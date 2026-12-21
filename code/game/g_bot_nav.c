@@ -139,6 +139,7 @@ typedef struct {
     float        bestMin;
     int          blockedUntil;   /* level.time; 0 = not blocked */
     vec3_t       lip;
+    qboolean     entryOnly;      /* refused only when entered at lip (G_Nav_FindPath); the mesh poly stays open */
 } navLinkMem_t;
 static navLinkMem_t navLinkMem[NAV_LINKMEM_MAX];
 static qboolean     navLinkMemCleared;
@@ -146,7 +147,7 @@ static void Nav_WorldChangedAnnounce( const vec3_t absmin, const vec3_t absmax )
 
 static void Nav_LinkMemUnblock( navLinkMem_t *m, const char *why )
 {
-    trap_Nav_SetLinkBlocked( m->ref, 0 );
+    if ( !m->entryOnly ) trap_Nav_SetLinkBlocked( m->ref, 0 );
     if ( nav_botdebug.integer )
         BotAI_Print( PRT_MESSAGE, "[BOTNAV] LINK-UNBLOCK ref=%u lip=(%.0f %.0f %.0f) %s\n",
                      (unsigned)m->ref, m->lip[0], m->lip[1], m->lip[2], why );
@@ -218,9 +219,18 @@ static void Nav_LinkMemOutcome( navPolyRef_t ref, qboolean completed, float minD
 static qboolean Nav_SegmentHitsBounds( const vec3_t p0, const vec3_t p1,
                                        const vec3_t bmin, const vec3_t bmax );
 
-/* Block a link at once, without two abandoned transits: the caller has proof the
- * link cannot be entered now (see Nav_PathShutDoorLink).  Same record, duration
- * and unblock rules (expiry, or a mover changing over its lip) as an earned block. */
+/* Refuse entering a link at 'lip' at once, without two abandoned transits: the
+ * caller has proof the link cannot be entered from that end now (see
+ * Nav_PathShutDoorLink).  Same record, duration and unblock rules (expiry, or a
+ * mover changing over its lip) as an earned block, but only the entry at 'lip' is
+ * refused (G_Nav_FindPath): the mesh poly stays open, so the same link entered at
+ * its other end still plans.  Flagging the poly refused both senses of a bidir
+ * link.  Measured on e1m1 (pit seeds 1337-1342): lift *22's link was blocked at
+ * 8.1 s for its top entry inside t8, so a bot that fell into the pit could not
+ * plan the ride up for 30 s; the t1 jump-touch launch read unreachable until the
+ * expiry at 38.1 s.  Refusing only the entry, the six pit exits came 2.7-23.3 s
+ * earlier (sum 463.15 -> 364.65 s) and the 16 lanes were unchanged.  Monster and
+ * reach-simulation queries keep the block in both senses (G_Nav_FindPathBlocked). */
 static qboolean Nav_LinkMemBlockNow( navPolyRef_t ref, const vec3_t lip )
 {
     navLinkMem_t *m = NULL, *freeSlot = NULL;
@@ -232,14 +242,73 @@ static qboolean Nav_LinkMemBlockNow( navPolyRef_t ref, const vec3_t lip )
     }
     if ( m && m->blockedUntil ) return qfalse;   /* already blocked */
     if ( !m ) m = freeSlot;
-    if ( !m || !trap_Nav_SetLinkBlocked( ref, 1 ) ) return qfalse;
+    if ( !m ) return qfalse;
     m->ref = ref;
     m->fails = NAV_LINKMEM_FAILS;
     m->bestMin = 0.0f;
+    m->entryOnly = qtrue;
     VectorCopy( lip, m->lip );
     m->blockedUntil = level.time + NAV_LINKMEM_BLOCK_MS;
     Nav_WorldChangedAnnounce( m->lip, m->lip );
     return qtrue;
+}
+
+/*
+=================
+G_Nav_FindPath — trap_Nav_FindPath for every game caller
+
+The engine query, then: a corridor that enters a link at an entry refused by
+Nav_LinkMemBlockNow is planned again with that link's poly flagged, and the flag
+is lifted after the query.  The answer depends only on the query and the refused
+entries, not on what was asked before.  A corridor that enters such a link at its
+other end is kept.  The bot follower's monster and reach-simulation queries use
+G_Nav_FindPathBlocked instead.
+=================
+*/
+int G_Nav_FindPath( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut )
+{
+    navPolyRef_t flagged[NAV_LINKMEM_MAX];
+    int          nFlagged = 0, n, tries, i, k;
+
+    n = trap_Nav_FindPathRaw( origin, goal, agentType, pathOut );
+    for ( tries = 0; tries < NAV_LINKMEM_MAX && n > 0 && pathOut; tries++ ) {
+        const int count = NAV_FINDPATH_COUNT( n );
+        navLinkMem_t *hit = NULL;
+        for ( i = 0; i + 1 < count && !hit; i++ ) {
+            if ( !( pathOut->flags[i] & NAV_PATHFLAG_OFFMESH_CON ) ) continue;
+            for ( k = 0; k < NAV_LINKMEM_MAX; k++ ) {
+                navLinkMem_t *m = &navLinkMem[k];
+                vec3_t d;
+                if ( !m->blockedUntil || !m->entryOnly || m->ref != pathOut->polyrefs[i] ) continue;
+                VectorSubtract( pathOut->positions[i], m->lip, d );
+                if ( VectorLengthSquared( d ) <= 8.0f * 8.0f ) { hit = m; break; }
+            }
+        }
+        if ( !hit || !trap_Nav_SetLinkBlocked( hit->ref, 1 ) ) break;
+        flagged[nFlagged++] = hit->ref;
+        n = trap_Nav_FindPathRaw( origin, goal, agentType, pathOut );
+    }
+    for ( i = 0; i < nFlagged; i++ )
+        trap_Nav_SetLinkBlocked( flagged[i], 0 );
+    return n;
+}
+
+/* The engine query with every refused link entry blocked in both senses, as
+ * Nav_LinkMemBlockNow's records were before they refused only their entry. */
+int G_Nav_FindPathBlocked( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut )
+{
+    navPolyRef_t flagged[NAV_LINKMEM_MAX];
+    int          nFlagged = 0, n, i;
+
+    for ( i = 0; i < NAV_LINKMEM_MAX; i++ ) {
+        const navLinkMem_t *m = &navLinkMem[i];
+        if ( m->blockedUntil && m->entryOnly && trap_Nav_SetLinkBlocked( m->ref, 1 ) )
+            flagged[nFlagged++] = m->ref;
+    }
+    n = trap_Nav_FindPathRaw( origin, goal, agentType, pathOut );
+    for ( i = 0; i < nFlagged; i++ )
+        trap_Nav_SetLinkBlocked( flagged[i], 0 );
+    return n;
 }
 
 /* An off-mesh link whose ENTRY point lies inside a shut door a walker cannot open
@@ -1483,7 +1552,14 @@ void BotNav_Steer( botNavState_t *bn, const vec3_t origin, const vec3_t velocity
 
         /* trap takes non-const vec3_t but only reads the query points; the
          * const cast keeps this core's inputs read-only without a copy. */
-        int n = ( navFindPaths++, trap_Nav_FindPath( (vec_t *)origin, (vec_t *)goalOrigin, bn->agentType, &bn->path ) );
+        /* The monster follower and the reach simulation keep refused link entries as
+         * blocks in both senses (G_Nav_FindPathBlocked): a monster that plans up a lift
+         * it was kept out of changes who meets the bot (e1m1 lanes, first divergence
+         * 15.35 s: grunt 245 no longer seen). */
+        const qboolean clientQuery = ( cn >= 0 && cn < MAX_CLIENTS && g_entities[cn].client ) ? qtrue : qfalse;
+        int n = ( navFindPaths++, clientQuery
+            ? trap_Nav_FindPath( (vec_t *)origin, (vec_t *)goalOrigin, bn->agentType, &bn->path )
+            : G_Nav_FindPathBlocked( (vec_t *)origin, (vec_t *)goalOrigin, bn->agentType, &bn->path ) );
         if ( n <= 0 ) {
             /* Path query failed — signal failure. */
             bn->path.count = 0;
@@ -2167,6 +2243,20 @@ float BotNav_RouteRemaining( int cn, const vec3_t origin, const vec3_t goal, int
         }
     }
     return len;
+}
+
+/* The off-mesh links of the route last scored by BotNav_RouteRemaining, in route
+   order, as polyrefs in refs[0..max-1].  Returns their count, or -1 when the route
+   holds more than max (a route the caller cannot compare). */
+int BotNav_RouteLinkRefs( navPolyRef_t *refs, int max )
+{
+    int i, n = 0;
+    for ( i = 0; i < navRoutePath.count; i++ ) {
+        if ( !( navRoutePath.flags[i] & NAV_PATHFLAG_OFFMESH_CON ) ) continue;
+        if ( n >= max ) return -1;
+        refs[n++] = navRoutePath.polyrefs[i];
+    }
+    return n;
 }
 
 /* Dump the route last scored by BotNav_RouteRemaining (measurement). */
@@ -3202,13 +3292,10 @@ qboolean BotNav_InOmcTransit( int clientNum )
     return ( botNavStates[clientNum].steeringState == NAV_STEER_OMC_TRANSIT ) ? qtrue : qfalse;
 }
 
-float BotNav_RouteDistToNextLink( int clientNum, const vec3_t origin )
+static float BotNav_DistToNextLink( const botNavState_t *bn, const vec3_t origin )
 {
-    const botNavState_t *bn;
     float d;
     int   i;
-    if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) return -1.0f;
-    bn = &botNavStates[clientNum];
     if ( bn->steeringState == NAV_STEER_OMC_TRANSIT ) return 0.0f;
     if ( bn->pathIdx < 0 || bn->pathIdx >= bn->path.count ) return -1.0f;
     d = Distance( origin, bn->path.positions[bn->pathIdx] );
@@ -3217,6 +3304,28 @@ float BotNav_RouteDistToNextLink( int clientNum, const vec3_t origin )
         if ( i + 1 >= bn->path.count ) return -1.0f;
         d += Distance( bn->path.positions[i], bn->path.positions[i + 1] );
     }
+}
+
+float BotNav_RouteDistToNextLink( int clientNum, const vec3_t origin )
+{
+    if ( clientNum < 0 || clientNum >= MAX_CLIENTS ) return -1.0f;
+    return BotNav_DistToNextLink( &botNavStates[clientNum], origin );
+}
+
+/* The same distance on the closed-loop rollout's nav copy (BotNav_RollBegin),
+   whose corridor index the dry steering advances. */
+float BotNav_RollDistToNextLink( const vec3_t origin )
+{
+    return BotNav_DistToNextLink( &navRollBn, origin );
+}
+
+/* BotNav_MovementViewTarget's path point, on the closed-loop rollout's nav copy. */
+qboolean BotNav_RollViewTarget( vec3_t targetOut )
+{
+    if ( !navRollBn.active || navRollBn.path.count <= 0 ) return qfalse;
+    VectorCopy( navRollBn.path.positions[navRollBn.pathIdx + 1 < navRollBn.path.count ?
+                                         navRollBn.pathIdx + 1 : navRollBn.pathIdx], targetOut );
+    return qtrue;
 }
 
 qboolean BotNav_MovementViewTarget( int clientNum, const bot_goal_t *goal,

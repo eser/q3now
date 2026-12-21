@@ -337,8 +337,19 @@ void G_MoverTeam( gentity_t *ent ) {
 	vec3_t		move, amove;
 	gentity_t	*part, *obstacle;
 	vec3_t		origin, angles;
+	qboolean	attempted;
 
 	obstacle = NULL;
+	attempted = qfalse;
+	for ( part = ent ; part ; part = part->teamchain ) {
+		BG_EvaluateTrajectory( &part->s.pos, level.time, origin );
+		BG_EvaluateTrajectory( &part->s.apos, level.time, angles );
+		if ( !VectorCompare( origin, part->r.currentOrigin ) ||
+			 !VectorCompare( angles, part->r.currentAngles ) ) {
+			attempted = qtrue;
+			break;
+		}
+	}
 
 	// make sure all team members can move before committing
 	// any moves or calling any think functions
@@ -356,8 +367,22 @@ void G_MoverTeam( gentity_t *ent ) {
 	}
 
 	if (part) {
+		/* The back-out below delays the trajectory by one frame, which undoes
+		   exactly one frame of motion. A team whose state was set THIS frame
+		   (a use reversing a door: Q3_SetMoverState already evaluated it at
+		   level.time) attempted no motion, so a one-frame delay moves it
+		   backwards along the new trajectory without a push. Measured on e1m1
+		   (pit 1340): a bot touching the trigger of the Q1 door pair 138/139
+		   every frame kept reversing it; each zero-move block was then backed
+		   out one more frame toward the bot, which ended embedded in the closed
+		   door and was crushed. Back out only motion that was attempted. (The
+		   reversal itself still lets the door advance about one frame onto a
+		   touching entity; that is a separate fault.) */
 		// go back to the previous position
 		for ( part = ent ; part ; part = part->teamchain ) {
+			if ( !attempted ) {
+				break;
+			}
 			part->s.pos.trTime += level.time - level.previousTime;
 			part->s.apos.trTime += level.time - level.previousTime;
 			BG_EvaluateTrajectory( &part->s.pos, level.time, part->r.currentOrigin );
@@ -495,6 +520,11 @@ Q3_SetMoverState
 void Q3_SetMoverState( gentity_t *ent, moverState_t moverState, int time ) {
 	vec3_t			delta;
 	float			f;
+	vec3_t			prevOrg;
+	const int		prevState = ent->moverState;
+	const qboolean	wasLinked = ent->r.linked;
+
+	VectorCopy( ent->r.currentOrigin, prevOrg );
 
 #if FEAT_RECAST_NAVMESH
 	/* D-19: update navpoly NAVPOLY_BLOCKED at transition-start (and on initial spawn).
@@ -570,6 +600,16 @@ void Q3_SetMoverState( gentity_t *ent, moverState_t moverState, int time ) {
 	}
 	BG_EvaluateTrajectory( &ent->s.pos, level.time, ent->r.currentOrigin );
 	trap_LinkEntity( ent );
+	/* Diagnostic: this relink places the mover with no push test, so any step
+	   it takes (a reversal evaluated at a level.time the mover has not run to)
+	   moves solid onto whatever stands there. */
+	if ( wasLinked && Distance( prevOrg, ent->r.currentOrigin ) > 0.01f ) {
+		Com_Log( SEV_DEBUG, LOG_CH(ch_game_mover),
+			"mover-relink ent=%d (%s) state %d->%d trTime=%d level=%d prev=(%.1f %.1f %.1f) now=(%.1f %.1f %.1f) step=%.1f\n",
+			ent->s.number, ent->classname ? ent->classname : "-", prevState, (int)moverState, time, level.time,
+			prevOrg[0], prevOrg[1], prevOrg[2], ent->r.currentOrigin[0], ent->r.currentOrigin[1], ent->r.currentOrigin[2],
+			Distance( prevOrg, ent->r.currentOrigin ) );
+	}
 }
 
 /*

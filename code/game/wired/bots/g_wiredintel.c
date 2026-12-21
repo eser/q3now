@@ -1290,12 +1290,25 @@ the bot cannot route past it until the chain fires it open. An auto-door (no
 targetname) is never a gate here — the bot opens it just by walking up. Matches the
 door in either map format (Q3 "func_door" or Q1-prefixed "q1_func_door").
 */
+/* A gate whose satisfied bit was retired because it never left its closed
+   position (WiredIntel_GateMemoryFrame) - still a closed gate in any state. */
+#define WI_GATE_STUCK_TRAVEL 8.0f
+static byte s_gateStuck[MAX_GENTITIES];
+/* A satisfied gate that will be shut again before the bot could get there
+   (WiredIntel_GateMemoryFrame): a closed gate for planning until the predicted
+   shut time.  Opening (1TO2) still reads as open, so a press confirms as usual. */
+static int  s_gateDoomedUntil[MAX_GENTITIES];
+static int  s_gateSetTime[MAX_GENTITIES];
+
 static qboolean WiredIntel_DoorIsClosedGate( const gentity_t *ent ) {
     if ( !ent->inuse || !ent->classname ) return qfalse;
     if ( !G_ClassnameIs( ent, "func_door" ) ) return qfalse;
     if ( !ent->targetname || !ent->targetname[0] ) return qfalse;   /* auto-door, not a gate */
     /* Closed (POS1) or closing (2TO1) — treat both as blocking; an opening/open
        door clears its polys and needs no activation. */
+    if ( s_gateStuck[ent->s.number] && ent->moverState != MOVER_POS2 ) return qtrue;
+    if ( level.time < s_gateDoomedUntil[ent->s.number] &&
+         ( ent->moverState == MOVER_POS2 || ent->moverState == MOVER_2TO1 ) ) return qtrue;
     return ( ent->moverState == MOVER_POS1 || ent->moverState == MOVER_2TO1 ) ? qtrue : qfalse;
 }
 
@@ -1378,6 +1391,10 @@ once per detection tick with the agent's current goal so the route test is asked
 against the goal the agent is actually pursuing.
 ==================
 */
+void Q3_ReturnToPos1( gentity_t *ent );   /* entities/g_mover_q3.c */
+static float WiredIntel_CorridorLength( const vec3_t from, const vec3_t to, qboolean toFrontier );
+static qboolean WiredIntel_PathReaches( const vec3_t from, const vec3_t to );
+
 static void WiredIntel_GateMemoryFrame( bot_state_t *bs, const vec3_t goalOrigin ) {
     int i;
 
@@ -1385,6 +1402,9 @@ static void WiredIntel_GateMemoryFrame( bot_state_t *bs, const vec3_t goalOrigin
        the same generation key the reachability cache above uses. */
     if ( s_gateSatisfiedStartTime != level.startTime ) {
         memset( s_gateSatisfied, 0, sizeof( s_gateSatisfied ) );
+        memset( s_gateStuck, 0, sizeof( s_gateStuck ) );
+        memset( s_gateDoomedUntil, 0, sizeof( s_gateDoomedUntil ) );
+        memset( s_gateSetTime, 0, sizeof( s_gateSetTime ) );
         s_gateSatisfiedStartTime = level.startTime;
     }
 
@@ -1394,16 +1414,90 @@ static void WiredIntel_GateMemoryFrame( bot_state_t *bs, const vec3_t goalOrigin
         if ( !ent->inuse || !ent->classname ) continue;
         if ( !G_ClassnameIs( ent, "func_door" ) ) continue;
         if ( !ent->targetname || !ent->targetname[0] ) continue;   /* auto-door, never a gate */
+        if ( ent->moverState == MOVER_POS1 ) s_gateStuck[i] = 0;   /* at rest: a plain closed gate */
+
+        /* SHUT BEFORE ARRIVAL.  For a satisfied gate still off its closed rest
+           position: when will it be shut again (shutIn; < 0 = it never returns on
+           its own), and when could the bot be at it (corridor length at 320 u/s,
+           lifts not counted, so the estimate is early)?  If the goal is not
+           reachable now and the gate will be shut before the bot can be there,
+           the opening is of no use from here: hand the gate back to detection
+           now and keep it a closed gate until the predicted shut time, instead
+           of waiting for it to close.  Measured on e1m1 (pit 1340): door 142 at
+           POS2, shutIn 5.7 s against an ETA of 7.2 s from the first tick after
+           placement; the press plan was installed only at the shut, 6.9 s later.
+           In the 16 lanes every satisfied gate either never returns or has an
+           ETA well inside its shutIn (142: 1.2 s against 8.6 s). */
+        if ( s_gateSatisfied[i] && ent->moverState != MOVER_POS1 ) {
+            const int dur = ent->s.pos.trDuration;
+            const int waitMs = ( ent->think == Q3_ReturnToPos1 ) ? ent->nextthink - level.time : -1;
+            int shutIn = -1;
+            vec3_t dcen;
+            float leg;
+            int goalReach;
+            if ( ent->moverState == MOVER_2TO1 ) {
+                shutIn = ent->s.pos.trTime + dur - level.time;
+            } else if ( ent->moverState == MOVER_POS2 && waitMs >= 0 ) {
+                shutIn = waitMs + dur;
+            } else if ( ent->moverState == MOVER_1TO2 && ent->wait >= 0 ) {
+                shutIn = ent->s.pos.trTime + dur - level.time + (int)ent->wait + dur;
+            }
+            VectorAdd( ent->r.absmin, ent->r.absmax, dcen );
+            VectorScale( dcen, 0.5f, dcen );
+            leg = WiredIntel_CorridorLength( bs->origin, dcen, qtrue );
+            goalReach = WiredIntel_PathReaches( bs->origin, goalOrigin ) ? 1 : 0;
+            Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                "cl=%d gate door=%d shadow state=%d shutIn=%d legLen=%.0f eta=%d goalReach=%d\n",
+                bs->client, i, ent->moverState, shutIn, leg,
+                leg >= 0.0f ? (int)( leg * 1000.0f / 320.0f ) : -1, goalReach );
+            if ( shutIn >= 0 && !goalReach &&
+                 ( leg < 0.0f || (int)( leg * 1000.0f / 320.0f ) > shutIn ) ) {
+                s_gateSatisfied[i]    = 0;
+                s_gateDoomedUntil[i]  = level.time + shutIn;
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                    "gate door=%d shut before arrival (in %dms)  satisfied bit retired\n", i, shutIn );
+                continue;
+            }
+        }
+        if ( level.time < s_gateDoomedUntil[i] ) continue;   /* see above */
 
         /* SET: the leaf has left its closed rest position — the chain fired and the
            gate is achieved. Covers both the opening transit and the held-open dwell. */
         if ( ent->moverState == MOVER_1TO2 || ent->moverState == MOVER_POS2 ) {
+            /* NEVER LEFT ITS CLOSED POSITION.  SET reads "left its closed rest
+               position" from the state, but a Q1 door blocked by a body flips
+               1TO2/2TO1 every frame without moving (Q1_Blocked_Door).  Measured on
+               e1m1 (6 pit seeds): grunt ent 220 in the shaft under door 142 held it
+               at pos1 from 32.85 to 34.85 s; every 1 s tick read 1TO2, so the bit
+               stayed set and the bot walked off the door, re-pressing 5.3 s later.
+               From the second tick on, a gate still within WI_GATE_STUCK_TRAVEL of
+               pos1 and not open is handed back to detection, and stays a closed
+               gate (DoorIsClosedGate) until it moves or opens. */
+            const float travel = Distance( ent->r.currentOrigin, ent->pos1 );
+            if ( ent->moverState == MOVER_POS2 || travel >= WI_GATE_STUCK_TRAVEL ) s_gateStuck[i] = 0;
+            if ( s_gateStuck[i] ) continue;
             /* Instrument only: count the 0->1 EDGE, so a held-open door is counted
              * once rather than once per think.  Reads state already computed here. */
             if ( !s_gateSatisfied[i] ) {
                 WiredIntel_ExitChainCount( 2 );
                 Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
                     "gate door=%d satisfied bit set (moverState=%d)\n", i, ent->moverState );
+            }
+            if ( !s_gateSatisfied[i] ) {
+                s_gateSetTime[i] = level.time;
+            } else {
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                    "gate door=%d open tick travel=%.1f state=%d since=%d\n",
+                    i, travel, ent->moverState, level.time - s_gateSetTime[i] );
+                if ( ent->moverState != MOVER_POS2 && travel < WI_GATE_STUCK_TRAVEL &&
+                     level.time - s_gateSetTime[i] >= 500 ) {
+                    s_gateSatisfied[i] = 0;
+                    s_gateStuck[i]     = 1;
+                    Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                        "gate door=%d never left its closed position (travel %.1f)  satisfied bit retired\n",
+                        i, travel );
+                    continue;
+                }
             }
             s_gateSatisfied[i] = 1;
             continue;
@@ -2732,6 +2826,36 @@ static qboolean WiredIntel_TrySetRideGoal( bot_state_t *bs, const vec3_t goalOri
     }
     /* A ride already in flight owns the goal — let the substrate finish it. */
     if ( bs->sequencedGoal.active && bs->sequencedGoal.sequenceId == WI_RIDE_SEQUENCE_ID ) {
+#if FEAT_RECAST_NAVMESH
+        /* HELD RIDE BOARD RE-VALIDATION.  The held jump-touch class rule
+           (WiredIntel_TrySetActivationGoal): a held plan is re-checked against the
+           agent's CURRENT pose by the rule that admitted it, and dies when that rule
+           fails for good.  The rule here is the installer's board reachability, on
+           the same per-candidate clock and window, so a retired candidate stays
+           skipped by the installer afterwards.  Measured on e1m1 (pits 1338/1341):
+           a ride onto mover 152 installed at t1o (12.7 s) held the goal after the
+           harness placement into the pit; every corridor to its board was partial,
+           and the bot walked 7.5 s to the pit's west end and 9.3 s back. */
+        botSequencedGoal_t *sg = &bs->sequencedGoal;
+        if ( sg->cursor == 0 && sg->steps[0].type == SEQ_STEP_GOTO ) {
+            const int m = sg->steps[1].moverEntitynum;
+            if ( m >= 0 && m < MAX_GENTITIES ) {
+                int *since = &bs->directives.rideBoardUnreachSince[m];
+                if ( WiredIntel_PathReaches( bs->origin, sg->steps[0].point ) ) {
+                    *since = 0;
+                } else if ( !*since ) {
+                    *since = level.time;
+                } else if ( level.time - *since >= (int)( 2.0f * WI_RIDE_RETRY_PERIOD_MS ) ) {
+                    Com_Log( SEV_DEBUG, LOG_CH(ch_botai_gate),
+                        "cl=%d ride mover=%d board (%.0f %.0f %.0f) unreachable for %dms\n",
+                        bs->client, m, sg->steps[0].point[0], sg->steps[0].point[1],
+                        sg->steps[0].point[2], level.time - *since );
+                    WiredIntel_SequencedGoalAbort( bs, "ride board unreachable from here" );
+                    return qfalse;
+                }
+            }
+        }
+#endif
         return qtrue;
     }
     /* Do not stomp some other in-flight sequence (defensive; today rides are the
@@ -6576,4 +6700,10 @@ static int WiredIntel_CorridorShutDoorExcept( const vec3_t from, const vec3_t *p
 
 int WiredIntel_CorridorShutDoor( const vec3_t from, const vec3_t *points, int count ) {
     return WiredIntel_CorridorShutDoorExcept( from, points, count, NULL );
+}
+
+/* qtrue on a map with an exit trigger (WiredIntel_FindExitOrigin's cached answer). */
+qboolean WiredIntel_MapHasExit( const struct bot_state_s *bs ) {
+    vec3_t exitOrigin;
+    return bs ? WiredIntel_FindExitOrigin( bs->origin, exitOrigin ) : qfalse;
 }

@@ -31,6 +31,7 @@ BotStrafeJumpCheck() call in ai_dmnet.c.
 #include "ai_main.h"
 #include "ai_movement.h"
 #include "ai_dmq3.h"
+#include "wired/bots/g_bot_motionsim.h"
 #include "../qcommon/q_feats.h"
 #if FEAT_RECAST_NAVMESH
 qboolean BotNav_InOmcTransit( int clientNum );   /* g_bot_nav.c */
@@ -686,8 +687,15 @@ void BotMovementThink( bot_state_t *bs, bot_moveresult_t *moveresult )
 	   which already accounts for air control angle geometry.     */
 	{
 		bot_strafejump_t sj;
-		BotStrafeJumpCheck( bs, moveresult, &sj );
-		BotStrafeJumpPerform( bs, &sj );
+		if ( G_BotMotionSim_SjHeld( bs, level.time ) ) {
+			/* The planner replaced this launch with arm W (walk, the controller
+			   unasked until W's landing): the think runs as one without a
+			   strafe-jump, so the nav view target and the later priorities run. */
+			bs->strafejump_active = qfalse;
+		} else {
+			BotStrafeJumpCheck( bs, moveresult, &sj );
+			BotStrafeJumpPerform( bs, &sj );
+		}
 	}
 	if ( bs->strafejump_active ) {
 		/* Double jump can chain with the first landing of a strafe run */

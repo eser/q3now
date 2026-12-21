@@ -300,6 +300,7 @@ int      BotNav_RollSteer( int cn, const vec3_t origin, const vec3_t velocity, i
 qboolean BotNav_LastSteerGoal( int cn, vec3_t goal );
 float    BotNav_RouteRemaining( int cn, const vec3_t origin, const vec3_t goal, int *status, int links[6] );
 void     BotNav_RouteDump( int cn, int timeMs, int cand );
+int      BotNav_RouteLinkRefs( navPolyRef_t *refs, int max );
 extern int navFindPaths;
 unsigned int BotNav_WorldGenNow( void );
 int      BotNav_PathIdx( int cn );
@@ -312,6 +313,10 @@ qboolean BotNav_SteerDryResult( int cn, int timeMs, int *truncated, int *goalCha
  * transit, negative when no link lies ahead (or there is no corridor).
  */
 float BotNav_RouteDistToNextLink( int clientNum, const vec3_t origin );
+/* The same, on the closed-loop rollout's nav copy (BotNav_RollBegin). */
+float BotNav_RollDistToNextLink( const vec3_t origin );
+/* BotNav_MovementViewTarget's path point on the rollout's nav copy; qfalse without a path. */
+qboolean BotNav_RollViewTarget( vec3_t targetOut );
 
 /*
  * nav_botdebug — cvar declared in ai_main.c, readable throughout g_bot_nav.c.

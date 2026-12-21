@@ -1472,6 +1472,9 @@ int		trap_GeneticParentsAndChildSelection(int numranks, float *ranks, int *paren
 #if FEAT_RECAST_NAVMESH
 #include "../qcommon/nav/nav_types.h"
 int          trap_Nav_FindPath( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut );
+int          trap_Nav_FindPathRaw( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut );
+int          G_Nav_FindPath( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut );
+int          G_Nav_FindPathBlocked( vec3_t origin, vec3_t goal, int agentType, navPath_t *pathOut );
 qboolean     trap_Nav_Raycast( vec3_t start, vec3_t end, vec3_t hitPosOut );
 navPolyRef_t trap_Nav_FindNearestPoly( vec3_t origin, vec3_t searchExtents );
 int          trap_Nav_GetPolyAreaFlags( navPolyRef_t polyRef );

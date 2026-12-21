@@ -188,10 +188,24 @@ typedef struct {
 	bot_sjkind_t kind;
 	vec3_t       angles;   // view target for the hop
 	float        speed;    // horizontal speed at the decision (SJ_LAUNCH)
+	int          veto;     // SJV_* bit of the check that refused this think, 0 if none
 } bot_strafejump_t;
+
+/* The launch checks that can refuse a strafe-jump (bot_strafejump_t.veto). */
+#define SJV_LINK      1   // the hop would pass the next off-mesh link's source
+#define SJV_FLOOR     2   // no mesh poly under the hop's track
+#define SJV_HAZARD    4   // slime or lava under the landing
+#define SJV_HEADROOM  8   // the rising body meets a face the walking hull passes under
+#define SJV_RISER    16   // the rising half meets a wall head-on
 
 void BotStrafeJumpCheck( bot_state_t *bs, bot_moveresult_t *moveresult, bot_strafejump_t *sj );
 void BotStrafeJumpPerform( bot_state_t *bs, const bot_strafejump_t *sj );
+//qtrue while Check runs on a copy of the bot state inside a planner rollout
+void BotStrafeJumpSimulated( qboolean on );
+//SJV_* checks a simulated Check skips (a counterfactual rollout); never applies to the real bot
+void BotStrafeJumpBypass( int mask );
+//SJV_* bit that refused the real bot's ground launch at level time *timeOut, 0 if none
+int  BotStrafeJumpLastVeto( int client, int *timeOut );
 
 extern bot_goal_t ctf_redflag;
 extern bot_goal_t ctf_blueflag;

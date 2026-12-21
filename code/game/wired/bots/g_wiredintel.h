@@ -221,6 +221,8 @@ void        BotDirective_UpdateConfigstring( struct bot_state_s *bs );
    a map with no changelevel trigger (caller falls back to normal roam). Sets an
    UNLOCKED long-term goal, so combat (BotFindEnemy) still preempts it. */
 qboolean    WiredIntel_TrySetExitGoal( struct bot_state_s *bs );
+/* qtrue on a map with an exit trigger (a changelevel); qfalse in an arena. */
+qboolean    WiredIntel_MapHasExit( const struct bot_state_s *bs );
 
 /* Instrument only (no behavioural effect): counters for the exit/door/button
    progression spine.  Counts are unconditional; only the report's PRINT is gated
