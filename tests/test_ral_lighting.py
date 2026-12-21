@@ -3,10 +3,18 @@
 """Synthetic checks for the Vulkan-relative screenshot gate."""
 import unittest
 
-from ral_lighting import compare, pass_profile, REGIONS
+from ral_lighting import async_present_profile, compare, pass_profile, REGIONS
 
 
 class PassProfileTest(unittest.TestCase):
+    def test_async_present(self):
+        row = "opengl async present v1: frames=200 swap_us=50000 wait_us=6000\n"
+        self.assertEqual(async_present_profile(row * 2, 400),
+                         dict(frames=400, swap_ms=0.25, wait_ms=0.03))
+        for log in ("", row, row * 2 + "OpenGL async swap failed"):
+            with self.assertRaises(ValueError):
+                async_present_profile(log, 400)
+
     def test_partial_and_uninstrumented(self):
         self.assertEqual(pass_profile("VK_PASS csm0 120000"), {})
         self.assertEqual(pass_profile("frame intervals v1: bucket=1\nframe intervals v1: bucket=2"), {})

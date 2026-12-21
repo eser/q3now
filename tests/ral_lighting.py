@@ -94,6 +94,15 @@ def pass_profile(log):
             for key, values in samples.items()}
 
 
+def async_present_profile(log, frames):
+    rows = re.findall(r"opengl async present v1: frames=200 swap_us=(\d+) wait_us=(\d+)", log)
+    if not rows or len(rows) * 200 != frames or "OpenGL async swap failed" in log:
+        raise ValueError("Incomplete asynchronous OpenGL presentation")
+    # The worker runs concurrently. The main thread's join is part of EndFrame.
+    return dict(frames=frames, **{key: sum(map(int, lane)) / (1000 * frames)
+                for key, lane in zip(("swap_ms", "wait_ms"), zip(*rows))})
+
+
 def capture(args, api, folder):
     folder.mkdir(parents=True, exist_ok=True)
     for name in ("frame.png", "timestamps.json"):
@@ -104,6 +113,9 @@ def capture(args, api, folder):
                 "set r_dlightShadowTest 0; set cg_drawGun 1; set r_ao 0", 20],
                ["noclip; setviewpos 1250 -210 -210 169 0", 100],
                ["setviewpos 1250 -210 -210 169 0", 395], ["viewpos", 12]]
+    async_gl = api == "opengl" and getattr(args, "gl_async_present", False)
+    if async_gl:
+        settings["r_asyncPresent"] = 1
     if api == "webgpu":
         run = bench["browser"]
     else:
@@ -118,6 +130,8 @@ def capture(args, api, folder):
     samples = sum(n for n, _ in rows)
     result = dict(fps=fps, gpu_samples=samples,
                   gpu_ms=sum(n * ms for n, ms in rows)/samples if samples else None)
+    if async_gl:
+        result["async_present"] = async_present_profile(log, args.frames)
     details = pass_profile(log)
     if details:
         result["diagnostic_passes"] = details
@@ -137,6 +151,8 @@ def main():
     parser.add_argument("--out", type=Path, default=bench["BUILD"] / "ral-lighting")
     parser.add_argument("--mid-flame", action="store_true",
                         help="Capture halfway through the 10 Hz flame crossfade instead of at its boundary")
+    parser.add_argument("--gl-async-present", action="store_true",
+                        help="Require a successful Windows OpenGL worker swap for every timed frame")
     parser.add_argument("--compare-only", action="store_true")
     parser.set_defaults(lighting=True, arena1=True, frames=600, vk_split=None,
                         webgpu_fps_limit=0, webgpu_frames_in_flight=2,

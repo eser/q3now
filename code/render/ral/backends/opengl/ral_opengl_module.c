@@ -24,6 +24,10 @@
 #include "tr_public.h"
 #include "tr_screenshot.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 #include <limits.h>
 #include <math.h>
 #include <stdio.h>
@@ -81,6 +85,9 @@ typedef struct {
 	cvar_t *aerialHaze;
 	cvar_t aerialHazeFallback;
 	cvar_t *shaderTimeOverride;
+#ifdef _WIN32
+	cvar_t *asyncPresent;
+#endif
 	cvar_t *gpuSpeeds, *ambientScale, *directedScale;
 	int timingChannel;
 	cvar_t *lightmapBoost;
@@ -651,8 +658,122 @@ static qboolean PublishMaterialRuntimeWorld( const mapFile_t *bsp,
 	return qtrue;
 }
 
+#ifdef _WIN32
+/* WGL allows different threads to draw and swap the same DC after the
+ * drawing thread flushes. Keep the GL context and all SDL calls on the
+ * main thread. The two events hand ownership of one back buffer back
+ * and forth. There is never a queue of frames to present. */
+static struct {
+	HANDLE thread, submit, done;
+	HDC dc;
+	void (APIENTRY *flush)(void);
+	BOOL ok;
+	qboolean timing;
+	LARGE_INTEGER duration;
+	uint64_t swapTicks, waitTicks;
+	unsigned samples;
+	qboolean stopping, pending, disabled;
+} s_present;
+
+static DWORD WINAPI wired_gl_present_thread( LPVOID arg ) {
+	(void)arg;
+	while ( WaitForSingleObject( s_present.submit, INFINITE ) == WAIT_OBJECT_0 ) {
+		if ( s_present.stopping ) break;
+		LARGE_INTEGER start, end;
+		if ( s_present.timing ) QueryPerformanceCounter( &start );
+		s_present.ok = SwapBuffers( s_present.dc );
+		if ( s_present.timing ) {
+			QueryPerformanceCounter( &end );
+			s_present.duration.QuadPart = end.QuadPart - start.QuadPart;
+		}
+		SetEvent( s_present.done );
+	}
+	return 0;
+}
+
+static void wired_gl_join_present( void ) {
+	if ( !s_present.pending ) return;
+	LARGE_INTEGER start, end;
+	if ( s_present.timing ) QueryPerformanceCounter( &start );
+	WaitForSingleObject( s_present.done, INFINITE );
+	s_present.pending = qfalse;
+	if ( !s_present.ok ) {
+		s_present.disabled = qtrue;
+		if ( ri.LogCh && s_module.logChannel >= 0 )
+			ri.LogCh( s_module.logChannel, SEV_WARN, "OpenGL async swap failed, returning to SDL\n" );
+		s_module.imports.GLimp_EndFrame();
+	} else if ( s_present.timing ) {
+		QueryPerformanceCounter( &end );
+		s_present.swapTicks += s_present.duration.QuadPart;
+		s_present.waitTicks += end.QuadPart - start.QuadPart;
+		if ( ++s_present.samples == 200 ) {
+			LARGE_INTEGER hz;
+			QueryPerformanceFrequency( &hz );
+			ri.LogCh( s_module.timingChannel, SEV_DEBUG,
+				"opengl async present v1: frames=200 swap_us=%llu wait_us=%llu\n",
+				(unsigned long long)( s_present.swapTicks * 1000000 / hz.QuadPart ),
+				(unsigned long long)( s_present.waitTicks * 1000000 / hz.QuadPart ) );
+			s_present.samples = s_present.swapTicks = s_present.waitTicks = 0;
+		}
+	} else {
+		s_present.samples = s_present.swapTicks = s_present.waitTicks = 0;
+	}
+}
+
+static void wired_gl_stop_present( void ) {
+	wired_gl_join_present();
+	if ( s_present.thread ) {
+		s_present.stopping = qtrue;
+		SetEvent( s_present.submit );
+		WaitForSingleObject( s_present.thread, INFINITE );
+		CloseHandle( s_present.thread );
+	}
+	if ( s_present.submit ) CloseHandle( s_present.submit );
+	if ( s_present.done ) CloseHandle( s_present.done );
+	memset( &s_present, 0, sizeof( s_present ) );
+}
+
+static qboolean wired_gl_async_swap( void ) {
+	if ( s_present.disabled || !s_module.asyncPresent || s_module.asyncPresent->integer != 1
+			|| !ri.Cvar_VariableIntegerValue || ri.Cvar_VariableIntegerValue( "r_swapInterval" )
+			|| !ri.Cvar_VariableString || strcmp( ri.Cvar_VariableString( "r_drawBuffer" ), "GL_BACK" )
+			|| ( ri.CL_IsMinimized && ri.CL_IsMinimized() ) ) return qfalse;
+	if ( !s_present.thread ) {
+		HMODULE gl = GetModuleHandleA( "opengl32.dll" );
+		HDC (WINAPI *current)(void) = gl ? (HDC (WINAPI *)(void))GetProcAddress( gl, "wglGetCurrentDC" ) : NULL;
+		int (WINAPI *interval)(void) = (int (WINAPI *)(void))ResolveGl( "wglGetSwapIntervalEXT", &s_module );
+		s_present.dc = current && interval && !interval() ? current() : NULL;
+		s_present.flush = (void (APIENTRY *)(void))ResolveGl( "glFlush", &s_module );
+		s_present.submit = CreateEventW( NULL, FALSE, FALSE, NULL );
+		s_present.done = CreateEventW( NULL, FALSE, FALSE, NULL );
+		if ( s_present.dc && s_present.flush && s_present.submit && s_present.done )
+			s_present.thread = CreateThread( NULL, 0, wired_gl_present_thread, NULL, 0, NULL );
+		if ( ri.LogCh && s_module.logChannel >= 0 )
+			ri.LogCh( s_module.logChannel, SEV_INFO, "OpenGL async presentation: %s\n",
+				s_present.thread ? "active" : "unavailable" );
+		if ( !s_present.thread ) {
+			wired_gl_stop_present();
+			s_present.disabled = qtrue;
+			return qfalse;
+		}
+	}
+	s_present.timing = ri.LogCh && s_module.timingChannel >= 0
+		&& s_module.gpuSpeeds && s_module.gpuSpeeds->integer == 1;
+	s_present.flush();
+	if ( !SetEvent( s_present.submit ) ) {
+		s_present.disabled = qtrue;
+		return qfalse;
+	}
+	s_present.pending = qtrue;
+	return qtrue;
+}
+#endif
+
 static void LoadWorld( const mapFile_t *bsp, int worldIndex )
 {
+#ifdef _WIN32
+	wired_gl_join_present();
+#endif
 	s_module.publishedMaterialGeneration = 0;
 	s_module.frontend.computePage = wired_gl_page;
 	s_module.frontend.pageOwner = s_module.product;
@@ -943,6 +1064,11 @@ static void BeginRegistration( glconfig_t *config )
 		}
 	}
 	if ( ri.Cvar_Get ) {
+#ifdef _WIN32
+		s_module.asyncPresent = ri.Cvar_Get( "r_asyncPresent", "0", CVAR_TEMP );
+		if ( s_module.asyncPresent && ri.Cvar_SetDescription ) ri.Cvar_SetDescription( s_module.asyncPresent,
+			"Experimental single-frame WGL presentation worker with VSync off." );
+#endif
 		s_module.gpuSpeeds = ri.Cvar_Get( "r_gpuSpeeds", "0", CVAR_CHEAT );
 		s_module.ambientScale = ri.Cvar_Get( "r_ambientScale", "0.6", CVAR_CHEAT );
 		s_module.directedScale = ri.Cvar_Get( "r_directedScale", "1", CVAR_CHEAT );
@@ -1092,6 +1218,11 @@ static void BeginFrame( stereoFrame_t stereo )
 
 static void EndFrame( int *frontEndMsec, int *backEndMsec )
 {
+#ifdef _WIN32
+	/* Frontend submission records CPU data only. Acquire the back buffer
+	 * before the first draw, including when switching back to SDL. */
+	wired_gl_join_present();
+#endif
 	ralOpenGlModuleFrameReceipt_t  receipt;
 	ralDisplayVisibilityPlan_t visibility;
 	ralExposureSettings_t exposure;
@@ -1162,6 +1293,10 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		s_module.imports.LogCh( s_module.timingChannel, SEV_DEBUG,
 			"opengl gpu timeline v1: frames=200 execution_ns=%llu\n", (unsigned long long)block );
 	receipt.atmosphere = receipt.product.atmosphere;
+#ifdef _WIN32
+	const qboolean asyncEligible = receipt.frontend.sceneRendered && receipt.frontend.worldLoaded
+		&& !s_module.screenshotPending;
+#endif
 	if ( !CompleteScreenshot() ) {
 		s_module.frameOpen				= qfalse;
 		s_module.currentFrameGeneration = 0u;
@@ -1173,7 +1308,10 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 		s_module.imports.FrameStage( 0, WIRED_FRAME_PRESENT_REQUESTED );
 	}
 	wired_gl_frame_mark( s_module.product );
-	s_module.imports.GLimp_EndFrame();
+#ifdef _WIN32
+	if ( !asyncEligible || !wired_gl_async_swap() )
+#endif
+		s_module.imports.GLimp_EndFrame();
 	receipt.presentedFrames			= ++s_module.presentedFrames;
 	receipt.core					= s_module.coreReceipt;
 	receipt.ready					= qtrue;
@@ -1224,6 +1362,9 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec )
 
 static void Shutdown( refShutdownCode_t code )
 {
+#ifdef _WIN32
+	wired_gl_stop_present();
+#endif
 	wired_light_editor_detach( &s_module.frontend );
 	if ( !s_module.loaded )
 		return;
@@ -1645,6 +1786,9 @@ static void PresentationChanged( const refPresentationChange_t *change )
 {
 	if ( !change || !s_module.product )
 		return;
+#ifdef _WIN32
+	wired_gl_stop_present();
+#endif
 	if ( change->logicalWidth > 0 && change->logicalHeight > 0 &&
 		 !RalOpenGl_ProductSetOutputExtent( s_module.product, (uint32_t)change->logicalWidth,
 											(uint32_t)change->logicalHeight ) )
