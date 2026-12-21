@@ -3,6 +3,7 @@
 #pragma once
 
 #include "render_submission_world.h"
+#include "render_submission_model.h"
 #include <math.h>
 
 // The box corner furthest along the inward plane normal is sufficient
@@ -32,6 +33,38 @@ static inline void wired_world_clip_planes( wiredWorldPlane_t planes[4],
 			planes[i].normal[j] = forward[j] * ( 1.0f + margin ) + scale * axis[j];
 		planes[i].length = sqrtf( DotProduct( planes[i].normal, planes[i].normal ) );
 	}
+}
+
+/* Reject only if every vertex of both MD3 poses is outside the same
+ * jittered side plane. Interpolation stays in their convex hull. This
+ * applies to the primary colour and motion passes, never shadow casters. */
+static inline qboolean wired_md3_outside( const wiredWorldPlane_t planes[4],
+		const float eye[3], const refEntity_t *entity, const renderModelSnapshot_t *model ) {
+	if ( model->format != RENDER_MODEL_MD3 || !model->positions || !model->vertexCount
+			|| (uint32_t)entity->frame >= model->frameCount || (uint32_t)entity->oldframe >= model->frameCount
+			|| !(entity->backlerp >= 0 && entity->backlerp <= 1)
+			|| (entity->renderfx & (RF_FIRST_PERSON | RF_DEPTHHACK)) )
+		return qfalse;
+	const int poses = entity->backlerp && entity->frame != entity->oldframe ? 2 : 1;
+	for ( unsigned i = 0; i < 4; ++i ) {
+		vec3_t axis, delta;
+		VectorSubtract( entity->origin, eye, delta );
+		for ( int j = 0; j < 3; ++j ) axis[j] = DotProduct( planes[i].normal, entity->axis[j] );
+		const float margin = DotProduct( planes[i].normal, delta ) + 0.125f * planes[i].length;
+		qboolean outside = qtrue;
+		for ( int pose = 0; pose < poses && outside; ++pose ) {
+			const unsigned frame = pose ? entity->oldframe : entity->frame;
+			const float *v = model->positions + (size_t)frame * model->vertexCount * 3;
+			for ( uint32_t j = 0; j < model->vertexCount; ++j, v += 3 ) {
+				if ( !(DotProduct( axis, v ) < -margin) ) {
+					outside = qfalse;
+					break;
+				}
+			}
+		}
+		if ( outside ) return qtrue;
+	}
+	return qfalse;
 }
 
 // Main view only. Shadow casters and cube captures use independent views.

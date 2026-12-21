@@ -945,49 +945,19 @@ static qboolean EntityBatchWritesMotion( const renderSubmissionState_t *frontend
  * Both authored UI colours and legacy grid bytes need this transfer. */
 static const float wired_gl_vertex_srgb[4] = { 0, 0, 0, -1 };
 
-static qboolean DrawModelEntity( const worldDispatch_t *gl,
-		glName_t uniformBuffer, glName_t materialUniformBuffer,
-		productDrawUniforms_t *uniforms,
-		const renderSubmissionState_t *frontend, const glName_t *textures,
-		const renderEntityCommand_t *command, const entityMotionState_t *motion, uint32_t phase,
-		qboolean twoSided, uint32_t *outIndices, uint32_t *outDraws ) {
-	renderModelSnapshot_t model;
-	effectVertex_t *vertices = NULL;
-	uint32_t frame, oldFrame;
-	float backlerp;
-	qboolean ok = qfalse;
-	if ( !RenderSubmission_ModelSnapshot( frontend, command->entity.hModel, &model )
-			|| !model.ready || !model.vertexCount || !model.indexCount
-			|| !model.positions || !model.normals || !model.texCoords || !model.indices
-			|| !model.batches || !model.frameCount ) return qfalse;
-	frame = command->entity.frame < 0 ? 0u : (uint32_t)command->entity.frame;
-	oldFrame = command->entity.oldframe < 0 ? 0u : (uint32_t)command->entity.oldframe;
-	if ( frame >= model.frameCount || oldFrame >= model.frameCount ) return qfalse;
-	backlerp = command->entity.backlerp;
-	if ( backlerp < 0.0f || backlerp > 1.0f ) return qfalse;
-	{
-		qboolean any = qfalse;
-		for ( uint32_t i = 0u; i < model.batchCount && !any; ++i ) {
-			if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
-			const modelBatchRaster_t raster = ModelBatchRaster( frontend,
-				RenderSubmission_EntityBatchMaterial( frontend, command, &model.batches[i] ), wired_iqm_paint( &model, &command->entity ) );
-			any = raster.visible && RasterPhase( raster.alphaMode ) == phase ? qtrue : qfalse;
-		}
-		if ( !any ) return qtrue;   /* nothing of this entity in this phase: no geometry */
-	}
-	const qboolean grid = command->legacyLightGrid && model.format == RENDER_MODEL_MD3;
-	vertices = calloc( model.vertexCount, sizeof( *vertices ) );
-	if ( !vertices ) return qfalse;
-	for ( uint32_t i = 0u; i < model.vertexCount; ++i ) {
+static effectVertex_t *wired_gl_model_vertices( const renderModelSnapshot_t *model, const renderEntityCommand_t *command, qboolean grid ) {
+	effectVertex_t *vertices = calloc( model->vertexCount, sizeof( *vertices ) );
+	if ( !vertices ) return NULL;
+	for ( uint32_t i = 0u; i < model->vertexCount; ++i ) {
 		float local[3], localNormal[3];
-		wired_model_lerp( &model, frame, oldFrame, backlerp, i, local, localNormal );
+		wired_model_lerp( model, command->entity.frame, command->entity.oldframe, command->entity.backlerp, i, local, localNormal );
 		EntityTransform( &command->entity, local, vertices[i].position );
 		EntityTransformNormal( &command->entity, localNormal, vertices[i].normal );
-		memcpy( vertices[i].texCoord, model.texCoords + (size_t)i * 2u,
+		memcpy( vertices[i].texCoord, model->texCoords + (size_t)i * 2u,
 			sizeof( vertices[i].texCoord ) );
 		/* Model vertices carry the model's own colours (white when it has none), as on Metal; the entity colour is a stage
 		 * generator input, applied per batch below. */
-		if ( model.colors ) memcpy( vertices[i].color, model.colors[i].rgba, sizeof( vertices[i].color ) );
+		if ( model->colors ) memcpy( vertices[i].color, model->colors[i].rgba, sizeof( vertices[i].color ) );
 		else memset( vertices[i].color, 255, sizeof( vertices[i].color ) );
 		if ( grid ) {
 			/* Match the legacy vertex calculation: backfaces retain ambient.
@@ -1001,6 +971,64 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 				vertices[i].color[c] = (byte)(255 * fminf( 1, fmaxf( 0, value ) ));
 			}
 		}
+	}
+	return vertices;
+}
+
+typedef struct {
+	effectVertex_t *vertices;
+	unsigned phases;
+} wired_gl_model_pass_t;
+
+typedef struct {
+	wiredWorldPlane_t planes[4];
+	wired_gl_model_pass_t *passes;
+	uint32_t culledDraws, culledIndices, retained;
+} wired_gl_model_view_t;
+
+static qboolean DrawModelEntity( const worldDispatch_t *gl,
+		glName_t uniformBuffer, glName_t materialUniformBuffer,
+		productDrawUniforms_t *uniforms,
+		const renderSubmissionState_t *frontend, const glName_t *textures,
+		const renderEntityCommand_t *command, const entityMotionState_t *motion, uint32_t phase,
+		qboolean twoSided, wired_gl_model_view_t *view, uint32_t *outIndices, uint32_t *outDraws ) {
+	renderModelSnapshot_t model;
+	wired_gl_model_pass_t localPass = { 0 };
+	wired_gl_model_pass_t *pass = view ? &view->passes[command - frontend->entities] : &localPass;
+	if ( view && phase && !(pass->phases & 2u) ) return qtrue;
+	qboolean ok = qfalse;
+	if ( !RenderSubmission_ModelSnapshot( frontend, command->entity.hModel, &model )
+			|| !model.ready || !model.vertexCount || !model.indexCount
+			|| !model.positions || !model.normals || !model.texCoords || !model.indices
+			|| !model.batches || !model.frameCount ) return qfalse;
+	if ( (uint32_t)command->entity.frame >= model.frameCount ||
+			(uint32_t)command->entity.oldframe >= model.frameCount ||
+			!(command->entity.backlerp >= 0.0f && command->entity.backlerp <= 1.0f) ) return qfalse;
+	if ( !view || !phase ) {
+		const qboolean culled = view && wired_md3_outside( view->planes,
+			uniforms->viewOriginDrawSpace, &command->entity, &model );
+		for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
+			if ( !wired_model_surface_selected( &model, &command->entity, i ) ) continue;
+			const modelBatchRaster_t raster = ModelBatchRaster( frontend,
+				RenderSubmission_EntityBatchMaterial( frontend, command, &model.batches[i] ), wired_iqm_paint( &model, &command->entity ) );
+			if ( !raster.visible ) continue;
+			if ( culled ) {
+				view->culledDraws++;
+				view->culledIndices += model.batches[i].indexCount;
+			} else pass->phases |= 1u << RasterPhase( raster.alphaMode );
+		}
+		if ( !(pass->phases & (1u << phase)) ) return qtrue;
+	}
+	const qboolean grid = command->legacyLightGrid && model.format == RENDER_MODEL_MD3;
+	effectVertex_t *vertices = pass->vertices;
+	if ( !vertices ) vertices = wired_gl_model_vertices( &model, command, grid );
+	if ( !vertices ) return qfalse;
+	/* Bound retained storage even for scenes containing many large meshes.
+	 * Rebuild from the same sealed command when the budget is exhausted. */
+	if ( view && !phase && ((pass->phases & 2u) || (motion && motion->hasPrevious))
+			&& model.vertexCount <= 16384u - view->retained ) {
+		pass->vertices = vertices;
+		view->retained += model.vertexCount;
 	}
 	if ( !TransientCreate( gl, vertices, model.vertexCount, model.indices,
 		model.indexCount, gl->entities ) ) goto cleanup;
@@ -1046,7 +1074,7 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 	}
 	ok = qtrue;
 cleanup:
-	free( vertices );
+	if ( !pass->vertices ) free( vertices );
 	return ok;
 }
 
@@ -1091,7 +1119,8 @@ typedef struct {
  * Program). The current position is the one DrawModelEntity drew; the previous one is the model at its previous animation frame
  * under its previous transform. */
 static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmissionState_t *frontend,
-		const renderEntityCommand_t *command, const entityMotionState_t *motion, uint32_t *outDraws ) {
+		const renderEntityCommand_t *command, const entityMotionState_t *motion,
+		const effectVertex_t *current, uint32_t *outDraws ) {
 	renderModelSnapshot_t model;
 	motionVertex_t *vertices;
 	transientGeometry_t *stream = gl->motion;
@@ -1116,8 +1145,11 @@ static qboolean DrawEntityMotion( const worldDispatch_t *gl, const renderSubmiss
 	if ( !vertices ) return qfalse;
 	for ( uint32_t i = 0u; i < model.vertexCount; ++i ) {
 		float local[3];
-		wired_model_lerp( &model, frame, oldFrame, command->entity.backlerp, i, local, NULL );
-		EntityTransform( &command->entity, local, vertices[i].current );
+		if ( current ) VectorCopy( current[i].position, vertices[i].current );
+		else {
+			wired_model_lerp( &model, frame, oldFrame, command->entity.backlerp, i, local, NULL );
+			EntityTransform( &command->entity, local, vertices[i].current );
+		}
 		wired_model_lerp( &model, (uint32_t)previousPose->frame, (uint32_t)previousPose->oldframe,
 			previousPose->backlerp, i, local, NULL );
 		for ( uint32_t axis = 0u; axis < 3u; ++axis )
@@ -1340,6 +1372,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	ralOpenGlWorldReceipt_t receipt = { 0 };
 	renderWorldSnapshot_t world = { 0 };
 	uint32_t culledWorld = 0;
+	wired_gl_model_view_t modelView = { 0 };
 	qboolean entityTwoSided = qfalse;
 	const renderDistantWorldSubmission_t *distant = info
 		? info->distantWorld : NULL;
@@ -1776,6 +1809,8 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			&& ( !ApplyWorldView( &uniforms, &world )
 				|| !ApplyAtmosphere( &uniforms, frontend, info ) ) ) goto cleanup;
 	JitterWorldView( &uniforms, info->jitterNdc );
+	wired_world_clip_planes( modelView.planes, uniforms.viewForward, uniforms.viewLeft,
+		uniforms.viewUp, uniforms.projectionLightmap, NULL );
 	wired_gl_world_state_t worldState = { 0 };
 	gl.worldState = &worldState;
 	if ( distant ) {
@@ -1832,16 +1867,13 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 					( b->alphaMode != RENDER_ALPHA_OPAQUE && b->alphaMode != RENDER_ALPHA_MASK ) ) break;
 			++opaqueEnd;
 		}
-		wiredWorldPlane_t planes[4];
-		wired_world_clip_planes( planes, uniforms.viewForward, uniforms.viewLeft,
-			uniforms.viewUp, uniforms.projectionLightmap, NULL );
 		const uint32_t ranges[][2] = { { skyEnd, opaqueEnd }, { 0, skyEnd }, { opaqueEnd, world.batchCount } };
 		for ( unsigned pass = 0; pass < 3; ++pass ) {
 			const qboolean deferredSky = pass == 1 && opaqueEnd > skyEnd;
 			if ( deferredSky ) gl.DepthRange( 1.0, 1.0 );
 			for ( uint32_t i = ranges[pass][0]; i < ranges[pass][1]; ++i ) {
 				const renderWorldBatch_t *batch = &world.batches[i];
-				if ( !wired_world_batch_visible( planes, world.viewOrigin, batch ) ) {
+				if ( !wired_world_batch_visible( modelView.planes, world.viewOrigin, batch ) ) {
 					++culledWorld;
 					continue;
 				}
@@ -1982,6 +2014,10 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	}
 	const qboolean preview = entityTwoSided && entityCount && uiCount && world.viewportWidth
 		&& world.viewportHeight && world.uiPrimitiveInsertionIndex <= uiCount ? qtrue : qfalse;
+	if ( entityCount && world.batchCount && !preview ) {
+		modelView.passes = calloc( entityCount, sizeof( *modelView.passes ) );
+		if ( !modelView.passes ) goto cleanup;
+	}
 	if ( entityCount && info->coverageActive && info->entityMotionActive ) {
 		entityMotionStates = calloc( entityCount, sizeof( *entityMotionStates ) );
 		if ( !entityMotionStates ) goto cleanup;
@@ -2002,8 +2038,9 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			gl.ColorMaski( 1u, 0u, 1u, 1u, 1u );
 			UploadProductDraw( &gl, uniformBuffer, &uniforms );
 			for ( uint32_t m = 0u; m < entityCount; ++m ) {
-				if ( !entityMotionStates[m].hasPrevious ) continue;
-				if ( !DrawEntityMotion( &gl, frontend, &entities[m], &entityMotionStates[m], &receipt.entityMotionDraws ) )
+				if ( !entityMotionStates[m].hasPrevious || (modelView.passes && !(modelView.passes[m].phases & 1u)) ) continue;
+				if ( !DrawEntityMotion( &gl, frontend, &entities[m], &entityMotionStates[m],
+					modelView.passes ? modelView.passes[m].vertices : NULL, &receipt.entityMotionDraws ) )
 					goto cleanup;
 			}
 			gl.ColorMaski( 0u, 1u, 1u, 1u, 1u );
@@ -2017,7 +2054,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			if ( !DrawModelEntity( &gl, uniformBuffer, materialUniformBuffer,
 				&uniforms, frontend, textures,
 				&entities[i], entityMotionStates ? &entityMotionStates[i] : NULL, phase,
-				entityTwoSided,
+				entityTwoSided, modelView.passes ? &modelView : NULL,
 				&receipt.entityIndexCount, &receipt.entityDrawCount ) ) goto cleanup;
 			if ( phase == 0u ) receipt.modelEntityCount++;
 		} else if ( phase == 1u ) {
@@ -2098,7 +2135,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 				if ( entities[j].entity.reType != RT_MODEL || !RalOpenGl_EntityInPrimaryView( &entities[j].entity ) ) continue;
 				const uint32_t before = receipt.entityDrawCount;
 				if ( !DrawModelEntity( &gl, uniformBuffer, materialUniformBuffer, &view, frontend, textures,
-						&entities[j], NULL, phase, qtrue, &receipt.entityIndexCount, &receipt.entityDrawCount ) ) goto cleanup;
+						&entities[j], NULL, phase, qtrue, NULL, &receipt.entityIndexCount, &receipt.entityDrawCount ) ) goto cleanup;
 				if ( !phase ) {
 					receipt.modelEntityCount++;
 					if ( entities[j].hasTemporal ) receipt.temporalEntityCount++;
@@ -2222,8 +2259,8 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			|| receipt.temporalEntityCount != plan->loweredTemporalEntityCount
 			|| receipt.localIrradianceEntityCount
 				!= plan->loweredLocalIrradianceEntityCount
-			|| receipt.entityIndexCount != plan->loweredEntityIndexCount
-			|| receipt.entityDrawCount != plan->loweredEntityBatchCount
+			|| receipt.entityIndexCount + modelView.culledIndices != plan->loweredEntityIndexCount
+			|| receipt.entityDrawCount + modelView.culledDraws != plan->loweredEntityBatchCount
 			|| receipt.uiPrimitiveCount != plan->loweredUiPrimitiveCount
 			|| receipt.texturedUiPrimitiveCount != plan->texturedUiPrimitiveCount
 			|| receipt.msdfUiPrimitiveCount != plan->msdfUiPrimitiveCount
@@ -2239,6 +2276,10 @@ cleanup:
 	TransientDestroy( &gl, &uiGeometry );
 	TransientDestroy( &gl, &entitiesGeometry );
 	TransientDestroy( &gl, &motionGeometry );
+	if ( modelView.passes ) {
+		for ( uint32_t i = 0; i < entityCount; ++i ) free( modelView.passes[i].vertices );
+		free( modelView.passes );
+	}
 	free( entityMotionStates );
 	if ( materialUniformBuffer ) gl.DeleteBuffers( 1, &materialUniformBuffer );
 	if ( uniformBuffer ) gl.DeleteBuffers( 1, &uniformBuffer );

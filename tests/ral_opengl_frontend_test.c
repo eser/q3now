@@ -5,6 +5,7 @@
 #include "ral_opengl_lighting.h"
 #include "ral_opengl_world.h"
 #include "ral_opengl_shadow_atlas.h"
+#include "render_world_visibility.h"
 #include "ral_opengl_product.h"
 #include "ral_bloom_chain.h"
 #include "ral_lighting_product.h"
@@ -1041,6 +1042,39 @@ static float ShadowSmoothStep(float lo, float hi, float x) {
 #include "../code/render/ral/core/ral_csm.glsl"
 #undef smoothstep
 
+static int CheckModelVisibility(void) {
+	const vec3_t eye = { 0 }, forward = { 1, 0, 0 }, left = { 0, 1, 0 }, up = { 0, 0, 1 };
+	const float projection[] = { 1, 1 };
+	const float positions[] = { 0,0,0, 0,1,1, 0,-4,0, 0,1,1 };
+	wiredWorldPlane_t planes[4];
+	renderModelSnapshot_t model = { 0 };
+	refEntity_t entity = { 0 };
+	model.format = RENDER_MODEL_MD3;
+	model.vertexCount = model.frameCount = 2;
+	model.positions = positions;
+	entity.axis[0][0] = entity.axis[1][1] = entity.axis[2][2] = 1;
+	entity.origin[0] = 10;
+	entity.origin[1] = 12;
+	entity.oldframe = 1;
+	wired_world_clip_planes( planes, forward, left, up, projection, NULL );
+	CHECK(wired_md3_outside(planes, eye, &entity, &model));
+	entity.backlerp = 0.75f;
+	CHECK(!wired_md3_outside(planes, eye, &entity, &model));
+	entity.backlerp = 0;
+	entity.axis[1][1] = -3;
+	CHECK(!wired_md3_outside(planes, eye, &entity, &model));
+	entity.axis[1][1] = 1;
+	entity.origin[1] = 10.1f;
+	CHECK(!wired_md3_outside(planes, eye, &entity, &model));
+	entity.origin[1] = 12;
+	entity.renderfx = RF_FIRST_PERSON;
+	CHECK(!wired_md3_outside(planes, eye, &entity, &model));
+	entity.renderfx = 0;
+	model.format = RENDER_MODEL_IQM;
+	CHECK(!wired_md3_outside(planes, eye, &entity, &model));
+	return 0;
+}
+
 static int CheckShadowPolicy(void) {
 	// No static lighting on vertex-lit props or additive flame layers.
 	CHECK(!wired_csm_receiver(0));
@@ -1283,6 +1317,7 @@ static int CheckBloomChain(void) {
 int main( void ) {
     CHECK(CheckShadowFixture() == 0);
     CHECK(CheckShadowPolicy() == 0);
+    CHECK(CheckModelVisibility() == 0);
     CHECK(CheckHdrPolicy() == 0);
     CHECK(CheckBloomChain() == 0);
 	/* Keep the large world, effect pools and frame receipts off the test stack. */
