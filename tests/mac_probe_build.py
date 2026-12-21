@@ -19,6 +19,27 @@ def edit(source, before, after):
 
 
 def instrument(name, src):
+    if name == "common.c":
+        # Keep startup initialization intact. Only the probe binary skips
+        # subsequent level resets. Record outstanding temporary allocations.
+        decl = "static void Com_Meminfo_f( void ) {"
+        src = edit(src, decl, "size_t wired_probe_cm_bytes;\n" + decl)
+        src = edit(src, "void Hunk_ClearLevel( void ) {", r"""void Hunk_ClearLevel( void ) {
+    if ( hunk_permanent ) {
+        Com_Log( SEV_INFO, LOG_CH(ch_system), "probe skipped level clear lowTemp=%d highTemp=%d\n",
+            hunk_low.temp - hunk_low.permanent, hunk_high.temp - hunk_high.permanent );
+        return;
+    }""")
+        marker = 'Com_Log( SEV_INFO, LOG_CH(ch_system), "%8i total hunk in use'
+        return edit(src, marker, r"""Com_Log( SEV_INFO, LOG_CH(ch_system), "probe server CM bytes=%u\n", (unsigned)wired_probe_cm_bytes );
+    """ + marker)
+    if name == "cm_load.c":
+        marker = "void *ptr = world->alloc( world->owner, size );"
+        return edit(src, marker, marker + """
+    if ( world == &cm_serverWorld ) {
+        extern size_t wired_probe_cm_bytes;
+        wired_probe_cm_bytes += PAD( size, 64 );
+    }""")
     if name == "cl_cgame.c":
         marker = "case CG_CM_TRANSFORMEDBOXTRACE: {"
         before, after = src.split(marker)
@@ -279,6 +300,8 @@ def build():
         if target == "wired.arm64":
             if os.getenv("WIRED_TEST_COLLISION") == "1":
                 files.append("cl_cgame.c")
+            if os.getenv("WIRED_TEST_NO_LEVEL_CLEAR") == "1":
+                files.extend(["common.c", "cm_load.c"])
             sdl = shlex.split(next(c for c in lines if c.endswith("/sdl_input.c")))
             includes = [arg for arg in sdl if arg.startswith("-I")]
         for name in files:

@@ -28,7 +28,7 @@ def read(root):
     return rows
 
 
-def rotation(root):
+def rotation(root, no_level_clear=False):
     rows = read(root)
     messages = [msg for _, msg in rows]
     require(sum(msg.startswith("vm/gamecl.aot loaded as WASM AOT ") for msg in messages) == 1,
@@ -37,6 +37,17 @@ def rotation(root):
     require(len(starts) == 101, f"expected cold load and 100 changes, found {len(starts)} loads")
     identity = messages[starts[0]]
     require("slot=0 reused=0 " in identity and "hooks=3 " in identity, identity)
+    skipped = [m for m in messages if m.startswith("probe skipped level clear")]
+    if no_level_clear:
+        require(len(skipped) >= len(starts), "missing level clear bypass evidence")
+        require(all(m.endswith("lowTemp=0 highTemp=0") for m in skipped),
+                "outstanding temporary allocations during level change")
+    else:
+        require(not skipped, "use --no-level-clear with a bypass probe")
+    drift = []
+    cm_total = 0
+    cm_sizes = {}
+    history = []
     samples = {}
     signatures = {}
     for i, (begin, end) in enumerate(zip(starts, starts[1:] + [len(messages)])):
@@ -53,6 +64,16 @@ def rotation(root):
         require(a == f"maps/{name}.bsp" and b == f"maps/{sibling}.bsp" and first != second
                 and signatures.setdefault(a, first) == first and signatures.setdefault(b, second) == second,
                 f"wrong collision signature at {i}")
+        if no_level_clear:
+            before = messages[starts[i-1] if i else 0:begin]
+            require(any(m.startswith("probe skipped level clear") for m in before),
+                    f"missing bypass marker before load {i}")
+            counter = [int(m.split("=")[1]) for m in block if m.startswith("probe server CM bytes=")]
+            require(len(counter) == 1, f"missing CM allocation counter at {i}")
+            allocated = counter[0] - cm_total
+            require(allocated > 0 and cm_sizes.setdefault(name, allocated) == allocated,
+                    f"unexpected server CM allocation at {i}: {allocated}")
+            cm_total = counter[0]
         sample = {}
         for key in ("low permanent", "high permanent", "total hunk in use"):
             values = [int(m.split()[0]) for m in block if m.endswith(" " + key)]
@@ -62,7 +83,20 @@ def rotation(root):
             values = [int(m.split()[2][:-1]) for m in block if re.match(rf"^{key}\s+\d+K\s+\d+K ", m)]
             require(len(values) == 1, f"{key} at load {i}: {values}")
             sample[key] = values[0]
-        require(samples.setdefault(name, sample) == sample, f"memory drift at {i}: {sample} vs {samples[name]}")
+        if no_level_clear:
+            # meminfo truncates arena usage to whole KiB.
+            require((sample["Level:server"] + 1) * 1024 > allocated,
+                    f"server Level cannot contain CM at {i}")
+        history.append(sample["total hunk in use"])
+        baseline = samples.setdefault(name, sample)
+        if baseline != sample:
+            drift.append((i, name, {k: v - baseline[k] for k, v in sample.items() if baseline[k] != v}))
+    if no_level_clear:
+        print(f"{len(skipped)} resets skipped, 0 outstanding temp bytes, 101 VM and CM checks passed")
+        print(f"Server CM bytes per load {cm_sizes}, cumulative {cm_total}, peak hunk {max(history)}")
+        require(not any(history), "expected zero permanent hunk usage throughout rotation")
+    if drift:
+        raise ValueError(f"Memory drift on {len(drift)} revisits. First {drift[0]}, last {drift[-1]}")
     print("PASS 100 transitions", samples, signatures)
 
 
@@ -101,17 +135,21 @@ def run(client, cases):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenario", choices=["pair", "same-map", "rotation"])
+    parser.add_argument("--no-level-clear", action="store_true",
+                        help="require WIRED_TEST_NO_LEVEL_CLEAR=1 build evidence, still fail on growth")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--client", type=Path)
     source.add_argument("--replay", type=Path, nargs="+")
     args = parser.parse_args()
+    if args.no_level_clear and args.scenario != "rotation":
+        parser.error("--no-level-clear requires rotation")
     cases = ["rotation"] if args.scenario == "rotation" else ["arena7", "arena1"]
     if args.scenario == "same-map":
         cases = ["arena1-peer", "arena1"]
     roots = args.replay or run(args.client, cases)
     require(len(roots) == len(cases), "provide one root per case")
     if args.scenario == "rotation":
-        rotation(roots[0])
+        rotation(roots[0], args.no_level_clear)
     else:
         require(roots[0].resolve() != roots[1].resolve(), "shared client home")
         intervals = [graphical(root, case.removesuffix("-peer")) for root, case in zip(roots, cases)]

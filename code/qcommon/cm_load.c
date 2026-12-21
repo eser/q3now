@@ -54,9 +54,20 @@ cmWorld_t *CM_BindWorld( cmWorld_t *world ) {
 	return previous;
 }
 
+void wired_cm_set_server_allocator( void *owner, cmAlloc_t alloc ) {
+	cm_serverWorld.owner = owner;
+	cm_serverWorld.alloc = alloc;
+}
+
 void *CM_WorldAlloc( size_t size ) {
-	if ( !cm_boundWorld ) return Hunk_Alloc( size, h_high );
-	void *ptr = cm_boundWorld->alloc( cm_boundWorld->owner, size );
+	cmWorld_t *world = CM_CurrentWorld();
+	if ( !world->alloc ) {
+		Com_Terminate( TERM_UNRECOVERABLE, "CM_WorldAlloc: missing level owner" );
+	}
+	/* Empty BSP arrays still serve as offset bases for submodel indexes.
+	 * Arena_Alloc returns NULL for zero bytes. */
+	if ( !size ) size = sizeof( int );
+	void *ptr = world->alloc( world->owner, size );
 	memset( ptr, 0, size );
 	return ptr;
 }
@@ -1181,6 +1192,9 @@ void CM_ClearMap( void ) {
 
 	CMQ1_FreeData();
 	memset( &cm, 0, sizeof( cm ) );
+	memset( &box_model, 0, sizeof( box_model ) );
+	box_planes = NULL;
+	box_brush = NULL;
 	CM_ClearLevelPatches();
 	CM_ClearTriangleSoups();
 

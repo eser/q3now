@@ -10,7 +10,7 @@
 #   and headless binaries share the SAME object code for it — qcommon_engine_shared
 #   (CMakeLists.txt:245-249) is injected byte-identically into both (:2872, :2903),
 #   and the transition's zone work is unguarded:
-#     code/server/sv_init.c:434-435  Hunk_ClearLevel(); CM_ClearMap();  (no #ifndef HEADLESS)
+#     code/server/sv_init.c  CM_ClearMap(); Level_Reset(); Hunk_ClearLevel();  (no #ifndef HEADLESS)
 #     code/server/sv_init.c:531      CM_LoadMap()                       (unconditional)
 #     code/server/sv_init.c:115,344,371,1116  the Z_Free() call sites
 #   FEAT_HEADLESS_RENDERER is 0 (code/qcommon/q_feats.h:95), so no renderer is
@@ -732,6 +732,12 @@ for archive in "$CONTENT_ROOT/base/"*.sw3z "$CONTENT_ROOT/base/"*.pk3; do
 done
 [ "$CONTENT_ARCHIVES" -gt 0 ] || { echo "SKIP: no launcher content archives under $CONTENT_ROOT/base"; exit 77; }
 cp "$PACK/base/pax21.sw3z" "$HOME_DIR/base/pax21.sw3z"
+# Development builds may ship the server VM separately from pax21.
+# Both FS roots point at the scratch tree, so the build directory is invisible.
+if [ -f "$PACK/base/vm/gamesv.wasm" ]; then
+    mkdir -p "$HOME_DIR/base/vm"
+    cp "$PACK/base/vm/gamesv.wasm" "$HOME_DIR/base/vm/gamesv.wasm"
+fi
 
 if [ "$FLAG_INVENTORY" = 1 ]; then
     shift || true

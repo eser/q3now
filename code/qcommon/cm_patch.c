@@ -1865,7 +1865,7 @@ static int CM_GenerateBoundaryForPoints( int surfacePlaneNum, float *p1, float *
 CM_PatchCollideFromTriangleSoup
 
 Core worker: turns a triangle list into facets, borders, bevels, then copies
-planes/facets into the provided patchCollide_t using Hunk_Alloc.
+planes/facets into the provided patchCollide_t using CM_WorldAlloc.
 ==================
 */
 static void CM_PatchCollideFromTriangleSoup( int numTriangles, vec3_t *vertexes, int *indexes, patchCollide_t *pf ) {
@@ -1927,7 +1927,7 @@ CM_GenerateTriangleSoupCollide
 Creates an internal structure that will be used to perform collision detection
 against an arbitrary triangle mesh. Each triangle is turned into a single
 facet with three edge borders plus bevels, and the resulting patchCollide_t
-is allocated from the high hunk.
+is allocated from the owning collision world's Level arena.
 
 Intended for dynamic meshes (e.g. IQM models) that are registered at runtime
 but still need full sv_world / cm_trace collision support. The returned

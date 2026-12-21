@@ -7,6 +7,7 @@
 
 typedef struct cmWorld_s cmWorld_t;
 typedef void *(*cmAlloc_t)( void *owner, size_t bytes );
+void wired_cm_set_server_allocator( void *owner, cmAlloc_t alloc );
 void CM_PublishMapProfile( int bspVersion );
 cmWorld_t *CM_CreateWorld( void *owner, cmAlloc_t alloc );
 // Bind only around synchronous CM calls. NULL selects the server world.

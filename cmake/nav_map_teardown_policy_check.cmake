@@ -6,19 +6,32 @@ if(NOT DEFINED ROOT)
 endif()
 
 file(READ "${ROOT}/code/server/sv_init.c" SOURCE)
-string(FIND "${SOURCE}" "Nav_UnloadMap();" UNLOAD_POS)
-string(FIND "${SOURCE}" "Hunk_ClearLevel();" HUNK_POS)
-string(FIND "${SOURCE}" "CM_ClearMap();" COLLISION_POS)
 
-if(UNLOAD_POS EQUAL -1)
-	message(FATAL_ERROR "map teardown must join/unload nav before invalidating level memory")
-endif()
-if(HUNK_POS EQUAL -1 OR COLLISION_POS EQUAL -1)
-	message(FATAL_ERROR "map teardown invalidation anchors are missing")
-endif()
-if(NOT UNLOAD_POS LESS HUNK_POS OR NOT HUNK_POS LESS COLLISION_POS)
-	message(FATAL_ERROR
-		"unsafe map teardown order: expected Nav_UnloadMap < Hunk_ClearLevel < CM_ClearMap")
-endif()
+# Scope each check to its own function. Both paths release the same CM.
+function(check_teardown signature)
+	string(FIND "${SOURCE}" "${signature}" start)
+	if(start EQUAL -1)
+		message(FATAL_ERROR "Missing ${signature}")
+	endif()
+	string(SUBSTRING "${SOURCE}" ${start} -1 body)
+	string(FIND "${body}" "\n}" end)
+	string(SUBSTRING "${body}" 0 ${end} body)
+	set(previous -1)
+	foreach(call IN LISTS ARGN)
+		string(FIND "${body}" "${call}" pos)
+		if(pos LESS_EQUAL previous)
+			message(FATAL_ERROR "${signature} missing or out-of-order call to ${call}")
+		endif()
+		set(previous ${pos})
+	endforeach()
+endfunction()
+
+check_teardown("void SV_SpawnServer_Tick( void ) {"
+	"Nav_UnloadMap()" "SV_ShutdownGameLevel()" "CL_ShutdownLevel()"
+	"CM_ClearMap()" "Level_Reset( &svs.memory )" "Hunk_ClearLevel()")
+check_teardown("void SV_Shutdown( const char *finalmsg ) {"
+	"CM_BindWorld( NULL )" "Nav_Shutdown()" "SV_ShutdownGameProgs()" "UserVM_Shutdown()"
+	"CM_ClearMap()" "wired_cm_set_server_allocator( NULL, NULL )"
+	"AppMemory_Destroy( &svs.memory )")
 
 message(STATUS "nav map teardown source policy: PASS")

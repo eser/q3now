@@ -47,7 +47,7 @@ WIRED_CGAME_MODE and --analyze on a retained qconsole.jsonl.
 ## TASK-281.4 collision ownership
 
 Each connection has one gameplay CM in its Level arena. The server keeps
-its own world. VM calls select the executing slot even if another client
+its own world and allocates its collision arrays in Level:server. VM calls select the executing slot even if another client
 has focus. Renderer imports select the calling cgame or the focused app
 outside a VM call. Synchronous bindings save and restore the previous
 thread-local world. Worker threads default to the server. Any future
@@ -85,7 +85,6 @@ arenas must survive until the last referencing world and GPU submission retire.
 
 | File | Lines | Target |
 |---|---|---|
-| qcommon/cm_load.c | 58 | Server fallback in CM_WorldAlloc. The former 20 load and six patch sites now use the owner allocator. Move the remaining server allocation to its Level before retiring the hunk. |
 | qcommon/vm.c | 408 | VM arena (debug symbols) |
 | render/ral/backends/vulkan/renderer/vk_image.c | 948, 1294, 1736, 3215, 3223, 3282, 3300, 3303 | Client renderer registration |
 | render/ral/backends/vulkan/renderer/vk_model_iqm.c | 865 | Client renderer registration |
@@ -111,7 +110,7 @@ arenas must survive until the last referencing world and GPU submission retire.
 
 ### Exit criteria for Hunk_ClearLevel
 
-1. Move CM, VM symbols and renderer registrations. Preserve zero initialization
+1. Move remaining VM symbols and renderer registrations. Preserve zero initialization
    and alignment. Require zero permanent callers including callbacks and debug
    builds. Remove imports and ensure every enabled backend links.
 2. Require zero outstanding temp blocks on both banks at reset. Replace the
@@ -176,3 +175,73 @@ map matched its original low and high permanent allocation totals.
 | arena7 | 34 | 2002 | 2051840 |
 | arena17 | 34 | 312 | 314496 |
 | arena1 | 33 | 833 | 852160 |
+
+### Hunk reset disabled before server migration, December 22, 2026
+
+The test-only build keeps hunk initialization, skips subsequent
+Hunk_ClearLevel resets and counts aligned permanent server CM allocations.
+Normal engine builds are unchanged. Use the same AOT file and environment
+as the enabled run above. Rebuild without WIRED_TEST_NO_LEVEL_CLEAR for
+the regular probe afterwards.
+
+```sh
+(cd build && WIRED_TEST_COLLISION=1 WIRED_TEST_NO_LEVEL_CLEAR=1 python3 ../tests/mac_probe_build.py)
+python3 tests/client-isolation-check.py rotation --no-level-clear --client build/task280/wired-probe.arm64
+```
+
+**Failed memory stability.** The hidden Metal process completed 100
+transitions and shut down cleanly. All 101 loads matched the enabled run's
+collision signatures and VM checksum. Both hunk banks had zero outstanding
+temporary bytes at all 101 bypasses. Client App stayed at 131,328 bytes
+and gamecl at 812 KiB. Every one of the 98 map revisits showed permanent
+growth. Each arena7 → arena17 → arena1 cycle added 3,218,496 bytes.
+
+At the final arena17 sample, permanent usage was 108,576,704 bytes
+versus 314,496 with clearing enabled. All 101 samples matched the
+cumulative server CM allocation counter exactly.
+
+### Server CM lifetime and teardown
+
+SV_Startup registers a 64-byte-aligned Level:server allocator. CM_WorldAlloc
+zeroes the selected world's storage, including patches and triangle soups.
+Empty arrays get a valid address for submodel offsets. Level:clientN retains
+its own allocator. Q1 conversion keeps its explicit Zone frees and temporary
+BSP work still uses paired scratch allocations.
+
+On rotation, join navigation, stop game and client level users, release
+CM references and clear box and debug pointers before Level_Reset. The
+legacy hunk clear follows the reset in regular builds. On full shutdown,
+select the server even if a client error interrupted a scoped binding,
+stop navigation and VMs, clear CM and detach its allocator before
+AppMemory_Destroy. The nav teardown contract checks both sequences.
+
+The Debug headless zone check uses arena1 → e1m1 → arena7. Configure with
+USE_WASM=ON when the development build supplies a loose gamesv.wasm.
+The harness copies that module into its scratch home alongside the archives.
+Keep regular hunk clearing enabled until the remaining exit criteria hold.
+
+### Hunk reset disabled after server migration, December 22, 2026
+
+Two hidden arm64 Metal/AOT runs each completed 100 changes and clean
+shutdown. The first isolated the allocator change. The final build also
+handles empty BSP arrays and selects the host CM on error teardown.
+All 101 samples in each run matched the pre-migration collision signatures
+and cgame checksum 310bf40c. Both permanent banks stayed at zero and all
+101 skipped resets had zero outstanding temporary bytes. All 98 revisits
+matched the first sample for their map. Final build measurements follow.
+
+| Map | Visits | Aligned server CM bytes per load | Level:server KiB | Level:client0 KiB |
+|---|---:|---:|---:|---:|
+| arena7 | 34 | 2052096 | 2351 | 2002 |
+| arena17 | 34 | 315712 | 655 | 313 |
+| arena1 | 33 | 852160 | 1179 | 833 |
+
+The final probe counted 108,626,752 aligned bytes across all loads.
+The peak sampled server Level usage was 2,351 KiB. App:server stayed
+at 7,168 KiB, gamesv at 939 KiB, App:client0 at 131,328 bytes and
+gamecl at 812 KiB. These are allocator samples, not process RSS.
+The Debug zone check passed both transitions and shutdown. Eight contract
+tests passed. Reversing either teardown order in a scratch source tree
+failed the policy check. The previous growing run failed replay as expected.
+This covers a local listen server. Remote reconnects and the other
+renderers remain separate gates for removal of Hunk_ClearLevel.

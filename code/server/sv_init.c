@@ -270,6 +270,10 @@ static void SV_AllocClients( int count )
 }
 
 
+static void *wired_sv_collision_alloc( void *owner, size_t bytes ) {
+	return Level_Alloc( owner, bytes, 64 );
+}
+
 /*
 ===============
 SV_Startup
@@ -290,6 +294,7 @@ static void SV_Startup( void ) {
 	 * hosts a game pays no reservation. */
 	AppMemory_Init( &svs.memory, "server", 16u * 1024u * 1024u,
 		128u * 1024u * 1024u );
+	wired_cm_set_server_allocator( &svs.memory, wired_sv_collision_alloc );
 
 	/* Apply a latched sv_maxclients BEFORE sizing the client array. Reading ->integer here
 	 * saw the old value (a `set sv_maxclients N` before the first map is latched), so the array
@@ -437,7 +442,7 @@ void SV_SpawnServer_Tick( void ) {
 
 #if FEAT_RECAST_NAVMESH
 		/* The bake worker traces static and game-owned collision. Join it before
-		 * shutting down the game VM as well as before clearing CM/the level hunk;
+		 * shutting down the game VM as well as before clearing CM or resetting the server Level;
 		 * mover collision becomes invalid during SV_ShutdownGameLevel. */
 		Nav_UnloadMap();
 #endif
@@ -462,9 +467,11 @@ void SV_SpawnServer_Tick( void ) {
 		CL_ShutdownLevel();
 #endif
 
+		/* Release BSP references and forget collision pointers while the
+		 * server level is still live. All map consumers have stopped. */
+		CM_ClearMap();
 		Level_Reset( &svs.memory );
 		Hunk_ClearLevel(); /* legacy Level allocations; retired incrementally */
-		CM_ClearMap();
 
 		Cvar_CheckRange( com_timescale, "0.001", NULL, CV_FLOAT );
 
@@ -1172,6 +1179,9 @@ void SV_Shutdown( const char *finalmsg ) {
 
 	Com_Log( SEV_INFO, LOG_CH(ch_server), "----- Server Shutdown (%s) -----\n", finalmsg );
 
+	/* A client CM error can enter SV_Shutdown before CL_Disconnect
+	 * unwinds the thread-local binding. Tear down the host world only. */
+	CM_BindWorld( NULL );
 	WN_Shutdown();
 
 #if FEAT_IPV6
@@ -1194,6 +1204,8 @@ void SV_Shutdown( const char *finalmsg ) {
 	SV_Lua_Shutdown();
 	SV_RconLua_Shutdown();
 	UserVM_Shutdown();
+	CM_ClearMap();
+	wired_cm_set_server_allocator( NULL, NULL );
 	AppMemory_Destroy( &svs.memory );
 
 	// Clear the active remap set; the tables themselves live in
