@@ -99,6 +99,7 @@ typedef struct {
 
 struct ralOpenGlCore_s {
 	ralOpenGlDispatch_t gl;
+	wired_gl_world_dispatch_t *worldDispatch;
 	uint64_t generation;
 	uint64_t allocationGeneration;
 	uint64_t submissionGeneration;
@@ -297,8 +298,13 @@ ralOpenGlProc_t RalOpenGl_CoreResolve( const ralOpenGlCore_t *core,
 	return core->resolveProc( name, core->resolveUserData );
 }
 
+wired_gl_world_dispatch_t **wired_gl_world_dispatch_slot( ralOpenGlCore_t *core ) {
+	return core && !core->deviceLost ? &core->worldDispatch : NULL;
+}
+
 void RalOpenGl_CoreDestroy( ralOpenGlCore_t *core ) {
 	if ( !core ) return;
+	free( core->worldDispatch );
 	memset( core, 0, sizeof( *core ) );
 	free( core );
 }

@@ -126,7 +126,7 @@ typedef void ( RAL_GL_APIENTRY *clearColorFn )( float, float, float, float );
 typedef void ( RAL_GL_APIENTRY *clearFn )( unsigned int );
 typedef glEnum_t ( RAL_GL_APIENTRY *getErrorFn )( void );
 
-typedef struct {
+typedef struct wired_gl_world_dispatch {
 	createBuffersFn CreateBuffers;
 	namedBufferStorageFn NamedBufferStorage;
 	namedBufferStorageFn NamedBufferData;
@@ -319,6 +319,23 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core,
 	LOAD_GL( Clear, "glClear", clearFn );
 	LOAD_GL( GetError, "glGetError", getErrorFn );
 #undef LOAD_GL
+	return qtrue;
+}
+
+static qboolean wired_gl_world_dispatch( ralOpenGlCore_t *core, worldDispatch_t *gl ) {
+	worldDispatch_t **slot = wired_gl_world_dispatch_slot( core );
+	if ( !slot ) return qfalse;
+	if ( !*slot ) {
+		worldDispatch_t *dispatch = malloc( sizeof( *dispatch ) );
+		if ( !dispatch || !LoadDispatch( core, dispatch ) ) {
+			free( dispatch );
+			return qfalse;
+		}
+		*slot = dispatch;
+	}
+	/* Each draw pass installs its own transient geometry and raster state
+	 * on the local copy. Never retain those pointers across frames. */
+	*gl = **slot;
 	return qtrue;
 }
 
@@ -1440,7 +1457,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			|| plan->coreGeneration != coreReceipt->generation
 			|| plan->frontendFrameDigest != submission->frameDigest
 			|| !frontend->frameSealed || frontend->frameOpen
-			|| !LoadDispatch( core, &gl ) ) return qfalse;
+			|| !wired_gl_world_dispatch( core, &gl ) ) return qfalse;
 	gl.entities = &entitiesGeometry;
 	gl.motion = &motionGeometry;
 	if ( distant && ( !RenderSubmission_DistantWorldSubmissionExact(

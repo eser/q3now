@@ -44,6 +44,7 @@ typedef struct {
 	renderSubmissionState_t		  frontend;
 	renderMaterialScriptCatalog_t materialScripts;
 	renderMaterialRuntimeOwner_t  materialRuntimeOwner;
+	uint64_t                      publishedMaterialGeneration;
 	renderLightingSidecarReceipt_t lightingSidecar;
 	renderIrradianceSidecarReceipt_t irradianceSidecar;
 	wiredOpenGlWorldLighting_t      worldLighting[MAX_RENDER_WORLDS];
@@ -652,6 +653,7 @@ static qboolean PublishMaterialRuntimeWorld( const mapFile_t *bsp,
 
 static void LoadWorld( const mapFile_t *bsp, int worldIndex )
 {
+	s_module.publishedMaterialGeneration = 0;
 	s_module.frontend.computePage = wired_gl_page;
 	s_module.frontend.pageOwner = s_module.product;
 	s_module.frontend.pageLog = ri.Log;
@@ -691,15 +693,23 @@ static qboolean SelectWorld( int worldIndex )
 	if ( !RalOpenGl_ProductSetDirectionalLighting( s_module.product,
 			s_module.worldLighting[worldIndex].resource
 				? &s_module.worldLighting[worldIndex].receipt : NULL ) ) return qfalse;
-	if ( s_module.activeWorldIndex != worldIndex )
+	if ( s_module.activeWorldIndex != worldIndex ) {
+		s_module.publishedMaterialGeneration = 0;
 		RalOpenGl_ProductResetLensVisibility( s_module.product );
+	}
 	s_module.activeWorldIndex = worldIndex;
 	s_module.loadedWorld = s_module.loadedWorlds[worldIndex];
 #if defined( NDEBUG )
-	if ( !RalOpenGl_ProductSetMaterialRuntimeCatalog( s_module.product,
-			RenderMaterialRuntimeOwner_World(
-				&s_module.materialRuntimeOwner, worldIndex ),
-			&s_module.frontend ) ) return qfalse;
+	/* The owner replaces a catalog only at world load/unload. Late material
+	 * and stage registrations still require a full publication. Publishing
+	 * factors can itself advance the generation, so remember it afterwards. */
+	if ( s_module.publishedMaterialGeneration != s_module.frontend.nextMaterialGeneration ) {
+		const renderMaterialRuntimeCatalog_t *catalog =
+			RenderMaterialRuntimeOwner_World( &s_module.materialRuntimeOwner, worldIndex );
+		if ( !RalOpenGl_ProductSetMaterialRuntimeCatalog(
+				s_module.product, catalog, &s_module.frontend ) ) return qfalse;
+		s_module.publishedMaterialGeneration = catalog ? s_module.frontend.nextMaterialGeneration : 0;
+	}
 #endif
 	return qtrue;
 }
@@ -707,8 +717,10 @@ static qboolean SelectWorld( int worldIndex )
 static qboolean UnloadWorld( int worldIndex )
 {
 	if ( worldIndex < 0 || worldIndex >= MAX_RENDER_WORLDS ) return qfalse;
-	if ( s_module.activeWorldIndex == worldIndex )
+	if ( s_module.activeWorldIndex == worldIndex ) {
+		s_module.publishedMaterialGeneration = 0;
 		RalOpenGl_ProductResetLensVisibility( s_module.product );
+	}
 	if ( s_module.activeWorldIndex == worldIndex
 			&& !RalOpenGl_ProductSetMaterialRuntimeCatalog(
 				s_module.product, NULL, &s_module.frontend ) ) return qfalse;
@@ -1224,6 +1236,7 @@ static void Shutdown( refShutdownCode_t code )
 		DestroyDirectionalLighting( i );
 	(void)RalOpenGl_ProductSetMaterialRuntimeCatalog(
 		s_module.product, NULL, &s_module.frontend );
+	s_module.publishedMaterialGeneration = 0;
 	RenderMaterialRuntimeOwner_Destroy( &s_module.materialRuntimeOwner );
 	if ( code == REF_LEVEL_ONLY ) {
 		/* Loading UI still borrows this registration until BeginRegistration. */

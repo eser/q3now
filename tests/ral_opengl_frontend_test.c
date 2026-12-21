@@ -586,6 +586,9 @@ static void FakeDrawElements( fakeEnum_t mode, fakeSize_t count,
 	}
 }
 static unsigned s_backdropDraws, s_clipOrigin;
+static unsigned s_clipResolves;
+static qboolean s_failClipResolve;
+
 static void FakeClipControl( fakeEnum_t origin, fakeEnum_t depth ) {
 	if ( (origin != 0x8ca2u && origin != 0x8ca1u) || depth != 0x935eu ) s_gl.error = 0x0500;
 	s_clipOrigin = origin;
@@ -836,7 +839,11 @@ static ralOpenGlProc_t FakeResolve( const char *name, void *userData ) {
 	if ( !strcmp( name, "glBlendEquationi" ) ) RETURN_PROC( FakeBlendEquationi );
 	if ( !strcmp( name, "glCreateBuffers" ) ) RETURN_PROC( FakeCreateBuffers );
 	if ( !strcmp( name, "glNamedBufferData" ) ) RETURN_PROC( FakeNamedBufferStorage );
-	if ( !strcmp( name, "glClipControl" ) ) RETURN_PROC( FakeClipControl );
+	if ( !strcmp( name, "glClipControl" ) ) {
+		++s_clipResolves;
+		if ( s_failClipResolve ) return NULL;
+		RETURN_PROC( FakeClipControl );
+	}
 	if ( !strcmp( name, "glNamedBufferStorage" ) ) RETURN_PROC( FakeNamedBufferStorage );
 	if ( !strcmp( name, "glNamedBufferSubData" ) ) RETURN_PROC( FakeNamedBufferSubData );
 	if ( !strcmp( name, "glGetNamedBufferSubData" ) ) RETURN_PROC( FakeGetNamedBufferSubData );
@@ -1742,6 +1749,11 @@ int main( void ) {
 	lowerInfo.directionalLighting = &lightingReceipt;
 	CHECK( Ral_DisplayVisibilityPlanBuild( 1.0f,
 		&lowerInfo.displayVisibility ) );
+	/* A failed resolution must leave the context free to retry. */
+	s_failClipResolve = qtrue;
+	CHECK( !RalOpenGl_WorldLower( coreOwner, &core, &frontend, &submission,
+		&plan, &lowerInfo, &worldReceipt ) && s_clipResolves == 1u );
+	s_failClipResolve = qfalse;
 	/* Enter with the state left by an alpha/UI pass in the previous frame. */
 	s_gl.depthWriteEnabled = 0u;
 	CHECK( RalOpenGl_WorldLower( coreOwner, &core, &frontend, &submission,
@@ -2776,6 +2788,7 @@ int main( void ) {
 		for ( unsigned recover = 0; recover < 2; ++recover )
 			CHECK( !CheckAtmosphereAllocationLifecycle( coreOwner, &core,
 				&map, (qboolean)weather, (qboolean)recover ) );
+	CHECK( s_clipResolves == 2u );
 	RalOpenGl_CoreDestroy( coreOwner );
 	puts( "atmosphere/weather allocation: 56 injected failures, retry/reuse/shutdown: ok" );
 	puts( "ral opengl frontend plan contract: ok" );
