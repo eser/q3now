@@ -124,7 +124,9 @@ FOREACH(NEEDLE IN ITEMS
 	"if ( wired_advanced_fog_enabled() )"
 	"base.rgb = mix( base.rgb, advancedFogColorDensity.rgb, fogAmount );"
 	"else {"
-	"base = mix( base, fog * fogColor, fog.a );")
+	"fogColor.rgb * transfer.y + fogRgb.rgb * transfer.z"
+	"fog = wired_tex_raw(fog_texture, fog_tex_coord.xy) * fogColor;"
+	"base = mix( base, fog, fog.a );")
 	REQUIRE_TEXT("${GEN_FRAG}" "${NEEDLE}"
 		"generic advanced/classic single-path composition missing")
 ENDFOREACH()

@@ -32,6 +32,7 @@ extern "C" {
 #include "ral_particle_contract.h"
 #include "ral_lighting_composition.h"
 #include "render_submission.h"
+#include "render_fog_view.h"
 #include "render_iqm_preview.h"
 #include "render_submission_material.h"
 #include "render_material_stage_gpu.h"
@@ -610,6 +611,7 @@ typedef struct {
 	float skyControl[4];
 	/* sun direction xyz, aerial-perspective haze weight (r_atmosphereAerialHaze) */
 	float aerialHaze[4];
+	wiredFogView_t fog;
 } ralMetalWorldAtmosphereParams_t;
 
 /* particle.frag ParticleAtmosphere (set 0, binding 5): the first four
@@ -629,7 +631,7 @@ typedef struct {
 #define RAL_METAL_PARTICLE_MEDIA_ID 4u
 
 typedef char ralMetalWorldAtmosphereParamsMustMatchMsl[
-	sizeof( ralMetalWorldAtmosphereParams_t ) == 112u ? 1 : -1];
+	sizeof( ralMetalWorldAtmosphereParams_t ) == 368u ? 1 : -1];
 
 typedef struct {
 	float sunDirectionAngularRadius[4];
@@ -2133,6 +2135,7 @@ static qboolean BuildWorldAtmosphereParams(
 			|| !Ral_SkySurfacePlan( &plan->skyEnvironment,
 				physicalSkyReadable, &skySurface ) ) return qfalse;
 	memset( outParams, 0, sizeof( *outParams ) );
+	outParams->fog = wired_fog_view( frontend, view->viewOrigin );
 	memcpy( outParams->eyeDensity, view->viewOrigin, 3u * sizeof( float ) );
 	outParams->displayVisibility[0] = visibility->exposureScale;
 	outParams->displayVisibility[1] = visibility->shadowExponent;

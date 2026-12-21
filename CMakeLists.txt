@@ -3276,6 +3276,7 @@ IF(APPLE)
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/metal/shaders/bloom_output.msl
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_hybrid_light.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_csm.glsl
+			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_local_fog.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend/render_material_noise.h
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_sky_cube.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_ui_msdf.glsl

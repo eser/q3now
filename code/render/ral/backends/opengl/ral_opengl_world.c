@@ -7,6 +7,7 @@
 #include "ral_opengl_internal.h"
 #include "render_material_stage_gpu.h"
 #include "render_material_script.h"
+#include "render_fog_view.h"
 #include "render_temporal_entity_submission.h"
 
 #include <limits.h>
@@ -101,6 +102,7 @@ typedef void ( RAL_GL_APIENTRY *deleteTexturesFn )( glSize_t,
 	const glName_t * );
 typedef void ( RAL_GL_APIENTRY *bindTextureUnitFn )( unsigned int, glName_t );
 typedef void ( RAL_GL_APIENTRY *bindVertexArrayFn )( glName_t );
+typedef void ( RAL_GL_APIENTRY *fogUniformFn )( int, int, const float * );
 typedef void ( RAL_GL_APIENTRY *useProgramFn )( glName_t );
 typedef void ( RAL_GL_APIENTRY *drawElementsFn )( glEnum_t, glSize_t,
 	glEnum_t, const void * );
@@ -142,6 +144,7 @@ typedef struct {
 	bindTextureUnitFn BindTextureUnit;
 	bindVertexArrayFn BindVertexArray;
 	useProgramFn UseProgram;
+	fogUniformFn Uniform4fv;
 	void ( RAL_GL_APIENTRY *ClearBufferfv )( glEnum_t, glInt_t, const float * );
 	void ( RAL_GL_APIENTRY *ColorMaski )( unsigned int, unsigned char, unsigned char, unsigned char, unsigned char );
 	drawElementsFn DrawElements;
@@ -281,6 +284,7 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core,
 	LOAD_GL( DeleteTextures, "glDeleteTextures", deleteTexturesFn );
 	LOAD_GL( BindTextureUnit, "glBindTextureUnit", bindTextureUnitFn );
 	LOAD_GL( BindVertexArray, "glBindVertexArray", bindVertexArrayFn );
+	LOAD_GL( Uniform4fv, "glUniform4fv", fogUniformFn );
 	LOAD_GL( UseProgram, "glUseProgram", useProgramFn );
 	{
 		ralOpenGlProc_t proc = RalOpenGl_CoreResolve( core, "glClearBufferfv" );
@@ -1714,6 +1718,9 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			(glSize_t)sizeof( *effectVertices ) );
 	}
 	gl.UseProgram( info->programName );
+	wiredFogView_t fog = wired_fog_view( frontend, world.viewOrigin );
+	gl.Uniform4fv( 0, 12, fog.boxes[0].data[0] );
+	gl.Uniform4fv( 12, 4, fog.light[0] );
 	gl.BindTextureUnit( 5u, info->physicalSkyTextureName );
 	gl.BindTextureUnit( 6u, info->currentSkyRadianceTextureName );
 	gl.BindTextureUnit( 7u, info->previousSkyRadianceTextureName );
@@ -1780,6 +1787,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		for ( uint32_t i = 0u; i < world.batchCount; ++i ) {
 			const renderWorldBatch_t *batch = &world.batches[i];
 			if ( batch->sky ) continue;
+			if ( batch->noDraw ) { ++culledWorld; continue; }
 			if ( !DrawWorldBatch( &gl, uniformBuffer, materialUniformBuffer,
 					&uniforms, frontend, textures, info, batch,
 					&receipt ) ) goto cleanup;
@@ -1806,7 +1814,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			if ( deferredSky ) gl.DepthRange( 1.0, 1.0 );
 			for ( uint32_t i = ranges[pass][0]; i < ranges[pass][1]; ++i ) {
 				const renderWorldBatch_t *batch = &world.batches[i];
-				if ( !batch->visible || wired_gl_outside_view( planes, world.viewOrigin, batch ) ) {
+				if ( batch->noDraw || !batch->visible || wired_gl_outside_view( planes, world.viewOrigin, batch ) ) {
 					++culledWorld;
 					continue;
 				}

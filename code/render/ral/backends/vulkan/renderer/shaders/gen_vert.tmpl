@@ -127,7 +127,7 @@ layout(location = 3) out vec2 frag_tex_coord2;
 #endif
 
 #ifdef USE_FOG
-layout(location = 4) out vec2 fog_tex_coord;
+layout(location = 4) out vec3 fog_tex_coord;
 #endif
 #ifdef USE_SHADOWMAP
 layout(location = 7) out vec4 shadowData;   // xyz = world position, w = view-space depth
@@ -231,6 +231,6 @@ void main() {
 		}
 	}
 
-	fog_tex_coord = vec2(s, t);
+	fog_tex_coord = ubo.fogEyeT.w > 0.0 ? in_position : vec3(s, t, 0.0);
 #endif // USE_FOG
 }

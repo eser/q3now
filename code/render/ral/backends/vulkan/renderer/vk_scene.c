@@ -1608,6 +1608,22 @@ void RE_RenderScene( const refdef_t *fd, int worldIndex ) {
 	// convert to GL's 0-at-the-bottom space
 	//
 	memset( &parms, 0, sizeof( parms ) );
+#ifdef USE_PMLIGHT
+	if ( tr.world && tr.world->numfogs > 1 && !(fd->rdflags & RDF_NOWORLDMODEL) ) {
+		for ( unsigned i = 0; i < tr.refdef.num_dlights; ++i ) {
+			const dlight_t *l = &tr.refdef.dlights[i];
+			if ( l->linear || l->coneCode ) continue;
+			for ( int j = 1; j < tr.world->numfogs; ++j ) {
+				const fog_t *fog = &tr.world->fogs[j];
+				if ( fog->parms.type != FT_NONE || fog->parms.depthForOpaque <= 0 ) continue;
+				wired_fog_candidate( &parms.fogLight, j, fog->bounds[0], fog->bounds[1],
+					fd->vieworg, l->origin, l->radius, l->color );
+			}
+		}
+		wired_fog_visibility( &parms.fogLight, &ri, &tr.world->fogLight );
+		tr.world->fogLight = parms.fogLight;
+	}
+#endif
 	parms.viewportX = tr.refdef.x;
 	/* Every refdef rectangle is published in presentation pixels.  Keep the GL
 	 * top-left -> bottom-left conversion in that same domain; the Vulkan command

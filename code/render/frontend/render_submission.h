@@ -14,6 +14,7 @@
 #include "render_work_budget.h"
 #include "render_submission_lighting.h"
 #include "render_submission_effects.h"
+#include "render_fog_light.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -122,12 +123,19 @@ typedef struct wiredPageTarget_s {
 typedef int (*wiredPageCompute_t)( void *owner, void **job, const void *input,
 	int bytes, const wiredPageTarget_t *target );
 
+/* Min, max and linear scattering colour + extinction in stops/unit. */
+typedef struct { float data[3][4]; } wiredFogBox_t;
+typedef struct { wiredFogBox_t boxes[4]; float light[4][4]; } wiredFogView_t;
+
 /* One retained BSP lowering per client app.  The submission state remains a
  * single serialized frame recorder, while map-owned geometry/visibility can
  * stay resident independently for every app slot. */
 typedef struct {
 	const mapFile_t          *map;
 	struct wiredLightCache_s *lightCache;
+	uint32_t fogCount;
+	wiredFogBox_t *fogBoxes;
+	wiredFogLight_t fogLight;
 	/* Monotonic load identity, distinct from content identity. Reloading the
 	 * same BSP is still a lifecycle boundary for temporal/GPU products. */
 	uint64_t                  lifecycleGeneration;

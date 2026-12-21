@@ -17,6 +17,7 @@
 #include "render_material_runtime_owner.h"
 #include "render_lighting_sidecar.h"
 #include "render_material_script.h"
+#include "render_local_fog.h"
 #include "render_texture_sampling.h"
 #include "render_pbr_control.h"
 #include "render_iqm_material.h"
@@ -865,6 +866,7 @@ static void SubmitWorld( const mapFile_t *bsp, int worldIndex ) {
 	else if ( !UploadDirectionalLighting( worldIndex ) ) failure = "world-directional-upload";
 	if ( failure ) MarkFailed( failure );
 	else {
+		wired_load_local_fog( &s_module.frontend, worldIndex, &s_module.materialScripts );
 		s_module.loadedWorlds[worldIndex] = bsp;
 		s_module.entityParsePoints[worldIndex] = bsp ? bsp->entityString : NULL;
 		s_module.activeWorldIndex = worldIndex;

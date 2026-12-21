@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // vk_image.c  (renamed from tr_image.c: backend code, TASK-231)
 #include "vk_local.h"
+#include "../../../../frontend/wired_fog_optics.h"
 #include "../../../../frontend/render_mipmap.h"
 #include "../../../../frontend/render_image_decode.h"
 #include "../../../../frontend/render_q1_miptex.h"
@@ -2619,16 +2620,9 @@ R_InitFogTable
 =================
 */
 void R_InitFogTable( void ) {
-	float	d;
-	float	exp;
-
-	exp = 0.5;
-
-	for ( int i = 0 ; i < FOG_TABLE_SIZE ; i++ ) {
-		d = powf( (float)i/(FOG_TABLE_SIZE-1), exp );
-
-		tr.fogTable[i] = d;
-	}
+	// Four authored depths before the tail. Keep CPU and fog texture in sync.
+	for ( int i = 0; i < FOG_TABLE_SIZE; ++i )
+		tr.fogTable[i] = wired_fog_opacity( 4.0f * i / (FOG_TABLE_SIZE - 1) );
 }
 
 
@@ -2642,29 +2636,16 @@ and for each vertex of transparent shaders in fog dynamically
 ================
 */
 float R_FogFactor( float s, float t ) {
-	float	d;
-
-	s -= 1.0/512;
-	if ( s < 0 ) {
-		return 0;
-	}
-	if ( t < 1.0/32 ) {
-		return 0;
-	}
-	if ( t < 31.0/32 ) {
-		s *= (t - 1.0f/32.0f) / (30.0f/32.0f);
-	}
-
-	// we need to leave a lot of clamp range
-	s *= 8;
-
-	if ( s > 1.0 ) {
-		s = 1.0;
-	}
-
-	d = tr.fogTable[ (uint32_t)(s * (FOG_TABLE_SIZE-1)) ];
-
-	return d;
+	// Q3 S is projected distance / (8 * depth), T is coverage inside
+	// the brush. Ease grazing intersections without shifting the surface.
+	if ( !(s > 1.0f/512) || !(t > 1.0f/32) ) return 0.0f;
+	float cover = fminf( (t * 32.0f - 1.0f) / 30.0f, 1.0f );
+	float edge = fminf( cover * 4.0f, 1.0f );
+	cover *= edge * edge * (3.0f - 2.0f * edge);
+	float index = (s - 1.0f/512) * 2.0f * cover * (FOG_TABLE_SIZE - 1);
+	if ( index >= FOG_TABLE_SIZE - 1 ) return tr.fogTable[FOG_TABLE_SIZE - 1];
+	int lo = (int)index;
+	return tr.fogTable[lo] + (index - lo) * (tr.fogTable[lo+1] - tr.fogTable[lo]);
 }
 
 

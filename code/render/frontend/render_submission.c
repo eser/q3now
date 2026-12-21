@@ -471,6 +471,7 @@ static void RenderSubmission_FreeWorldSlot( renderSubmissionWorldSlot_t *slot )
 	free( (void *)slot->snapshot.batches );
 	wired_light_cache_destroy( slot );
 	free( slot->surfaceVisibility );
+	free( slot->fogBoxes );
 	free( (void *)slot->heightgrid.samples );
 	for ( index = 0u; index < slot->irradianceVolumeCount; ++index )
 		free( slot->irradianceVolumes[index].ownedArtifactBytes );
@@ -2420,6 +2421,23 @@ qboolean RenderSubmission_RenderScene( renderSubmissionState_t *state, const ref
 	if ( !( view->rdflags & RDF_NOWORLDMODEL ) && state->worldLoaded )
 		wired_light_cache_update( state, view );
 	wired_shadow_prepare( state, view );
+	if ( state->worldLoaded && !(view->rdflags & RDF_NOWORLDMODEL) ) {
+		renderSubmissionWorldSlot_t *slot = &state->worlds[state->activeWorldIndex];
+		if ( slot->fogCount ) {
+			wiredFogLight_t light = {0};
+			for ( uint32_t i = 0; i < state->lightCount; ++i ) {
+				const renderLightCommand_t *l = &state->lights[i];
+				if ( l->hasEnd || l->coneCode || !(l->sourceFlags & RAL_LIGHT_CONTRIBUTE_DIRECT) ) continue;
+				for ( uint32_t j = 0; j < slot->fogCount; ++j ) {
+					const wiredFogBox_t *box = &slot->fogBoxes[j];
+					wired_fog_candidate( &light, j, box->data[0], box->data[1],
+						view->vieworg, l->origin, l->intensity, l->color );
+				}
+			}
+			wired_fog_visibility( &light, state->pointShadows.imports, &slot->fogLight );
+			slot->fogLight = light;
+		}
+	}
 	if ( state->irradianceVolumeCount ) {
 		ralIrradianceVolumePlacement_t placements[RENDER_SUBMISSION_MAX_IRRADIANCE_VOLUMES];
 		uint32_t entityIndex, volumeIndex;

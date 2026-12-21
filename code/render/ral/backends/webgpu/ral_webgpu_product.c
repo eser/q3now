@@ -3109,7 +3109,8 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 			worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + channel] =
 				(float)material->lighting.emissionRadianceQ16[channel]
 					/ (float)RENDER_MATERIAL_LIGHTING_Q16_ONE;
-		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 3u] = world.batches[i].sky ? 1.0f : 0.0f;
+		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 3u] =
+			world.batches[i].noDraw ? -1.0f : world.batches[i].sky ? 1.0f : 0.0f;
 		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 4u] = 1.0f;
 		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 5u] = 1.0f;
 		worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 6u] = 1.0f;

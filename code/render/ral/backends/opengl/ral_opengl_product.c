@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "ral_opengl_product.h"
+#include "../../core/ral_local_fog.inc"
 #include "../../core/ral_bloom_chain.h"
 #include "ral_gl_bloom.inc"
 #include "ral_opengl_internal.h"
@@ -613,7 +614,25 @@ static glName_t Compile( const productDispatch_t *gl, glEnum_t stage, const unsi
 	if ( !shader || !source || !sourceByteCount || sourceByteCount > INT_MAX )
 		return 0u;
 	sourceLength = (glInt_t)sourceByteCount;
-	gl->ShaderSource( shader, 1, &sourceText, &sourceLength );
+	if ( source == ralOpenGlProductFragmentSource ) {
+		/* Keep local media outside the fixed 256-byte product draw block. */
+		static const char prefix[] = "#define main wired_surface_main\n";
+		static const char suffix[] =
+			"\n#undef main\n"
+			WIRED_FOG_GLSL
+			"layout(location=0) uniform vec4 wiredFog[16];\n"
+			"void main(){ wired_surface_main();"
+			" if(productDraw.viewOriginDrawSpace.w>=0.5 || productDraw.atmosphereHeightSky.w>0.5) return;"
+			" int mode=int(productDraw.viewportAlpha.z+0.5);"
+			" for(int i=0;i<12;i+=3){vec4 tint=wiredFog[i+2];if(tint.w==0.0)break;"
+			" vec3 eye=productDraw.atmosphereEyeDensity.xyz;"
+			" vec4 lamp=wiredFog[13].w==float(i)?wiredFog[12]:vec4(0); vec3 transfer=wired_fog_stops(eye,worldPosition-eye,wiredFog[i],wiredFog[i+1],tint.w,lamp,wiredFog[14],wiredFog[15]);"
+			" outColor.rgb=outColor.rgb*transfer.x+((mode==3||mode==4)?vec3(0):tint.rgb*transfer.y+wiredFog[13].rgb*transfer.z);}}";
+		const glInt_t version = (glInt_t)strlen( "#version 460\n" );
+		const glChar_t *parts[] = { sourceText, prefix, sourceText + version, suffix };
+		const glInt_t lengths[] = { version, sizeof(prefix)-1, sourceLength-version, sizeof(suffix)-1 };
+		gl->ShaderSource( shader, 4, parts, lengths );
+	} else gl->ShaderSource( shader, 1, &sourceText, &sourceLength );
 	gl->CompileShader( shader );
 	gl->GetShaderiv( shader, GL_COMPILE_STATUS_VALUE, &compiled );
 	if ( !compiled || gl->GetError() != GL_NO_ERROR_VALUE ) {

@@ -113,7 +113,7 @@ layout(location = 1) in vec3 N;  // normalized object-space normal vector
 layout(location = 2) in vec4 L;  // object-space light vector
 layout(location = 3) in vec4 V;  // object-space view vector
 #ifdef USE_FOG
-layout(location = 4) in vec2 fog_tex_coord;
+layout(location = 4) in vec3 fog_tex_coord;
 #endif
 #ifdef USE_PARALLAX
 layout(location = 5) in vec3 frag_position;
@@ -234,9 +234,21 @@ vec4 wired_bl_sample_domain( uint role, vec2 uv, int slot ) {
 	return c;		// CD_SRGB — decoded
 }
 
+#ifdef USE_FOG
+#include "../../../../core/ral_local_fog.glsl"
+#endif
+
 void main() {
 #ifdef USE_FOG
-	vec4 fog = wired_tex_raw(fogtexture, fog_tex_coord);
+	vec4 fog;
+	if (fogEyeT.w > 0.0) {
+		vec3 transfer = wired_fog_stops(fogEyeT.xyz, fog_tex_coord - fogEyeT.xyz,
+			fogDistanceVector, fogDepthVector, fogEyeT.w, vec4(0), vec4(0), vec4(0));
+		float opacity = 1.0 - transfer.x;
+		fog = vec4(vec3(transfer.y / max(opacity, 0.000001)), opacity);
+	} else {
+		fog = wired_tex_raw(fogtexture, fog_tex_coord.xy);
+	}
 #endif
 
 #ifdef USE_PARALLAX

@@ -4,6 +4,7 @@
 // vk_shade.c  (renamed from tr_shade.c: backend code, TASK-231)
 
 #include "vk_local.h"
+#include "../../../../frontend/wired_fog_optics.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.cmd
 #include "../../../../frontend/r_q1_texture.h"
 #include "../../../../../qcommon/q_feats.h"
@@ -1287,6 +1288,28 @@ void VK_SetFogParams( vkUniform_t *uniform, int *fogStage )
 		} else {
 			uniform->fogEyeT[1] = 1.0; // fog eye in
 		}
+		// World vertices already carry BSP coordinates. Preserve the projected
+		// lookup for model-space draws and authored advanced fog.
+		uniform->fogEyeT[3] = 0;
+		const fog_t *fog = &tr.world->fogs[tess.fogNum];
+		if ( backEnd.currentEntity == &tr.worldEntity && fog->parms.type == FT_NONE
+				&& fog->parms.depthForOpaque > 0 ) {
+#if FEAT_SHADOW_MAPPING
+			// Generic world and fog-only permutations have no model transform.
+			// The additive light pass restores its matrix and uses extinction only.
+			const wiredFogLight_t *light = &backEnd.viewParms.fogLight;
+			if ( light->volume == tess.fogNum )
+				memcpy( uniform->modelMatrix, light->data, sizeof(light->data) );
+			else
+				memset( uniform->modelMatrix, 0, sizeof(uniform->modelMatrix) );
+#endif
+			VectorCopy( fog->bounds[0], uniform->fogDistanceVector );
+			VectorCopy( fog->bounds[1], uniform->fogDepthVector );
+			uniform->fogDistanceVector[3] = fog->fogProbes[0];
+			uniform->fogDepthVector[3] = fog->fogProbes[1];
+			VectorCopy( backEnd.viewParms.or.origin, uniform->fogEyeT );
+			uniform->fogEyeT[3] = WIRED_FOG_STOPS / fmaxf(1, fog->parms.depthForOpaque);
+		}
 		// fragment data
 		// decode fogColor to linear domain at the
 		// (single) UBO fill site. fog.frag and gen_frag.tmpl's USE_FOG
@@ -1298,6 +1321,10 @@ void VK_SetFogParams( vkUniform_t *uniform, int *fogStage )
 		uniform->fogColor[1] = R_SRGBToLinear( fp->fogColor[1] );
 		uniform->fogColor[2] = R_SRGBToLinear( fp->fogColor[2] );
 		uniform->fogColor[3] = fp->fogColor[3];
+#if FEAT_SHADOW_MAPPING
+		if ( uniform->fogEyeT[3] > 0 )
+			wired_fog_tint( uniform->modelMatrix + 4, uniform->fogColor );
+#endif
 		*fogStage = 1;
 	} else {
 		*fogStage = 0;

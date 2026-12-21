@@ -17,6 +17,9 @@
 #include "render_q1_miptex.h"
 #include "render_sky_atlas.h"
 #include "render_material_script.h"
+#include "render_local_fog.h"
+#include "render_fog_view.h"
+#include "../../core/ral_local_fog.inc"
 #include "render_world_material_usage.h"
 #include "render_material_runtime_owner.h"
 
@@ -66,9 +69,10 @@ typedef struct {
 	float skyControl[4];
 	float radianceControl[4]; /* IBL ready, blend, previous valid, visible physical */
 	float aerialHaze[4]; /* sun direction xyz, aerial-perspective haze weight */
+	wiredFogView_t fog;
 } wiredWebGpuAtmosphereUniform_t;
 
-_Static_assert( sizeof( wiredWebGpuAtmosphereUniform_t ) == 176u,
+_Static_assert( sizeof( wiredWebGpuAtmosphereUniform_t ) == 432u,
 	"WebGPU atmosphere/visible-sky uniform ABI drift" );
 
 typedef struct {
@@ -201,6 +205,9 @@ static const char s_worldVertexWgsl[] =
 	" var out: VertexOut; out.position = vec4<f32>(p, clipW);"
 	" out.color = color; out.fogCoord = fogCoord; out.uv = uv; out.lightmapUv = lightmapUv;"
 	" let base=materialIndex*4u; let material=worldMaterials.values[base];"
+	/* Preserve batch and first-instance accounting but clip volume-only faces
+	 * before rasterization. They carry no diffuse texture or depth. */
+	" if(material.w<0.0){out.position=vec4f(0.0,0.0,2.0,1.0);}"
 	" out.emission=material.rgb; out.skySurface=material.w; out.normal=normal;"
 	" out.baseColor=worldMaterials.values[base+1u];"
 	" out.materialFactors=worldMaterials.values[base+2u];"
@@ -389,9 +396,23 @@ static const char s_taaMotionFragmentWgsl[] =
 	" shell=wired_point_pcf(&taps,&weight,&receiver);}transmission=wired_point_transmission(&solid,&shell);}" \
 	" direct+=transmission*wired_surface_light(&src,&rgb,&end,&pos,&n,&v,&albedo,&surfaceOrm); }" \
 	" return direct; }"
+#define WIRED_LOCAL_MEDIUM_WGSL \
+	WIRED_FOG_WGSL \
+	"fn wired_local_medium(inputColor:vec4f,pixel:vec4f,additive:bool)->vec4f{var surface=inputColor;" \
+	" if(atmosphere.fog[2].w>0.0){" \
+	"  var eye=atmosphere.eyeDensity.xyz;" \
+	"  let uv=vec2f(pixel.x*atmosphere.skyControl.y*2.0-1.0,1.0-pixel.y*atmosphere.skyControl.z*2.0);" \
+	"  var delta=(atmosphere.viewForward.xyz-atmosphere.viewLeft.xyz*(uv.x*atmosphere.skyControl.w)+atmosphere.viewUp.xyz*(uv.y*atmosphere.viewUp.w))/pixel.w;" \
+	"  for(var i=0u;i<12u;i+=3u){" \
+	"   let tint=atmosphere.fog[i+2u]; if(tint.w==0.0){break;}" \
+	"   var lo=atmosphere.fog[i]; var hi=atmosphere.fog[i+1u]; var extinction=tint.w;" \
+	"   var lamp=select(vec4f(0.0),atmosphere.fog[12],atmosphere.fog[13].w==f32(i)); var ma=atmosphere.fog[14];var mb=atmosphere.fog[15]; let transfer=wired_fog_stops(&eye,&delta,&lo,&hi,&extinction,&lamp,&ma,&mb);" \
+	"   surface=vec4f(surface.rgb*transfer.x+select(tint.xyz*transfer.y+atmosphere.fog[13].xyz*transfer.z,vec3f(0.0),additive),surface.a);" \
+	"  } }" \
+	" return surface;}"
 #define WIRED_ENTITY_BLEND_HEAD_WGSL \
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>," \
-	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32>, viewForward: vec4<f32>, viewLeft: vec4<f32>, viewUp: vec4<f32>, skyControl: vec4<f32> };" \
+	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32>, viewForward: vec4<f32>, viewLeft: vec4<f32>, viewUp: vec4<f32>, skyControl: vec4<f32>, radianceControl:vec4f, aerialHaze:vec4f, fog:array<vec4f,16> };" \
 	"struct Froxels { values: array<vec4<f32>> };" \
 	"@group(0) @binding(0) var<uniform> atmosphere: Atmosphere;" \
 	"@group(0) @binding(1) var<storage, read> froxels: Froxels;" \
@@ -406,6 +427,7 @@ static const char s_taaMotionFragmentWgsl[] =
 static const char s_entityBlendFragmentWgsl[] =
 	WIRED_DIRECT_WGSL
 	WIRED_ENTITY_BLEND_HEAD_WGSL
+	WIRED_LOCAL_MEDIUM_WGSL
 	"fn wired_display_visibility(c: vec3<f32>) -> vec3<f32> {"
 	" var exposed=max(c,vec3<f32>(0.0))*atmosphere.displayVisibility.x;"
 	" let l=dot(exposed,vec3<f32>(0.2126,0.7152,0.0722));"
@@ -419,8 +441,9 @@ static const char s_entityBlendFragmentWgsl[] =
 	" -> @location(0) vec4<f32> {"
 	" let tex=textureSample(baseTexture,baseSampler,uv);"
 	" let direct=wired_direct(pixel,normal,tex.rgb,lights,vec3<f32>(-1.0));"
-	" let color=vec4<f32>(vertexColor.rgb*tex.rgb+direct,vertexColor.a*tex.a);"
+	" var color=vec4<f32>(vertexColor.rgb*tex.rgb+direct,vertexColor.a*tex.a);"
 	" let additive=wired_entity_mode>=2u;"
+	" color=wired_local_medium(color,pixel,additive);"
 	" if (atmosphere.froxelGrid.z > 0u) {"
 	" let x=min(u32(pixel.x)/16u,atmosphere.froxelGrid.x-1u);"
 	" let y=min(u32(pixel.y)/16u,atmosphere.froxelGrid.y-1u);"
@@ -457,8 +480,9 @@ static const char s_taaTrustFragmentWgsl[] =
 static const char s_entityFragmentWgsl[] =
 	WIRED_DIRECT_WGSL
 	WIRED_IQM_LIGHT_WGSL
+	WIRED_LOCAL_MEDIUM_WGSL
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>,"
-	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32>, viewForward: vec4<f32>, viewLeft: vec4<f32>, viewUp: vec4<f32>, skyControl: vec4<f32> };"
+	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32>, viewForward: vec4<f32>, viewLeft: vec4<f32>, viewUp: vec4<f32>, skyControl: vec4<f32>, radianceControl:vec4f, aerialHaze:vec4f, fog:array<vec4f,16> };"
 	"struct Froxels { values: array<vec4<f32>> };"
 	"@group(0) @binding(0) var<uniform> atmosphere: Atmosphere;"
 	"@group(0) @binding(1) var<storage, read> froxels: Froxels;"
@@ -498,6 +522,7 @@ static const char s_entityFragmentWgsl[] =
 	" color=vec4<f32>(color.rgb+wired_direct(pixel,n,albedo,lights,orm),color.a);"	" let dx=dpdx(env.xy); let dy=dpdy(env.xy);"
 	" if(env.z>0.5){let reflection=textureSampleGrad(reflectionTexture,baseSampler,env.xy,dx,dy);"
 	" color=vec4<f32>(mix(reflection.rgb,color.rgb,color.a),1.0);}"
+	" color=wired_local_medium(color,pixel,false);"
 	" if (atmosphere.froxelGrid.z > 0u) {"
 	" let x=min(u32(pixel.x)/16u,atmosphere.froxelGrid.x-1u);"
 	" let y=min(u32(pixel.y)/16u,atmosphere.froxelGrid.y-1u);"
@@ -548,11 +573,12 @@ static const char s_fragmentWgsl[] =
 	" lit = mix(atmosphere.colorVisibility.rgb, lit, clamp(transmittance, 0.0, 1.0)); }"
 	" return vec4<f32>(wired_display_visibility(lit), color.a); }\n";
 static const char s_worldFragmentWgsl[] =
+	WIRED_LOCAL_MEDIUM_WGSL
 	WIRED_DIRECT_WGSL
 	"struct Atmosphere { eyeDensity: vec4<f32>, colorVisibility: vec4<f32>,"
 	" heightCloud: vec4<f32>, froxelGrid: vec4<u32>, displayVisibility: vec4<f32>,"
 	" viewForward: vec4<f32>, viewLeft: vec4<f32>, viewUp: vec4<f32>, skyControl: vec4<f32>,"
-	" radianceControl: vec4<f32>, aerialHaze: vec4<f32> };"
+	" radianceControl: vec4<f32>, aerialHaze: vec4<f32>, fog: array<vec4f,16> };"
 	"struct Froxels { values: array<vec4<f32>> };"
 	"@group(0) @binding(0) var<uniform> atmosphere: Atmosphere;"
 	"@group(0) @binding(1) var<storage, read> froxels: Froxels;"
@@ -725,6 +751,7 @@ static const char s_worldFragmentWgsl[] =
 	" }" \
 	" let direct=wired_direct(pixel,normalInput,baseColor.rgb*tex.rgb,materialExtra.zw,vec3<f32>(-1.0));"
 	" surface=vec4<f32>(surface.rgb+direct,surface.a); }"
+	" if(skySurface<0.5){surface=wired_local_medium(surface,pixel,additive);}"
 	" if (atmosphere.froxelGrid.z > 0u) {"
 	" let x=min(u32(pixel.x)/16u,atmosphere.froxelGrid.x-1u);"
 	" let y=min(u32(pixel.y)/16u,atmosphere.froxelGrid.y-1u);"
@@ -1604,6 +1631,7 @@ static qboolean UpdateAtmosphereUniform( const ralAtmospherePlanReceipt_t *plan,
     uniform.displayVisibility[0] = uniform.displayVisibility[1] = 1.0f;
     uniform.displayVisibility[2] = visibility->shadowPivot;
     uniform.displayVisibility[3] = 1.0f;
+	uniform.fog = wired_fog_view( &s_module.frontend, world.viewOrigin );
 	memcpy( uniform.eyeDensity, world.viewOrigin, 3u * sizeof( float ) );
 	memcpy( uniform.viewForward, world.viewAxis[0], 3u * sizeof( float ) );
 	memcpy( uniform.viewLeft, world.viewAxis[1], 3u * sizeof( float ) );
@@ -2457,6 +2485,7 @@ static void LoadWorld( const mapFile_t *bsp, int worldIndex )
 	else if ( !UploadDirectionalLighting( worldIndex ) )
 		MarkFailed( "world-directional-upload" );
 	else {
+		wired_load_local_fog( &s_module.frontend, worldIndex, &s_module.materialScripts );
 		s_module.loadedWorlds[worldIndex] = bsp;
 		s_module.activeWorldIndex = worldIndex;
 		s_module.loadedWorld = bsp;

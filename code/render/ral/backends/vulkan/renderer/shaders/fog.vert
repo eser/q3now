@@ -35,7 +35,7 @@ layout(location = 0) in vec3 in_position;
 //layout(location = 1) out vec2 frag_tex_coord0;
 //layout(location = 2) out vec2 frag_tex_coord1;
 //layout(location = 3) out vec2 frag_tex_coord1;
-layout(location = 4) out vec2 fog_tex_coord;
+layout(location = 4) out vec3 fog_tex_coord;
 
 out gl_PerVertex {
 	vec4 gl_Position;
@@ -66,5 +66,5 @@ void main() {
 		}
 	}
 
-	fog_tex_coord = vec2(s, t);
+	fog_tex_coord = fogEyeT.w > 0.0 ? in_position : vec3(s, t, 0.0);
 }

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Wired Engine contributors
 
 #include "render_submission.h"
+#include "wired_fog_optics.h"
 #include "maps/map_format_registry.h"
 
 #include <limits.h>
@@ -374,6 +375,42 @@ void wired_sample_model_lighting( renderSubmissionState_t *state, uint32_t entit
 	(void)RenderSubmission_AttachLegacyLightGridEntityIrradiance(
 		state, entityIndex, ambientScale,
 		directedScale );
+}
+
+
+/* One representative irradiance sample per half of the longest horizontal
+ * axis. Include the grid layer above shallow floor fog. Load time only. */
+void wired_fog_probes( const mapFile_t *map, const float lo[3],
+		const float hi[3], float packed[2] ) {
+	float size[3], origin[3], best[2] = {0};
+	uint32_t bounds[3], first[3], end[3];
+	packed[0] = packed[1] = 0;
+	if ( !wired_light_grid_layout( map, size, origin, bounds ) ) return;
+	float span[3] = { hi[0]-lo[0], hi[1]-lo[1], hi[2]-lo[2]+128 };
+	int split = span[1] > span[0] ? 1 : 0;
+	for ( int i = 0; i < 3; ++i ) {
+		if ( !(span[i] > 0) || !isfinite(span[i]) ) return;
+		first[i] = (uint32_t)fminf(bounds[i], fmaxf(0, ceilf((lo[i]-origin[i])/size[i])));
+		end[i] = (uint32_t)fminf(bounds[i], fmaxf(0, 1+floorf((lo[i]+span[i]-origin[i])/size[i])));
+	}
+	for ( uint32_t z = first[2]; z < end[2]; ++z )
+	for ( uint32_t y = first[1]; y < end[1]; ++y )
+	for ( uint32_t x = first[0]; x < end[0]; ++x ) {
+		size_t index = x + bounds[0] * (y + bounds[1] * z);
+		const byte *sample = map->lightGridData + index * 8;
+		float energy = 0.213f*(sample[0]+sample[3]) + 0.715f*(sample[1]+sample[4])
+			+ 0.072f*(sample[2]+sample[5]);
+		uint32_t cell[3] = {x,y,z};
+		int side = origin[split] + cell[split]*size[split] > lo[split]+span[split]*0.5f;
+		if ( energy <= best[side] ) continue;
+		best[side] = energy;
+		uint32_t code = (uint32_t)(63.0f*fminf(energy/160.0f,1.0f)+0.5f);
+		for ( int axis = 2; axis >= 0; --axis ) {
+			float t = (origin[axis]+cell[axis]*size[axis]-lo[axis])/span[axis];
+			code = code * 64 + (uint32_t)(63.0f*fminf(1,fmaxf(0,t))+0.5f);
+		}
+		packed[side] = (float)code;
+	}
 }
 
 qboolean wired_light_grid_layout( const mapFile_t *world, float size[3], float origin[3], uint32_t bounds[3] )

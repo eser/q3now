@@ -18,6 +18,7 @@
 #include "render_material_runtime_owner.h"
 #include "render_lighting_sidecar.h"
 #include "render_material_script.h"
+#include "render_local_fog.h"
 #include "tr_public.h"
 #include "tr_screenshot.h"
 
@@ -663,6 +664,7 @@ static void LoadWorld( const mapFile_t *bsp, int worldIndex )
 	else if ( !UploadDirectionalLighting( worldIndex ) )
 		LogFailure( "native-directional-lighting-upload" );
 	else {
+		wired_load_local_fog( &s_module.frontend, worldIndex, &s_module.materialScripts );
 		s_module.loadedWorlds[worldIndex] = bsp;
 		s_module.activeWorldIndex = worldIndex;
 		s_module.loadedWorld = bsp;

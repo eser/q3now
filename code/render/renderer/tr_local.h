@@ -39,6 +39,7 @@
 #include "../../qcommon/qfiles.h"
 #include "../../qcommon/qcommon.h"
 #include "../frontend/tr_public.h"
+#include "../frontend/render_fog_light.h"
 #include "../frontend/render_submission_world.h"
 #include "../frontend/render_submission_effects.h"
 #include "../ral/core/ral_lighting.h"
@@ -733,6 +734,7 @@ typedef struct skin_s {
 
 typedef struct {
 	int			originalBrushNumber;
+	float fogProbes[2];
 	vec3_t		bounds[2];
 
 	color4ub_t	colorInt;				// in packed byte format
@@ -811,6 +813,7 @@ typedef struct {
 	unsigned int num_dlights;
 	struct dlight_s	*dlights;
 #endif
+	wiredFogLight_t fogLight;
 } viewParms_t;
 
 /*
@@ -1168,6 +1171,7 @@ typedef struct {
 	msurface_t	**marksurfaces;
 
 	int			numfogs;
+	wiredFogLight_t fogLight;
 	fog_t		*fogs;
 
 	vec3_t		lightGridOrigin;

@@ -42,13 +42,15 @@ layout(set = 0, binding = 0) uniform UBO {
 	vec4 _pad_to_cascadeMVP[1];   // 128 -> 144
 	mat4 cascadeMVP[4];           // offset 144, 256 bytes
 	vec4 cascadeSplits;           // offset 400,  16 bytes
-	// Pad over modelMatrix (416) + mvp (480) — neither declared here — to the
-	// bindless table at 544.
-	vec4 _pad_to_packed_indices[8];   // 416 -> 544
+	// World fog reuses the unused model transform at 416. Skip MVP at 480.
+	vec4 fogLamp, fogRgb, fogMaskA, fogMaskB;
+	vec4 _pad_to_packed_indices[4]; // 480 -> 544
 #else
 	// No shadow cascades: pad from fogColor (128) over the host's cascade /
 	// modelMatrix / mvp span to the bindless table at 544.
-	vec4 _pad_to_packed_indices[26];  // 128 -> 544
+	vec4 _pad_to_fog_light[18]; // 128 -> 416
+	vec4 fogLamp, fogRgb, fogMaskA, fogMaskB;
+	vec4 _pad_to_packed_indices[4]; // 480 -> 544
 #endif
 	// Per-draw bindless index table (std140 uvec4[3] = 48 B). Roles 0..7 are
 	// filled by the host packing loop; 8..11 are reserved capacity. See
@@ -175,7 +177,7 @@ layout(location = 2) centroid in vec2 frag_tex_coord1;
 layout(location = 3) centroid in vec2 frag_tex_coord2;
 #endif
 #ifdef USE_FOG
-layout(location = 4) in vec2 fog_tex_coord;
+layout(location = 4) in vec3 fog_tex_coord;
 #endif
 #ifdef USE_SHADOWMAP
 layout(location = 7) in vec4 shadowData;   // xyz = world position, w = view-space depth
@@ -430,9 +432,21 @@ vec3 wired_apply_sun_shadow_operand( vec3 rgb ) {
 
 #endif
 
+#ifdef USE_FOG
+#include "../../../../core/ral_local_fog.glsl"
+#endif
+
 void main() {
 #ifdef USE_FOG
-	vec4 fog = wired_tex_raw(fog_texture, fog_tex_coord);
+	vec4 fog;
+	if (fogEyeT.w > 0.0) {
+		vec3 transfer = wired_fog_stops(fogEyeT.xyz, fog_tex_coord - fogEyeT.xyz,
+			fogDistanceVector, fogDepthVector, fogEyeT.w, fogLamp, fogMaskA, fogMaskB);
+		float opacity = 1.0 - transfer.x;
+		fog = vec4((fogColor.rgb * transfer.y + fogRgb.rgb * transfer.z) / max(opacity, 0.000001), opacity * fogColor.a);
+	} else {
+		fog = wired_tex_raw(fog_texture, fog_tex_coord.xy) * fogColor;
+	}
 #endif
 
 	// Decode the rgbGen vertex colours (loc 0/5/6) to linear domain.
@@ -1031,7 +1045,7 @@ frag_color.w = identity_alpha;
 		} else if ( acff == 3 ) {
 			base.a = base.a * (1.0 - fog.w);
 		} else {
-			base = mix( base, fog * fogColor, fog.a );
+			base = mix( base, fog, fog.a );
 		}
 	}
 #endif

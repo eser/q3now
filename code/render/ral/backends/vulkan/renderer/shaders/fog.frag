@@ -19,7 +19,9 @@ layout(set = 0, binding = 0) uniform UBO {
 //#endif
 	// Pad from fogColor (128) over the host's q1Style / cascade / modelMatrix /
 	// mvp span to the per-draw bindless index table at offset 544.
-	vec4 _pad_to_packed_indices[26];  // 128 -> 544
+	vec4 _pad_to_fog_light[18]; // 128 -> 416
+	vec4 fogLamp, fogRgb, fogMaskA, fogMaskB;
+	vec4 _pad_to_packed_indices[4]; // 480 -> 544
 	// Per-draw bindless index table (std140 uvec4[3] = 48 B). See vkUniform_t.
 	uvec4 packed_indices[3];      // offset 544, 48 bytes
 };
@@ -52,7 +54,7 @@ layout(set = 1, binding = 1) uniform sampler   wired_bindless_samplers[];
 //layout(location = 1) in vec2 frag_tex_coord0;
 //layout(location = 2) in vec2 frag_tex_coord1;
 //layout(location = 3) in vec2 frag_tex_coord2;
-layout(location = 4) in vec2 fog_tex_coord;
+layout(location = 4) in vec3 fog_tex_coord;
 
 layout(location = 0) out vec4 out_color;
 
@@ -81,6 +83,8 @@ vec3 linearToSRGB( vec3 c ) {
 	return mix( hi, lo, vec3( cutoff ) );
 }
 
+#include "../../../../core/ral_local_fog.glsl"
+
 void main() {
     //vec4 base = frag_color * texture(texture0, frag_tex_coord0);
 	//vec4 fog = texture(fog_texture, fog_tex_coord);
@@ -97,7 +101,15 @@ void main() {
 
 	//out_color = mix( base, fog, fog.a );
 
-	vec4 fog = texture( WIRED_BINDLESS_TEX( WIRED_BINDLESS_FOG_ROLE ), fog_tex_coord );
+	vec4 fog;
+	if (fogEyeT.w > 0.0) {
+		vec3 transfer = wired_fog_stops(fogEyeT.xyz, fog_tex_coord - fogEyeT.xyz,
+			fogDistanceVector, fogDepthVector, fogEyeT.w, fogLamp, fogMaskA, fogMaskB);
+		float opacity = 1.0 - transfer.x;
+		fog = vec4((fogColor.rgb * transfer.y + fogRgb.rgb * transfer.z) / max(opacity, 0.000001), opacity * fogColor.a);
+	} else {
+		fog = texture( WIRED_BINDLESS_TEX( WIRED_BINDLESS_FOG_ROLE ), fog_tex_coord.xy ) * fogColor;
+	}
 //	fog.a = 1.0;
-	out_color = fog * fogColor;
+	out_color = fog;
 }

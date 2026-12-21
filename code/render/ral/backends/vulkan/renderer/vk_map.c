@@ -4,6 +4,7 @@
 // tr_map.c
 
 #include "vk_local.h"
+#include "../../../../frontend/wired_fog_optics.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.assets
 #include "../../../../../qcommon/maps/map_format_registry.h"
 #include "../../../../frontend/r_q1_texture.h"
@@ -2919,6 +2920,7 @@ static void R_LoadFogs( const mapFile_t *bsp ) {
 		}
 
 		out->parms = shader->fogParms;
+		wired_fog_probes( bsp, out->bounds[0], out->bounds[1], out->fogProbes );
 
 		if ( out->parms.type != FT_NONE ) {
 			R_LOG( rch_assets, SEV_INFO,

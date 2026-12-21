@@ -3,6 +3,7 @@
 
 #include "render_iqm_portable.h"
 #include "render_submission.h"
+#include "wired_fog_optics.h"
 #include "render_work_budget.h"
 #include "render_lighting_sidecar.h"
 #include "render_material_script.h"
@@ -2518,8 +2519,62 @@ static int wired_check_iqm( const char *path ) {
 	return 0;
 }
 
+static unsigned fogRayCount;
+
+static void FogWallTrace( trace_t *hit, const vec3_t from, const vec3_t to,
+		const vec3_t mins, const vec3_t maxs, clipHandle_t model, int mask, qboolean capsule ) {
+	(void)mins; (void)maxs; (void)model; (void)mask; (void)capsule;
+	++fogRayCount;
+	memset( hit, 0, sizeof(*hit) );
+	hit->fraction = (from[0] < 32) == (to[0] < 32) ? 1 : 0.5f;
+}
+
+static int CheckLocalFog( void ) {
+	mapFile_t map = {0};
+	dmodel_t world = {0};
+	byte grid[16] = {0};
+	const float lo[3] = {0, 0, 0}, hi[3] = {64, 32, 16};
+	float probes[2];
+	CHECK( wired_fog_opacity(0) == 0 );
+	CHECK( fabsf(wired_fog_opacity(1) - 0.6f) < 0.00001f );
+	CHECK( fabsf(wired_fog_opacity(2) - 0.84f) < 0.00001f );
+	world.maxs[0] = 64;
+	map.subModels = &world;
+	map.numSubModels = 1;
+	map.lightGridData = grid;
+	map.numGridPoints = 2;
+	grid[0] = grid[1] = grid[2] = 255;
+	grid[11] = grid[12] = grid[13] = 255;
+	wired_fog_probes( &map, lo, hi, probes );
+	CHECK( probes[0] == 63u * 262144u && probes[1] == probes[0] + 63 );
+	map.numGridPoints = 1;
+	wired_fog_probes( &map, lo, hi, probes );
+	CHECK( probes[0] == 0 && probes[1] == 0 );
+	refimport_t imports = {0};
+	imports.CM_BoxTrace = FogWallTrace;
+	wiredFogLight_t lamp = {0}, cached = {0}, moved = {0};
+	const float left[3] = {16, 16, 8}, right[3] = {48, 16, 8}, rgb[3] = {1, 1, 1};
+	wired_fog_candidate( &lamp, 0, lo, hi, left, left, 128, rgb );
+	wired_fog_visibility( &lamp, &imports, NULL );
+	CHECK( fogRayCount == 192 );
+	for ( int x = 0; x < 4; ++x ) {
+		CHECK( lamp.data[2][x] == 16777215 && lamp.data[3][x] == 0 );
+	}
+	wired_fog_candidate( &cached, 0, lo, hi, right, left, 128, rgb );
+	wired_fog_visibility( &cached, &imports, &lamp );
+	CHECK( fogRayCount == 192 && !memcmp(cached.data, lamp.data, sizeof(lamp.data)) );
+	wired_fog_candidate( &moved, 0, lo, hi, right, right, 128, rgb );
+	wired_fog_visibility( &moved, &imports, &cached );
+	CHECK( fogRayCount == 384 );
+	for ( int x = 0; x < 4; ++x ) {
+		CHECK( moved.data[2][x] == 0 && moved.data[3][x] == 16777215 );
+	}
+	return 0;
+}
+
 int main( int argc, char **argv )
 {
+	CHECK( CheckLocalFog() == 0 );
 	if ( argc == 3 && !strcmp(argv[1], "--check-iqm") )
 		return wired_check_iqm(argv[2]);
 	if ( argc == 3 && !strcmp( argv[1], "--write-irradiance-fixture" ) )
