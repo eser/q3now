@@ -1,0 +1,17 @@
+{
+  "recoilFromStand": true,
+  "pad.L": "pad1",
+  "pad.R": "pad-1",
+  "thigh.L": "thigh1",
+  "shin.L": "shin1",
+  "foot.L": "ankle1",
+  "upper_arm.L": "arm1",
+  "forearm.L": "fore1",
+  "wrist.L": "hand1",
+  "thigh.R": "thigh-1",
+  "shin.R": "shin-1",
+  "foot.R": "ankle-1",
+  "upper_arm.R": "arm-1",
+  "forearm.R": "fore-1",
+  "wrist.R": "hand-1"
+}
