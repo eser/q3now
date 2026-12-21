@@ -2612,16 +2612,35 @@ static int OrderedSkyProjection( void ) {
 	atmosphere.skyEnvironment.opticsVisibility = 1;
 	atmosphere.skyEnvironment.distantSceneScale = 1;
 	CHECK( RenderSubmission_SetAtmosphere( &frontend, &atmosphere ) );
-	for ( uint64_t frame = 0; frame < 16; ++frame ) {
-		const uint64_t generation = 24 + frame * 2;
-		CHECK( RenderSubmission_BeginFrame( &frontend, generation ) );
-		CHECK( RenderSubmission_RenderScene( &frontend, &view, 0 ) );
-		CHECK( RalMetal_PresentAcquire( present, &coreReceipt, &layer, generation - 1, &drawable ) );
-		CHECK( RalMetal_PresentRequestCapture( present ) );
-		CHECK( RalMetal_PresentClearAndSubmit( present, &coreReceipt, &layer,
-			&drawable, &frontend, black, generation, &receipt ) );
-		CHECK( RenderSubmission_EndFrame( &frontend, generation, &submission ) );
-	}
+	// The adaptive budget may admit just one of the 23 slices per frame.
+	// Wait for publication before advancing the clock to the next cohort.
+	uint64_t skyGeneration = 22;
+	auto captureRevision = [&]( unsigned revision ) -> int {
+		ralSkyGpuTelemetryReceipt_t telemetry = {};
+		for ( unsigned frame = 0; frame < 32; ++frame ) {
+			if ( revision > 1 ) {
+				view.time = revision == 3 ? 3500 : frame ? 3000 : 2000;
+				atmosphere.timelineSeconds = (float)view.time * 0.001f;
+				CHECK( RenderSubmission_SetAtmosphere( &frontend, &atmosphere ) );
+			}
+			skyGeneration += 2;
+			CHECK( RenderSubmission_BeginFrame( &frontend, skyGeneration ) );
+			CHECK( RenderSubmission_RenderScene( &frontend, &view, 0 ) );
+			CHECK( RalMetal_PresentAcquire( present, &coreReceipt, &layer, skyGeneration - 1, &drawable ) );
+			CHECK( RalMetal_PresentRequestCapture( present ) );
+			CHECK( RalMetal_PresentClearAndSubmit( present, &coreReceipt, &layer,
+				&drawable, &frontend, black, skyGeneration, &receipt ) );
+			CHECK( RenderSubmission_EndFrame( &frontend, skyGeneration, &submission ) );
+			CHECK( RalMetal_PresentSkyGpuTelemetry( present, &telemetry ) );
+			if ( telemetry.currentRadianceRevision == revision ) break;
+		}
+		fprintf( stderr, "animated sky revision=%u current=%llu target=%llu completed=0x%x\n", revision,
+			(unsigned long long)telemetry.currentRadianceRevision,
+			(unsigned long long)telemetry.targetRadianceRevision, telemetry.completedSliceMask );
+		CHECK( telemetry.currentRadianceRevision == revision && telemetry.targetRadianceRevision == revision );
+		return 0;
+	};
+	CHECK( captureRevision( 1 ) == 0 );
 	auto checkSource = [&]( bool expectGreen ) -> int {
 	id<MTLTexture> source = RalMetal_PresentNativeSkySource( present );
 	CHECK( source && source.arrayLength == 6 && source.pixelFormat == MTLPixelFormatRGBA16Float );
@@ -2658,29 +2677,10 @@ static int OrderedSkyProjection( void ) {
 	/* No source-revision changes: time alone must refresh the environment.
 	 * During the first recapture the live animMap moves on to its green frame;
 	 * all six faces must nevertheless retain the cohort's blue 2s sample. */
-	for ( unsigned phase = 0; phase < 2; ++phase ) {
-		for ( unsigned frame = 0; frame < 16; ++frame ) {
-			view.time = phase ? 3500 : frame ? 3000 : 2000;
-			atmosphere.timelineSeconds = (float)view.time * 0.001f;
-			CHECK( RenderSubmission_SetAtmosphere( &frontend, &atmosphere ) );
-			const uint64_t generation = 60 + phase * 40 + frame * 2;
-			CHECK( RenderSubmission_BeginFrame( &frontend, generation ) );
-			CHECK( RenderSubmission_RenderScene( &frontend, &view, 0 ) );
-			CHECK( RalMetal_PresentAcquire( present, &coreReceipt, &layer, generation - 1, &drawable ) );
-			CHECK( RalMetal_PresentRequestCapture( present ) );
-			CHECK( RalMetal_PresentClearAndSubmit( present, &coreReceipt, &layer,
-				&drawable, &frontend, black, generation, &receipt ) );
-			CHECK( RenderSubmission_EndFrame( &frontend, generation, &submission ) );
-		}
-		ralSkyGpuTelemetryReceipt_t telemetry;
-		CHECK( RalMetal_PresentSkyGpuTelemetry( present, &telemetry ) );
-		CHECK( telemetry.currentRadianceRevision == phase + 2u
-			&& telemetry.targetRadianceRevision == telemetry.currentRadianceRevision );
-		fprintf( stderr, "animated sky phase=%u current=%llu target=%llu completed=0x%x\n", phase,
-			(unsigned long long)telemetry.currentRadianceRevision,
-			(unsigned long long)telemetry.targetRadianceRevision, telemetry.completedSliceMask );
-		CHECK( checkSource( phase != 0 ) == 0 );
-	}
+	CHECK( captureRevision( 2 ) == 0 );
+	CHECK( checkSource( false ) == 0 );
+	CHECK( captureRevision( 3 ) == 0 );
+	CHECK( checkSource( true ) == 0 );
 	CHECK( RalMetal_PresentUnloadSkyRadianceResources( present ) );
 	CHECK( !RalMetal_PresentNativeSkySource( present ) );
 	/* Compare the visible physical sky against its actual IBL source, not
@@ -2703,7 +2703,7 @@ static int OrderedSkyProjection( void ) {
 	atmosphere.skyEnvironment.exposure = 2.0f;
 	CHECK( RenderSubmission_SetAtmosphere( &frontend, &atmosphere ) );
 	for ( unsigned frame = 0; frame < 32; ++frame ) {
-		const uint64_t generation = 140 + frame * 2;
+		const uint64_t generation = skyGeneration + 2 + frame * 2;
 		CHECK( RenderSubmission_BeginFrame( &frontend, generation ) );
 		CHECK( RenderSubmission_RenderScene( &frontend, &view, 0 ) );
 		CHECK( RalMetal_PresentAcquire( present, &coreReceipt, &layer, generation - 1, &drawable ) );

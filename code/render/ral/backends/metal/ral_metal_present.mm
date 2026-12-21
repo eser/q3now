@@ -21,6 +21,7 @@ extern "C" {
 }
 #include "ral_metal_atmosphere.h"
 #include "ral_metal_ui_metallib.h"
+#include "ral_metal_light_page_metallib.h"
 #include "ral_metal_particle_compute_metallib.h"
 #include "ral_metal_particle_vertex_metallib.h"
 #include "ral_metal_particle_fragment_metallib.h"
@@ -8692,8 +8693,6 @@ ralMetalSubmitResult_t RalMetal_PresentRenderAndSubmit( ralMetalPresent_t *prese
 	return RAL_METAL_SUBMIT_PRESENTED;
 }
 
-#include "light_page.inc"
-
 struct wiredMetalPage {
 	id<MTLComputePipelineState> pipeline;
 	id<MTLBuffer> input, output;
@@ -8728,15 +8727,17 @@ int wired_metal_page( void *owner, void **slot, const void *data, int bytes, con
 		auto *core = present->core;
 		id<MTLDevice> device = RalMetal_CoreNativeDevice( core );
 		if ( !job ) {
-			*slot = job = new wiredMetalPage{};
-			NSError *error = nil;
-			id<MTLLibrary> library = [device newLibraryWithSource:
-				[NSString stringWithUTF8String:wired_page_shader] options:nil error:&error];
-			if ( !library ) return -1;
-			job->pipeline = [device newComputePipelineStateWithFunction:
-				[[library newFunctionWithName:@"main0"] autorelease] error:&error];
+			id<MTLLibrary> library = NewEmbeddedLibrary( device,
+				ral_metal_light_page_metallib, ral_metal_light_page_metallib_size );
+			id<MTLFunction> function = [library newFunctionWithName:@"main0"];
 			[library release];
+			if ( !function ) return -1;
+			job = new wiredMetalPage{};
+			job->pipeline = [device newComputePipelineStateWithFunction:function error:nullptr];
+			[function release];
 			job->output = [device newBufferWithLength:(65536 + WIRED_PAGE_RAW_BYTES) options:MTLResourceStorageModePrivate];
+			if ( !job->pipeline || !job->output ) { delete job; return -1; }
+			*slot = job;
 		}
 		if ( job->input.length < (NSUInteger)bytes ) {
 			[job->input release];

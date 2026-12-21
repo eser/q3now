@@ -28,5 +28,7 @@ with tempfile.TemporaryDirectory() as tmp:
             args = ', '.join(f'device {t}* {m} [[buffer({n})]]' for t,m,n in members)
             source = source.replace('device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]]',args)
             source = source.replace('spvDescriptorSet0.', '')
+            (root/'backends/metal/shaders/light_page.msl').write_text(header+source.rstrip()+'\n')
+            continue
         lines = ''.join(json.dumps(s+'\n')+'\n' for s in source.splitlines())
         (root/f'backends/{api}/light_page.inc').write_text(header+'static const char wired_page_shader[] =\n'+lines+';\n')

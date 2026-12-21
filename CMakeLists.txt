@@ -3140,6 +3140,19 @@ IF(APPLE)
 		LIST(APPEND RAL_METAL_EXPOSURE_HEADERS ${EXPOSURE_HEADER})
 	ENDFOREACH()
 	ADD_CUSTOM_TARGET(ral_metal_exposure_metallibs DEPENDS ${RAL_METAL_EXPOSURE_HEADERS})
+	SET(PAGE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/metal/shaders/light_page.msl")
+	SET(PAGE_BASE "${RAL_METAL_PRODUCT_SHADER_DIR}/light_page")
+	SET(PAGE_HEADER "${RAL_METAL_PRODUCT_SHADER_DIR}/ral_metal_light_page_metallib.h")
+	ADD_CUSTOM_COMMAND(OUTPUT ${PAGE_HEADER}
+		BYPRODUCTS "${PAGE_BASE}.air" "${PAGE_BASE}.metallib"
+		COMMAND ${CMAKE_COMMAND} -E make_directory ${RAL_METAL_PRODUCT_SHADER_DIR}
+		COMMAND xcrun -sdk macosx metal -x metal -c ${PAGE_SOURCE} -o "${PAGE_BASE}.air"
+		COMMAND xcrun -sdk macosx metallib "${PAGE_BASE}.air" -o "${PAGE_BASE}.metallib"
+		COMMAND ${CMAKE_COMMAND} -DINPUT=${PAGE_BASE}.metallib -DOUTPUT=${PAGE_HEADER}
+			-DSYMBOL=ral_metal_light_page_metallib
+			-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake
+		DEPENDS ${PAGE_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake VERBATIM)
+	ADD_CUSTOM_TARGET(ral_metal_light_page_metallib DEPENDS ${PAGE_HEADER})
 	SET(RAL_METAL_BLOOM_HEADERS)
 	FOREACH(BLOOM_SHADER IN ITEMS bloom downsample upsample bloom_composite)
 		SET(BLOOM_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/vulkan/renderer/shaders/portable/${BLOOM_SHADER}_frag_spv.msl")
@@ -3412,7 +3425,7 @@ IF(APPLE)
 	TARGET_INCLUDE_DIRECTORIES(ral_metal PUBLIC
 		code/qcommon code/render/ral/core code/render/ral/backends/metal code/render/frontend)
 	TARGET_INCLUDE_DIRECTORIES(ral_metal PRIVATE ${RAL_METAL_PRODUCT_SHADER_DIR})
-	ADD_DEPENDENCIES(ral_metal ral_metal_product_metallib
+	ADD_DEPENDENCIES(ral_metal ral_metal_product_metallib ral_metal_light_page_metallib
 		ral_metal_particle_metallibs ral_metal_sky_metallibs ral_metal_exposure_metallibs ral_metal_bloom_metallibs ral_metal_smaa_metallibs ral_metal_taa_metallibs
 		ral_metal_atmosphere_metallibs)
 	TARGET_LINK_LIBRARIES(ral_metal PUBLIC
