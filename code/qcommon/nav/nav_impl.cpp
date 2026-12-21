@@ -623,11 +623,27 @@ void Nav_Shutdown( void )
  * the free calls here cannot race the bake thread's geom/result writes. */
 static void Nav_JoinBake( void );
 
+/* Collision probes must stay on the server thread. Retain the reachability
+ * snapshot and next polygon across ticks, never a pointer into a tile. */
+static struct {
+    enum { IDLE, GROUND, LINKS } phase;
+    int *comp, *tileBase;
+    int reachable, tile, poly, blocked;
+} navFinalize;
+
+static void wired_nav_reset_finalize( void )
+{
+    if ( navFinalize.comp ) Z_Free( navFinalize.comp );
+    if ( navFinalize.tileBase ) Z_Free( navFinalize.tileBase );
+    navFinalize = {};
+}
+
 void Nav_UnloadMap( void )
 {
     /* Drain any background bake first — otherwise the worker may still be
      * writing into navBake.geom/result while we free the mesh (use-after-free). */
     Nav_JoinBake();
+    wired_nav_reset_finalize();
     if ( nav.crowd ) { dtFreeCrowd( nav.crowd ); nav.crowd = NULL; }
     if ( nav.query ) { dtFreeNavMeshQuery( nav.query ); nav.query = NULL; }
     if ( nav.mesh  ) { dtFreeNavMesh( nav.mesh );  nav.mesh  = NULL; }
@@ -732,7 +748,7 @@ static void Nav_JoinBake( void )
     Com_Log( SEV_DEBUG, LOG_CH(ch_nav), "nav: in-flight bake joined and discarded\n" );
 }
 
-int  Nav_IsBaking( void ) { return navBake.state == NAV_BAKE_RUNNING ? 1 : 0; }
+int  Nav_IsBaking( void ) { return navBake.state != NAV_BAKE_IDLE || navFinalize.phase != navFinalize.IDLE; }
 
 /* Spawn the worker thread; returns qfalse if the thread could not be created. */
 static qboolean Nav_SpawnBake( void )
@@ -814,10 +830,12 @@ static qboolean Nav_BakeBegin( const char *mapname, int checksum )
 /* Finalize the mesh on the main thread once query_init has run. */
 static void Nav_FinishReady( const navReconnectStats_t *prepared );
 static int  Nav_FinalizeOmcStandability( void );          /* post-bake OMC-endpoint standability pass  (defined near nav_validate) */
-static int  Nav_FinalizeGroundPolyStandability( void );   /* post-bake ground-poly standability pass    (defined near nav_validate) */
+static bool Nav_FinalizeGroundPolyStandability( int64_t deadline );   /* post-bake ground-poly standability pass    (defined near nav_validate) */
 static void NavVal_ResetMoverCache( void );               /* drop the standability probe's at-rest mover handles (per-map) */
 static int  Nav_FinalizeLinkTrajectory( void );           /* post-bake physics-traversability pass      (defined near nav_validate) */
 static int  Nav_FinalizeIntraRegionCull( void );          /* post-bake intra-region shortcut cull       (defined near nav_validate) */
+
+static void wired_nav_finish_links( void );
 
 /*
  * Nav_Frame — called every server frame.  Cheap no-op unless a background bake
@@ -826,6 +844,18 @@ static int  Nav_FinalizeIntraRegionCull( void );          /* post-bake intra-reg
  */
 void Nav_Frame( void )
 {
+    /* Leave room for the rest of SV_Frame and rendering. Keep trajectory
+     * validation on a separate tick even if the final ground batch is small. */
+    if ( navFinalize.phase == navFinalize.GROUND ) {
+        if ( Nav_FinalizeGroundPolyStandability( Sys_Microseconds() + 1200 ) )
+            navFinalize.phase = navFinalize.LINKS;
+        return;
+    }
+    if ( navFinalize.phase == navFinalize.LINKS ) {
+        wired_nav_finish_links();
+        navFinalize.phase = navFinalize.IDLE;
+        return;
+    }
     if ( navBake.state != NAV_BAKE_DONE )
         return;
 
@@ -1033,8 +1063,17 @@ static void Nav_FinishReady( const navReconnectStats_t *prepared )
      * flagged BLOCKED (the query filter excludes it) — an honest mesh refuses to
      * path over a surface that lies.  No z-correction (detail-mesh surgery is not
      * worth it); flag-and-exclude.  Per-load, cache-durable, like the OMC finalize. */
-    Nav_FinalizeGroundPolyStandability();
+    if ( prepared ) {
+        navFinalize.phase = navFinalize.GROUND;
+        return;
+    }
+    /* Cache hits and inline builds must still be ready when Nav_LoadMap returns. */
+    Nav_FinalizeGroundPolyStandability( 0 );
+    wired_nav_finish_links();
+}
 
+static void wired_nav_finish_links( void )
+{
     /* Trajectory finalize: the physics sibling of the standability finalizes.  Every
      * physics-class OMC (drop / vertical-step / jump-gap) that no launchable player
      * arc can traverse (apex-deficit, wall/ceiling clip, launch-box-solid, landing
@@ -4266,27 +4305,40 @@ static bool NavVal_BuildReachableSet( int **outComp, int **outTileBase,
  * a poly a player cannot rest on (band-fail) is flagged NAVPOLY_BLOCKED so the
  * query filter excludes it — an honest mesh will not path over a lying surface.
  * No z-correction.  Runs post-init + per-load (cache-durable), after the OMC
- * finalize.  Returns the number of polys blocked. */
-static int Nav_FinalizeGroundPolyStandability( void )
+ * finalize. Returns false while more batches remain. A zero deadline runs to completion. */
+static bool Nav_FinalizeGroundPolyStandability( int64_t deadline )
 {
-    if ( !nav.mesh || !nav.query ) return 0;
+    if ( !nav.mesh || !nav.query ) return true;
     const dtNavMesh *mesh = (const dtNavMesh *)nav.mesh;
     const int maxTiles = mesh->getMaxTiles();
 
-    int *comp = NULL, *tilePolyBase = NULL, totalDense = 0, reachComp = -1, numComp = 0;
-    if ( !NavVal_BuildReachableSet( &comp, &tilePolyBase, &totalDense, &reachComp, &numComp ) )
-        return 0;
+    if ( !navFinalize.comp ) {
+        int totalDense, numComp;
+        if ( !NavVal_BuildReachableSet( &navFinalize.comp, &navFinalize.tileBase,
+                &totalDense, &navFinalize.reachable, &numComp ) )
+            return true;
+    }
 
-    (void)numComp;
-    int blocked = 0;
-    for ( int ti = 0; ti < maxTiles; ti++ ) {
+    int batch = 0;
+    for ( int ti = navFinalize.tile; ti < maxTiles; ti++ ) {
         const dtMeshTile *t = mesh->getTile( ti );
         if ( !t || !t->header ) continue;
-        for ( int pi = 0; pi < t->header->polyCount; pi++ ) {
+        int first = ti == navFinalize.tile ? navFinalize.poly : 0;
+        for ( int pi = first; pi < t->header->polyCount; pi++ ) {
+            /* Always process at least one batch, even on a slow machine. */
+            if ( deadline && batch == 32 ) {
+                batch = 0;
+                if ( Sys_Microseconds() >= deadline ) {
+                    navFinalize.tile = ti;
+                    navFinalize.poly = pi;
+                    return false;
+                }
+            }
+            batch++;
             const dtPoly *p = &t->polys[pi];
             if ( p->getType() == DT_POLYTYPE_OFFMESH_CONNECTION ) continue;
             if ( p->vertCount < 3 ) continue;
-            if ( comp[ tilePolyBase[ti] + pi ] != reachComp ) continue;   /* reachable only */
+            if ( navFinalize.comp[ navFinalize.tileBase[ti] + pi ] != navFinalize.reachable ) continue;   /* reachable only */
             if ( p->flags & (unsigned short)NAVPOLY_BLOCKED ) continue;    /* already excluded */
 
             /* Centroid (Recast) -> Quake; poly-z = centroid z. */
@@ -4331,19 +4383,19 @@ static int Nav_FinalizeGroundPolyStandability( void )
                 Com_Log( SEV_INFO, LOG_CH(ch_nav),
                     "[NAV] poly finalize: BLOCKED poly %u at %.0f %.0f %.0f — not standable (floor origin %.0f, delta %.0f)\n",
                     (unsigned)ref, qc[0], qc[1], qc[2], originZ, originZ - qc[2] );
-                blocked++;
+                navFinalize.blocked++;
             }
         }
     }
 
-    Z_Free( comp );
-    Z_Free( tilePolyBase );
+    const int blocked = navFinalize.blocked;
+    wired_nav_reset_finalize();
 
     if ( blocked > 0 )
         Com_Log( SEV_INFO, LOG_CH(ch_nav),
             "[NAV] ground-poly standability finalize (%s): %d poly(s) blocked\n",
             nav.mapname[0] ? nav.mapname : "(none)", blocked );
-    return blocked;
+    return true;
 }
 
 /* Can a player-sized box actually rest at this Quake-space point?
