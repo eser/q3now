@@ -396,6 +396,7 @@ vec4 wired_bl_sample_domain( uint role, vec2 uv, int slot ) {
 }
 
 #ifdef USE_SHADOWMAP
+#include "../../../../core/ral_csm.glsl"
 #include "shadow.glsl"
 
 // Apply the same world and model layers indoors and outdoors.

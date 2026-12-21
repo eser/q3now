@@ -4,6 +4,7 @@
 #extension GL_GOOGLE_include_directive : require
 
 #include "lighting_composition.glsl"
+#include "../../../../core/ral_csm.glsl"
 #include "../../../../core/ral_sky_cube.glsl"
 
 #include "ral_product_draw.glsl"
@@ -297,9 +298,8 @@ void main() {
 			if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0.0 || p.z >= 1.0) continue;
 			uvec2 xy = uvec2(vec2(p.x,-p.y)*128.0 + 128.0);
 			uint ix = (48u+uint(c))*65536u + xy.y*256u + xy.x;
-			float z = p.z - (1.5 + float(c*c)*2.0)/8192.0;
-			if (pointDepth.data[ix] < z) lit *= 0.88;
-			if (pointDepth.config.y > 0.0 && pointDepth.data[ix+196608u] < z) lit *= 0.48;
+			float model = pointDepth.config.y > 0.0 ? pointDepth.data[ix+196608u] : 1.0;
+			lit *= wired_csm_factor(pointDepth.data[ix], model, p.z, (1.5 + float(c*c)*2.0)/8192.0);
 			break;
 		}
 	}

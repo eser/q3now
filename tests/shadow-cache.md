@@ -45,7 +45,23 @@ model layer from the current pose. The point receiver compares both.
 Three texel-snapped directional cascades use separate world and model layers
 at 256² with half widths 192, 768 and 3072. The indoor model layer can
 darken a floor even under a roof. All four use the same camera snap and projection.
-The world and model visibility factors are 0.88 and 0.48 respectively.
+The world and near model visibility factors are 0.88 and 0.48 respectively.
+The shared `ral_csm.glsl` rejects a model projection when the nearest
+world depth lies between the caster and biased receiver. Keep contact
+shadows when that depth belongs to a roof above both. A single world
+depth cannot resolve every intermediate floor under a roof. Fade the
+model factor to 1 over 80–112 units along the light to bound leakage.
+Point lights are unchanged.
+
+For the arena17 regression, use CSM and model shadows with no synthetic
+lights. Capture the launcher from (300,470,407), pitch 21, yaw 90, then
+the floor below from (110,260,90), pitch 14, yaw 90. Wait 40 frames per
+view. Compare with a separate model-shadows-off control. At 2560×1440
+check x=[200,2250), y=[690,1060) of the lower image. Count grayscale
+pixels more than 8 levels darker than the control. Hidden Metal replay
+went from 4536 to zero. MoltenVK was zero in both runs at this angle.
+The upper launcher still cast a shadow on both. Item rotations differed
+between runs, so upper silhouettes need not match pixel for pixel.
 Vulkan packs the two layers side by side in each cascade. Its point pass reuses the previous view's CSM caster buffers.
 A face touched by a model is dirty now and stays invalid for the next
 view, so moving away also clears the old silhouette. Only untouched

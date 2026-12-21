@@ -183,6 +183,7 @@ vec3 wired_bl_sample_normal( uint role, vec2 uv ) {
 // world-surface receiver (the inline duplicate retired now that compile.mjs
 // supports #include). Depends on cascadeMVP[]/cascadeSplits/shadowMap/shadow_pcf/
 // shadow_bias, all declared above in this shader at the matching layout.
+#include "../../../../core/ral_csm.glsl"
 #include "shadow.glsl"
 #endif
 

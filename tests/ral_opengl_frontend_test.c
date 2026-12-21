@@ -993,7 +993,25 @@ static int CheckShadowFixture(void) {
 	return 0;
 }
 
+// Exercise the actual shared shader expression with scalar inputs.
+static float ShadowSmoothStep(float lo, float hi, float x) {
+	float t = fmaxf(0, fminf(1, (x-lo)/(hi-lo)));
+	return t*t*(3-2*t);
+}
+#define smoothstep ShadowSmoothStep
+#include "../code/render/ral/core/ral_csm.glsl"
+#undef smoothstep
+
 static int CheckShadowPolicy(void) {
+	const float unit = 1.0f / 8192.0f;
+	const float model = 0.5f, floorDepth = model + 32*unit, bias = 1.5f*unit;
+	// Contact, floor below a platform, indoor contact, bias, distance fade.
+	CHECK(fabsf(wired_csm_factor(floorDepth, model, floorDepth, bias) - 0.48f) < 1e-6f);
+	CHECK(fabsf(wired_csm_factor(floorDepth, model, floorDepth+16*unit, bias) - 0.88f) < 1e-6f);
+	CHECK(fabsf(wired_csm_factor(0.25f, model, floorDepth, bias) - 0.88f*0.48f) < 1e-6f);
+	CHECK(wired_csm_factor(1, model, model+unit, bias) == 1);
+	CHECK(fabsf(wired_csm_factor(1, model, model+96*unit, bias) - 0.74f) < 1e-6f);
+	CHECK(fabsf(wired_csm_factor(0.25f, model, model+320*unit, bias) - 0.88f) < 1e-6f);
 	const float origin[3] = {0}, moved[3] = {1,0,0};
 	wiredShadowCache_t cache = {0};
 	wiredShadowSlot_t *slot = cache.slots;

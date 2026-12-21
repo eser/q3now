@@ -10,10 +10,9 @@ float sampleShadow(vec3 worldPos, float viewDepth, out int outCascade) {
 		if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0.0 || p.z >= 1.0) continue;
 		outCascade = c;
 		ivec3 xy = ivec3(ivec2(p.xy * 128.0 + 128.0), c);
-		float z = p.z - (1.5 + float(c*c)*2.0)/8192.0;
-		float world = texelFetch(shadowMap, xy, 0).r < z ? 0.88 : 1.0;
-		float model = texelFetch(shadowMap, xy+ivec3(256,0,0), 0).r < z ? 0.48 : 1.0;
-		return world * model;
+		float world = texelFetch(shadowMap, xy, 0).r;
+		float model = texelFetch(shadowMap, xy+ivec3(256,0,0), 0).r;
+		return wired_csm_factor(world, model, p.z, (1.5 + float(c*c)*2.0)/8192.0);
 	}
 	return 1.0;
 }

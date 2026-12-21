@@ -66,19 +66,19 @@ float wired_ui_coverage(vec3 rgb)
 vec3 wired_sky_cube_uv_layer(vec3 dir)
 {
     vec3 a = abs(dir);
-    bool _198 = a.x >= a.y;
-    bool _206;
-    if (_198)
+    bool _251 = a.x >= a.y;
+    bool _259;
+    if (_251)
     {
-        _206 = a.x >= a.z;
+        _259 = a.x >= a.z;
     }
     else
     {
-        _206 = _198;
+        _259 = _251;
     }
     uint face;
     vec2 uv;
-    if (_206)
+    if (_259)
     {
         if (dir.x >= 0.0)
         {
@@ -232,16 +232,16 @@ vec3 wired_compose_authored_physical_sky(vec3 authored, vec3 physical, float ble
         return mix(authored, physical, vec3(blend));
     }
     float scale = clamp(physicalEnergy / max(authoredEnergy, 0.180000007152557373046875), 0.64999997615814208984375, 1.75);
-    vec3 _404;
+    vec3 _457;
     if (physicalEnergy > 9.9999997473787516355514526367188e-06)
     {
-        _404 = physical / vec3(physicalEnergy);
+        _457 = physical / vec3(physicalEnergy);
     }
     else
     {
-        _404 = vec3(1.0);
+        _457 = vec3(1.0);
     }
-    vec3 physicalTint = _404;
+    vec3 physicalTint = _457;
     vec3 relit = ((authored * scale) * mix(vec3(1.0), clamp(physicalTint, vec3(0.5), vec3(2.0)), vec3(0.119999997317790985107421875))) + (physical * 0.07999999821186065673828125);
     return mix(authored, relit, vec3(blend));
 }
@@ -250,26 +250,26 @@ vec3 wired_display_visibility(vec3 sceneColor)
 {
     vec3 exposed = max(sceneColor, vec3(0.0)) * productDraw.viewForward.w;
     float luminance = dot(exposed, vec3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
-    bool _336 = luminance > 0.0;
-    bool _344;
-    if (_336)
+    bool _389 = luminance > 0.0;
+    bool _397;
+    if (_389)
     {
-        _344 = luminance < productDraw.viewUp.w;
+        _397 = luminance < productDraw.viewUp.w;
     }
     else
     {
-        _344 = _336;
+        _397 = _389;
     }
-    bool _351;
-    if (_344)
+    bool _404;
+    if (_397)
     {
-        _351 = productDraw.viewLeft.w != 1.0;
+        _404 = productDraw.viewLeft.w != 1.0;
     }
     else
     {
-        _351 = _344;
+        _404 = _397;
     }
-    if (_351)
+    if (_404)
     {
         float curved = pow(luminance / productDraw.viewUp.w, productDraw.viewLeft.w) * productDraw.viewUp.w;
         exposed *= (curved / luminance);
@@ -376,23 +376,45 @@ vec3 wired_iqm_light(vec3 base, uint flags, vec3 n, vec3 v, vec3 orm, vec3 grid,
     return lit + (wired_iqm_brdf(param_2, param_3, param_4, param_5, param_6) * direct);
 }
 
+float wired_csm_factor(float worldDepth, float modelDepth, float receiver, float bias)
+{
+    float z = receiver - bias;
+    float world = (worldDepth < z) ? 0.87999999523162841796875 : 1.0;
+    bool _210 = modelDepth >= z;
+    bool _221;
+    if (!_210)
+    {
+        _221 = (worldDepth > modelDepth) && (worldDepth < z);
+    }
+    else
+    {
+        _221 = _210;
+    }
+    if (_221)
+    {
+        return world;
+    }
+    float gap = (receiver - modelDepth) * 8192.0;
+    return world * (0.4799999892711639404296875 + (0.519999980926513671875 * smoothstep(80.0, 112.0, gap)));
+}
+
 vec2 wired_shadow_lookup(vec3 delta, float slot, float edge)
 {
     vec3 a = abs(delta);
     float depth = max(max(a.x, a.y), a.z);
     float face = 0.0;
-    bool _638 = a.x >= a.y;
-    bool _646;
-    if (_638)
+    bool _691 = a.x >= a.y;
+    bool _699;
+    if (_691)
     {
-        _646 = a.x >= a.z;
+        _699 = a.x >= a.z;
     }
     else
     {
-        _646 = _638;
+        _699 = _691;
     }
     vec2 uv;
-    if (_646)
+    if (_699)
     {
         face = float(delta.x < 0.0);
         uv = delta.yz;
@@ -431,47 +453,47 @@ vec2 wired_hybrid_light(float tag, vec3 axis, vec3 toLight, float distance2)
         vec3 up = mix(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), bvec3(abs(axis.z) < 0.9900000095367431640625));
         vec3 right = normalize(cross(up, axis));
         vec2 uv = vec2(dot(toLight, right), dot(toLight, cross(axis, right))) / vec2(max(cosine, 0.0500000007450580596923828125));
-        float _534;
+        float _587;
         if (cookie == 1u)
         {
-            _534 = min(abs(uv.x), abs(uv.y));
+            _587 = min(abs(uv.x), abs(uv.y));
         }
         else
         {
-            float _547;
+            float _600;
             if (cookie == 2u)
             {
-                _547 = abs(dot(uv, uv) - 0.23999999463558197021484375);
+                _600 = abs(dot(uv, uv) - 0.23999999463558197021484375);
             }
             else
             {
-                _547 = abs(abs(uv.x) - 0.319999992847442626953125);
+                _600 = abs(abs(uv.x) - 0.319999992847442626953125);
             }
-            _534 = _547;
+            _587 = _600;
         }
-        float pattern = _534;
+        float pattern = _587;
         cone *= (1.0 - (0.3499999940395355224609375 * smoothstep(0.02999999932944774627685546875, 0.319999992847442626953125, pattern)));
     }
     float edge = max(1.0 - distance2, 0.0);
-    float _580;
+    float _633;
     if (curve == 0u)
     {
-        _580 = edge;
+        _633 = edge;
     }
     else
     {
-        float _587;
+        float _640;
         if (curve == 1u)
         {
-            _587 = edge * edge;
+            _640 = edge * edge;
         }
         else
         {
-            _587 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
+            _640 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
         }
-        _580 = _587;
+        _633 = _640;
     }
-    float radial = _580;
+    float radial = _633;
     return vec2(radial * mix(fill, 1.0, cone), (bounce * edge) * edge);
 }
 
@@ -534,17 +556,17 @@ void main()
         wiredWriteTrust(param_1);
         return;
     }
-    bool _1686 = productDraw.atmosphereHeightSky.w > 0.5;
-    bool _1693;
-    if (_1686)
+    bool _1739 = productDraw.atmosphereHeightSky.w > 0.5;
+    bool _1746;
+    if (_1739)
     {
-        _1693 = productDraw.emissiveRadiance.w >= 0.0;
+        _1746 = productDraw.emissiveRadiance.w >= 0.0;
     }
     else
     {
-        _1693 = _1686;
+        _1746 = _1739;
     }
-    if (_1693)
+    if (_1746)
     {
         vec3 direction = normalize(worldPosition - productDraw.atmosphereEyeDensity.xyz);
         vec3 param_2 = direction;
@@ -555,17 +577,17 @@ void main()
         vec3 previous = wired_sample_sky_radiance(previousSkyRadianceTexture, param_4, param_5);
         base = vec4(mix(previous, current, vec3(clamp(productDraw.emissiveRadiance.w, 0.0, 1.0))), 1.0);
     }
-    bool _1728 = productDraw.atmosphereHeightSky.w > 0.5;
-    bool _1734;
-    if (_1728)
+    bool _1781 = productDraw.atmosphereHeightSky.w > 0.5;
+    bool _1787;
+    if (_1781)
     {
-        _1734 = productDraw.atmosphereHeightSky.z > 0.0;
+        _1787 = productDraw.atmosphereHeightSky.z > 0.0;
     }
     else
     {
-        _1734 = _1728;
+        _1787 = _1781;
     }
-    if (_1734)
+    if (_1787)
     {
         vec3 direction_1 = normalize(worldPosition - productDraw.atmosphereEyeDensity.xyz);
         vec2 physicalUv = vec2((atan(direction_1.y, direction_1.x) / 6.283185482025146484375) + 0.5, (asin(clamp(direction_1.z, -1.0, 1.0)) / 3.1415927410125732421875) + 0.5);
@@ -579,17 +601,17 @@ void main()
         wiredWriteTrust(param_10);
         return;
     }
-    bool _1788 = productDraw.atmosphereHeightSky.w > 0.5;
-    bool _1794;
-    if (_1788)
+    bool _1841 = productDraw.atmosphereHeightSky.w > 0.5;
+    bool _1847;
+    if (_1841)
     {
-        _1794 = productDraw.emissiveRadiance.w >= 0.0;
+        _1847 = productDraw.emissiveRadiance.w >= 0.0;
     }
     else
     {
-        _1794 = _1788;
+        _1847 = _1841;
     }
-    if (_1794)
+    if (_1847)
     {
         vec3 param_11 = base.xyz;
         outColor = vec4(wired_display_visibility(param_11), 1.0);
@@ -610,17 +632,17 @@ void main()
     {
         base *= productMaterial.baseColor;
     }
-    bool _1848 = alphaMode == 1;
-    bool _1856;
-    if (_1848)
+    bool _1901 = alphaMode == 1;
+    bool _1909;
+    if (_1901)
     {
-        _1856 = base.w < productDraw.viewportAlpha.w;
+        _1909 = base.w < productDraw.viewportAlpha.w;
     }
     else
     {
-        _1856 = _1848;
+        _1909 = _1901;
     }
-    if (_1856)
+    if (_1909)
     {
         discard;
     }
@@ -646,30 +668,30 @@ void main()
     }
     else
     {
-        bool _1955 = productDraw.staticLighting.x == 1u;
-        bool _1963;
-        if (!_1955)
+        bool _2008 = productDraw.staticLighting.x == 1u;
+        bool _2016;
+        if (!_2008)
         {
-            _1963 = productDraw.projectionLightmap.w >= 0.5;
+            _2016 = productDraw.projectionLightmap.w >= 0.5;
         }
         else
         {
-            _1963 = _1955;
+            _2016 = _2008;
         }
-        if (_1963)
+        if (_2016)
         {
             vec3 boosted = texture(lightmapTexture, lightmapCoord).xyz * max(productDraw.projectionLightmap.w, 1.0);
             float peak = max(boosted.x, max(boosted.y, boosted.z));
-            vec3 _1990;
+            vec3 _2043;
             if (peak > 1.0)
             {
-                _1990 = boosted / vec3(peak);
+                _2043 = boosted / vec3(peak);
             }
             else
             {
-                _1990 = boosted;
+                _2043 = boosted;
             }
-            lighting = _1990;
+            lighting = _2043;
         }
         else
         {
@@ -729,65 +751,61 @@ void main()
         vec3 specularIbl = mix(previousSpecular, currentSpecular, vec3(environmentBlend)) * fresnel;
         lit += (specularIbl * occlusion);
     }
-    bool _2230 = productDraw.viewOriginDrawSpace.w < 0.5;
-    bool _2242;
-    if (_2230)
+    bool _2283 = productDraw.viewOriginDrawSpace.w < 0.5;
+    bool _2295;
+    if (_2283)
     {
-        _2242 = pointDepth.config.z > 0.0;
+        _2295 = pointDepth.config.z > 0.0;
     }
     else
     {
-        _2242 = _2230;
+        _2295 = _2283;
     }
-    if (_2242)
+    if (_2295)
     {
+        float _2375;
         for (int c = 0; c < 3; c++)
         {
             vec3 p = (pointDepth.cascade[c] * vec4(worldPosition, 1.0)).xyz;
-            bool _2272 = max(abs(p.x), abs(p.y)) >= 0.9900000095367431640625;
-            bool _2279;
-            if (!_2272)
+            bool _2325 = max(abs(p.x), abs(p.y)) >= 0.9900000095367431640625;
+            bool _2332;
+            if (!_2325)
             {
-                _2279 = p.z <= 0.0;
+                _2332 = p.z <= 0.0;
             }
             else
             {
-                _2279 = _2272;
+                _2332 = _2325;
             }
-            bool _2286;
-            if (!_2279)
+            bool _2339;
+            if (!_2332)
             {
-                _2286 = p.z >= 1.0;
+                _2339 = p.z >= 1.0;
             }
             else
             {
-                _2286 = _2279;
+                _2339 = _2332;
             }
-            if (_2286)
+            if (_2339)
             {
                 continue;
             }
             uvec2 xy = uvec2((vec2(p.x, -p.y) * 128.0) + vec2(128.0));
             uint ix = (((48u + uint(c)) * 65536u) + (xy.y * 256u)) + xy.x;
-            float z = p.z - ((1.5 + (float(c * c) * 2.0)) / 8192.0);
-            if (pointDepth.data[ix] < z)
+            if (pointDepth.config.y > 0.0)
             {
-                lit *= 0.87999999523162841796875;
-            }
-            bool _2342 = pointDepth.config.y > 0.0;
-            bool _2352;
-            if (_2342)
-            {
-                _2352 = pointDepth.data[ix + 196608u] < z;
+                _2375 = pointDepth.data[ix + 196608u];
             }
             else
             {
-                _2352 = _2342;
+                _2375 = 1.0;
             }
-            if (_2352)
-            {
-                lit *= 0.4799999892711639404296875;
-            }
+            float model = _2375;
+            float param_37 = pointDepth.data[ix];
+            float param_38 = model;
+            float param_39 = p.z;
+            float param_40 = (1.5 + (float(c * c) * 2.0)) / 8192.0;
+            lit *= wired_csm_factor(param_37, param_38, param_39, param_40);
             break;
         }
     }
@@ -803,85 +821,85 @@ void main()
                 break;
             }
             vec4 endpoint = productMaterial.directLights[i + 2];
-            bool _2400 = endpoint.w == 0.0;
-            bool _2406;
-            if (_2400)
+            bool _2447 = endpoint.w == 0.0;
+            bool _2453;
+            if (_2447)
             {
-                _2406 = endpoint.x > 0.0;
+                _2453 = endpoint.x > 0.0;
             }
             else
             {
-                _2406 = _2400;
+                _2453 = _2447;
             }
-            if (_2406)
+            if (_2453)
             {
-                vec3 param_37 = worldPosition - source.xyz;
-                float param_38 = endpoint.x - 1.0;
-                float param_39 = pointDepth.config.x;
-                vec2 q = wired_shadow_lookup(param_37, param_38, param_39);
-                bool _2430 = pointDepth.data[uint(q.x)] < q.y;
-                bool _2450;
-                if (!_2430)
+                vec3 param_41 = worldPosition - source.xyz;
+                float param_42 = endpoint.x - 1.0;
+                float param_43 = pointDepth.config.x;
+                vec2 q = wired_shadow_lookup(param_41, param_42, param_43);
+                bool _2477 = pointDepth.data[uint(q.x)] < q.y;
+                bool _2497;
+                if (!_2477)
                 {
-                    bool _2436 = pointDepth.config.y > 0.0;
-                    bool _2449;
-                    if (_2436)
+                    bool _2483 = pointDepth.config.y > 0.0;
+                    bool _2496;
+                    if (_2483)
                     {
-                        _2449 = pointDepth.data[1572864u + uint(q.x)] < q.y;
+                        _2496 = pointDepth.data[1572864u + uint(q.x)] < q.y;
                     }
                     else
                     {
-                        _2449 = _2436;
+                        _2496 = _2483;
                     }
-                    _2450 = _2449;
+                    _2497 = _2496;
                 }
                 else
                 {
-                    _2450 = _2430;
+                    _2497 = _2477;
                 }
-                if (_2450)
+                if (_2497)
                 {
                     continue;
                 }
             }
-            vec4 param_40 = source;
-            vec4 param_41 = productMaterial.directLights[i + 1];
-            vec4 param_42 = productMaterial.directLights[i + 2];
-            vec3 param_43 = worldPosition;
-            vec3 param_44 = n;
-            vec3 param_45 = viewDir;
-            vec3 param_46 = base.xyz;
-            vec3 param_47 = orm;
-            lit += wired_surface_light(param_40, param_41, param_42, param_43, param_44, param_45, param_46, param_47);
+            vec4 param_44 = source;
+            vec4 param_45 = productMaterial.directLights[i + 1];
+            vec4 param_46 = productMaterial.directLights[i + 2];
+            vec3 param_47 = worldPosition;
+            vec3 param_48 = n;
+            vec3 param_49 = viewDir;
+            vec3 param_50 = base.xyz;
+            vec3 param_51 = orm;
+            lit += wired_surface_light(param_44, param_45, param_46, param_47, param_48, param_49, param_50, param_51);
         }
     }
     vec4 media = wired_atmosphere_sample();
-    vec3 _2493;
+    vec3 _2540;
     if ((alphaMode == 3) || (alphaMode == 4))
     {
-        _2493 = vec3(0.0);
+        _2540 = vec3(0.0);
     }
     else
     {
-        _2493 = media.xyz;
+        _2540 = media.xyz;
     }
-    lit = (lit * media.w) + _2493;
+    lit = (lit * media.w) + _2540;
     if (productDraw.viewOriginDrawSpace.w < 0.5)
     {
-        vec3 param_48 = lit;
-        lit = wired_display_visibility(param_48);
+        vec3 param_52 = lit;
+        lit = wired_display_visibility(param_52);
     }
-    float _2513;
+    float _2560;
     if ((iqmFlags & 65536u) != 0u)
     {
-        _2513 = 1.0;
+        _2560 = 1.0;
     }
     else
     {
-        _2513 = base.w * color.w;
+        _2560 = base.w * color.w;
     }
-    outColor = vec4(lit, _2513);
-    vec4 param_49 = outColor;
-    wiredWriteTrust(param_49);
+    outColor = vec4(lit, _2560);
+    vec4 param_53 = outColor;
+    wiredWriteTrust(param_53);
 }
 

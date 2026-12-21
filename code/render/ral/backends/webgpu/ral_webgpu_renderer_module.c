@@ -688,9 +688,11 @@ static const char s_worldFragmentWgsl[] =
 	"   if(max(abs(p.x),abs(p.y))>=0.99 || p.z<=0.0 || p.z>=1.0){continue;}" \
 	"   let xy=vec2u(vec2f(p.x,-p.y)*128.0+128.0);" \
 	"   let ix=u32(surfaceData.values[start].z)+(48u+c)*16384u+xy.y*64u+xy.x/4u;" \
-	"   let z=p.z-(1.5+f32(c*c)*2.0)/8192.0;" \
-	"   if(surfaceData.values[ix][xy.x%4u]<z){surface=vec4f(surface.rgb*0.88,surface.a);}" \
-	"   if(cfg.y>0.0 && surfaceData.values[ix+49152u][xy.x%4u]<z){surface=vec4f(surface.rgb*0.48,surface.a);}" \
+	"   var bias=(1.5+f32(c*c)*2.0)/8192.0;var receiver=p.z;" \
+	"   var worldDepth=surfaceData.values[ix][xy.x%4u];var modelDepth=1.0;" \
+	"   if(cfg.y>0.0){modelDepth=surfaceData.values[ix+49152u][xy.x%4u];}" \
+	"   let factor=wired_csm_factor(&worldDepth,&modelDepth,&receiver,&bias);" \
+	"   surface=vec4f(surface.rgb*factor,surface.a);" \
 	"   break;" \
 	"  }" \
 	" }" \

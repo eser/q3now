@@ -8,6 +8,7 @@ using namespace metal;
 #include "../../../core/ral_ui_msdf.glsl"
 #include "../../../core/ral_sky_cube.glsl"
 #include "../../../core/ral_hybrid_light.glsl"
+#include "../../../core/ral_csm.glsl"
 #include "../../../core/ral_material_stage.glsl"
 
 struct UiVertexIn {
@@ -1541,9 +1542,8 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
             float3 p = (shadows.cascade[c]*float4(in.worldPosition,1)).xyz;
             if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0 || p.z >= 1) continue;
             uint2 xy = uint2(float2(p.x,-p.y)*128.0f + 128.0f);
-            float z = p.z - (1.5f+float(c*c)*2.0f)/8192.0f;
-            if (pointDepth.read(xy,48+c) < z) lit *= 0.88f;
-            if (shadows.config.y > 0 && pointDepth.read(xy,51+c) < z) lit *= 0.48f;
+            float model = shadows.config.y > 0 ? pointDepth.read(xy,51+c) : 1.0f;
+            lit *= wired_csm_factor(pointDepth.read(xy,48+c), model, p.z, (1.5f+float(c*c)*2.0f)/8192.0f);
             break;
         }
     }

@@ -9,10 +9,10 @@ export function generateSurfaceLight(check) {
 	const input = new URL('../vulkan/renderer/shaders/portable/ral_opengl_product_frag_spv.wgsl', import.meta.url);
 	const output = new URL('ral_surface_light_wgsl.inc', import.meta.url);
 	const source = readFileSync(input, 'utf8');
-	const functions = [...source.matchAll(/^fn (wired_(?:(?:hybrid|surface)_light|iqm_brdf|shadow_lookup))\w*\([^]*?^\}/gm)];
-	if (functions.length !== 4 || new Set(functions.map(m => m[1])).size !== 4)
+	const functions = [...source.matchAll(/^fn (wired_(?:(?:hybrid|surface)_light|iqm_brdf|shadow_lookup|csm_factor))\w*\([^]*?^\}/gm)];
+	if (functions.length !== 5 || new Set(functions.map(m => m[1])).size !== 5)
 		throw new Error('Missing or ambiguous surface light functions in translated WGSL');
-	const body = functions.map(m => m[0]).join('\n').replace(/\b(wired_(?:(?:hybrid|surface)_light|iqm_brdf|shadow_lookup))\w*(?=\()/g, '$1');
+	const body = functions.map(m => m[0]).join('\n').replace(/\b(wired_(?:(?:hybrid|surface)_light|iqm_brdf|shadow_lookup|csm_factor))\w*(?=\()/g, '$1');
 	// Generate the portable character equations from the same GLSL as the GL product.
 	const iqm = [...source.matchAll(/^fn (wired_iqm_(?:linear|paint|normal|light))\w*\([^]*?^\}/gm)];
 	if (iqm.length !== 4 || new Set(iqm.map(m => m[1])).size !== 4)
