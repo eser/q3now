@@ -137,6 +137,8 @@ foreach(needle IN ITEMS
 	"? firstCommitTime : CACurrentMediaTime()"
 	"timelineSampleCount" "timelineUnavailableCount"
 	"withRange:NSMakeRange( 0u, 6u + RENDER_MATERIAL_MAX_STAGES )"
+	"entityBatches[batchIndex].materialSlot = uniforms.used"
+	"(batch->materialSlot - 1u) * sizeof( params )"
 	"RenderSubmission_WorldSnapshot" "drawIndexedPrimitives:MTLPrimitiveTypeTriangle"
 	"renderWorldBatch_t" "loweredWorldIndexCount" "loweredWorldBatchCount"
 	"texturedWorldBatchCount" "lightmappedWorldBatchCount" "patchWorldBatchCount"

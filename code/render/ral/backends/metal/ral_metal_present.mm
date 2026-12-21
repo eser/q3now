@@ -668,6 +668,7 @@ typedef struct {
 	float boundsCenter[3];
 	float boundsRadius;
 	qboolean motion;   /* writes its object velocity into the TAA effect mask instead of invalidating the history */
+	NSUInteger materialSlot; // one-based scene packet for the same frame's trust redraw
 } ralMetalEntityBatch_t;
 
 
@@ -2935,7 +2936,7 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 		ralMetalPresent_t *present, const renderSubmissionState_t *frontend,
 		wiredMetalDrawUniforms &uniforms,
 		id<MTLBuffer> entityVertices, id<MTLBuffer> entityIndices,
-		const ralMetalEntityBatch_t *entityBatches, uint32_t entityBatchCount,
+		ralMetalEntityBatch_t *entityBatches, uint32_t entityBatchCount,
 		const renderWorldSnapshot_t *sceneView, uint32_t phaseMask,
 		id<MTLTexture> sceneDepth, const float *sceneFogParams,
 		ralMetalPresentReceipt_t *receipt,
@@ -3024,7 +3025,7 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 		if ( previewGrid ) {
 			params.hasLocalIrradiance |= 1u | 4u;
 			wired_iqm_preview_grid( params.localSh );
-		} else if ( batch->receivesDirectLight ) {
+		} else if ( !trustPipelines && batch->receivesDirectLight ) {
 			const uint32_t selected = PopulateDirectLights( frontend,
 				batch->boundsCenter, batch->boundsRadius, &params );
 			if ( selected ) {
@@ -3044,7 +3045,7 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 			stageTextures[stageIndex] = present->uiFallbackTexture;
 			stageSamplers[stageIndex] = present->uiClampSampler;
 			if ( stageIndex >= materialSnapshot.stageCount ) continue;
-			wired_material_stage_pack( stage, stageParams );
+			if ( !trustPipelines ) wired_material_stage_pack( stage, stageParams );
 			/* Entity materials have no BSP lightmap operand. A malformed entity
 			 * script that requests one receives neutral white, matching Q3's
 			 * vertex-lit fallback rather than sampling unrelated world data. */
@@ -3096,8 +3097,17 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 			[encoder setFragmentTextures:entityTextures withRange:NSMakeRange( 0u, 17u )];
 		if ( fragmentBindings.wired_samplers_changed( entitySamplers ) )
 			[encoder setFragmentSamplerStates:entitySamplers withRange:NSMakeRange( 0u, 17u )];
-		if ( !uniforms.wired_bind( RalMetal_CoreNativeDevice( present->core ),
-				encoder, params, materialBufferBinding ) ) return qfalse;
+		// Trust replays the same material. Scene depth and fog are encoder
+		// bindings, independent of the immutable scene uniform packet.
+		if ( trustPipelines ) {
+			if ( !batch->materialSlot || batch->materialSlot > uniforms.used ) return qfalse;
+			wired_metal_bind_material_buffer( encoder, uniforms.upload.buffer,
+				(batch->materialSlot - 1u) * sizeof( params ), materialBufferBinding );
+		} else {
+			if ( !uniforms.wired_bind( RalMetal_CoreNativeDevice( present->core ),
+					encoder, params, materialBufferBinding ) ) return qfalse;
+			entityBatches[batchIndex].materialSlot = uniforms.used;
+		}
 		if ( batch->hasLocalIrradiance ) receipt->localIrradianceDrawCount++;
 		[encoder drawIndexedPrimitives:MTLPrimitiveTypeTriangle
 			indexCount:batch->indexCount indexType:MTLIndexTypeUInt32
@@ -3273,7 +3283,7 @@ static qboolean EntityMotionPrepare( ralMetalPresent_t *present, const renderSub
 static qboolean EncodeTaaEffectMask( id<MTLCommandBuffer> command, ralMetalPresent_t *present,
 		const renderSubmissionState_t *frontend, wiredMetalDrawUniforms &uniforms,
 		id<MTLTexture> mask, id<MTLTexture> depth, id<MTLBuffer> entityVertices,
-		id<MTLBuffer> entityIndices, const ralMetalEntityBatch_t *entityBatches,
+		id<MTLBuffer> entityIndices, ralMetalEntityBatch_t *entityBatches,
 		uint32_t entityBatchCount, const renderWorldSnapshot_t *sceneView,
 		const ralMetalWorldViewParams_t *viewParams, const ralMetalWorldAtmosphereParams_t *atmosphereParams,
 		id<MTLBuffer> atmosphereArena, const ralMetalPresentReceipt_t *receipt,

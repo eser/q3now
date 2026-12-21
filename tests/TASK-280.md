@@ -1,5 +1,9 @@
 # TASK-280 · Input and presentation latency
 
+[December 21 · TAA packet reuse, crash and arena checks](TASK-280-macos-taa.md).
+Retain the Metal correctness fix. No demonstrated FPS improvement.
+Use short reproductions before authorizing another endurance run.
+
 ## macOS visibility follow-up · December 21, 2026
 
 [MoltenVK floor flicker, Metal counters and 600 s ABBA](TASK-280-macos-visibility.md)
