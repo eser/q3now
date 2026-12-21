@@ -37,7 +37,30 @@ void SetPlaneSignbits( cplane_t *out ) {
 #define	LL(x) x=LittleLong(x)
 
 
-clipMap_t	cm;
+cmWorld_t cm_serverWorld;
+QDECL_TLS cmWorld_t *cm_boundWorld;
+
+cmWorld_t *CM_CreateWorld( void *owner, cmAlloc_t alloc ) {
+	cmWorld_t *world = alloc( owner, sizeof( *world ) );
+	memset( world, 0, sizeof( *world ) );
+	world->alloc = alloc;
+	world->owner = owner;
+	return world;
+}
+
+cmWorld_t *CM_BindWorld( cmWorld_t *world ) {
+	cmWorld_t *previous = cm_boundWorld;
+	cm_boundWorld = world;
+	return previous;
+}
+
+void *CM_WorldAlloc( size_t size ) {
+	if ( !cm_boundWorld ) return Hunk_Alloc( size, h_high );
+	void *ptr = cm_boundWorld->alloc( cm_boundWorld->owner, size );
+	memset( ptr, 0, size );
+	return ptr;
+}
+
 int			c_pointcontents;
 int			c_traces, c_brush_traces, c_patch_traces;
 
@@ -49,7 +72,7 @@ QDECL_TLS int	cm_statsOwner;
 void CM_BindStatsOwner( void ) { cm_statsOwner = 1; }
 
 
-static mapFile_t *cm_bsp;
+#define cm_bsp (CM_CurrentWorld()->loading)
 
 #ifndef BSPC
 cvar_t		*cm_noAreas;
@@ -57,9 +80,9 @@ cvar_t		*cm_noCurves;
 cvar_t		*cm_playerCurveClip;
 #endif
 
-static cmodel_t box_model;
-static cplane_t *box_planes;
-static cbrush_t *box_brush;
+#define box_model (CM_CurrentWorld()->boxModel)
+#define box_planes (CM_CurrentWorld()->boxPlanes)
+#define box_brush (CM_CurrentWorld()->boxBrush)
 
 
 
@@ -86,7 +109,7 @@ static void CMod_LoadShaders( void ) {
 		Com_Terminate( TERM_CLIENT_DROP, "%s: map with no shaders", __func__ );
 	}
 
-	cm.shaders = Hunk_Alloc( count * sizeof( *cm.shaders ), h_high );
+	cm.shaders = CM_WorldAlloc( count * sizeof( *cm.shaders ) );
 	cm.numShaders = count;
 
 	memcpy( cm.shaders, cm_bsp->shaders, count * sizeof( *cm.shaders ) );
@@ -113,7 +136,7 @@ static void CMod_LoadSubmodels( void ) {
 	if ( count > MAX_SUBMODELS )
 		Com_Terminate( TERM_CLIENT_DROP, "%s: MAX_SUBMODELS exceeded", __func__ );
 
-	cm.cmodels = Hunk_Alloc( count * sizeof( *cm.cmodels ), h_high );
+	cm.cmodels = CM_WorldAlloc( count * sizeof( *cm.cmodels ) );
 	cm.numSubModels = count;
 
 	for ( i = 0; i < count; i++, in++ )
@@ -138,7 +161,7 @@ static void CMod_LoadSubmodels( void ) {
 
 		// make a "leaf" just to hold the model's brushes and surfaces
 		out->leaf.numLeafBrushes = numBrushes;
-		indexes = Hunk_Alloc( numBrushes * sizeof( *indexes ), h_high );
+		indexes = CM_WorldAlloc( numBrushes * sizeof( *indexes ) );
 		out->leaf.firstLeafBrush = indexes - cm.leafbrushes;
 		for ( j = 0 ; j < numBrushes ; j++ ) {
 			indexes[j] = firstBrush + j;
@@ -151,7 +174,7 @@ static void CMod_LoadSubmodels( void ) {
 		}
 
 		out->leaf.numLeafSurfaces = numSurfaces;
-		indexes = Hunk_Alloc( numSurfaces * sizeof( *indexes ), h_high );
+		indexes = CM_WorldAlloc( numSurfaces * sizeof( *indexes ) );
 		out->leaf.firstLeafSurface = indexes - cm.leafsurfaces;
 		for ( j = 0 ; j < numSurfaces ; j++ ) {
 			indexes[j] = firstSurface + j;
@@ -177,7 +200,7 @@ static void CMod_LoadNodes( void ) {
 	if ( count < 1 )
 		Com_Terminate( TERM_CLIENT_DROP, "%s: map has no nodes", __func__ );
 
-	cm.nodes = Hunk_Alloc( count * sizeof( *cm.nodes ), h_high );
+	cm.nodes = CM_WorldAlloc( count * sizeof( *cm.nodes ) );
 	cm.numNodes = count;
 
 	out = cm.nodes;
@@ -247,7 +270,7 @@ static void CMod_LoadBrushes( void ) {
 	in = cm_bsp->brushes;
 	count = cm_bsp->numBrushes;
 
-	cm.brushes = Hunk_Alloc( ( BOX_BRUSHES + count ) * sizeof( *cm.brushes ), h_high );
+	cm.brushes = CM_WorldAlloc( ( BOX_BRUSHES + count ) * sizeof( *cm.brushes ) );
 	cm.numBrushes = count;
 
 	out = cm.brushes;
@@ -301,7 +324,7 @@ static void CMod_LoadLeafs( void )
 	if ( count < 1 )
 		Com_Terminate( TERM_CLIENT_DROP, "%s: map with no leafs", __func__ );
 
-	cm.leafs = Hunk_Alloc( ( BOX_LEAFS + count ) * sizeof( *cm.leafs ), h_high );
+	cm.leafs = CM_WorldAlloc( ( BOX_LEAFS + count ) * sizeof( *cm.leafs ) );
 	cm.numLeafs = count;
 
 	cLeaf_t *out = cm.leafs;
@@ -338,8 +361,8 @@ static void CMod_LoadLeafs( void )
 			cm.numAreas = out->area + 1;
 	}
 
-	cm.areas = Hunk_Alloc( cm.numAreas * sizeof( *cm.areas ), h_high );
-	cm.areaPortals = Hunk_Alloc( cm.numAreas * cm.numAreas * sizeof( *cm.areaPortals ), h_high );
+	cm.areas = CM_WorldAlloc( cm.numAreas * sizeof( *cm.areas ) );
+	cm.areaPortals = CM_WorldAlloc( cm.numAreas * cm.numAreas * sizeof( *cm.areaPortals ) );
 }
 
 
@@ -355,7 +378,7 @@ static void CMod_LoadPlanes( void )
 	if ( count < 1 )
 		Com_Terminate( TERM_CLIENT_DROP, "%s: map with no planes", __func__ );
 
-	cm.planes = Hunk_Alloc( ( BOX_PLANES + count ) * sizeof( *cm.planes ), h_high );
+	cm.planes = CM_WorldAlloc( ( BOX_PLANES + count ) * sizeof( *cm.planes ) );
 	cm.numPlanes = count;
 
 	cplane_t *out = cm.planes;
@@ -387,7 +410,7 @@ static void CMod_LoadLeafBrushes( void )
 	int *in = cm_bsp->leafBrushes;
 	int count = cm_bsp->numLeafBrushes;
 
-	cm.leafbrushes = Hunk_Alloc( (count + BOX_BRUSHES) * sizeof( *cm.leafbrushes ), h_high );
+	cm.leafbrushes = CM_WorldAlloc( (count + BOX_BRUSHES) * sizeof( *cm.leafbrushes ) );
 	cm.numLeafBrushes = count;
 
 	int *out = cm.leafbrushes;
@@ -411,7 +434,7 @@ static void CMod_LoadLeafSurfaces( void )
 	int *in = cm_bsp->leafSurfaces;
 	int count = cm_bsp->numLeafSurfaces;
 
-	cm.leafsurfaces = Hunk_Alloc( count * sizeof( *cm.leafsurfaces ), h_high );
+	cm.leafsurfaces = CM_WorldAlloc( count * sizeof( *cm.leafsurfaces ) );
 	cm.numLeafSurfaces = count;
 
 	int *out = cm.leafsurfaces;
@@ -436,7 +459,7 @@ static void CMod_LoadBrushSides( void )
 	dbrushside_t *in = cm_bsp->brushSides;
 	int count = cm_bsp->numBrushSides;
 
-	cm.brushsides = Hunk_Alloc( ( BOX_SIDES + count ) * sizeof( *cm.brushsides ), h_high );
+	cm.brushsides = CM_WorldAlloc( ( BOX_SIDES + count ) * sizeof( *cm.brushsides ) );
 	cm.numBrushSides = count;
 
 	cbrushside_t *out = cm.brushsides;
@@ -476,7 +499,7 @@ static void CMod_LoadEntityString( void ) {
 	extLen = FS_FOpenFileRead( path, &f, qfalse );
 
 	if ( f != FS_INVALID_HANDLE && extLen > 0 ) {
-		cm.entityString = Hunk_Alloc( extLen + 1, h_high );
+		cm.entityString = CM_WorldAlloc( extLen + 1 );
 		FS_Read( cm.entityString, extLen, f );
 		cm.entityString[extLen] = '\0';
 		cm.numEntityChars = extLen;
@@ -489,7 +512,7 @@ static void CMod_LoadEntityString( void ) {
 		FS_FCloseFile( f );
 	}
 
-	cm.entityString = Hunk_Alloc( cm_bsp->entityStringLength + 1, h_high );
+	cm.entityString = CM_WorldAlloc( cm_bsp->entityStringLength + 1 );
 	cm.numEntityChars = cm_bsp->entityStringLength;
 	memcpy( cm.entityString, cm_bsp->entityString, cm_bsp->entityStringLength );
 	cm.entityString[cm_bsp->entityStringLength] = 0;
@@ -505,7 +528,7 @@ static void CMod_LoadVisibility( void ) {
 	unsigned numClusters, clusterBytes, len;
 
 	len = PAD( cm.numClusters, 64 ) >> 3;
-	cm.novis = Hunk_Alloc( len, h_high );
+	cm.novis = CM_WorldAlloc( len );
 	memset( cm.novis, 0xff, len );
 
 	len = cm_bsp->visibilityLength;
@@ -526,7 +549,7 @@ static void CMod_LoadVisibility( void ) {
 		Com_Terminate( TERM_CLIENT_DROP, "%s: bad clusterBytes", __func__ );
 	}
 
-	cm.visibility = Hunk_Alloc( len, h_high );
+	cm.visibility = CM_WorldAlloc( len );
 	cm.numClusters = numClusters;
 	cm.clusterBytes = clusterBytes;
 	memcpy( cm.visibility, cm_bsp->visibility, len );
@@ -551,7 +574,7 @@ static void CMod_LoadPatches( void ) {
 	// `sizeof(cm.surfaces[0])` documents that we're reserving room for
 	// pointers (not for cPatch_t structs) and dodges clang-tidy's
 	// bugprone-sizeof-expression "sizeof(A*); pointer to aggregate" check.
-	cm.surfaces = Hunk_Alloc( cm.numSurfaces * sizeof( cPatch_t * ), h_high );
+	cm.surfaces = CM_WorldAlloc( cm.numSurfaces * sizeof( cPatch_t * ) );
 
 	drawVert_t *dv = cm_bsp->drawVerts;
 	unsigned totalVerts = cm_bsp->numDrawVerts;
@@ -564,7 +587,7 @@ static void CMod_LoadPatches( void ) {
 		}
 		// FIXME: check for non-colliding patches
 
-		cPatch_t *patch = Hunk_Alloc( sizeof( *patch ), h_high );
+		cPatch_t *patch = CM_WorldAlloc( sizeof( *patch ) );
 		cm.surfaces[ i ] = patch;
 
 		// load the full drawverts onto the stack
@@ -699,9 +722,7 @@ be passed directly to CM_BoxTrace / CM_TransformedBoxTrace.
 ====================
 CM_ClearTriangleSoups
 
-Reset the runtime triangle-soup table. The patchCollide_t payloads live
-in the hunk (h_high), so they are automatically released on the next
-CM_ClearMap / Hunk_ClearLevel cycle.
+Reset the runtime triangle-soup table. The owning level releases the patchCollide_t payloads.
 ====================
 */
 void CM_ClearTriangleSoups( void ) {
@@ -736,7 +757,7 @@ CM_RegisterTriangleSoup
 
 Generate a patchCollide_t from the given triangle mesh and insert it
 into the runtime triangle-soup table. The returned handle is valid
-until CM_ClearMap is called (collision data lives in the h_high hunk).
+until CM_ClearMap is called (collision data lives in the owning level).
 Returns 0 on failure.
 ====================
 */
@@ -991,6 +1012,15 @@ clipHandle_t CM_LoadIQMGeometry( const char *name ) {
 }
 
 
+void CM_PublishMapProfile( int bspVersion ) {
+	if ( Map_AssetProfileForVersion( bspVersion ) == MAP_ASSET_PROFILE_LEGACY ) {
+		Cvar_Set( "com_mapAssetProfile", "legacy" );
+	} else {
+		Cvar_Set( "com_mapAssetProfile", "modern" );
+	}
+	Cvar_Set( "com_mapBspVersion", va( "%d", bspVersion ) );
+}
+
 /*
 ==================
 CM_LoadMap
@@ -1022,7 +1052,7 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 
 	Com_Log( SEV_DEBUG, LOG_CH(ch_collision), "%s( '%s', %i )\n", __func__, name, clientload );
 
-	if ( !strcmp( cm.name, name ) && clientload ) {
+	if ( clientload && !strcmp( cm.name, name ) ) {
 		*checksum = cm.checksum;
 		return;
 	}
@@ -1035,7 +1065,7 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 		cm.numLeafs = 1;
 		cm.numClusters = 1;
 		cm.numAreas = 1;
-		cm.cmodels = Hunk_Alloc( sizeof( *cm.cmodels ), h_high );
+		cm.cmodels = CM_WorldAlloc( sizeof( *cm.cmodels ) );
 		*checksum = 0;
 		return;
 	}
@@ -1074,12 +1104,7 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 	}
 	cm.tracer = (const cmTracer_t *)cm_bsp->format->tracer;
 
-	if ( Map_AssetProfileForVersion( bspVersion ) == MAP_ASSET_PROFILE_LEGACY ) {
-		Cvar_Set( "com_mapAssetProfile", "legacy" );
-	} else {
-		Cvar_Set( "com_mapAssetProfile", "modern" );
-	}
-	Cvar_Set( "com_mapBspVersion", va( "%d", bspVersion ) );
+	if ( !cm_boundWorld ) CM_PublishMapProfile( bspVersion );
 
 	// pre-calculate some stuff
 	cm.numBrushes = cm_bsp->numBrushes;
@@ -1133,7 +1158,7 @@ void CM_LoadMap( const char *name, qboolean clientload, int *checksum ) {
 #endif
 
 	// allow this to be cached if it is loaded by the server
-	if ( !clientload ) {
+	if ( !clientload || cm_boundWorld ) {
 		Q_strncpyz( cm.name, name, sizeof( cm.name ) );
 	}
 }
@@ -1159,8 +1184,10 @@ void CM_ClearMap( void ) {
 	CM_ClearLevelPatches();
 	CM_ClearTriangleSoups();
 
-	Cvar_Set( "com_mapAssetProfile", "modern" );
-	Cvar_Set( "com_mapBspVersion", "0" );
+	if ( !cm_boundWorld ) {
+		Cvar_Set( "com_mapAssetProfile", "modern" );
+		Cvar_Set( "com_mapBspVersion", "0" );
+	}
 }
 
 

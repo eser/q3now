@@ -520,9 +520,9 @@ static void CL_ParseGamestate( clientApp_t *app, msg_t *msg ) {
 
 	// all configstring updates received before new gamestate must be discarded
 	for ( int i = 0; i < MAX_RELIABLE_COMMANDS; i++ ) {
-		const char *s = app->clc.serverCommands[ i ];
+		const char *s = app->commands->serverCommands[ i ];
 		if ( !strncmp( s, "cs ", 3 ) || !strncmp( s, "bcs0 ", 5 ) || !strncmp( s, "bcs1 ", 5 ) || !strncmp( s, "bcs2 ", 5 ) ) {
-			app->clc.serverCommandsIgnore[ i ] = qtrue;
+			app->commands->serverCommandsIgnore[ i ] = qtrue;
 		}
 	}
 
@@ -923,10 +923,10 @@ static void CL_WiredNetBootstrapResetState( clientApp_t *app )
 	Com_ClearLastError();
 	CL_ClearState( app );
 	for ( int i = 0; i < MAX_RELIABLE_COMMANDS; i++ ) {
-		const char *s = app->clc.serverCommands[i];
+		const char *s = app->commands->serverCommands[i];
 		if ( !strncmp( s, "cs ", 3 ) || !strncmp( s, "bcs0 ", 5 ) ||
 			!strncmp( s, "bcs1 ", 5 ) || !strncmp( s, "bcs2 ", 5 ) ) {
-			app->clc.serverCommandsIgnore[i] = qtrue;
+			app->commands->serverCommandsIgnore[i] = qtrue;
 		}
 	}
 	app->cl.gameState.dataCount = 1;
@@ -980,8 +980,8 @@ static qboolean CL_WiredNetApplyServerCommand( clientApp_t *app, int seq, const 
 	}
 	app->clc.serverCommandSequence = seq;
 	index = seq & ( MAX_RELIABLE_COMMANDS - 1 );
-	Q_strncpyz( app->clc.serverCommands[index], s, sizeof( app->clc.serverCommands[index] ) );
-	app->clc.serverCommandsIgnore[index] = qfalse;
+	Q_strncpyz( app->commands->serverCommands[index], s, sizeof( app->commands->serverCommands[index] ) );
+	app->commands->serverCommandsIgnore[index] = qfalse;
 	return qtrue;
 }
 
@@ -1255,8 +1255,8 @@ static void CL_ParseCommandString( clientApp_t *app, msg_t *msg ) {
 	app->clc.serverCommandSequence = seq;
 
 	int		index = seq & (MAX_RELIABLE_COMMANDS-1);
-	Q_strncpyz( app->clc.serverCommands[ index ], s, sizeof( app->clc.serverCommands[ index ] ) );
-	app->clc.serverCommandsIgnore[ index ] = qfalse;
+	Q_strncpyz( app->commands->serverCommands[ index ], s, sizeof( app->commands->serverCommands[ index ] ) );
+	app->commands->serverCommandsIgnore[ index ] = qfalse;
 
 	// -EC- : we may stuck on downloading because of non-working app->cgvm
 	// or in "awaiting snapshot..." state so handle "disconnect" here

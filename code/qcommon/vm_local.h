@@ -135,6 +135,7 @@ struct vm_s {
 
 
 #if FEAT_WASM
+qboolean VM_WasmResetInstance( vm_t *vm );
 qboolean VM_WasmLoad( vm_t *vm, qboolean allowAot );
 int32_t VM_CallWasm( vm_t *vm, int nargs, int32_t *args );
 void VM_WasmDestroy( vm_t *vm );

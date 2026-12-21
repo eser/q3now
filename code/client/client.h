@@ -200,7 +200,6 @@ typedef struct {
 	// these are our reliable messages that go to the server
 	int			reliableSequence;
 	int			reliableAcknowledge;		// the last one the server has executed
-	char		reliableCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
 
 	// server message (unreliable) and command (reliable) sequence
 	// numbers are NOT cleared at level changes, but continue to
@@ -213,8 +212,6 @@ typedef struct {
 	// reliable messages received from server
 	int			serverCommandSequence;
 	int			lastExecutedServerCommand;		// last server command grabbed or executed with CL_GetServerCommand
-	char		serverCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
-	qboolean	serverCommandsIgnore[MAX_RELIABLE_COMMANDS];
 
 	// file transfer from server
 	fileHandle_t download;
@@ -420,8 +417,8 @@ file-scope globals. Per-connection tail fields (`cls.state` etc.) are
 rewritten to the explicit container form (app->state / the active-app
 accessor) since their bare names collide with locals across the tree.
 
-The `cgvm` field is the authoritative per-app cgame VM handle (the former
-bare `cgvm` global was deglobalized into it). Reads split by call context:
+The residentCgame field owns the VM. cgvm is its callable alias between
+CG_INIT and CG_SHUTDOWN. Reads split by call context:
 INSIDE a cgame syscall the active VM comes from VM_ActiveNativeVM() (the token
 VM_Call sets around the vmMain call on BOTH the native and WASM backends, valid
 only while a vmMain is on the C stack); call-initiating / lifecycle reads use
@@ -435,11 +432,20 @@ typedef enum {
 	DEMO_MESSAGE_ABORT_SNAPSHOT_AREAMASK
 } demoMessageAbortKind_t;
 
+// Storage lasts for the App. Contents reset with the connection, never on
+// a map switch within the same connection.
+typedef struct {
+	char		reliableCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
+	char		serverCommands[MAX_RELIABLE_COMMANDS][MAX_STRING_CHARS];
+	qboolean	serverCommandsIgnore[MAX_RELIABLE_COMMANDS];
+} clientCommandBuffers_t;
+
 typedef struct clientApp_s {
 	/* Explicit game-switch/map lifetime owner.  It is independent of input
 	 * focus and VM identity, so every future clientApps[N] receives its own
 	 * App + Level pair. */
 	appMemory_t		memory;
+	clientCommandBuffers_t *commands;
 	clientActive_t		cl;		// per-connection gameplay/frame state
 	clientConnection_t	clc;	// per-connection protocol/connection state
 
@@ -458,6 +464,7 @@ typedef struct clientApp_s {
 	qboolean	contentManifestReceived;
 	qboolean	cgameStarted;
 	qboolean	startCgame;
+	cmWorld_t *collision; // prediction world in this connection’s Level arena
 	mapFile_t	*cgameBsp;
 	/* Optional render-only secondary BSP paired with this app's renderer slot.
 	 * It has no collision, entities or gameplay selection and is retired before
@@ -471,6 +478,7 @@ typedef struct clientApp_s {
 	int			captureHeight;
 	cl_dlcomplete_state_t dlcomplete;	// async CL_DownloadsComplete machine
 
+	vm_t		*residentCgame; // App owner, also valid between levels
 	vm_t		*cgvm;			// per-app cgame VM handle (the deglobalized cgvm)
 
 	// per-connection CL_Frame-op state relocated out of cl_main.c file-statics
@@ -822,6 +830,8 @@ void CIN_CloseAllVideos(void);
 //
 void CL_InitCGame( clientApp_t *app );
 void CL_PrimeHeadlessApp( clientApp_t *app );  // VM-less prime → CA_PRIMED
+void CL_LoadClientMap( clientApp_t *app, const char *mapname );
+void CL_ShutdownCGameLevel( clientApp_t *app );
 void CL_ShutdownCGame( clientApp_t *app );
 qboolean CL_GameCommand( void );
 void CL_CGameRendering( stereoFrame_t stereo );

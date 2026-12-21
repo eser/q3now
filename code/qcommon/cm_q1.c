@@ -122,49 +122,7 @@ typedef struct {
 	float pts[CANON_MAX_WINDING_PTS][3];
 } canonWinding_t;
 
-// Canonical collision model — the live Q1 world representation. Built at load and
-// swapped into cm.* by the live tracer (cmTracer_q1canon) for the duration of each
-// world query. All arrays Z_Malloc'd and released by CMQ1_FreeCanonicalModel
-// (called from CMQ1_FreeData).
-typedef struct {
-	qboolean   valid;
-
-	int        numPlanes;
-	cplane_t  *planes;
-
-	int        numBrushSides;
-	cbrushside_t *brushsides;
-
-	int        numBrushes;
-	cbrush_t  *brushes;
-
-	int        numNodes;
-	cNode_t   *nodes;
-
-	int        numLeafs;
-	cLeaf_t   *leafs;
-
-	int        numLeafBrushes;
-	int       *leafbrushes;
-
-	// stats (per map, reported by the build)
-	int        statSolidBrushes;
-	int        statWaterBrushes;
-	int        statSlimeBrushes;
-	int        statLavaBrushes;
-	int        statBoxBevels;
-	int        statEdgeBevels;
-	int        statLeavesRegistered;
-	int        statDegenerate;
-	// hull-1 clip-extraction stats
-	int        statClipRegions;       // hull-1 SOLID leaf regions walked
-	int        statClipDeflateDegen;  // regions dropped: thinner than the deflation
-	int        statClipRedundant;     // regions dropped: contained in hull-0 solid
-	int        statClipBrushes;       // clip brushes emitted (survivors)
-	int        buildMsec;
-} cmCanon_t;
-
-static cmCanon_t cmCanon;
+#define cmCanon (CM_CurrentWorld()->canonical)
 
 // --- growable side/plane accumulator used during the build ------------------
 typedef struct {

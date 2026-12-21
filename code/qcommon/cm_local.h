@@ -251,7 +251,6 @@ typedef struct cmTraceCtx_s {
 	int         *patchMarks;
 	int          numBrushMarks;
 	int          numPatchMarks;
-	unsigned int mapChecksum;   // marks were sized for this map
 } cmTraceCtx_t;
 
 
@@ -259,7 +258,69 @@ typedef struct cmTraceCtx_s {
 // and to avoid various numeric issues
 #define	SURFACE_CLIP_EPSILON	(0.125)
 
-extern	clipMap_t	cm;
+// Canonical collision model — the live Q1 world representation. Built at load and
+// swapped into cm.* by the live tracer (cmTracer_q1canon) for the duration of each
+// world query. All arrays Z_Malloc'd and released by CMQ1_FreeCanonicalModel
+// (called from CMQ1_FreeData).
+typedef struct {
+	qboolean   valid;
+
+	int        numPlanes;
+	cplane_t  *planes;
+
+	int        numBrushSides;
+	cbrushside_t *brushsides;
+
+	int        numBrushes;
+	cbrush_t  *brushes;
+
+	int        numNodes;
+	cNode_t   *nodes;
+
+	int        numLeafs;
+	cLeaf_t   *leafs;
+
+	int        numLeafBrushes;
+	int       *leafbrushes;
+
+	// stats (per map, reported by the build)
+	int        statSolidBrushes;
+	int        statWaterBrushes;
+	int        statSlimeBrushes;
+	int        statLavaBrushes;
+	int        statBoxBevels;
+	int        statEdgeBevels;
+	int        statLeavesRegistered;
+	int        statDegenerate;
+	// hull-1 clip-extraction stats
+	int        statClipRegions;       // hull-1 SOLID leaf regions walked
+	int        statClipDeflateDegen;  // regions dropped: thinner than the deflation
+	int        statClipRedundant;     // regions dropped: contained in hull-0 solid
+	int        statClipBrushes;       // clip brushes emitted (survivors)
+	int        buildMsec;
+} cmCanon_t;
+
+
+struct cmWorld_s {
+	clipMap_t map;
+	cmCanon_t canonical;
+	struct mapFile_s *loading;
+	cmodel_t boxModel;
+	cplane_t *boxPlanes;
+	cbrush_t *boxBrush;
+	const struct patchCollide_s *debugPatch;
+	const void *debugFace;
+	void *owner;
+	cmAlloc_t alloc;
+};
+
+extern cmWorld_t cm_serverWorld;
+extern QDECL_TLS cmWorld_t *cm_boundWorld;
+static inline cmWorld_t *CM_CurrentWorld( void ) {
+	return cm_boundWorld ? cm_boundWorld : &cm_serverWorld;
+}
+#define cm (CM_CurrentWorld()->map)
+void *CM_WorldAlloc( size_t size );
 extern	int			c_pointcontents;
 extern	int			c_traces, c_brush_traces, c_patch_traces;
 extern QDECL_TLS int	cm_statsOwner;   // only the thread bound by CM_BindStatsOwner counts the statistics

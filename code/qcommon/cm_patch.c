@@ -65,8 +65,8 @@ typedef struct {
 
 static int c_totalPatchBlocks;
 
-static const patchCollide_t	*debugPatchCollide;
-static const facet_t		*debugFacet;
+#define debugPatchCollide (CM_CurrentWorld()->debugPatch)
+#define debugFacet (CM_CurrentWorld()->debugFace)
 static qboolean		debugBlock;
 static vec3_t		debugBlockPoints[4];
 
@@ -1123,9 +1123,9 @@ static void CM_PatchCollideFromGrid( const cGrid_t *grid, patchCollide_t *pf ) {
 	// copy the results out
 	pf->numPlanes = numPlanes;
 	pf->numFacets = numFacets;
-	pf->facets = Hunk_Alloc( numFacets * sizeof( *pf->facets ), h_high );
+	pf->facets = CM_WorldAlloc( numFacets * sizeof( *pf->facets ) );
 	memcpy( pf->facets, facets, numFacets * sizeof( *pf->facets ) );
-	pf->planes = Hunk_Alloc( numPlanes * sizeof( *pf->planes ), h_high );
+	pf->planes = CM_WorldAlloc( numPlanes * sizeof( *pf->planes ) );
 	memcpy( pf->planes, planes, numPlanes * sizeof( *pf->planes ) );
 }
 
@@ -1183,7 +1183,7 @@ struct patchCollide_s *CM_GeneratePatchCollide( int width, int height, vec3_t *p
 	// we now have a grid of points exactly on the curve
 	// the approximate surface defined by these points will be
 	// collided against
-	pf = Hunk_Alloc( sizeof( *pf ), h_high );
+	pf = CM_WorldAlloc( sizeof( *pf ) );
 	ClearBounds( pf->bounds[0], pf->bounds[1] );
 	for ( i = 0 ; i < grid.width ; i++ ) {
 		for ( j = 0 ; j < grid.height ; j++ ) {
@@ -1914,9 +1914,9 @@ static void CM_PatchCollideFromTriangleSoup( int numTriangles, vec3_t *vertexes,
 	// copy the results out
 	pf->numPlanes = numPlanes;
 	pf->numFacets = numFacets;
-	pf->facets = Hunk_Alloc( numFacets * sizeof( *pf->facets ), h_high );
+	pf->facets = CM_WorldAlloc( numFacets * sizeof( *pf->facets ) );
 	memcpy( pf->facets, facets, numFacets * sizeof( *pf->facets ) );
-	pf->planes = Hunk_Alloc( numPlanes * sizeof( *pf->planes ), h_high );
+	pf->planes = CM_WorldAlloc( numPlanes * sizeof( *pf->planes ) );
 	memcpy( pf->planes, planes, numPlanes * sizeof( *pf->planes ) );
 }
 
@@ -1965,7 +1965,7 @@ struct patchCollide_s *CM_GenerateTriangleSoupCollide( int numVertexes, vec3_t *
 		}
 	}
 
-	pf = Hunk_Alloc( sizeof( *pf ), h_high );
+	pf = CM_WorldAlloc( sizeof( *pf ) );
 	ClearBounds( pf->bounds[0], pf->bounds[1] );
 	for ( i = 0 ; i < numTriangles ; i++ ) {
 		for ( j = 0 ; j < 3 ; j++ ) {

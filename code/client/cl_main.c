@@ -727,7 +727,7 @@ void CL_AddReliableCommand( clientApp_t *app, const char *cmd, qboolean isDiscon
 
 	app->clc.reliableSequence++;
 	int index = app->clc.reliableSequence & ( MAX_RELIABLE_COMMANDS - 1 );
-	Q_strncpyz( app->clc.reliableCommands[ index ], cmd, sizeof( app->clc.reliableCommands[ index ] ) );
+	Q_strncpyz( app->commands->reliableCommands[ index ], cmd, sizeof( app->commands->reliableCommands[ index ] ) );
 }
 
 
@@ -855,7 +855,7 @@ static void CL_WriteServerCommands( msg_t *msg ) {
 		for ( int i = clientActiveApp->clc.demoCommandSequence + 1 ; i <= clientActiveApp->clc.serverCommandSequence; i++ ) {
 			MSG_WriteByte( msg, svc_serverCommand );
 			MSG_WriteLong( msg, i );
-			MSG_WriteString( msg, clientActiveApp->clc.serverCommands[ i & (MAX_RELIABLE_COMMANDS-1) ] );
+			MSG_WriteString( msg, clientActiveApp->commands->serverCommands[ i & (MAX_RELIABLE_COMMANDS-1) ] );
 		}
 	}
 
@@ -1882,7 +1882,7 @@ static void CL_ShutdownVMs( void )
 =====================
 CL_ShutdownLevel
 
-Level-scoped client teardown.  Tears down the cgame VM and frees level-scoped
+Level-scoped client teardown.  Retires the active cgame instance and frees level-scoped
 renderer resources (world surfaces, lightmaps, level models, level audio), but
 does NOT touch the Wired UI VM, Vulkan device/context, font atlas, console
 buffers, or any other persistent subsystem.
@@ -1903,16 +1903,16 @@ void CL_ShutdownLevel( void ) {
 	// mute level sounds; audio mixer and device stay alive
 	S_DisableSounds();
 
-	// cgame VM is level-scoped; shut it down.
-	// Wired UI VM is persistent — do NOT call CL_ShutdownUI() here.
-	CL_ShutdownCGame( clientActiveApp );
+	// Preserve the module and VM across map changes. A second flush during
+	// downloads can reach this boundary again before the next CG_INIT.
+	CL_ShutdownCGameLevel( clientActiveApp );
 	residentWorlds = re.ResidentWorldCount ? re.ResidentWorldCount() : 0;
 
 	// The cgame just went away, so drop the LEVEL-lifetime viewport providers
 	// it registered (e.g. the world scene). Process-lifetime providers stay.
 	// Slot teardown only marks the slot free + clears the struct — providers
 	// own no heap here — so this is safe immediately after CG shutdown.
-	WiredUI_UnregisterLevelViewportProviders();
+	if ( residentWorlds == 0 ) WiredUI_UnregisterLevelViewportProviders();
 
 	/* The targeted UnloadWorld above has already retired this app's world-owned
 	 * CPU/GPU resources. Global REF_LEVEL_ONLY teardown is legal only after the
@@ -1944,17 +1944,15 @@ Called by Com_GameRestart, CL_FlushMemory and engine quit / fatal error paths.
 
 CL_ShutdownAll
 
-Full client teardown.  Calls CL_ShutdownLevel() first for the level-scoped
-work, then destroys all persistent state: Wired UI VM, renderer device, font
-atlases, console, audio mixer.
-
-Do NOT call this on map transitions — use CL_ShutdownLevel() instead.
+Flush the level and Wired UI before restarting hunk users. Downloads also
+take this path on map changes. The app retains its cgame VM until disconnect,
+execution policy change or explicit VM shutdown.
 =====================
 */
 void CL_ShutdownAll( void ) {
 
 
-	// level-scoped teardown first (mutes sounds, kills cgame, frees level geo)
+	// level-scoped teardown first (mutes sounds, retires cgame level, frees level geo)
 	CL_ShutdownLevel();
 
 	// shutdown remaining persistent VMs — Wired UI VM
@@ -2103,6 +2101,21 @@ void CL_MapLoading( const char *mapname ) {
 	}
 }
 
+
+static void CL_InitAppMemory( clientApp_t *app, int slot ) {
+	char name[32];
+
+	if ( AppMemory_IsInitialized( &app->memory ) ) return;
+	Com_sprintf( name, sizeof( name ), "client%d", slot );
+	AppMemory_Init( &app->memory, name, 16u * 1024u * 1024u, 128u * 1024u * 1024u );
+	app->commands = App_AllocType( &app->memory, clientCommandBuffers_t );
+	memset( app->commands, 0, sizeof( *app->commands ) );
+}
+
+static void CL_ClearConnection( clientApp_t *app ) {
+	memset( &app->clc, 0, sizeof( app->clc ) );
+	if ( app->commands ) memset( app->commands, 0, sizeof( *app->commands ) );
+}
 
 /*
 =====================
@@ -2373,6 +2386,9 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 	// app; a non-focused app's disconnect tears down only its own connection.
 	qboolean isFocused = ( app == clientActiveApp );
 
+	// A recoverable CM error can unwind past a scoped prediction query.
+	CM_BindWorld( NULL );
+
 	// A generic parser failure can leave CL_ReadDemoMessage through the outer
 	// per-app error boundary instead of its narrow semantic-payload boundary.
 	// Invalidate that stack-owned jump target before every disconnect exit,
@@ -2434,9 +2450,12 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 		CL_CloseAVI( qfalse );
 	}
 
-	if ( app->cgvm ) {
+	if ( app->residentCgame ) {
 		// do that right after we rendered last video frame
 		CL_ShutdownCGame( app );
+	} else if ( app->collision ) {
+		CL_ShutdownCGameLevel( app );
+		Level_Reset( &app->memory );
 	}
 
 	if ( isFocused ) {
@@ -2490,7 +2509,7 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 	}
 
 	Q_SecureZeroMemory( &app->clc.joinAttempt, sizeof( app->clc.joinAttempt ) );
-	memset( &app->clc, 0, sizeof( app->clc ) );
+	CL_ClearConnection( app );
 	app->clc.wiredRconChallenge[0] = '\0';
 
 	CL_SetState( app, CA_DISCONNECTED );
@@ -2796,12 +2815,7 @@ static void CL_SpawnHeadlessApp_f( void ) {
 		return;
 	}
 	app = &clientApps[slot];
-	if ( !AppMemory_IsInitialized( &app->memory ) ) {
-		char memoryName[32];
-		Com_sprintf( memoryName, sizeof( memoryName ), "client%d", slot );
-		AppMemory_Init( &app->memory, memoryName, 16u * 1024u * 1024u,
-			128u * 1024u * 1024u );
-	}
+	CL_InitAppMemory( app, slot );
 
 	/* Minimal userinfo for a non-rendering bot/MCP client. */
 	info[0] = '\0';
@@ -2819,7 +2833,7 @@ static void CL_SpawnHeadlessApp_f( void ) {
 		return;
 	}
 
-	memset( &app->clc, 0, sizeof( app->clc ) );
+	CL_ClearConnection( app );
 	memset( &app->cl, 0, sizeof( app->cl ) );
 	app->clc.quic_conn = handle;
 	app->connectionGeneration = CL_NextConnectionGeneration();
@@ -3415,7 +3429,7 @@ void CL_DownloadsComplete_Tick( void ) {
 	//
 	// CL_FlushMemory clears the client hunk, shuts down VMs, and restarts
 	// hunk users into a partially-initialised state — the renderer is alive
-	// again but the cgame VM is gone.  If we yield to Com_Frame in that
+	// again but cgame is inactive.  If we yield to Com_Frame in that
 	// window, CL_Frame may try to render a loading screen whose dependencies
 	// are mid-rebuild.  Pair them as one atomic phase so CL_InitCGame
 	// restores a consistent state before Com_Frame loops back.  (A
@@ -5073,6 +5087,77 @@ static void *CL_RefMalloc( size_t size ) {
 	return Z_TagMalloc( size, TAG_RENDERER );
 }
 
+// Legacy renderer imports have no world argument. Synchronous calls
+// inherit the executing cgame slot, or the primary view outside a VM.
+static qboolean CL_BindRenderCollision( cmWorld_t **previous ) {
+	vm_t *vm = VM_ActiveNativeVM();
+	clientApp_t *app = vm && vm->index == VM_CGAME
+		? &clientApps[VM_CgameInstance( vm )] : clientActiveApp;
+	if ( !app || !app->collision ) return qfalse;
+	*previous = CM_BindWorld( app->collision );
+	return qtrue;
+}
+
+static byte *CL_ClusterPVS( int cluster ) {
+	cmWorld_t *previous;
+	if ( !CL_BindRenderCollision( &previous ) ) return NULL;
+	byte *result = CM_ClusterPVS( cluster );
+	CM_BindWorld( previous );
+	return result;
+}
+
+static int CL_PointContents( const vec3_t point, clipHandle_t model ) {
+	cmWorld_t *previous;
+	if ( !CL_BindRenderCollision( &previous ) ) return 0;
+	int result = CM_PointContents( point, model );
+	CM_BindWorld( previous );
+	return result;
+}
+
+static int CL_NumBrushes( void ) {
+	cmWorld_t *previous;
+	if ( !CL_BindRenderCollision( &previous ) ) return 0;
+	int result = CM_NumBrushes();
+	CM_BindWorld( previous );
+	return result;
+}
+
+static void CL_GetBrushData( int idx, int *contents, int *shaderNum, const char **name,
+		float mins[3], float maxs[3], int *sides ) {
+	cmWorld_t *previous;
+	if ( !CL_BindRenderCollision( &previous ) ) return;
+	CM_GetBrushData( idx, contents, shaderNum, name, mins, maxs, sides );
+	CM_BindWorld( previous );
+}
+
+static void CL_GetBrushSideData( int brush, int side, int *plane, float normal[3],
+		float *dist, int *shaderNum, const char **name ) {
+	cmWorld_t *previous;
+	if ( !CL_BindRenderCollision( &previous ) ) return;
+	CM_GetBrushSideData( brush, side, plane, normal, dist, shaderNum, name );
+	CM_BindWorld( previous );
+}
+
+static void CL_DrawDebugSurface( void (*draw)(int, int, float *) ) {
+	cmWorld_t *previous;
+	if ( !CL_BindRenderCollision( &previous ) ) return;
+	CM_DrawDebugSurface( draw );
+	CM_BindWorld( previous );
+}
+
+static void CL_BoxTrace( trace_t *out, const vec3_t start, const vec3_t end,
+		const vec3_t mins, const vec3_t maxs, clipHandle_t model, int mask, qboolean capsule ) {
+	cmWorld_t *previous;
+	if ( !CL_BindRenderCollision( &previous ) ) {
+		memset( out, 0, sizeof( *out ) );
+		out->fraction = 1;
+		VectorCopy( end, out->endpos );
+		return;
+	}
+	CM_BoxTrace( out, start, end, mins, maxs, model, mask, capsule );
+	CM_BindWorld( previous );
+}
+
 static void *CL_RefWorldLevelAlloc( int worldIndex, size_t size,
 	size_t alignment ) {
 	int appIndex = worldIndex;
@@ -5367,13 +5452,13 @@ static void CL_InitRef( void ) {
 	rimp.Hunk_AllocateTempMemory = Hunk_AllocateTempMemory;
 	rimp.Hunk_FreeTempMemory = Hunk_FreeTempMemory;
 
-	rimp.CM_ClusterPVS = CM_ClusterPVS;
-	rimp.CM_PointContents = CM_PointContents;
-	rimp.CM_NumBrushes = CM_NumBrushes;
-	rimp.CM_GetBrushData = CM_GetBrushData;
-	rimp.CM_GetBrushSideData = CM_GetBrushSideData;
-	rimp.CM_DrawDebugSurface = CM_DrawDebugSurface;
-	rimp.CM_BoxTrace = CM_BoxTrace;	/* sun-mask ray-cast bridge; cm.tracer dispatches q1/q3 */
+	rimp.CM_ClusterPVS = CL_ClusterPVS;
+	rimp.CM_PointContents = CL_PointContents;
+	rimp.CM_NumBrushes = CL_NumBrushes;
+	rimp.CM_GetBrushData = CL_GetBrushData;
+	rimp.CM_GetBrushSideData = CL_GetBrushSideData;
+	rimp.CM_DrawDebugSurface = CL_DrawDebugSurface;
+	rimp.CM_BoxTrace = CL_BoxTrace;	/* sun-mask ray-cast bridge; cm.tracer dispatches q1/q3 */
 
 	rimp.FS_ReadFile = FS_ReadFile;
 	rimp.FS_FreeFile = FS_FreeFile;
@@ -6042,8 +6127,7 @@ void CL_Init( void ) {
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "----- Client Initialization -----\n" );
 	CL_Crowd_Init();
 	CL_ClearServerQueryTransactions();
-	AppMemory_Init( &clientApps[0].memory, "client0", 16u * 1024u * 1024u,
-		128u * 1024u * 1024u );
+	CL_InitAppMemory( &clientApps[0], 0 );
 
 	Con_Init();
 	Con_InitProjection();   /* UI presentation half (colors, fields, commands, close hook) */
@@ -6377,6 +6461,9 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	CL_Characters_Shutdown();
 	for ( int appIndex = 0; appIndex < MAX_LOCAL_CGAME_VMS; appIndex++ ) {
 		if ( AppMemory_IsInitialized( &clientApps[appIndex].memory ) ) {
+			if ( clientApps[appIndex].residentCgame ) CL_ShutdownCGame( &clientApps[appIndex] );
+			else if ( clientApps[appIndex].collision ) CL_ShutdownCGameLevel( &clientApps[appIndex] );
+			clientApps[appIndex].commands = NULL;
 			AppMemory_Destroy( &clientApps[appIndex].memory );
 		}
 	}

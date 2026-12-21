@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 1999-2005 Id Software, Inc.
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #include "cm_local.h"
+#include <limits.h>
 #include "q_platform.h"   /* QDECL_TLS — thread-local trace context */
 
 // ===========================================================================
@@ -15,7 +16,7 @@
 //  number. The hot per-brush loop reads/writes ctx->brushMarks[n] vs ctx->epoch —
 //  the same two memory accesses as before, but thread-local, so no shared write
 //  and no lock. Reset is an epoch bump, never an array clear. Arrays are allocated
-//  once per thread and re-sized only when the map changes (keyed on cm.checksum).
+//  once per thread and grown on demand. Epochs separate interleaved worlds.
 // ===========================================================================
 static QDECL_TLS cmTraceCtx_t tls_traceCtx;
 
@@ -31,12 +32,13 @@ static cmTraceCtx_t *CM_ThreadTraceCtx( void ) {
 	int maxBrush  = ( cm.world.numBrushes > cm.numBrushes ) ? cm.world.numBrushes : cm.numBrushes;
 	int needBrush = maxBrush + 1;          // +1: brush index range is [0..count)
 	int needPatch = cm.numSurfaces + 1;
-	if ( ctx->mapChecksum != cm.checksum
-	     || ctx->numBrushMarks < needBrush || ctx->numPatchMarks < needPatch ) {
+	if ( ctx->numBrushMarks < needBrush || ctx->numPatchMarks < needPatch ) {
 		/* These arrays belong to the calling thread and are sized the first time that
 		 * thread traces, which can be a worker (the navmesh bake, the WiredTasks pool).
 		 * The zone allocator has no locking, so they come from the C heap: calloc
 		 * is thread-safe and gives the zeroed marks the epoch scheme needs. */
+		if ( needBrush < ctx->numBrushMarks ) needBrush = ctx->numBrushMarks;
+		if ( needPatch < ctx->numPatchMarks ) needPatch = ctx->numPatchMarks;
 		free( ctx->brushMarks ); ctx->brushMarks = NULL;
 		free( ctx->patchMarks ); ctx->patchMarks = NULL;
 		ctx->brushMarks = (int *)calloc( (size_t)needBrush, sizeof(int) );
@@ -48,8 +50,12 @@ static cmTraceCtx_t *CM_ThreadTraceCtx( void ) {
 		}
 		ctx->numBrushMarks = needBrush;
 		ctx->numPatchMarks = needPatch;
-		ctx->mapChecksum   = cm.checksum;
 		ctx->epoch         = 0;
+	}
+	if ( ctx->epoch == INT_MAX ) {
+		memset( ctx->brushMarks, 0, ctx->numBrushMarks * sizeof(int) );
+		memset( ctx->patchMarks, 0, ctx->numPatchMarks * sizeof(int) );
+		ctx->epoch = 0;
 	}
 	ctx->epoch++;   // fresh visit epoch for this trace (bump, not clear)
 	return ctx;

@@ -20,7 +20,8 @@
 
 /* ---- engine symbols cm_trace.c / cm_test.c reference; this test owns the clip map ---- */
 
-clipMap_t cm;
+cmWorld_t cm_serverWorld;
+QDECL_TLS cmWorld_t *cm_boundWorld;
 int c_pointcontents;
 int c_traces, c_brush_traces, c_patch_traces;
 QDECL_TLS int cm_statsOwner;

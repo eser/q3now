@@ -386,6 +386,7 @@ void	VM_RegisterTeardownCallback( vm_t *vm, void *owner, vmTeardownCallback_t cl
 
 void	VM_Forced_Unload_Start(void);
 void	VM_Forced_Unload_Done(void);
+qboolean VM_ResetCGameInstance( vm_t *vm );
 vm_t	*VM_Restart( vm_t *vm );
 
 // Physical load-path of a loaded module (VM_GAME / primary VM_CGAME), captured

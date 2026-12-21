@@ -5,6 +5,12 @@
 #include "qfiles.h"
 
 
+typedef struct cmWorld_s cmWorld_t;
+typedef void *(*cmAlloc_t)( void *owner, size_t bytes );
+void CM_PublishMapProfile( int bspVersion );
+cmWorld_t *CM_CreateWorld( void *owner, cmAlloc_t alloc );
+// Bind only around synchronous CM calls. NULL selects the server world.
+cmWorld_t *CM_BindWorld( cmWorld_t *world );
 void		CM_LoadMap( const char *name, qboolean clientload, int *checksum);
 void		CM_ClearMap( void );
 void		CM_ValidateMap( const char *context );

@@ -556,6 +556,23 @@ static void * QDECL VM_LoadDll( const char *name, vmMainFunc_t *entryPoint, dllS
 }
 
 
+// Keep the app's slot, arena, owner, crash registration and teardown hooks.
+// Never resume a module while its previous invocation is still on the stack.
+qboolean VM_ResetCGameInstance( vm_t *vm ) {
+	if ( !vm || vm->index != VM_CGAME || vm->callLevel ) return qfalse;
+#if FEAT_WASM
+	if ( vm->isWasm ) return VM_WasmResetInstance( vm );
+#endif
+	// A native library has no separate instance API. Rebind the DLL as on
+	// a cold load, without retiring the VM that owns it.
+	if ( !vm->dllHandle ) return qfalse;
+	Sys_UnloadLibrary( vm->dllHandle );
+	vm->entryPoint = NULL;
+	vm->dllHandle = VM_LoadDll( vm->name, &vm->entryPoint, vm->dllSyscall,
+		vm->loadPath, sizeof( vm->loadPath ) );
+	return vm->dllHandle != NULL;
+}
+
 /*
 ================
 VM_Create

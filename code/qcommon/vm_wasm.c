@@ -144,6 +144,65 @@ static int VM_WasmReadModule( arena_t *arena, const char *path, byte **outBuf,
 	return len;
 }
 
+// The compiled module and its backing bytes belong to the VM. Globals,
+// linear memory, function handles and execution stack belong to one instance.
+static qboolean VM_WasmInstantiate( vm_t *vm, wasm_module_t module, const char *filename )
+{
+	/* ── Instantiate ─────────────────────────────────────────────── */
+	char errorBuf[WASM_ERROR_BUF_SIZE] = { 0 };
+	wasm_module_inst_t moduleInst = wasm_runtime_instantiate( module, WASM_STACK_SIZE, WASM_HEAP_SIZE,
+	                                       errorBuf, sizeof( errorBuf ) );
+	if ( !moduleInst ) {
+		COM_WARN( LOG_CH(ch_system), "WASM: failed to instantiate %s: %s\n", filename, errorBuf );
+		return qfalse;
+	}
+
+	/* ── Look up vmMain export ───────────────────────────────────── */
+	wasm_function_inst_t funcVmMain = wasm_runtime_lookup_function( moduleInst, "vmMain" );
+	if ( !funcVmMain ) {
+		COM_WARN( LOG_CH(ch_system), "WASM: %s does not export vmMain\n", filename );
+		wasm_runtime_deinstantiate( moduleInst );
+		return qfalse;
+	}
+
+	/* ── Create execution environment ────────────────────────────── */
+	wasm_exec_env_t execEnv = wasm_runtime_create_exec_env( moduleInst, WASM_STACK_SIZE );
+	if ( !execEnv ) {
+		COM_WARN( LOG_CH(ch_system), "WASM: failed to create exec env for %s\n", filename );
+		wasm_runtime_deinstantiate( moduleInst );
+		return qfalse;
+	}
+
+	/* Set vm_t* as user data so the syscall bridge can reach it */
+	wasm_runtime_set_user_data( execEnv, vm );
+
+	/* ── Set up linear memory for VMA() translation ──────────────── */
+	wasm_memory_inst_t memoryInst = wasm_runtime_get_default_memory( moduleInst );
+	uint32_t memSize = 0;
+	if ( memoryInst ) {
+		uint64_t memPages = wasm_memory_get_cur_page_count( memoryInst );
+		memSize = (uint32_t)( memPages * 65536 );
+		vm->dataBase = (byte *)wasm_runtime_addr_app_to_native( moduleInst, 0 );
+		vm->dataMask = memSize - 1;
+		vm->dataLength = memSize;
+		vm->exactDataLength = memSize;
+		vm->dataAlloc = memSize;
+	} else {
+		/* Module has no memory — unusual but not fatal */
+		vm->dataBase = NULL;
+		vm->dataMask = 0;
+		vm->dataLength = 0;
+		vm->dataAlloc = 0;
+	}
+
+	/* ── Store WASM state in vm_t ────────────────────────────────── */
+	vm->wasmModule      = module;
+	vm->wasmModuleInst  = moduleInst;
+	vm->wasmExecEnv     = execEnv;
+	vm->wasmFuncVmMain  = funcVmMain;
+	return qtrue;
+}
+
 /* ────────────────────────────────────────────────────────────────────── */
 /*  VM_WasmLoad                                                          */
 /* ────────────────────────────────────────────────────────────────────── */
@@ -223,61 +282,10 @@ qboolean VM_WasmLoad( vm_t *vm, qboolean allowAot )
 		}
 	}
 
-	/* ── Instantiate ─────────────────────────────────────────────── */
-	errorBuf[0] = '\0';
-	wasm_module_inst_t moduleInst = wasm_runtime_instantiate( module, WASM_STACK_SIZE, WASM_HEAP_SIZE,
-	                                       errorBuf, sizeof( errorBuf ) );
-	if ( !moduleInst ) {
-		COM_WARN( LOG_CH(ch_system), "WASM: failed to instantiate %s: %s\n", filename, errorBuf );
+	if ( !VM_WasmInstantiate( vm, module, filename ) ) {
 		wasm_runtime_unload( module );
 		return qfalse;
 	}
-
-	/* ── Look up vmMain export ───────────────────────────────────── */
-	wasm_function_inst_t funcVmMain = wasm_runtime_lookup_function( moduleInst, "vmMain" );
-	if ( !funcVmMain ) {
-		COM_WARN( LOG_CH(ch_system), "WASM: %s does not export vmMain\n", filename );
-		wasm_runtime_deinstantiate( moduleInst );
-		wasm_runtime_unload( module );
-		return qfalse;
-	}
-
-	/* ── Create execution environment ────────────────────────────── */
-	wasm_exec_env_t execEnv = wasm_runtime_create_exec_env( moduleInst, WASM_STACK_SIZE );
-	if ( !execEnv ) {
-		COM_WARN( LOG_CH(ch_system), "WASM: failed to create exec env for %s\n", filename );
-		wasm_runtime_deinstantiate( moduleInst );
-		wasm_runtime_unload( module );
-		return qfalse;
-	}
-
-	/* Set vm_t* as user data so the syscall bridge can reach it */
-	wasm_runtime_set_user_data( execEnv, vm );
-
-	/* ── Set up linear memory for VMA() translation ──────────────── */
-	wasm_memory_inst_t memoryInst = wasm_runtime_get_default_memory( moduleInst );
-	uint32_t memSize = 0;
-	if ( memoryInst ) {
-		uint64_t memPages = wasm_memory_get_cur_page_count( memoryInst );
-		memSize = (uint32_t)( memPages * 65536 );
-		vm->dataBase = (byte *)wasm_runtime_addr_app_to_native( moduleInst, 0 );
-		vm->dataMask = memSize - 1;
-		vm->dataLength = memSize;
-		vm->exactDataLength = memSize;
-		vm->dataAlloc = memSize;
-	} else {
-		/* Module has no memory — unusual but not fatal */
-		vm->dataBase = NULL;
-		vm->dataMask = 0;
-		vm->dataLength = 0;
-		vm->dataAlloc = 0;
-	}
-
-	/* ── Store WASM state in vm_t ────────────────────────────────── */
-	vm->wasmModule      = module;
-	vm->wasmModuleInst  = moduleInst;
-	vm->wasmExecEnv     = execEnv;
-	vm->wasmFuncVmMain  = funcVmMain;
 	vm->wasmModuleBuf   = buf;
 	vm->isWasm          = qtrue;
 	vm->isWasmAot       = isAot;
@@ -291,7 +299,7 @@ qboolean VM_WasmLoad( vm_t *vm, qboolean allowAot )
 	Com_Log( SEV_INFO, LOG_CH(ch_system), "%s loaded as WASM %s (%u KB memory, %d ms)\n",
 	            filename,
 	            isAot ? "AOT" : "interpreter",
-	            memSize / 1024,
+	            vm->dataLength / 1024,
 	            Sys_Milliseconds() - startTime );
 
 	return qtrue;
@@ -339,7 +347,7 @@ int32_t VM_CallWasm( vm_t *vm, int nargs, int32_t *args )
 /*  VM_WasmDestroy                                                       */
 /* ────────────────────────────────────────────────────────────────────── */
 
-void VM_WasmDestroy( vm_t *vm )
+static void VM_WasmDropInstance( vm_t *vm )
 {
 	if ( vm->wasmExecEnv ) {
 		wasm_runtime_destroy_exec_env( (wasm_exec_env_t)vm->wasmExecEnv );
@@ -351,6 +359,20 @@ void VM_WasmDestroy( vm_t *vm )
 		vm->wasmModuleInst = NULL;
 	}
 
+	vm->wasmFuncVmMain = NULL;
+	vm->dataBase = NULL;
+	vm->dataMask = vm->dataLength = vm->exactDataLength = vm->dataAlloc = 0;
+}
+
+qboolean VM_WasmResetInstance( vm_t *vm )
+{
+	VM_WasmDropInstance( vm );
+	return VM_WasmInstantiate( vm, (wasm_module_t)vm->wasmModule, vm->name );
+}
+
+void VM_WasmDestroy( vm_t *vm )
+{
+	VM_WasmDropInstance( vm );
 	if ( vm->wasmModule ) {
 		wasm_runtime_unload( (wasm_module_t)vm->wasmModule );
 		vm->wasmModule = NULL;

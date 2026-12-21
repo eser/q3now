@@ -447,10 +447,10 @@ static qboolean CL_GetServerCommand( int serverCommandNumber ) {
 	}
 
 	index = serverCommandNumber & ( MAX_RELIABLE_COMMANDS - 1 );
-	s = app->clc.serverCommands[ index ];
+	s = app->commands->serverCommands[ index ];
 	app->clc.lastExecutedServerCommand = serverCommandNumber;
 
-	if ( app->clc.serverCommandsIgnore[ index ] ) {
+	if ( app->commands->serverCommandsIgnore[ index ] ) {
 		Cmd_Clear();
 		return qfalse;
 	}
@@ -656,6 +656,10 @@ static void CL_LoadDistantWorld( clientApp_t *app ) {
 		mapPath, worldIndex, (unsigned long long)identity, scale, lodBias );
 }
 
+static void *CL_CollisionAlloc( void *owner, size_t bytes ) {
+	return Level_Alloc( owner, bytes, 16 );
+}
+
 /*
 ====================
 CL_CM_LoadMap
@@ -664,12 +668,24 @@ Just adds default parameters that cgame doesn't need to know about
 ====================
 */
 static void CL_CM_LoadMap( const char *mapname ) {
-	clientApp_t	*app = CL_AppForActiveCgame();
-	int		checksum;
-	mapFile_t	*bsp;
+	CL_LoadClientMap( CL_AppForActiveCgame(), mapname );
+}
 
+static void CL_LoadCollision( clientApp_t *app, const char *mapname ) {
+	int checksum;
+
+	if ( !app->collision ) {
+		app->collision = CM_CreateWorld( &app->memory, CL_CollisionAlloc );
+	}
+	cmWorld_t *previous = CM_BindWorld( app->collision );
 	CM_LoadMap( mapname, qtrue, &checksum );
 	CM_ValidateMap( "client-map-load" );
+	CM_BindWorld( previous );
+}
+
+void CL_LoadClientMap( clientApp_t *app, const char *mapname ) {
+	mapFile_t *bsp;
+	CL_LoadCollision( app, mapname );
 
 	if ( app->cgameBsp ) {
 		Map_Free( app->cgameBsp );
@@ -680,6 +696,7 @@ static void CL_CM_LoadMap( const char *mapname ) {
 		Com_Terminate( TERM_CLIENT_DROP, "%s: couldn't load %s", __func__, mapname );
 	}
 	app->cgameBsp = bsp;
+	if ( app == clientActiveApp ) CM_PublishMapProfile( bsp->version );
 }
 
 
@@ -690,49 +707,33 @@ CL_ShutdownCGame
 ====================
 */
 void CL_ShutdownCGame( clientApp_t *app ) {
-	// Teardown twin of CL_InitCGame: the input-focused app owns the host-global
-	// singletons (key catcher, the H_CGAME file-VM table); a non-focused app's
-	// teardown does the VM work but must not touch those.
-	qboolean isFocused = ( app == clientActiveApp );
+	CL_ShutdownCGameLevel( app );
+	VM_Free( app->residentCgame );
+	app->residentCgame = NULL;
+}
 
-	if ( isFocused ) {
-		Key_SetCatcher( Key_GetCatcher( ) & ~KEYCATCH_CGAME );
+// Only the active alias is callable. Retiring it before CG_SHUTDOWN also
+// prevents a recoverable error from recursively shutting down the same level.
+void CL_ShutdownCGameLevel( clientApp_t *app ) {
+	if ( app == clientActiveApp ) {
+		Key_SetCatcher( Key_GetCatcher() & ~KEYCATCH_CGAME );
 	}
 	app->cgameStarted = qfalse;
-	/* The aim channel is owned by the live cgame frame. Never let a staged
-	 * third-person direction survive disconnect, map teardown, or VM restart. */
 	app->cl.cgameAimMode = UCMD_AIM_NONE;
-	app->cl.cgameAimAngles[PITCH] = 0;
-	app->cl.cgameAimAngles[YAW] = 0;
-
-	if ( !app->cgvm ) {
-		CL_UnloadDistantWorld( app );
-		if ( app->cgameBsp ) {
-			if ( re.UnloadWorld ) {
-				(void)re.UnloadWorld( (int)( app - clientApps ) );
-			}
-			Map_Free( app->cgameBsp );
-			app->cgameBsp = NULL;
-		}
-		return;
-	}
-
-	re.VertexLighting( qfalse );
-
-	vm_t *shuttingDown = app->cgvm;
-
-	VM_Call( shuttingDown, 0, CG_SHUTDOWN );
-
-	// The cgame-VM resources this used to sweep manually — viewport providers
-	// (owner-keyed), the focused-app H_CGAME file table, and the cgame commands
-	// (owner-keyed) — are now freed by VM_Free via the teardown callbacks
-	// registered in CL_InitCGame. CG_SHUTDOWN (above) still unregisters main_scene
-	// cgame-side first; the owner-keyed viewport callback then catches non-LEVEL
-	// leftovers (idempotent — skips inactive slots — so it never double-frees the
-	// LIFETIME_LEVEL path swept separately by CL_ShutdownLevel). The file callback
-	// keeps the focused-only gate (registered only when this app was focused).
-	VM_Free( shuttingDown );
+	app->cl.cgameAimAngles[PITCH] = app->cl.cgameAimAngles[YAW] = 0;
+	vm_t *vm = app->cgvm;
 	app->cgvm = NULL;
+	if ( vm ) {
+		re.VertexLighting( qfalse );
+		if ( !vm->callLevel ) VM_Call( vm, 0, CG_SHUTDOWN );
+		// These registrations refer to the outgoing module instance. Final
+		// VM_Free callbacks remain installed as a safety net for forced unload.
+		Cmd_RemoveCgameCommandsByOwner( vm );
+		FS_VM_CloseFiles( H_CGAME, (int)( app - clientApps ) );
+#if FEAT_WIRED_UI
+		WiredUI_UnregisterViewportProvidersByOwner( vm );
+#endif
+	}
 	CL_UnloadDistantWorld( app );
 
 	if ( app->cgameBsp ) {
@@ -744,6 +745,12 @@ void CL_ShutdownCGame( clientApp_t *app ) {
 		}
 		Map_Free( app->cgameBsp );
 		app->cgameBsp = NULL;
+	}
+	if ( app->collision ) {
+		cmWorld_t *previous = CM_BindWorld( app->collision );
+		CM_ClearMap();
+		CM_BindWorld( previous == app->collision ? NULL : previous );
+		app->collision = NULL;
 	}
 }
 
@@ -1459,7 +1466,38 @@ CL_CgameSystemCalls
 The cgame module is making a system call
 ====================
 */
+static intptr_t CL_DispatchCgame( intptr_t *args );
+
 static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
+	// Scope only collision queries. In particular, never carry a client
+	// binding across a loading yield, a server tick or a nested VM call.
+	switch ( args[0] ) {
+	case CG_CM_NUMINLINEMODELS:
+	case CG_CM_INLINEMODEL:
+	case CG_CM_TEMPBOXMODEL:
+	case CG_CM_TEMPCAPSULEMODEL:
+	case CG_CM_POINTCONTENTS:
+	case CG_CM_TRANSFORMEDPOINTCONTENTS:
+	case CG_CM_BOXTRACE:
+	case CG_CM_CAPSULETRACE:
+	case CG_CM_TRANSFORMEDBOXTRACE:
+	case CG_CM_TRANSFORMEDCAPSULETRACE: {
+		clientApp_t *app = CL_AppForActiveCgame();
+		if ( !app->collision ) {
+			Com_Terminate( TERM_CLIENT_DROP, "cgame collision query without a map" );
+			return 0;
+		}
+		cmWorld_t *previous = CM_BindWorld( app->collision );
+		intptr_t result = CL_DispatchCgame( args );
+		CM_BindWorld( previous );
+		return result;
+	}
+	default:
+		return CL_DispatchCgame( args );
+	}
+}
+
+static intptr_t CL_DispatchCgame( intptr_t *args ) {
 	// ABI handshake (exact-match): a reserved-high id NOT in the CG_* enum returns
 	// the engine's cgame ABI version, which the module exact-matches at init.
 	if ( args[0] == VM_SYSCALL_ABI_QUERY ) {
@@ -2635,21 +2673,46 @@ void CL_InitCGame( clientApp_t *app ) {
 	// client-protocol identity). cgameInstance = the app's slot index; at N=1
 	// appIdx==0 -> vmTable_cgame[0], byte-identical to the prior single slot.
 	int appIdx = (int)( app - clientApps );
-	app->cgvm = VM_Create( VM_CGAME, appIdx, &app->memory, CL_CgameSystemCalls, CL_DllSyscall, interpret );
-	if ( !app->cgvm ) {
-		Com_Terminate( TERM_CLIENT_DROP, "VM_Create on cgame failed" );
+	vm_t *vm = app->residentCgame;
+	if ( app->cgvm ) Com_Terminate( TERM_CLIENT_DROP, "cgame level already active" );
+	// A changed execution policy must never inherit a native or non-pure VM.
+	if ( vm && ( vm->requestedInterpret != interpret ||
+		( vm->dllHandle && Cvar_VariableIntegerValue( "fs_restrict" ) ) ) ) {
+		CL_ShutdownCGame( app );
+		vm = NULL;
 	}
-
-	// Register this VM's teardown cleanups so VM_Free frees the cgame-side
-	// resources (commands, file handles, viewport providers) regardless of how the
-	// VM is freed — the manual sweeps that used to live in CL_ShutdownCGame now run
-	// from VM_Free, so a pure VM_Free is leak-free. Commands + viewports key on the
-	// vm handle (their owner). The file callback takes the app as its owner so its
-	// focused-app gate is evaluated at teardown time (the shared H_CGAME table is
-	// closed only by the focused app, as before).
-	VM_RegisterTeardownCallback( app->cgvm, app->cgvm, CL_CgameTeardown_Viewports );
-	VM_RegisterTeardownCallback( app->cgvm, app,        CL_CgameTeardown_Files );
-	VM_RegisterTeardownCallback( app->cgvm, app->cgvm, CL_CgameTeardown_Commands );
+	qboolean reused = vm != NULL;
+	if ( reused ) {
+		if ( !VM_ResetCGameInstance( vm ) ) {
+			CL_ShutdownCGame( app );
+			Com_Terminate( TERM_CLIENT_DROP, "cgame instance reset failed" );
+		}
+	} else {
+		vm = VM_Create( VM_CGAME, appIdx, &app->memory, CL_CgameSystemCalls, CL_DllSyscall, interpret );
+		if ( !vm ) Com_Terminate( TERM_CLIENT_DROP, "VM_Create on cgame failed" );
+		app->residentCgame = vm;
+		VM_RegisterTeardownCallback( vm, vm, CL_CgameTeardown_Viewports );
+		VM_RegisterTeardownCallback( vm, app, CL_CgameTeardown_Files );
+		VM_RegisterTeardownCallback( vm, vm, CL_CgameTeardown_Commands );
+	}
+	app->cgvm = vm;
+	if ( com_automated && com_automated->integer && vm->dllHandle &&
+		Cvar_VariableIntegerValue( "test_cgameMemory" ) ) {
+		Com_Log( SEV_INFO, LOG_CH(ch_client),
+			"cgame native slot=%d reused=%d vm=%p arena=%p hooks=%d appBytes=%u\n",
+			appIdx, reused, (void *)vm, (void *)vm->vmArena,
+			vm->numTeardownCallbacks, (unsigned)Arena_Used( app->memory.appArena ) );
+	}
+#if FEAT_WASM
+	if ( com_automated && com_automated->integer && vm->isWasm &&
+		Cvar_VariableIntegerValue( "test_cgameMemory" ) ) {
+		Com_Log( SEV_INFO, LOG_CH(ch_client),
+			"cgame level slot=%d reused=%d vm=%p module=%p arena=%p hooks=%d appBytes=%u bytes=%u checksum=%08x\n",
+			appIdx, reused, (void *)vm, vm->wasmModule, (void *)vm->vmArena,
+			vm->numTeardownCallbacks, (unsigned)Arena_Used( app->memory.appArena ), vm->dataLength,
+			vm->dataBase ? Com_BlockChecksum( vm->dataBase, vm->dataLength ) : 0u );
+	}
+#endif
 	Com_Log( SEV_INFO, LOG_CH(ch_client),
 		"cls.state: -> CA_LOADING (CL_InitCGame: mapname=%s)\n", app->cl.mapname );
 	CL_SetState( app, CA_LOADING );
@@ -2740,6 +2803,12 @@ void CL_PrimeHeadlessApp( clientApp_t *app ) {
 	mapname = Info_ValueForKey( info, "mapname" );
 	Com_sprintf( app->cl.mapname, sizeof( app->cl.mapname ), "maps/%s.bsp", mapname );
 
+	// A VM-less connection owns only its collision level, never a renderer slot.
+	if ( app->collision ) {
+		CL_ShutdownCGameLevel( app );
+		Level_Reset( &app->memory );
+	}
+	CL_LoadCollision( app, app->cl.mapname );
 	app->cgvm = NULL;   /* explicit: no cgame VM for a headless client */
 	CL_SetState( app, CA_PRIMED );
 	Com_Log( SEV_INFO, LOG_CH(ch_client),

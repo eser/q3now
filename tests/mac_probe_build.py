@@ -20,6 +20,12 @@ def edit(source, before, after):
 
 def instrument(name, src):
     if name == "cl_main.c":
+        if os.getenv("WIRED_TEST_COLLISION") == "1":
+            marker = "static qboolean CL_WaitForMap_Ready( void ) {"
+            src = edit(src, marker, '#include "client_collision_probe.h"\n' + marker)
+            ready = src.split(marker, 1)[1].split("return qtrue;", 1)[0]
+            src = edit(src, marker + ready + "return qtrue;",
+                       marker + ready + "wired_probe_collision();\n\treturn qtrue;")
         src = edit(
             src,
             "activeFrame->commandNs = Sys_NanoTime();",
@@ -293,6 +299,12 @@ def build():
                 ],
                 check=True,
             )
+            if name == "cl_main.c" and os.getenv("WIRED_TEST_COLLISION") == "1":
+                movement = str(OUT / "client_pmove_probe.o")
+                subprocess.run(args[:args.index("-MD")] + includes +
+                               ["-c", str(ROOT / "client_pmove_probe.c"), "-o", movement],
+                               check=True)
+                link.insert(1, movement)
             old = args[args.index("-o") + 1]
             if old in link:
                 link[link.index(old)] = obj

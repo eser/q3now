@@ -770,7 +770,7 @@ void CL_WritePacket( clientApp_t *app, int repeat ) {
 		 * Stream guarantees delivery — acknowledge all immediately so
 		 * the netchan loop below sends nothing. */
 		for ( int ridx = app->clc.reliableAcknowledge + 1; ridx <= app->clc.reliableSequence; ridx++ ) {
-			const char *cmd = app->clc.reliableCommands[ridx & (MAX_RELIABLE_COMMANDS - 1)];
+			const char *cmd = app->commands->reliableCommands[ridx & (MAX_RELIABLE_COMMANDS - 1)];
 			transport_for_handle( app->clc.quic_conn )->send_reliable( app->clc.quic_conn, CHAN_COMMANDS,
 				(byte *)cmd, (int)strlen( cmd ) + 1 );
 		}
@@ -781,7 +781,7 @@ void CL_WritePacket( clientApp_t *app, int repeat ) {
 		const int index = app->clc.reliableAcknowledge + 1 + i;
 		MSG_WriteByte( &buf, clc_clientCommand );
 		MSG_WriteLong( &buf, index );
-		MSG_WriteString( &buf, app->clc.reliableCommands[ index & ( MAX_RELIABLE_COMMANDS - 1 ) ] );
+		MSG_WriteString( &buf, app->commands->reliableCommands[ index & ( MAX_RELIABLE_COMMANDS - 1 ) ] );
 	}
 
 	if ( app->clc.quic_conn != CONN_INVALID && transport ) {
@@ -864,7 +864,7 @@ void CL_WritePacket( clientApp_t *app, int repeat ) {
 		// also use the message acknowledge
 		key ^= app->clc.serverMessageSequence;
 		// also use the last acknowledged server command in the key
-		key ^= MSG_HashKey(app->clc.serverCommands[ app->clc.serverCommandSequence & (MAX_RELIABLE_COMMANDS-1) ], 32);
+		key ^= MSG_HashKey(app->commands->serverCommands[ app->clc.serverCommandSequence & (MAX_RELIABLE_COMMANDS-1) ], 32);
 
 		// write all the commands, including the predicted command
 		for ( int i = 0 ; i < count ; i++ ) {

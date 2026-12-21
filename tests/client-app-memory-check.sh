@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+# Use the hidden mac_probe_build client on macOS.
+set -eo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/lib/wired_paths.sh"
+analyze() {
+python3 - "$1" <<'PY'
+import json, os, re, sys
+
+mode = int(os.environ.get("WIRED_CGAME_MODE", "1"))
+loads = {0: "VM_LoadDll(gamecl): loaded,", 1: "vm/gamecl.wasm loaded as WASM interpreter ",
+         2: "vm/gamecl.aot loaded as WASM AOT "}
+worlds = {}
+pairs = []
+predictions = 0
+
+events = []
+usage = []
+instances = []
+with open(sys.argv[1]) as log:
+    for line in log:
+        row = json.loads(line)
+        msg = row["msg"].strip()
+        if row["sev"] in ("ERROR", "FATAL"):
+            sys.exit(msg)
+        if msg.startswith(tuple(loads.values())):
+            if not msg.startswith(loads[mode]):
+                sys.exit(f"Wrong execution mode: {msg}")
+            events.append("load")
+        elif re.fullmatch(r"prediction probe 5120 steps, [1-9]\d* distinct positions", msg):
+            predictions += 1
+        elif msg.startswith("collision probe "):
+            _, _, a, first, b, second = msg.split()
+            if first == second or worlds.setdefault(a, first) != first or worlds.setdefault(b, second) != second:
+                sys.exit(f"Collision isolation failed: {msg}")
+            pairs.append((a,b))
+        elif mode == 0 and msg.startswith("cgame native "):
+            match = re.fullmatch(r"cgame native slot=0 reused=([01]) vm=(\S+) arena=(\S+) hooks=3 appBytes=([1-9]\d*)", msg)
+            if not match:
+                sys.exit(f"Malformed DLL evidence: {msg}")
+            events.append("reuse" if match[1] == "1" else "new")
+            instances.append((match[2], "native", match[3], match[4]))
+        elif mode != 0 and row["cat"] == "client" and msg.startswith("cgame level "):
+            match = re.fullmatch(
+                r"cgame level slot=0 reused=([01]) vm=(\S+) module=(\S+) arena=(\S+) "
+                r"hooks=3 appBytes=([1-9]\d*) bytes=([1-9]\d*) checksum=([a-f0-9]{8})", msg)
+            if not match:
+                sys.exit(f"Malformed VM evidence: {msg}")
+            events.append("reuse" if match[1] == "1" else "new")
+            instances.append(match.groups()[1:])
+        elif row["cat"] == "network" and msg.startswith("in-mem: app 0 connected "):
+            events.append("connect")
+        elif row["cat"] == "client" and msg == "Disconnected from localhost":
+            events.append("disconnect")
+        elif row["cat"] == "client" and msg.startswith("cls.state: -> CA_ACTIVE (FIRST GAMEPLAY FRAME"):
+            events.append(re.search(r"mapname=maps/(\w+)\.bsp ", msg)[1])
+        elif msg.startswith("headless client primed (no cgame VM): mapname=maps/arena1.bsp"):
+            events.append("headless")
+        elif row["cat"] == "system" and msg == "waitForMap: map ready, releasing Cbuf":
+            events.append("ready")
+        elif row["cat"] == "system" and msg.startswith("App:client0 "):
+            events.append("memory")
+            usage.append(tuple(int(k.removesuffix("K")) for k in msg.split()[1:4]))
+expected = ("connect load new arena7 ready memory reuse arena17 ready memory reuse arena1 ready memory "
+            "disconnect connect load new arena1 ready memory headless arena1").split()
+if mode == 0:
+    expected = " ".join(expected).replace(" reuse", " load reuse").split()
+if pairs != [(f"maps/arena{i}.bsp", f"maps/arena{j}.bsp") for i,j in [(7,17),(17,7),(1,7),(1,7)]]:
+    sys.exit(f"Missing collision probe evidence: {pairs}. Build with WIRED_TEST_COLLISION=1")
+if mode == 0 and predictions != 4:
+    sys.exit(f"Missing native Pmove verification: {predictions}/4")
+print("Collision signatures", worlds, "native movement steps", predictions * 5120)
+if events != expected or len(set(usage)) != 1 or not usage[0][1]:
+    sys.exit(f"FAIL {events} {usage}")
+if len(set(instances[:3])) != 1 or instances[3][3:] != instances[0][3:]:
+    sys.exit(f"VM identity or initial state changed: {instances}")
+if int(instances[0][3]) // 1024 != usage[0][1]:
+    sys.exit("App allocation changed after CG_INIT")
+print(loads[mode], "App bytes" if not mode else "App bytes, WASM bytes, initial checksum", *instances[0][3:])
+print("PASS", " ".join(events), "App:client0 capacity/used/peak KiB", usage)
+PY
+}
+
+if [[ ${1:-} == --analyze ]]; then
+    analyze "$2"
+    exit
+fi
+client="${1:?pass the path to wired-probe.arm64}"
+client="$(cd "$(dirname "$client")" && pwd)/$(basename "$client")"
+pack="${WIRED_BUILD_ROOT:-$(dirname "$client")}"
+pack="$(cd "$pack" && pwd)"
+content="${WIRED_CONTENT_ROOT:-$WIRED_HOME}/base"
+root="$(mktemp -d)"
+trap 'if [[ ${WIRED_KEEP_ARTIFACTS:-0} == 1 ]]; then echo "$root"; else rm -rf "$root"; fi' EXIT
+home="$root/q3now-preview"
+wired_link_content_into_home "$home" "$content" "$pack/base"
+if [[ ${WIRED_CGAME_MODE:-1} == 2 ]]; then
+    mkdir -p "$home/base/vm"
+    cp "${WIRED_CGAME_AOT:?provide compiled gamecl.aot}" "$home/base/vm/gamecl.aot"
+fi
+install="$pack"
+if [[ $(uname) == Darwin ]]; then
+    install="$root/fixture.app"
+    mkdir -p "$install/Contents"
+    ln -s "$pack" "$install/Contents/Resources"
+    ln -s "$pack" "$install/Contents/MacOS"
+fi
+if [[ -d "$content/materials" ]]; then ln -s "$content/materials" "$home/base/materials"; fi
+cat >"$home/base/appcheck.cfg" <<'CFG'
+set attract_enabled 0
+map arena7
+waitForMap
+wait 15
+meminfo
+map arena17
+waitForMap
+wait 15
+meminfo
+map arena1
+waitForMap
+wait 15
+meminfo
+disconnect
+wait 15
+map arena1
+waitForMap
+wait 15
+meminfo
+spawn_headless_client
+wait 150
+quit
+CFG
+WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 "$here/run-with-timeout.py" \
+    --timeout 90 --kill-after 5 --cwd "$pack" --stdout "$root/stdout" -- "$client" \
+    +set fs_homepath "$home" +set fs_installpath "$install" +set com_automated 1 \
+    +set com_noHardReboot 1 +set com_maxfpsUnfocused 0 +set s_initsound 0 \
+    +set cl_renderer "${WIRED_RENDERER:-metal}" +set r_fullscreen 0 +set r_mode -1 \
+    +set r_customwidth 1280 +set r_customheight 720 +set net_ip 127.0.0.1 +set net_port 0 \
+    +set vm_cgame "${WIRED_CGAME_MODE:-1}" +set test_cgameMemory 1 +set sv_pure 0 +set g_autoBots 0 +set g_minPlayers 0 +set log_file_severity DEBUG \
+    +set log_file_mode overwrite_synced +exec appcheck.cfg
+# /reconnect ignores localhost and /connect kills a listen server. A fresh
+# /map after disconnect must establish a second in-process connection.
+analyze "$home/qconsole.jsonl"
