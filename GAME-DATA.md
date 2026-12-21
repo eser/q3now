@@ -33,6 +33,12 @@ install resource directory first, then the home path.
 
 `pax21` sorts after `pak0`–`pak8`, so game logic in it overrides stock content.
 
+The launcher applies a private Visor delta during `pax01.sw3z` import.
+The local pack retains the original MD3s alongside the IQM, material maps
+and `characters/visor/source/visor_natural.blend`. Preserve the original
+install and keep these files and the delta out of `modfiles/` and releases.
+See [local conversion and distribution](WIRED-ASSETS.md#local-conversion-and-distribution).
+
 ---
 
 ## 3. You do not need to own Quake III Arena

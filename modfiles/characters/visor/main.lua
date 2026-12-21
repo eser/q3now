@@ -21,6 +21,8 @@ return {
                 l_legs    = "./skin_default.png",
                 h_head    = "./skin_default.png"
             },
+            -- Straight alpha stores paint coverage, RGB stores neutral albedo.
+            neutral   = { paintable = true, default = "./visor_neutral.png" },
             original  = "./skin_original.jpg",
             deadlight = "./skin_deadlight.png",
             shade     = "./skin_shade.png",

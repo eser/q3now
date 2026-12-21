@@ -73,3 +73,7 @@ tools/visual-diff/vdiff
 .claude/settings.local.json
 # clangd index cache
 .cache/
+
+# Local player model conversions derived from installed game data
+/Visor-IQM/
+visor-*.delta

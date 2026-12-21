@@ -85,6 +85,11 @@ func RunDownload(ctx context.Context, paths *config.Paths, opts DownloadOpts, re
 		return err
 	}
 
+	if err := ensureVisorDelta(ctx, paths.DownloadDir(), reporter); err != nil {
+		reporter.Error(err)
+		return err
+	}
+
 	// ── Step 3: Done ─────────────────────────────────────────────────────
 	reporter.Progress("complete", 2, 2, "Download complete!")
 	reporter.Done("Download complete!")
@@ -135,13 +140,18 @@ func RunImport(ctx context.Context, paths *config.Paths, opts ImportOpts, report
 		return err
 	}
 
+	if err := ensureVisorDelta(ctx, paths.DownloadDir(), reporter); err != nil {
+		reporter.Error(err)
+		return err
+	}
+
 	// ── Step 2: Build pax jobs ───────────────────────────────────────────
 	jobs := []paxJob{
 		{
-			name:    "pax01",
-			output:  "pax01.sw3z",
-			sources: []SourceGroup{{Origin: "id-quakepack", Dir: packDir}},
-			entries: Q3CopyPax01Entries,
+			name:       "pax01",
+			output:     "pax01.sw3z",
+			sources:    []SourceGroup{{Origin: "id-quakepack", Dir: packDir}},
+			processors: pax01Processors(packDir),
 		},
 	}
 
