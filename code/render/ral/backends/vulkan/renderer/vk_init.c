@@ -2588,13 +2588,8 @@ static void R_Register( void )
 	ri.Cvar_CheckRange( r_skyPhysicalBlend, "0", "1", CV_FLOAT );
 	ri.Cvar_SetDescription( r_skyPhysicalBlend, "0..1: how strongly the physical sky relights the authored sky in physical mode (1 = full relight, 0 = authored)." );
 	r_asyncPresent = ri.Cvar_Get( "r_asyncPresent", "0", CVAR_TEMP );
-#ifdef __APPLE__
-	ri.Cvar_CheckRange( r_asyncPresent, "0", "2", CV_INTEGER );
-	ri.Cvar_SetDescription( r_asyncPresent, "Vulkan IMMEDIATE presentation: 0 synchronous, 1 async, 2 async with two windowed drawables (experimental, vid_restart to change drawable count)." );
-#else
 	ri.Cvar_CheckRange( r_asyncPresent, "0", "1", CV_INTEGER );
 	ri.Cvar_SetDescription( r_asyncPresent, "Experimental latest-frame presentation on a Vulkan IMMEDIATE swapchain." );
-#endif
 	r_presentHz = ri.Cvar_Get( "r_presentHz", "0", CVAR_TEMP );
 	ri.Cvar_CheckRange( r_presentHz, "0", "1000", CV_INTEGER );
 	ri.Cvar_SetDescription( r_presentHz, "Experimental Vulkan IMMEDIATE presentation rate for offscreen rendering. 0 presents every frame." );

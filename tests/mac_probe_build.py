@@ -213,16 +213,6 @@ static void vk_gpu_ts_frame_begin( void )
             "const qboolean traceStages = ri.FrameStage && (vk_diag_attempt_active ||\n\t\t(r_gpuSpeeds && r_gpuSpeeds->integer));",
             "const qboolean traceStages = ri.FrameStage != NULL;",
         )
-        src = edit(
-            src,
-            "if ( v == 0 && !glConfig.isFullscreen && vk.fboActive &&",
-            'if ( v == 0 && !glConfig.isFullscreen && vk.fboActive && (getenv("WIRED_TEST_TWO_IMAGES") || (',
-        )
-        src = edit(
-            src,
-            "wired_vk_present_worker( vk_ral_get_backend(), qtrue ) ) {",
-            "wired_vk_present_worker( vk_ral_get_backend(), qtrue ) ))) {",
-        )
         return edit(
             src,
             "if ( ri.FrameStage ) ri.FrameStage( 0, WIRED_FRAME_PRESENT_REQUESTED );",

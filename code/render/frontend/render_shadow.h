@@ -222,12 +222,19 @@ typedef struct {
 	float score, radius, origin[3];
 } wiredShadowChoice_t;
 
+/* World-space rounding can perturb equal light scores as the camera
+ * translates. Preserve submission order inside a 10 ppm relative tie,
+ * including at the budget cutoff, before assigning physical slots. */
+static inline int wired_shadow_outranks( float candidate, float incumbent ) {
+	return candidate - incumbent > incumbent * 1.0e-5f;
+}
+
 static inline void wired_shadow_select( wiredShadowChoice_t choices[WIRED_SHADOW_LIGHTS],
 		unsigned *count, unsigned budget, int id, float score, const float origin[3], float radius ) {
 	if ( !budget || budget > WIRED_SHADOW_LIGHTS || !(score > 0) || !isfinite(score) ||
-			!isfinite(radius) || (*count == budget && score <= choices[budget-1].score) ) return;
+			!isfinite(radius) || (*count == budget && !wired_shadow_outranks(score, choices[budget-1].score)) ) return;
 	unsigned j = *count < budget ? (*count)++ : budget-1;
-	while ( j && choices[j-1].score < score ) { choices[j]=choices[j-1]; --j; }
+	while ( j && wired_shadow_outranks(score, choices[j-1].score) ) { choices[j]=choices[j-1]; --j; }
 	choices[j].id = id;
 	choices[j].score = score;
 	choices[j].radius = radius;

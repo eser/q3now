@@ -4,6 +4,49 @@
 Retain the Metal correctness fix. No demonstrated FPS improvement.
 Use short reproductions before authorizing another endurance run.
 
+## Shadow selection and MoltenVK crash follow-up · December 21
+
+Reproduced the floor pulsing with four white test lights of radius 800
+and two shadow slots. At fractional camera positions, subtracting world
+coordinates perturbed equal scores. Slot stabilization only runs after
+selection, so it could not prevent a different pair from winning.
+Keep submission order for scores within 10 ppm, including at the cutoff.
+The shared selector now keeps the same pair through 1,000 fractional
+steps from the arena17 start (496 membership changes before, zero after).
+The frontend regression also checks that a 0.1% advantage still wins.
+
+Hidden Metal and MoltenVK replays used arena17, arena1 and arena7 at
+2560×1440. For the walking check, set fixedtime 8, wait 30 frames,
+capture 48 consecutive game screenshots, +moveright at index 3 and
+-moveright at 41. For arena17 start at 488 -968 378, yaw 90. Convert to
+160×90 grayscale with ffmpeg. Measure the maximum adjacent change of
+the mean in x=[0,87), y=[52,81) on the 0–255 scale.
+
+| arena17 | Before | After |
+|---|---:|---:|
+| Metal | 13.30 | 0.35 |
+| MoltenVK | 12.94 | 0.44 |
+
+In arena1, count pixels across rows [14,82) where both neighbors differ
+by more than 15 from the middle sample but less than 6 from one another.
+The peak per triplet fell from 1418 to 30 on Metal and 88 to 30 on
+MoltenVK. Motion affects this heuristic. Endpoints varied slightly.
+Arena7 had different spawns. A brightness step persisted under moving
+synthetic lights. Its cause remains unverified. With test lights off,
+CSM and model shadows on, all six 36-frame moving and firing captures
+completed without a crash. No comparable persistent step was evident
+in the sampled arena7 crop. Screenshots serialize work and do not qualify
+as timing or asynchronous presentation evidence.
+
+Both fire1 and bias11 crashed inside presentCAMetalDrawable with two
+images and split off. Remove the two-image override from the client
+and private probe. The legacy r_asyncPresent 2 clamps to 1. Keep the
+normal frames-in-flight plus one request, subject to surface limits.
+From build, run python3 -B ../tests/mac_benchmark.py guard NEW_LABEL
+for two hidden 10 s replays, split off then on. Both must negotiate
+three images. This avoids the observed trigger. The precise MoltenVK
+object lifetime fault remains unproven.
+
 ## macOS benchmark profiles
 
 Use **background** by default. Keep long trials off unless explicitly requested.

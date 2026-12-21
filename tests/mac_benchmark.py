@@ -56,7 +56,7 @@ def actions(seconds, rates):
         yield offset + ms, {"move": dx, "down": 100, "up": 101}[kind]
 
 
-def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False, profile="background"):
+def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False, profile="background", split=0):
     folder = folder.resolve()
     if profile not in ("foreground", "background"):
         raise ValueError(profile)
@@ -131,13 +131,6 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False,
         "r_shadowCasterCull": 1,
         "r_shadowModels": 0,
     }
-    env.pop("WIRED_TEST_TWO_IMAGES", None)
-    split = int(async_mode in (-2, -3))
-    if async_mode in (-1, -2):
-        env["WIRED_TEST_TWO_IMAGES"] = "1"
-        async_mode = 0
-    elif async_mode == -3:
-        async_mode = 0
     if api == "vulkan":
         opts.update(r_asyncPresent=async_mode, r_vkSplitPresent=split, r_presentHz=0)
     args = (
@@ -176,9 +169,10 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False,
 
 def mode_for_trial(phase, n):
     if phase == "guard":
-        return (-2, -3)[n]
+        # Exercise legacy r_asyncPresent 2 with the safe image count.
+        return 2
     if n in (1, 2):
-        return {"queue": 2, "images": -1}.get(phase, 0)
+        return 1 if phase == "queue" else 0
     return 0
 
 
@@ -199,14 +193,14 @@ def matrix(phase):
             for i in range(5) if cap == 250 else [4]:
                 for api in APIS:
                     yield api, i, 90, cap, int(phase == "short" and cap == 250)
-    elif phase in ("queue", "images"):
+    elif phase == "queue":
         for _ in range(4):
             yield "vulkan", 4, 90, 250, 0
     elif phase == "passes":
         yield "metal", 4, 90, 250, 0
     elif phase == "guard":
         for _ in range(2):
-            yield "vulkan", 4, 90, 250, 0
+            yield "vulkan", 4, 10, 250, 0
     elif phase == "smoke":
         for api in APIS:
             yield api, 0, 10, 250, 0
@@ -321,7 +315,8 @@ def main():
         try:
             with on_ac(path.with_suffix(".power")):
                 run(path, api, POLICY[i], seconds, cap, rates,
-                    mode_for_trial(phase, n), phase == "gpu", args.profile)
+                    mode_for_trial(phase, n), phase == "gpu", args.profile,
+                    split=n if phase == "guard" else 0)
         finally:
             if monitor:
                 monitor.terminate()
@@ -343,7 +338,7 @@ def main():
         ):
             raise RuntimeError("Unexpected swapchain or split submission")
         if phase == "guard":
-            expected = f"TASK280 images={2 + n} requested=1 split={n}"
+            expected = f"TASK280 images=3 requested={n} split={n}"
             if expected not in result["meta"]:
                 raise RuntimeError(f"Expected {expected}, saw {result['meta']}")
         print(result, flush=True)

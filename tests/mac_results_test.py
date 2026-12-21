@@ -215,6 +215,10 @@ class MatchedTrials(unittest.TestCase):
     def test_probe_isolation(self):
         from mac_benchmark import mode_for_trial
 
+        self.assertEqual(list(matrix("guard")), [("vulkan", 4, 10, 250, 0)] * 2)
+        self.assertEqual([mode_for_trial("guard", i) for i in range(2)], [2, 2])
+        with self.assertRaises(ValueError):
+            list(matrix("images"))
         self.assertEqual(list(matrix("passes")), [("metal", 4, 90, 250, 0)])
         self.assertEqual([mode_for_trial("matched", i) for i in range(4)], [0] * 4)
 

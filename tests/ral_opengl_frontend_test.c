@@ -1003,6 +1003,22 @@ static int CheckShadowPolicy(void) {
 	wired_shadow_stabilize(choices,n,&cache);
 	CHECK(choices[0].id == 1 && choices[1].id == 2);
 
+	/* Four equally bright lights moving with the view must keep the same
+	 * two casters through fractional world coordinates. */
+	for (int step = 0; step < 1000; ++step) {
+		float camera[] = {488 + step * 0.13f, -968 + step * 0.07f, 378};
+		const float white[] = {1, 1, 1};
+		n = 0;
+		for (int id = 0; id < 4; ++id) {
+			float angle = id * 1.57079632679f;
+			float light[] = {camera[0] + cosf(angle)*400, camera[1] + sinf(angle)*400, camera[2]+200};
+			wired_shadow_select(choices,&n,2,id,wired_shadow_score(light,white,800,camera),light,800);
+		}
+		CHECK(n == 2 && choices[0].id == 0 && choices[1].id == 1);
+		wired_shadow_select(choices,&n,2,4,choices[0].score * 1.001f,origin,800);
+		CHECK(choices[0].id == 4 && choices[1].id == 0);
+	}
+
 	const wiredShadowBounds_t edge = {{8,8,-1},{9,9,1}};
 	CHECK(wired_shadow_intersects(&edge,origin,10,0));
 	CHECK(wired_shadow_intersects(&edge,origin,10,2));

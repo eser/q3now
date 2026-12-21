@@ -2897,18 +2897,9 @@ static void vk_create_swapchain( VkSurfaceFormatKHR surface_format, qboolean ver
 			"vk_create_swapchain: invalid presentation policy for r_swapInterval %d", v );
 	}
 
-#ifdef __APPLE__
-	// Only the async offscreen path can keep rendering when no drawable
-	// is available. Leave synchronized fallbacks and fullscreen unchanged.
-	if ( v == 0 && !glConfig.isFullscreen && vk.fboActive &&
-			r_asyncPresent && r_asyncPresent->integer == 2 &&
-			wired_vk_present_worker( vk_ral_get_backend(), qtrue ) ) {
-		for ( i = 0; i < presentationPolicy.preferenceCount; ++i ) {
-			if ( presentationPolicy.preferences[i].mode == RAL_PRESENT_IMMEDIATE )
-				presentationPolicy.preferences[i].desiredImageCount = 2u;
-		}
-	}
-#endif
+	// Keep the shared frames-in-flight + 1 policy for async presentation too.
+	// On MoltenVK two drawables crashed in presentCAMetalDrawable even
+	// with split submission disabled (TASK-280).
 
 #if defined( _WIN32 )
 	// When the negotiated swapchain colorspace is HDR10, chain
@@ -36989,12 +36980,9 @@ advance_slot:
 			vk_diag_swapchain_identity.generation, period, vk.swapchain_image_count,
 			vk_pace_frame_slot_us, vk_pace_frame_acquire_us );
 		const int64_t start = ri.Microseconds();
-		// Preserve windowed pacing in the remaining frame slack. With
-		// two images latest-frame mode needs only a short poll.
+		// Preserve windowed pacing in the remaining frame slack.
 		if ( !glConfig.isFullscreen ) {
 			int64_t slack = MIN( period, 4000u ) - ( start - vk_frame_t_start );
-			if ( r_asyncPresent->integer == 2 && vk.swapchain_image_count == 2 )
-				slack = MIN( slack, 250 );
 			if ( slack > budget && slack <= 4000 ) budget = (uint32_t)slack;
 		}
 		if ( budget ) {
