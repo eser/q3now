@@ -9002,6 +9002,9 @@ IF(APPLE)
 		"${CMAKE_SOURCE_DIR}/LICENSES/*")
 	add_custom_command(
 		OUTPUT "${_BUNDLE_STAMP}"
+		BYPRODUCTS
+			"${APP_BUNDLE_DIR}/Contents/MacOS/${CNAME}${BINEXT}"
+			"${APP_BUNDLE_DIR}/Contents/MacOS/${DNAME}${BINEXT}"
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${APP_BUNDLE_DIR}/Contents/MacOS"
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${APP_BUNDLE_DIR}/Contents/Resources"
 		COMMAND ${CMAKE_COMMAND} -E copy
@@ -9037,29 +9040,18 @@ IF(APPLE)
 		VERBATIM
 	)
 	IF(USE_RENDERER_DLOPEN)
-		# The client resolves renderer modules beside the executable. Make them
-		# first-class bundle inputs: otherwise the OUTPUT stamp can stay newer than
-		# a rebuilt dylib and the app silently runs an obsolete renderer.
-		add_custom_command(
-			OUTPUT "${_BUNDLE_STAMP}"
-			APPEND
-			COMMAND ${CMAKE_COMMAND} -E copy
-				"$<TARGET_FILE:${RENDERER_PREFIX}_opengl${RENDEXT}>"
-				"${APP_BUNDLE_DIR}/Contents/MacOS/$<TARGET_FILE_NAME:${RENDERER_PREFIX}_opengl${RENDEXT}>"
-			COMMAND ${CMAKE_COMMAND} -E copy
-				"$<TARGET_FILE:${RENDERER_PREFIX}_opengl2${RENDEXT}>"
-				"${APP_BUNDLE_DIR}/Contents/MacOS/$<TARGET_FILE_NAME:${RENDERER_PREFIX}_opengl2${RENDEXT}>"
-			COMMAND ${CMAKE_COMMAND} -E copy
-				"$<TARGET_FILE:${RENDERER_PREFIX}_vulkan${RENDEXT}>"
-				"${APP_BUNDLE_DIR}/Contents/MacOS/$<TARGET_FILE_NAME:${RENDERER_PREFIX}_vulkan${RENDEXT}>"
-			DEPENDS
-				${RENDERER_PREFIX}_opengl${RENDEXT}
-				${RENDERER_PREFIX}_opengl2${RENDEXT}
-				${RENDERER_PREFIX}_vulkan${RENDEXT}
-				"$<TARGET_FILE:${RENDERER_PREFIX}_opengl${RENDEXT}>"
-				"$<TARGET_FILE:${RENDERER_PREFIX}_opengl2${RENDEXT}>"
-				"$<TARGET_FILE:${RENDERER_PREFIX}_vulkan${RENDEXT}>"
-		)
+		foreach(_api opengl opengl2 vulkan metal)
+			set(_renderer "${RENDERER_PREFIX}_${_api}${RENDEXT}")
+			if(TARGET ${_renderer})
+				add_custom_command(
+					OUTPUT "${_BUNDLE_STAMP}" APPEND
+					COMMAND ${CMAKE_COMMAND} -E copy
+						"$<TARGET_FILE:${_renderer}>"
+						"${APP_BUNDLE_DIR}/Contents/MacOS/$<TARGET_FILE_NAME:${_renderer}>"
+					DEPENDS ${_renderer} "$<TARGET_FILE:${_renderer}>"
+				)
+			endif()
+		endforeach()
 	ENDIF()
 	# Publish the stamp only after every required bundle input has copied.  If a
 	# renderer copy fails, leaving an older/missing stamp forces the next build to

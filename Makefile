@@ -124,13 +124,11 @@ endif
 GAME_ARCH := $(patsubst _%,%,$(RENDEXT))
 ifeq ($(UNAME_S),Darwin)
   JOBS      ?= $(shell sysctl -n hw.ncpu)
-  # CMake assembles a single product bundle on macOS:
-  #   build/$(APP_NAME)$(BINEXT).app/Contents/MacOS/{wired$(BINEXT), wired-headless$(BINEXT)}
-  # Bundle directory is product+channel branded; engine binaries inside keep
-  # their wired/wired-headless names. See "Combined macOS bundle assembly" in CMakeLists.txt.
+  # The app skeleton can lag behind targeted builds. Install every runtime
+  # binary from the linker output directory, including the renderer modules.
   BUILT_APP  := $(BUILD_DIR)/$(APP_NAME)$(BINEXT).app
-  ENGINE_BIN := $(BUILT_APP)/Contents/MacOS/$(CMAKE_APP_NAME)$(BINEXT)
-  BUILT_DED  := $(BUILT_APP)/Contents/MacOS/$(CMAKE_APP_NAME)-headless$(BINEXT)
+  ENGINE_BIN := $(BUILD_DIR)/$(CMAKE_APP_NAME)$(BINEXT)
+  BUILT_DED  := $(BUILD_DIR)/$(CMAKE_APP_NAME)-headless$(BINEXT)
   Q3DIR       ?= /Applications/$(APP_NAME).app
 else
   JOBS        ?= $(shell nproc 2>/dev/null || echo 4)
@@ -756,14 +754,8 @@ define install_sentry_handler
 endef
 
 # install_engine($(1)=dstbin, $(2)=dstdata) — copies engine + ded binaries and
-# game modules into the destination. ONE definition for every platform. Two
-# things do differ by platform — where the built binaries LIVE (macOS keeps them
-# inside cmake's .app bundle, everyone else has flat files under BUILD_DIR) and
-# what they are CALLED once installed (the bundle drops the arch suffix) — but
-# each of those differences has a name: ENGINE_BIN / BUILT_DED and
-# INSTALLED_ENGINE / INSTALLED_HEADLESS. They belong in those variables, not in
-# a second copy of this recipe. Two recipes doing the same job is how the sentry
-# daemon ended up installed on macOS and nowhere else.
+# game modules from the linker output. The macOS installed headless binary
+# drops the architecture suffix.
 define install_engine
 	@echo "==> Installing engine + game modules into $(1) ..."
 	@mkdir -p "$(1)" "$(2)"
@@ -792,6 +784,9 @@ define install_app_skeleton
 	@# Without the owner excludes, a standalone `make copy-build` silently
 	@# stripped separately-installed artifacts and left an unbootable bundle.
 	rsync -a --checksum --delete \
+	  --exclude='/Contents/MacOS/$(INSTALLED_ENGINE)' \
+	  --exclude='/Contents/MacOS/$(INSTALLED_HEADLESS)' \
+	  --filter='H /Contents/MacOS/$(CMAKE_APP_NAME)-headless$(BINEXT)' \
 	  --filter='H /Contents/MacOS/base/' \
 	  --filter='H /Contents/MacOS/*.jsonl' \
 	  --exclude='libSDL3*' --exclude='libMoltenVK*' --exclude='libcrypto*' \
@@ -852,15 +847,20 @@ define install_libs
 	@mkdir -p "$(1)"
 	@echo "==> Installing renderer + dependency dylibs into $(1) ..."
 	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dylib" "$(1)/"
-	@test -f "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" && \
-	  cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" "$(1)/" || true
+	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl2$(RENDEXT).dylib" "$(1)/"
+	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" "$(1)/"
 	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_metal$(RENDEXT).dylib" "$(1)/"
 	@# libcrypto is in this list because picoquic's TLS links it: without the
 	@# copy+rewrite the shipped bundle references the absolute Homebrew path
 	@# and cannot launch on a machine without `brew install openssl@3`.
-	@for LIBNAME in libSDL3 libMoltenVK libcrypto; do \
-	  DYLIB=$$(find /opt/homebrew/lib /opt/homebrew/opt/*/lib /usr/local/lib \
-	    2>/dev/null -name "$$LIBNAME*.dylib" -not -type l -maxdepth 1 | head -1); \
+	@set -e; for LIBNAME in libSDL3 libMoltenVK libcrypto; do \
+	  if [ "$$LIBNAME" = libMoltenVK ]; then \
+	    DYLIB=$$(find /opt/homebrew/lib /opt/homebrew/opt/*/lib /usr/local/lib \
+	      2>/dev/null -name "libMoltenVK.dylib" -not -type l -maxdepth 1 | head -1); \
+	  else \
+	    DYLIB=$$(otool -L "$(ENGINE_BIN)" | awk -v lib="/$$LIBNAME" 'index($$1,lib) {print $$1; exit}'); \
+	    [ -n "$$DYLIB" ] || continue; \
+	  fi; \
 	  if [ -n "$$DYLIB" ]; then \
 	    BASENAME=$$(basename "$$DYLIB"); \
 	    echo "  $$LIBNAME: $$DYLIB → $$BASENAME"; \
@@ -870,11 +870,13 @@ define install_libs
 	              "$(1)/$(CMAKE_APP_NAME)-headless" \
 	              "$(1)/$(CMAKE_APP_NAME)-headless$(BINEXT)" \
 	              "$(1)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dylib" \
+	              "$(1)/$(CMAKE_APP_NAME)_opengl2$(RENDEXT).dylib" \
 	              "$(1)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" \
 	              "$(1)/$(CMAKE_APP_NAME)_metal$(RENDEXT).dylib"; do \
 	      [ -f "$$BIN" ] || continue; \
-	      LINKED=$$(otool -L "$$BIN" 2>/dev/null | grep --color=never "$$LIBNAME" | awk '{print $$1}'); \
+	      LINKED=$$(otool -L "$$BIN" 2>/dev/null | awk -v lib="/$$LIBNAME" 'index($$1,lib) {print $$1; exit}'); \
 	      if [ -n "$$LINKED" ] && [ "$$LINKED" != "@executable_path/$$BASENAME" ]; then \
+	        test "$${LINKED##*/}" = "$$BASENAME" || { echo "Conflicting dependency $$LINKED in $$BIN"; exit 1; }; \
 	        install_name_tool -change "$$LINKED" "@executable_path/$$BASENAME" "$$BIN"; \
 	        echo "    Rewrite: $$LINKED → @executable_path/$$BASENAME (in $$(basename $$BIN))"; \
 	      fi; \
@@ -921,13 +923,16 @@ endef
 copy-build: build
 	$(call install_app_skeleton)
 	$(call install_engine,$(Q3BINDIR),$(Q3DATADIR))
+ifeq ($(UNAME_S),Darwin)
+	$(call install_libs,$(Q3BINDIR))
 
-# ── copy-libs ────────────────────────────────────────────────────────────────
-# Copies renderer plug-ins (and macOS third-party deps) into Q3DIR.
-# Does NOT copy engine binaries or game modules — copy-build handles those.
-
+# Never replace just one side of GetRefAPI. Order install_name_tool after
+# the client copy even when copy-all runs under parallel make.
+copy-libs: copy-build
+else
 copy-libs: build
 	$(call install_libs,$(Q3BINDIR))
+endif
 
 # ── copy-packs ────────────────────────────────────────────────────────────────
 # Copies the mod pack into Q3DATADIR. Removes stale format.
