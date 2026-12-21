@@ -1047,8 +1047,55 @@ void GLimp_Init( glconfig_t *config ) {
 	GLimp_InitForApi( config, WIRED_WINDOW_API_OPENGL );
 }
 
+#ifdef _WIN32
+/* Compare the current GL device with the actual window's active display
+ * paths. A matching LUID does not imply independent flip or direct scanout. */
+static void wired_gl_log_display_path( void ) {
+	typedef void (APIENTRY *get_bytes_t)( unsigned int, unsigned char * );
+	const unsigned int deviceLuid = 0x9599; /* GL_DEVICE_LUID_EXT */
+	LUID render = {0};
+	MONITORINFOEXW monitor = {0};
+	UINT32 count, modes;
+	HWND window = SDL_GetPointerProperty( SDL_GetWindowProperties( SDL_window ),
+		SDL_PROP_WINDOW_WIN32_HWND_POINTER, NULL );
+	if ( !window || !( SDL_GL_ExtensionSupported( "GL_EXT_memory_object_win32" ) ||
+			SDL_GL_ExtensionSupported( "GL_EXT_semaphore_win32" ) ) ) return;
+	get_bytes_t getBytes = (get_bytes_t)SDL_GL_GetProcAddress( "glGetUnsignedBytevEXT" );
+	if ( !getBytes ) return;
+	getBytes( deviceLuid, (unsigned char *)&render );
+	if ( !render.LowPart && !render.HighPart ) return;
+	monitor.cbSize = sizeof( monitor );
+	if ( !GetMonitorInfoW( MonitorFromWindow( window, MONITOR_DEFAULTTONULL ), (MONITORINFO *)&monitor ) ||
+			GetDisplayConfigBufferSizes( QDC_ONLY_ACTIVE_PATHS, &count, &modes ) != ERROR_SUCCESS ) return;
+
+	DISPLAYCONFIG_PATH_INFO *paths = SDL_calloc( count, sizeof( *paths ) );
+	DISPLAYCONFIG_MODE_INFO *info = SDL_calloc( modes, sizeof( *info ) );
+	if ( paths && info && QueryDisplayConfig( QDC_ONLY_ACTIVE_PATHS, &count, paths, &modes, info, NULL ) == ERROR_SUCCESS ) {
+		for ( UINT32 i = 0; i < count; ++i ) {
+			DISPLAYCONFIG_SOURCE_DEVICE_NAME source = {0};
+			source.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+			source.header.size = sizeof( source );
+			source.header.adapterId = paths[i].sourceInfo.adapterId;
+			source.header.id = paths[i].sourceInfo.id;
+			if ( DisplayConfigGetDeviceInfo( &source.header ) != ERROR_SUCCESS ||
+					lstrcmpiW( source.viewGdiDeviceName, monitor.szDevice ) ) continue;
+			LUID src = source.header.adapterId, dst = paths[i].targetInfo.adapterId;
+			Com_Log( SEV_INFO, LOG_CH(ch_client),
+				"OpenGL display path v1: render=%08x%08x source=%08x%08x target=%08x%08x\n",
+				(unsigned)render.HighPart, (unsigned)render.LowPart, (unsigned)src.HighPart,
+				(unsigned)src.LowPart, (unsigned)dst.HighPart, (unsigned)dst.LowPart );
+		}
+	}
+	SDL_free( info );
+	SDL_free( paths );
+}
+#endif
+
 void GLimp_InitOpenGL46( glconfig_t *config ) {
 	GLimp_InitForApi( config, WIRED_WINDOW_API_OPENGL46 );
+#ifdef _WIN32
+	wired_gl_log_display_path();
+#endif
 }
 
 

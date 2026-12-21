@@ -4,10 +4,27 @@
 import argparse
 import unittest
 
-from ral_lighting import async_present_profile, frame_count, swap_under_budget, compare, pass_profile, REGIONS
+from ral_lighting import gl_display_path, gl_output_matches, async_present_profile, frame_count, swap_under_budget, compare, pass_profile, REGIONS
 
 
 class PassProfileTest(unittest.TestCase):
+    def test_gl_display_path(self):
+        gpu = "000000000000f783"
+        other = "0000000000010a37"
+        row = f"OpenGL display path v1: render={gpu} source={gpu} target={gpu}\n"
+        self.assertIsNone(gl_display_path(""))
+        self.assertIsNone(gl_display_path(row.replace(gpu, "0" * 16)))
+        self.assertTrue(gl_display_path(row)["same_adapter"])
+        device = "Wired native OpenGL RAL: registration ready logical=1280x720 version=4.6 device=GPU A driver=4.6\n"
+        self.assertTrue(gl_output_matches(gl_display_path(row + device), "gpu a"))
+        self.assertFalse(gl_output_matches(gl_display_path(row + device), "GPU B"))
+        self.assertFalse(gl_output_matches(gl_display_path(row), "GPU A"))
+        self.assertFalse(gl_output_matches(None, "GPU A"))
+        for field in ("source", "target", "render"):
+            mixed = row.replace(f"{field}={gpu}", f"{field}={other}")
+            self.assertFalse(gl_display_path(row + mixed)["same_adapter"])
+            self.assertFalse(gl_output_matches(gl_display_path(device + mixed), "GPU A"))
+
     def test_async_present(self):
         row = "opengl async present v1: frames=200 swap_us=50000 wait_us=6000\n"
         self.assertEqual(async_present_profile(row * 2, 400),

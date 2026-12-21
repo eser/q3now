@@ -143,6 +143,23 @@ def async_present_profile(log, frames):
     return result
 
 
+def gl_display_path(log):
+    """Compare Windows adapter IDs at GL startup, without inferring scanout mode."""
+    paths = re.findall(r"OpenGL display path v1: render=([0-9a-f]{16}) "
+                       r"source=([0-9a-f]{16}) target=([0-9a-f]{16})\b", log)
+    if not paths or any(int(device, 16) == 0 for row in paths for device in row):
+        return None
+    devices = re.findall(r"Wired native OpenGL RAL: registration ready .*? device=(.+?) driver=", log)
+    return dict(devices=sorted(set(devices)),
+                same_adapter=all(render == source == target for render, source, target in paths),
+                paths=[dict(render=r, source=s, target=t) for r, s, t in sorted(set(paths))])
+
+
+def gl_output_matches(display, gpu):
+    return bool(display and display["same_adapter"] and display["devices"] and gpu.strip()
+                and all(gpu.casefold() in name.casefold() for name in display["devices"]))
+
+
 def swap_under_budget(profile):
     # Peaks are truncated to whole microseconds. 4000 us itself is out of budget.
     return (profile.get("max_swap_ms", 4) < 4 and profile.get("swap_gt4ms") == 0)
@@ -175,6 +192,8 @@ def capture(args, api, folder):
     samples = sum(n for n, _ in rows)
     result = dict(fps=fps, gpu_samples=samples,
                   gpu_ms=sum(n * ms for n, ms in rows)/samples if samples else None)
+    if api == "opengl":
+        result["startup_display"] = gl_display_path(log)
     if async_gl:
         result["async_present"] = async_present_profile(log, args.frames)
     details = pass_profile(log)
@@ -200,6 +219,8 @@ def main():
                         help="Timed frames per API, in complete 200-frame blocks")
     parser.add_argument("--gl-async-present", action="store_true",
                         help="Require a successful Windows OpenGL worker swap for every timed frame")
+    parser.add_argument("--require-gl-output-gpu", metavar="NAME",
+                        help="Require a Windows GL device matching NAME and the same display adapter at startup")
     parser.add_argument("--require-gl-swap-under-4ms", action="store_true",
                         help="Fail the live OpenGL comparison if any async swap reaches 4 ms or peak data is absent")
     parser.add_argument("--compare-only", action="store_true")
@@ -209,6 +230,8 @@ def main():
     args = parser.parse_args()
     if "vulkan" not in args.apis or len(set(args.apis)) < 2:
         parser.error("Include vulkan and at least one other backend")
+    if args.require_gl_output_gpu is not None and (args.compare_only or "opengl" not in args.apis):
+        parser.error("The adapter check requires a live OpenGL run")
     if args.require_gl_swap_under_4ms and (args.compare_only or "opengl" not in args.apis or not args.gl_async_present):
         parser.error("The swap budget requires a live OpenGL run with --gl-async-present")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -221,6 +244,10 @@ def main():
         folder = args.out / api
         try:
             row = {} if args.compare_only else capture(args, api, folder)
+            if api == "opengl" and args.require_gl_output_gpu is not None:
+                if not gl_output_matches(row["startup_display"], args.require_gl_output_gpu):
+                    row["error"] = "Missing or mismatched OpenGL display adapter evidence"
+                    failed = True
             if api == "opengl" and args.require_gl_swap_under_4ms:
                 row["swap_under_4ms"] = swap_under_budget(row["async_present"])
                 failed |= not row["swap_under_4ms"]
