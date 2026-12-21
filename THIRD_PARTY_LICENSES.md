@@ -1002,6 +1002,17 @@ atlas outputs inherit each source font's license.
 
 ---
 
+## Wired asset compiler
+
+The standalone compiler in `tools/wired-assets` uses the following packages
+under the MIT License (Appendix A). Versions and integrity hashes are pinned
+in `tools/wired-assets/package-lock.json`. Include these notices and the MIT
+text when distributing the browser worker.
+
+- [@gltf-transform/core](https://github.com/donmccurdy/glTF-Transform) — Copyright (c) 2024 Don McCurdy
+- [property-graph](https://github.com/donmccurdy/property-graph) — Copyright (c) 2021 Don McCurdy
+- [gl-matrix](https://github.com/toji/gl-matrix) — Copyright (c) 2015-2025, Brandon Jones, Colin MacKenzie IV.
+
 ## Appendix A — MIT License (canonical text)
 
 ```

@@ -63,6 +63,279 @@ files must carry the appropriate header. Full license texts live in `LICENSE`
 and `LICENSES/`; every third-party component is catalogued in
 `THIRD_PARTY_LICENSES.md`.
 
+## q3now character skins — Visor Natural
+
+Use Visor Natural as the reference for remastering legacy skins in Blender.
+Keep the character recognizable at gameplay distance. Preserve the original
+palette, team markings, silhouette and wear patterns. Let the scene lights
+describe the shape of the armour.
+
+### Prepare the atlas
+
+- Keep the source skin and rig intact. Work in a separate scene and save a
+  sibling blend file. Preserve UVs, mirrored islands, surface names, weights,
+  attachment joints, animation ranges and any team-colour or opacity masks.
+- Inspect the original in Solid mode with Texture colour and Flat lighting.
+  Compare it with Material Preview under a rotating environment. Highlights
+  that stay fixed on the model are painted into the atlas.
+- Use the source atlas as the edit target. Request an evenly lit diffuse
+  texture with identical island positions, scale, orientation and margins.
+  Remove painted glare, directional shadows, bright bevels and dark outlines.
+  Keep vents, rivets and seams aligned. Avoid posterization and sharpening
+  halos. Use 1024 × 1024 as a starting point for a 256 × 256 player atlas.
+- Overlay the UV wireframe and compare landmarks against the source. Correct
+  shifted details before baking. Where a new island misses the original edge,
+  blend back to a softened source. Visor uses source RGB raised to 0.69,
+  saturation 0.77 and value 0.75 in Blender. The new detail contribution
+  ramps from 0 to 86% across linear luminance 0.001–0.021. Mask genuine dark
+  materials separately when needed. Check seams again at smaller mip levels.
+
+### Build and verify the material
+
+- Bake aligned PNGs named `<skin>_basecolor.png`, `<skin>_roughness.png`,
+  `<skin>_metallic.png` and `<skin>_normal.png`. Use sRGB for base colour
+  and Non-Color for all three data maps. Connect them to Principled BSDF.
+  Route the tangent-space +Y normal through a Normal Map node.
+- Separate exposed metal from paint, rust, rubber and organic surfaces.
+  Start roughness near 0.4 for worn steel and 0.7 for matte surfaces.
+  Keep metallic near zero on dielectrics. Visor estimates exposed metal from
+  low saturation and sufficient brightness. Inspect this mask for every skin,
+  especially grey cloth and tinted metals.
+- Use subtle grain for microstructure. Visor bakes a UV Noise Texture at
+  scale 350 and detail 2 through Bump at strength 0.28 and distance 0.002
+  on a two-unit plane. Adjust for texel density. Avoid turning painted
+  highlights or the entire colour image into height.
+- Pack the four maps into the blend file and keep external PNGs. Reopen it,
+  check colour spaces and compare idle and run poses from multiple angles.
+  Watch for black gaps, stretched decals, crawling grain and fixed highlights.
+- IQM stores a material name per mesh. Bind the base colour or a registered
+  shader by virtual path. Verify renderer support for the other maps before
+  claiming in-game PBR. Keep previews outside shipping content. When deploying,
+  check character manifest skin overrides, team colours and package paths,
+  rebuild the content package and test the target backends.
+
+### Testing local IQM skins on Metal, Vulkan, OpenGL and WebGPU
+
+- Keep animation lookup, surface selection, paint coverage and material
+  eligibility in the shared render frontend. Use `render_iqm_preview.h` for
+  preview lighting. OpenGL and WebGPU share the normal/ORM atlas and the
+  portable shader functions. After rebuilding the OpenGL shader catalog,
+  run `node code/render/ral/backends/webgpu/generate_surface_light.mjs`
+  to refresh the WGSL generated from the same shader source.
+- The web client uses `wired_character_cook` to evaluate character Lua at
+  build time. Rebuild the WASM client after changing the manifests. Keep
+  runtime skin and shader registration in `code/client/cl_character_registry.inc`.
+  Check the embedded animation count and resolved skin in the browser log.
+
+- Keep converted player assets under the ignored `Visor-IQM/` or `build/`
+  tree. Keep them out of `modfiles/`, commits and release packages. Preserve
+  the original installation and MD3 backup until the owner requests removal.
+- For the default Visor test, stage `characters/visor/models/visor_natural.iqm`
+  in the launcher-generated `pax01.sw3z`. Reference `characters/visor/models/visor_basecolor.png`
+  from each mesh. Supply matching `_normal.png` and `_orm.png` siblings.
+  Read both as linear data. Pack occlusion in red (255 if unavailable),
+  roughness in green and metallic in blue. Keep the original separate maps.
+- Use a private home path with the installed base data and cooked materials.
+  Start a 1280×720 window before loading the map. Compare the same camera
+  with `cg_visorIQM 0`, then `cg_visorIQM 1` and `r_pbr 0` / `r_pbr 1`.
+  Verify idle, movement, switching back during play, missing-IQM fallback
+  and clean shutdown on each backend. Record frame timing separately from
+  screenshots, loading and model switches. Check clip mapping in the cgame log.
+
+- Check the actual launcher profile as well as the test harness. On the
+  local macOS setup, `build/Play-Wired.command` uses `~/wired/q3now-menu/base/`.
+  Check that the IQM resolves directly from `pax01.sw3z`. Keep the matching
+  `materials/cooked/` catalog in that profile for release Metal builds.
+  Use `which characters/visor/models/visor_natural.iqm` and check the cgame
+  model log after map load. A preference of `cg_visorIQM 1` alone does not
+  establish which model was loaded. Respect explicit MD3 selection.
+
+- Visor uses one IQM rig with three independently selectable meshes in
+  export order `l_legs`, `u_torso`, `h_head`. Keep rigid, unit-scale
+  `tag_torso` and `tag_head` joints. LEGS clips provide the waist socket,
+  TORSO clips provide the upper body and neck. Preserve full-body death clips.
+  Enable segmented posing only for assets that satisfy this contract.
+- Check aim at neutral and ±27° with `cg_debugCharacterSkin 2` in a local
+  test. After the swing settles, vertical forward components should be
+  approximately 0 for stationary legs, ±0.346 for the torso and ±0.454 for
+  the head. Verify the waist and neck stay connected during strafing.
+
+- Test `skin default`, `skin original`, `skin deadlight` and `skin shade`
+  in a free-for-all game. The default uses the embedded natural material.
+  Alternative skins use the existing manifest albedos from the installed
+  package and share the rig's linear normal and ORM maps. Preserve the team
+  mode preference for paintable skins. Check the model log on each switch,
+  including an MD3 round trip with a non-default skin.
+- Test `skin neutral` with arbitrary live `cg_playerTint RRGGBB` values,
+  including black. The Lua `paintable` flag opts into team colours. Pack
+  `visor_paint` in Blender as linear coverage. Export neutral RGB with that
+  mask in straight alpha. Never premultiply, alpha-test or tint the entire
+  character. Keep colour per draw, independent of shared rig and atlas.
+  Treat paintable IQM draws as opaque with depth writes enabled before
+  sorting. Fractional mask values can trigger automatic alpha blending.
+  Compare the same rear view on all four backends. The face and chest must
+  stay hidden behind the head and back. Check custom effects separately.
+- Follow [the revision procedure](WIRED-ASSETS.md#rebuilding-visor) for every
+  new Blender revision. Recompute the delta from the original demo files.
+  Include the packed editable Blender source inside the same local `pax01.sw3z`.
+  Keep deltas private. Only the generated verification table belongs in Git.
+  Compare two imports byte-for-byte and rebuild from the extracted source.
+- Generate WVD2 with `tools/visor_delta.py`. Verify the pinned size and SHA-256
+  on both download and import. Exercise a cold cache, offline reuse and a
+  corrupt cache against a loopback `WIRED_VISOR_PATCH_URL` before release.
+  Never silently import a different MD3-only archive on a missing patch.
+  The public demo suffices to reverse WVD2. Keep publication separate.
+- Test `wui_push playersettings` on each backend with and without a map.
+  Check a full-height
+  IQM idle preview, embedded default material, original skin, and live
+  neutral tint changes including black without selecting the skin again.
+- For a slightly rounder Visor export, use `tools/visor_iqm.py` with
+  `--smooth 0.6 --material characters/visor/models/visor_basecolor.png`.
+  Omitting `--smooth` keeps the original topology. Compare the two at the
+  same pose, lighting and distance. Limit curved midpoint splits to edges
+  with a shared rigid influence. Check winding, UV seam continuity, joint
+  names, animation data and the maximum fit error before packaging locally.
+
+## Wired browser asset pipeline
+
+- Read [WIRED-ASSETS.md](WIRED-ASSETS.md) before changing the model pipeline,
+  map or model editors, browser worker, or launcher import. The long-term goal
+  is one browser sandbox where both editors share a project. Keep Wired's
+  compiler generic and q3now character conventions in game code and recipes.
+- Update the architecture decision and [compiler guide](tools/wired-assets/README.md)
+  together when a format or boundary changes. Distinguish shipped behavior
+  from planned work. Verify compiler changes with the same input and recipe
+  in Node and a browser worker, then check runtime changes on Metal and Vulkan.
+- Keep editable model sources as GLB and preserve the original authoring files.
+  Use stable, project-relative asset IDs in future map placements. Keep instance
+  transforms, collision, entity data and brushes in the map document.
+- Share `tools/wired-assets/compiler.mjs` between the browser worker and CLI.
+  Keep filesystem, network, packaging and UI operations outside the compiler.
+  Treat IQM, runtime textures and SW3Z packages as derived output. Never use
+  those products to overwrite the editable project on save.
+- See `tools/wired-assets/README.md` for the supported GLB subset and tests.
+  Keep commercial game data local and use synthetic fixtures in source control.
+  Do not start Blender inside the macOS sandbox for these checks. The observed
+  Blender 5.2.1 background process crashed during Metal device detection before
+  Python startup. The compiler and contract tests run without Blender.
+
+## q3now music direction — Vault
+
+Use **Vault** as the reference for future q3now soundtrack generation. The
+musical identity belongs to the game. Wired provides the shared playback path.
+Listen to `modfiles/ui/sounds/vault.opus` alone, then with
+`modfiles/ui/sounds/campaign.opus` added at unity gain. The latter contains
+only the additional Campaign parts. Judge the arrangement in both states.
+
+### Musical identity
+
+- Write original instrumental industrial metal with the menace, physical weight
+  and empty space of early Quake. Picture a massive machine starting up in a
+  stone vault. Let the listener hear the pick strike, the drum skin and the
+  metal ringing across the room. Keep the pulse legible at low menu volume.
+- Give the opening bar a recognizable low riff. Build tension with syncopation,
+  abrupt stops, semitone friction, tritones and long decays. Let the riff carry
+  the melody. Answer it occasionally with a bent harmonic or distant feedback.
+- Alternate tightly palm-muted attacks with sustained power chords. Lock the
+  bass and kick to the accents. Leave holes for the snare, toms and room tails.
+  Make the heavy sections feel heavier by stripping parts away before them.
+- Avoid continuous hiss, static, broadband rumble, exposed motor hum and
+  unchanging drones. Use noise briefly for pick attacks, drum wires and cymbals.
+  Avoid sentimental piano, lush orchestral strings, bright synth leads, heroic
+  trailer builds, EDM drops and vocals. Keep the dread playable over many loops.
+- Carry this sound into new pieces with fresh riffs, phrasing and arrangements.
+  Use the numbers below as a reproducible starting point. Preserve the identity
+  while varying the composition to fit each scene. Use original performances,
+  synthesis or cleared samples. Do not lift a recording or transcribe a theme.
+
+### Vault composition and arrangement
+
+- **Grid** — 96 BPM, 4/4, 24 bars, 60 seconds. At 48 kHz each bar lasts
+  120,000 frames and each sixteenth lasts 7,500 frames. Step numbers below
+  run from 0 through 15 within each bar. Bar numbers start at 1.
+- **Pitch** — center the guitar on C#2 (MIDI 37). Use the flat second D,
+  minor third E and tritone G against that pedal. Voice the guitar as root,
+  fifth and a quieter octave. Put the bass one octave below the root.
+  Vault's bar roots in groups of four are
+  `C# C# D C# | C# C# G D | C# E D C# | C# D C# C# | C# C# G D | E D C# C#`.
+  The last bar lets the C# ring out.
+- **Groove** — start the kick and guitar on step 0. Alternate a second hit
+  on 5 or 3, then answer on 10 and sometimes 13. Put the main snare just
+  behind step 8 for a half-time feel. Every fourth bar, try a sustained D
+  bending down to C# and descending toms on 12 and 14. Vary velocities,
+  mute lengths and subdivisions while keeping the downbeat solid.
+- **Form** — bars 1–4 establish the riff with sparse percussion. Bars 5–12
+  add chugs, eighth-note hats and ghost hits. Bars 13–16 expose the bass,
+  isolated kick, low toms and sliding feedback. Bars 17–22 bring the full
+  riff back. Bar 23 thins out. Bar 24 leaves a metal strike, a falling
+  harmonic and room decay leading into the first downbeat.
+- **Campaign** — reinforce the riff with an octave-up guitar, short answers
+  around steps 8, 11½ and 14, snares on 4 and 12, offbeat hats and occasional
+  four-hit descending fills. Keep the breakdown recognizable. Add urgency
+  through subdivision and timbre while the tempo and harmony stay fixed.
+
+### Sound design and mix
+
+- **Guitar** — double-track with slightly different picking positions,
+  a few cents of detuning and about 10 ms between takes. Stagger strings
+  roughly 2 ms apart. Use a sharp attack, a small initial pitch drop and
+  faster upper-partial decay on muted notes. Tighten the low end around
+  120 Hz before two stages of soft saturation. Shape the cabinet with a
+  high-pass near 94 Hz, weight near 142 Hz, a small 520 Hz cut, presence
+  near 1.65 kHz and a steep roll-off around 4–4.6 kHz. Check mono summing.
+- **Rhythm section** — keep a clean bass fundamental under a saturated
+  harmonic layer low-passed near 490 Hz. Duck the bass briefly with the kick.
+  Give the kick a short pitch dive to about 49 Hz and a brief 2.75 kHz click.
+  Tune the snare body around 155–170 Hz. Let the toms descend toward 65 Hz.
+  Keep hats short and subordinate to the riff.
+- **Space** — use pitched, inharmonic iron strikes and slowly drifting,
+  narrow-band feedback. Send these deep into a dark room, give snares and
+  sustained guitars moderate tails, and keep kick, bass and muted attacks
+  close. Vault uses about 24 ms of predelay, eight diffused delay lines
+  spanning 32–102 ms and a return filtered around 156 Hz–3.9 kHz.
+  Render at least two passes and retain a settled loop so tails wrap around.
+- **Master** — preserve attack and rests. Vault uses gentle saturation,
+  a 26 Hz high-pass and a broad 2 dB lift at 1.7 kHz. Compare decoded audio
+  at the same gain. FFmpeg `volumedetect` measured these reference levels
+  before game volume controls. Leave headroom for the summed parts and UI cues.
+
+  | Decoded signal | Mean (dBFS) | Sample peak (dBFS) |
+  |---|---:|---:|
+  | Vault alone | -17.8 | -4.5 |
+  | Campaign layer alone | -23.0 | -9.9 |
+  | Both at unity gain | -16.7 | -2.7 |
+
+### WiredUI delivery and verification
+
+- Deliver menu audio directly as Ogg Opus in `modfiles/ui/sounds/`. Use
+  48 kHz mono and libopus at about 96 kb/s VBR for music. Keep WAV, raw PCM,
+  temporary renders and combined auditions outside the shipping assets.
+  Leave `focus.opus`, `select.opus`, `open.opus` and `back.opus` separate.
+- Export both stems from the same sample origin through the same end frame.
+  Preserve rests, compensate for processing latency and disable independent
+  trimming or normalization. Vault decodes to **2,880,000 frames per stem**.
+  Check decoded length after Opus pre-skip and end padding. Use short edge
+  fades only as needed to remove clicks without losing the first attack.
+- The current menu loader in `code/client/snd_miniaudio.c` accepts up to
+  64 seconds per music stem and 2 seconds per cue. Keep the registered
+  paths in sync with the package. Decode and resample once before playback.
+  Keep allocation, file access, locks and cvar reads off the audio thread.
+- Keep `code/client/wired/ui/cl_wired_mix.h` renderer-independent. Both
+  stems follow one sample cursor. Fade the Campaign gain at the current
+  position on entry and exit. Never restart the score on navigation.
+  A missing or mismatched Campaign layer must leave the base playable.
+  Respect `s_volume`, `s_musicVolume`, auto-mute and `attract_volume`
+  (default 0.5). Preserve the in-game pause mix and mechanical UI cues.
+- Audition the base, the unity sum and at least two consecutive loops.
+  Check for clicks, clipping, buried cues, fatiguing high end and tempo
+  drift. For a combined audition use FFmpeg with both inputs and
+  `-filter_complex 'amix=inputs=2:normalize=0'`.
+- Rebuild the content package and manifest after changing assets. Run
+  `wiredui_audio_contract`. In the packaged client check attract, main,
+  Campaign, back, pause and mute. Use `s_engineLevels` to verify output
+  with no active game voices. Check 48 kHz and 44.1 kHz playback and
+  confirm the same transitions on Metal and Vulkan where available.
+
 ## Commits and pull requests
 
 - Commits are authored by the repository owner alone. Commit messages, PR descriptions and tags carry no AI attribution or session metadata: no `Claude-Session:` trailer, no `Co-Authored-By: Claude`, no "Generated with …" line, no session URLs.

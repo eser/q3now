@@ -1,0 +1,10 @@
+{
+  "name": "wired-assets",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test.mjs" },
+  "dependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "gl-matrix": "3.4.4"
+  }
+}

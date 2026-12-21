@@ -103,7 +103,7 @@ q3now uses a normalized menu format (`.wmenu` for menus, `.whud` for HUD definit
 - **Anchor system**: `anchor TOP_LEFT` through `BOTTOM_RIGHT` for responsive positioning
 - **Text offset**: `textoffset 0.01 0.005` (normalized) replaces textalignx/textaligny
 - **Hover states**: Per-item `mouseEnter`/`mouseExit` for visual feedback
-- **Macros**: `#include "ui/wmenumacros.h"` provides `WBUTTON`, `WLABEL`, `WYESNO`, `WSLIDER`, `WMULTI`, `WBIND`, `WEDITFIELD`, `WSUBWINDOW`, `WSECTION_HEADER`, `WFULLSCREEN_BACKGROUND`, `WBACKGROUND_GRID`
+- **Macros**: `#include "ui/wmenumacros.h"` provides `WBUTTON`, `WLABEL`, `WYESNO`, `WSLIDER`, `WMULTI`, `WBIND`, `WEDITFIELD`, `WSUBWINDOW`, `WSECTION_HEADER`, `WFULLSCREEN_BACKGROUND`
 
 ### Legacy compatibility
 Legacy `.menu`/`.hud` files are automatically converted at load time through a shim (coordinates divided by 640/480, textscale multiplied by 48). Third-party and Team Arena menu files continue to work without modification.
@@ -243,6 +243,8 @@ mount a real cert via `WIRED_WIREDNET_CERT` / `WIRED_WIREDNET_KEY`.
 | Document | Covers |
 |---|---|
 | [BUILD.md](BUILD.md) | Per-platform build setup and toolchain prerequisites |
+| [WIRED-ASSETS.md](WIRED-ASSETS.md) | Browser sandbox architecture, shared model and map assets, and runtime formats |
+| [Model compiler guide](tools/wired-assets/README.md) | Compile GLB to IQM in Node or a browser worker and package the results |
 | [GAME-DATA.md](GAME-DATA.md) | Getting game data from zero — what you need to own, and where files land |
 | [SUBMODULE-PATCHES.md](SUBMODULE-PATCHES.md) | How `src/libs/` submodule changes are carried — **read this before editing anything under `src/libs/`** |
 | [WASM.md](WASM.md) | WASM VM backend and the wasi-sdk pin |
