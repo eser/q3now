@@ -469,8 +469,8 @@ struct ralOpenGlProduct_s {
 	glName_t               skyRadiancePrograms[RAL_OPENGL_SKY_RADIANCE_PROGRAM_COUNT];
 	glName_t               skyPhysicalParamBuffer;
 	glName_t               skyRadianceParamBuffers[RAL_OPENGL_SKY_RADIANCE_PARAM_BUFFER_COUNT];
-	glSync_t               frameFences[2];
-	unsigned               nextFrameFence;
+	glName_t               frameMarkers[2];
+	unsigned               nextFrameMarker;
 	glSync_t               skyFence;
 	uint32_t               skySubmittedWorkMask;
 	glSync_t               skyRadianceFence;
@@ -1401,22 +1401,25 @@ void wired_gl_frame_timer_end( ralOpenGlProduct_t *p )
 	++p->timeCount;
 }
 
+/* Backlog only needs a nonblocking completion indication for the older
+ * frame. Reuse timestamp queries instead of creating a sync and forcing
+ * the driver to submit a separate batch immediately before swap. */
 void wired_gl_frame_mark( ralOpenGlProduct_t *product )
 {
-	glSync_t *slot = &product->frameFences[product->nextFrameFence];
-	if ( *slot ) product->gl.DeleteSync( *slot );
-	*slot = product->gl.FenceSync( GL_SYNC_GPU_COMMANDS_COMPLETE_VALUE, 0u );
-	product->nextFrameFence ^= 1u;
+	glName_t *slot = &product->frameMarkers[product->nextFrameMarker];
+	if ( !*slot ) product->gl.GenQueries( 1, slot );
+	if ( *slot ) product->gl.QueryCounter( *slot, GL_TIMESTAMP_VALUE );
+	product->nextFrameMarker ^= 1u;
 }
 
 int wired_gl_frame_backlog( ralOpenGlProduct_t *product )
 {
+	glUInt64_t ready = 0;
 	if ( !product ) return -1;
-	glSync_t oldest = product->frameFences[product->nextFrameFence];
+	const glName_t oldest = product->frameMarkers[product->nextFrameMarker];
 	if ( !oldest ) return -1;
-	glEnum_t status = product->gl.ClientWaitSync( oldest, 0u, 0u );
-	if ( status == GL_TIMEOUT_EXPIRED_VALUE ) return 1;
-	return status == GL_ALREADY_SIGNALED_VALUE || status == GL_CONDITION_SATISFIED_VALUE ? 0 : -1;
+	product->gl.GetQueryObjectui64v( oldest, GL_QUERY_RESULT_AVAILABLE_VALUE, &ready );
+	return ready ? 0 : 1;
 }
 
 static void wired_gl_release_world_buffers( ralOpenGlProduct_t *p ) {
@@ -1461,7 +1464,7 @@ void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 		return;
 	wired_gl_release_world_buffers( product );
 	for ( unsigned i = 0; i < 2; ++i )
-		if ( product->frameFences[i] ) product->gl.DeleteSync( product->frameFences[i] );
+		if ( product->frameMarkers[i] ) product->gl.DeleteQueries( 1, &product->frameMarkers[i] );
 	RalOpenGl_AaDestroy( product->aa );
 	product->aa = NULL;
 	if ( product->skyCaptureFramebuffer ) product->gl.DeleteFramebuffers(1,&product->skyCaptureFramebuffer);
@@ -3639,18 +3642,30 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 	memset( &effectView, 0, sizeof( effectView ) );
 	const qboolean hasEffectTimeline = RenderSubmission_ViewSnapshot( frontend,
 		&effectView );
-	if ( !RenderEffectDecalPool_Advance( &product->effectDecalPool,
-			frameGeneration, hasEffectTimeline,
-			hasEffectTimeline ? (float)effectView.timeMs * 0.001f : 0.0f,
-			effectDecals, effectSnapshot.decalCount, &decalPoolCandidate,
-			&receipt.effectDecalPool ) ) return qfalse;
+	/* An empty pool has no expiry or admission work. Borrow the committed
+	 * slots for both validation passes and defer the clock update until
+	 * the frame succeeds, just like the full candidate below. */
+	const float effectTime = hasEffectTimeline ? (float)effectView.timeMs * 0.001f : 0.0f;
+	const renderEffectDecalPool_t *decals = &product->effectDecalPool;
+	if ( decals->activeCount || effectSnapshot.decalCount ) {
+		if ( !RenderEffectDecalPool_Advance( decals, frameGeneration,
+				hasEffectTimeline, effectTime, effectDecals, effectSnapshot.decalCount,
+				&decalPoolCandidate, &receipt.effectDecalPool ) ) return qfalse;
+		decals = &decalPoolCandidate;
+	} else {
+		receipt.effectDecalPool.schemaVersion = RENDER_EFFECT_DECAL_POOL_SCHEMA_VERSION;
+		receipt.effectDecalPool.frameGeneration = frameGeneration;
+		receipt.effectDecalPool.timelineAvailable = hasEffectTimeline;
+		receipt.effectDecalPool.digest = decals->digest;
+		receipt.effectDecalPool.ready = qtrue;
+	}
 	if ( !RenderEffectBeamPool_Advance( &product->effectBeamPool,
 			frameGeneration, hasEffectTimeline,
-			hasEffectTimeline ? (float)effectView.timeMs * 0.001f : 0.0f,
+			effectTime,
 			effectBeams, effectSnapshot.beamCount, &beamPoolCandidate,
 			&receipt.effectBeamPool ) ) return qfalse;
 	if ( !RalOpenGl_FrontendPlanBuild( &product->coreReceipt, frontend,
-			submission, frameGeneration, &decalPoolCandidate,
+			submission, frameGeneration, decals,
 			&receipt.effectDecalPool, &beamPoolCandidate,
 			&receipt.effectBeamPool, &receipt.plan ) )
 		return qfalse;
@@ -3749,7 +3764,7 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 	if ( submission->worldLoaded && submission->sceneRendered &&
 			!wired_gl_prepare_world_buffers( product, frontend, &lower ) ) return qfalse;
 	lower.distantWorld = distantWorldReady ? &distantWorld : NULL;
-	lower.effectDecalPool = &decalPoolCandidate;
+	lower.effectDecalPool = decals;
 	lower.effectDecalPoolReceipt = receipt.effectDecalPool;
 	lower.effectBeamPool = &beamPoolCandidate;
 	lower.effectBeamPoolReceipt = receipt.effectBeamPool;
@@ -3910,7 +3925,8 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 		product->exposureWorld = submission->worldDigest;
 		product->exposureHistoryValid = qtrue;
 	} else product->exposureHistoryValid = qfalse;
-	product->effectDecalPool = decalPoolCandidate;
+	if ( decals == &decalPoolCandidate ) product->effectDecalPool = decalPoolCandidate;
+	else if ( hasEffectTimeline ) product->effectDecalPool.timelineSeconds = effectTime;
 	product->effectBeamPool = beamPoolCandidate;
 	product->lastFrameGeneration = frameGeneration;
 	if ( taaPlanFrame && receipt.aaDispatchCount == 2u

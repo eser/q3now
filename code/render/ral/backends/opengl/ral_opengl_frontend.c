@@ -296,7 +296,7 @@ qboolean RalOpenGl_FrontendPlanBuild(
 			}
 			candidate.loweredEffectSpriteCount++;
 		}
-		if ( effectDecalPool ) {
+		if ( effectDecalPool && effectDecalPool->activeCount ) {
 			for ( uint32_t i = 0u; i < RENDER_SUBMISSION_MAX_EFFECT_DECALS; ++i ) {
 				const renderEffectDecalSlot_t *slot = &effectDecalPool->slots[i];
 				if ( !slot->active ) continue;

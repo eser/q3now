@@ -1619,7 +1619,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		effectVertexCursor += 4u;
 	}
 	for ( uint32_t slotIndex = 0u; info->effectDecalPool
-			&& slotIndex < RENDER_SUBMISSION_MAX_EFFECT_DECALS; ++slotIndex ) {
+			&& info->effectDecalPool->activeCount && slotIndex < RENDER_SUBMISSION_MAX_EFFECT_DECALS; ++slotIndex ) {
 		static const uint32_t order[6] = { 0u, 1u, 2u, 0u, 2u, 3u };
 		static const float uv[4][2] = {
 			{ 0.0f, 0.0f }, { 1.0f, 0.0f },
@@ -1941,7 +1941,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			firstIndex += 6u;
 		}
 		for ( uint32_t slotIndex = 0u; info->effectDecalPool
-				&& slotIndex < RENDER_SUBMISSION_MAX_EFFECT_DECALS; ++slotIndex ) {
+				&& info->effectDecalPool->activeCount && slotIndex < RENDER_SUBMISSION_MAX_EFFECT_DECALS; ++slotIndex ) {
 			const renderEffectDecalSlot_t *slot = &info->effectDecalPool->slots[slotIndex];
 			if ( !slot->active ) continue;
 			gl.Enable( GL_DEPTH_TEST_VALUE );

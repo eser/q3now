@@ -748,10 +748,14 @@ static void FakeDeleteSync( void *sync ) {
 	for ( unsigned i = 1; i <= s_fenceIndex; ++i )
 		if ( sync == &s_fences[i] ) s_fences[i].deleted = qtrue;
 }
+static fakeName_t wired_test_pending, wired_test_last;
 static fakeUInt64_t wired_test_stamp[8192], wired_test_clock;
 static void wired_test_counter( fakeName_t query, fakeEnum_t target ) {
 	if ( !query || query >= 8192 || target != 0x8e28u ) s_gl.error = 0x0501;
-	else wired_test_stamp[query] = (wired_test_clock += 1000);
+	else {
+		wired_test_last = query;
+		wired_test_stamp[query] = (wired_test_clock += 1000);
+	}
 }
 static void FakeBeginQuery( fakeEnum_t target, fakeName_t query ) {
 	if ( target != 0x88bfu || !query || s_gl.activeTimeElapsedQuery )
@@ -769,7 +773,7 @@ static void FakeEndQuery( fakeEnum_t target ) {
 static void FakeGetQueryObjectui64v( fakeName_t query, fakeEnum_t name,
 		fakeUInt64_t *value ) {
 	if ( query < 8192 && wired_test_stamp[query] && value ) {
-		*value = name == 0x8867u ? 1 : wired_test_stamp[query];
+		*value = name == 0x8867u ? (query != wired_test_pending) : wired_test_stamp[query];
 		return;
 	}
 	if ( !query || name != 0x8866u || !value ) s_gl.error = 0x0501;
@@ -972,6 +976,14 @@ static int CheckAtmosphereAllocationLifecycle( ralOpenGlCore_t *core,
 	fixture.state.qualityTier = weather ? ATMOSPHERE_QUALITY_FULL : ATMOSPHERE_QUALITY_ANALYTIC;
 	CHECK( RenderSubmission_SetAtmosphere( &frontend, &fixture.state ) );
 	CHECK( !LensFrame( &frontend, product, &view, ++frame, -1, qtrue, &receipt ) );
+	/* The idle path must publish the same empty pool as a fresh reset. */
+	static renderEffectDecalPool_t empty;
+	RenderEffectDecalPool_Reset( &empty );
+	CHECK( RenderEffectDecalPool_ReceiptExact( &empty, &receipt.effectDecalPool )
+		&& receipt.effectDecalPool.frameGeneration == frame
+		&& receipt.effectDecalPool.timelineAvailable
+		&& !receipt.effectDecalPool.submittedCount && !receipt.effectDecalPool.retiredCount
+		&& !receipt.native.effectDecalDrawCount );
 	fixture.state.qualityTier = ATMOSPHERE_QUALITY_FULL;
 	if ( weather ) fixture.state.precipitation[0] = 0.5f;
 	CHECK( RenderSubmission_SetAtmosphere( &frontend, &fixture.state ) );
@@ -1439,6 +1451,17 @@ int main( void ) {
 	}
 	CHECK( wired_gl_frame_timer_begin( product, qfalse ) == 200000 );
 	CHECK( wired_gl_frame_timer_begin( product, qfalse ) == 0 );
+	/* Observe only the older frame. Polling must never read a timestamp
+	 * value or wait for the most recently submitted frame. */
+	CHECK( wired_gl_frame_backlog( product ) == -1 );
+	wired_gl_frame_mark( product );
+	wired_test_pending = wired_test_last;
+	CHECK( wired_gl_frame_backlog( product ) == -1 );
+	wired_gl_frame_mark( product );
+	CHECK( wired_test_last != wired_test_pending && wired_gl_frame_backlog( product ) == 1 );
+	wired_gl_frame_mark( product );
+	CHECK( wired_test_last == wired_test_pending && wired_gl_frame_backlog( product ) == 0 );
+	wired_test_pending = 0;
 	CHECK( RalOpenGl_ProductSetDirectionalLighting( product, &lightingReceipt ) );
 	CHECK( RalOpenGl_ProductSetOutputExtent( product, 2u, 2u )
 		&& RalOpenGl_ProductReadbackRgb( product, readback,
