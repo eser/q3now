@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "vk_local.h"
+#include "../../../../frontend/render_shadow_fixture.h"
 #include "../../../../frontend/render_temporal_view.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.cmd
 #include "../../../../frontend/render_submission_effects.h"
@@ -1572,15 +1573,8 @@ void RE_RenderScene( const refdef_t *fd, int worldIndex ) {
 		for ( e = 0; e < n && r_numdlights < (int)ARRAY_LEN( backEndData->dlights ); e++ ) {
 			dlight_t *dl = &backEndData->dlights[ r_numdlights++ ];
 			memset( dl, 0, sizeof( *dl ) );
-			if ( n == 1 ) {
-				dl->origin[0] = fd->vieworg[0];
-				dl->origin[1] = fd->vieworg[1];
-			} else {
-				float ang = ( (float)e / (float)n ) * 2.0f * (float)M_PI;
-				dl->origin[0] = fd->vieworg[0] + cos( ang ) * rad * 0.5f;
-				dl->origin[1] = fd->vieworg[1] + sin( ang ) * rad * 0.5f;
-			}
-			dl->origin[2] = fd->vieworg[2] + r_dlightShadowTestHeight->value;
+			wired_shadow_fixture_origin( &ri, fd->vieworg, e, n, rad,
+				r_dlightShadowTestHeight->value, dl->origin );
 			dl->radius = rad;
 			dl->color[0] = 1.0f; dl->color[1] = 1.0f; dl->color[2] = 1.0f;
 			dl->coneCode = 0;

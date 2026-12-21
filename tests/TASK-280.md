@@ -4,6 +4,48 @@
 Retain the Metal correctness fix. No demonstrated FPS improvement.
 Use short reproductions before authorizing another endurance run.
 
+## Arena7 and Metal GPU pass costs · December 21
+
+On arena7, the first synthetic emitter entered solid brush 265 near
+camera x=1320. Sweep each test light from the camera with five units
+of clearance for the four-unit near plane. Preserve the original position
+if the trace is unavailable or starts in solid. This changes the illumination
+and potentially the ranking of obstructed test lights. Ordinary game lights
+are unaffected. Rebaseline synthetic comparisons on both sides of a change.
+
+Hidden 2560×1440 replay, four radius-800 lights, height 200, two shadow
+slots, fixedtime 8, yaw -90, eye (1352 - 2i, -1376, 51), i=0..31.
+Using the arena17 grayscale crop below, peak adjacent mean change fell
+from 17.66 to 0.39 on Metal and 15.84 to 0.54 on MoltenVK. The absolute
+floor brightness changed. Compared with clipping alone, final mean absolute
+grayscale differences over all frames were 0.225 and 0.121 respectively.
+These captures include moving content and do not establish pixel identity.
+
+M4 Max on AC, hidden arena1, 2560×1440, HUD and weapon on, 250 cap,
+15 s SDL replays with Metal pass counters. Both variants used clipping.
+Reject forced light loop expansion, compute pipeline limits and history
+tap unrolling after inconsistent results. Keep independent static and
+dynamic depth reads with a minimum comparison. Keep the resolve colour
+tile in the input RGBA16Float format (800 instead of 1600 bytes), expanding
+before arithmetic. Depth and accumulation stay FP32.
+
+Final then reference, nine matched one-second windows (within 3% GPU
+clock, same thermal state, within 3 °C, no CPU filter). Sample medians
+in ms. The background client ran near 120 FPS. No display latency inference.
+
+| Build | MHz | World fragment | TAA motion | TAA resolve | Full run client FPS |
+|---|---:|---:|---:|---:|---:|
+| Reference | 633 | 1.4531 | 0.0932 | 1.2855 | 120.001 |
+| Final | 647 | 1.3515 | 0.0918 | 1.1816 | 119.762 |
+
+Do not attribute the full between-run difference to the shaders.
+Two separate same-frame history replays substituted the packed kernel
+for the diagnostic control, retaining all stores. Alternate dispatch
+order and use the same read slot. Median paired ratios were 0.9870
+and 0.9855 (106 pairs each). Both orders favored packing in both legs.
+The world change also reduced matched medians in two screening pairs
+(1.4551 to 1.3705 and 1.4337 to 1.3724 ms). No foreground tests.
+
 ## Shadow selection and MoltenVK crash follow-up · December 21
 
 Reproduced the floor pulsing with four white test lights of radius 800

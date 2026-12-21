@@ -12,6 +12,8 @@
 #include "../code/render/frontend/render_material_stage_gpu.h"
 #include "../code/render/frontend/render_atmosphere_gpu.h"
 
+#include "../code/render/frontend/render_shadow_fixture.h"
+
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -964,6 +966,33 @@ static int CheckAtmosphereAllocationLifecycle( ralOpenGlCore_t *core,
 	return 0;
 }
 
+static void FixtureTrace(trace_t *trace, const vec3_t start, const vec3_t end,
+		const vec3_t mins, const vec3_t maxs, clipHandle_t model, int mask, qboolean capsule) {
+	memset(trace, 0, sizeof(*trace));
+	trace->fraction = 1;
+	if (model || mask != CONTENTS_SOLID || capsule || mins[0] >= -4 || maxs[0] <= 4) return;
+	trace->startsolid = start[0] < 0;
+	if (end[0] <= 100) return;
+	trace->fraction = 0.5f;
+	for (int i = 0; i < 3; ++i) trace->endpos[i] = (start[i] + end[i]) * 0.5f;
+}
+
+static int CheckShadowFixture(void) {
+	refimport_t imports = {0};
+	vec3_t eye = {0, 10, 20}, out;
+	wired_shadow_fixture_origin(&imports, eye, 0, 4, 400, 80, out);
+	CHECK(out[0] == 200 && out[1] == 10 && out[2] == 100);
+	imports.CM_BoxTrace = FixtureTrace;
+	wired_shadow_fixture_origin(&imports, eye, 0, 4, 400, 80, out);
+	CHECK(out[0] == 100 && out[1] == 10 && out[2] == 60);
+	wired_shadow_fixture_origin(&imports, eye, 0, 1, 400, 80, out);
+	CHECK(out[0] == 0 && out[1] == 10 && out[2] == 100);
+	eye[0] = -1;
+	wired_shadow_fixture_origin(&imports, eye, 0, 4, 400, 80, out);
+	CHECK(out[0] == 199 && out[2] == 100);
+	return 0;
+}
+
 static int CheckShadowPolicy(void) {
 	const float origin[3] = {0}, moved[3] = {1,0,0};
 	wiredShadowCache_t cache = {0};
@@ -1132,6 +1161,7 @@ static int CheckBloomChain(void) {
 }
 
 int main( void ) {
+    CHECK(CheckShadowFixture() == 0);
     CHECK(CheckShadowPolicy() == 0);
     CHECK(CheckHdrPolicy() == 0);
     CHECK(CheckBloomChain() == 0);

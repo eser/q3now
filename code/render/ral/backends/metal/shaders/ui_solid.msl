@@ -1475,8 +1475,12 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 				endLinear.x - 1.0f, float(shadows.config.x));
 			uint2 xy = uint2(q.xy);
 			uint layer = uint(q.z);
-			if (pointDepth.read(xy, layer) < q.w ||
-				(shadows.config.y > 0 && pointDepth.read(xy,24+layer) < q.w)) continue;
+			// The dynamic layer is present for the whole draw. Issue both
+			// independent reads without waiting for the static comparison.
+			float closest = pointDepth.read(xy, layer);
+			if (shadows.config.y > 0)
+				closest = min(closest, pointDepth.read(xy, 24 + layer));
+			if (closest < q.w) continue;
 		}
 		directLighting += wired_surface_light(positionRadius, colorFalloff, endLinear,
 			in.worldPosition, surfaceNormal, viewDirection, base.rgb, iqmPbr ? orm : float3(-1.0));

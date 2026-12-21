@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "render_shadow_fixture.h"
+
 void wired_shadow_register( renderSubmissionState_t *state, const refimport_t *imports, uint64_t storageBytes ) {
 	wiredPointShadows_t *s = &state->pointShadows;
 	if ( s->imports || !imports->Cvar_Get || !imports->Cvar_CheckRange ) return;
@@ -210,9 +212,8 @@ static void wired_shadow_prepare( renderSubmissionState_t *state, const refdef_t
 	float radius = s->test->value;
 	if ( radius > 0 && n >= 1 && n <= 4 ) {
 		for ( int i = 0; i < n && state->lightCount < RENDER_SUBMISSION_MAX_LIGHTS; ++i ) {
-			float angle = (float)i/n * 6.28318530718f;
-			float d = n == 1 ? 0 : radius*0.5f;
-			vec3_t p = {view->vieworg[0]+cosf(angle)*d, view->vieworg[1]+sinf(angle)*d, view->vieworg[2]+s->height->value};
+			vec3_t p;
+			wired_shadow_fixture_origin( s->imports, view->vieworg, i, n, radius, s->height->value, p );
 			if ( !RenderSubmission_AddLight(state,p,NULL,radius,1,1,1) ) break;
 		}
 	}
