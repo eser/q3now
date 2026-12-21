@@ -1860,9 +1860,6 @@ int BotAIStartFrame(int time) {
 	gentity_t	*ent;
 	bot_entitystate_t state;
 	int elapsed_time, thinktime;
-	static int local_time;
-	static int botlib_residual;
-	static int lastbotthink_time;
 
 	G_CheckBotSpawn();
 
@@ -1919,15 +1916,13 @@ int BotAIStartFrame(int time) {
 		trap_Cvar_Set("bot_thinktime", "200");
 	}
 	//if the bot think time changed we should reschedule the bots
-	if (bot_thinktime.integer != lastbotthink_time) {
-		lastbotthink_time = bot_thinktime.integer;
+	if (bot_thinktime.integer != level.botThinkInterval) {
+		level.botThinkInterval = bot_thinktime.integer;
 		BotScheduleBotThink();
 	}
 
-	elapsed_time = time - local_time;
-	local_time = time;
-
-	botlib_residual += elapsed_time;
+	elapsed_time = time - level.botFrameTime;
+	level.botFrameTime = time;
 
 	if (elapsed_time > bot_thinktime.integer) thinktime = elapsed_time;
 	else thinktime = bot_thinktime.integer;
@@ -1940,8 +1935,7 @@ int BotAIStartFrame(int time) {
 	// depended on how busy the machine was (two quiet single-bot runs of one build
 	// diverged 15 s in; the nav trace changed its probe count run to run), and at
 	// any game/wall ratio other than 1 the timers ran fast or slow against the
-	// game.  The game module and sv.time both restart with each map, so file-scope
-	// stamps stay consistent, as with the level.time stamps already in use.
+	// game. The reused module resets its clocks at level initialization.
 	floattime = (float)time * 0.001f;
 
 	// execute scheduled bot AI
@@ -2035,6 +2029,10 @@ int BotAISetup( int restart ) {
 	 * it because its restart recreated the whole VM; here the VM is reused, so the reset must be
 	 * explicit. BotAIShutdown(restart) has already torn every bot down by this point. */
 	memset( botstates, 0, sizeof(botstates) );
+	numbots = 0;
+	floattime = level.time * 0.001f;
+	regularupdate_time = 0;
+	G_BotMotionSim_ResetLevel();
 
 	//if the game is restarted for a tournament
 	if (restart) {

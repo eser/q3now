@@ -591,6 +591,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	memset( &level, 0, sizeof( level ) );
 	level.time = levelTime;
 	level.startTime = levelTime;
+	level.botFrameTime = levelTime;
 	level.minPlayersModificationCount = g_minPlayers.modificationCount;
 
 	level.snd_fry = G_SoundIndex("characters/_archetypes/_base/sounds/fry1.opus");	// FIXME standing in lava / slime
@@ -717,6 +718,7 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 	// no node from a previous map survives the transition. Items then populate it
 	// as they finish spawning (FinishSpawningItem / LaunchItem).
 	WiredIntel_ClearMapGoalDb();
+	WiredIntel_ResetLevel();
 
 	// parse the key/value pairs and spawn gentities
 	G_SpawnEntitiesFromString();

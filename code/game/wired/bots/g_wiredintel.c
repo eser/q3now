@@ -723,6 +723,9 @@ static qboolean WiredIntel_EntityNavOrigin( const gentity_t *ent, vec3_t out ) {
     return qtrue;
 }
 
+static qboolean s_exitCached;
+static qboolean s_activationCached[MAX_CLIENTS];
+
 /*
 ==================
 WiredIntel_FindExitOrigin
@@ -730,22 +733,20 @@ WiredIntel_FindExitOrigin
 Locate the level's exit — the brush trigger that changes the map when touched
 (classname "q1_trigger_changelevel") — and return the center of its bounding
 box, a reachable nav destination. If several exist, the nearest to 'from' wins.
-Cached per level (the exit does not move); the cache is keyed on level.startTime
-so it re-resolves after a map change. Returns qtrue and fills 'out' when an exit
+Cached until the next GAME_INIT. Returns qtrue and fills 'out' when an exit
 exists, qfalse on a map with no changelevel trigger (e.g. an arena) — callers
 must treat qfalse as "no exit goal" and fall back to normal AI.
 */
 static qboolean WiredIntel_FindExitOrigin( const vec3_t from, vec3_t out ) {
-    static int    s_cachedStartTime = -1;
     static qboolean s_haveExit      = qfalse;
     static vec3_t s_exitOrigin;
 
-    if ( s_cachedStartTime != level.startTime ) {
+    if ( !s_exitCached ) {
         /* First query this level — scan for the nearest reachable changelevel
            trigger. */
         int i;
         float bestDistSq = 0.0f;
-        s_cachedStartTime = level.startTime;
+        s_exitCached = qtrue;
         s_haveExit        = qfalse;
         for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
             gentity_t *ent = &g_entities[i];
@@ -1240,9 +1241,7 @@ the life of the map (the character does not change mid-session). This is the sea
 a future monster-activatable capability extends without touching the callers.
 */
 static qboolean BotCanActivate( const bot_state_t *bs ) {
-    static int      s_cachedStartTime[MAX_CLIENTS];
     static qboolean s_cachedValue[MAX_CLIENTS];
-    static qboolean s_haveCached[MAX_CLIENTS];
     int cl;
 
     if ( !bs || !bs->wiredIntelActive ) {
@@ -1253,8 +1252,8 @@ static qboolean BotCanActivate( const bot_state_t *bs ) {
         return qfalse;
     }
 
-    /* Re-resolve once per map (cache keyed on level.startTime). */
-    if ( !s_haveCached[cl] || s_cachedStartTime[cl] != level.startTime ) {
+    /* GAME_INIT invalidates all client capability entries. */
+    if ( !s_activationCached[cl] ) {
         char cs[MAX_INFO_STRING];
         const char *charName;
         char value[16];
@@ -1272,8 +1271,7 @@ static qboolean BotCanActivate( const bot_state_t *bs ) {
             }
         }
         s_cachedValue[cl]     = can;
-        s_cachedStartTime[cl] = level.startTime;
-        s_haveCached[cl]      = qtrue;
+        s_activationCached[cl] = qtrue;
     }
     return s_cachedValue[cl];
 }
@@ -1372,7 +1370,19 @@ static byte s_gateSatisfied[MAX_GENTITIES];
  * the press-confirm loop both feed them.  No behavioural effect. */
 void WiredIntel_ExitChainCount( int which );
 void WiredIntel_ExitChainReport( void );
-static int  s_gateSatisfiedStartTime = -1;
+
+// Two levels can start at the same game time. Invalidate before any queries.
+void WiredIntel_ResetLevel( void ) {
+    s_exitCached = qfalse;
+    memset( s_activationCached, 0, sizeof( s_activationCached ) );
+    memset( s_gateSatisfied, 0, sizeof( s_gateSatisfied ) );
+    memset( s_gateStuck, 0, sizeof( s_gateStuck ) );
+    memset( s_gateDoomedUntil, 0, sizeof( s_gateDoomedUntil ) );
+    memset( s_gateSetTime, 0, sizeof( s_gateSetTime ) );
+    s_exitEntered = s_exitNoOrigin = s_exitActivation = s_exitRide = s_exitPlain = 0;
+    s_exitArmed = s_btnQueued = s_btnPressed = s_doorsOpened = 0;
+    s_candDoorGain = s_candRideGain = s_candExitFrontier = s_candRouteFrontier = -1.0f;
+}
 
 #if FEAT_RECAST_NAVMESH
 /* Defined below with the route-relevance tests; forward-declared because the
@@ -1397,16 +1407,6 @@ static qboolean WiredIntel_PathReaches( const vec3_t from, const vec3_t to );
 
 static void WiredIntel_GateMemoryFrame( bot_state_t *bs, const vec3_t goalOrigin ) {
     int i;
-
-    /* Map-change reset: the bits describe THIS level's movers. level.startTime is
-       the same generation key the reachability cache above uses. */
-    if ( s_gateSatisfiedStartTime != level.startTime ) {
-        memset( s_gateSatisfied, 0, sizeof( s_gateSatisfied ) );
-        memset( s_gateStuck, 0, sizeof( s_gateStuck ) );
-        memset( s_gateDoomedUntil, 0, sizeof( s_gateDoomedUntil ) );
-        memset( s_gateSetTime, 0, sizeof( s_gateSetTime ) );
-        s_gateSatisfiedStartTime = level.startTime;
-    }
 
     for ( i = MAX_CLIENTS; i < level.num_entities; i++ ) {
         gentity_t *ent = &g_entities[i];

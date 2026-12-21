@@ -5878,6 +5878,24 @@ BotSetupDeathmatchAI
 ==================
 */
 void BotSetupDeathmatchAI(void) {
+	// GAME_INIT can run again without loading a fresh module.
+	lastteleport_time = 0;
+	VectorClear( lastteleport_origin );
+	altroutegoals_setup = qfalse;
+	red_numaltroutegoals = blue_numaltroutegoals = 0;
+	s_sjSimulated = qfalse;
+	s_sjVeto = s_sjBypass = 0;
+	memset( &ctf_redflag, 0, sizeof(ctf_redflag) );
+	memset( &ctf_blueflag, 0, sizeof(ctf_blueflag) );
+	memset( &ctf_neutralflag, 0, sizeof(ctf_neutralflag) );
+	memset( &redobelisk, 0, sizeof(redobelisk) );
+	memset( &blueobelisk, 0, sizeof(blueobelisk) );
+	memset( &neutralobelisk, 0, sizeof(neutralobelisk) );
+	memset( teamCalloutCount, 0, sizeof(teamCalloutCount) );
+	memset( teamCalloutReset, 0, sizeof(teamCalloutReset) );
+	memset( s_sjRealVeto, 0, sizeof(s_sjRealVeto) );
+	memset( s_sjRealVetoTime, 0, sizeof(s_sjRealVetoTime) );
+
 	gametype = trap_Cvar_VariableIntegerValue("g_gametype");
 
 	trap_Cvar_Register(&bot_fastchat, "bot_fastchat", "0", 0);

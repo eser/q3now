@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-# WASM game-VM recreation and server-owned bot identity across map_restart.
+# WASM game-VM reuse and server-owned bot identity across map_restart.
 
 set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -21,7 +21,7 @@ for number,line in enumerate(open(path,encoding="utf-8",errors="strict"),1):
 if not rows:raise SystemExit("FAIL wasm-restart empty evidence")
 def norm(value):return value[:-1] if value.endswith("\n") and not value.endswith("\n\n") else value
 vals=[norm(row["msg"]) for row in rows]
-claimed=("Server: ","vm/gamesv.","InitGame:","==== ShutdownGame ====","ShutdownGame:",
+claimed=("Game memory status", "Server: ","vm/gamesv.","InitGame:","==== ShutdownGame ====","ShutdownGame:",
  "----- Server Shutdown ","ClientConnect: ","ClientBegin: ","broadcast: print ",
  "botkick:","Q0_WASM_RESTART_","VM_Restart:","WASM module cannot restart",
  "[NAV] navmesh ready for ","VM_Create policy module=gamesv ","WASM: failed to load vm/gamesv.aot")
@@ -71,12 +71,18 @@ if not (servers[0][0]<loads[0][0]<policy[0][0]<init[0][0] and servers[0][0]<nav[
  <shutdown_game[1][0]<shutdown_detail[1][0]<init[2][0]<connect[2][0]<begin[2][0]<phase[4][0]<kicks[2][0]
  <phase[5][0]<kicks[3][0]<connect[3][0]<begin[3][0]<phase[6][0]<kicks[4][0]<kicks[5][0]<phase[7][0]<phase[8][0]
  <shutdown[0][0]<shutdown_game[2][0]<shutdown_detail[2][0]):raise SystemExit("FAIL wasm-restart causal order")
-# Idempotence: the game VM is reused, so a restart must give back exactly what the first start
-# had. The game memory pool must be byte-identical after the initial start and after each restart;
-# a leak, or a pointer kept across the pool reset, shows here as a different number.
-pool=[re.fullmatch(r"Game memory status: (\d+) out of (\d+) bytes allocated",v) for v in vals if v.startswith("Game memory status: ")]
-if len(pool)!=3 or any(m is None for m in pool):raise SystemExit(f"FAIL wasm-restart game memory samples {len(pool)}")
-if len({m.group(1) for m in pool})!=1:raise SystemExit("FAIL wasm-restart game memory not idempotent across map_restart: "+",".join(m.group(1) for m in pool))
+# The allocation count and capacity must match in three distinct level epochs.
+# Equal counts alone do not prove that module statics were reset.
+pattern=r"Game memory status: (\d+) out of (\d+) bytes allocated"
+samples=exact("Game memory status",[pattern]*3,"INFO","game")
+pool=[]
+for (line,_,value),(start,end) in zip(samples,[(phase[0],phase[1]),(phase[2],kicks[1]),(phase[4],kicks[2])]):
+ if not start[0]<line<end[0]:raise SystemExit("FAIL wasm-restart misplaced memory sample")
+ used,capacity=map(int,re.fullmatch(pattern,value).groups())
+ if not 0<used<=capacity:raise SystemExit("FAIL wasm-restart invalid memory sample")
+ pool.append((used,capacity))
+if len(set(pool))!=1:raise SystemExit(f"FAIL wasm-restart game memory not idempotent: {pool}")
+print(f"game_memory: {pool}")
 if any(row["sev"].upper() in ("ERROR","FATAL") for row in rows):raise SystemExit("FAIL wasm-restart severity")
 for prefix in ("VM_Restart:","WASM module cannot restart","botkick: inactive ","botkick: refused non-bot ","botkick: invalid "):
  if family(prefix):raise SystemExit(f"FAIL wasm-restart forbidden {prefix}")
@@ -161,6 +167,12 @@ elif mode=="missing-phase":rows.pop(find("TWO_REQUESTED"))
 elif mode=="suffix":rows[find("TWO_COMPLETE")]["msg"]="Q0_WASM_RESTART_TWO_COMPLETE extra\n"
 elif mode=="metadata":rows[find("vm/gamesv.",0)]["cat"]="game"
 elif mode=="mem-drift":rows[find("Game memory status",2)]["msg"]="Game memory status: 999 out of 6291456 bytes allocated\n"
+elif mode=="mem-order":rows.insert(find("Game memory status",0),rows.pop(find("Game memory status",2)))
+elif mode=="mem-capacity":rows[find("Game memory status",1)]["msg"]="Game memory status: 123456 out of 6291457 bytes allocated"
+elif mode=="mem-metadata":rows[find("Game memory status",0)]["cat"]="system"
+elif mode=="mem-zero":
+ for row in rows:
+  if row["msg"].startswith("Game memory status"):row["msg"]="Game memory status: 0 out of 6291456 bytes allocated"
 elif mode=="mem-missing":rows.pop(find("Game memory status",1))
 elif mode=="vm-recreated":rows.insert(find("InitGame:",1),{"sev":"INFO","cat":"system","msg":"vm/gamesv.wasm loaded as WASM interpreter (4096 KB memory, 2 ms)\n"})
 elif mode=="smuggle":rows.insert(find("TWO_COMPLETE"),{"sev":"INFO","cat":"system","msg":"benign\rQ0_WASM_RESTART_TWO_COMPLETE"})
@@ -190,7 +202,7 @@ fi
 if [ "${1:-}" = --self-test ]; then
  ROOT="$(mktemp -d -t wasm-map-restart-self-XXXXXX 2>/dev/null || mktemp -d)"; trap 'rm -rf "$ROOT"' EXIT
  write_self "$ROOT/clean" "$ROOT/manifest" "$ROOT/controller" clean; analyze_contract "$ROOT/clean" "$ROOT/manifest" "$ROOT/controller" >/dev/null || exit 1
- defects=(mem-drift mem-missing vm-recreated missing-load backend-change wrong-policy aot-attempt missing-init init-before-load nav-before-server additive-nav late-nav nav-metadata missing-shutdown server-shutdown identity-changed same-replacement cohort-order kick-before-begin restart-order missing-phase suffix metadata smuggle error crash manifest controller)
+ defects=(mem-order mem-capacity mem-metadata mem-zero mem-drift mem-missing vm-recreated missing-load backend-change wrong-policy aot-attempt missing-init init-before-load nav-before-server additive-nav late-nav nav-metadata missing-shutdown server-shutdown identity-changed same-replacement cohort-order kick-before-begin restart-order missing-phase suffix metadata smuggle error crash manifest controller)
  for defect in "${defects[@]}"; do write_self "$ROOT/$defect" "$ROOT/$defect.manifest" "$ROOT/$defect.controller" "$defect"; if analyze_contract "$ROOT/$defect" "$ROOT/$defect.manifest" "$ROOT/$defect.controller" >/dev/null 2>&1; then echo "FAIL accepted $defect"; exit 1; fi; done
  echo "PASS wasm-map-restart analyzer self-test (${#defects[@]} mutations)"; exit 0
 fi

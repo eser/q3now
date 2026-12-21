@@ -437,7 +437,6 @@ Replaces the old bot_minplayers system.
 */
 void G_CheckMinimumPlayers( void ) {
 	int needed, humans, bots, total;
-	static int checktime;
 
 	if ( level.intermissiontime ) return;
 
@@ -463,10 +462,10 @@ void G_CheckMinimumPlayers( void ) {
 	}
 
 	// rate-limit additions to once per 3 seconds (removals are immediate via G_CheckAutoBots)
-	if ( checktime > level.time - 3000 ) {
+	if ( level.lastMinPlayersCheck > level.time - 3000 ) {
 		return;
 	}
-	checktime = level.time;
+	level.lastMinPlayersCheck = level.time;
 
 	if ( g_gametype.integer >= GT_TDM ) {
 		// team modes: balance per-team (each team gets needed/2)

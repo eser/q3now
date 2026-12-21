@@ -515,6 +515,7 @@ static qboolean Nav_CorridorTouchesWorldChange( const botNavState_t *bn )
  * balanced; the pool resets each map. */
 #define NAV_ENTITY_POOL_SIZE MAX_MONSTERS
 
+static void Nav_ResetSteering( void );
 static botNavState_t navEntityPool[NAV_ENTITY_POOL_SIZE];
 static qboolean      navEntityPoolUsed[NAV_ENTITY_POOL_SIZE];
 
@@ -540,6 +541,8 @@ Nav_ResetEntityPool — free every slot (called on map/game init)
 */
 void Nav_ResetEntityPool( void )
 {
+    Nav_ResetSteering();
+    memset( botNavStates, 0, sizeof( botNavStates ) );
     memset( navEntityPool, 0, sizeof( navEntityPool ) );
     memset( navEntityPoolUsed, 0, sizeof( navEntityPoolUsed ) );
     /* The world-change ring holds the previous level's mover bounds; drop it so a restarted
@@ -2166,6 +2169,14 @@ static vec3_t navDryGoal[NAV_DRY_CLIENTS];
 static vec3_t navDryRealDir[NAV_DRY_CLIENTS];
 static int    navDryGoalTime[NAV_DRY_CLIENTS];
 static botNavState_t navRollBn;
+static struct { int ent; int slot; int seen; int since; vec3_t prev; } s_orbit[MAX_CLIENTS];
+
+static void Nav_ResetSteering( void ) {
+    memset( s_orbit, 0, sizeof( s_orbit ) );
+    memset( navDryPend, 0, sizeof( navDryPend ) );
+    memset( navDryRes, 0, sizeof( navDryRes ) );
+    for ( int i = 0; i < NAV_DRY_CLIENTS; ++i ) navDryGoalTime[i] = -1;
+}
 
 static void BotNav_SteerDryCompare( int cn, const botNavState_t *bn, const vec3_t origin,
                                     const vec3_t goal, const botNavSteerResult_t *steer )
@@ -2407,7 +2418,6 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
      * there), and a point that collapses onto the item or the previous point is skipped.
      * The circuit is walked at half input speed: about 160 u/s, under the strafe-jump
      * gate's 200 u/s, so no jump is launched toward a point a few dozen units away. */
-    static struct { int ent; int slot; int seen; int since; vec3_t prev; } s_orbit[MAX_CLIENTS];
     const float *steerGoal = goal->origin;
     vec3_t       orbitGoal;
     qboolean     orbitWalk = qfalse;

@@ -1388,6 +1388,17 @@ typedef struct {
 
 static msInput_t   ms_in[MAX_CLIENTS];
 
+// Client slots can be reassigned before the first think of the next level.
+void G_BotMotionSim_ResetLevel( void ) {
+	memset( ms_bots, 0, sizeof(ms_bots) );
+	memset( ms_roll, 0, sizeof(ms_roll) );
+	memset( ms_commit, 0, sizeof(ms_commit) );
+	memset( ms_sjHoldSt, 0, sizeof(ms_sjHoldSt) );
+	memset( ms_sjPred, 0, sizeof(ms_sjPred) );
+	memset( ms_sjVetoPrev, 0, sizeof(ms_sjVetoPrev) );
+	memset( ms_in, 0, sizeof(ms_in) );
+}
+
 void G_BotMotionSim_Input( struct bot_state_s *bs, const struct bot_input_s *biRaw, int time, int elapsed ) {
 	msInput_t *st;
 	gclient_t *cl;

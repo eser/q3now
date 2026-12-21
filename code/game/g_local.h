@@ -619,6 +619,9 @@ typedef struct {
 
 	int			snd_fry;				// sound index for standing in lava
 
+	int         lastMinPlayersCheck;
+	int         botFrameTime;
+	int         botThinkInterval;
 	int			minPlayersModificationCount;	// for detecting if g_minPlayers is changed
 
 	// voting state
@@ -798,6 +801,7 @@ void SaveRegisteredItems( void );
 // The bot item-goal node SET is maintained at these two lifecycle events; item
 // availability stays query-time inside the selection path.
 //
+void WiredIntel_ResetLevel( void );
 void WiredIntel_ClearMapGoalDb( void );          // level init: start empty
 void WiredIntel_MapGoalOnSpawn( gentity_t *gent ); // item entered world as candidate
 void WiredIntel_MapGoalOnFree( gentity_t *gent );  // item entity freed (despawn)

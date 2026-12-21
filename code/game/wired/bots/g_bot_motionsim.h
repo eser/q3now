@@ -23,6 +23,8 @@ plan's move into the bot's usercmd.  That is the only game state it changes.
 ===========================================================================
 */
 
+void G_BotMotionSim_ResetLevel( void );
+
 /* Called from ClientThink_real for SVF_BOT clients, immediately before the
    real Pmove, with the pmove the server is about to run. */
 void G_BotMotionSim_Frame( gentity_t *ent, const pmove_t *pmReal );

@@ -2767,10 +2767,10 @@ render path and the cgame VM at runtime. (This is a runtime mode of a normal
 client, not a -DHEADLESS compile, which cannot coexist with the host in one
 process.)
 
-Currently an inert stub: the command is registered and the transport-layer drain
-+ pump already iterate every client slot, but the handler does not yet allocate a
-slot, prime it without the cgame VM, drive its state, or send READY — so it
-spawns nothing and the integrated host (slot 0) remains the only live client.
+With a local server running, WN_ConnectApp connects a free secondary slot.
+CL_Frame acknowledges its traffic, primes it after the gamestate arrives and
+sends READY. CL_DriveHeadlessApp advances it to CA_ACTIVE on the first usable
+snapshot. The focused client keeps its own input and rendering path.
 ================
 */
 static void CL_SpawnHeadlessApp_f( void ) {
