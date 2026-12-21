@@ -69,6 +69,22 @@ class MacLatency(unittest.TestCase):
         self.assertEqual((d["move"]["p99"], d["press"]["mean"]), (5, 3))
         self.assertTrue(d["eligible"])
 
+    def test_sensor_interval(self):
+        from mac_frequency import windows
+
+        self.check_rows()
+        self.path.with_suffix(".power").write_text("AC Power")
+        self.path.with_suffix(".csv").write_text(
+            "ns,mhz,temp,thermal\n1000000000,900,66,0\n2000000000,920,65,0\n"
+        )
+        (window,) = windows(self.path, 1)
+        self.assertEqual(window["frame"], [4, 4])
+        self.assertEqual(window["move"], [5])
+        self.assertEqual(window["press"], [])
+        self.path.with_suffix(".power").write_text("AC Power Battery Power")
+        with self.assertRaises(ValueError):
+            list(windows(self.path, 1))
+
     def test_duplicate_and_missing(self):
         self.display[2][3] = self.display[1][3]
         d = self.check_rows()
@@ -96,4 +112,22 @@ class MacLatency(unittest.TestCase):
         self.assertEqual(sum(a < 100 for _, a in events), 29900)
         self.assertEqual(
             [a for a, *_ in matrix("long")][-4:], ["metal", "vulkan", "vulkan", "metal"]
+        )
+
+
+class MatchedTrials(unittest.TestCase):
+    def test_frequency_and_thermal_gates_without_reuse(self):
+        from mac_frequency import match
+
+        a = {"mhz": 1000, "state": 0, "temp": 65}
+        b = dict(a, mhz=1030)
+        self.assertEqual(list(match([[a, a], [b]])), [[a, b]])
+        for invalid in (dict(b, mhz=1031), dict(b, temp=69), dict(b, state=1)):
+            self.assertFalse(list(match([[a], [invalid]])))
+        self.assertFalse(list(match([[a], [b], [dict(a, mhz=990)]])))
+
+    def test_backend_order(self):
+        self.assertEqual(
+            list(matrix("matched")),
+            [(api, 4, 600, 250, 0) for api in ("metal", "vulkan", "vulkan", "metal")],
         )

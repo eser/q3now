@@ -12,6 +12,7 @@ static struct {
 	int action;
 } replay[100000];
 static unsigned count;
+static wired_tick_t stages[500000][7], cpu_start, cpu_cost;
 static wired_tick_t start, refill;
 static SDL_Thread *producer;
 static int stop;
@@ -60,6 +61,10 @@ static void wired_finish_probe(void) {
 	if (!out) return;
 	fwrite(frames,sizeof frames[0],used,out);
 	fclose(out);
+	out = fopen("stages.bin","wb");
+	if (!out) return;
+	fwrite(stages,sizeof stages[0],used,out);
+	fclose(out);
 	out = fopen("events.txt","w");
 	if (!out) return;
 	fprintf(out,"%llu %d %u\n",start,failed,count);
@@ -91,6 +96,9 @@ static void wired_trial(wired_ral_frame_t *f, int focused) {
 	const usercmd_t *cmd = &clientActiveApp->cl.cmds[clientActiveApp->cl.cmdNumber & CMD_MASK];
 	wired_tick_t row[] = {f->id, a, s, b, motion, press, f->commandNs, f->submitNs,
 		f->presentNs, focused, f->limiterNs, f->inputNs, f->backlog+1, cmd->buttons, cmd->weapon, cmd->angles[1]};
+	wired_tick_t stage[] = {f->id, f->slotBeginNs, f->slotEndNs, f->acquireBeginNs,
+		f->acquireEndNs, f->renderNs, cpu_cost};
+	memcpy(stages[used],stage,sizeof stage);
 	memcpy(frames[used++],row,sizeof row);
 	motion = press = 0;
 	// Keep the same weapon for the entire replay without blocking +attack.

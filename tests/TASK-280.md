@@ -1,5 +1,14 @@
 # TASK-280 · Input and presentation latency
 
+## macOS stall follow-up · December 21, 2026
+
+[AC ABBA and stall breakdown](TASK-280-macos-stalls.md) shows 106 matched
+sensor intervals per arm at 446–450 MHz. Neither backend met 250 FPS
+or sub-6 ms mean and P99. Slot reuse dominated the worst MoltenVK
+interval in both ten-minute runs. The original 122.814 ms event remains
+unattributed. Keep the four controls and the Windows regression handoff
+below. Windows validation runs on the separate device.
+
 ## macOS SDL replay
 
 December 20–21, 2026. **The 250 FPS and sub-6 ms gate failed.** Keep

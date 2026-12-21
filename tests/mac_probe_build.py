@@ -21,6 +21,16 @@ def instrument(name, src):
     if name == "cl_main.c":
         src = edit(
             src,
+            "activeFrame->commandNs = Sys_NanoTime();",
+            "activeFrame->commandNs = Sys_NanoTime(); cpu_start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID); cpu_cost = 0;",
+        )
+        src = edit(
+            src,
+            "f->submitNs = Sys_NanoTime();",
+            "{ f->submitNs = Sys_NanoTime(); cpu_cost = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - cpu_start; }",
+        )
+        src = edit(
+            src,
             "static wired_ral_frame_t *activeFrame;",
             '#include "mac_replay.h"\nstatic wired_ral_frame_t *activeFrame;',
         )
@@ -62,6 +72,11 @@ def instrument(name, src):
             "wired_received(e.button.which,e.button.timestamp); if ( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button",
         )
     if name == "ral_metal_module.mm":
+        src = edit(
+            src,
+            "timing && ri.FrameStage ? wired_metal_trace_acquire",
+            "ri.FrameStage ? wired_metal_trace_acquire",
+        )
         return edit(
             src,
             "refimport_t ri;",
@@ -94,6 +109,33 @@ def instrument(name, src):
                     if ( drawable.presentedTime > 0 )""",
         )
     if name == "vk.c":
+        src = edit(
+            src,
+            "static void vk_gpu_ts_frame_begin( void )\n{",
+            """static uint64_t wired_query_frame[NUM_COMMAND_BUFFERS];
+extern uint64_t wired_gpu_span[500000];
+static void vk_gpu_ts_frame_begin( void )
+{""",
+        )
+        src = edit(
+            src,
+            "sampleLanes = vk_gpu_ts_inflight[ slot ].count - 1;",
+            """sampleLanes = vk_gpu_ts_inflight[ slot ].count - 1;
+            uint64_t origin = wired_query_frame[slot];
+            if (origin && origin < 500000 && results[sampleLanes] > results[0])
+                wired_gpu_span[origin] = (uint64_t)((results[sampleLanes]-results[0]) * (double)vk.timestampPeriodNs);
+            wired_query_frame[slot] = 0;""",
+        )
+        src = edit(
+            src,
+            "if ( ri.FrameStage ) ri.FrameStage( 0, WIRED_FRAME_SUBMITTED );",
+            "if (ri.FrameStage) wired_query_frame[vk.cmd_index] = ri.FrameStage(0, WIRED_FRAME_SUBMITTED);",
+        )
+        src = edit(
+            src,
+            "const qboolean traceStages = ri.FrameStage && (vk_diag_attempt_active ||\n\t\t(r_gpuSpeeds && r_gpuSpeeds->integer));",
+            "const qboolean traceStages = ri.FrameStage != NULL;",
+        )
         src = edit(
             src,
             "if ( v == 0 && !glConfig.isFullscreen && vk.fboActive &&",

@@ -28,7 +28,7 @@ def actions(seconds, rates):
         yield offset + ms, {"move": dx, "down": 100, "up": 101}[kind]
 
 
-def run(folder, api, switches, seconds, cap, rates, async_mode):
+def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False):
     base = folder / "home/base"
     base.mkdir(parents=True)
     for name in ("materials", "pax01.sw3z"):
@@ -51,7 +51,7 @@ def run(folder, api, switches, seconds, cap, rates, async_mode):
         "s_volume": 0,
         "s_musicVolume": 0,
         "con_notifytime": 0,
-        "r_gpuSpeeds": 0,
+        "r_gpuSpeeds": 50000 if gpu_trace else 0,
     }
     config.update(
         zip(
@@ -133,7 +133,12 @@ def run(folder, api, switches, seconds, cap, rates, async_mode):
 
 
 def matrix(phase):
-    if phase == "long":
+    if phase in ("spike", "gpu"):
+        yield "vulkan", 4, 90, 0, 0
+    elif phase == "matched":
+        for api in APIS + APIS[::-1]:
+            yield api, 4, 600, 250, 0
+    elif phase == "long":
         for api in APIS:
             for i in (3, 4, 4, 3):
                 yield api, i, 600, 250, 0
@@ -156,40 +161,71 @@ def matrix(phase):
 
 if __name__ == "__main__":
     if sys.argv[1] == "one":
-        _, _, folder, api, flags, seconds, cap, rates, mode = sys.argv
-        run(Path(folder), api, flags, int(seconds), int(cap), int(rates), int(mode))
+        _, _, folder, api, flags, seconds, cap, rates, mode, trace = sys.argv
+        run(
+            Path(folder),
+            api,
+            flags,
+            int(seconds),
+            int(cap),
+            int(rates),
+            int(mode),
+            int(trace),
+        )
     else:
         from mac_results import report
 
         phase, label = sys.argv[1:]
         if not label or Path(label).name != label or label == "..":
             raise ValueError("Use a new run name under task280")
+        first = int(os.getenv("WIRED_TEST_FIRST", "0"))
+        if first and (phase != "matched" or not 0 < first < 4):
+            raise ValueError("Resume only a matched ABBA run")
         for n, (api, i, seconds, cap, rates) in enumerate(matrix(phase)):
+            if n < first:
+                continue
             path = BIN / label / f"{n:02}-{api}-{POLICY[i]}-{cap}"
             if (path / "summary.json").exists():
                 raise FileExistsError("Use a fresh run label to avoid mixing builds")
             path.parent.mkdir(exist_ok=True)
             print(path, flush=True)
-            run_on_ac(
-                [
-                    sys.executable,
-                    "-B",
-                    __file__,
-                    "one",
-                    str(path),
-                    api,
-                    POLICY[i],
-                    str(seconds),
-                    str(cap),
-                    str(rates),
-                    str(
-                        {"queue": 2, "images": -1}.get(sys.argv[1], 0)
-                        if n in (1, 2)
-                        else 0
-                    ),
-                ],
-                path.with_suffix(".power"),
-            )
+            sensor = os.getenv("WIRED_TEST_SENSOR")
+            monitor = None
+            if sensor:
+                with path.with_suffix(".csv").open("w") as out:
+                    monitor = subprocess.Popen(
+                        [sensor, str(seconds + 60)],
+                        stdout=out,
+                        stderr=subprocess.DEVNULL,
+                    )
+            try:
+                run_on_ac(
+                    [
+                        sys.executable,
+                        "-B",
+                        __file__,
+                        "one",
+                        str(path),
+                        api,
+                        POLICY[i],
+                        str(seconds),
+                        str(cap),
+                        str(rates),
+                        str(
+                            {"queue": 2, "images": -1}.get(phase, 0)
+                            if n in (1, 2)
+                            else 0
+                        ),
+                        str(int(phase == "gpu")),
+                    ],
+                    path.with_suffix(".power"),
+                )
+            finally:
+                if monitor:
+                    monitor.terminate()
+                    monitor.wait()
+            if monitor and not path.with_suffix(".csv").stat().st_size:
+                raise RuntimeError("Missing sensor data")
             result = report(path, seconds)
             print(result, flush=True)
             if (

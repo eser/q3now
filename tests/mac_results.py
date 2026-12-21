@@ -28,7 +28,7 @@ def stats(values):
     )
 
 
-def report(path, seconds):
+def report(path, seconds, samples=None):
     lines = (path / "events.txt").read_text().splitlines()
     start, failed, count = map(int, lines[0].split())
     end = start + seconds * 10**9
@@ -165,6 +165,8 @@ def report(path, seconds):
                 latency = valid[ids[0]] - stamp - shift
                 if latency < 0:
                     raise ValueError("Display before input")
+                if samples is not None and name in ("move", "press"):
+                    samples[ids[0], name] = latency / 1e6
                 matched.append((offset // 60000000000, latency / 1e6))
         result[name] = dict(
             stats([v for _, v in matched]),
