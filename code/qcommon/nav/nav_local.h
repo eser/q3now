@@ -603,8 +603,12 @@ void     Nav_RegistryAudit( const char *mapname );
 /* Returns opaque mesh handle (dtNavMesh*) on hit, NULL on miss/error. */
 void    *Nav_Cache_Load( const char *mapName, int bspChecksum );
 
-/* Serialise mesh to disk.  Logs S_COLOR_YELLOW warning on write failure. */
-void     Nav_Cache_Save( const char *mapName, int bspChecksum, const void *mesh );
+/* Snapshot private tile data before reconnecting runtime links. Only Save
+ * touches the engine filesystem. Both Save and Discard consume the snapshot. */
+typedef struct navCacheSnapshot_s navCacheSnapshot_t;
+navCacheSnapshot_t *wired_nav_cache_snapshot( const void *mesh );
+void     wired_nav_cache_discard( navCacheSnapshot_t *snapshot );
+void     Nav_Cache_Save( const char *mapName, int bspChecksum, navCacheSnapshot_t *snapshot );
 
 /* 32-bit FNV-1a hash of build parameters used in the cache key. */
 unsigned int Nav_Cache_ParamHash( void );

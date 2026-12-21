@@ -30,6 +30,7 @@ Level-scoped: Nav_UnloadMap tears everything down.
 
 #include <string.h>
 #include <math.h>
+#include <atomic>
 
 extern "C" {
 #include "../q_shared.h"
@@ -539,13 +540,6 @@ static dtNavMesh *Nav_Build_Internal( const navGeom_t *geom, const navOmcInput_t
         return NULL;
     }
 
-    /* Note: the off-mesh-connection endpoint reconnect (reconnectUnlinkedOffMeshStarts)
-     * AND the split-floor gap-bridge reconnect (reconnectSplitFloorSeams) are applied
-     * in Nav_FinishReady, not here — Detour rebuilds a tile's links from poly->neis on
-     * every addTile (including cache load), so a build-time-only pass would be dropped
-     * on reload (a hatch-descent OMC's deep END would dangle after a cache round-trip:
-     * omcFail mech > 0).  Running BOTH reconnects at finalize keeps them durable. */
-
     Com_Log( SEV_DEBUG, LOG_CH(ch_nav), "NAV: navmesh built -- %d bytes, %d OMCs (%d drop)\n",
                  navDataSize, omcArrs.count, omcArrs.count - (omc ? omc->count : 0) );
     return mesh;
@@ -661,8 +655,28 @@ typedef enum {
     NAV_BAKE_DONE
 } navBakeState_t;
 
+struct navReconnectStats_t {
+    int endpoints;
+    int seams;
+};
+
+/* Detour rebuilds links on every addTile, including cache loads. Run both
+ * passes in order on the private mesh before publishing it. The seam scan
+ * compares pairs of boundary edges and can take an entire server tick or more. */
+static navReconnectStats_t wired_nav_reconnect( dtNavMesh *mesh )
+{
+    navReconnectStats_t stats;
+    stats.endpoints = mesh->reconnectUnlinkedOffMeshStarts(
+        NAV_OMC_SNAP_HORIZ, NAV_OMC_SNAP_VERT, NAV_OMC_APPROACH_HORIZ );
+    stats.seams = mesh->reconnectSplitFloorSeams(
+        NAV_SEAM_MAX_STEP, NAV_SEAM_MIN_OVERLAP, NAV_SEAM_MAX_GAP );
+    return stats;
+}
+
 static struct {
-    volatile navBakeState_t state;
+    std::atomic<navBakeState_t> state{ NAV_BAKE_IDLE };
+    navCacheSnapshot_t *snapshot;
+    navReconnectStats_t reconnect;
     sysThread_t   *thread;
     navGeom_t      geom;              /* heap-owned copy (Z_Malloc) for the worker */
     navOmcInput_t  omc;               /* value struct, copied alongside geom */
@@ -687,6 +701,11 @@ static void Nav_BakeWorker( void *arg )
     Nav_OMC_BuildWaterEdge( &navBake.geom, &navBake.omc );
 
     dtNavMesh *mesh = Nav_Build_Internal( &navBake.geom, &navBake.omc );
+    if ( mesh ) {
+        if ( navBake.checksum != 0 )
+            navBake.snapshot = wired_nav_cache_snapshot( mesh );
+        navBake.reconnect = wired_nav_reconnect( mesh );
+    }
     navBake.result = mesh;
     navBake.ok     = mesh ? qtrue : qfalse;
     /* Publish the result last: Nav_Frame only reads result/ok after seeing DONE. */
@@ -702,6 +721,8 @@ static void Nav_JoinBake( void )
         Sys_JoinThread( navBake.thread );
         navBake.thread = NULL;
     }
+    wired_nav_cache_discard( navBake.snapshot );
+    navBake.snapshot = NULL;
     if ( navBake.result ) {
         dtFreeNavMesh( navBake.result );
         navBake.result = NULL;
@@ -786,12 +807,12 @@ static qboolean Nav_BakeBegin( const char *mapname, int checksum )
     nav.buildMs   = Sys_Milliseconds() - t0;
     nav.fromCache = qfalse;
     if ( nav.mesh && checksum != 0 )
-        Nav_Cache_Save( mapname, checksum, nav.mesh );
+        Nav_Cache_Save( mapname, checksum, wired_nav_cache_snapshot( nav.mesh ) );
     return qfalse;
 }
 
 /* Finalize the mesh on the main thread once query_init has run. */
-static void Nav_FinishReady( void );
+static void Nav_FinishReady( const navReconnectStats_t *prepared );
 static int  Nav_FinalizeOmcStandability( void );          /* post-bake OMC-endpoint standability pass  (defined near nav_validate) */
 static int  Nav_FinalizeGroundPolyStandability( void );   /* post-bake ground-poly standability pass    (defined near nav_validate) */
 static void NavVal_ResetMoverCache( void );               /* drop the standability probe's at-rest mover handles (per-map) */
@@ -830,11 +851,12 @@ void Nav_Frame( void )
     nav.fromCache = qfalse;
 
     if ( checksum != 0 )
-        Nav_Cache_Save( navBake.mapname, checksum, nav.mesh );
+        Nav_Cache_Save( navBake.mapname, checksum, navBake.snapshot );
+    navBake.snapshot = NULL;
 
     /* Same main-thread finalization as the synchronous path (query init +
      * door tag + ready flip). nav.mapname already holds this map. */
-    Nav_FinishReady();
+    Nav_FinishReady( &navBake.reconnect );
 }
 
 void Nav_LoadMap( const char *mapname )
@@ -871,7 +893,7 @@ void Nav_LoadMap( const char *mapname )
         return;   /* inline build failed or no geometry */
 
 query_init:
-    Nav_FinishReady();
+    Nav_FinishReady( NULL );
 }
 
 /*
@@ -958,7 +980,7 @@ static void Nav_BuildTraversalTable( void )
     }
 }
 
-static void Nav_FinishReady( void )
+static void Nav_FinishReady( const navReconnectStats_t *prepared )
 {
     nav.query = dtAllocNavMeshQuery();
     if ( !nav.query ) {
@@ -972,39 +994,18 @@ static void Nav_FinishReady( void )
         Nav_Impl_FreeMesh( nav.mesh );  nav.mesh  = NULL; return;
     }
 
-    /* Off-mesh-connection endpoint reconnect (second-chance bind for an OMC endpoint
-     * that failed the standard baseOffMeshLinks bind — a func_plat boarding point or a
-     * hatch-descent landing resting offset from the surrounding walkable floor, and the
-     * per-endpoint END-rescue for a bound-START/unbound-END connection).  Applied HERE,
-     * not only at bake time, because Detour rebuilds a tile's link list from poly->neis
-     * on every addTile (cache load included), which drops any post-bake links; a
-     * build-time-only pass would leave the endpoint dangling after a cache round-trip
-     * (omcFail mech > 0).  Idempotent: a no-op for endpoints already bound. */
-    {
-        int reconnected = ((dtNavMesh *)nav.mesh)->reconnectUnlinkedOffMeshStarts(
-            NAV_OMC_SNAP_HORIZ, NAV_OMC_SNAP_VERT, NAV_OMC_APPROACH_HORIZ );
-        if ( reconnected > 0 )
-            Com_Log( SEV_DEBUG, LOG_CH(ch_nav),
-                     "NAV: reconnected %d unlinked off-mesh endpoint(s) (snap %.0f/%.0f, approach %.0f)\n",
-                     reconnected, (double)NAV_OMC_SNAP_HORIZ, (double)NAV_OMC_SNAP_VERT,
-                     (double)NAV_OMC_APPROACH_HORIZ );
-    }
-
-    /* Split-floor gap-bridge reconnect (see Nav_Build_Internal for the mechanism).
-     * Applied here — not only at bake time — because Detour rebuilds a tile's link
-     * list from poly->neis on every addTile (cache load included), which drops any
-     * post-bake links; re-running the bridge each load keeps it durable across the
-     * disk cache.  Idempotent: it links only currently-different large components,
-     * so a second pass on an already-bridged mesh is a no-op. */
-    {
-        int seams = ((dtNavMesh *)nav.mesh)->reconnectSplitFloorSeams(
-            NAV_SEAM_MAX_STEP, NAV_SEAM_MIN_OVERLAP, NAV_SEAM_MAX_GAP );
-        if ( seams > 0 )
-            Com_Log( SEV_DEBUG, LOG_CH(ch_nav),
-                     "NAV: bridged %d split-floor gap seam(s) (maxStep %.0f, minOverlap %.0f, maxGap %.0f)\n",
-                     seams, (double)NAV_SEAM_MAX_STEP, (double)NAV_SEAM_MIN_OVERLAP,
-                     (double)NAV_SEAM_MAX_GAP );
-    }
+    /* Cache hits and synchronous fallback builds have no worker. */
+    const navReconnectStats_t stats = prepared ? *prepared : wired_nav_reconnect( (dtNavMesh *)nav.mesh );
+    if ( stats.endpoints > 0 )
+        Com_Log( SEV_DEBUG, LOG_CH(ch_nav),
+                 "NAV: reconnected %d unlinked off-mesh endpoint(s) (snap %.0f/%.0f, approach %.0f)\n",
+                 stats.endpoints, (double)NAV_OMC_SNAP_HORIZ, (double)NAV_OMC_SNAP_VERT,
+                 (double)NAV_OMC_APPROACH_HORIZ );
+    if ( stats.seams > 0 )
+        Com_Log( SEV_DEBUG, LOG_CH(ch_nav),
+                 "NAV: bridged %d split-floor gap seam(s) (maxStep %.0f, minOverlap %.0f, maxGap %.0f)\n",
+                 stats.seams, (double)NAV_SEAM_MAX_STEP, (double)NAV_SEAM_MIN_OVERLAP,
+                 (double)NAV_SEAM_MAX_GAP );
 
     /* (The old jump-gap OMC endpoint finalize retired with the physics producers:
      * the unified generator already validates each link's endpoints against the

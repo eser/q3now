@@ -37,6 +37,8 @@ LOG_DECLARE_CHANNEL( ch_nav, "nav" );
 
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <limits.h>
 
 /* -------------------------------------------------------------------------
    File format constants
@@ -259,28 +261,61 @@ void *Nav_Cache_Load( const char *mapName, int bspChecksum )
    (disk-full or permissions); map continues to work without cache.
    ------------------------------------------------------------------------- */
 
-void Nav_Cache_Save( const char *mapName, int bspChecksum, const void *mesh )
+struct navCacheSnapshot_s {
+    int numTiles;
+    int size;
+    unsigned char records[];
+};
+
+navCacheSnapshot_t *wired_nav_cache_snapshot( const void *mesh )
 {
-    if ( !mesh ) return;
-
-    /* Count non-empty tiles */
-    int numTiles = 0;
+    if ( !mesh ) return NULL;
     int maxTiles = Nav_Impl_GetMaxTiles( mesh );
-    int i;
-    for ( i = 0; i < maxTiles; i++ ) {
-        unsigned int lo = 0, hi = 0;
-        int dataSize = 0;
-        const unsigned char *data = NULL;
+    int size = 0;
+    for ( int i = 0; i < maxTiles; i++ ) {
+        unsigned int lo, hi;
+        int dataSize;
+        const unsigned char *data;
         Nav_Impl_GetTileData( mesh, i, &lo, &hi, &dataSize, &data );
-        if ( dataSize > 0 && data ) numTiles++;
+        if ( dataSize <= 0 || !data ) continue;
+        if ( dataSize > INT_MAX - size - (int)sizeof(navTileRecord_t) ) return NULL;
+        size += (int)sizeof(navTileRecord_t) + dataSize;
     }
-    if ( numTiles == 0 ) return;
+    if ( !size ) return NULL;
+    navCacheSnapshot_t *snapshot = malloc( sizeof(*snapshot) + size );
+    if ( !snapshot ) return NULL;
+    snapshot->size = size;
+    snapshot->numTiles = 0;
+    unsigned char *dst = snapshot->records;
+    for ( int i = 0; i < maxTiles; i++ ) {
+        navTileRecord_t rec;
+        const unsigned char *data;
+        Nav_Impl_GetTileData( mesh, i, &rec.tileRefLo, &rec.tileRefHi, &rec.dataSize, &data );
+        if ( rec.dataSize <= 0 || !data ) continue;
+        memcpy( dst, &rec, sizeof(rec) );
+        dst += sizeof(rec);
+        memcpy( dst, data, rec.dataSize );
+        dst += rec.dataSize;
+        snapshot->numTiles++;
+    }
+    return snapshot;
+}
 
+void wired_nav_cache_discard( navCacheSnapshot_t *snapshot )
+{
+    free( snapshot );
+}
+
+void Nav_Cache_Save( const char *mapName, int bspChecksum, navCacheSnapshot_t *snapshot )
+{
+    if ( !snapshot ) return;
+    int numTiles = snapshot->numTiles;
     char path[256];
     buildCachePath( mapName, path, sizeof(path) );
 
     fileHandle_t fh = 0;
     if ( FS_FOpenFileByMode( path, &fh, FS_WRITE ) < 0 || !fh ) {
+        free( snapshot );
         COM_WARN( LOG_CH(ch_nav), "[NAV] cache write failed for %s\n", mapName );
         return;
     }
@@ -293,21 +328,8 @@ void Nav_Cache_Save( const char *mapName, int bspChecksum, const void *mesh )
     hdr.numTiles    = numTiles;
     FS_Write( &hdr, (int)sizeof(hdr), fh );
 
-    for ( i = 0; i < maxTiles; i++ ) {
-        unsigned int lo = 0, hi = 0;
-        int dataSize = 0;
-        const unsigned char *data = NULL;
-        Nav_Impl_GetTileData( mesh, i, &lo, &hi, &dataSize, &data );
-        if ( dataSize <= 0 || !data ) continue;
-
-        navTileRecord_t rec;
-        rec.tileRefLo = lo;
-        rec.tileRefHi = hi;
-        rec.dataSize  = dataSize;
-        FS_Write( &rec,  (int)sizeof(rec), fh );
-        FS_Write( data, dataSize, fh );
-    }
-
+    FS_Write( snapshot->records, snapshot->size, fh );
+    free( snapshot );
     FS_FCloseFile( fh );
     Com_Log( SEV_DEBUG, LOG_CH(ch_nav), "NAV: saved navmesh to cache %s (%d tile(s))\n", path, numTiles );
 }
