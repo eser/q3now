@@ -24,6 +24,14 @@ class Evidence(unittest.TestCase):
             self.assertEqual((row['swap_ms'], row['join_ms']), (6, 4.3))
             self.assertEqual(row['scheduler']['off_cpu_ms'], 4)
             self.assertEqual(row['scheduler']['observed_ready_ms'], 1)
+            self.assertIsNone(row['scheduler']['last_present_complete_to_ready_us'])
+            sidecar = log.with_suffix('.swap-7.csv')
+            with sidecar.open('a') as f:
+                f.write('109,present_complete\n119,present_complete\n138,present_complete\n141,present_complete\n')
+            row = swap_stalls(text, log)[7]['slowest'][0]
+            self.assertEqual(row['scheduler']['last_present_complete_to_ready_us'], 200)
+            self.assertEqual(row['scheduler']['present_completion_interval_ms'], 1.9)
+            self.assertEqual(row['scheduler']['off_cpu_ms'], 4)
             with self.assertRaises(ValueError):
                 swap_stalls(text.replace('hz=10000', 'hz=0'), log)
 

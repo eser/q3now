@@ -51,9 +51,12 @@ def attach_presents(hitches, start, hz, requests, delays, gpu):
 def attach_scheduler(hitches, path, hz):
     """Intersect observed switch-out/in spans with each incident. Unknown stays null."""
     import csv
+    from bisect import bisect_right
     with path.open(newline='') as f:
         events = sorted((int(r['qpc']), r['event']) for r in csv.DictReader(f))
-    if not events or not any(kind == 'in' for _, kind in events):
+    completed = [tick for tick, kind in events if kind == 'present_complete']
+    events = [(tick, kind) for tick, kind in events if kind != 'present_complete']
+    if not any(kind == 'in' for _, kind in events):
         raise ValueError('No thread scheduling evidence')
     spans = []
     left = ready = None
@@ -71,16 +74,30 @@ def attach_scheduler(hitches, path, hz):
             event['scheduler'] = None
             continue
         off, runnable = 0, None
+        longest, gap, interval = 0, None, None
         for left, ready, right in spans:
             overlap = min(b, right) - max(a, left)
             if overlap > 0:
                 off += overlap
+                # Correlate only the longest deschedule. A nearby packet
+                # completion is timing evidence, not proof of a dependency.
+                if overlap > longest:
+                    longest, gap, interval = overlap, None, None
+                    if ready is not None and a <= ready < b:
+                        i = bisect_right(completed, ready)
+                        if i and completed[i-1] >= max(a, left):
+                            gap = (ready - completed[i-1])*1e6/hz
+                            if i >= 2:
+                                interval = (completed[i-1] - completed[i-2])*1000/hz
                 if ready is not None:
                     runnable = (runnable or 0) + max(0, min(b, right) - max(a, ready))
         event['scheduler'] = dict(off_cpu_ms=off*1000/hz,
                                   observed_ready_ms=None if runnable is None else runnable*1000/hz,
                                   **{k: sum(a <= t < b and kind == k for t, kind in events)
                                      for k in ('hard_fault', 'disk_read', 'disk_write')})
+        if 'swap_ms' in event:
+            event['scheduler']['last_present_complete_to_ready_us'] = gap
+            event['scheduler']['present_completion_interval_ms'] = interval
 
 
 def swap_stalls(text, log):

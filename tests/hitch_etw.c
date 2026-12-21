@@ -20,11 +20,41 @@ static const GUID threads = {0x3d6fa8d1,0xfe05,0x11d0,{0x9d,0xda,0,0xc0,0x4f,0xd
 static const GUID faults  = {0x3d6fa8d3,0xfe05,0x11d0,{0x9d,0xda,0,0xc0,0x4f,0xd7,0xba,0x7c}};
 static const GUID disk    = {0x3d6fa8d4,0xfe05,0x11d0,{0x9d,0xda,0,0xc0,0x4f,0xd7,0xba,0x7c}};
 
-static DWORD wired_payload_tid( EVENT_RECORD *r, unsigned offset ) {
+static DWORD wired_payload_u32( EVENT_RECORD *r, unsigned offset ) {
 	DWORD id = 0;
 	if ( r->UserDataLength >= offset + sizeof(id) )
 		memcpy( &id, (const char *)r->UserData + offset, sizeof(id) );
 	return id;
+}
+
+/* GPUView-Present, DxgKrnl QueuePacket Start/Stop v1. Completions can
+ * arrive on a kernel thread. Match only this worker's submissions and
+ * never export kernel addresses. A collision drops evidence. */
+static const GUID dxg = {0x802ec45a,0x1e99,0x4b83,{0x99,0x20,0x87,0xc9,0x82,0x77,0xba,0x9d}};
+static int wired_present_complete( EVENT_RECORD *r, unsigned ptr ) {
+	static struct packet { ULONGLONG context, address; DWORD sequence; } pending[256];
+	const EVENT_HEADER *h = &r->EventHeader;
+	const unsigned id = h->EventDescriptor.Id;
+	if ( h->EventDescriptor.Version != 1 || (id != 178 && id != 180) ) return 0;
+	const unsigned offset = id == 178 ? 2 * ptr + 28 : ptr + 16;
+	if ( r->UserDataLength < offset + ptr ) return 0;
+	ULONGLONG context = 0, address = 0;
+	memcpy( &context, r->UserData, ptr );
+	memcpy( &address, (const char *)r->UserData + offset, ptr );
+	if ( !address || !context ) return 0;
+	DWORD sequence = wired_payload_u32( r, ptr + 4 );
+	struct packet *p = &pending[sequence % 256];
+	if ( id == 178 ) {
+		if ( h->ThreadId == tid && wired_payload_u32( r, ptr + 24 ) ) {
+			p->context = context;
+			p->address = address;
+			p->sequence = sequence;
+		}
+		return 0;
+	}
+	if ( p->address != address || p->context != context || p->sequence != sequence ) return 0;
+	p->address = 0;
+	return !wired_payload_u32( r, ptr + 8 ) && !wired_payload_u32( r, ptr + 12 );
 }
 
 static void WINAPI wired_kernel_event( EVENT_RECORD *r ) {
@@ -32,16 +62,18 @@ static void WINAPI wired_kernel_event( EVENT_RECORD *r ) {
 	const unsigned op = h->EventDescriptor.Opcode;
 	const unsigned ptr = h->Flags & EVENT_HEADER_FLAG_32_BIT_HEADER ? 4 : 8;
 	const char *kind = NULL;
-	if ( IsEqualGUID( &h->ProviderId, &threads ) ) {
+	if ( IsEqualGUID( &h->ProviderId, &dxg ) ) {
+		if ( wired_present_complete( r, ptr ) ) kind = "present_complete";
+	} else if ( IsEqualGUID( &h->ProviderId, &threads ) ) {
 		if ( op == 36 ) {
-			if ( wired_payload_tid( r, 0 ) == tid ) kind = "in";
-			else if ( wired_payload_tid( r, 4 ) == tid ) kind = "out";
-		} else if ( op == 50 && wired_payload_tid( r, 0 ) == tid ) kind = "ready";
+			if ( wired_payload_u32( r, 0 ) == tid ) kind = "in";
+			else if ( wired_payload_u32( r, 4 ) == tid ) kind = "out";
+		} else if ( op == 50 && wired_payload_u32( r, 0 ) == tid ) kind = "ready";
 	} else if ( op == 32 && IsEqualGUID( &h->ProviderId, &faults ) &&
-				wired_payload_tid( r, 16 + 2 * ptr ) == tid ) {
+				wired_payload_u32( r, 16 + 2 * ptr ) == tid ) {
 		kind = "hard_fault";
 	} else if ( (op == 10 || op == 11) && IsEqualGUID( &h->ProviderId, &disk ) &&
-				wired_payload_tid( r, 32 + 2 * ptr ) == tid ) {
+				wired_payload_u32( r, 32 + 2 * ptr ) == tid ) {
 		kind = op == 10 ? "disk_read" : "disk_write";
 	}
 	if ( kind ) printf( "%lld,%s\n", (long long)h->TimeStamp.QuadPart, kind );

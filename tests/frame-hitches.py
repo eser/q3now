@@ -13,6 +13,12 @@ this script, e.g. for run.log and tid 1234:
 
 Use the matching trace from the same run. A missing sidecar leaves scheduler
 timings unknown. The worker's swap overlaps the main thread's join.
+last_present_complete_to_ready_us measures the gap from the last completed
+DxgKrnl present packet submitted by the worker during or before the stall
+to ReadyThread, counting only completions during the longest deschedule.
+present_completion_interval_ms spans the previous two observed worker packet
+completions up to that wake. These timings do not measure display latency
+or establish causality. Missing evidence stays null.
 """
 import argparse
 import json
