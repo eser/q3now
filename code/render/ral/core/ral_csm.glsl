@@ -36,7 +36,9 @@ float wired_csm_pcf(float worldDepth, float d00, float d10, float d01, float d11
     // Both model layers are sparse. When no tap can occlude the receiver,
     // all four comparisons reduce to the same world-only factor.
     float z = receiver - bias;
-    if (d00 >= z && d10 >= z && d01 >= z && d11 >= z)
+    // Depth attachments contain finite normalized values. Reduce the four
+    // taps before branching so sparse tiles need one receiver comparison.
+    if (min(min(d00, d10), min(d01, d11)) >= z)
         return worldDepth < z ? 0.88 : 1.0;
     float a = wired_csm_factor(worldDepth, d00, receiver, bias);
     float b = wired_csm_factor(worldDepth, d10, receiver, bias);

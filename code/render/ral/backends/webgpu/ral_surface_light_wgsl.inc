@@ -319,7 +319,7 @@
 "    var face: f32;\n" \
 "    var uv_1: vec2<f32>;\n" \
 "    var receiver: f32;\n" \
-"    var phi_916_: bool;\n" \
+"    var phi_910_: bool;\n" \
 "\n" \
 "    let _e154 = (*delta_1);\n" \
 "    a_1 = abs(_e154);\n" \
@@ -331,13 +331,13 @@
 "    let _e165 = a_1[0u];\n" \
 "    let _e167 = a_1[1u];\n" \
 "    let _e168 = (_e165 >= _e167);\n" \
-"    phi_916_ = _e168;\n" \
+"    phi_910_ = _e168;\n" \
 "    if _e168 {\n" \
 "        let _e170 = a_1[0u];\n" \
 "        let _e172 = a_1[2u];\n" \
-"        phi_916_ = (_e170 >= _e172);\n" \
+"        phi_910_ = (_e170 >= _e172);\n" \
 "    }\n" \
-"    let _e175 = phi_916_;\n" \
+"    let _e175 = phi_910_;\n" \
 "    if _e175 {\n" \
 "        let _e177 = (*delta_1)[0u];\n" \
 "        face = select(0f, 1f, (_e177 < 0f));\n" \
@@ -459,103 +459,100 @@
 "    let _e183 = (*bias_2);\n" \
 "    z_2 = (_e182 - _e183);\n" \
 "    let _e185 = (*d00_);\n" \
-"    let _e186 = z_2;\n" \
-"    let _e188 = (*d10_);\n" \
-"    let _e189 = z_2;\n" \
-"    let _e192 = (*d01_);\n" \
-"    let _e193 = z_2;\n" \
-"    let _e196 = (*d11_);\n" \
-"    let _e197 = z_2;\n" \
-"    if ((((_e185 >= _e186) && (_e188 >= _e189)) && (_e192 >= _e193)) && (_e196 >= _e197)) {\n" \
-"        let _e200 = (*worldDepth_2);\n" \
-"        let _e201 = z_2;\n" \
-"        return select(1f, 0.88f, (_e200 < _e201));\n" \
+"    let _e186 = (*d10_);\n" \
+"    let _e188 = (*d01_);\n" \
+"    let _e189 = (*d11_);\n" \
+"    let _e192 = z_2;\n" \
+"    if (min(min(_e185, _e186), min(_e188, _e189)) >= _e192) {\n" \
+"        let _e194 = (*worldDepth_2);\n" \
+"        let _e195 = z_2;\n" \
+"        return select(1f, 0.88f, (_e194 < _e195));\n" \
 "    }\n" \
-"    let _e204 = (*worldDepth_2);\n" \
-"    param_9 = _e204;\n" \
-"    let _e205 = (*d00_);\n" \
-"    param_10 = _e205;\n" \
-"    let _e206 = (*receiver_3);\n" \
-"    param_11 = _e206;\n" \
-"    let _e207 = (*bias_2);\n" \
-"    param_12 = _e207;\n" \
-"    let _e208 = wired_csm_factor((&param_9), (&param_10), (&param_11), (&param_12));\n" \
-"    a_2 = _e208;\n" \
-"    let _e209 = (*worldDepth_2);\n" \
-"    param_13 = _e209;\n" \
-"    let _e210 = (*d10_);\n" \
-"    param_14 = _e210;\n" \
-"    let _e211 = (*receiver_3);\n" \
-"    param_15 = _e211;\n" \
-"    let _e212 = (*bias_2);\n" \
-"    param_16 = _e212;\n" \
-"    let _e213 = wired_csm_factor((&param_13), (&param_14), (&param_15), (&param_16));\n" \
-"    b_1 = _e213;\n" \
-"    let _e214 = (*worldDepth_2);\n" \
-"    param_17 = _e214;\n" \
-"    let _e215 = (*d01_);\n" \
-"    param_18 = _e215;\n" \
-"    let _e216 = (*receiver_3);\n" \
-"    param_19 = _e216;\n" \
-"    let _e217 = (*bias_2);\n" \
-"    param_20 = _e217;\n" \
-"    let _e218 = wired_csm_factor((&param_17), (&param_18), (&param_19), (&param_20));\n" \
-"    c = _e218;\n" \
-"    let _e219 = (*worldDepth_2);\n" \
-"    param_21 = _e219;\n" \
-"    let _e220 = (*d11_);\n" \
-"    param_22 = _e220;\n" \
-"    let _e221 = (*receiver_3);\n" \
-"    param_23 = _e221;\n" \
-"    let _e222 = (*bias_2);\n" \
-"    param_24 = _e222;\n" \
-"    let _e223 = wired_csm_factor((&param_21), (&param_22), (&param_23), (&param_24));\n" \
-"    d_1 = _e223;\n" \
-"    let _e224 = (*x);\n" \
-"    (*x) = smoothstep(0.25f, 0.75f, _e224);\n" \
-"    let _e226 = (*y);\n" \
-"    (*y) = smoothstep(0.25f, 0.75f, _e226);\n" \
-"    let _e228 = a_2;\n" \
-"    let _e229 = b_1;\n" \
-"    let _e230 = a_2;\n" \
-"    let _e232 = (*x);\n" \
-"    row0_ = (_e228 + ((_e229 - _e230) * _e232));\n" \
-"    let _e235 = c;\n" \
-"    let _e236 = d_1;\n" \
-"    let _e237 = c;\n" \
-"    let _e239 = (*x);\n" \
-"    row1_ = (_e235 + ((_e236 - _e237) * _e239));\n" \
-"    let _e242 = row0_;\n" \
-"    let _e243 = row1_;\n" \
-"    let _e244 = row0_;\n" \
-"    let _e246 = (*y);\n" \
-"    mean = (_e242 + ((_e243 - _e244) * _e246));\n" \
+"    let _e198 = (*worldDepth_2);\n" \
+"    param_9 = _e198;\n" \
+"    let _e199 = (*d00_);\n" \
+"    param_10 = _e199;\n" \
+"    let _e200 = (*receiver_3);\n" \
+"    param_11 = _e200;\n" \
+"    let _e201 = (*bias_2);\n" \
+"    param_12 = _e201;\n" \
+"    let _e202 = wired_csm_factor((&param_9), (&param_10), (&param_11), (&param_12));\n" \
+"    a_2 = _e202;\n" \
+"    let _e203 = (*worldDepth_2);\n" \
+"    param_13 = _e203;\n" \
+"    let _e204 = (*d10_);\n" \
+"    param_14 = _e204;\n" \
+"    let _e205 = (*receiver_3);\n" \
+"    param_15 = _e205;\n" \
+"    let _e206 = (*bias_2);\n" \
+"    param_16 = _e206;\n" \
+"    let _e207 = wired_csm_factor((&param_13), (&param_14), (&param_15), (&param_16));\n" \
+"    b_1 = _e207;\n" \
+"    let _e208 = (*worldDepth_2);\n" \
+"    param_17 = _e208;\n" \
+"    let _e209 = (*d01_);\n" \
+"    param_18 = _e209;\n" \
+"    let _e210 = (*receiver_3);\n" \
+"    param_19 = _e210;\n" \
+"    let _e211 = (*bias_2);\n" \
+"    param_20 = _e211;\n" \
+"    let _e212 = wired_csm_factor((&param_17), (&param_18), (&param_19), (&param_20));\n" \
+"    c = _e212;\n" \
+"    let _e213 = (*worldDepth_2);\n" \
+"    param_21 = _e213;\n" \
+"    let _e214 = (*d11_);\n" \
+"    param_22 = _e214;\n" \
+"    let _e215 = (*receiver_3);\n" \
+"    param_23 = _e215;\n" \
+"    let _e216 = (*bias_2);\n" \
+"    param_24 = _e216;\n" \
+"    let _e217 = wired_csm_factor((&param_21), (&param_22), (&param_23), (&param_24));\n" \
+"    d_1 = _e217;\n" \
+"    let _e218 = (*x);\n" \
+"    (*x) = smoothstep(0.25f, 0.75f, _e218);\n" \
+"    let _e220 = (*y);\n" \
+"    (*y) = smoothstep(0.25f, 0.75f, _e220);\n" \
+"    let _e222 = a_2;\n" \
+"    let _e223 = b_1;\n" \
+"    let _e224 = a_2;\n" \
+"    let _e226 = (*x);\n" \
+"    row0_ = (_e222 + ((_e223 - _e224) * _e226));\n" \
+"    let _e229 = c;\n" \
+"    let _e230 = d_1;\n" \
+"    let _e231 = c;\n" \
+"    let _e233 = (*x);\n" \
+"    row1_ = (_e229 + ((_e230 - _e231) * _e233));\n" \
+"    let _e236 = row0_;\n" \
+"    let _e237 = row1_;\n" \
+"    let _e238 = row0_;\n" \
+"    let _e240 = (*y);\n" \
+"    mean = (_e236 + ((_e237 - _e238) * _e240));\n" \
+"    let _e243 = a_2;\n" \
+"    let _e244 = a_2;\n" \
+"    let _e246 = b_1;\n" \
+"    let _e247 = b_1;\n" \
 "    let _e249 = a_2;\n" \
 "    let _e250 = a_2;\n" \
-"    let _e252 = b_1;\n" \
-"    let _e253 = b_1;\n" \
-"    let _e255 = a_2;\n" \
-"    let _e256 = a_2;\n" \
-"    let _e259 = (*x);\n" \
-"    sq0_ = ((_e249 * _e250) + (((_e252 * _e253) - (_e255 * _e256)) * _e259));\n" \
+"    let _e253 = (*x);\n" \
+"    sq0_ = ((_e243 * _e244) + (((_e246 * _e247) - (_e249 * _e250)) * _e253));\n" \
+"    let _e256 = c;\n" \
+"    let _e257 = c;\n" \
+"    let _e259 = d_1;\n" \
+"    let _e260 = d_1;\n" \
 "    let _e262 = c;\n" \
 "    let _e263 = c;\n" \
-"    let _e265 = d_1;\n" \
-"    let _e266 = d_1;\n" \
-"    let _e268 = c;\n" \
-"    let _e269 = c;\n" \
-"    let _e272 = (*x);\n" \
-"    sq1_ = ((_e262 * _e263) + (((_e265 * _e266) - (_e268 * _e269)) * _e272));\n" \
-"    let _e275 = sq0_;\n" \
-"    let _e276 = sq1_;\n" \
-"    let _e277 = sq0_;\n" \
-"    let _e279 = (*y);\n" \
-"    let _e282 = mean;\n" \
-"    let _e283 = mean;\n" \
-"    variance = ((_e275 + ((_e276 - _e277) * _e279)) - (_e282 * _e283));\n" \
-"    let _e286 = mean;\n" \
-"    let _e287 = variance;\n" \
-"    return (_e286 - (1.75f * _e287));\n" \
+"    let _e266 = (*x);\n" \
+"    sq1_ = ((_e256 * _e257) + (((_e259 * _e260) - (_e262 * _e263)) * _e266));\n" \
+"    let _e269 = sq0_;\n" \
+"    let _e270 = sq1_;\n" \
+"    let _e271 = sq0_;\n" \
+"    let _e273 = (*y);\n" \
+"    let _e276 = mean;\n" \
+"    let _e277 = mean;\n" \
+"    variance = ((_e269 + ((_e270 - _e271) * _e273)) - (_e276 * _e277));\n" \
+"    let _e280 = mean;\n" \
+"    let _e281 = variance;\n" \
+"    return (_e280 - (1.75f * _e281));\n" \
 "}\n" \
 "fn wired_csm_receiver(staticLighting: ptr<function, i32>) -> bool {\n" \
 "    let _e147 = (*staticLighting);\n" \

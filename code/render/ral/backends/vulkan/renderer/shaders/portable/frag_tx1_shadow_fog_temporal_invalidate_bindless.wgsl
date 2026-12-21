@@ -223,103 +223,100 @@ fn wired_csm_pcf_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b_f1_u003b_f1_u003b_f1_
     let _e188 = (*bias_2);
     z_1 = (_e187 - _e188);
     let _e190 = (*d00_);
-    let _e191 = z_1;
-    let _e193 = (*d10_);
-    let _e194 = z_1;
-    let _e197 = (*d01_);
-    let _e198 = z_1;
-    let _e201 = (*d11_);
-    let _e202 = z_1;
-    if ((((_e190 >= _e191) && (_e193 >= _e194)) && (_e197 >= _e198)) && (_e201 >= _e202)) {
-        let _e205 = (*worldDepth_2);
-        let _e206 = z_1;
-        return select(1f, 0.88f, (_e205 < _e206));
+    let _e191 = (*d10_);
+    let _e193 = (*d01_);
+    let _e194 = (*d11_);
+    let _e197 = z_1;
+    if (min(min(_e190, _e191), min(_e193, _e194)) >= _e197) {
+        let _e199 = (*worldDepth_2);
+        let _e200 = z_1;
+        return select(1f, 0.88f, (_e199 < _e200));
     }
-    let _e209 = (*worldDepth_2);
-    param = _e209;
-    let _e210 = (*d00_);
-    param_1 = _e210;
-    let _e211 = (*receiver_2);
-    param_2 = _e211;
-    let _e212 = (*bias_2);
-    param_3 = _e212;
-    let _e213 = wired_csm_factor_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b((&param), (&param_1), (&param_2), (&param_3));
-    a = _e213;
-    let _e214 = (*worldDepth_2);
-    param_4 = _e214;
-    let _e215 = (*d10_);
-    param_5 = _e215;
-    let _e216 = (*receiver_2);
-    param_6 = _e216;
-    let _e217 = (*bias_2);
-    param_7 = _e217;
-    let _e218 = wired_csm_factor_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b((&param_4), (&param_5), (&param_6), (&param_7));
-    b = _e218;
-    let _e219 = (*worldDepth_2);
-    param_8 = _e219;
-    let _e220 = (*d01_);
-    param_9 = _e220;
-    let _e221 = (*receiver_2);
-    param_10 = _e221;
-    let _e222 = (*bias_2);
-    param_11 = _e222;
-    let _e223 = wired_csm_factor_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b((&param_8), (&param_9), (&param_10), (&param_11));
-    c = _e223;
-    let _e224 = (*worldDepth_2);
-    param_12 = _e224;
-    let _e225 = (*d11_);
-    param_13 = _e225;
-    let _e226 = (*receiver_2);
-    param_14 = _e226;
-    let _e227 = (*bias_2);
-    param_15 = _e227;
-    let _e228 = wired_csm_factor_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b((&param_12), (&param_13), (&param_14), (&param_15));
-    d = _e228;
-    let _e229 = (*x);
-    (*x) = smoothstep(0.25f, 0.75f, _e229);
-    let _e231 = (*y);
-    (*y) = smoothstep(0.25f, 0.75f, _e231);
-    let _e233 = a;
-    let _e234 = b;
-    let _e235 = a;
-    let _e237 = (*x);
-    row0_ = (_e233 + ((_e234 - _e235) * _e237));
-    let _e240 = c;
-    let _e241 = d;
-    let _e242 = c;
-    let _e244 = (*x);
-    row1_ = (_e240 + ((_e241 - _e242) * _e244));
-    let _e247 = row0_;
-    let _e248 = row1_;
-    let _e249 = row0_;
-    let _e251 = (*y);
-    mean = (_e247 + ((_e248 - _e249) * _e251));
+    let _e203 = (*worldDepth_2);
+    param = _e203;
+    let _e204 = (*d00_);
+    param_1 = _e204;
+    let _e205 = (*receiver_2);
+    param_2 = _e205;
+    let _e206 = (*bias_2);
+    param_3 = _e206;
+    let _e207 = wired_csm_factor_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b((&param), (&param_1), (&param_2), (&param_3));
+    a = _e207;
+    let _e208 = (*worldDepth_2);
+    param_4 = _e208;
+    let _e209 = (*d10_);
+    param_5 = _e209;
+    let _e210 = (*receiver_2);
+    param_6 = _e210;
+    let _e211 = (*bias_2);
+    param_7 = _e211;
+    let _e212 = wired_csm_factor_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b((&param_4), (&param_5), (&param_6), (&param_7));
+    b = _e212;
+    let _e213 = (*worldDepth_2);
+    param_8 = _e213;
+    let _e214 = (*d01_);
+    param_9 = _e214;
+    let _e215 = (*receiver_2);
+    param_10 = _e215;
+    let _e216 = (*bias_2);
+    param_11 = _e216;
+    let _e217 = wired_csm_factor_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b((&param_8), (&param_9), (&param_10), (&param_11));
+    c = _e217;
+    let _e218 = (*worldDepth_2);
+    param_12 = _e218;
+    let _e219 = (*d11_);
+    param_13 = _e219;
+    let _e220 = (*receiver_2);
+    param_14 = _e220;
+    let _e221 = (*bias_2);
+    param_15 = _e221;
+    let _e222 = wired_csm_factor_u0028_f1_u003b_f1_u003b_f1_u003b_f1_u003b((&param_12), (&param_13), (&param_14), (&param_15));
+    d = _e222;
+    let _e223 = (*x);
+    (*x) = smoothstep(0.25f, 0.75f, _e223);
+    let _e225 = (*y);
+    (*y) = smoothstep(0.25f, 0.75f, _e225);
+    let _e227 = a;
+    let _e228 = b;
+    let _e229 = a;
+    let _e231 = (*x);
+    row0_ = (_e227 + ((_e228 - _e229) * _e231));
+    let _e234 = c;
+    let _e235 = d;
+    let _e236 = c;
+    let _e238 = (*x);
+    row1_ = (_e234 + ((_e235 - _e236) * _e238));
+    let _e241 = row0_;
+    let _e242 = row1_;
+    let _e243 = row0_;
+    let _e245 = (*y);
+    mean = (_e241 + ((_e242 - _e243) * _e245));
+    let _e248 = a;
+    let _e249 = a;
+    let _e251 = b;
+    let _e252 = b;
     let _e254 = a;
     let _e255 = a;
-    let _e257 = b;
-    let _e258 = b;
-    let _e260 = a;
-    let _e261 = a;
-    let _e264 = (*x);
-    sq0_ = ((_e254 * _e255) + (((_e257 * _e258) - (_e260 * _e261)) * _e264));
+    let _e258 = (*x);
+    sq0_ = ((_e248 * _e249) + (((_e251 * _e252) - (_e254 * _e255)) * _e258));
+    let _e261 = c;
+    let _e262 = c;
+    let _e264 = d;
+    let _e265 = d;
     let _e267 = c;
     let _e268 = c;
-    let _e270 = d;
-    let _e271 = d;
-    let _e273 = c;
-    let _e274 = c;
-    let _e277 = (*x);
-    sq1_ = ((_e267 * _e268) + (((_e270 * _e271) - (_e273 * _e274)) * _e277));
-    let _e280 = sq0_;
-    let _e281 = sq1_;
-    let _e282 = sq0_;
-    let _e284 = (*y);
-    let _e287 = mean;
-    let _e288 = mean;
-    variance = ((_e280 + ((_e281 - _e282) * _e284)) - (_e287 * _e288));
-    let _e291 = mean;
-    let _e292 = variance;
-    return (_e291 - (1.75f * _e292));
+    let _e271 = (*x);
+    sq1_ = ((_e261 * _e262) + (((_e264 * _e265) - (_e267 * _e268)) * _e271));
+    let _e274 = sq0_;
+    let _e275 = sq1_;
+    let _e276 = sq0_;
+    let _e278 = (*y);
+    let _e281 = mean;
+    let _e282 = mean;
+    variance = ((_e274 + ((_e275 - _e276) * _e278)) - (_e281 * _e282));
+    let _e285 = mean;
+    let _e286 = variance;
+    return (_e285 - (1.75f * _e286));
 }
 
 fn wired_csm_tile_u0028_vi3_u003b_vf2_u003b_f1_u003b_f1_u003b_f1_u003b(q: ptr<function, vec3<i32>>, f: ptr<function, vec2<f32>>, world_2: ptr<function, f32>, z_2: ptr<function, f32>, bias_3: ptr<function, f32>) -> f32 {
@@ -388,8 +385,8 @@ fn sampleShadow_u0028_vf3_u003b_f1_u003b_i1_u003b(worldPos: ptr<function, vec3<f
     var param_37: f32;
     var param_38: f32;
     var param_39: f32;
-    var phi_666_: bool;
-    var phi_673_: bool;
+    var phi_660_: bool;
+    var phi_667_: bool;
 
     (*outCascade) = 0i;
     c_1 = 0i;
@@ -403,18 +400,18 @@ fn sampleShadow_u0028_vf3_u003b_f1_u003b_i1_u003b(worldPos: ptr<function, vec3<f
             let _e193 = p[0u];
             let _e196 = p[1u];
             let _e199 = (max(abs(_e193), abs(_e196)) >= 0.99f);
-            phi_666_ = _e199;
+            phi_660_ = _e199;
             if !(_e199) {
                 let _e202 = p[2u];
-                phi_666_ = (_e202 <= 0f);
+                phi_660_ = (_e202 <= 0f);
             }
-            let _e205 = phi_666_;
-            phi_673_ = _e205;
+            let _e205 = phi_660_;
+            phi_667_ = _e205;
             if !(_e205) {
                 let _e208 = p[2u];
-                phi_673_ = (_e208 >= 1f);
+                phi_667_ = (_e208 >= 1f);
             }
-            let _e211 = phi_673_;
+            let _e211 = phi_667_;
             if _e211 {
                 continue;
             }
@@ -686,7 +683,7 @@ fn wired_fog_stops_u0028_vf3_u003b_vf3_u003b_vf4_u003b_vf4_u003b_f1_u003b_vf4_u0
     var mu: f32;
     var denom: f32;
     var phase: f32;
-    var phi_1193_: bool;
+    var phi_1187_: bool;
 
     let _e219 = (*lower);
     lo_1 = _e219.xyz;
@@ -846,14 +843,14 @@ fn wired_fog_stops_u0028_vf3_u003b_vf3_u003b_vf4_u003b_vf4_u003b_f1_u003b_vf4_u0
             d2_ = dot(_e479, _e480);
             let _e483 = (*lamp)[3u];
             let _e484 = (_e483 > 0f);
-            phi_1193_ = _e484;
+            phi_1187_ = _e484;
             if _e484 {
                 let _e485 = d2_;
                 let _e487 = (*lamp)[3u];
                 let _e489 = (*lamp)[3u];
-                phi_1193_ = (_e485 < (_e487 * _e489));
+                phi_1187_ = (_e485 < (_e487 * _e489));
             }
-            let _e493 = phi_1193_;
+            let _e493 = phi_1187_;
             if _e493 {
                 let _e494 = pos;
                 let _e495 = gridLo;
@@ -988,7 +985,7 @@ fn main_1() {
     var fogAmount: f32;
     var param_66: f32;
     var param_67: vec4<f32>;
-    var phi_1568_: bool;
+    var phi_1562_: bool;
 
     let _e186 = unnamed.fogEyeT[3u];
     if (_e186 > 0f) {
@@ -1090,12 +1087,12 @@ fn main_1() {
     base[0u] = _e327.x;
     base[1u] = _e327.y;
     base[2u] = _e327.z;
-    phi_1568_ = override_type_6_4;
+    phi_1562_ = override_type_6_4;
     if override_type_6_4 {
         let _e335 = unnamed.worldLightParams;
-        phi_1568_ = any((_e335.yzw > vec3<f32>(0f, 0f, 0f)));
+        phi_1562_ = any((_e335.yzw > vec3<f32>(0f, 0f, 0f)));
     }
-    let _e340 = phi_1568_;
+    let _e340 = phi_1562_;
     if _e340 {
         let _e343 = unnamed.worldLightParams[1u];
         wetness = clamp(_e343, 0f, 1f);

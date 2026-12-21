@@ -1038,9 +1038,13 @@ static float ShadowSmoothStep(float lo, float hi, float x) {
 	float t = fmaxf(0, fminf(1, (x-lo)/(hi-lo)));
 	return t*t*(3-2*t);
 }
+#pragma push_macro("min")
+#undef min
+#define min fminf
 #define smoothstep ShadowSmoothStep
 #include "../code/render/ral/core/ral_csm.glsl"
 #undef smoothstep
+#pragma pop_macro("min")
 
 static int CheckModelVisibility(void) {
 	const vec3_t eye = { 0 }, forward = { 1, 0, 0 }, left = { 0, 1, 0 }, up = { 0, 0, 1 };

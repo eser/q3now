@@ -726,8 +726,8 @@
     {
       "symbol": "frag_light_shadow_bindless",
       "spirvDigest": {
-        "lane0": "015883d99ca45bb4",
-        "lane1": "978feabf2e82020f"
+        "lane0": "e41025c4868be5b2",
+        "lane1": "b16d05a3597bea12"
       },
       "samplerKinds": [
         {
@@ -761,8 +761,8 @@
     {
       "symbol": "frag_light_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "133e0129be6d0a89",
-        "lane1": "642d8c7c92e7f6d5"
+        "lane0": "0bcf625134ad763b",
+        "lane1": "7962417314d61b9b"
       },
       "samplerKinds": [
         {
@@ -796,8 +796,8 @@
     {
       "symbol": "frag_light_shadow_line_bindless",
       "spirvDigest": {
-        "lane0": "94475e28329c32d8",
-        "lane1": "03b39506a0f8b7d1"
+        "lane0": "4647987cf0165cfd",
+        "lane1": "27469b83128be440"
       },
       "samplerKinds": [
         {
@@ -831,8 +831,8 @@
     {
       "symbol": "frag_light_shadow_line_fog_bindless",
       "spirvDigest": {
-        "lane0": "0b569243af0c9ab4",
-        "lane1": "60950668f2befa1c"
+        "lane0": "e71cb30354c83f18",
+        "lane1": "642f7d8be750dc18"
       },
       "samplerKinds": [
         {
@@ -1334,8 +1334,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_bindless",
       "spirvDigest": {
-        "lane0": "529641555b50ae84",
-        "lane1": "c2dd59aebb264f9e"
+        "lane0": "1ff14b00b6db0956",
+        "lane1": "ce27451dacb7a54c"
       },
       "samplerKinds": [
         {
@@ -1369,8 +1369,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "909c0f38a4409fae",
-        "lane1": "4d1200e943eabb34"
+        "lane0": "e4067982ae21c6a8",
+        "lane1": "fba79483143a7867"
       },
       "samplerKinds": [
         {
@@ -1404,8 +1404,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "2688ac5504c31c79",
-        "lane1": "77550461fa9bcf5c"
+        "lane0": "5e140fc90bfd008c",
+        "lane1": "45f706cfb17df9c3"
       },
       "samplerKinds": [
         {
@@ -1439,8 +1439,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "f4ef25bb3d914735",
-        "lane1": "2b82225c659476aa"
+        "lane0": "c8f68b0f72fb0053",
+        "lane1": "5aafb73b36c67bd6"
       },
       "samplerKinds": [
         {
@@ -1474,8 +1474,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "e1a5c4a08bff3bf2",
-        "lane1": "a336659d3a01a86c"
+        "lane0": "349d682940ca62d5",
+        "lane1": "1a3ef8af4d6d13cd"
       },
       "samplerKinds": [
         {
@@ -1509,8 +1509,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "6867d3f8675b3b9a",
-        "lane1": "43280546a729dabd"
+        "lane0": "7a2442d4c3ab6406",
+        "lane1": "4045bf14c7d2fcb5"
       },
       "samplerKinds": [
         {
@@ -1830,8 +1830,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_bindless",
       "spirvDigest": {
-        "lane0": "8d06b28413c18d33",
-        "lane1": "a99e0b18853e783e"
+        "lane0": "86f65c7babe4b8f4",
+        "lane1": "d31ad6f73786c67f"
       },
       "samplerKinds": [
         {
@@ -1865,8 +1865,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "c8ba27fbb9cc5a46",
-        "lane1": "71683f1582b14745"
+        "lane0": "d4e7d42a9d26ab6f",
+        "lane1": "91f948b02625e4e9"
       },
       "samplerKinds": [
         {
@@ -1900,8 +1900,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "2249d98079cceeb4",
-        "lane1": "e84b7e50df404751"
+        "lane0": "e92aca653167d8c7",
+        "lane1": "04cb0b5c4ec67465"
       },
       "samplerKinds": [
         {
@@ -1935,8 +1935,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "3791d798e3f92ee7",
-        "lane1": "bfdab572a2a72391"
+        "lane0": "626845472d78b988",
+        "lane1": "751bd15995ad4eed"
       },
       "samplerKinds": [
         {
@@ -1970,8 +1970,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "e1bd25138bbbd8e5",
-        "lane1": "bc7d4b1745abbbef"
+        "lane0": "3b160bcae06958e4",
+        "lane1": "f8ae562f6282c2e9"
       },
       "samplerKinds": [
         {
@@ -2005,8 +2005,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "7f6b048e1a8fa2a6",
-        "lane1": "6a217173865fda4b"
+        "lane0": "e0020271e9ef188a",
+        "lane1": "8faa73b88dfe91db"
       },
       "samplerKinds": [
         {
@@ -2092,8 +2092,8 @@
     {
       "symbol": "frag_tx0_shadow_bindless",
       "spirvDigest": {
-        "lane0": "438d8b66e1acf58d",
-        "lane1": "614b4a6c58220132"
+        "lane0": "c118aa20939463af",
+        "lane1": "d711e184674a8f1c"
       },
       "samplerKinds": [
         {
@@ -2127,8 +2127,8 @@
     {
       "symbol": "frag_tx0_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "edaace1e81f76559",
-        "lane1": "33e40468a060b273"
+        "lane0": "6bc4272073a40693",
+        "lane1": "d18e5b9918549caf"
       },
       "samplerKinds": [
         {
@@ -2162,8 +2162,8 @@
     {
       "symbol": "frag_tx0_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "ea2250749e82e09a",
-        "lane1": "0e1e78826689f29a"
+        "lane0": "321b516d8fe7b3af",
+        "lane1": "3f7ace8fab8996a9"
       },
       "samplerKinds": [
         {
@@ -2197,8 +2197,8 @@
     {
       "symbol": "frag_tx0_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "a01cf864979feeb4",
-        "lane1": "7eb3ff0b3a1c2427"
+        "lane0": "db9d67ce9fe648f8",
+        "lane1": "e850d68ec8127775"
       },
       "samplerKinds": [
         {
@@ -2232,8 +2232,8 @@
     {
       "symbol": "frag_tx0_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "2abaef3e48c2c3de",
-        "lane1": "97eff90db03130ca"
+        "lane0": "18c10a3cd0a1f1cd",
+        "lane1": "b862aca9d485ac77"
       },
       "samplerKinds": [
         {
@@ -2267,8 +2267,8 @@
     {
       "symbol": "frag_tx0_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "0dfccc1d43c490b2",
-        "lane1": "050bc7afe033ee37"
+        "lane0": "3048e8b2b4ab69ef",
+        "lane1": "45214cc74df12091"
       },
       "samplerKinds": [
         {
@@ -2596,8 +2596,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_bindless",
       "spirvDigest": {
-        "lane0": "0117c4c60c9dcc1f",
-        "lane1": "5c736596b36a1002"
+        "lane0": "c2e91e56c5452b2d",
+        "lane1": "c016992088e627d4"
       },
       "samplerKinds": [
         {
@@ -2631,8 +2631,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "8cd567e3d7c5c562",
-        "lane1": "3dcc46cab3d0738d"
+        "lane0": "000c51fe28a69e82",
+        "lane1": "f5ce42723c4d52fd"
       },
       "samplerKinds": [
         {
@@ -2666,8 +2666,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "4201e0f26f40a393",
-        "lane1": "8e979f898d2bfa83"
+        "lane0": "6d86942835267642",
+        "lane1": "0c49cb6e74808cc8"
       },
       "samplerKinds": [
         {
@@ -2701,8 +2701,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "8309a9cefa956602",
-        "lane1": "b1c46bd968468ec6"
+        "lane0": "60b88f838049a444",
+        "lane1": "c21590f7d6c3c436"
       },
       "samplerKinds": [
         {
@@ -2736,8 +2736,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "b023dececbcbb329",
-        "lane1": "86f69952d9ce44a1"
+        "lane0": "013db32a602de72b",
+        "lane1": "e11e9fec95cafa23"
       },
       "samplerKinds": [
         {
@@ -2771,8 +2771,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "341b55322e44b8ef",
-        "lane1": "51e3f027b7bb4c86"
+        "lane0": "ea7e8ccddb66db61",
+        "lane1": "3165758fd81f9008"
       },
       "samplerKinds": [
         {
@@ -3074,8 +3074,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_bindless",
       "spirvDigest": {
-        "lane0": "243a8e815f9a6b5c",
-        "lane1": "7c159161db34a37d"
+        "lane0": "ab46b9eb8ef13902",
+        "lane1": "edb123eb437d3bfa"
       },
       "samplerKinds": [
         {
@@ -3109,8 +3109,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "7861c13d323ea95a",
-        "lane1": "264a93f842b328c5"
+        "lane0": "0fb98a3e6786c0a7",
+        "lane1": "0b81973b096740d0"
       },
       "samplerKinds": [
         {
@@ -3144,8 +3144,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "edd22626a610a31a",
-        "lane1": "18617fa7991f15c9"
+        "lane0": "137138f84859cbeb",
+        "lane1": "7dff2d4eeb9e286c"
       },
       "samplerKinds": [
         {
@@ -3179,8 +3179,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "372cfb7dd901fed5",
-        "lane1": "0261b63d56f2a038"
+        "lane0": "cabefd2fd923846b",
+        "lane1": "87d234691aa488af"
       },
       "samplerKinds": [
         {
@@ -3214,8 +3214,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "6fa30b48ae4d8d1b",
-        "lane1": "4e5387ff256f2e5b"
+        "lane0": "15ae5ebd28be0648",
+        "lane1": "d10edc78a419090f"
       },
       "samplerKinds": [
         {
@@ -3249,8 +3249,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "60afdd1ba64ffd43",
-        "lane1": "edc8a0ee983b7c95"
+        "lane0": "bcfbb22ccdf808ae",
+        "lane1": "01be536f0495aa79"
       },
       "samplerKinds": [
         {
@@ -3742,8 +3742,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_bindless",
       "spirvDigest": {
-        "lane0": "bd2938d0a07eb4b2",
-        "lane1": "29c9367761b60034"
+        "lane0": "2435eff68eea75d6",
+        "lane1": "1296c8b5a4460525"
       },
       "samplerKinds": [
         {
@@ -3777,8 +3777,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "5965f64e5baa8473",
-        "lane1": "58fcd9593cf722f0"
+        "lane0": "ea17e2cb8fd121d5",
+        "lane1": "bb4ea19fb52afe29"
       },
       "samplerKinds": [
         {
@@ -3812,8 +3812,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "305ac684c9720afa",
-        "lane1": "714c3dc22e45456b"
+        "lane0": "29a6c4cb4006cd18",
+        "lane1": "9423fba34305f382"
       },
       "samplerKinds": [
         {
@@ -3847,8 +3847,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "1fb5dfc796dcba05",
-        "lane1": "c55abd0738112f6b"
+        "lane0": "d5b3a459c8d644f0",
+        "lane1": "ad3b3743b402d182"
       },
       "samplerKinds": [
         {
@@ -3882,8 +3882,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "9c0b7c6cf559455c",
-        "lane1": "462c630a1ebd25d0"
+        "lane0": "8b0ef2addee70429",
+        "lane1": "466fab62a9887954"
       },
       "samplerKinds": [
         {
@@ -3917,8 +3917,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "662aba46b4307dfe",
-        "lane1": "612b68fcee1fe1c8"
+        "lane0": "73f852e5958ec674",
+        "lane1": "3dc3250954ac22e1"
       },
       "samplerKinds": [
         {
@@ -4004,8 +4004,8 @@
     {
       "symbol": "frag_tx1_shadow_bindless",
       "spirvDigest": {
-        "lane0": "1a71325b55878cfd",
-        "lane1": "2917678856f1bb61"
+        "lane0": "e72f1d62e86995a5",
+        "lane1": "8775e495d99ad826"
       },
       "samplerKinds": [
         {
@@ -4039,8 +4039,8 @@
     {
       "symbol": "frag_tx1_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "0708ab6d7cd453cf",
-        "lane1": "c2f33d54ca236395"
+        "lane0": "ff590001a22e2d34",
+        "lane1": "05287ccfba048a26"
       },
       "samplerKinds": [
         {
@@ -4074,8 +4074,8 @@
     {
       "symbol": "frag_tx1_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "a4062705ab969f4b",
-        "lane1": "63b3228809bbd656"
+        "lane0": "172d811d117f4c8c",
+        "lane1": "09c8ec11e3912dc9"
       },
       "samplerKinds": [
         {
@@ -4109,8 +4109,8 @@
     {
       "symbol": "frag_tx1_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "4f1349250ba337a9",
-        "lane1": "3fc1ded6b771e7ac"
+        "lane0": "047e3f49e5cb4ced",
+        "lane1": "21a758c8c4b431a4"
       },
       "samplerKinds": [
         {
@@ -4144,8 +4144,8 @@
     {
       "symbol": "frag_tx1_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "247f1f134f8f8aca",
-        "lane1": "008e5b0e3adaaee9"
+        "lane0": "a7991df55482a8b6",
+        "lane1": "04ede1059775585e"
       },
       "samplerKinds": [
         {
@@ -4179,8 +4179,8 @@
     {
       "symbol": "frag_tx1_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "ac5a29a38d4c57be",
-        "lane1": "9275760fb4f1c8ce"
+        "lane0": "fd4a94991df35614",
+        "lane1": "f97680a9971236c9"
       },
       "samplerKinds": [
         {
@@ -4508,8 +4508,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_bindless",
       "spirvDigest": {
-        "lane0": "c7d5976437a32e34",
-        "lane1": "c7718eabb6b1c25d"
+        "lane0": "4b8259f814250f97",
+        "lane1": "dda05515fab85147"
       },
       "samplerKinds": [
         {
@@ -4543,8 +4543,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "0263f9822466bb37",
-        "lane1": "0746e5cf8c4481f5"
+        "lane0": "8284ef283f87262d",
+        "lane1": "39affe1face04133"
       },
       "samplerKinds": [
         {
@@ -4578,8 +4578,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "8761e70ac8c71ec3",
-        "lane1": "08266a0c5efa7111"
+        "lane0": "45dd2f31426ddd8a",
+        "lane1": "0cf07c9c7220c306"
       },
       "samplerKinds": [
         {
@@ -4613,8 +4613,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "759b9bad727d88b0",
-        "lane1": "7aaec20290fa157d"
+        "lane0": "eca61001495ae35b",
+        "lane1": "2cce389089ea5670"
       },
       "samplerKinds": [
         {
@@ -4648,8 +4648,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "1cc67dcb701600a1",
-        "lane1": "0db6f01f40c3be1b"
+        "lane0": "c8b24d5773c8926f",
+        "lane1": "a3722ea69b7f54bb"
       },
       "samplerKinds": [
         {
@@ -4683,8 +4683,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "6df72e09d4c6bd97",
-        "lane1": "106c9c6868d2e6fd"
+        "lane0": "3b86a66bf3b36298",
+        "lane1": "a26d031972b5f2c8"
       },
       "samplerKinds": [
         {
@@ -4960,8 +4960,8 @@
     {
       "symbol": "frag_tx2_shadow_bindless",
       "spirvDigest": {
-        "lane0": "5461ce093017b2e9",
-        "lane1": "ac391b3d26921571"
+        "lane0": "4720b6e9e4dd3969",
+        "lane1": "3f90070ccd74031f"
       },
       "samplerKinds": [
         {
@@ -4995,8 +4995,8 @@
     {
       "symbol": "frag_tx2_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "41b88e097a6d7b7f",
-        "lane1": "2909dc3ac1667734"
+        "lane0": "baecb8bf84ca4843",
+        "lane1": "22eebe6434740f41"
       },
       "samplerKinds": [
         {
@@ -5030,8 +5030,8 @@
     {
       "symbol": "frag_tx2_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "f1571e4834162da0",
-        "lane1": "bf7c30b7e5f35761"
+        "lane0": "93b96ec872855eef",
+        "lane1": "2a3f865ec790cf29"
       },
       "samplerKinds": [
         {
@@ -5065,8 +5065,8 @@
     {
       "symbol": "frag_tx2_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "bb402762a58cdc01",
-        "lane1": "e32815916aa12b09"
+        "lane0": "488eeae4c88bd749",
+        "lane1": "d0a21c6f5f7f1c39"
       },
       "samplerKinds": [
         {
@@ -5100,8 +5100,8 @@
     {
       "symbol": "frag_tx2_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "0bee2875dfbfb99c",
-        "lane1": "8ba422341c174888"
+        "lane0": "22288c483d866311",
+        "lane1": "f850d06a3cfdb419"
       },
       "samplerKinds": [
         {
@@ -5135,8 +5135,8 @@
     {
       "symbol": "frag_tx2_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "39ecd0ccdaa678d9",
-        "lane1": "bda4f2f197b887d7"
+        "lane0": "61f3b7149c7803da",
+        "lane1": "24b490f148af3132"
       },
       "samplerKinds": [
         {
@@ -5968,8 +5968,8 @@
     {
       "symbol": "ral_opengl_product_frag_spv",
       "spirvDigest": {
-        "lane0": "4a2a5d2d748e2591",
-        "lane1": "e8e88316b2e043ea"
+        "lane0": "6b1b0c01cc414dfa",
+        "lane1": "92c1ad8d0323a62a"
       },
       "samplerKinds": [
         {
