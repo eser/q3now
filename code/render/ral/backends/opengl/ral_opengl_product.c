@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "ral_opengl_product.h"
+#include "ral_opengl_shadow_atlas.h"
 #include "../../core/ral_local_fog.inc"
 #include "../../core/ral_bloom_chain.h"
 #include "ral_gl_bloom.inc"
@@ -1243,7 +1244,7 @@ static void wired_gl_release_point_depth(ralOpenGlProduct_t *p) {
 
 static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShadows_t *s) {
 	static const float identity[16] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
-	enum { pack = 0x88eb, packBinding = 0x88ed, depth = 0x1801, depthComponent = 0x1902,
+	enum { depth = 0x1801,
 		depth32f = 0x8cac, floatType = 0x1406, scissor = 0x0c11, less = 0x0201,
 		edge = WIRED_CSM_EDGE };
 	productDispatch_t *gl = &p->gl;
@@ -1266,7 +1267,7 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 		gl->CreateBuffers(7, p->pointBuffers);
 		gl->NamedBufferStorage(p->pointBuffers[0], s->vertexCount * sizeof(*s->vertices), s->vertices, 0);
 		gl->NamedBufferStorage(p->pointBuffers[1], s->indexCount * sizeof(*s->indices), s->indices, 0);
-		gl->NamedBufferStorage(p->pointBuffers[2], WIRED_SHADOW_BYTES, NULL, GL_DYNAMIC_STORAGE_BIT_VALUE);
+		gl->NamedBufferStorage(p->pointBuffers[2], sizeof(s->params), NULL, GL_DYNAMIC_STORAGE_BIT_VALUE);
 		gl->NamedBufferStorage(p->pointBuffers[3], sizeof(identity), identity, 0);
 		gl->NamedBufferStorage(p->pointBuffers[4], sizeof(identity), NULL, GL_DYNAMIC_STORAGE_BIT_VALUE);
 		gl->VertexArrayVertexBuffer(p->pointVao, 0, p->pointBuffers[0], 0, sizeof(*s->vertices));
@@ -1275,7 +1276,8 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 		gl->VertexArrayAttribBinding(p->pointVao, 0, 0);
 		gl->VertexArrayElementBuffer(p->pointVao, p->pointBuffers[1]);
 		gl->CreateTextures(GL_TEXTURE_2D_VALUE, 1, &p->pointTexture);
-		gl->TextureStorage2D(p->pointTexture, 1, depth32f, edge, edge * WIRED_CSM_COUNT);
+		gl->TextureStorage2D(p->pointTexture, 1, depth32f, edge,
+			WIRED_GL_POINT_HEIGHT + (WIRED_SHADOW_TILES - WIRED_CSM_BASE) * edge);
 		gl->CreateFramebuffers(1, &p->pointFbo);
 		gl->NamedFramebufferTexture(p->pointFbo, GL_DEPTH_ATTACHMENT_VALUE, p->pointTexture, 0);
 		gl->NamedFramebufferDrawBuffer(p->pointFbo, 0);
@@ -1301,17 +1303,13 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 		gl->NamedBufferSubData(p->pointBuffers[5],0,s->modelVertices*sizeof(*s->posed),s->posed);
 		gl->NamedBufferSubData(p->pointBuffers[6],0,s->modelIndices*sizeof(*s->elements),s->elements);
 	}
-	glInt_t previousPack = 0;
 	qboolean drawing = qfalse;
-	unsigned packed = 0;
 	for (unsigned i = 0; i < WIRED_SHADOW_TILES; ++i) {
 		if (!wired_shadow_active(s,i)) continue;
 		const wiredShadowFace_t *face = &s->faces[i];
 		if (p->pointRevision[i] == face->revision) continue;
 		if (!drawing) {
 			drawing = qtrue;
-			gl->GetIntegerv(packBinding, &previousPack);
-			gl->BindBuffer(pack, p->pointBuffers[2]);
 			gl->BindFramebuffer(GL_FRAMEBUFFER_VALUE, p->pointFbo);
 			gl->BindVertexArray(p->pointVao);
 			gl->BindBufferBase(GL_SHADER_STORAGE_BUFFER_VALUE, 0, p->pointBuffers[3]);
@@ -1329,11 +1327,10 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 		gl->VertexArrayVertexBuffer(p->pointVao,0,p->pointBuffers[slot],0,sizeof(*s->vertices));
 		gl->VertexArrayElementBuffer(p->pointVao,p->pointBuffers[slot+1]);
 		unsigned rows = wired_shadow_point_model(i) && face->ranges[3].end ? extent*2 : extent;
-		/* Consecutive dirty cascades have contiguous destinations in the
-		 * lighting buffer. Rasterize into adjacent rows before one pack. */
-		const unsigned row = packed * edge;
-		gl->Scissor(0,row,extent,rows);
-		gl->Viewport(0,row,extent,extent);
+		const unsigned offset = wired_shadow_offset(i);
+		const unsigned x = WIRED_GL_SHADOW_X(offset), y = WIRED_GL_SHADOW_Y(offset);
+		gl->Scissor(x,y,extent,rows);
+		gl->Viewport(x,y,extent,extent);
 		const float clear = 1.0f;
 		gl->ClearNamedFramebufferfv(p->pointFbo, depth, 0, &clear);
 		/* The generated Vulkan depth vertex shader takes an entity matrix
@@ -1347,24 +1344,14 @@ static qboolean wired_gl_point_depth(ralOpenGlProduct_t *p, const wiredPointShad
 		gl->NamedBufferSubData(p->pointBuffers[4], 0, sizeof(m), m);
 		for (unsigned j = 0; j < 4; ++j) {
 			wiredShadowRange_t r = face->ranges[j];
-			if (j == 3 && wired_shadow_point_model(i) && r.end) gl->Viewport(0,extent,extent,extent);
+			if (j == 3 && wired_shadow_point_model(i) && r.end) gl->Viewport(x,y + extent,extent,extent);
 			if (r.end > r.first) gl->DrawElements(0x0004, r.end-r.first, 0x1405,
 				(const void *)(uintptr_t)(r.first * sizeof(uint32_t)));
 		}
-		/* Pixel pack targets the lighting SSBO directly. No host mapping. */
 		p->pointRevision[i] = face->revision;
-		if (i >= WIRED_CSM_BASE && packed + 1 < WIRED_CSM_COUNT && i + 1 < WIRED_SHADOW_TILES &&
-				wired_shadow_active(s, i+1) && p->pointRevision[i+1] != s->faces[i+1].revision) {
-			++packed;
-			continue;
-		}
-		gl->ReadPixels(0, 0, extent, row + rows, depthComponent, floatType,
-			(void *)(uintptr_t)(sizeof(s->params) + wired_shadow_offset(i - packed) * sizeof(float)));
-		packed = 0;
 	}
 	if (drawing) {
 		gl->Disable(scissor);
-		gl->BindBuffer(pack, previousPack);
 		if (gl->GetError() != GL_NO_ERROR_VALUE) {
 			memset(p->pointRevision, 0, sizeof(p->pointRevision));
 			return qfalse;
@@ -3894,6 +3881,7 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 		return qfalse;
 	}
 	lower.pointDepthBufferName = product->pointBuffers[2];
+	product->gl.BindTextureUnit( WIRED_GL_SHADOW_UNIT, product->pointTexture );
 	product->gl.BindFramebuffer( GL_FRAMEBUFFER_VALUE, product->hdrFramebuffer );
 	product->gl.Disable( GL_FRAMEBUFFER_SRGB_VALUE );
 	lower.sceneComplete = CompleteHdrScene;

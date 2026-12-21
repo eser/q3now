@@ -6474,10 +6474,10 @@
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 36877,
+          "byteCount": 38608,
           "digest": {
-            "lane0": "8cfe5ff38daa4769",
-            "lane1": "5ea85df9cd9d7e26"
+            "lane0": "c2ecb3fb1eb951e7",
+            "lane1": "e5404481c4c2e9f3"
           }
         }
       ]

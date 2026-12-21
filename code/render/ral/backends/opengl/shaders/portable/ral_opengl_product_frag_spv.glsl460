@@ -20,8 +20,45 @@ layout(binding = 1, std430) readonly buffer PointDepth
 {
     vec4 config;
     mat4 cascade[3];
-    float data[];
 } pointDepth;
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+#ifndef WIRED_RAL_SHADOW_LAYOUT_H
+#define WIRED_RAL_SHADOW_LAYOUT_H
+
+/* Depth offsets are scalar texels. Keep expressions valid in C, GLSL and WGSL. */
+#define WIRED_POINT_EDGE 128u
+#define WIRED_CSM_EDGE 512u
+#define WIRED_POINT_FACES 24u
+#define WIRED_CSM_BASE (2u * WIRED_POINT_FACES)
+#define WIRED_POINT_TEXELS (WIRED_POINT_EDGE * WIRED_POINT_EDGE)
+#define WIRED_CSM_TEXELS (WIRED_CSM_EDGE * WIRED_CSM_EDGE)
+#define WIRED_POSED_OFFSET (WIRED_POINT_FACES * WIRED_POINT_TEXELS)
+#define WIRED_CSM_OFFSET (3u * WIRED_POSED_OFFSET)
+#define WIRED_CSM_PLANE (3u * WIRED_CSM_TEXELS)
+#endif
+
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+#ifndef WIRED_RAL_OPENGL_SHADOW_ATLAS_H
+#define WIRED_RAL_OPENGL_SHADOW_ATLAS_H
+
+/* Shared with GLSL. Stack point tiles column first to keep each posed face
+ * and its shell adjacent. Cascades occupy full rows at their linear offset. */
+#define WIRED_GL_POINT_HEIGHT (WIRED_CSM_OFFSET / WIRED_CSM_EDGE)
+#define WIRED_GL_SHADOW_X(i) ((i) < WIRED_CSM_OFFSET ? \
+	(i) / (WIRED_POINT_EDGE * WIRED_GL_POINT_HEIGHT) * WIRED_POINT_EDGE + (i) % WIRED_POINT_EDGE : \
+	(i) % WIRED_CSM_EDGE)
+#define WIRED_GL_SHADOW_Y(i) ((i) < WIRED_CSM_OFFSET ? \
+	(i) / WIRED_POINT_EDGE % WIRED_GL_POINT_HEIGHT : (i) / WIRED_CSM_EDGE)
+#define WIRED_GL_SHADOW_UNIT 10
+#endif
+
+layout(binding = WIRED_GL_SHADOW_UNIT) uniform sampler2D wiredShadowAtlas;
+float wired_gl_shadow_depth(uint i)
+{
+    return texelFetch(wiredShadowAtlas, ivec2(WIRED_GL_SHADOW_X(i), WIRED_GL_SHADOW_Y(i)), 0).r;
+}
 
 layout(std140, binding = 0) uniform ProductDraw
 {
@@ -489,7 +526,7 @@ vec4 wired_shadow_texel(vec3 delta, float slot, float edge)
 
 vec4 pointTaps(uint i, uint stride)
 {
-    return vec4(pointDepth.data[i], pointDepth.data[i + 1u], pointDepth.data[i + stride], pointDepth.data[(i + stride) + 1u]);
+    return vec4(wired_gl_shadow_depth(i), wired_gl_shadow_depth(i + 1u), wired_gl_shadow_depth(i + stride), wired_gl_shadow_depth((i + stride) + 1u));
 }
 
 float wired_point_pcf(vec4 depths, vec2 weight, float z)
@@ -904,7 +941,7 @@ void main()
             vec2 texel = (vec2(p.x, -p.y) + vec2(1.0)) * 256.0;
             uvec2 xy = uvec2(texel);
             uint tile = 1179648u + (uint(c) * 262144u);
-            float world = pointDepth.data[(tile + (xy.y * 512u)) + xy.x];
+            float world = wired_gl_shadow_depth((tile + (xy.y * 512u)) + xy.x);
             float bias = (1.5 + (float(c * c) * 2.0)) / 8192.0;
             if (pointDepth.config.y > 0.0)
             {
@@ -912,10 +949,10 @@ void main()
                 vec2 f = fract(texel - vec2(0.5));
                 uint i = ((tile + 786432u) + (q.y * 512u)) + q.x;
                 float param_42 = world;
-                float param_43 = pointDepth.data[i];
-                float param_44 = pointDepth.data[i + 1u];
-                float param_45 = pointDepth.data[i + 512u];
-                float param_46 = pointDepth.data[(i + 512u) + 1u];
+                float param_43 = wired_gl_shadow_depth(i);
+                float param_44 = wired_gl_shadow_depth(i + 1u);
+                float param_45 = wired_gl_shadow_depth(i + 512u);
+                float param_46 = wired_gl_shadow_depth((i + 512u) + 1u);
                 float param_47 = f.x;
                 float param_48 = f.y;
                 float param_49 = p.z;
@@ -926,10 +963,10 @@ void main()
                 {
                     i += 786432u;
                     float param_51 = world;
-                    float param_52 = pointDepth.data[i];
-                    float param_53 = pointDepth.data[i + 1u];
-                    float param_54 = pointDepth.data[i + 512u];
-                    float param_55 = pointDepth.data[(i + 512u) + 1u];
+                    float param_52 = wired_gl_shadow_depth(i);
+                    float param_53 = wired_gl_shadow_depth(i + 1u);
+                    float param_54 = wired_gl_shadow_depth(i + 512u);
+                    float param_55 = wired_gl_shadow_depth((i + 512u) + 1u);
                     float param_56 = f.x;
                     float param_57 = f.y;
                     float param_58 = p.z;

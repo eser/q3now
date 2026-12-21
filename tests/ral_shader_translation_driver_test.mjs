@@ -7,6 +7,7 @@ import {
 	chmodSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
 	buildShaderArtifactRow, renderShaderArtifactCatalog,
@@ -57,6 +58,13 @@ layout(set = 1, binding = 12) uniform texture2DArray currentSkyRadianceTexture;
 layout(set = 1, binding = 13) uniform sampler currentSkyRadianceSampler;
 layout(set = 1, binding = 14) uniform texture2DArray previousSkyRadianceTexture;
 layout(set = 1, binding = 15) uniform sampler previousSkyRadianceSampler;
+layout(set = 2, binding = 2, std430) readonly buffer PointDepth
+{
+    vec4 config;
+    mat4 cascade[3];
+    float data[];
+} pointDepth;
+float tap(uint i) { return pointDepth.data[i + 1u]; }
 vec3 wired_sample_sky_radiance(texture2DArray skyTexture, sampler skySampler, vec3 direction, float lod) {
 	return textureLod(sampler2DArray(skyTexture, skySampler), direction, lod).xyz;
 }
@@ -85,7 +93,11 @@ vec4 h = vec4(wired_sample_sky_radiance(previousSkyRadianceTexture, previousSkyR
 	{ set: 1, binding: 13, bindingClass: 'RAL_SHADER_BIND_FILTERING_SAMPLER', arrayCount: 1 },
 	{ set: 1, binding: 14, bindingClass: 'RAL_SHADER_BIND_SAMPLED_TEXTURE', arrayCount: 1 },
 	{ set: 1, binding: 15, bindingClass: 'RAL_SHADER_BIND_FILTERING_SAMPLER', arrayCount: 1 },
+	{ set: 2, binding: 2, bindingClass: 'RAL_SHADER_BIND_STORAGE_BUFFER_READ', arrayCount: 1 },
 ] } }).toString('utf8');
+assert.match(productFragment, /return wired_gl_shadow_depth\(i \+ 1u\);/);
+assert.match(productFragment, /texelFetch\(wiredShadowAtlas,/);
+assert.doesNotMatch(productFragment, /pointDepth\.data/);
 assert.match(productFragment, /layout\(binding = 0\) uniform sampler2D baseTexture;/);
 assert.match(productFragment, /layout\(binding = 1\) uniform sampler2D lightmapTexture;/);
 assert.match(productFragment, /layout\(binding = 2\) uniform sampler2DArray staticRadianceTexture;/);
@@ -104,7 +116,7 @@ assert.doesNotMatch(productFragment,
 
 const root = mkdtempSync(join(tmpdir(), 'wired-xlate-host-'));
 const output = join(root, 'output'); const wgslOutput = join(root, 'wgsl-output');
-const driver = new URL('../code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs', import.meta.url).pathname;
+const driver = fileURLToPath(new URL('../code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs', import.meta.url));
 const source = new TextEncoder().encode('void main() {}\n');
 const spirvA = Uint8Array.of(3, 2, 35, 7, 1, 0, 0, 0);
 const spirvB = Uint8Array.of(3, 2, 35, 7, 2, 0, 0, 0);

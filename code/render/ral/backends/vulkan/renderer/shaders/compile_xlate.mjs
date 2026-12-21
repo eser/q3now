@@ -123,8 +123,15 @@ function validatePortableManifest(text, source, requireFreshSource) {
 	return { manifest, bytes: Buffer.from(text), digest: ralShaderArtifactDigest(Buffer.from(text)) };
 }
 
+// Node scripts are not directly executable on Windows. Keep the same
+// argument boundaries for the JS fixture and the native translator.
+function invokeTranslator(translator, args) {
+	if (translator.endsWith('.mjs')) return spawnSync(process.execPath, [translator, ...args], { encoding: 'utf8' });
+	return spawnSync(translator, args, { encoding: 'utf8' });
+}
+
 export function translatorIdentity(translator) {
-	const result = spawnSync(translator, ['--version'], { encoding: 'utf8' });
+	const result = invokeTranslator(translator, ['--version']);
 	if (result.error || result.status !== 0) throw new Error('translator identity query failed');
 	const identity = result.stdout.trim();
 	if (!/^wired-shader-xlate\/2 spirv-cross\/[0-9a-f]{40} naga\/30\.0\.0\+wired-portable-v1$/.test(identity))
@@ -143,6 +150,25 @@ function glBindingNamespace(bindingClass) {
 			|| bindingClass === 'RAL_SHADER_BIND_NONFILTERING_SAMPLER'
 			|| bindingClass === 'RAL_SHADER_BIND_COMPARISON_SAMPLER') return 'sampler';
 	throw new Error(`unsupported GLSL 4.60 binding class: ${bindingClass}`);
+}
+
+// Preserve the shared shadow math and scalar texel offsets. GL can read
+// the resident depth attachment directly after switching framebuffers.
+function lowerGlShadowAtlas(source) {
+	const layout = ['../../../../core/ral_shadow_layout.h', '../../../opengl/ral_opengl_shadow_atlas.h']
+		.map(path => readFileSync(join(HERE, path), 'utf8').replaceAll('\r\n', '\n')).join('\n');
+	source = source.replace(/pointDepth\.data\[([^\]]+)\]/g, 'wired_gl_shadow_depth($1)')
+		.replace(/    float data\[\];\n} pointDepth;/, `} pointDepth;
+${layout}
+layout(binding = WIRED_GL_SHADOW_UNIT) uniform sampler2D wiredShadowAtlas;
+float wired_gl_shadow_depth(uint i)
+{
+    return texelFetch(wiredShadowAtlas, ivec2(WIRED_GL_SHADOW_X(i), WIRED_GL_SHADOW_Y(i)), 0).r;
+}`);
+	if (!source.includes('uniform sampler2D wiredShadowAtlas;') || source.includes('pointDepth.data')
+			|| source.split('wired_gl_shadow_depth(').length < 3)
+		throw new Error('GLSL shadow atlas lowering failed');
+	return source;
 }
 
 export function lowerGlsl460(bytes, portableEntry) {
@@ -223,6 +249,7 @@ export function lowerGlsl460(bytes, portableEntry) {
 			throw new Error(`GLSL compute combined-sampler lowering left a separate texture or sampler: ${portableEntry.symbol}`);
 	}
 	if (portableEntry.symbol === 'ral_opengl_product_frag_spv') {
+		source = lowerGlShadowAtlas(source);
 		const skyHelperSignature =
 			'vec3 wired_sample_sky_radiance(texture2DArray skyTexture, sampler skySampler, vec3 direction, float lod)';
 		if (source.includes(skyHelperSignature)) {
@@ -289,7 +316,7 @@ function runTranslator(translator, item, portableEntry, workDir, targets, requir
 	const spv = join(workDir, `${item.symbol}.spv`);
 	writeFileSync(spv, item.bytes);
 	const args = [...(requireWgsl ? ['--require-wgsl'] : []), '--targets', targets.join(','), spv, workDir];
-	const result = spawnSync(translator, args, { encoding: 'utf8' });
+	const result = invokeTranslator(translator, args);
 	if (result.error || result.status !== 0)
 		throw new Error(`translator failed for ${item.symbol}: ${result.stderr || result.stdout || result.error}`);
 	const artifacts = [];

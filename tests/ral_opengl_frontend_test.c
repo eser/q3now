@@ -4,6 +4,7 @@
 #include "ral_opengl_frontend.h"
 #include "ral_opengl_lighting.h"
 #include "ral_opengl_world.h"
+#include "ral_opengl_shadow_atlas.h"
 #include "ral_opengl_product.h"
 #include "ral_bloom_chain.h"
 #include "ral_lighting_product.h"
@@ -1049,7 +1050,24 @@ static int CheckShadowPolicy(void) {
 	unsigned end = 0;
 	for (unsigned i = 0; i < WIRED_SHADOW_TILES; ++i) {
 		CHECK(wired_shadow_offset(i) == end);
-		end += i < 24 ? 128*128 : i < 48 ? 128*256 : 512*512;
+		const unsigned edge = i < WIRED_CSM_BASE ? WIRED_POINT_EDGE : WIRED_CSM_EDGE;
+		const unsigned rows = wired_shadow_point_model(i) ? 2 * edge : edge;
+		const unsigned x = WIRED_GL_SHADOW_X(end), y = WIRED_GL_SHADOW_Y(end);
+		CHECK(x + edge <= WIRED_CSM_EDGE);
+		CHECK(y + rows <= WIRED_GL_POINT_HEIGHT + 3 * WIRED_CSM_COUNT * WIRED_CSM_EDGE);
+		/* Posed faces must include the second map without crossing a column. */
+		for (unsigned row = 0; row < rows; ++row) {
+			const unsigned last = end + (row+1)*edge - 1;
+			CHECK(WIRED_GL_SHADOW_X(last) == x + edge - 1 && WIRED_GL_SHADOW_Y(last) == y + row);
+		}
+		for (unsigned j = 0; j < i; ++j) {
+			const unsigned start = wired_shadow_offset(j);
+			const unsigned width = j < WIRED_CSM_BASE ? WIRED_POINT_EDGE : WIRED_CSM_EDGE;
+			const unsigned height = wired_shadow_point_model(j) ? 2 * width : width;
+			const unsigned left = WIRED_GL_SHADOW_X(start), top = WIRED_GL_SHADOW_Y(start);
+			CHECK(x >= left + width || y >= top + height || left >= x + edge || top >= y + rows);
+		}
+		end += edge * rows;
 	}
 	CHECK(sizeof(wiredShadowParams_t) + end*sizeof(float) == WIRED_SHADOW_BYTES);
 	// A shell-only face must survive culling. Picking up the last shell
