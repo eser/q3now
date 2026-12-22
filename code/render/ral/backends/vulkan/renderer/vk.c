@@ -39486,6 +39486,7 @@ qboolean vk_bloom( void )
 	// composite blends into the scene scaled by r_bloomIntensity.
 	uint32_t lvl;
 
+	// Both mip shaders read only set 0. Exposure is needed again at composite.
 	// downsample: read slot lvl -> write slot lvl+1
 	for ( lvl = 0; lvl < (uint32_t)num_bloom_passes; lvl++ ) {
 		uint32_t dstW = bloomPlan.width[lvl + 1u];
@@ -39493,9 +39494,6 @@ qboolean vk_bloom( void )
 		vk_begin_bloom_mip_render_pass( lvl + 1, dstW, dstH, qfalse );
 		Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.ral_downsample_pipeline[lvl] );
 		Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 0, vk.ral_bloom_image_descriptor[ lvl ] );
-		// set 2 (exposure UBO) bound to cover the post-process layout; the
-		// downsample shader does not read it.
-		Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 2, vk.exposure.ral_descriptor[ vk.cmd_index ] );
 		Ral_CmdDraw( vk.cmd->ral_cmd, 4, 1, 0, 0 );
 		vk_end_render_pass();
 	}
@@ -39510,7 +39508,6 @@ qboolean vk_bloom( void )
 		vk_begin_bloom_mip_render_pass( lvl, dstW, dstH, qtrue );
 		Ral_CmdBindPipeline( vk.cmd->ral_cmd, vk.ral_upsample_pipeline[lvl] );
 		Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 0, vk.ral_bloom_image_descriptor[ lvl + 1 ] );
-		Ral_CmdBindBindGroup( vk.cmd->ral_cmd, 2, vk.exposure.ral_descriptor[ vk.cmd_index ] );
 		Ral_CmdDraw( vk.cmd->ral_cmd, 4, 1, 0, 0 );
 		vk_end_render_pass();
 	}
