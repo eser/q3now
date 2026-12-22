@@ -25,10 +25,10 @@ file(READ "${P}" PUBLIC_ABI)
 file(READ "${I}" IMAGE_SOURCE)
 file(READ "${M}" MODEL_HEADER)
 file(READ "${MS}" MODEL_SOURCE)
-string(REGEX MATCH "#[ \t]*define[ \t]+REF_API_VERSION[ \t]+39([^0-9]|$)"
-	ref_api_39 "${PUBLIC_ABI}")
-if(NOT ref_api_39)
-	message(FATAL_ERROR "Metal renderer module no longer targets REF_API_VERSION 39")
+string(REGEX MATCH "#[ \t]*define[ \t]+REF_API_VERSION[ \t]+40([^0-9]|$)"
+	ref_api_40 "${PUBLIC_ABI}")
+if(NOT ref_api_40)
+	message(FATAL_ERROR "Metal renderer module no longer targets REF_API_VERSION 40")
 endif()
 
 foreach(forbidden IN ITEMS "CAMetalLayer" "MTLDevice" "SDL_Window" "SDL_MetalView"

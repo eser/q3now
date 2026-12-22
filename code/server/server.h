@@ -6,7 +6,7 @@
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 #include "../qcommon/vm_local.h"
-#include "../game/g_public.h"
+#include "../qcommon/game_api.h"
 #include "../qcommon/wired/protocol.h"
 #include "sv_wired_rcon_lua.h"
 #include "sv_lua.h"

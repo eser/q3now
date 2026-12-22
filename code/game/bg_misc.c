@@ -1578,3 +1578,8 @@ void BG_PlayerStateToEntityStateExtraPolate( playerState_t *ps, entityState_t *s
 	s->loopSound = ps->loopSound;
 	s->generic1 = ps->generic1;
 }
+
+const char *wired_registry_powerup_icon( int powerup ) {
+	const gitem_t *item = BG_FindItemForPowerup( (powerup_t)powerup );
+	return item ? item->icon : NULL;
+}

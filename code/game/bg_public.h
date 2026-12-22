@@ -51,7 +51,6 @@
 
 #define	MAX_ITEMS					256
 
-#define	RANK_TIED_FLAG				0x4000
 
 #define DEFAULT_SHOTGUN_SPREAD		600
 #define DEFAULT_SHOTGUN_COUNT		16
@@ -97,7 +96,6 @@ static const shotgunPelletDef_t bg_shotgunPattern[DEFAULT_SHOTGUN_COUNT] = {
 
 #define	LIGHTNING_RANGE		768
 
-#define	SCORE_NOT_PRESENT	-9999	// for the CS_SCORES[12] when only one player is present
 
 #define	VOTE_TIME			30000	// 30 seconds before vote times out
 
@@ -170,7 +168,6 @@ typedef enum {
 #define	PMF_RESPAWNED			512		// clear after attack and jump buttons come up
 #define	PMF_USE_ITEM_HELD		1024
 #define PMF_GRAPPLE_PULL		2048	// pull towards grapple location
-#define PMF_FOLLOW				4096	// spectate following another player
 #define PMF_SCOREBOARD			8192	// spectate as a scoreboard
 #define PMF_DEFLECTOR_EXPAND	16384	// deflector sphere set to full size
 #define PMF_AUTOPILOT			32768	// the bot brain drives this player: cgame interpolates, no prediction
@@ -493,61 +490,6 @@ typedef enum {
 	GTS_KAMIKAZE
 } global_team_sound_t;
 
-// animations
-typedef enum {
-	BOTH_DEATH1,
-	BOTH_DEAD1,
-	BOTH_DEATH2,
-	BOTH_DEAD2,
-	BOTH_DEATH3,
-	BOTH_DEAD3,
-
-	TORSO_GESTURE,
-
-	TORSO_ATTACK,
-	TORSO_ATTACK2,
-
-	TORSO_DROP,
-	TORSO_RAISE,
-
-	TORSO_STAND,
-	TORSO_STAND2,
-
-	LEGS_WALKCR,
-	LEGS_WALK,
-	LEGS_RUN,
-	LEGS_BACK,
-	LEGS_SWIM,
-
-	LEGS_JUMP,
-	LEGS_LAND,
-
-	LEGS_JUMPB,
-	LEGS_LANDB,
-
-	LEGS_IDLE,
-	LEGS_IDLECR,
-
-	LEGS_TURN,
-
-	TORSO_GETFLAG,
-	TORSO_GUARDBASE,
-	TORSO_PATROL,
-	TORSO_FOLLOWME,
-	TORSO_AFFIRMATIVE,
-	TORSO_NEGATIVE,
-
-	MAX_ANIMATIONS,
-
-	LEGS_BACKCR,
-	LEGS_BACKWALK,
-	FLAG_RUN,
-	FLAG_STAND,
-	FLAG_STAND2RUN,
-
-	MAX_TOTALANIMATIONS
-} animNumber_t;
-
 // Q1 monster animation codes. A monster is single-mesh (one animation axis), so
 // this is a small independent enum, NOT the player's torso/legs animNumber_t. The
 // server sets one of these into entityState_t.legsAnim from the behaviorState FSM;
@@ -563,22 +505,6 @@ typedef enum {
 	MANIM_DEATH,       // death (plays once, no loop)
 	MANIM_COUNT
 } monsterAnim_t;
-
-
-typedef struct animation_s {
-	int		firstFrame;
-	int		numFrames;
-	int		loopFrames;			// 0 to numFrames
-	int		frameLerp;			// msec between frames
-	int		initialLerp;		// msec to get to first frame
-	int		reversed;			// true if animation is reversed
-	int		flipflop;			// true if animation should flipflop back to base
-} animation_t;
-
-
-// flip the togglebit every time an animation
-// changes so a restart of the same anim can be detected
-#define	ANIM_TOGGLEBIT		128
 
 
 // team_t lives in wired/protocol.h.

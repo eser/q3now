@@ -20,6 +20,32 @@ def require(ok, reason):
         sys.exit(f"{scenario} failed: {reason}")
 
 
+if scenario == "views":
+    caches = re.findall(
+        r"GPU cache basis=(\w+) sharedTextureBytes=(\d+) unknownResources=(\d+) totalGeometryBytes=(\d+)", log)
+    geometry = re.findall(r"GPU owner=(\d+) geometryBytes=(\d+) distantBytes=(\d+)", log)
+    require(len(caches) == 2 and [row[0] for row in geometry] == ["0", "1", "0"], "GPU owners")
+    require(caches[0][:3] == caches[1][:3] and int(caches[0][1]) > 0 and caches[0][2] == "0",
+            "shared texture accounting")
+    require(geometry[0] == geometry[2], "primary geometry changed at peer teardown")
+    for cache, rows in zip(caches, (geometry[:2], geometry[2:])):
+        require(sum(int(main) + int(sky) for _, main, sky in rows) == int(cache[3]),
+                "unattributed GPU geometry")
+        if cache[0] == "allocation":
+            require(all(int(main) > 0 for _, main, _ in rows), "missing per-owner allocation")
+    owners = re.findall(
+        r"runtime owner=(\d+) generation=(\d+) levelGeneration=(\d+) "
+        r"appBytes=(\d+)/(\d+) levelBytes=(\d+)/(\d+) worldIDs=(\d+),(\d+)", log)
+    require([row[0] for row in owners] == ["0", "1", "0"], "owner lifetime")
+    require(owners[0][1:3] == owners[2][1:3] and owners[0][1] != owners[1][1],
+            "generation isolation")
+    require(len({row[7] for row in owners}) == 1, "same-map world identity")
+    for row in owners:
+        _, generation, level, app, capacity, used, limit, primary, _ = map(int, row)
+        require(generation and level and primary and 0 < app <= capacity and 0 < used <= limit,
+                "invalid memory or world report")
+
+
 def check_image(name):
     image = root / "q3now-preview/base/screenshots" / (name + ".png")
     with image.open("rb") as stream:

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "render_iqm_portable.h"
+#include "render_gpu_memory.h"
 #include "ral_webgpu_product.h"
 #include "render_world_visibility.h"
 #include "ral_webgpu_browser_bridge.h"
@@ -2357,6 +2358,24 @@ qboolean RalWebGpu_ProductSetExposure( ralWebGpuProduct_t *product,
     if (!RalWebGpu_ExposureSetToneMap(product->exposure,toneMode,toneExposure,optics)) return qfalse;
     product->exposureSettings=*s; product->exposureVisibility=*v; return qtrue;
 }
+qboolean RalWebGpu_ProductGpuMemory( const ralWebGpuProduct_t *p, refGpuMemory_t *out ) {
+	if ( !p || !out ) return qfalse;
+	wired_gpu_cache_set_t seen = { { 0 } };
+	for ( int i = 0; i < MAX_RENDER_WORLDS; ++i ) {
+		const worldResourceSlot_t *world = &p->worlds[i];
+		if ( world->vertices ) out->worldGeometryBytes[i] += world->vertexReceipt.byteSize;
+		if ( world->indices ) out->worldGeometryBytes[i] += world->indexReceipt.byteSize;
+		if ( p->skyVertices[i] ) out->worldGeometryBytes[i] += p->skyVertexReceipts[i].byteSize;
+	}
+	out->payloadOnly = qtrue;
+	for ( unsigned i = 0; i < RENDER_SUBMISSION_MAX_TEXTURE_RESOURCES; ++i ) {
+		const ralTextureResourceReceipt_t *r = &p->materials[i].resource;
+		if ( p->materials[i].texture ) wired_gpu_cache_add( out, &seen,
+			(uintptr_t)p->materials[i].texture, wired_gpu_rgba8_bytes( r->width, r->height, r->mipLevels ) );
+	}
+	return qtrue;
+}
+
 void RalWebGpu_ProductDestroy( ralWebGpuProduct_t *product,
 		const ralWebGpuRuntimeReceipt_t *runtimeReceipt ) {
 	ralWebGpuResourceLayer_t *resources;

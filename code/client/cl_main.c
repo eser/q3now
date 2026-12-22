@@ -114,9 +114,7 @@ cvar_t *cl_depthbits;
 cvar_t *cl_drawBuffer;
 
 // Per-app-instance client-state container (server-client decoupling).
-// Single-app: only slot 0 is live; clientActiveApp pins to it. Access is explicit
-// through clientActiveApp->cl / clientActiveApp->clc (the cl/clc macro aliases
-// were retired).
+// The primary app remains at slot zero when input moves to another view.
 clientApp_t			clientApps[MAX_LOCAL_CGAME_VMS];
 clientApp_t			*clientActiveApp = &clientApps[0];
 static uint64_t		cl_connectionGenerationIssuer;
@@ -130,8 +128,8 @@ static uint64_t CL_NextConnectionGeneration( void ) {
 // The app currently being serviced this frame — the "faulting-app cursor". A
 // recoverable error (TERM_CLIENT_DROP/LEAVE/KICK) inside an app's per-frame
 // service must disconnect + longjmp THAT app, not the input-focused one. Default
-// is the focused app (re-armed at the CL_Frame call boundary in common.c each
-// frame); the non-focused per-app loop points it at the iterated app per service,
+// is the primary app (re-armed at the CL_Frame call boundary in common.c each
+// frame); the secondary view loop points it at the iterated app per service,
 // then restores it. At N=1 it is always clientApps[0] == clientActiveApp.
 clientApp_t			*cl_frameApp = &clientApps[0];
 
@@ -6261,23 +6259,64 @@ prints a note and does nothing if the loaded renderer has no RAL backend
 (e.g. the OpenGL renderers, which export no Ral_Dump).
 ====================
 */
-// GPU-memory section for /meminfo. Registered with qcommon (which owns the
-// command, but must not depend on the renderer); pulls the budget through the
-// re-export interface. No-op when the loaded renderer exposes no budget API
-// (the GL renderers leave re.GetMemoryBudget NULL).
+// Report the owner of each renderer world separately from device-wide memory.
+// A content identity is a residency observation, not a physical byte count.
+static void wired_report_app_memory( void ) {
+	refGpuMemory_t gpu = { 0 };
+	qboolean available = re.GpuMemoryByOwner && re.GpuMemoryByOwner( &gpu );
+	if ( available ) {
+		uint64_t total = 0;
+		for ( int i = 0; i < MAX_RENDER_WORLDS; ++i ) total += gpu.worldGeometryBytes[i];
+		Com_Log( SEV_INFO, LOG_CH(ch_client),
+			"GPU cache basis=%s sharedTextureBytes=%llu unknownResources=%u totalGeometryBytes=%llu\n",
+			gpu.payloadOnly ? "payload" : "allocation",
+			(unsigned long long)gpu.sharedTextureBytes, gpu.unknownResources, (unsigned long long)total );
+	} else {
+		Com_Log( SEV_INFO, LOG_CH(ch_client), "GPU cache accounting unavailable\n" );
+	}
+	int slot;
+	for ( slot = 0; slot < MAX_LOCAL_CGAME_VMS; ++slot ) {
+		const clientApp_t *app = &clientApps[slot];
+		const appMemory_t *memory = &app->memory;
+		uint64_t primary = 0, distant = 0;
+		if ( !AppMemory_IsInitialized( memory ) ) continue;
+		if ( available ) {
+			Com_Log( SEV_INFO, LOG_CH(ch_client),
+				"GPU owner=%d geometryBytes=%llu distantBytes=%llu\n", slot,
+				(unsigned long long)gpu.worldGeometryBytes[slot],
+				(unsigned long long)gpu.worldGeometryBytes[RENDER_DISTANT_WORLD_BASE + slot] );
+		}
+		if ( re.WorldContentIdentity ) {
+			if ( !re.WorldContentIdentity( slot, &primary ) ) primary = 0;
+			if ( !re.WorldContentIdentity( RENDER_DISTANT_WORLD_BASE + slot, &distant ) ) distant = 0;
+		}
+		Com_Log( SEV_INFO, LOG_CH(ch_client),
+			"runtime owner=%d generation=%llu levelGeneration=%llu appBytes=%u/%u levelBytes=%u/%u "
+			"worldIDs=%s%llu,%llu\n", slot, (unsigned long long)app->generation,
+			(unsigned long long)AppMemory_LevelGeneration( memory ),
+			(unsigned)Arena_Used( memory->appArena ), (unsigned)Arena_Size( memory->appArena ),
+			(unsigned)Arena_Used( memory->levelArena ), (unsigned)Arena_Size( memory->levelArena ),
+			re.WorldContentIdentity ? "" : "unsupported:", (unsigned long long)primary,
+			(unsigned long long)distant );
+	}
+}
+
 static void CL_GpuMemReport( void ) {
 	uint64_t dlUsed = 0, dlBudget = 0, hvUsed = 0, hvBudget = 0;
 	int      level = 0;
 	qboolean real;
 	const char *lvlName;
 
-	if ( !re.GetMemoryBudget )
+	wired_report_app_memory();
+	if ( !re.GetMemoryBudget ) {
+		Com_Log( SEV_INFO, LOG_CH(ch_client), "Device-wide GPU budget unavailable\n" );
 		return;
+	}
 
 	real    = re.GetMemoryBudget( &dlUsed, &dlBudget, &hvUsed, &hvBudget, &level );
 	lvlName = ( level >= 2 ) ? "CRITICAL" : ( level == 1 ) ? "warning" : "normal";
 
-	Com_Log( SEV_INFO, LOG_CH(ch_client), "\nGPU MEMORY (%s):\n", real ? "reported" : "estimated" );
+	Com_Log( SEV_INFO, LOG_CH(ch_client), "\nGPU MEMORY (%s, device-wide):\n", real ? "reported" : "estimated" );
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "  device-local  %6u / %6u MiB   (%u%%)\n",
 		(unsigned)( dlUsed >> 20 ), (unsigned)( dlBudget >> 20 ),
 		dlBudget ? (unsigned)( ( dlUsed * 100ull ) / dlBudget ) : 0u );

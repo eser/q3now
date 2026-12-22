@@ -918,6 +918,10 @@ static qboolean UnloadWorld( int worldIndex ) {
 static int ResidentWorldCount( void ) {
 	return RenderSubmission_ResidentWorldCount( &s_module.frontend );
 }
+static qboolean wired_gpu_memory( refGpuMemory_t *out ) {
+	return RalMetal_PresentGpuMemory( s_module.presentation, out );
+}
+
 static qboolean WorldContentIdentity( int worldIndex, uint64_t *outIdentity ) {
 	return RenderSubmission_WorldContentIdentity( &s_module.frontend,
 		worldIndex, outIdentity );
@@ -2284,6 +2288,7 @@ static void FillExports( refexport_t *exports ) {
 	exports->SelectWorld = SelectWorld; exports->UnloadWorld = UnloadWorld;
 	exports->ResidentWorldCount = ResidentWorldCount;
 	exports->LightEditor = wired_light_editor_access;
+	exports->GpuMemoryByOwner = wired_gpu_memory;
 	exports->WorldContentIdentity = WorldContentIdentity;
 	exports->EndRegistration = EndRegistration; exports->ClearScene = SubmitClearScene;
 	exports->AddRefEntityToScene = SubmitEntity; exports->AddPolyToScene = SubmitPoly;

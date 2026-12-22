@@ -66,7 +66,7 @@ int main( void ) {
 	CHECK( getRefApi( REF_API_VERSION - 1, &imports ) == NULL );
 	exports = getRefApi( REF_API_VERSION, &imports );
 	CHECK( exports != NULL && exports->initFailed == qfalse
-		&& exports->WorldContentIdentity
+		&& exports->WorldContentIdentity && exports->GpuMemoryByOwner
 		&& exports->CookLightingProject
 		&& !exports->CookLightingProject( "/tmp" ) );
 	memset( &receipt, 0x5a, sizeof( receipt ) ); before = receipt;
@@ -95,7 +95,7 @@ int main( void ) {
 		&& exports->AddLensSourceToScene && exports->GetLensVisibility
 		&& exports->RegisterAtmosphereEffectProfile && exports->AddAtmosphereEmitter
 		&& exports->ClearScene && exports->RegisterShader && exports->GetConfig
-		&& exports->WorldContentIdentity
+		&& exports->WorldContentIdentity && exports->GpuMemoryByOwner
 		&& exports->GetMemoryBudget && exports->initFailed == qfalse );
 	memset( &receipt, 0x5a, sizeof( receipt ) ); before = receipt;
 	CHECK( !getFrameReceipt( &receipt )

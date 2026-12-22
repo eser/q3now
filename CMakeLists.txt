@@ -1009,6 +1009,10 @@ IF(UNIX)
 	SET_TESTS_PROPERTIES(wired_map_contract PROPERTIES
 		LABELS "host-only;owner.engine;failure.contract;feature.always" TIMEOUT 120)
 ENDIF()
+ADD_TEST(NAME wired_app_runtime_contract
+	COMMAND python3 -B ${CMAKE_SOURCE_DIR}/tests/app_runtime_audit.py)
+SET_TESTS_PROPERTIES(wired_app_runtime_contract PROPERTIES
+	LABELS "host-only;owner.engine;failure.contract;feature.always" TIMEOUT 60)
 ADD_TEST(NAME workload_evidence_contract
 	COMMAND python3 -B ${CMAKE_SOURCE_DIR}/tests/workload_evidence_test.py)
 SET_TESTS_PROPERTIES(workload_evidence_contract PROPERTIES
@@ -1044,6 +1048,13 @@ SET_TESTS_PROPERTIES(snd_acoustic_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.audio;failure.contract"
 	TIMEOUT 10)
 WIRED_CONFIGURE_HOST_TEST(snd_acoustic_test snd_acoustic_contract)
+
+ADD_EXECUTABLE(wired_gpu_memory_test tests/wired_gpu_memory_test.c)
+TARGET_INCLUDE_DIRECTORIES(wired_gpu_memory_test PRIVATE code/qcommon code/render/frontend code/render/ral/core)
+ADD_TEST(NAME wired_gpu_memory_contract COMMAND wired_gpu_memory_test)
+SET_TESTS_PROPERTIES(wired_gpu_memory_contract PROPERTIES
+	LABELS "host-only;owner.renderer;failure.contract;feature.always" TIMEOUT 30)
+WIRED_CONFIGURE_HOST_TEST(wired_gpu_memory_test wired_gpu_memory_contract)
 
 ADD_EXECUTABLE(app_memory_test
 	tests/app_memory_test.c

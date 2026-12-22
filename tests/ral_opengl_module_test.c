@@ -73,7 +73,7 @@ int main( void ) {
 		&& exports->BeginRegistration && exports->BeginFrame && exports->EndFrame
 		&& exports->RegisterModel && exports->GetIQMAnimations && exports->RegisterShader
 		&& exports->RenderScene && exports->DrawStretchPic
-		&& exports->WorldContentIdentity
+		&& exports->WorldContentIdentity && exports->GpuMemoryByOwner
 		&& exports->AddLensSourceToScene && exports->GetLensVisibility
 		&& exports->CookLightingProject
 		&& !exports->CookLightingProject( "/tmp" ) );

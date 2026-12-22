@@ -56,9 +56,9 @@ require_text("code/render/frontend/tr_public.h"
 	"AddAtmosphereSurfaceEvent")
 require_text("code/render/frontend/tr_public.h"
 	"AddAtmosphereMediaVolume")
-require_text("code/cgame/cg_public.h"
+require_text("code/qcommon/cgame_api.h"
 	"CG_R_ADDATMOSPHERESURFACEEVENT")
-require_text("code/cgame/cg_public.h"
+require_text("code/qcommon/cgame_api.h"
 	"CG_R_ADDATMOSPHEREMEDIAVOLUME")
 require_text("code/cgame/cg_syscalls.c"
 	"trap_R_AddAtmosphereSurfaceEvent")

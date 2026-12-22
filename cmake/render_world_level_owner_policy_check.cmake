@@ -47,10 +47,12 @@ function(require_before_after source_text marker first second label)
   require_before("${scoped_source}" "${first}" "${second}" "${label}")
 endfunction()
 
-require_in("${public_source}" "REF_API_VERSION\t\t39" "versioned append-only ABI")
+require_in("${public_source}" "REF_API_VERSION\t\t40" "versioned append-only ABI")
 require_in("${public_source}" "MAX_RENDER_APP_WORLDS       4" "bounded app world range")
 require_in("${public_source}" "RENDER_DISTANT_WORLD_BASE   MAX_RENDER_APP_WORLDS" "paired distant-world range")
 require_in("${public_source}" "MAX_RENDER_WORLDS           ( MAX_RENDER_APP_WORLDS * 2 )" "non-aliasing world-slot capacity")
+require_in("${public_source}" "GpuMemoryByOwner)( refGpuMemory_t *out )" "GPU ownership export")
+require_in("${client_source}" "gpu.worldGeometryBytes[RENDER_DISTANT_WORLD_BASE + slot]" "distant geometry ownership")
 require_in("${public_source}" "WorldContentIdentity)( int worldIndex, uint64_t *outIdentity )" "exact world identity export")
 require_in("${public_source}" "WorldLevelAlloc)( int worldIndex, size_t size, size_t alignment )" "explicit owner import")
 require_in("${public_source}" "WorldLevelUsed)( int worldIndex )" "owner-local accounting import")
@@ -63,6 +65,7 @@ require_in("${client_source}" "rimp.WorldLevelUsed = CL_RefWorldLevelUsed" "acco
 foreach(module_source IN ITEMS "${vulkan_module_source}" "${metal_module_source}"
     "${opengl_module_source}" "${webgpu_module_source}")
   require_in("${module_source}" "RenderSubmission_WorldContentIdentity" "backend-neutral identity query")
+  require_in("${module_source}" "GpuMemoryByOwner" "GPU ownership wiring")
   require_in("${module_source}" "WorldContentIdentity" "renderer identity export wiring")
 endforeach()
 

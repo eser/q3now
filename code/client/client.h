@@ -13,7 +13,7 @@
 #include "../qcommon/mod_manifest.h"
 #include "../render/frontend/tr_public.h"
 #include "../qcommon/vm_local.h"
-#include "../cgame/cg_public.h"
+#include "../qcommon/cgame_api.h"
 #include "../qcommon/wired/protocol.h"
 #include "../qcommon/menudef.h"
 #include "snd_public.h"
@@ -411,14 +411,9 @@ fields that historically lived in the process-wide clientStatic_t
 (state, gameSwitch, servername, the cgame boot flags/BSP, video-capture
 dimensions, and the async-download state machine).
 
-Today the runtime instantiates exactly ONE app, pinned at clientApps[0];
-the array capacity mirrors the VM tier's vmTable_cgame[MAX_LOCAL_CGAME_VMS]
-so the per-app spawn path fills higher slots without reshaping
-the container. Every legacy `cl.x` / `clc.y` access resolves — via the
-macro aliases below — to clientApps[0], byte-identical to the former
-file-scope globals. Per-connection tail fields (`cls.state` etc.) are
-rewritten to the explicit container form (app->state / the active-app
-accessor) since their bare names collide with locals across the tree.
+Slot zero hosts the primary connection. Additional view clients own
+separate state in the same array. Dispatch by explicit owner, not by
+input focus. cl_frameApp follows the current frame or staged context.
 
 The residentCgame field owns the VM. cgvm is its callable alias between
 CG_INIT and CG_SHUTDOWN. Reads split by call context:
@@ -541,30 +536,11 @@ typedef struct clientApp_s {
 	jmp_buf		appAbortFrame;
 } clientApp_t;
 
-// Single-app today: only slot 0 is ever touched. MAX_LOCAL_CGAME_VMS comes
-// from the VM tier (vm_local.h) so the container and the cgame-VM table share
-// one capacity bound.
+// Capacity matches the VM tier. The primary app is independent of inputSlot.
 extern	clientApp_t		clientApps[MAX_LOCAL_CGAME_VMS];
-
-// The active app-instance. Single-app: always &clientApps[0] (pinned). The
-// per-app spawn path repoints this from input focus; the accessor
-// signature stays stable. Pull-model, engine-owned pointer identity — never
-// derived from clc.clientNum (tier rule).
 extern	clientApp_t		*clientActiveApp;
 
-// The `cl`/`clc` macro aliases were retired: all access is now explicit
-// through the active-app handle — `clientActiveApp->cl` / `clientActiveApp->clc`
-// (single-app: clientActiveApp == &clientApps[0], byte-identical to the former
-// globals). Making access explicit is the prerequisite for N-app: clientApps[i]
-// for i>0 can't be reached through a macro hardcoded to [0]. There are no
-// per-app loops yet (no spawn path), so every site is "the active
-// app"; a site meaning "a specific app i" would be threaded an app pointer then.
-
-// Active-app accessor (pull-model, client-tier). The WUI activation predicates
-// under wired/ui/policy/ read connection state through THIS, never through a
-// threaded clientApp_t* (which would leak a client-tier type into WiredUI-core
-// — see the tier note). Single-app returns &clientApps[0]; a later pass repoints
-// it from input focus. Never NULL.
+// Accessor for client-tier UI activation predicates.
 clientApp_t *CL_ActiveApp( void );
 clientApp_t *wired_input_app( void );
 wired_app_token_t wired_app_token( const clientApp_t *app, qboolean connection );

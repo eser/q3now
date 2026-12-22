@@ -81,7 +81,7 @@ strip_c_comments("${vk_header}" vk_header_code)
 strip_c_comments("${vk_buffer_shadow}" vk_buffer_shadow_code)
 strip_c_comments("${vk_buffer_shadow_header}" vk_buffer_shadow_header_code)
 
-require_text("${public_abi}" "#define\tREF_API_VERSION\t\t39" "renderer ABI generation")
+require_text("${public_abi}" "#define\tREF_API_VERSION\t\t40" "renderer ABI generation")
 require_text("${public_abi}" "int (*FrameBacklog)( uint32_t *displayDelayUs, uint32_t *cadenceUs );" "nonblocking backlog callback")
 require_text("${public_abi}" "(*VK_GetInstanceProcAddr)( void *nativeInstance, const char *name )" "opaque proc-loader callback")
 require_text("${public_abi}" "(*VK_CreateSurface)( void *nativeInstance, uint64_t *outNativeSurface )" "fixed-width surface callback")

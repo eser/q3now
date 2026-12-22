@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "render_gpu_memory.h"
 #include "ral_metal_present.h"
 #include "ral_metal_pass_probe.h"
 #include "../../core/ral_display_feedback.h"
@@ -5980,6 +5981,20 @@ qboolean RalMetal_PresentSimulationHistory( const ralMetalPresent_t *present,
 	outHistory->particlePlanReady = present->effectParticlePlan.ready;
 	outHistory->particleTimeline = present->effectTimeline;
 	outHistory->particleNextSlot = present->effectParticlePlan.nextSlot;
+	return qtrue;
+}
+
+qboolean RalMetal_PresentGpuMemory( const ralMetalPresent_t *p, refGpuMemory_t *out ) {
+	if ( !p || !out ) return qfalse;
+	wired_gpu_cache_set_t seen = { { 0 } };
+	for ( int i = 0; i < MAX_RENDER_WORLDS; ++i ) {
+		out->worldGeometryBytes[i] = [p->worldCaches[i].vertices allocatedSize]
+			+ [p->worldCaches[i].indices allocatedSize];
+	}
+	for ( unsigned i = 0; i < RENDER_SUBMISSION_MAX_TEXTURE_RESOURCES; ++i ) {
+		id<MTLTexture> texture = p->uiMaterials[i].texture;
+		if ( texture ) wired_gpu_cache_add( out, &seen, (uintptr_t)texture, [texture allocatedSize] );
+	}
 	return qtrue;
 }
 

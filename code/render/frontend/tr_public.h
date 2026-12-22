@@ -43,7 +43,7 @@ typedef enum {
 	WIRED_FRAME_SLOT_BEGIN, WIRED_FRAME_SLOT_END, WIRED_FRAME_ACQUIRE_BEGIN, WIRED_FRAME_ACQUIRE_END
 } wiredFrameStage_t;
 
-#define	REF_API_VERSION		39	/* renderer registration lifetime */
+#define	REF_API_VERSION		40	/* owner-aware GPU memory reporting */
 
 #define REF_UI_TRANSFORM_SCHEMA_VERSION 1u
 typedef struct {
@@ -87,6 +87,15 @@ typedef struct {
 #define MAX_RENDER_APP_WORLDS       4
 #define RENDER_DISTANT_WORLD_BASE   MAX_RENDER_APP_WORLDS
 #define MAX_RENDER_WORLDS           ( MAX_RENDER_APP_WORLDS * 2 )
+
+// Current renderer cache ownership, excluding transient and retired resources.
+// The caller zeroes the report. Native sizes and portable payloads are distinct.
+typedef struct {
+	uint64_t worldGeometryBytes[MAX_RENDER_WORLDS];
+	uint64_t sharedTextureBytes;
+	uint32_t unknownResources;
+	qboolean payloadOnly;
+} refGpuMemory_t;
 
 // Lightmap index constants for RegisterShaderLightMap and friends.
 // Must match the values in each renderer's tr_common.h.
@@ -365,6 +374,7 @@ typedef struct {
 	 * -1 unknown, 0 ready, 1 GPU work still outstanding. */
 	/* Nonblocking. Return presentation delay and cadence in microseconds, zero if unavailable. */
 	int (*FrameBacklog)( uint32_t *displayDelayUs, uint32_t *cadenceUs );
+	qboolean (*GpuMemoryByOwner)( refGpuMemory_t *out );
 } refexport_t;
 
 //

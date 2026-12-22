@@ -1,0 +1,90 @@
+# TASK-283 · Application Runtime Hardening
+
+Milestone m-4 follows the isolation work in [TASK-281](TASK-281.md).
+The local backlog holds the acceptance criteria. The phase sequence is
+recorded here too so it can travel with the source.
+
+| Phase | Task | Exit evidence |
+|---|---|---|
+| 0 | TASK-283.1 | Ownership inventory, engine dependency checks, app memory and renderer world inspection |
+| 1 | TASK-283.2 | Application Manager, stale callback rejection across app/connection/level lifetimes, CM worker retirement |
+| 2 | TASK-283.3 | Independently managed applications, four views and isolated HUD state |
+| 3 | TASK-283.4 | WiredUI compositor, surfaces, focus and game-owned pause policy |
+| 4 | TASK-283.5 | Scheduling and resource budgets with single-app cost checks |
+| 5 | TASK-283.6 | Repeated teardown, fault isolation and performance regression tests |
+
+## Phase 0 · ownership baseline
+
+Run `python3 -B tests/app_runtime_audit.py --inventory build build/runtime.tsv`
+against a built CMake client. The inventory is a local artifact. It groups
+writable symbol candidates by domain and object, including function statics.
+On the local macOS arm64 build, 187 objects yielded 487 client, 188 qcommon,
+61 botlib and 57 server candidates. Optimizers can merge or remove symbols.
+These figures exclude renderer DLLs, heap objects and dynamically loaded VMs.
+They are starting points for source review, not counts of isolation bugs.
+
+| State | Current owner | Constraint to preserve or verify |
+|---|---|---|
+| clientApps, memory.appArena, residentCgame | Application slot and generation | Reset level state without destroying the app |
+| cl, clc, CM prediction, content scope | Connection in the app | Reject work from an older connection even when the slot survives |
+| memory.levelArena, renderer primary and distant worlds | App level generation | Retire readers before reset. Both world indices map to one owner |
+| clientActiveApp, cl_frameApp, inputSlot | Primary app, current service context, input routing respectively | Focus must not choose the recipient of a delayed result or error |
+| cls, renderer exports, device budget | Process | Keep the device shared. Review UI and HUD state before independent windows |
+| svs, sv | Server instance and its level | Client focus changes must not replace server collision or game VM state |
+| botlib globals and function statics | Server-side library | Audit separately before parallel server instances |
+
+The source scan found five explicit clientApps[0] lines in cl_main.c.
+Two initialize clientActiveApp and cl_frameApp. Two in CL_MountContentLayers
+choose primary versus private install and home mounts. One bootstraps primary
+app memory. Review those mount decisions when extracting the manager.
+The scan does not catch implicit zero indices, macros or pointer aliases.
+
+### Engine boundary
+
+The server and navigation code consume qcommon/game_api.h. The client consumes
+qcommon/cgame_api.h. The original game module headers forward to the shared
+contracts. The character manifest uses wired/character_abi.h. Score and follow
+flags are protocol values. The two read-only HUD and map queries forward to
+the existing game registry implementations linked into qcommon. This preserves
+the current linkage. Independent per-mod registries are outside this check.
+
+The wired_app_runtime_contract test and the wired-app-runtime CI job reject
+literal game header imports with no legacy exception. This lexical scan does
+not expand macro includes or resolve arbitrary compiler search paths.
+The local macOS check covered 262 translation units. The native cgame and
+WASM cgame built successfully. Rebuild the host and all renderer modules
+together for REF_API_VERSION 40. The network protocol stays at 75.
+
+### Resident worlds and memory
+
+The synchronous /meminfo query reports used and reserved App and Level arena
+bytes, primary and distant world IDs and the current geometry buffers per
+owner. A separate total includes every renderer slot, even after client
+teardown. Shared texture aliases count once by live resource identity.
+The device-wide budget can overlap both categories and must not be added
+to them. The query does no work on normal frames.
+
+Metal reads allocatedSize. Vulkan reads committedSize from RAL receipts.
+OpenGL and WebGPU report logical buffer and RGBA8 mip payloads, labelled
+payload. OpenGL retains a single geometry pair for the most recent world.
+Unknown sizes are counted explicitly. The scope is resident world geometry
+and the shared material/image cache. It excludes transient targets, pipeline
+objects, deferred frees and driver overhead. It cannot measure physical VRAM
+release or apportion the whole device budget.
+
+Run the hidden views recipe from TASK-281 with WIRED_TEST_OUT=task283,
+WIRED_CGAME_MODE=1 and build/task283/wired-probe.arm64. The macOS arm64
+arena1 WASM interpreter runs both passed. The two slots had distinct
+generations and identical nonzero world IDs. The checker verifies both
+snapshots, primary lifetime, shared texture stability and the sum across
+all geometry slots before and after closing the second app.
+
+| Backend | App used each | Level used each | Geometry before | Geometry after | Shared textures both times |
+|---|---:|---:|---:|---:|---:|
+| Metal | 131328 | 853992 | 3244032 | 1622016 | 188911232 |
+| Vulkan | 131328 | 3862112 | 3878400 | 1939200 | 195926656 |
+
+All figures are bytes. Distant geometry and unknown resource counts were
+zero. The host cache test exercises aliases, distinct resources with the
+same size, missing sizes, saturation and non-square mip chains. OpenGL
+and WebGPU passed module tests without live multi-view measurements.

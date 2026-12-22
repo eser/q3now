@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "render_gpu_memory.h"
 #include "ral_opengl_product.h"
 #include "ral_opengl_shadow_atlas.h"
 #include "../../core/ral_local_fog.inc"
@@ -401,6 +402,8 @@ struct ralOpenGlProduct_s {
 	uint32_t pointVertexCapacity, pointIndexCapacity;
 	uint64_t pointWorld;
 	glName_t worldBuffers[2];
+	uint64_t geometryBytes;
+	int geometryOwner;
 	uint64_t geometryGeneration, geometryDigest;
 	uint32_t pointRevision[WIRED_SHADOW_TILES];
 	glName_t shadowTimer;
@@ -1427,6 +1430,7 @@ static void wired_gl_release_world_buffers( ralOpenGlProduct_t *p ) {
 	if ( p->worldBuffers[0] || p->worldBuffers[1] )
 		p->gl.DeleteBuffers( 2, p->worldBuffers );
 	memset( p->worldBuffers, 0, sizeof( p->worldBuffers ) );
+	p->geometryBytes = 0;
 	p->geometryGeneration = p->geometryDigest = 0;
 }
 
@@ -1447,14 +1451,31 @@ static qboolean wired_gl_prepare_world_buffers( ralOpenGlProduct_t *p,
 		p->gl.NamedBufferStorage( p->worldBuffers[0], world->vertexCount * sizeof( *world->vertices ), world->vertices, 0 );
 		p->gl.NamedBufferStorage( p->worldBuffers[1], world->indexCount * sizeof( *world->indices ), world->indices, 0 );
 		if ( p->gl.GetError() != GL_NO_ERROR_VALUE ) goto fail;
+		p->geometryBytes = (uint64_t)world->vertexCount * sizeof( *world->vertices )
+			+ (uint64_t)world->indexCount * sizeof( *world->indices );
 		p->geometryGeneration = generation;
 		p->geometryDigest = frontend->worldDigest;
 	}
+	p->geometryOwner = frontend->activeWorldIndex;
 	memcpy( lower->worldBuffers, p->worldBuffers, sizeof( p->worldBuffers ) );
 	return qtrue;
 fail:
 	wired_gl_release_world_buffers( p );
 	return qfalse;
+}
+
+qboolean RalOpenGl_ProductGpuMemory( const ralOpenGlProduct_t *p, refGpuMemory_t *out ) {
+	if ( !p || !out ) return qfalse;
+	wired_gpu_cache_set_t seen = { { 0 } };
+	if ( p->geometryOwner >= 0 && p->geometryOwner < MAX_RENDER_WORLDS )
+		out->worldGeometryBytes[p->geometryOwner] = p->geometryBytes;
+	out->payloadOnly = qtrue;
+	for ( unsigned i = 0; i < RENDER_SUBMISSION_MAX_TEXTURE_RESOURCES; ++i ) {
+		const ralTextureResourceReceipt_t *r = &p->materials[i].resource;
+		if ( p->materials[i].texture ) wired_gpu_cache_add( out, &seen,
+			(uintptr_t)p->materials[i].texture, wired_gpu_rgba8_bytes( r->width, r->height, r->mipLevels ) );
+	}
+	return qtrue;
 }
 
 void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )

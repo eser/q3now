@@ -29,7 +29,7 @@ LOG_DECLARE_CHANNEL( ch_nav, "nav" );
 #include "../qcommon.h"
 #include "nav_public.h"
 #include "nav_local.h"
-#include "../../game/g_public.h"
+#include "../game_api.h"
 
 /* -------------------------------------------------------------------------
    VM pointer resolution — local to this file

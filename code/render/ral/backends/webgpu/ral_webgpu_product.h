@@ -260,6 +260,7 @@ qboolean RalWebGpu_ProductSkyRadianceResources(
 qboolean RalWebGpu_ProductPublishSkyRadiance(
 	ralWebGpuProduct_t *product,
 	const ralWebGpuRuntimeReceipt_t *runtimeReceipt );
+qboolean RalWebGpu_ProductGpuMemory( const ralWebGpuProduct_t *p, refGpuMemory_t *out );
 void RalWebGpu_ProductDestroy( ralWebGpuProduct_t *product,
 	const ralWebGpuRuntimeReceipt_t *runtimeReceipt );
 qboolean RalWebGpu_ProductUnloadWorld( ralWebGpuProduct_t *product,

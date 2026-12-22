@@ -4,6 +4,7 @@
 #ifndef WIRED_RAL_OPENGL_PRODUCT_H
 #define WIRED_RAL_OPENGL_PRODUCT_H
 
+#include "tr_public.h"
 #include "ral_opengl_world.h"
 #include "ral_exposure.h"
 #include "../../core/ral_optics.h"
@@ -74,6 +75,7 @@ uint64_t wired_gl_frame_timer_begin( ralOpenGlProduct_t *product, qboolean enabl
 void wired_gl_frame_timer_end( ralOpenGlProduct_t *product );
 void wired_gl_texture_sampling( ralOpenGlProduct_t *product, const ralSamplerCreateInfo_t *sampling );
 void wired_gl_frame_mark( ralOpenGlProduct_t *product );
+qboolean RalOpenGl_ProductGpuMemory( const ralOpenGlProduct_t *p, refGpuMemory_t *out );
 void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product );
 qboolean RalOpenGl_ProductSetOutputExtent( ralOpenGlProduct_t *product,
 	uint32_t width, uint32_t height );

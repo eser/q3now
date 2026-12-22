@@ -1256,7 +1256,7 @@ void WiredFeeder_LoadMaps( void ) {
 		// Empty type list → permissive fallback: support every
 		// gametype (per the file-optionality invariant table).
 		// Otherwise OR in the bits each canonical token resolves to.
-		// BG_GametypeBits accepts both legacy ("ffa", "tourney") and
+		// wired_registry_gametype_bits accepts both legacy ("ffa", "tourney") and
 		// canonical ("dm", "duel") tokens, so the canonical tokens
 		// from m->type.tokens go through unchanged.
 		if ( m->type.count == 0 ) {
@@ -1265,7 +1265,7 @@ void WiredFeeder_LoadMaps( void ) {
 		} else {
 			int bits = 0;
 			for ( int t = 0; t < m->type.count; t++ ) {
-				bits |= BG_GametypeBits( m->type.tokens[t] );
+				bits |= wired_registry_gametype_bits( m->type.tokens[t] );
 			}
 			o->typeBits = bits;
 		}

@@ -44,6 +44,12 @@ permissions:
   contents: read
 
 jobs:
+  wired-app-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 -B tests/app_runtime_audit.py
+
   wired-map:
     runs-on: ubuntu-latest
     steps:

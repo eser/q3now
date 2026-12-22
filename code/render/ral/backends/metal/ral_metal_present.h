@@ -4,6 +4,7 @@
 #ifndef WIRED_RAL_METAL_PRESENT_H
 #define WIRED_RAL_METAL_PRESENT_H
 
+#include "tr_public.h"
 #include "ral_metal_core.h"
 #include "ral_metal_lighting.h"
 #include "ral_atmosphere.h"
@@ -214,6 +215,7 @@ typedef enum {
 wired_metal_drawable_mode_t wired_metal_drawable_mode( void );
 int wired_metal_frame_backlog( ralMetalPresent_t *present, uint32_t *displayDelayUs, uint32_t *cadenceUs );
 void RalMetal_PresentDestroy( ralMetalPresent_t *present );
+qboolean RalMetal_PresentGpuMemory( const ralMetalPresent_t *p, refGpuMemory_t *out );
 qboolean RalMetal_PresentUnloadWorld( ralMetalPresent_t *present,
 	int worldIndex );
 qboolean RalMetal_PresentUnloadSkyRadianceResources(

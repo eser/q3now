@@ -40,11 +40,12 @@ see all the names; engine code includes this file directly.
   - attackType_t / gattack_t / bg_attacklist[]
   - gweapon_t / bg_weaponlist[]
   - ggametype_t / bg_gametypelist[]
+  - Character animation slots, manifest layout and read-only registry queries
   - Function decls: BG_ModShortName, BG_AttackByShortname
 
 Items that remain in bg_public.h (game-private, engine doesn't see):
 gameplay constants (DEFAULT_GRAVITY, MAX_HEALTH, …), weaponstate_t,
-gender_t, EV_* event enum, animation_t, the pmove_t struct, BG_Gametype*
+gender_t, EV_* event enum, the pmove_t struct, BG_Gametype*
 helpers, etc.
 ===========================================================================
 */
@@ -919,5 +920,16 @@ typedef enum {
 	CA_CINEMATIC		// playing a cinematic or a static pic, not connected to a server
 } connstate_t;
 
+
+// Read-only registry queries supplied by the game data linked into qcommon.
+int wired_registry_gametype_bits( const char *token );
+const char *wired_registry_powerup_icon( int powerup );
+
+// Snapshot and scoreboard wire values.
+#define	RANK_TIED_FLAG				0x4000
+#define	SCORE_NOT_PRESENT	-9999	// for the CS_SCORES[12] when only one player is present
+#define PMF_FOLLOW				4096	// spectate following another player
+
+#include "character_abi.h"
 
 #endif /* WIRED_PROTOCOL_H */

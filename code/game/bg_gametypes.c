@@ -145,3 +145,7 @@ int BG_GametypeForToken( const char *token ) {
 qboolean BG_IsTeamGametype( gametype_t gametype ) {
 	return gametype >= GT_TDM;
 }
+
+int wired_registry_gametype_bits( const char *token ) {
+	return BG_GametypeBits( token );
+}

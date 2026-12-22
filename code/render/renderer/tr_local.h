@@ -2825,6 +2825,7 @@ qboolean R_FrontendAtmosphereEffectImages( uint32_t maxParticles,
 #ifdef USE_VBO
 // VBO functions
 extern void R_BuildWorldVBO( msurface_t *surf, int surfCount, int worldIndex );
+extern void wired_vbo_memory( refGpuMemory_t *out );
 extern void VBO_SelectWorld( int worldIndex );
 extern void VBO_UnloadWorld( int worldIndex );
 extern void VBO_ShutdownWorlds( void );

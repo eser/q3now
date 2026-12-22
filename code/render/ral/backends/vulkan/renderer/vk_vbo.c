@@ -113,6 +113,17 @@ typedef struct vboWorldSlot_s {
 static vboWorldSlot_t world_vbo_slots[MAX_RENDER_WORLDS];
 static int world_vbo_active_slot = -1;
 
+void wired_vbo_memory( refGpuMemory_t *out ) {
+	for ( int i = 0; i < MAX_RENDER_WORLDS; ++i ) {
+		const vboWorldSlot_t *slot = &world_vbo_slots[i];
+		ralAllocationReceipt_t allocation;
+		if ( !slot->resident || !slot->gpu ) continue;
+		if ( Ral_BufferGetAllocationReceipt( slot->gpu, &allocation ) )
+			out->worldGeometryBytes[i] = allocation.committedSize;
+		else out->unknownResources++;
+	}
+}
+
 static void VBO_ResetShaderRuntime( void )
 {
 	for ( int i = 0; i < tr.numShaders; ++i ) {

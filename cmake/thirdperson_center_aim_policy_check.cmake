@@ -32,10 +32,10 @@ require_text("code/cgame/cg_view.c" "CG_UpdateThirdPersonCenterAim")
 require_text("code/cgame/cg_view.c" "cg.refdef.viewaxis[0], cameraEnd")
 require_text("code/cgame/cg_view.c" "cg.predictedPlayerState.clientNum, MASK_SHOT")
 require_text("code/cgame/cg_view.c" "trap_SetUserCmdAim( UCMD_AIM_THIRD_PERSON_CENTER")
-require_text("code/cgame/cg_public.h" "CG_SETUSERCMDAIM               = 237")
-require_text("code/client/cl_input.c" "cmd->aimMode = clientActiveApp->cl.cgameAimMode;")
-require_text("code/client/cl_input.c" "cmd->angles[i] = ANGLE2SHORT(clientActiveApp->cl.viewangles[i]);")
-require_text("code/client/cl_cgame.c" "Never let a staged")
+require_text("code/qcommon/cgame_api.h" "CG_SETUSERCMDAIM               = 237")
+require_text("code/client/cl_input.c" "cmd->aimMode = wired_input_app()->cl.cgameAimMode;")
+require_text("code/client/cl_input.c" "cmd->angles[i] = ANGLE2SHORT(wired_input_app()->cl.viewangles[i]);")
+require_text("code/client/cl_cgame.c" "app->cgameStarted = qfalse;\n\tapp->cl.cgameAimMode = UCMD_AIM_NONE;")
 
 # The distinct aim channel is part of the versioned wire contract and survives
 # both changed and unchanged delta-usercmd paths.

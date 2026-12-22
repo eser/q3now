@@ -137,7 +137,7 @@ void CG_ModernHUDElementTeamRoutine(void* context)
 	// draw powerup
 	{
 		int k = 0;
-		gitem_t* gi;
+		const char *icon;
 
 		do
 		{
@@ -148,9 +148,9 @@ void CG_ModernHUDElementTeamRoutine(void* context)
 				break;
 			}
 			if ( ci->powerups & ( 1 << k ) ) {
-				gi = BG_FindItemForPowerup( k );
-				if ( gi ) {
-					element->ctxPowerup.image = trap_R_RegisterShader( gi->icon );
+				icon = wired_registry_powerup_icon( k );
+				if ( icon ) {
+					element->ctxPowerup.image = trap_R_RegisterShader( icon );
 					CG_ModernHUDDrawStretchPicCtx( &element->config, &element->ctxPowerup );
 				}
 			}

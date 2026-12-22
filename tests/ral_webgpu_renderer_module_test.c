@@ -64,7 +64,7 @@ int main( void ) {
 		&& renderer->GetConfig && renderer->GetMemoryBudget
 		&& renderer->AddRefEntityToSceneTemporal
 		&& renderer->PresentationChanged
-		&& renderer->WorldContentIdentity
+		&& renderer->WorldContentIdentity && renderer->GpuMemoryByOwner
 		&& renderer->AddSpriteToScene && renderer->AddRibbonToScene
 		&& renderer->AddBeamToScene && !renderer->EmitParticles
 		&& renderer->AddDecalToScene && renderer->AddLensSourceToScene

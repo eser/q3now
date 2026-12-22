@@ -4,6 +4,8 @@
 // tr_init.c -- functions that are not called every frame
 
 #include "../../../core/ral_optics.h"
+#include "../../../../frontend/render_gpu_memory.h"
+#include "../../../core/ral_allocation.h"
 #include "vk_local.h"
 #include "../../../../frontend/render_texture_sampling.h"
 #include "../../../../frontend/render_dynamic_light_control.h"
@@ -4269,6 +4271,22 @@ static int FrontendResidentWorldCount( void )
 	return RenderSubmission_ResidentWorldCount( &s_frontendSubmission );
 }
 
+static qboolean wired_gpu_memory( refGpuMemory_t *out ) {
+	wired_gpu_cache_set_t seen = { { 0 } };
+	if ( !out ) return qfalse;
+#ifdef USE_VBO
+	wired_vbo_memory( out );
+#endif
+	for ( int i = 0; i < tr.numImages; ++i ) {
+		const image_t *image = tr.images[i];
+		ralAllocationReceipt_t allocation;
+		if ( !image || !image->ral ) continue;
+		wired_gpu_cache_add( out, &seen, (uintptr_t)image->ral,
+			Ral_TextureGetAllocationReceipt( image->ral, &allocation ) ? allocation.committedSize : 0 );
+	}
+	return qtrue;
+}
+
 static qboolean FrontendWorldContentIdentity( int worldIndex,
 		uint64_t *outIdentity )
 {
@@ -4908,6 +4926,7 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp )
 	re.UnloadWorld             = FrontendUnloadWorld;
 	re.ResidentWorldCount      = FrontendResidentWorldCount;
 	re.LightEditor = wired_light_editor_access;
+	re.GpuMemoryByOwner = wired_gpu_memory;
 	re.WorldContentIdentity    = FrontendWorldContentIdentity;
 	re.SetWorldVisData		   = RE_SetWorldVisData;
 	re.EndRegistration		   = RE_EndRegistration;

@@ -2551,6 +2551,10 @@ static int ResidentWorldCount( void )
 	return RenderSubmission_ResidentWorldCount( &s_module.frontend );
 }
 
+static qboolean wired_gpu_memory( refGpuMemory_t *out ) {
+	return RalWebGpu_ProductGpuMemory( s_module.product, out );
+}
+
 static qboolean WorldContentIdentity( int worldIndex, uint64_t *outIdentity )
 {
 	return RenderSubmission_WorldContentIdentity( &s_module.frontend,
@@ -3703,6 +3707,7 @@ static void FillExports( refexport_t *e )
 	e->UnloadWorld                  = UnloadWorld;
 	e->ResidentWorldCount           = ResidentWorldCount;
 	e->LightEditor = wired_light_editor_access;
+	e->GpuMemoryByOwner = wired_gpu_memory;
 	e->WorldContentIdentity         = WorldContentIdentity;
 	e->SetWorldVisData				   = NoBytes;
 	e->EndRegistration				   = EndRegistration;
