@@ -292,7 +292,7 @@ ninja -C build wired.arm64 wired_metal_arm64.dylib wired_vulkan_arm64.dylib game
 export WIRED_BUILD_ROOT="$PWD/build" WIRED_CONTENT_ROOT="$HOME/wired/q3now-preview"
 export WIRED_CGAME_AOT="$PWD/build/phase1/gamecl.aot"
 for api in vulkan metal; do
-  for check in views views-drop views-leave views-trap views-demo; do
+  for check in instances views views-drop views-leave views-trap views-demo; do
     mode=2
     if [ "$check" = views-trap ]; then mode=1; fi
     WIRED_RENDERER="$api" WIRED_CGAME_MODE="$mode" tests/client-app-memory-check.sh build/views/wired-probe.arm64 "$check" || exit 1
@@ -339,15 +339,15 @@ did not prevent a dark host scene with concurrent static VBO batches.
 
 TASK-281.8.1 assigns instance generations, lazy independent Lua states,
 private preference and command namespaces and connection-local mod cvars.
-Only engine settings are global. TASK-281.8.2 adds per-instance mount order,
-pure rules, downloads and private writable profiles. Resolve permissions
+TASK-281.8.2 covers cgame mounts, pure rules and private writes.
+For future derived GPU resources, resolve permissions
 before reusing an immutable cache entry keyed by verified content, format,
 version and options. Keep data alive through the last reader and GPU fence.
 TASK-281.8.3 prepares and validates an operator mod switch in a new context
 before replacing the target instance. Preserve the prior context on failure.
 
-Today peer cgame file handles check owner slot, secondary writes and host
-console injection are blocked, and peer mod cvars follow the connection.
+Peer cgame file handles check owner, scope and profile. Secondary writes
+use private storage. Host console injection remains blocked.
 The legacy system Lua state and operator fs_game restart remain process-wide. The prototype does
 not provide a sandbox for untrusted mods or simultaneous distinct fs_game
 roots. OpenGL and WebGPU multi-view output has not been validated.
@@ -378,7 +378,7 @@ state isolation within a trusted process.
 Cgame commands belong to their registering VM. Eligible archived cgame
 preferences live until application teardown. Connection variables retire
 on disconnect. The integrated client keeps its public config names and
-peers use private in-memory keys. Private on-disk profiles follow in 281.8.2.
+peers use private in-memory keys. The private write area below covers cgame file calls.
 
 The hidden `instances` scenario in `tests/client-app-memory-check.sh` uses
 the instrumented client from `tests/mac_probe_build.py` with WIRED_TEST_VIEWS=1.
@@ -388,3 +388,43 @@ and `host:11final`. The probe checked separate cg_zoomfov values, command
 removal, Lua error and instruction-limit recovery, slot reuse and reconnect.
 Both backends also passed views, views-trap, views-leave, views-drop and
 views-demo. Metal multi-view performance remains tracked in TASK-281.10.1.
+
+
+### TASK-281.8.2 · Per-application VFS
+
+The engine binds each client mount to its slot and host-generated profile.
+The cgame syscall derives these from the executing VM. A different slot,
+profile or connection cannot use an open handle. Replacing a pure policy
+preserves the binding. An open file pins its mount until closed.
+
+The host retains legacy engine lookups. Secondary mounts do not publish
+their aliases or files to the host. Scoped reads and length probes search
+only the bound mount. A private alias catalog stores paths and its content
+generation. Every hit rechecks the selected package's role and pure rules.
+Changing layers, receipts or pure policy invalidates cached mappings.
+Archive metadata can be reused while cursors stay private. A changed
+archive still in use is skipped on a new mount.
+
+Cgame writes go under `<fs_homepath>/.wired-apps/<random profile>/`.
+The profile survives reconnect within the instance. A new launch receives
+a new directory. These files stay on disk. Private writes do not become
+shared assets and pure rules can prevent reading loose overrides. This
+does not migrate engine config, downloads, asynchronous renderer jobs or
+game module loading to independent mod roots. Targeted mod replacement
+remains TASK-281.8.3. This boundary assumes a trusted local filesystem.
+
+The hidden `instances` fixture first mounts synthetic PK3 mods A and B
+over one common package before connecting to the arena. It checks separate
+identities for a colliding path, private aliases, an invisible sibling-only
+file, mixed owner rejection, private save round trips, invalid paths and
+a busy unmount. After warming both scopes it denies packages and loose
+files in B and unmounts B. A must finish its already-open read and resolve
+the same identity again. The two live arena clients then run the five
+application checks above. For archive ordering, SW3Z, package roles and
+independent cursors run `tests/smoke-fs-alias.sh build/wired-headless.arm64`.
+
+Validation on macOS arm64 passed all six hidden cases per backend on
+Metal and Vulkan, the headless alias smoke test and 70 distinct CTests.
+The full browser WebAssembly build and module contract passed. Browser
+multi-view and Windows runtime behavior remain untested. One Vulkan demo
+run was interrupted by a harness edit and passed on a clean rerun.

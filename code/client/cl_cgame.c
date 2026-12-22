@@ -117,6 +117,12 @@ qboolean CL_AnyViewportAppRenderable( void ) {
 }
 
 
+static wired_app_fs_t wired_cgame_fs( void ) {
+	clientApp_t *app = CL_AppForActiveCgame();
+	wired_app_fs_t fs = { app->contentScopeId, (int)(app - clientApps), app->fileProfile };
+	return fs;
+}
+
 // The integrated app retains the console/config spelling. Other apps
 // resolve preferences before connection-local variables, including on reads
 // where the cgame syscall does not carry the registration flags.
@@ -1646,12 +1652,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_FS_FOPENFILE, args, t );
 		CL_TYPED_PARITY( CG_FS_FOPENFILE, args, t );
-		// Pending per-instance writable mounts, secondary viewers are read-only.
-		if ( CL_AppForActiveCgame()->viewClient && t[2].i != FS_READ ) {
-			if ( t[1].p ) *(fileHandle_t *)t[1].p = 0;
-			return -1;
-		}
-		return FS_VM_OpenFile( t[0].p, t[1].p, (fsMode_t)t[2].i, H_CGAME );
+		return wired_fs_app_open( wired_cgame_fs(), t[0].p, t[1].p, (fsMode_t)t[2].i );
 	}
 	case CG_FS_READ: {
 		// VARG_VMPTR_SIZED bounds-checks (buffer, len). NB: unlike game's G_FS_READ
@@ -1659,6 +1660,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_FS_READ, args, t );
 		CL_TYPED_PARITY( CG_FS_READ, args, t );
+		if ( !wired_fs_app_owns( wired_cgame_fs(), (fileHandle_t)t[2].i ) ) return 0;
 		FS_VM_ReadFile( t[0].p, (int)t[1].i, (fileHandle_t)t[2].i, H_CGAME );
 		return 0;
 	}
@@ -1666,6 +1668,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_FS_WRITE, args, t );
 		CL_TYPED_PARITY( CG_FS_WRITE, args, t );
+		if ( !wired_fs_app_owns( wired_cgame_fs(), (fileHandle_t)t[2].i ) ) return 0;
 		FS_VM_WriteFile( t[0].p, (int)t[1].i, (fileHandle_t)t[2].i, H_CGAME );
 		return 0;
 	}
@@ -1673,6 +1676,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_FS_FCLOSEFILE, args, t );
 		CL_TYPED_PARITY( CG_FS_FCLOSEFILE, args, t );
+		if ( !wired_fs_app_owns( wired_cgame_fs(), (fileHandle_t)t[0].i ) ) return 0;
 		FS_VM_CloseFile( (fileHandle_t)t[0].i, H_CGAME );
 		return 0;
 	}
@@ -1680,6 +1684,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_FS_SEEK, args, t );
 		CL_TYPED_PARITY( CG_FS_SEEK, args, t );
+		if ( !wired_fs_app_owns( wired_cgame_fs(), (fileHandle_t)t[0].i ) ) return -1;
 		return FS_VM_SeekFile( (fileHandle_t)t[0].i, (long)t[1].i, (fsOrigin_t)t[2].i, H_CGAME );
 	}
 

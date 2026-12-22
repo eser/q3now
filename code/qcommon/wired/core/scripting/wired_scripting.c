@@ -492,7 +492,7 @@ void WiredScript_ExecFile( const char *filename ) {
 	(void) WiredScript_TryExecFile( filename );
 }
 
-static qboolean WiredScript_AppendFileAliasManifest( lua_State *L,
+static qboolean WiredScript_AppendFileAliasManifest( lua_State *L, fsMountScopeId_t scope,
 	const char *manifestPath, wired_fs_alias_pair_t *pairs,
 	size_t *pairCount ) {
 	fileHandle_t file = FS_INVALID_HANDLE;
@@ -503,7 +503,7 @@ static qboolean WiredScript_AppendFileAliasManifest( lua_State *L,
 	int filesIndex;
 	qboolean success = qfalse;
 
-	length = FS_FOpenFileRead( manifestPath, &file, qfalse );
+	length = wired_fs_manifest_open( scope, manifestPath, &file );
 	if ( length < 0 || file == FS_INVALID_HANDLE ) {
 		return qtrue;
 	}
@@ -519,7 +519,7 @@ static qboolean WiredScript_AppendFileAliasManifest( lua_State *L,
 	FS_FCloseFile( file );
 	file = FS_INVALID_HANDLE;
 
-	status = luaL_loadbuffer( L, source, (size_t)length, manifestPath );
+	status = luaL_loadbufferx( L, source, (size_t)length, manifestPath, "t" );
 	if ( status != 0 ) {
 		COM_ERROR( LOG_CH(ch_scripting),
 			"WiredCore/VFS: alias manifest compile failed (%s): %s\n",
@@ -610,6 +610,22 @@ cleanup:
 	return success;
 }
 
+static void wired_alias_limit( lua_State *L, lua_Debug *ar ) {
+	(void)ar;
+	luaL_error( L, "application alias manifest instruction limit" );
+}
+
+qboolean wired_fs_scope_aliases( fsMountScopeId_t scope, wired_fs_alias_pair_t *pairs, size_t *count ) {
+	if ( !scope || !s_ws || !s_ws->lua ) return qfalse;
+	// A private manifest only describes data. Give it no system bindings.
+	lua_State *L = luaL_newstate();
+	if ( !L ) return qfalse;
+	lua_sethook( L, wired_alias_limit, LUA_MASKCOUNT, 100000 );
+	qboolean ok = WiredScript_AppendFileAliasManifest( L, scope, "fs-aliases.lua", pairs, count );
+	lua_close( L );
+	return ok;
+}
+
 qboolean WiredScript_ReloadFileAliases( void ) {
 	static const char *const manifestPaths[] = {
 		"fs-aliases.lua"
@@ -629,7 +645,7 @@ qboolean WiredScript_ReloadFileAliases( void ) {
 	base = lua_gettop( L );
 	pairs = Z_Malloc( sizeof( *pairs ) * WIRED_FS_ALIAS_MAX_ENTRIES );
 	for ( i = 0; i < ARRAY_LEN( manifestPaths ); i++ ) {
-		if ( !WiredScript_AppendFileAliasManifest( L, manifestPaths[i], pairs,
+		if ( !WiredScript_AppendFileAliasManifest( L, FS_MOUNT_SCOPE_GLOBAL, manifestPaths[i], pairs,
 			&pairCount ) ) {
 			goto cleanup;
 		}

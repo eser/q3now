@@ -20,6 +20,7 @@
 #include "fs_resource_identity.h"
 #include "util/crypto.h"
 #include "wired/core/scripting/wired_scripting.h"
+#include <limits.h>
 
 #if FEAT_SW3Z
 #include "sw3z.h"
@@ -292,6 +293,8 @@ typedef struct {
 	// single-app case and for non-cgame owners (H_SYSTEM/H_QAGAME), so N=1 is
 	// byte-identical to the class-only key.
 	int			ownerAppSlot;
+	uint64_t appProfile;
+	qboolean appWritable;
 	fsMountScopeId_t mountScopeId;
 	fsMountRole_t mountRole;
 	int			pakIndex;
@@ -331,6 +334,9 @@ struct fsMountScopeState_s {
 	byte packageReceiptDigest[COM_SHA256_DIGEST_LEN];
 	qboolean purePolicyConfigured;
 	qboolean denyLoose;
+	qboolean privateMount;
+	wired_app_fs_t owner;
+	wired_fs_alias_catalog_t aliases;
 	size_t approvedChecksumCount;
 	int approvedChecksums[];
 };
@@ -378,7 +384,8 @@ static FILE*		missingFiles = NULL;
 
 static int FS_GetModList( char *listbuf, int bufsize );
 static void FS_CheckIdPaks( void );
-static qboolean FS_ResolveResourceDirect( const char *qpath,
+static qboolean FS_SearchPathsUsePack( const pack_t *pak );
+static qboolean FS_ResolveResourceDirect( fsMountScopeId_t scope, const char *qpath,
 	fsResolvedResource_t *out, unsigned generation );
 void FS_Reload( void );
 
@@ -396,8 +403,7 @@ static void FS_UnlockAliasCatalog( void ) {
 
 static bool FS_AliasTargetExists( const char *qpath, void *ctx ) {
 	fsResolvedResource_t resolved;
-	(void)ctx;
-	return FS_ResolveResourceDirect( qpath, &resolved,
+	return FS_ResolveResourceDirect( ctx ? *(fsMountScopeId_t *)ctx : FS_MOUNT_SCOPE_GLOBAL, qpath, &resolved,
 		fs_aliasCatalog.generation ) == qtrue;
 }
 
@@ -517,6 +523,13 @@ static qboolean FS_RoleAllowedForScope( fsMountRole_t consumer,
 	default:
 		return qtrue;
 	}
+}
+
+// Secondary applications share the pack index, but never contribute files,
+// aliases or packages to the legacy host/server namespace.
+static qboolean wired_fs_visible( const searchpath_t *search, fsMountScopeId_t scope ) {
+	if ( scope ) return search->scopeId == scope;
+	return !search->scopeState || !search->scopeState->privateMount;
 }
 
 static qboolean FS_PakIsPure( const searchpath_t *search ) {
@@ -979,6 +992,8 @@ FS_InitHandle
 */
 static void FS_InitHandle( fileHandleData_t *fd ) {
 	fd->pak = NULL;
+	fd->appProfile = 0;
+	fd->appWritable = qfalse;
 	fd->mountScopeId = FS_MOUNT_SCOPE_GLOBAL;
 	fd->mountRole = FS_MOUNT_ROLE_GLOBAL;
 	fd->pakIndex = -1;
@@ -1820,7 +1835,7 @@ The entire file is decompressed upfront into sw3zData.
 FS_Read then does a simple memcpy from that buffer.
 ===========
 */
-static int FS_OpenFileInSW3Z( fileHandle_t *file, pack_t *pak, fileInPack_t *pakFile ) {
+static int FS_OpenFileInSW3Z( fileHandle_t *file, pack_t *pak, fileInPack_t *pakFile, qboolean mark ) {
 	fileHandleData_t *f;
 	int entryIdx = (int)pakFile->pos;
 	int size = (int)pakFile->size;
@@ -1913,7 +1928,7 @@ static int FS_OpenFileInSW3Z( fileHandle_t *file, pack_t *pak, fileInPack_t *pak
 	Q_strncpyz( f->name, pakFile->name, sizeof( f->name ) );
 
 
-	FS_MarkPakReferenced( pak, pakFile->name );
+	if ( mark ) FS_MarkPakReferenced( pak, pakFile->name );
 
 	if ( fs_debug->integer ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_filesystem), "FS_FOpenFileRead: %s (found in '%s' [sw3z])\n",
@@ -1924,7 +1939,7 @@ static int FS_OpenFileInSW3Z( fileHandle_t *file, pack_t *pak, fileInPack_t *pak
 }
 #endif
 
-static int FS_OpenFileInPak( fileHandle_t *file, pack_t *pak, fileInPack_t *pakFile, qboolean uniqueFILE ) {
+static int FS_OpenFileInPak( fileHandle_t *file, pack_t *pak, fileInPack_t *pakFile, qboolean uniqueFILE, qboolean mark ) {
 	fileHandleData_t *f;
 	unz_s *zfi;
 	FILE *temp;
@@ -1933,7 +1948,7 @@ static int FS_OpenFileInPak( fileHandle_t *file, pack_t *pak, fileInPack_t *pakF
 	// these are loaded from all pk3s
 	// from every pk3 file.
 
-	FS_MarkPakReferenced( pak, pakFile->name );
+	if ( mark ) FS_MarkPakReferenced( pak, pakFile->name );
 
 	if ( !PACK_ZIP_HANDLE(pak) ) {
 		PACK_ZIP_HANDLE(pak) = unzOpen( pak->pakFilename );
@@ -2015,7 +2030,7 @@ extern qboolean		com_fullyInitialized;
 // serve banned config files (autoexec.cfg / WIRED_CONFIG_CFG) out of non-static dirs
 static qboolean FS_BannedPakFile( const char *filename );
 
-static qboolean FS_ResolveResourceDirect( const char *qpath,
+static qboolean FS_ResolveResourceDirect( fsMountScopeId_t scope, const char *qpath,
 	fsResolvedResource_t *out, unsigned generation ) {
 	const searchpath_t *search;
 	long fullHash;
@@ -2032,6 +2047,7 @@ static qboolean FS_ResolveResourceDirect( const char *qpath,
 
 	fullHash = FS_HashFileName( qpath, 0U );
 	for ( search = fs_searchpaths; search; search = search->next ) {
+		if ( !wired_fs_visible( search, scope ) ) continue;
 		if ( search->pack ) {
 			long hash = fullHash & (search->pack->hashSize - 1);
 			fileInPack_t *pakFile = search->pack->hashTable[hash];
@@ -2097,6 +2113,21 @@ static qboolean FS_ResolveResourceDirect( const char *qpath,
 	return qfalse;
 }
 
+// Resolve under one catalog lock and copy the target and generation together.
+static qboolean wired_global_alias( const char *path, char *target, size_t size, unsigned *generation ) {
+	FS_LockAliasCatalog();
+	qboolean hit = wired_fs_alias_resolve( &fs_aliasCatalog, path, target, size );
+	if ( generation ) {
+		*generation = fs_aliasCatalog.generation;
+		fs_resourceResolveRequests++;
+		if ( hit ) fs_resourceResolveAliasHits++;
+	} else if ( hit ) {
+		fs_fileOpenAliasHits++;
+	}
+	FS_UnlockAliasCatalog();
+	return hit;
+}
+
 qboolean FS_ResolveResource( const char *qpath, fsResolvedResource_t *out ) {
 	char canonical[WIRED_FS_ALIAS_PATH_MAX];
 	const char *resolvedPath = qpath;
@@ -2129,27 +2160,18 @@ qboolean FS_ResolveResource( const char *qpath, fsResolvedResource_t *out ) {
 		out->sourceId = wired_fs_identity_path( wired_fs_identity_bytes( file.sourceId, "#", 1u ), member );
 		return qtrue;
 	}
-	FS_LockAliasCatalog();
-	fs_resourceResolveRequests++;
 	if ( qpath[0] == '/' || qpath[0] == '\\' ) {
 		qpath++;
 		resolvedPath = qpath;
 	}
-	if ( FS_CheckDirTraversal( qpath ) ) {
-		FS_UnlockAliasCatalog();
-		return qfalse;
-	}
-	if ( wired_fs_alias_resolve( &fs_aliasCatalog, qpath, canonical,
-		sizeof( canonical ) ) ) {
+	if ( FS_CheckDirTraversal( qpath ) ) return qfalse;
+	if ( wired_global_alias( qpath, canonical, sizeof(canonical), &generation ) )
 		resolvedPath = canonical;
-		fs_resourceResolveAliasHits++;
-	}
-	generation = fs_aliasCatalog.generation;
-	FS_UnlockAliasCatalog();
-	return FS_ResolveResourceDirect( resolvedPath, out, generation );
+	return FS_ResolveResourceDirect( FS_MOUNT_SCOPE_GLOBAL, resolvedPath, out, generation );
 }
 
-int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {
+static int wired_fs_read_path( fsMountScopeId_t scope, const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {
+	char aliasPath[WIRED_FS_ALIAS_PATH_MAX];
 	const searchpath_t	*search;
 	char			*netpath;
 	pack_t			*pak;
@@ -2160,8 +2182,6 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	FILE			*temp;
 	int				length;
 	fileHandleData_t *f;
-	char			aliasPath[WIRED_FS_ALIAS_PATH_MAX];
-	qboolean		aliasHit = qfalse;
 
 	if ( !fs_searchpaths ) {
 		Com_Terminate( TERM_UNRECOVERABLE, "Filesystem call made without initialization" );
@@ -2186,19 +2206,10 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 		return -1;
 	}
 
-	/* Read-only aliasing happens before hashing/opening. Writes, deletes and
-	 * renames never call this resolver. */
-	FS_LockAliasCatalog();
-	if ( wired_fs_alias_resolve( &fs_aliasCatalog, filename, aliasPath,
-		sizeof( aliasPath ) ) ) {
-		fs_fileOpenAliasHits++;
-		aliasHit = qtrue;
+	if ( !scope && wired_global_alias( filename, aliasPath, sizeof(aliasPath), NULL ) ) {
 		filename = aliasPath;
-	}
-	FS_UnlockAliasCatalog();
-	if ( aliasHit && fs_debug && fs_debug->integer ) {
-		Com_Log( SEV_DEBUG, LOG_CH(ch_filesystem),
-			"FS alias: %s\n", aliasPath );
+		if ( fs_debug && fs_debug->integer )
+			Com_Log( SEV_DEBUG, LOG_CH(ch_filesystem), "FS alias: %s\n", aliasPath );
 	}
 
 	// we will calculate full hash only once then just mask it by current pack->hashSize
@@ -2208,6 +2219,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	if ( file == NULL ) {
 		// just wants to see if file is there
 		for ( search = fs_searchpaths ; search ; search = search->next ) {
+			if ( !wired_fs_visible( search, scope ) ) continue;
 			// is the element a pak file?
 			if ( search->pack && search->pack->hashTable[ (hash = fullHash & (search->pack->hashSize-1)) ] ) {
 				// skip non-pure files
@@ -2248,6 +2260,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	// search through the path, one element at a time
 	//
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, scope ) ) continue;
 		// is the element a pak file?
 		if ( search->pack && search->pack->hashTable[ (hash = fullHash & (search->pack->hashSize-1)) ] ) {
 			// disregard if it doesn't match one of the allowed pure pak files
@@ -2263,7 +2276,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 					// found it!
 #if FEAT_SW3Z
 					if ( pak->type == PACK_SW3Z ) {
-						int result = FS_OpenFileInSW3Z( file, pak, pakFile );
+						int result = FS_OpenFileInSW3Z( file, pak, pakFile, wired_fs_visible(search, 0) );
 						if ( *file != FS_INVALID_HANDLE ) {
 							fsh[*file].mountScopeId = search->scopeId;
 							fsh[*file].mountRole = search->role;
@@ -2272,7 +2285,7 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 					}
 #endif
 					{
-						int result = FS_OpenFileInPak( file, pak, pakFile, uniqueFILE );
+						int result = FS_OpenFileInPak( file, pak, pakFile, uniqueFILE, wired_fs_visible(search, 0) );
 						if ( *file != FS_INVALID_HANDLE ) {
 							fsh[*file].mountScopeId = search->scopeId;
 							fsh[*file].mountRole = search->role;
@@ -2328,6 +2341,13 @@ int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueF
 	return -1;
 }
 
+int FS_FOpenFileRead( const char *filename, fileHandle_t *file, qboolean uniqueFILE ) {
+	return wired_fs_read_path( FS_MOUNT_SCOPE_GLOBAL, filename, file, uniqueFILE );
+}
+
+int wired_fs_manifest_open( fsMountScopeId_t scope, const char *path, fileHandle_t *file ) {
+	return wired_fs_read_path( scope, path, file, qtrue );
+}
 
 /*
 ===========
@@ -2346,6 +2366,7 @@ void FS_TouchFileInPak( const char *filename ) {
 	fullHash = FS_HashFileName( filename, 0U );
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 
 		// is the element a pak file?
 		if ( !search->pack )
@@ -2717,6 +2738,7 @@ qboolean FS_FileIsInPAK( const char *filename, int *pChecksum, char *pakName ) {
 	// search through the path, one element at a time
 	//
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 
 		// is the element a pak file?
 		if ( search->pack && search->pack->hashTable[ (hash = fullHash & (search->pack->hashSize-1)) ] ) {
@@ -3167,27 +3189,25 @@ static void FS_RemoveFromCache( pack_t *pack )
 }
 
 
-static pack_t *FS_LoadCachedPak( const char *pakfile )
+static pack_t *FS_LoadCachedPak( const char *pakfile, qboolean *busy )
 {
 	fileOffset_t size;
 	fileTime_t mtime;
 	fileTime_t ctime;
 	pack_t *pak;
 
+	*busy = qfalse;
 	pak = FS_FindInCache( pakfile );
-	if ( pak == NULL )
-		return NULL;
-
-	if ( !Sys_GetFileStats( pakfile, &size, &mtime, &ctime ) )
-	{
-		FS_RemoveFromCache( pak );
-		FS_FreePak( pak );
-		return NULL;
-	}
-
-	if ( pak->size != size || pak->mtime != mtime || pak->ctime != ctime )
-	{
-		// release outdated information
+	if ( !pak ) return NULL;
+	if ( !Sys_GetFileStats( pakfile, &size, &mtime, &ctime ) ||
+			pak->size != size || pak->mtime != mtime || pak->ctime != ctime ) {
+		// A sibling still holds this archive. Do not free its index or
+		// publish the changed bytes under the same cache key.
+		if ( FS_SearchPathsUsePack( pak ) ) {
+			*busy = qtrue;
+			Com_Log( SEV_WARN, LOG_CH(ch_filesystem), "Changed archive still mounted: %s\n", pakfile );
+			return NULL;
+		}
 		FS_RemoveFromCache( pak );
 		FS_FreePak( pak );
 		return NULL;
@@ -3902,7 +3922,9 @@ static pack_t *FS_LoadZipFile( const char *zipfile )
 	int				baseNameLen;
 
 #ifdef USE_PAK_CACHE
-	pack = FS_LoadCachedPak( zipfile );
+	qboolean busy;
+	pack = FS_LoadCachedPak( zipfile, &busy );
+	if ( busy ) return NULL;
 	if ( pack )
 	{
 		// update pure checksum
@@ -4350,6 +4372,7 @@ static char **FS_ListFilteredFiles( const char *path, const char *extension, con
 	// search through the path, one element at a time, adding to list
 	//
 	for ( search = fs_searchpaths; search; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 		// is the element a pak file?
 		if ( search->pack && ( flags & FS_MATCH_PAKS ) ) {
 
@@ -4542,6 +4565,7 @@ char **FS_ListDirectories( const char *path, int *numDirs ) {
 	}
 
 	for ( search = fs_searchpaths; search; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 
 		if ( search->pack ) {
 			pack_t		*pak   = search->pack;
@@ -5121,6 +5145,7 @@ static void FS_Which_f( void ) {
 
 	// just wants to see if file is there
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 		if ( search->pack ) {
 			hash = FS_HashFileName(filename, search->pack->hashSize);
 		}
@@ -5175,6 +5200,16 @@ Sets fs_gamedir, adds the directory to the head of the path,
 then loads the zip headers
 ================
 */
+// A cache hit may already be serving another client. Its public index
+// and pure reference flags must survive mounting a second view.
+static void wired_init_pack( pack_t *pak, const char *gamedir, fsMountScopeId_t scope ) {
+	if ( scope && FS_SearchPathsUsePack( pak ) ) return;
+	Q_strncpyz( pak->pakGamename, gamedir, sizeof(pak->pakGamename) );
+	pak->index = fs_packCount;
+	pak->referenced = 0;
+	pak->exclude = qfalse;
+}
+
 static void FS_AddGameDirectoryScoped( const char *path, const char *dir,
 		fsMountScopeId_t scopeId, fsMountRole_t role,
 		fsMountScopeState_t *scopeState ) {
@@ -5293,12 +5328,7 @@ static void FS_AddGameDirectoryScoped( const char *path, const char *dir,
 			}
 
 			// store the game name for downloading
-			Q_strncpyz( pak->pakGamename, gamedir,
-				sizeof( pak->pakGamename ) );
-
-			pak->index = fs_packCount;
-			pak->referenced = 0;
-			pak->exclude = qfalse;
+			wired_init_pack( pak, gamedir, scopeId );
 
 			fs_packFiles += pak->numfiles;
 			fs_packCount++;
@@ -5379,7 +5409,9 @@ static void FS_AddGameDirectoryScoped( const char *path, const char *dir,
 			 * top of that function (PK3 path). On a feed change the
 			 * pure_checksum is recomputed in place; everything else
 			 * (entries[], stringTable, hashTable, FILE handle) survives. */
-			pak = FS_LoadCachedPak( pakfile );
+			qboolean busy;
+			pak = FS_LoadCachedPak( pakfile, &busy );
+			if ( busy ) continue;
 			if ( pak )
 			{
 				if ( pak->checksumFeed != fs_checksumFeed )
@@ -5425,11 +5457,7 @@ static void FS_AddGameDirectoryScoped( const char *path, const char *dir,
 #endif
 			}
 
-			Q_strncpyz( pak->pakGamename, gamedir,
-				sizeof( pak->pakGamename ) );
-			pak->index = fs_packCount;
-			pak->referenced = 0;
-			pak->exclude = qfalse;
+			wired_init_pack( pak, gamedir, scopeId );
 
 			fs_packFiles += pak->numfiles;
 			fs_packCount++;
@@ -5471,6 +5499,8 @@ static fsMountScopeState_t *FS_AllocScopeState( fsMountScopeId_t scopeId,
 	state->scopeId = scopeId;
 	state->role = role;
 	state->purePolicyGeneration = FS_NextPurePolicyGeneration();
+	state->privateMount = inherit && inherit->privateMount;
+	if ( inherit ) state->owner = inherit->owner;
 	if ( inherit && inherit->packageReceiptConfigured ) {
 		state->packageReceiptConfigured = qtrue;
 		memcpy( state->packageReceiptDigest, inherit->packageReceiptDigest,
@@ -5694,7 +5724,7 @@ static void FS_RefreshGlobalScopeShadows( void ) {
 		if ( global->scopeId != FS_MOUNT_SCOPE_GLOBAL || !global->pack ) continue;
 		global->scopeShadowed = qfalse;
 		for ( scoped = fs_searchpaths; scoped; scoped = scoped->next ) {
-			if ( scoped->scopeId == FS_MOUNT_SCOPE_GLOBAL || !scoped->pack ) continue;
+			if ( scoped->scopeId == FS_MOUNT_SCOPE_GLOBAL || !scoped->pack || scoped->scopeState->privateMount ) continue;
 			if ( scoped->pack->checksum == global->pack->checksum
 					&& !Q_stricmp( scoped->pack->pakBasename,
 						global->pack->pakBasename ) ) {
@@ -5817,6 +5847,11 @@ static searchpath_t *FS_DetachCapturedMountNodes( searchpath_t **nodes,
 	return detached;
 }
 
+static void wired_fs_clear_aliases( fsMountScopeState_t *state ) {
+	if ( state->aliases.entries ) Z_Free( state->aliases.entries );
+	memset( &state->aliases, 0, sizeof( state->aliases ) );
+}
+
 static void FS_FreeScopeBlock( searchpath_t *block, qboolean freeScopeState ) {
 	fsMountScopeState_t *scopeState = block ? block->scopeState : NULL;
 	while ( block ) {
@@ -5841,11 +5876,14 @@ static void FS_FreeScopeBlock( searchpath_t *block, qboolean freeScopeState ) {
 		Z_Free( block );
 		block = next;
 	}
-	if ( freeScopeState && scopeState ) Z_Free( scopeState );
+	if ( freeScopeState && scopeState ) {
+		wired_fs_clear_aliases( scopeState );
+		Z_Free( scopeState );
+	}
 }
 
-fsMountResult_t FS_MountLayer( const char *path, const char *dir,
-		fsMountScopeId_t scopeId, fsMountRole_t role ) {
+static fsMountResult_t wired_mount_layer( const char *path, const char *dir,
+		fsMountScopeId_t scopeId, fsMountRole_t role, qboolean privateMount ) {
 	searchpath_t *block, *previousHead;
 	searchpath_t **addedNodes;
 	fsMountScopeState_t *scopeState;
@@ -5854,7 +5892,7 @@ fsMountResult_t FS_MountLayer( const char *path, const char *dir,
 	if ( !path || !path[0] || !dir || !dir[0]
 			|| scopeId == FS_MOUNT_SCOPE_GLOBAL
 			|| role <= FS_MOUNT_ROLE_GLOBAL || role > FS_MOUNT_ROLE_COSMETIC
-			|| FS_CheckDirTraversal( dir ) || strchr( dir, '/' )
+			|| FS_InvalidGameDir( dir ) || FS_CheckDirTraversal( dir ) || strchr( dir, '/' )
 			|| strchr( dir, '\\' ) || strchr( dir, ':' ) )
 		return FS_MOUNT_INVALID_ARGUMENT;
 	if ( !WiredScript_FileAliasCatalogReady() ) return FS_MOUNT_LIFECYCLE_UNAVAILABLE;
@@ -5867,13 +5905,14 @@ fsMountResult_t FS_MountLayer( const char *path, const char *dir,
 	 * or role-changing extensions are rejected rather than silently widening
 	 * another scope's authority. */
 	if ( existingScope ) {
-		if ( !scopeState || scopeState->role != role
+		if ( !scopeState || scopeState->role != role || scopeState->privateMount != privateMount
 				|| !fs_searchpaths || fs_searchpaths->scopeId != scopeId ) {
 			return FS_MOUNT_SCOPE_ALREADY_EXISTS;
 		}
 		if ( FS_CountScopeHandles( scopeId ) ) return FS_MOUNT_SCOPE_BUSY;
 	} else {
 		scopeState = FS_AllocScopeState( scopeId, role, NULL, NULL );
+		scopeState->privateMount = privateMount;
 	}
 	previousHead = fs_searchpaths;
 	FS_AddGameDirectoryScoped( path, dir, scopeId, role, scopeState );
@@ -5889,7 +5928,7 @@ fsMountResult_t FS_MountLayer( const char *path, const char *dir,
 		return FS_MOUNT_INVALID_ARGUMENT;
 	}
 	FS_OrderScopePrefix( scopeId );
-	if ( !WiredScript_ReloadFileAliases() ) {
+	if ( !privateMount && !WiredScript_ReloadFileAliases() ) {
 		/* Ordering may interleave the new root with an existing scope. Retire
 		 * the exact captured nodes rather than assuming they remain a prefix. */
 		block = FS_DetachCapturedMountNodes( addedNodes, addedNodeCount );
@@ -5901,9 +5940,19 @@ fsMountResult_t FS_MountLayer( const char *path, const char *dir,
 	/* A real layer extension changes the package candidate set. The next receipt
 	 * must validate it again; an exact duplicate returned above without clearing
 	 * the already-published identity. */
+	wired_fs_clear_aliases( scopeState );
 	if ( existingScope ) scopeState->packageReceiptConfigured = qfalse;
 	FS_RefreshGlobalScopeShadows();
 	return FS_MOUNT_OK;
+}
+
+fsMountResult_t FS_MountLayer( const char *path, const char *dir,
+		fsMountScopeId_t scopeId, fsMountRole_t role ) {
+	return wired_mount_layer( path, dir, scopeId, role, qfalse );
+}
+
+fsMountResult_t wired_fs_mount_private( const char *path, const char *dir, fsMountScopeId_t scope ) {
+	return wired_mount_layer( path, dir, scope, FS_MOUNT_ROLE_CLIENT, qtrue );
 }
 
 qboolean FS_ApplyScopePackageReceipts( fsMountScopeId_t scopeId,
@@ -6026,6 +6075,7 @@ qboolean FS_ApplyScopePackageReceipts( fsMountScopeId_t scopeId,
 		}
 	}
 	FS_RefreshGlobalScopeShadows();
+	wired_fs_clear_aliases( scopeState );
 	scopeState->packageReceiptConfigured = qtrue;
 	memcpy( scopeState->packageReceiptDigest, receiptDigest,
 		sizeof( scopeState->packageReceiptDigest ) );
@@ -6136,12 +6186,13 @@ fsMountResult_t FS_SetScopePurePolicy( fsMountScopeId_t scopeId,
 	candidate = FS_AllocScopeState( scopeId, previous->role, policy, previous );
 	FS_AssignScopeState( scopeId, candidate );
 	FS_ApplyScopeDirPolicy( scopeId, candidate );
-	if ( !WiredScript_ReloadFileAliases() ) {
+	if ( !candidate->privateMount && !WiredScript_ReloadFileAliases() ) {
 		FS_AssignScopeState( scopeId, previous );
 		FS_ApplyScopeDirPolicy( scopeId, previous );
 		Z_Free( candidate );
 		return FS_MOUNT_ALIAS_RELOAD_FAILED;
 	}
+	wired_fs_clear_aliases( previous );
 	Z_Free( previous );
 	return FS_MOUNT_OK;
 }
@@ -6162,7 +6213,7 @@ fsMountResult_t FS_UnmountScope( fsMountScopeId_t scopeId,
 	}
 	block = FS_DetachScopeBlock( scopeId, &insertionLink, &after );
 	if ( !block ) return FS_MOUNT_SCOPE_NOT_FOUND;
-	if ( !WiredScript_ReloadFileAliases() ) {
+	if ( !block->scopeState->privateMount && !WiredScript_ReloadFileAliases() ) {
 		FS_RestoreScopeBlock( insertionLink, block, after );
 		return FS_MOUNT_ALIAS_RELOAD_FAILED;
 	}
@@ -6224,7 +6275,7 @@ or a sub-directory
 */
 qboolean FS_InvalidGameDir( const char *gamedir )
 {
-	if ( !strcmp( gamedir, "." ) || !strcmp( gamedir, ".." )
+	if ( !Q_stricmp( gamedir, ".wired-apps" ) || !strcmp( gamedir, "." ) || !strcmp( gamedir, ".." )
 		|| strchr( gamedir, '/' ) || strchr( gamedir, '\\' ) ) {
 		return qtrue;
 	}
@@ -6913,6 +6964,7 @@ static void FS_LoadedPakPureChecksums( void )
 
 	fs_numPureChecksums = 0;
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 		if ( search->pack ) {
 			if ( fs_numPureChecksums >= ARRAY_LEN( fs_pureChecksum ) ) {
 				Com_Log( SEV_DEBUG, LOG_CH(ch_filesystem), "WARNING: pure checksums overflowed\n" );
@@ -7416,6 +7468,7 @@ const char *FS_LoadedPakChecksumsForRole( fsMountRole_t consumer,
 	*overflowed = qfalse;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 		// is the element a pak file?
 		if ( search->pack ) {
 			if ( search->scopeId != FS_MOUNT_SCOPE_GLOBAL ) continue;
@@ -7466,6 +7519,7 @@ const char *FS_LoadedPakNames( void ) {
 	max = &info[sizeof(info)-1];
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 		// is the element a pak file?
 		if ( search->pack ) {
 			if ( search->pack->exclude )
@@ -7505,6 +7559,7 @@ const char *FS_ReferencedPakChecksums( void ) {
 	qstring_t info_qs = QS_Wrap( info, sizeof( info ) );
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 		// is the element a pak file?
 		if ( search->pack ) {
 			if ( search->pack->exclude ) {
@@ -7552,6 +7607,7 @@ const char *FS_ReferencedPakPureChecksums( int maxlen ) {
 				break;
 		}
 		for ( search = fs_searchpaths ; search ; search = search->next ) {
+			if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 			qboolean duplicate = qfalse;
 			// is the element a pak file and has it been referenced based on flag?
 			if ( search->pack && (search->pack->referenced & nFlags)) {
@@ -7613,6 +7669,7 @@ qboolean FS_ExcludeReference( void ) {
 	x = qfalse;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 		if ( search->pack ) {
 			if ( !search->pack->referenced ) {
 				continue;
@@ -7649,6 +7706,7 @@ const char *FS_ReferencedPakNames( void ) {
 	// we want to return ALL pk3's from the fs_game path
 	// and referenced one's from base
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
 		// is the element a pak file?
 		if ( search->pack ) {
 			if ( search->pack->exclude ) {
@@ -7699,6 +7757,8 @@ static void FS_SetDirPolicy( dirPolicy_t policy ) {
 	searchpath_t	*search;
 
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
+		if ( search->scopeState && search->scopeState->aliases.generation )
+			wired_fs_clear_aliases( search->scopeState );
 		if ( search->dir && search->policy != DIR_STATIC ) {
 			if ( search->scopeState
 					&& search->scopeState->purePolicyConfigured
@@ -8112,6 +8172,135 @@ void FS_FilenameCompletion( const char *dir, const char *ext, qboolean stripExt,
 	Secure VM functions
 */
 
+// Cache only the name mapping. A hit still walks the caller's mounts and
+// checks current role, global pure policy and scope policy before using a pak.
+static const char *wired_app_path( fsMountScopeState_t *state, const char *path,
+		char *target, size_t size ) {
+	if ( !state->aliases.generation ) {
+		size_t count = 0;
+		char error[256];
+		wired_fs_alias_pair_t *pairs = Z_Malloc( WIRED_FS_ALIAS_MAX_ENTRIES * sizeof(*pairs) );
+		qboolean ok = wired_fs_scope_aliases( state->scopeId, pairs, &count );
+		if ( ok && count ) {
+			wired_fs_alias_entry_t *entries = Z_TagMalloc( count * sizeof(*entries), TAG_SEARCH_PATH );
+			if ( !wired_fs_alias_build( pairs, count, FS_AliasTargetExists, &state->scopeId,
+					entries, count, &state->aliases, error, sizeof(error) ) ) {
+				Z_Free( entries );
+				ok = qfalse;
+			}
+		} else if ( ok ) {
+			state->aliases.generation = WIRED_FS_ALIAS_EMPTY_GENERATION;
+		}
+		Z_Free( pairs );
+		if ( !ok ) return NULL;
+	}
+	return state->aliases.count && wired_fs_alias_resolve( &state->aliases, path, target, size )
+		? target : path;
+}
+
+qboolean wired_fs_app_bind( wired_app_fs_t app ) {
+	fsMountScopeState_t *state = FS_FindScopeState( app.scope );
+	if ( !state || state->role != FS_MOUNT_ROLE_CLIENT || !app.profile || app.slot < 0 ) return qfalse;
+	if ( state->owner.profile )
+		return state->owner.profile == app.profile && state->owner.slot == app.slot;
+	state->owner = app;
+	return qtrue;
+}
+
+static fsMountScopeState_t *wired_app_mount( wired_app_fs_t app, const char *path ) {
+	if ( !app.scope || app.slot < 0 || !app.profile || !path || !*path ||
+			strlen(path) >= MAX_VFS_PATH || *path == '/' || *path == '\\' ||
+			strchr(path, ':') || FS_CheckDirTraversal(path) ) return NULL;
+	// Windows trims trailing spaces and dots in directory components.
+	for ( const char *p = path; ; p++ ) {
+		if ( !*p || *p == '/' || *p == '\\' ) {
+			if ( p == path || p[-1] == '.' || p[-1] == ' ' || p[-1] == '/' || p[-1] == '\\' ) return NULL;
+			if ( !*p ) break;
+		}
+	}
+	fsMountScopeState_t *state = FS_FindScopeState( app.scope );
+	if ( !state || state->owner.profile != app.profile || state->owner.slot != app.slot ) return NULL;
+	return state;
+}
+
+// Private overlays live outside the mount search list. They are mutable,
+// never eligible as shared cache entries and never override pure content.
+static const char *wired_app_profile_path( wired_app_fs_t app, const char *path ) {
+	char root[64];
+	Com_sprintf( root, sizeof(root), ".wired-apps/%08x%08x",
+		(unsigned)(app.profile >> 32), (unsigned)app.profile );
+	if ( strlen(fs_homepath->string) + strlen(root) + strlen(path) + 3 > MAX_OSPATH * 2 ) return NULL;
+	return FS_BuildOSPath( fs_homepath->string, root, path );
+}
+
+qboolean wired_fs_app_resolve( wired_app_fs_t app, const char *path, fsResolvedResource_t *out ) {
+	char target[WIRED_FS_ALIAS_PATH_MAX];
+	fsMountScopeState_t *state = wired_app_mount( app, path );
+	if ( !out ) return qfalse;
+	memset( out, 0, sizeof(*out) );
+	if ( !state ) return qfalse;
+	if ( !fs_numServerPaks && !state->denyLoose ) {
+		const char *profile = wired_app_profile_path( app, path );
+		fileOffset_t length;
+		fileTime_t modified, changed;
+		if ( !profile || Sys_GetFileStats( profile, &length, &modified, &changed ) ) return qfalse;
+	}
+	path = wired_app_path( state, path, target, sizeof(target) );
+	return path && FS_ResolveResourceDirect( app.scope, path, out, state->aliases.generation );
+}
+
+qboolean wired_fs_app_owns( wired_app_fs_t app, fileHandle_t file ) {
+	return file > 0 && file < MAX_FILE_HANDLES && app.scope && app.profile &&
+		fsh[file].owner == H_CGAME && fsh[file].ownerAppSlot == app.slot &&
+		fsh[file].mountScopeId == app.scope && fsh[file].appProfile == app.profile;
+}
+
+int wired_fs_app_open( wired_app_fs_t app, const char *path, fileHandle_t *file, fsMode_t mode ) {
+	char target[WIRED_FS_ALIAS_PATH_MAX];
+	fsMountScopeState_t *state = wired_app_mount( app, path );
+	int length = 0;
+	if ( file ) *file = FS_INVALID_HANDLE;
+	if ( !state ) return -1;
+	const char *profile = wired_app_profile_path( app, path );
+	if ( !profile ) return -1;
+	if ( mode == FS_READ ) {
+		FILE *stream = !fs_numServerPaks && !state->denyLoose ? Sys_FOpen( profile, "rb" ) : NULL;
+		if ( stream ) {
+			length = FS_FileLength( stream );
+			if ( !file || length < 0 ) {
+				fclose( stream );
+				return length;
+			}
+			*file = FS_HandleForFile();
+			FS_InitHandle( &fsh[*file] );
+			fsh[*file].handleFiles.file.o = stream;
+			Q_strncpyz( fsh[*file].name, path, sizeof(fsh[*file].name) );
+		} else if ( !file ) {
+			fsResolvedResource_t resource;
+			return wired_fs_app_resolve( app, path, &resource ) && resource.size <= INT_MAX
+				? (int)resource.size : -1;
+		} else {
+			path = wired_app_path( state, path, target, sizeof(target) );
+			if ( !path ) return -1;
+			length = wired_fs_read_path( app.scope, path, file, qtrue );
+			if ( length < 0 ) return length;
+		}
+	} else {
+		if ( !file || (mode != FS_WRITE && mode != FS_APPEND && mode != FS_APPEND_SYNC)
+				|| !FS_AllowedExtension( path, qfalse, NULL ) ) return -1;
+		*file = FS_FOpenAbsoluteWrite( profile, mode != FS_WRITE );
+	}
+	if ( *file == FS_INVALID_HANDLE ) return -1;
+	fileHandleData_t *fd = &fsh[*file];
+	fd->owner = H_CGAME;
+	fd->ownerAppSlot = app.slot;
+	fd->appProfile = app.profile;
+	fd->mountScopeId = app.scope;
+	fd->handleSync = mode == FS_APPEND_SYNC;
+	fd->appWritable = mode != FS_READ;
+	return length;
+}
+
 int FS_VM_OpenFile( const char *qpath, fileHandle_t *f, fsMode_t mode, handleOwner_t owner ) {
 	int r = FS_FOpenFileByMode( qpath, f, mode );
 
@@ -8139,7 +8328,7 @@ int FS_VM_ReadFile( void *buffer, int len, fileHandle_t f, handleOwner_t owner )
 	if ( f <= 0 || f >= MAX_FILE_HANDLES )
 		return 0;
 
-	if ( !wired_vm_owns_file( f, owner ) )
+	if ( !wired_vm_owns_file( f, owner ) || fsh[f].appWritable )
 		return 0;
 
 	/* sw3z files have no OS file handle — data lives in sw3zData buffer */
@@ -8159,7 +8348,8 @@ void FS_VM_WriteFile( void *buffer, int len, fileHandle_t f, handleOwner_t owner
 	if ( f <= 0 || f >= MAX_FILE_HANDLES )
 		return;
 
-	if ( !wired_vm_owns_file( f, owner ) || !fsh[f].handleFiles.file.v )
+	if ( !wired_vm_owns_file( f, owner ) || !fsh[f].handleFiles.file.v ||
+			( owner == H_CGAME && !fsh[f].appWritable ) )
 		return;
 
 	FS_Write( buffer, len, f );

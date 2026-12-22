@@ -2249,6 +2249,8 @@ static void CL_InitAppMemory( clientApp_t *app, int slot ) {
 	if ( AppMemory_IsInitialized( &app->memory ) ) return;
 	if ( ++wired_next_generation == 0 ) ++wired_next_generation;
 	app->generation = wired_next_generation;
+	if ( !Sys_RandomBytes( (byte *)&app->fileProfile, sizeof(app->fileProfile) ) || !app->fileProfile )
+		Com_Terminate( TERM_CLIENT_DROP, "Could not allocate private application profile" );
 	app->preferenceScope = CL_AllocateContentScopeId();
 	Com_sprintf( name, sizeof( name ), "client%d", slot );
 	AppMemory_Init( &app->memory, name, 16u * 1024u * 1024u, 128u * 1024u * 1024u );
@@ -2330,8 +2332,9 @@ static qboolean CL_MountContentLayers( clientApp_t *app ) {
 	if ( !app->contentGameDir[0] ) return qtrue;
 	installRoot = FS_GetInstallResourcePath();
 	homeRoot = FS_GetHomePath();
-	result = FS_MountLayer( installRoot, app->contentGameDir,
-		app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
+	result = app != &clientApps[0]
+		? wired_fs_mount_private( installRoot, app->contentGameDir, app->contentScopeId )
+		: FS_MountLayer( installRoot, app->contentGameDir, app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
 	if ( result != FS_MOUNT_OK ) {
 		Com_Log( SEV_ERROR, LOG_CH(ch_client),
 			"content-scope install mount failed scope=%u game=%s result=%d\n",
@@ -2340,8 +2343,9 @@ static qboolean CL_MountContentLayers( clientApp_t *app ) {
 	}
 	app->contentScopeMounted = qtrue;
 	if ( Q_stricmp( installRoot, homeRoot ) ) {
-		result = FS_MountLayer( homeRoot, app->contentGameDir,
-			app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
+		result = app != &clientApps[0]
+			? wired_fs_mount_private( homeRoot, app->contentGameDir, app->contentScopeId )
+			: FS_MountLayer( homeRoot, app->contentGameDir, app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
 		if ( result != FS_MOUNT_OK ) {
 			Com_Log( SEV_ERROR, LOG_CH(ch_client),
 				"content-scope home mount failed scope=%u game=%s result=%d\n",
@@ -2349,6 +2353,11 @@ static qboolean CL_MountContentLayers( clientApp_t *app ) {
 			(void)CL_UnmountContentLayers( app );
 			return qfalse;
 		}
+	}
+	wired_app_fs_t fs = { app->contentScopeId, (int)(app - clientApps), app->fileProfile };
+	if ( !wired_fs_app_bind( fs ) ) {
+		(void)CL_UnmountContentLayers( app );
+		return qfalse;
 	}
 	Com_Log( SEV_INFO, LOG_CH(ch_client),
 		"content-scope mounted scope=%u game=%s roots=%u\n",

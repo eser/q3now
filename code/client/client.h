@@ -452,6 +452,7 @@ typedef struct {
 typedef struct clientApp_s {
 	uint64_t generation;
 	cvarScopeId_t preferenceScope;
+	uint64_t fileProfile;
 	struct lua_State *script;
 	/* Explicit game-switch/map lifetime owner.  It is independent of input
 	 * focus and VM identity, so every future clientApps[N] receives its own

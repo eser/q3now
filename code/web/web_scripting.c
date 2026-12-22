@@ -69,6 +69,13 @@ qboolean WiredScript_PCallArgs( int args, int results, const char *tag ) {
 	(void)args; (void)results; (void)tag; return qfalse;
 }
 
+void wired_app_lua_close( lua_State **state ) { *state = NULL; }
+qboolean wired_app_lua_run( lua_State **state, const char *command,
+		const char *text, char *out, size_t size ) {
+	(void)state; (void)command; (void)text;
+	if ( out && size ) Q_strncpyz( out, "Application Lua unavailable in browser", size );
+	return qfalse;
+}
 void UserVM_Init( void ) {}
 void UserVM_PostInit( void ) {}
 void UserVM_Shutdown( void ) {}
@@ -310,13 +317,27 @@ qboolean SV_Lua_GetCharacterPrimaryModel( const char *name, char *out, int size 
 	return SV_Lua_GetCharacterDisplayName( name, out, size );
 }
 LOG_DECLARE_CHANNEL( ch_web_catalog, "web-catalog" );
+#ifdef WIRED_WEB_FX
+static const wired_fs_alias_pair_t wired_web_aliases[] = {
+#include "wired_web_aliases.inc"
+};
+#endif
+qboolean wired_fs_scope_aliases( fsMountScopeId_t scope, wired_fs_alias_pair_t *pairs, size_t *count ) {
+	if ( !scope ) return qfalse;
+#ifdef WIRED_WEB_FX
+	if ( ARRAY_LEN(wired_web_aliases) > WIRED_FS_ALIAS_MAX_ENTRIES ) return qfalse;
+	memcpy( pairs, wired_web_aliases, sizeof(wired_web_aliases) );
+	*count = ARRAY_LEN(wired_web_aliases);
+#else
+	(void)pairs;
+	*count = 0;
+#endif
+	return qtrue;
+}
 qboolean WiredScript_ReloadFileAliases( void ) {
 #ifdef WIRED_WEB_FX
-	static const wired_fs_alias_pair_t pairs[] = {
-#include "wired_web_aliases.inc"
-	};
 	char error[192];
-	if ( !FS_InstallFileAliases( pairs, ARRAY_LEN( pairs ), error, sizeof( error ) ) ) {
+	if ( !FS_InstallFileAliases( wired_web_aliases, ARRAY_LEN( wired_web_aliases ), error, sizeof( error ) ) ) {
 		Com_Log( SEV_ERROR, LOG_CH(ch_web_catalog), "Web file aliases: %s\n", error );
 		return qfalse;
 	}

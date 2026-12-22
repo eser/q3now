@@ -119,9 +119,26 @@ port=0
 scenario="${2:-memory}"
 case "$scenario" in
 instances)
+    python3 - "$home" <<'PYFIXTURE'
+from pathlib import Path
+import sys, zipfile
+for mod, value in (("commonprobe", "123"), ("moda", "A"), ("modb", "B")):
+    root = Path(sys.argv[1]) / mod
+    root.mkdir()
+    with zipfile.ZipFile(root / "probe.pk3", "w") as pak:
+        if mod == "commonprobe":
+            pak.writestr("probe/common.dat", value)
+        else:
+            pak.writestr("probe/local.dat", value)
+            pak.writestr(f"probe/{mod}.dat", value)
+            pak.writestr("fs-aliases.lua", "return {files={['probe/alias.dat']='probe/%s.dat'}}" % mod)
+            if mod == "modb":
+                pak.writestr("probe/other.dat", value)
+PYFIXTURE
     cat >"$home/base/appcheck.cfg" <<'CFG'
 set attract_enabled 0
 set sv_maxclients 8
+test_instance 0
 map arena1
 waitForMap
 wait 20
@@ -313,7 +330,7 @@ from pathlib import Path
 log = Path(sys.argv[1]).read_text(errors="replace")
 phases = re.findall(r"INSTANCE passed (\d+)", log)
 results = re.findall(r"app\[(\d+)\] (\w+:\w+)", log)
-if (phases != list("12345") or results != [("0","host:11first"), ("1","peer:22second"), ("0","host:11final")]
+if ("app FS isolation passed" not in log or phases != list("12345") or results != [("0","host:11first"), ("1","peer:22second"), ("0","host:11final")]
         or "WiredCore/Scripting: shutdown" not in log or re.search(r"Wired crash|\[(ERROR|FATAL)\]",log)):
     sys.exit(f"instance isolation failed {phases=} {results=}")
 print("Instance isolation passed", phases, results)

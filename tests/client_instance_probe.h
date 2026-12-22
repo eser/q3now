@@ -1,6 +1,72 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // Included only by the hidden client probe in cl_main.c.
+// Run before the local server installs its global pure list. Both clients
+// mount one identical archive, then a different mod with a colliding qpath.
+#define WIRED_FS_CHECK(expr) do { if (!(expr)) { \
+	Com_Log(SEV_ERROR, LOG_CH(ch_client), "app FS failed at %d: %s\n", __LINE__, #expr); \
+	return; } } while (0)
+static void wired_instance_file_probe( void ) {
+	wired_app_fs_t clients[] = { { 0xfa101, 0, 111 }, { 0xfa102, 1, 222 } };
+	wired_app_fs_t a = clients[0], b = clients[1];
+	fsResolvedResource_t same[2], distinct[2], entry;
+	fileHandle_t file, held;
+	char buf[16];
+	unsigned live;
+	fsMountPurePolicy_t deny = { NULL, 0, qtrue };
+	for ( int i = 0; i < 2; i++ ) {
+		wired_app_fs_t app = clients[i];
+		WIRED_FS_CHECK( wired_fs_mount_private(FS_GetHomePath(), "commonprobe", app.scope) == FS_MOUNT_OK );
+		WIRED_FS_CHECK( wired_fs_mount_private(FS_GetHomePath(), i ? "modb" : "moda", app.scope) == FS_MOUNT_OK );
+		WIRED_FS_CHECK( wired_fs_app_bind(app) );
+	}
+	wired_app_fs_t mixed = { a.scope, b.slot, b.profile };
+	WIRED_FS_CHECK( !wired_fs_app_bind(mixed) );
+	WIRED_FS_CHECK( wired_fs_app_open(mixed, "probe/common.dat", &file, FS_READ) == -1 && !file );
+	WIRED_FS_CHECK( FS_FOpenFileRead("probe/other.dat", NULL, qtrue) == -1 );
+	WIRED_FS_CHECK( !FS_ResolveResource("probe/alias.dat", &entry) );
+	for ( int i = 0; i < 2; i++ ) {
+		wired_app_fs_t app = clients[i], other = clients[1-i];
+		WIRED_FS_CHECK( wired_fs_app_resolve(app, "probe/common.dat", &same[i]) );
+		WIRED_FS_CHECK( wired_fs_app_resolve(app, "probe/local.dat", &distinct[i]) );
+		WIRED_FS_CHECK( wired_fs_app_resolve(app, "probe/alias.dat", &entry) );
+		WIRED_FS_CHECK( !strcmp(entry.canonicalPath, i ? "probe/modb.dat" : "probe/moda.dat") );
+		WIRED_FS_CHECK( wired_fs_app_open(app, "probe/alias.dat", NULL, FS_READ) == 1 );
+		WIRED_FS_CHECK( wired_fs_app_open(app, "probe/alias.dat", &file, FS_READ) == 1 );
+		WIRED_FS_CHECK( wired_fs_app_owns(app, file) && !wired_fs_app_owns(other, file) );
+		WIRED_FS_CHECK( FS_Read(buf, 1, file) == 1 && buf[0] == 'A'+i );
+		FS_FCloseFile(file);
+		WIRED_FS_CHECK( wired_fs_app_open(app, "probe/other.dat", &file, FS_READ) == (i ? 1 : -1) );
+		if ( i ) FS_FCloseFile(file);
+		WIRED_FS_CHECK( wired_fs_app_open(app, "../bad", &file, FS_WRITE) == -1 && !file );
+		WIRED_FS_CHECK( wired_fs_app_open(app, "test.dll", &file, FS_WRITE) == -1 && !file );
+		WIRED_FS_CHECK( wired_fs_app_open(app, "save/data.cfg", &file, FS_WRITE) == 0 );
+		WIRED_FS_CHECK( FS_Write(i ? "B" : "A", 1, file) == 1 );
+		FS_FCloseFile(file);
+	}
+	WIRED_FS_CHECK( same[0].sourceId == same[1].sourceId && distinct[0].sourceId != distinct[1].sourceId );
+	for ( int i = 0; i < 2; i++ ) {
+		WIRED_FS_CHECK( wired_fs_app_open(clients[i], "save/data.cfg", &file, FS_READ) == 1 );
+		WIRED_FS_CHECK( FS_Read(buf, 1, file) == 1 && buf[0] == 'A'+i );
+		FS_FCloseFile(file);
+	}
+	WIRED_FS_CHECK( wired_fs_app_open(a, "probe/common.dat", &held, FS_READ) == 3 );
+	WIRED_FS_CHECK( FS_UnmountScope(a.scope, &live) == FS_MOUNT_SCOPE_BUSY && live == 1 );
+	WIRED_FS_CHECK( FS_SetScopePurePolicy(b.scope, &deny, &live) == FS_MOUNT_OK );
+	WIRED_FS_CHECK( wired_fs_app_bind(b) );
+	WIRED_FS_CHECK( !wired_fs_app_resolve(b, "probe/common.dat", &entry) && !entry.sourceId );
+	WIRED_FS_CHECK( wired_fs_app_open(b, "probe/common.dat", NULL, FS_READ) < 0 );
+	WIRED_FS_CHECK( wired_fs_app_open(b, "save/data.cfg", &file, FS_READ) < 0 && !file );
+	WIRED_FS_CHECK( FS_UnmountScope(b.scope, &live) == FS_MOUNT_OK );
+	WIRED_FS_CHECK( !wired_fs_app_resolve(b, "probe/common.dat", &entry) );
+	WIRED_FS_CHECK( FS_Read(buf, 3, held) == 3 && !memcmp(buf, "123", 3) );
+	FS_FCloseFile(held);
+	WIRED_FS_CHECK( wired_fs_app_resolve(a, "probe/common.dat", &entry) && entry.sourceId == same[0].sourceId );
+	WIRED_FS_CHECK( FS_UnmountScope(a.scope, &live) == FS_MOUNT_OK );
+	Com_Log(SEV_INFO, LOG_CH(ch_client), "app FS isolation passed\n");
+}
+#undef WIRED_FS_CHECK
+
 static void wired_instance_probe( void ) {
 	static wired_app_token_t host, connection, peer;
 	static char preference[MAX_QPATH];
@@ -8,6 +74,7 @@ static void wired_instance_probe( void ) {
 	char out[128];
 	int phase = atoi( Cmd_Argv(1) );
 	switch ( phase ) {
+	case 0: wired_instance_file_probe(); return;
 	case 1:
 		if ( a->script || b->script || !a->cgvm || !b->cgvm ) return;
 		if ( wired_app_call( wired_app_token(b,qfalse), "missing", "", out, sizeof(out) ) || b->script ) return;
