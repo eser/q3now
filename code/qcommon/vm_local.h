@@ -72,6 +72,7 @@ struct vm_s {
 	void		*owner;				// app-instance handle for the multi-client per-app VM model;
 									// consumed since 5.2.2.3 by the owner-guarded dedup in VM_Create
 									// (zero-initialized by the VM_Create/VM_Free memset path).
+	uint32_t moduleScope; // Zero selects the process search path.
 	vmInterpret_t requestedInterpret;	// caller policy at VM_Create entry
 	vmInterpret_t effectiveInterpret;	// live backend policy; restart authority
 

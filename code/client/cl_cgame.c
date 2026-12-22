@@ -59,6 +59,16 @@ violation (every handler is entered via VM_Call, which sets the token); fail
 loudly rather than silently serving slot 0.
 ====================
 */
+static clientApp_t *wired_staging;
+static qboolean wired_mod_abi, wired_mod_world;
+#if FEAT_WIRED_UI
+static struct {
+	char id[64];
+	wuiViewportProvider_t provider;
+} wired_pending_views[16];
+static unsigned wired_pending_count;
+#endif
+
 static clientApp_t *CL_AppForActiveCgame( void ) {
 	vm_t *vm = VM_ActiveNativeVM();
 	int   slot;
@@ -74,6 +84,7 @@ static clientApp_t *CL_AppForActiveCgame( void ) {
 		Com_Terminate( TERM_CLIENT_DROP, "CL_AppForActiveCgame: cgame VM has bad instance %i", slot );
 		return clientActiveApp;   /* unreached — Com_Terminate longjmps */
 	}
+	if ( wired_staging && wired_staging->cgvm == vm ) return wired_staging;
 	return &clientApps[ slot ];
 }
 
@@ -119,7 +130,7 @@ qboolean CL_AnyViewportAppRenderable( void ) {
 
 static wired_app_fs_t wired_cgame_fs( void ) {
 	clientApp_t *app = CL_AppForActiveCgame();
-	wired_app_fs_t fs = { app->contentScopeId, (int)(app - clientApps), app->fileProfile };
+	wired_app_fs_t fs = { app->contentScopeId, VM_CgameInstance( VM_ActiveNativeVM() ), app->fileProfile };
 	return fs;
 }
 
@@ -1526,9 +1537,37 @@ static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
 }
 
 static intptr_t CL_DispatchCgame( intptr_t *args ) {
+	if ( wired_staging ) {
+		switch ( args[0] ) {
+		// Shared renderer definitions belong to the loaded world.
+		case CG_R_REGISTERPARTICLECLASS:
+		case CG_R_REGISTERPARTICLECLASSNAMED:
+		case CG_R_SETATMOSPHERE:
+		case CG_R_SETATMOSPHEREHEIGHTGRID:
+		case CG_R_REGISTERATMOSPHEREEFFECTPROFILE:
+		case CG_R_SETLIGHTSTYLEPATTERN:
+		case CG_R_REMAP_SHADER:
+		case CG_WIREDUI_PUSH_HUD_STATE:
+		case CG_WIREDUI_PUSH_EVENT:
+		case CG_KEY_SETCATCHER:
+		case CG_GETSERVERCOMMAND:
+		case CG_PC_ADD_GLOBAL_DEFINE:
+		case CG_UPDATESCREEN:
+		case CG_SENDCLIENTCOMMAND:
+		case CG_R_LOADWORLDMAP:
+		case CG_UNREGISTER_VIEWPORT_PROVIDER:
+		case CG_WUI_STORE_PUSH_BATCH:
+		case CG_WUI_STORE_PUSH_MARKERLIST:
+		case CG_WUI_STORE_DELETE:
+		case CG_WUI_STORE_CLEAR:
+			return 0;
+		default: break;
+		}
+	}
 	// ABI handshake (exact-match): a reserved-high id NOT in the CG_* enum returns
 	// the engine's cgame ABI version, which the module exact-matches at init.
 	if ( args[0] == VM_SYSCALL_ABI_QUERY ) {
+		if ( wired_staging ) wired_mod_abi = qtrue;
 		return CGAME_IMPORT_API_VERSION;
 	}
 
@@ -1611,6 +1650,10 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		CL_TYPED_PARITY( CG_CVAR_VARIABLESTRINGBUFFER, args, t );
 		char key[MAX_STRING_CHARS];
 		clientApp_t *app = CL_AppForActiveCgame();
+		if ( app->localMod && !Q_stricmp( t[0].p, "fs_game" ) ) {
+			if ( t[2].i > 0 ) Q_strncpyz( t[1].p, app->contentGameDir, (int)t[2].i );
+			return 0;
+		}
 		const char *name = wired_peer_cvar( app, t[0].p, key, sizeof( key ), qfalse );
 		if ( !wired_cvar_visible( app, Cvar_FindVarPublic( name ) ) ) {
 			if ( t[2].i > 0 ) ((char *)t[1].p)[0] = 0;
@@ -1652,6 +1695,10 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_FS_FOPENFILE, args, t );
 		CL_TYPED_PARITY( CG_FS_FOPENFILE, args, t );
+		if ( wired_staging && t[2].i != FS_READ ) {
+			if ( t[1].p ) *(fileHandle_t *)t[1].p = FS_INVALID_HANDLE;
+			return -1;
+		}
 		return wired_fs_app_open( wired_cgame_fs(), t[0].p, t[1].p, (fsMode_t)t[2].i );
 	}
 	case CG_FS_READ: {
@@ -1720,6 +1767,12 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_CM_LOADMAP, args, t );
 		CL_TYPED_PARITY( CG_CM_LOADMAP, args, t );
+		if ( wired_staging ) {
+			if ( Q_stricmp( t[0].p, wired_staging->cl.mapname ) )
+				Com_Terminate( TERM_CLIENT_DROP, "Mod requested a different world" );
+			wired_mod_world = qtrue;
+			return 0;
+		}
 		CL_CM_LoadMap( t[0].p );
 		cl_loadProgress.geometry = 1.0f;
 		CL_LoadingYield( "loading geometry" );
@@ -2460,6 +2513,15 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 			prov.userdata     = NULL;
 			prov.is_vm_routed = (qboolean) args[4];
 			prov.vm_key       = (int) args[5];
+			if ( wired_staging ) {
+				if ( wired_pending_count >= ARRAY_LEN(wired_pending_views) )
+					Com_Terminate( TERM_CLIENT_DROP, "Too many mod viewports" );
+				unsigned i = wired_pending_count++;
+				Q_strncpyz( wired_pending_views[i].id,
+					CL_ViewportProviderId( VMA(1), slot, effId, sizeof(effId) ), sizeof(effId) );
+				wired_pending_views[i].provider = prov;
+				return 0;
+			}
 			WiredUI_RegisterViewportProvider(
 				CL_ViewportProviderId( VMA(1), slot, effId, sizeof( effId ) ),
 				&prov, VM_ActiveNativeVM() );
@@ -2674,6 +2736,45 @@ static void CL_CgameTeardown_Files( void *owner ) {
 }
 
 
+qboolean wired_prepare_mod( clientApp_t *target, clientApp_t *stage ) {
+	if ( re.SelectWorld && !re.SelectWorld( (int)(target - clientApps) ) ) return qfalse;
+	stage->cgvm = wired_vm_candidate( target->cgvm, stage->contentScopeId );
+	if ( !stage->cgvm ) return qfalse;
+	VM_RegisterTeardownCallback( stage->cgvm, stage->cgvm, CL_CgameTeardown_Commands );
+	stage->cl.gameState = target->cl.gameState;
+	Q_strncpyz( stage->cl.mapname, target->cl.mapname, sizeof(stage->cl.mapname) );
+	stage->collision = target->collision;
+	stage->state = CA_CONNECTED;
+	wired_mod_abi = wired_mod_world = qfalse;
+	wired_staging = stage;
+	VM_Call( stage->cgvm, 3, CG_INIT, target->clc.serverMessageSequence,
+		target->clc.lastExecutedServerCommand, target->clc.clientNum );
+	return wired_mod_abi && wired_mod_world && !wired_fs_live_handles( stage->contentScopeId );
+}
+
+void wired_finish_mod( clientApp_t *target, clientApp_t *stage, qboolean publish ) {
+	wired_staging = NULL;
+	if ( !publish ) VM_Forced_Unload_Start();
+	wired_vm_finish_candidate( target->cgvm, publish );
+	if ( !publish ) {
+		FS_VM_CloseFiles( H_CGAME, (int)(target - clientApps) );
+		VM_Forced_Unload_Done();
+	} else {
+		target->cgvm = target->residentCgame = stage->cgvm;
+		VM_RegisterTeardownCallback( target->cgvm, target->cgvm, CL_CgameTeardown_Viewports );
+		VM_RegisterTeardownCallback( target->cgvm, target, CL_CgameTeardown_Files );
+#if FEAT_WIRED_UI
+		for ( unsigned i = 0; i < wired_pending_count; ++i )
+			WiredUI_RegisterViewportProvider( wired_pending_views[i].id,
+				&wired_pending_views[i].provider, target->cgvm );
+#endif
+	}
+#if FEAT_WIRED_UI
+	wired_pending_count = 0;
+#endif
+	if ( re.SelectWorld ) (void)re.SelectWorld( (int)(clientActiveApp - clientApps) );
+}
+
 /*
 ====================
 CL_InitCGame
@@ -2757,6 +2858,7 @@ void CL_InitCGame( clientApp_t *app ) {
 			Com_Terminate( TERM_CLIENT_DROP, "cgame instance reset failed" );
 		}
 	} else {
+		if ( app->localMod ) Com_Terminate( TERM_CLIENT_DROP, "Local mod execution policy changed" );
 		vm = VM_Create( VM_CGAME, appIdx, &app->memory, CL_CgameSystemCalls, CL_DllSyscall, interpret );
 		if ( !vm ) Com_Terminate( TERM_CLIENT_DROP, "VM_Create on cgame failed" );
 		app->residentCgame = vm;

@@ -348,9 +348,9 @@ before replacing the target instance. Preserve the prior context on failure.
 
 Peer cgame file handles check owner, scope and profile. Secondary writes
 use private storage. Host console injection remains blocked.
-The legacy system Lua state and operator fs_game restart remain process-wide. The prototype does
-not provide a sandbox for untrusted mods or simultaneous distinct fs_game
-roots. OpenGL and WebGPU multi-view output has not been validated.
+Legacy system Lua and the integrated server retain process scope.
+The local view command below switches the peer's cgame root. OpenGL
+and WebGPU multi-view output has not been validated.
 
 
 ### TASK-281.8.1 · Application identity and private services
@@ -410,8 +410,8 @@ The profile survives reconnect within the instance. A new launch receives
 a new directory. These files stay on disk. Private writes do not become
 shared assets and pure rules can prevent reading loose overrides. This
 does not migrate engine config, downloads, asynchronous renderer jobs or
-game module loading to independent mod roots. Targeted mod replacement
-remains TASK-281.8.3. This boundary assumes a trusted local filesystem.
+server module loading to independent mod roots. See TASK-281.8.3 for
+client module replacement. This boundary assumes a trusted local filesystem.
 
 The hidden `instances` fixture first mounts synthetic PK3 mods A and B
 over one common package before connecting to the arena. It checks separate
@@ -428,3 +428,53 @@ Metal and Vulkan, the headless alias smoke test and 70 distinct CTests.
 The full browser WebAssembly build and module contract passed. Browser
 multi-view and Windows runtime behavior remain untested. One Vulkan demo
 run was interrupted by a harness edit and passed on a clean rerun.
+
+## TASK-281.8.3 — local view mod handoff
+
+Run `app_game 1 mymod` on a non-pure listen server with an active
+`spawn_view_client` peer in slot 1. The directory must contain
+`vm/gamecl.wasm` or a trusted, policy-compatible `vm/gamecl.aot`.
+The command captures the app and connection generation. The next client
+frame prepares the new VM in a second slot with a private mount, profile
+and cvar scopes. The original VM stays callable until initialization
+queries the ABI, requests the current map and returns without a trap.
+Open scope handles prevent the switch. Viewport publication waits for
+success. The old VM's owner callbacks retire its commands and providers.
+The peer retains its connection, reliable command history, BSP and CM.
+Successful publication invalidates the old app token and resets the peer's
+Lua state and preferences. A failed attempt keeps the old token valid.
+
+This path supports compatible local client mods sharing the existing map,
+renderer definitions and server protocol. It excludes slot zero, demo
+playback, native DLL replacement and pure sessions. Treat local packages as
+trusted. This transaction does not roll back arbitrary renderer cache fills
+or sandbox arbitrary mod code. The operator command `game_restart` refuses
+a process restart while another app is open.
+
+Rebuild the trap fixture and hidden probe using the commands above.
+With the same build, content and AOT environment variables, run
+
+```sh
+for api in vulkan metal; do
+  WIRED_RENDERER="$api" WIRED_CGAME_MODE=2 tests/client-app-memory-check.sh build/views/wired-probe.arm64 mods || exit 1
+done
+```
+
+The arena1 host runs alongside a peer alternating between an AOT package
+and an instrumented interpreter package. Each of the 50 interpreter
+instances must enter its viewport. The test checks 103 checkpoints
+(initial state, 100 replacements, malformed AOT and a trap after CG_Init).
+It compares host VM, BSP, CM and connection identities, peer world and
+transport identities, peer VM replacement and stale token behavior.
+The peer app arena must stay constant. After ten checkpoints the process
+RSS range must stay within 64 MiB. This is a regression threshold for
+the hidden macOS fixture, not a bound on individual module allocations.
+
+| macOS arm64 backend | Successful switches | Rejected candidates | Peer arena bytes | Process RSS range after warmup |
+|---|---:|---:|---:|---:|
+| Metal | 100 | 2 | 131,328 | 9.91 MiB |
+| Vulkan | 100 | 2 | 131,328 | 6.53 MiB |
+
+An earlier Vulkan run alternated two AOT packages 1,000 times. RSS
+spanned 12.73 MiB after warmup. That run preceded the mixed WASM test
+and removal of temporary App and Level arenas from staging.

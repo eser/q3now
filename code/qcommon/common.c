@@ -2130,6 +2130,12 @@ Expose possibility to change current running mod to the user
 */
 static void Com_GameRestart_f( void )
 {
+#ifndef HEADLESS
+	if ( wired_has_client_peers() ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_system), "game_restart: close peers or use app_game <slot> <mod>\n" );
+		return;
+	}
+#endif
 	/* With an argument this remains the explicit game-switch command.  Without
 	 * one, restart the already-selected fs_game; UI callers can set the CV_FSPATH
 	 * validated cvar directly and avoid interpolating a filesystem name into a

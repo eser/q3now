@@ -15,7 +15,22 @@ text = src.read_text()
 if text.count(marker) != 1:
     raise SystemExit('unexpected viewport dispatcher')
 fixture = out / 'cg_main.c'
-fixture.write_text(text.replace(marker, marker + '\n		if (arg0 == -281) __builtin_trap();'))
+init = 'CG_Init( arg0, arg1, arg2 );'
+if text.count(init) != 1:
+    raise SystemExit('unexpected init dispatcher')
+text = text.replace(init, init + """
+        {
+            char dir[MAX_QPATH];
+            trap_Cvar_VariableStringBuffer("fs_game", dir, sizeof(dir));
+            if (!Q_stricmp(dir, "trapmod")) __builtin_trap();
+            if (!Q_stricmp(dir, "modb")) trap_Print("private modb initialized\\n");
+        }""")
+fixture.write_text(text.replace(marker, marker + """
+        {
+            static int rendered;
+            if (arg0 == -281) __builtin_trap();
+            if (!rendered++) trap_Print("probe viewport entered\\n");
+        }"""))
 commands = subprocess.check_output(['ninja', '-t', 'commands', 'gamecl_wasm'], text=True).splitlines()
 compile_cmd, = [part for line in commands for part in line.split(' && ') if '-c ' + str(src) in part]
 args = shlex.split(compile_cmd)

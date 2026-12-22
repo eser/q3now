@@ -372,6 +372,11 @@ void CL_SystemInfoChanged( clientApp_t *app, qboolean onlyGame ) {
 		Com_Terminate( TERM_CLIENT_DROP, "Server sent invalid fs_game value %s", s );
 		return;
 	}
+	if ( app->localMod ) {
+		if ( atoi( Info_ValueForKey( systemInfo, "sv_pure" ) ) )
+			Com_Terminate( TERM_CLIENT_DROP, "Local view mods require a non-pure server" );
+		s = app->contentGameDir;
+	}
 	Q_strncpyz( gameDir, s, sizeof( gameDir ) );
 	if ( !CL_ConfigureContentScope( app, gameDir ) ) {
 		Com_Terminate( TERM_CLIENT_DROP,

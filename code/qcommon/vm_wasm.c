@@ -111,7 +111,7 @@ static void VM_WasmInitRuntime( void )
  * (and sets *outBuf to arena memory), or -1 if the file is absent/unreadable.
  * A previously-allocated buffer in the same arena is left in place (bump
  * allocator); the arena is sized with headroom for the at-most-two reads. */
-static int VM_WasmReadModule( arena_t *arena, const char *path, byte **outBuf,
+static int VM_WasmReadModule( uint32_t scope, arena_t *arena, const char *path, byte **outBuf,
                               char *outSource, int outSourceLen )
 {
 	fileHandle_t h;
@@ -122,7 +122,14 @@ static int VM_WasmReadModule( arena_t *arena, const char *path, byte **outBuf,
 	if ( outSource && outSourceLen > 0 ) {
 		outSource[0] = '\0';
 	}
-	len = FS_FOpenFileRead( path, &h, qfalse );
+	if ( scope ) len = wired_fs_manifest_open( scope, path, &h );
+	else {
+		len = FS_FOpenFileRead( path, &h, qfalse );
+	}
+	if ( len > 0 && Arena_Used( arena ) + (size_t)len + 16 > VM_ARENA_SIZE ) {
+		if ( h != FS_INVALID_HANDLE ) FS_FCloseFile( h );
+		return -1;
+	}
 	if ( h == FS_INVALID_HANDLE || len <= 0 ) {
 		if ( h != FS_INVALID_HANDLE ) FS_FCloseFile( h );
 		return -1;
@@ -225,7 +232,7 @@ qboolean VM_WasmLoad( vm_t *vm, qboolean allowAot )
 	byte *buf = NULL;
 	int fileLen = -1;
 	if ( allowAot ) {
-		fileLen = VM_WasmReadModule( vm->vmArena, filename, &buf,
+		fileLen = VM_WasmReadModule( vm->moduleScope, vm->vmArena, filename, &buf,
 		                                 vm->loadPath, sizeof( vm->loadPath ) );
 	}
 	if ( allowAot && fileLen > 0 && buf ) {
@@ -233,7 +240,7 @@ qboolean VM_WasmLoad( vm_t *vm, qboolean allowAot )
 	} else {
 		/* ── Fall back to .wasm (interpreter) ────────────────────── */
 		Com_sprintf( filename, sizeof( filename ), "vm/%s.wasm", vm->name );
-		fileLen = VM_WasmReadModule( vm->vmArena, filename, &buf,
+		fileLen = VM_WasmReadModule( vm->moduleScope, vm->vmArena, filename, &buf,
 		                             vm->loadPath, sizeof( vm->loadPath ) );
 		if ( fileLen <= 0 || !buf ) {
 			return qfalse;  /* neither found — caller handles fallback */
@@ -250,7 +257,7 @@ qboolean VM_WasmLoad( vm_t *vm, qboolean allowAot )
 		if ( isAot ) {
 			Com_Log( SEV_INFO, LOG_CH(ch_system), "WASM: .aot load failed, trying .wasm interpreter\n" );
 			Com_sprintf( filename, sizeof( filename ), "vm/%s.wasm", vm->name );
-			fileLen = VM_WasmReadModule( vm->vmArena, filename, &buf,
+			fileLen = VM_WasmReadModule( vm->moduleScope, vm->vmArena, filename, &buf,
 			                             vm->loadPath, sizeof( vm->loadPath ) );
 			if ( fileLen > 0 && buf ) {
 				isAot = qfalse;

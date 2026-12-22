@@ -863,6 +863,9 @@ qboolean wired_fs_app_bind( wired_app_fs_t app );
 int wired_fs_app_open( wired_app_fs_t app, const char *path, fileHandle_t *file, fsMode_t mode );
 qboolean wired_fs_app_owns( wired_app_fs_t app, fileHandle_t file );
 qboolean wired_fs_app_resolve( wired_app_fs_t app, const char *path, fsResolvedResource_t *out );
+unsigned wired_fs_live_handles( fsMountScopeId_t scope );
+vm_t *wired_vm_candidate( vm_t *current, fsMountScopeId_t scope );
+void wired_vm_finish_candidate( vm_t *current, qboolean publish );
 int wired_fs_manifest_open( fsMountScopeId_t scope, const char *path, fileHandle_t *file );
 qboolean wired_fs_scope_aliases( fsMountScopeId_t scope, wired_fs_alias_pair_t *pairs, size_t *count );
 
@@ -1580,6 +1583,7 @@ void S_ClearSoundBuffer( void );
 
 struct clientApp_s *CL_ActiveApp( void );
 void CL_SystemInfoChanged( struct clientApp_s *app, qboolean onlyGame );
+qboolean wired_has_client_peers( void );
 qboolean CL_GameSwitch( struct clientApp_s *app );
 
 // Faulting-app cursor for the per-app recovery. CL_FrameApp

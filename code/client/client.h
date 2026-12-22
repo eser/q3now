@@ -471,6 +471,7 @@ typedef struct clientApp_s {
 	 * subsystem keeps its own typed API and storage. */
 	fsMountScopeId_t contentScopeId;
 	qboolean	contentScopeMounted;
+	qboolean	localMod; // Explicit local view override for this connection
 	char		contentGameDir[MAX_QPATH];
 	wiredPackageManifest_t *contentManifests;
 	size_t		contentManifestCount;
@@ -683,6 +684,8 @@ void CL_Crowd_AddToScene( clientApp_t *app, const refdef_t *fd );
 qboolean CL_ConnectBrowserServer( const char *target, const netadr_t *address,
 	const char *joinPassword, int selectionGeneration );
 const char *CL_ReconnectTarget( void );
+qboolean wired_prepare_mod( clientApp_t *target, clientApp_t *stage );
+void wired_finish_mod( clientApp_t *target, clientApp_t *stage, qboolean publish );
 qboolean CL_ConfigureContentScope( clientApp_t *app, const char *gameDir );
 qboolean CL_RefreshContentScope( clientApp_t *app );
 

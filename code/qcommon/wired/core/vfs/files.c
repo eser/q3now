@@ -5562,6 +5562,10 @@ static unsigned FS_CountScopeHandles( fsMountScopeId_t scopeId ) {
 	return count;
 }
 
+unsigned wired_fs_live_handles( fsMountScopeId_t scope ) {
+	return FS_CountScopeHandles( scope );
+}
+
 typedef struct {
 	char archivePath[MAX_OSPATH];
 	char sha256[COM_SHA256_HEX_LEN + 1];

@@ -71,6 +71,12 @@ static struct vm_s vmTable_game[ VM_COUNT ];
 // identical to the old single enum slot. Slot selection beyond 0 (owner-guarded)
 // is a later step; nothing here picks > 0.
 static struct vm_s vmTable_cgame[ MAX_LOCAL_CGAME_VMS ];
+// Keep VM addresses stable for WAMR user data and owner-keyed registries.
+static vm_t wired_alternate[MAX_LOCAL_CGAME_VMS];
+static qboolean wired_second[MAX_LOCAL_CGAME_VMS];
+static vm_t *wired_bank( int slot, qboolean candidate ) {
+	return wired_second[slot] != candidate ? &wired_alternate[slot] : &vmTable_cgame[slot];
+}
 
 // Module load-identity names, parallel to vmIndex_t. "gamesv" = the server-app
 // game VM, "gamecl" = the client-app game VM (the engine loads vm/<name>.{wasm,
@@ -88,7 +94,7 @@ static vm_t *VM_SlotFor( vmIndex_t index, int cgameInstance ) {
 		if ( cgameInstance < 0 || cgameInstance >= MAX_LOCAL_CGAME_VMS ) {
 			Com_Terminate( TERM_CLIENT_DROP, "VM_SlotFor: bad cgame instance %i", cgameInstance );
 		}
-		return &vmTable_cgame[ cgameInstance ];
+		return wired_bank( cgameInstance, qfalse );
 	}
 #endif
 	return &vmTable_game[ index ];
@@ -106,7 +112,7 @@ sysinfo cares about). "" when the slot is not loaded.
 const char *VM_LoadPath( vmIndex_t index ) {
 #ifndef HEADLESS
 	if ( index == VM_CGAME ) {
-		const vm_t *vm = &vmTable_cgame[ VM_APP_SLOT_PRIMARY ];
+		const vm_t *vm = wired_bank( VM_APP_SLOT_PRIMARY, qfalse );
 		return ( vm->name && vm->loadPath[0] ) ? vm->loadPath : "";
 	}
 #endif
@@ -126,7 +132,7 @@ static int VM_AllSlots( vm_t **out ) {
 	out[ n++ ] = &vmTable_game[ VM_GAME ];
 #ifndef HEADLESS
 	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; i++ ) {
-		out[ n++ ] = &vmTable_cgame[ i ];
+		out[ n++ ] = wired_bank( i, qfalse );
 	}
 #endif
 	return n;
@@ -254,6 +260,8 @@ void VM_Init( void ) {
 
 	memset( vmTable_game, 0, sizeof( vmTable_game ) );
 	memset( vmTable_cgame, 0, sizeof( vmTable_cgame ) );
+	memset( wired_alternate, 0, sizeof(wired_alternate) );
+	memset( wired_second, 0, sizeof(wired_second) );
 }
 
 
@@ -715,6 +723,38 @@ void VM_RegisterTeardownCallback( vm_t *vm, void *owner, vmTeardownCallback_t cl
 	vm->numTeardownCallbacks++;
 }
 
+
+vm_t *wired_vm_candidate( vm_t *current, fsMountScopeId_t scope ) {
+#if FEAT_WASM
+	vmInterpretPolicy_t policy;
+	if ( !scope || !current || current->index != VM_CGAME || !current->isWasm ||
+		!VM_InterpretPolicy( current->requestedInterpret, &policy ) ) return NULL;
+	vm_t *vm = wired_bank( current->cgameInstance, qtrue );
+	if ( vm->name ) return NULL;
+	vm->index = VM_CGAME;
+	vm->name = current->name;
+	vm->owner = current->owner;
+	vm->cgameInstance = current->cgameInstance;
+	vm->systemCall = current->systemCall;
+	vm->dllSyscall = current->dllSyscall;
+	vm->privateFlag = CVAR_PRIVATE;
+	vm->requestedInterpret = current->requestedInterpret;
+	vm->effectiveInterpret = policy.wasmInterpret;
+	vm->moduleScope = scope;
+	vm->vmArena = Arena_Create( vm->name, VM_ARENA_SIZE );
+	if ( VM_WasmLoad( vm, policy.allowAot ) ) return vm;
+#endif
+	return NULL;
+}
+
+void wired_vm_finish_candidate( vm_t *current, qboolean publish ) {
+	int slot = current->cgameInstance;
+	vm_t *next = wired_bank( slot, qtrue );
+	if ( !next->name ) return;
+	if ( publish ) wired_second[slot] = !wired_second[slot];
+	VM_Free( publish ? current : next );
+	Crash_SaveVMPointer( VM_CGAME, slot, wired_bank( slot, qfalse ) );
+}
 
 void VM_Free( vm_t *vm ) {
 	int i;

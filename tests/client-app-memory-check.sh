@@ -118,6 +118,33 @@ timeout=90
 port=0
 scenario="${2:-memory}"
 case "$scenario" in
+mods)
+    timeout=240
+    python3 - "$home" "$pack/views/trap.wasm" <<'PYMOD'
+from pathlib import Path
+import sys, zipfile
+home = Path(sys.argv[1])
+module = (home / "base/vm/gamecl.aot").read_bytes()
+for name in ("moda", "modb", "broken", "trapmod"):
+    root = home / name
+    root.mkdir()
+    with zipfile.ZipFile(root / "probe.pk3", "w") as pak:
+        if name in ("modb", "trapmod"):
+            pak.write(sys.argv[2], "vm/gamecl.wasm")
+        else:
+            pak.writestr("vm/gamecl.aot", b"invalid module" if name == "broken" else module)
+        pak.writestr("probe/local.dat", name[-1])
+with (home / "base/appcheck.cfg").open("w") as cfg:
+    print("set attract_enabled 0\nset sv_maxclients 8\nmap arena1\nwaitForMap\nwait 20\nspawn_view_client\nwait 70\ntest_instance 6\ngame_restart broken", file=cfg)
+    for i in range(100):
+        name = "moda" if i % 2 == 0 else "modb"
+        print(f"app_game 1 {name}\nwait 3\ntest_instance 6 {name}", file=cfg)
+        if i == 0:
+            print("app_game 1 trapmod\nwait 3\ntest_instance 6 moda unchanged", file=cfg)
+            print("app_game 1 broken\nwait 3\ntest_instance 6 moda unchanged", file=cfg)
+    print("wait 10\nquit", file=cfg)
+PYMOD
+    ;;
 instances)
     python3 - "$home" <<'PYFIXTURE'
 from pathlib import Path
@@ -323,6 +350,23 @@ WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 "$here/run-with-timeout.py"
 # /map after disconnect must establish a second in-process connection.
 if [[ $scenario == memory ]]; then
     analyze "$home/qconsole.jsonl"
+elif [[ $scenario == mods ]]; then
+    python3 - "$root/stdout" <<'PYMOD'
+from pathlib import Path
+import re, sys
+log = Path(sys.argv[1]).read_text(errors="replace")
+rows = re.findall(r"MOD verified (\w+) rss=(\d+) arena=(\d+)", log)
+if log.count("probe viewport entered") != 50:
+    sys.exit("replacement viewport did not render")
+if "game_restart: close peers" not in log or log.count("private modb initialized") != 50 or log.count("app_game 1 trapmod rejected") != 1 or "WASM: gamecl trap" not in log:
+    sys.exit("scoped interpreter or init rollback failed")
+if len(rows) != 103 or log.count("app_game 1 broken rejected") != 1 or len(re.findall("app_game 1 mod[ab] published", log)) != 100:
+    sys.exit(f"mod switch failure, verified {len(rows)} checkpoints")
+rss = [int(row[1]) for row in rows[10:]]
+if max(rss) - min(rss) > 64 * 1024 * 1024 or len(set(row[2] for row in rows)) != 1:
+    sys.exit("mod memory bound exceeded")
+print("100 switches and rollback passed, RSS range", max(rss)-min(rss), "app bytes", rows[-1][2])
+PYMOD
 elif [[ $scenario == instances ]]; then
     python3 - "$root/stdout" <<'PY'
 import re, sys
