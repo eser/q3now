@@ -59,6 +59,7 @@ static qboolean         s_maInitialized = qfalse;
  */
 static qboolean         s_engineOwned = qfalse;
 static ma_engine        s_maEngine;
+#include "snd_acoustic_mix.inc"
 static ma_uint32        s_engineChannels;   /* ma_engine's mix channel count (f32) */
 /* qtrue while the engine runs in read-driven no-device mode (offline AVI capture,
  * pulled by S_EngineReadCaptureFrames on the main thread instead of a device
@@ -559,6 +560,7 @@ typedef struct {
 	int                  entityNum;  /* owning entity */
 	int                  seenFrame;  /* last frame this voice was re-asserted */
 	qboolean             active;
+	wired_filter_t filter;
 } engineLoopVoice_t;
 
 static engineLoopVoice_t s_engineLoops[S_ENGINE_MAX_LOOPS];
@@ -1015,6 +1017,11 @@ Inert unless the engine is up.
 */
 qboolean S_EnginePlaySfxEx( sfx_t *sfx, const vec3_t origin, qboolean spatialized )
 {
+	return wired_play_event(sfx, origin, spatialized, NULL);
+}
+
+qboolean wired_play_event( sfx_t *sfx, const vec3_t origin, qboolean spatialized, const wired_play_t *event )
+{
 	int       slot;
 	ma_uint32 flags;
 
@@ -1047,13 +1054,20 @@ qboolean S_EnginePlaySfxEx( sfx_t *sfx, const vec3_t origin, qboolean spatialize
 		float p[3];
 		Q3ToMiniaudio( origin, p );
 		ma_sound_set_position( &s_engineVoices[slot].sound, p[0], p[1], p[2] );
-		S_EngineConfigAttenuation( &s_engineVoices[slot].sound, 1.0f );
+		ma_sound *voice = &s_engineVoices[slot].sound;
+		S_EngineConfigAttenuation( voice, 1.0f );
+		if ( event && event->distance > 0 ) ma_sound_set_max_distance(voice, event->distance);
+		if ( !event || !event->dry ) wired_mix_route(voice, wired_ac_query(origin), event ? event->gain : 1, WIRED_AC_DRY);
 		/* One-shots carry no velocity (transient — doppler on a sub-second sound
 		 * is negligible), and a positioned voice defaults to doppler on, so zero
 		 * the factor to keep it a pure static-position source. */
 		S_EngineSetDopplerEnabled( &s_engineVoices[slot].sound, qfalse );
 	}
 
+	if ( event ) {
+		ma_sound_set_pitch(&s_engineVoices[slot].sound, event->pitch);
+		if ( !spatialized || !origin || event->dry ) ma_sound_set_volume(&s_engineVoices[slot].sound, event->gain);
+	}
 	if ( ma_sound_start( &s_engineVoices[slot].sound ) != MA_SUCCESS )
 	{
 		Com_Log( SEV_INFO, LOG_CH(ch_sound), "engine one-shot: start failed for %s\n",
@@ -1153,6 +1167,12 @@ void S_EngineLoopUpsert( int entityNum, sfx_t *sfx, const vec3_t origin, const v
 			 * takes effect on already-playing loops. */
 			S_EngineSetDopplerEnabled( &s_engineLoops[i].sound, doppler );
 			S_EngineSetVelocity( &s_engineLoops[i].sound, doppler ? velocity : vec3_origin );
+			// Refresh one eighth of the slots per frame, reserving traces for new voices.
+			if ( (i & 7) == (s_engineLoopFrame & 7) ) {
+				baseVolume = sphere ? (float)S_ENGINE_SPHERE_VOL / S_ENGINE_MASTER_VOL : 1.0f;
+				s_engineLoops[i].filter = wired_mix_route(&s_engineLoops[i].sound, wired_ac_query(origin),
+					baseVolume, s_engineLoops[i].filter);
+			}
 			s_engineLoops[i].seenFrame = s_engineLoopFrame;
 			return;
 		}
@@ -1176,6 +1196,7 @@ void S_EngineLoopUpsert( int entityNum, sfx_t *sfx, const vec3_t origin, const v
 	baseVolume = sphere ? ( (float)S_ENGINE_SPHERE_VOL / (float)S_ENGINE_MASTER_VOL ) : 1.0f;
 	ma_sound_set_position( &s_engineLoops[slot].sound, p[0], p[1], p[2] );
 	S_EngineConfigAttenuation( &s_engineLoops[slot].sound, baseVolume );
+	s_engineLoops[slot].filter = wired_mix_route(&s_engineLoops[slot].sound, wired_ac_query(origin), baseVolume, WIRED_AC_DRY);
 	S_EngineSetDopplerEnabled( &s_engineLoops[slot].sound, doppler );
 	if ( doppler )
 		S_EngineSetVelocity( &s_engineLoops[slot].sound, velocity );
@@ -1956,6 +1977,7 @@ static qboolean S_EngineInit( qboolean offline )
 	// Publish channels, clips and mute state before the first callback.
 	s_engineOwned   = qtrue;
 	s_engineOffline = offline;
+	wired_buses_open( sampleRate );
 	wired_load_clips( sampleRate );
 	s_maInitialized = qtrue;
 
@@ -2017,6 +2039,7 @@ static qboolean S_EngineSwitchMode( qboolean offline )
 
 	Com_Log( SEV_INFO, LOG_CH(ch_sound), "Switching ma_engine to %s mode...\n",
 	         offline ? "read-driven (capture)" : "device" );
+	wired_buses_close();
 	ma_engine_uninit( &s_maEngine );
 	wired_free_clips();
 
@@ -2228,6 +2251,7 @@ void SNDDMA_Shutdown( void )
 	S_EngineCinematicStop();
 	S_EngineStopAllVoices();
 	Com_Log( SEV_INFO, LOG_CH(ch_sound), "Closing ma_engine...\n" );
+	wired_buses_close();
 	STALLTRACE( "ma_engine_uninit", ma_engine_uninit( &s_maEngine ) );
 	wired_free_clips();
 	s_engineOwned    = qfalse;

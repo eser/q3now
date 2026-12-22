@@ -1028,6 +1028,18 @@ SET_TESTS_PROPERTIES(snd_doppler_contract PROPERTIES
 	TIMEOUT 10)
 WIRED_CONFIGURE_HOST_TEST(snd_doppler_test snd_doppler_contract)
 
+ADD_EXECUTABLE(snd_acoustic_test tests/snd_acoustic_test.c)
+TARGET_INCLUDE_DIRECTORIES(snd_acoustic_test PRIVATE code/client)
+TARGET_LINK_LIBRARIES(snd_acoustic_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+IF(NOT WIN32)
+	TARGET_LINK_LIBRARIES(snd_acoustic_test PRIVATE m)
+ENDIF()
+ADD_TEST(NAME snd_acoustic_contract COMMAND snd_acoustic_test)
+SET_TESTS_PROPERTIES(snd_acoustic_contract PROPERTIES
+	LABELS "host-only;subsystem;owner.audio;failure.contract"
+	TIMEOUT 10)
+WIRED_CONFIGURE_HOST_TEST(snd_acoustic_test snd_acoustic_contract)
+
 ADD_EXECUTABLE(app_memory_test
 	tests/app_memory_test.c
 	code/qcommon/app_memory.c
@@ -5539,6 +5551,7 @@ WIRED_CONFIGURE_HOST_TEST(render_q1_miptex_test
 # the test file stubs the clip map and the few cm symbols the world never reaches.
 ADD_EXECUTABLE(cm_clip_position_test
 	tests/cm_clip_position_test.c
+	tests/snd_acoustic_world_test.c
 	code/qcommon/cm_trace.c
 	code/qcommon/cm_test.c
 	code/qcommon/q_math.c

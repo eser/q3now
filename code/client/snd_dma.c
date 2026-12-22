@@ -14,6 +14,9 @@
 #include "snd_local.h"
 #include "snd_codec.h"
 #include "client.h"
+#ifndef HEADLESS
+#include "snd_acoustic_world.inc"
+#endif
 LOG_DECLARE_CHANNEL( ch_client, "client" );
 LOG_DECLARE_CHANNEL( ch_sound, "sound" );
 
@@ -517,6 +520,15 @@ static void S_Base_StartSound( const vec3_t origin, int entityNum, int entchanne
 		Com_Terminate( TERM_CLIENT_DROP, "S_StartSound: bad entitynum %i", entityNum );
 	}
 
+	wired_play_t play, *options = NULL;
+	if ( sfxHandle >= WIRED_EVENT_FIRST && sfxHandle < WIRED_EVENT_FIRST + WIRED_EVENT_LIMIT ) {
+		clientApp_t *app = wired_sound_app();
+		if ( !app ) return;
+		sfxHandle = wired_event_pick(&app->cl.soundEvents[sfxHandle - WIRED_EVENT_FIRST], &play);
+		if ( !sfxHandle ) return;
+		options = &play;
+	}
+
 	if ( sfxHandle < 0 || sfxHandle >= s_numSfx ) {
 		COM_WARN( LOG_CH(ch_client), "S_StartSound: handle %i out of range\n", sfxHandle );
 		return;
@@ -662,9 +674,9 @@ static void S_Base_StartSound( const vec3_t origin, int entityNum, int entchanne
 			} else {
 				VectorCopy( loopSounds[ entityNum ].origin, soundOrigin );
 			}
-			S_EnginePlaySfxEx( sfx, soundOrigin, qtrue );
+			wired_play_event( sfx, soundOrigin, qtrue, options );
 		} else {
-			S_EnginePlaySfxEx( sfx, NULL, qfalse );
+			wired_play_event( sfx, NULL, qfalse, options );
 		}
 	}
 #endif
@@ -681,11 +693,7 @@ static void S_Base_StartLocalSound( sfxHandle_t sfxHandle, int channelNum ) {
 		return;
 	}
 
-	if ( sfxHandle < 0 || sfxHandle >= s_numSfx ) {
-		COM_WARN( LOG_CH(ch_client), "S_StartLocalSound: handle %i out of range\n", sfxHandle );
-		return;
-	}
-
+	// Validate both event and decoded handles in the shared playback path.
 	S_Base_StartSound (NULL, listener_number, channelNum, sfxHandle );
 }
 
@@ -1091,6 +1099,7 @@ void S_Base_Respatialize( int entityNum, const vec3_t head, vec3_t axis[3], int 
 	// ma_engine's listener + per-voice ma_spatializer do the 3D positioning. Push
 	// the listener frame (position from the view origin, forward from viewaxis[0],
 	// up from viewaxis[2]); loop reconcile follows.
+	wired_ac_listener(wired_sound_app(), listener_origin);
 	S_EngineSetListener( listener_origin, listener_axis[0], listener_axis[2] );
 	S_AddLoopSounds();
 #endif

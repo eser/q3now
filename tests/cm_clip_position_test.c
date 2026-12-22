@@ -48,8 +48,9 @@ cmodel_t *CM_ClipHandleToModel( clipHandle_t handle ) {
 
 /* Reached only by box/capsule-model and patch paths, which this world never takes. */
 void CM_ModelBounds( clipHandle_t model, vec3_t mins, vec3_t maxs ) {
-	(void)mins; (void)maxs;
-	Com_Terminate( TERM_CLIENT_DROP, "CM_ModelBounds(%i) not expected", model );
+	cmodel_t *m = CM_ClipHandleToModel(model);
+	VectorCopy(m->mins, mins);
+	VectorCopy(m->maxs, maxs);
 }
 clipHandle_t CM_TempBoxModel( const vec3_t mins, const vec3_t maxs, int capsule ) {
 	(void)mins; (void)maxs;
@@ -236,11 +237,51 @@ static void RunWorld( const char *label, int conservative ) {
 	}
 }
 
+// Keep the box in inline model 1 and remove it from the stationary world.
+// The two leaves now meet at the portal plane.
+cmWorld_t *wired_test_door_world(void) {
+	static cmWorld_t world;
+	static cmodel_t models[2];
+	cm_boundWorld = &world;
+	BuildWorld(0, 12345);
+	models[0] = models[1] = s_worldModel;
+	cm.numSubModels = 2;
+	cm.cmodels = models;
+	s_leafs[0].numLeafBrushes = s_leafs[1].numLeafBrushes = 0;
+	s_leafs[1].area = 1;
+	s_brush.contents = CONTENTS_SOLID | CONTENTS_AREAPORTAL;
+	cm_boundWorld = NULL;
+	return &world;
+}
+
+cmWorld_t *CM_BindWorld(cmWorld_t *next) {
+	cmWorld_t *previous = cm_boundWorld;
+	cm_boundWorld = next;
+	return previous;
+}
+int wired_test_inline_only;
+int CM_NumBrushes(void) { return wired_test_inline_only ? 0 : cm.numBrushes; }
+int CM_NumInlineModels(void) { return cm.numSubModels; }
+clipHandle_t CM_InlineModel(int i) { return i; }
+int CM_LeafArea(int i) { return cm.leafs[i].area; }
+void CM_GetBrushData(int i, int *contents, int *shader, const char **name,
+		float lo[3], float hi[3], int *sides) {
+	const cbrush_t *b = &cm.brushes[i];
+	*contents = b->contents;
+	*shader = 0;
+	*name = "door";
+	*sides = b->numsides;
+	VectorCopy(b->bounds[0],lo);
+	VectorCopy(b->bounds[1],hi);
+}
+
+extern int wired_test_acoustic_world(void);
 int main( void ) {
 	/* the Q1 clip brush: padded bounds, real faces in sides 0..5 */
 	RunWorld( "q1-clip", 1 );
 	/* 5: Q3 guard: the same brush with exact bounds and the flag clear answers identically */
 	RunWorld( "q3", 0 );
+	Check(wired_test_acoustic_world(), "moving acoustic door with a private CM world");
 
 	fflush( stdout );
 	if ( s_failures ) {

@@ -7,6 +7,7 @@
 #include "../qcommon/q_shared.h"
 #include "../qcommon/qcommon.h"
 #include "snd_public.h"
+#include "snd_acoustic.h"
 #include "snd_doppler.h"
 #include "../qcommon/q_feats.h"
 
@@ -250,6 +251,8 @@ void		S_EngineFreeSfxPcm( sfx_t *sfx );
  *     per-frame reconcile of persistent looping voices keyed by (entityNum,sfx)
  *     — create once, reposition, uninit stale. */
 void		S_EngineSetListener( const vec3_t origin, const vec3_t forward, const vec3_t up );
+wired_route_t wired_ac_query( const vec3_t origin );
+qboolean wired_play_event( sfx_t *sfx, const vec3_t origin, qboolean spatialized, const wired_play_t *event );
 qboolean	S_EnginePlaySfxEx( sfx_t *sfx, const vec3_t origin, qboolean spatialized );
 void		S_EngineReapVoices( void );
 void		S_EngineLoopBeginFrame( void );

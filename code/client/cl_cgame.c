@@ -134,6 +134,8 @@ static wired_app_fs_t wired_cgame_fs( void ) {
 	return fs;
 }
 
+#include "snd_events.inc"
+
 // The integrated app retains the console/config spelling. Other apps
 // resolve preferences before connection-local variables, including on reads
 // where the cgame syscall does not carry the registration flags.
@@ -718,6 +720,7 @@ static void CL_LoadCollision( clientApp_t *app, const char *mapname ) {
 	}
 	cmWorld_t *previous = CM_BindWorld( app->collision );
 	CM_LoadMap( mapname, qtrue, &checksum );
+	memset( &app->cl.acoustics, 0, sizeof(app->cl.acoustics) );
 	CM_ValidateMap( "client-map-load" );
 	CM_BindWorld( previous );
 }
@@ -1909,7 +1912,8 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 	}
 	case CG_S_REGISTERSOUND: {
 		CL_RSND( &cl_desc_CG_S_REGISTERSOUND, 2 );
-		sfxHandle_t h = S_RegisterSound( t[0].p, (int)t[1].i );
+		const char *sample = t[0].p;
+		sfxHandle_t h = sample && *sample == '@' ? wired_event_register(sample + 1) : S_RegisterSound( sample, (int)t[1].i );
 		if ( CL_AppForActiveCgame()->state == CA_LOADING ) {
 			loadYield_soundCount++;
 			cl_loadProgress.audio = (float)loadYield_soundCount / LOADING_EST_SOUNDS;
@@ -1920,9 +1924,12 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		}
 		return h;
 	}
-	case CG_S_SOUNDDURATION:
-		// returns sound length in milliseconds (0 if invalid).
-		return S_SoundDuration( args[1] );
+	case CG_S_SOUNDDURATION: {
+		sfxHandle_t handle = args[1];
+		if ( handle >= WIRED_EVENT_FIRST && handle < WIRED_EVENT_FIRST + WIRED_EVENT_LIMIT )
+			handle = CL_AppForActiveCgame()->cl.soundEvents[handle - WIRED_EVENT_FIRST].samples[0];
+		return S_SoundDuration(handle);
+	}
 	case CG_S_STARTBACKGROUNDTRACK: {
 		if ( CL_AppForActiveCgame() != wired_sound_app() ) return 0;
 		CL_RSND( &cl_desc_CG_S_STARTBACKGROUNDTRACK, 2 );

@@ -17,6 +17,7 @@
 #include "../qcommon/wired/protocol.h"
 #include "../qcommon/menudef.h"
 #include "snd_public.h"
+#include "snd_acoustic.h"
 #include "keys.h"
 #include "cl_ping_owner.h"
 #include "cl_frame_rate.h"
@@ -89,6 +90,8 @@ typedef struct {
 	int			timeoutcount;		// it requres several frames in a timeout condition
 									// to disconnect, preventing debugging breaks from
 									// causing immediate disconnects on continue
+	wired_acoustics_t acoustics;
+	wired_event_t soundEvents[WIRED_EVENT_LIMIT];
 	clSnapshot_t	snap;			// latest received from server
 
 	int			serverTime;			// may be paused during play

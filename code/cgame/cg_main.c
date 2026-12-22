@@ -764,7 +764,9 @@ static void CG_RegisterSounds( void )
 	cgs.media.votePassed = trap_S_RegisterSound( "sound/feedback/vote_passed.opus", qtrue );
 	cgs.media.voteFailed = trap_S_RegisterSound( "sound/feedback/vote_failed.opus", qtrue );
 
-	cgs.media.jumpPadSound = trap_S_RegisterSound( "sound/world/jumppad.opus", qfalse );
+	cgs.media.jumpPadSound = trap_S_RegisterSound( "@jumppad", qfalse );
+	if ( !cgs.media.jumpPadSound )
+		cgs.media.jumpPadSound = trap_S_RegisterSound( "sound/world/jumppad.opus", qfalse );
 
 	// Footsteps are now per-entity (ci->footstepSounds), registered in cg_characters.c
 
@@ -793,11 +795,13 @@ static void CG_RegisterSounds( void )
 	cgs.media.medkitSound  = trap_S_RegisterSound( "sound/items/use_medkit.opus", qfalse );
 	cgs.media.quadSound	   = trap_S_RegisterSound( "sound/items/damage3.opus", qfalse );
 	cgs.media.berserkSound = trap_S_RegisterSound( "sound/items/protect3.opus", qfalse );
-	cgs.media.sfx_ric1	   = trap_S_RegisterSound( "weapons/machinegun/sounds/ric1.opus", qfalse );
-	cgs.media.sfx_ric2	   = trap_S_RegisterSound( "weapons/machinegun/sounds/ric2.opus", qfalse );
-	cgs.media.sfx_ric3	   = trap_S_RegisterSound( "weapons/machinegun/sounds/ric3.opus", qfalse );
+	cgs.media.sfx_ric1 = trap_S_RegisterSound( "@ricochet", qfalse );
+	if ( !cgs.media.sfx_ric1 )
+		cgs.media.sfx_ric1 = trap_S_RegisterSound( "weapons/machinegun/sounds/ric1.opus", qfalse );
 	//cgs.media.sfx_railg = trap_S_RegisterSound ("sound/weapons/railgun/railgf1a.opus", qfalse);
-	cgs.media.sfx_rockexp		   = trap_S_RegisterSound( "sound/weapons/rocket/rocklx1a.opus", qfalse );
+	cgs.media.sfx_rockexp = trap_S_RegisterSound( "@rocket_impact", qfalse );
+	if ( !cgs.media.sfx_rockexp )
+		cgs.media.sfx_rockexp = trap_S_RegisterSound( "sound/weapons/rocket/rocklx1a.opus", qfalse );
 	cgs.media.sfx_plasmaexp		   = trap_S_RegisterSound( "sound/weapons/plasma/plasmx1a.opus", qfalse );
 	cgs.media.kamikazeExplodeSound = trap_S_RegisterSound( "sound/items/kam_explode.opus", qfalse );
 	cgs.media.kamikazeImplodeSound = trap_S_RegisterSound( "sound/items/kam_implode.opus", qfalse );
