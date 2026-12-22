@@ -339,14 +339,14 @@ static int GLW_SetMode( int mode, const char *modeFS, qboolean fullscreen,
 #endif
 	} else {
 		flags |= SDL_WINDOW_OPENGL;
-#ifdef _WIN32
-		/* The background harness must not steal keyboard focus on window
-		 * creation or restart. Keep the drawable live for real WGL swaps. */
-		if ( com_automated && com_automated->integer && SDL_GetHintBoolean( "WIRED_TEST_HIDDEN", false ) )
-			flags |= SDL_WINDOW_NOT_FOCUSABLE;
-#endif
 		Com_Log( SEV_INFO, LOG_CH(ch_client), "Initializing OpenGL display\n");
 	}
+
+#ifdef _WIN32
+	/* Keep automated captures drawable without taking keyboard focus. */
+	if ( com_automated && com_automated->integer && SDL_GetHintBoolean( "WIRED_TEST_HIDDEN", false ) )
+		flags |= SDL_WINDOW_NOT_FOCUSABLE;
+#endif
 
 	// Request a full physical-pixel backing on HiDPI displays. Without this flag a
 	// window on a scaled (e.g. 2x) display is backed at the logical (downscaled)

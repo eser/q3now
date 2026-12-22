@@ -3279,7 +3279,10 @@ void Com_Frame( qboolean noDelay ) {
 #endif
 	} else {
 #ifndef HEADLESS
-		if ( noDelay ) {
+		/* Real-time simulation clamps deltas to 1 ms. Fixed-step runs
+		 * already supply their own delta and can measure actual throughput
+		 * without the implicit 1000 FPS ceiling. Keep pumping packets. */
+		if ( noDelay || ( com_fixedtime->integer > 0 && wired_client_frame_limit() == 0 ) ) {
 			wired_client_frame_start( 0, 0 );
 			minUsec = 0;
 			biasUsec = 0;
