@@ -10,6 +10,8 @@ typedef void *(*cmAlloc_t)( void *owner, size_t bytes );
 void wired_cm_set_server_allocator( void *owner, cmAlloc_t alloc );
 void CM_PublishMapProfile( int bspVersion );
 cmWorld_t *CM_CreateWorld( void *owner, cmAlloc_t alloc );
+// Borrowed by server workers only until the server joins them before Level reset.
+cmWorld_t *wired_cm_server_world( void );
 // Bind only around synchronous CM calls. NULL selects the server world.
 cmWorld_t *CM_BindWorld( cmWorld_t *world );
 void		CM_LoadMap( const char *name, qboolean clientload, int *checksum);

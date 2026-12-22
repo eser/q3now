@@ -691,6 +691,7 @@ static navReconnectStats_t wired_nav_reconnect( dtNavMesh *mesh )
 
 static struct {
     std::atomic<navBakeState_t> state{ NAV_BAKE_IDLE };
+    std::atomic<bool> cancelled{ false };
     navCacheSnapshot_t *snapshot;
     navReconnectStats_t reconnect;
     sysThread_t   *thread;
@@ -703,9 +704,21 @@ static struct {
     qboolean       ok;                /* worker success flag */
 } navBake;
 
+static qboolean wired_bake_cancelled( void )
+{
+    return navBake.cancelled.load( std::memory_order_relaxed ) ? qtrue : qfalse;
+}
+
+static void wired_bake_collision( cmWorld_t *owner )
+{
+    cmWorld_t *previous = CM_BindWorld( owner );
+    if ( !wired_bake_cancelled() )
+        Nav_OMC_BuildWaterEdge( &navBake.geom, &navBake.omc, wired_bake_cancelled );
+    CM_BindWorld( previous );
+}
+
 static void Nav_BakeWorker( void *arg )
 {
-    (void)arg;
 
     /* Water-edge OMCs are produced HERE rather than with the other producers on
      * the spawn tick: they need only geom and collision (thread-legal), and they
@@ -714,10 +727,10 @@ static void Nav_BakeWorker( void *arg )
      * appends are bake input. navBake.omc is this thread's to write: the main
      * thread finished filling it before spawning us and does not touch it again
      * until it observes NAV_BAKE_DONE. */
-    Nav_OMC_BuildWaterEdge( &navBake.geom, &navBake.omc );
+    wired_bake_collision( static_cast<cmWorld_t *>( arg ) );
 
-    dtNavMesh *mesh = Nav_Build_Internal( &navBake.geom, &navBake.omc );
-    if ( mesh ) {
+    dtNavMesh *mesh = wired_bake_cancelled() ? NULL : Nav_Build_Internal( &navBake.geom, &navBake.omc );
+    if ( mesh && !wired_bake_cancelled() ) {
         if ( navBake.checksum != 0 )
             navBake.snapshot = wired_nav_cache_snapshot( mesh );
         navBake.reconnect = wired_nav_reconnect( mesh );
@@ -733,6 +746,7 @@ static void Nav_JoinBake( void )
 {
     if ( navBake.state == NAV_BAKE_IDLE )
         return;
+    navBake.cancelled.store( true, std::memory_order_relaxed );
     if ( navBake.thread ) {
         Sys_JoinThread( navBake.thread );
         navBake.thread = NULL;
@@ -753,10 +767,11 @@ int  Nav_IsBaking( void ) { return navBake.state != NAV_BAKE_IDLE || navFinalize
 /* Spawn the worker thread; returns qfalse if the thread could not be created. */
 static qboolean Nav_SpawnBake( void )
 {
+    navBake.cancelled.store( false, std::memory_order_relaxed );
     navBake.state  = NAV_BAKE_RUNNING;
     navBake.result = NULL;
     navBake.ok     = qfalse;
-    navBake.thread = Sys_CreateThread( Nav_BakeWorker, NULL );
+    navBake.thread = Sys_CreateThread( Nav_BakeWorker, wired_cm_server_world() );
     return navBake.thread ? qtrue : qfalse;
 }
 
@@ -816,7 +831,7 @@ static qboolean Nav_BakeBegin( const char *mapname, int checksum )
      * pay it on; that is the same cost as before the split and the reason the
      * trace budget is still enforced. */
     Com_Log( SEV_INFO, LOG_CH(ch_nav), "nav: could not spawn bake thread for '%s', baking inline\n", mapname );
-    Nav_OMC_BuildWaterEdge( &navBake.geom, &navBake.omc );
+    wired_bake_collision( wired_cm_server_world() );
     nav.mesh = Nav_Build_Internal( &navBake.geom, &navBake.omc );
     Nav_Geom_HeapFree( &navBake.geom );
     navBake.state = NAV_BAKE_IDLE;

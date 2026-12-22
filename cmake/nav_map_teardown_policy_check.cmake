@@ -34,4 +34,12 @@ check_teardown("void SV_Shutdown( const char *finalmsg ) {"
 	"CM_ClearMap()" "wired_cm_set_server_allocator( NULL, NULL )"
 	"AppMemory_Destroy( &svs.memory )")
 
+file(READ "${ROOT}/code/qcommon/nav/nav_impl.cpp" SOURCE)
+check_teardown("static void Nav_JoinBake( void )\n{"
+	"navBake.cancelled.store( true" "Sys_JoinThread( navBake.thread )"
+	"Nav_Geom_HeapFree( &navBake.geom )" "navBake.state = NAV_BAKE_IDLE")
+check_teardown("static void wired_bake_collision( cmWorld_t *owner )"
+	"CM_BindWorld( owner )" "Nav_OMC_BuildWaterEdge(" "CM_BindWorld( previous )")
+check_teardown("static qboolean Nav_SpawnBake( void )"
+	"navBake.cancelled.store( false" "Sys_CreateThread( Nav_BakeWorker, wired_cm_server_world() )")
 message(STATUS "nav map teardown source policy: PASS")

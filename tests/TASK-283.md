@@ -88,3 +88,58 @@ All figures are bytes. Distant geometry and unknown resource counts were
 zero. The host cache test exercises aliases, distinct resources with the
 same size, missing sizes, saturation and non-square mip chains. OpenGL
 and WebGPU passed module tests without live multi-view measurements.
+
+## Phase 1 · Application lifetime (TASK-283.2)
+
+The application manager handles creation, suspension, resumption and
+retirement. Slot zero hosts the primary client. For a connected secondary
+view, `app_suspend 1` keeps the connection, memory and VM alive, sends
+neutral input and stops view updates, rendering and listener selection.
+The primary client regains focus. After `app_resume 1`, reopen any
+dismissed modal and explicitly focus the view if needed.
+
+Deferred mod changes and viewport errors resolve their owner at delivery.
+The token covers the app, connection scope and generation, Level and
+service generation. Suspension and resumption each advance the service
+generation so queued work cannot cross a pause. Unpublished views and
+reused slots cannot receive a previous occupant's work.
+
+The navigation bake binds the server collision world explicitly and
+restores the previous binding. Server teardown requests cancellation
+and joins the worker before resetting or destroying Level storage.
+Cancellation is cooperative. An active Recast call can still delay teardown.
+
+### macOS arm64 verification
+
+With the preview content and WASM client module, all six hidden scenarios
+passed on both Metal and Vulkan. The instance probe exercises independent
+Level and connection changes, modal focus, Lua state retention, closure
+while suspended and slot reuse. No stale token was accepted. The view
+tests cover teardown, disconnect, VM faults and demo playback.
+
+A separate Metal probe forced navigation cache misses on arena1, arena7
+and arena17. It held the worker with the server world bound until
+cancellation, checked binding restoration and observed a join before
+each subsequent server reset and on shutdown. Only the probe injects
+the wait. Live OpenGL and WebGPU runs were outside this check.
+
+Run from the repository root with a configured build and installed content.
+
+```sh
+ninja -C build wired.arm64 wired-headless.arm64 wired_metal_arm64.dylib wired_vulkan_arm64.dylib gamecl_wasm
+(
+  set -e
+  cd build
+  python3 ../tests/client-view-trap.py
+  export WIRED_TEST_VIEWS=1 WIRED_TEST_CLIENT_ONLY=1
+  WIRED_TEST_OUT=task283 python3 ../tests/mac_probe_build.py
+  WIRED_TEST_NAV_RETIRE=1 WIRED_TEST_OUT=task283/nav python3 ../tests/mac_probe_build.py
+) || exit 1
+export WIRED_BUILD_ROOT="$PWD/build" WIRED_CONTENT_ROOT="$HOME/wired/q3now-preview" WIRED_CGAME_MODE=1
+for api in metal vulkan; do
+  for check in instances views views-drop views-leave views-trap views-demo; do
+    WIRED_RENDERER="$api" bash tests/client-app-memory-check.sh build/task283/wired-probe.arm64 "$check" || exit 1
+  done
+done
+WIRED_RENDERER=metal bash tests/client-app-memory-check.sh build/task283/nav/wired-probe.arm64 nav-retire
+```

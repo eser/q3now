@@ -689,7 +689,7 @@ void Nav_OMC_Build( const struct mapFile_s *bsp, const navGeom_t *geom,
  * that can run off the map-spawn tick. Called from the BAKE WORKER, appending to
  * the same navOmcInput_t the main-thread producers already filled. See the
  * definition in nav_offmesh.c for why it is worth moving. */
-void Nav_OMC_BuildWaterEdge( const navGeom_t *geom, navOmcInput_t *out );
+void Nav_OMC_BuildWaterEdge( const navGeom_t *geom, navOmcInput_t *out, qboolean (*cancelled)(void) );
 
 /* --------------------------------------------------------------------------
    Trap dispatch (nav_traps.c)

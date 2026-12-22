@@ -69,7 +69,8 @@ static void wired_instance_file_probe( void ) {
 
 #include <mach/mach.h>
 static void wired_instance_probe( void ) {
-	static wired_app_token_t host, connection, peer;
+	static wired_app_token_t host, connection, peer, level;
+	static int pausedTime;
 	static char preference[MAX_QPATH];
 	clientApp_t *a = &clientApps[0], *b = &clientApps[1];
 	char out[128];
@@ -109,7 +110,28 @@ static void wired_instance_probe( void ) {
 		return;
 	}
 	switch ( phase ) {
-	case 0: wired_instance_file_probe(); return;
+	case 0: {
+		// Rotate only the level in a spare app, then only its connection.
+		clientApp_t *test = &clientApps[2];
+		if ( test->generation || !wired_manage_app(2, WIRED_CREATE) ) return;
+		test->contentScopeId = CL_AllocateContentScopeId();
+		test->connectionGeneration = CL_NextConnectionGeneration();
+		wired_app_token_t instance = wired_app_token(test, qfalse);
+		wired_app_token_t session = wired_app_token(test, qtrue);
+		wired_app_token_t map = wired_level_token(test);
+		if ( wired_app_resolve(map) != test ) return;
+		Level_Reset( &test->memory );
+		if ( wired_app_resolve(map) || wired_app_resolve(session) != test ||
+				wired_app_call(map,"missing","",out,sizeof(out)) ) return;
+		test->connectionGeneration = CL_NextConnectionGeneration();
+		if ( wired_app_resolve(session) || wired_app_resolve(instance) != test ) return;
+		test->contentScopeId = 0;
+		test->connectionGeneration = 0;
+		if ( !wired_manage_app(2, WIRED_RETIRE) || wired_app_resolve(instance) ||
+				wired_manage_app(2, WIRED_RETIRE) ) return;
+		wired_instance_file_probe();
+		return;
+	}
 	case 1:
 		if ( a->script || b->script || !a->cgvm || !b->cgvm ) return;
 		if ( wired_app_call( wired_app_token(b,qfalse), "missing", "", out, sizeof(out) ) || b->script ) return;
@@ -127,6 +149,37 @@ static void wired_instance_probe( void ) {
 		wired_remove_cgame_command( "probe_duplicate", a->cgvm );
 		if ( !Cmd_Exists( "probe_duplicate" ) ) return;
 		break;
+	case 7:
+#if FEAT_WIRED_UI
+		if ( !wired_window_modal() ) return;
+#endif
+		level = wired_level_token( b );
+		if ( wired_app_resolve(level) != b || wired_input_app() != b ) return;
+		pausedTime = b->cl.serverTime;
+		break;
+	case 8:
+#if FEAT_WIRED_UI
+		if ( wired_window_modal() ) return;
+#endif
+		if ( b->lifecycle != WIRED_APP_SUSPENDED || b->cl.serverTime != pausedTime ||
+				wired_input_app() != a || wired_app_resolve(level) || wired_app_resolve(peer) ||
+				wired_app_call(level,"read","!",out,sizeof(out)) ) return;
+		break;
+	case 9: {
+		if ( b->lifecycle != WIRED_APP_RUNNING || wired_app_resolve(level) ||
+				wired_app_call(peer,"read","!",out,sizeof(out)) ) return;
+		peer = wired_app_token( b, qfalse );
+		level = wired_level_token( b );
+		if ( !wired_app_call(level,"read","!",out,sizeof(out)) || strcmp(out,"peer:22!") ) return;
+		// Isolate the level check from connection and slot reuse.
+		wired_app_token_t stale = level;
+		++stale.levelGeneration;
+		if ( wired_app_call(stale,"read","!",out,sizeof(out)) ) return;
+		stale = level;
+		++stale.connectionGeneration;
+		if ( wired_app_call(stale,"read","!",out,sizeof(out)) ) return;
+		break;
+	}
 	case 2:
 		if ( !a->script || !b->script || a->script == b->script ) return;
 		if ( wired_app_lua_run( &b->script, NULL, "error('peer only')", out, sizeof(out) ) ) return;
@@ -142,10 +195,11 @@ static void wired_instance_probe( void ) {
 		if ( wired_app_resolve(peer) || !wired_app_resolve(host) ) return;
 		break;
 	case 4:
-		if ( !b->cgvm || !b->script || wired_app_resolve(peer) || wired_app_call(peer,"read","!",out,sizeof(out)) ) return;
+		if ( wired_app_resolve(level) || !b->cgvm || !b->script || wired_app_resolve(peer) || wired_app_call(peer,"read","!",out,sizeof(out)) ) return;
 		if ( !wired_app_call(wired_app_token(b,qfalse),"read","!",out,sizeof(out)) || strcmp(out,"new!") ) return;
 		break;
 	case 5:
+		if ( b->generation || b->lifecycle != WIRED_APP_EMPTY ) return;
 		if ( a->state != CA_ACTIVE || wired_app_resolve(connection) || !wired_app_resolve(wired_app_token(a,qtrue)) ) return;
 		if ( Cvar_FindVarPublic("probe_session") || Cvar_VariableIntegerValue("cg_zoomfov") != 43 ) return;
 		if ( !wired_app_call(host,"read","!",out,sizeof(out)) || strcmp(out,"host:11!") ) return;

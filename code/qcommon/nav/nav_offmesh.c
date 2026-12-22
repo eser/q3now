@@ -885,7 +885,7 @@ static void waterEdgeRasterFloor( const navGeom_t *geom, waterEdgeCell_t *cells,
     }
 }
 
-static void buildWaterEdgeOmcs( const navGeom_t *geom, navOmcInput_t *out )
+static void buildWaterEdgeOmcs( const navGeom_t *geom, navOmcInput_t *out, qboolean (*cancelled)(void) )
 {
     if ( !geom || geom->numTris <= 0 || geom->numVerts <= 0 )
         return;
@@ -893,11 +893,7 @@ static void buildWaterEdgeOmcs( const navGeom_t *geom, navOmcInput_t *out )
     /* No liquid anywhere on this map => no water seam to reconnect, so every cell
      * scanned below would be traced only to be discarded. That scan is expensive:
      * it rasterises the whole map XY extent and column-traces each covered cell
-     * with up to NAV_WATEREDGE_ZSAMPLES CM_BoxTrace calls — and it runs on the MAIN
-     * THREAD, before the bake worker spawns, because collision is not thread-safe
-     * and cannot move off it. On a large dry arena that is minutes of frozen
-     * process during map spawn: the engine looks hung with the connect screen up,
-     * since the server never reaches the point of sending a gamestate. One
+     * with up to NAV_WATEREDGE_ZSAMPLES CM_BoxTrace calls. One
      * whole-map contents query removes the whole cost. */
     if ( !CM_HasLiquid() ) {
         Com_Log( SEV_DEBUG, LOG_CH(ch_nav_build),
@@ -944,13 +940,13 @@ static void buildWaterEdgeOmcs( const navGeom_t *geom, navOmcInput_t *out )
      * authoritative; the rasterized geom z is only a coverage marker — it can be a
      * wall face or the flat water surface, so it is discarded here).  Keep every
      * standable cell (dry too) so the island graph matches the nav components; mark
-     * only liquid-adjacent cells as water.  This is the main-thread collision pass;
-     * the worker never runs it. */
+     * only liquid-adjacent cells as water. The worker holds the server CM binding. */
     int ix, iy;
     int scanned = 0;
     qboolean overBudget = qfalse;
     s_waterEdgeTraces = 0;
     for ( iy = 0; iy < ny && !overBudget; iy++ ) {
+        if ( cancelled && cancelled() ) { Z_Free( cells ); return; }
         for ( ix = 0; ix < nx; ix++ ) {
             waterEdgeCell_t *cell = &cells[iy*nx + ix];
             if ( !cell->hasFloor ) continue;
@@ -1392,11 +1388,11 @@ running unboundedly on a machine that has already handed the player a playable
 map.
 =================
 */
-void Nav_OMC_BuildWaterEdge( const navGeom_t *geom, navOmcInput_t *out )
+void Nav_OMC_BuildWaterEdge( const navGeom_t *geom, navOmcInput_t *out, qboolean (*cancelled)(void) )
 {
     const int before = out->count;
 
-    buildWaterEdgeOmcs( geom, out );
+    buildWaterEdgeOmcs( geom, out, cancelled );
 
     Com_Log( SEV_INFO, LOG_CH(ch_nav_build),
         "OMC: %d water_edge (bake worker, total %d)\n",

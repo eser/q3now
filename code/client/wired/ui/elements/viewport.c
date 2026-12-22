@@ -56,7 +56,8 @@ void wired_window_command( void ) {
 	int mode = atoi( Cmd_Argv( 1 ) );
 	if ( !mode ) { wired_window_reset(); return; }
 	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
-		if ( !clientApps[i].viewClient || clientApps[i].state != CA_ACTIVE ) continue;
+		if ( !clientApps[i].viewClient || clientApps[i].state != CA_ACTIVE ||
+				clientApps[i].lifecycle != WIRED_APP_RUNNING ) continue;
 		desktop.slot = i;
 		desktop.modal = mode == 2;
 		desktop.drag = 0;
@@ -163,7 +164,8 @@ void WiredUI_RenderViewport( float x, float y, float w, float h,
 		if ( !Q_stricmp( viewportId, "main_scene_full" ) ) {
 			for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
 				clientApp_t *peer = &clientApps[i];
-				if ( !peer->viewClient || peer->state != CA_ACTIVE || !peer->cgvm ) continue;
+				if ( !peer->viewClient || peer->state != CA_ACTIVE || !peer->cgvm ||
+						peer->lifecycle != WIRED_APP_RUNNING ) continue;
 				char id[64];
 				Com_sprintf( id, sizeof( id ), "%s#%d", viewportId, i );
 				const wuiViewportProvider_t *other = WiredUI_FindViewportProvider( id );

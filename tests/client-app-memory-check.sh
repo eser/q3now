@@ -177,6 +177,15 @@ app_call read first
 focus_view_client 1
 app_eval "assert(label==nil and commands.read==nil and preferences.color==nil) label='peer' preferences.color=22 commands.read=function(arg) return label..':'..preferences.color..arg end"
 app_call read second
+view_window 2
+test_instance 7
+app_suspend 1
+focus_view_client 1
+wait 10
+test_instance 8
+app_resume 1
+wait 10
+test_instance 9
 test_instance 2
 close_view_client
 wait 10
@@ -186,6 +195,7 @@ wait 70
 focus_view_client 1
 app_eval "assert(label==nil and preferences.color==nil) commands.read=function(arg) return 'new'..arg end"
 test_instance 4
+app_suspend 1
 close_view_client
 wait 10
 disconnect
@@ -265,6 +275,21 @@ wait 40
 screenshot survivor png silent
 wait 5
 meminfo
+quit
+CFG
+    ;;
+nav-retire)
+    cat >"$home/base/appcheck.cfg" <<'CFG'
+set attract_enabled 0
+map arena1
+waitForMap
+wait 15
+map arena7
+waitForMap
+wait 15
+map arena17
+waitForMap
+wait 15
 quit
 CFG
     ;;
@@ -350,6 +375,19 @@ WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 "$here/run-with-timeout.py"
 # /map after disconnect must establish a second in-process connection.
 if [[ $scenario == memory ]]; then
     analyze "$home/qconsole.jsonl"
+elif [[ $scenario == nav-retire ]]; then
+    python3 - "$root/stdout" <<'PYRETIRE'
+from pathlib import Path
+import re, sys
+log = Path(sys.argv[1]).read_text(errors="replace")
+events = re.findall(r"probe nav cancelled and joined|probe server reset|nav: baking '[^']+'", log)
+expected = []
+for name in ("arena1", "arena7", "arena17"):
+    expected += ["probe server reset", f"nav: baking '{name}'", "probe nav cancelled and joined"]
+if events != expected:
+    sys.exit(f"nav teardown order failed: {events}")
+print("Server CM binding and cancellation passed", events)
+PYRETIRE
 elif [[ $scenario == mods ]]; then
     python3 - "$root/stdout" <<'PYMOD'
 from pathlib import Path
@@ -374,7 +412,7 @@ from pathlib import Path
 log = Path(sys.argv[1]).read_text(errors="replace")
 phases = re.findall(r"INSTANCE passed (\d+)", log)
 results = re.findall(r"app\[(\d+)\] (\w+:\w+)", log)
-if ("app FS isolation passed" not in log or phases != list("12345") or results != [("0","host:11first"), ("1","peer:22second"), ("0","host:11final")]
+if ("app FS isolation passed" not in log or phases != list("17892345") or results != [("0","host:11first"), ("1","peer:22second"), ("0","host:11final")]
         or "WiredCore/Scripting: shutdown" not in log or re.search(r"Wired crash|\[(ERROR|FATAL)\]",log)):
     sys.exit(f"instance isolation failed {phases=} {results=}")
 print("Instance isolation passed", phases, results)

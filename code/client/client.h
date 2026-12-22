@@ -445,9 +445,17 @@ typedef struct {
 	uint64_t generation;
 	cvarScopeId_t connectionScope;
 	uint64_t connectionGeneration;
+	uint64_t levelGeneration;
+	uint64_t serviceGeneration;
 } wired_app_token_t;
 
+typedef enum {
+	WIRED_APP_EMPTY, WIRED_APP_RUNNING, WIRED_APP_SUSPENDED, WIRED_APP_CLOSING
+} wired_app_state_t;
+
 typedef struct clientApp_s {
+	wired_app_state_t lifecycle;
+	uint64_t serviceGeneration;
 	uint64_t generation;
 	cvarScopeId_t preferenceScope;
 	uint64_t fileProfile;
@@ -544,6 +552,7 @@ extern	clientApp_t		*clientActiveApp;
 clientApp_t *CL_ActiveApp( void );
 clientApp_t *wired_input_app( void );
 wired_app_token_t wired_app_token( const clientApp_t *app, qboolean connection );
+wired_app_token_t wired_level_token( const clientApp_t *app );
 clientApp_t *wired_app_resolve( wired_app_token_t token );
 qboolean wired_app_call( wired_app_token_t token, const char *name,
 		const char *args, char *result, size_t size );

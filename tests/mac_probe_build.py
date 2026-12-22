@@ -19,6 +19,24 @@ def edit(source, before, after):
 
 
 def instrument(name, src):
+    if name == "nav_impl.cpp":
+        # Force a real in-flight worker at map teardown even on fast machines.
+        src = edit(src, "void *cached = Nav_Cache_Load( mapname, checksum );",
+                   "void *cached = NULL;")
+        marker = "cmWorld_t *previous = CM_BindWorld( owner );"
+        src = edit(src, marker, marker + r"""
+    if (!owner || owner != wired_cm_server_world()) abort();
+    for (int i = 0; i < 10000 && !wired_bake_cancelled(); ++i) Sys_Sleep(1);
+    if (!wired_bake_cancelled()) abort();""")
+        src = edit(src, "CM_BindWorld( previous );",
+                   "if (CM_BindWorld(previous) != owner) abort();")
+        marker = 'Com_Log( SEV_DEBUG, LOG_CH(ch_nav), "nav: in-flight bake joined'
+        return edit(src, marker, r"""Com_Log(SEV_INFO, LOG_CH(ch_nav), "probe nav cancelled and joined\n");
+    """ + marker)
+    if name == "sv_init.c" and os.getenv("WIRED_TEST_NAV_RETIRE") == "1":
+        marker = "Level_Reset( &svs.memory );"
+        return edit(src, marker, r"""Com_Log(SEV_INFO, LOG_CH(ch_server), "probe server reset\n");
+        """ + marker)
     if name == "vm_wasm.c":
         marker = "len = FS_FOpenFileRead( path, &h, qfalse );"
         return edit(src, marker, """if (getenv("WIRED_TEST_TRAP") && !strcmp(path, "vm/gamecl.wasm"))
@@ -55,7 +73,7 @@ void wired_probe_level_retired( void ) {
         return before + marker + edit(after, call, call + '\n#include "client_live_trace_probe.h"')
     if name == "cl_main.c":
         if os.getenv("WIRED_TEST_VIEWS") == "1":
-            marker = "static void wired_app_script_f( void ) {"
+            marker = "static void wired_view_lifecycle_f( void ) {"
             src = edit(src, marker, '#include "client_instance_probe.h"\n' + marker)
             marker = 'Cmd_AddCommand ("app_eval", wired_app_script_f);'
             src = edit(src, marker, marker + '\n    Cmd_AddCommand("test_instance", wired_instance_probe);')
@@ -360,6 +378,8 @@ def build():
         )
         includes = []
         if target == "wired.arm64":
+            if os.getenv("WIRED_TEST_NAV_RETIRE") == "1":
+                files.extend(["nav_impl.cpp", "sv_init.c"])
             if os.getenv("WIRED_TEST_VIEWS") == "1":
                 files.append("vm_wasm.c")
             if os.getenv("WIRED_TEST_COLLISION") == "1":

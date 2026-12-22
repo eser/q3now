@@ -48,6 +48,10 @@ cmWorld_t *CM_CreateWorld( void *owner, cmAlloc_t alloc ) {
 	return world;
 }
 
+cmWorld_t *wired_cm_server_world( void ) {
+	return &cm_serverWorld;
+}
+
 cmWorld_t *CM_BindWorld( cmWorld_t *world ) {
 	cmWorld_t *previous = cm_boundWorld;
 	cm_boundWorld = world;

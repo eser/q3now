@@ -169,7 +169,7 @@ clientApp_t *wired_sound_app( void ) {
 			soundSource->string[0] <= '9' && !soundSource->string[1] ) {
 		int slot = soundSource->string[0] - '0';
 		if ( slot < MAX_LOCAL_CGAME_VMS && ( !slot ||
-				( clientApps[slot].viewClient && clientApps[slot].state == CA_ACTIVE ) ) )
+				( clientApps[slot].viewClient && clientApps[slot].lifecycle == WIRED_APP_RUNNING && clientApps[slot].state == CA_ACTIVE ) ) )
 			return &clientApps[slot];
 	}
 	return wired_input_app();
@@ -184,13 +184,13 @@ static void wired_sync_listener( void ) {
 
 clientApp_t *wired_input_app( void ) {
 	clientApp_t *app = &clientApps[inputSlot];
-	return app->viewClient && app->state == CA_ACTIVE ? app : clientActiveApp;
+	return app->viewClient && app->lifecycle == WIRED_APP_RUNNING && app->state == CA_ACTIVE ? app : clientActiveApp;
 }
 
 void wired_focus( int slot ) {
 	if ( slot == inputSlot ) return;
 	if ( slot < 0 || slot >= MAX_LOCAL_CGAME_VMS ) return;
-	if ( slot && ( !clientApps[slot].viewClient || clientApps[slot].state != CA_ACTIVE ) ) return;
+	if ( slot && ( clientApps[slot].lifecycle != WIRED_APP_RUNNING || !clientApps[slot].viewClient || clientApps[slot].state != CA_ACTIVE ) ) return;
 	Key_ClearStates();
 	wired_reset_game_input( &clientApps[inputSlot] );
 	Key_SetCatcher( Key_GetCatcher() & ~KEYCATCH_CGAME );
@@ -2187,8 +2187,12 @@ static uint64_t wired_next_generation;
 
 wired_app_token_t wired_app_token( const clientApp_t *app, qboolean connection ) {
 	wired_app_token_t token = {0};
-	if ( !app ) return token;
-	token.slot = (int)(app - clientApps);
+	if ( !app || app->lifecycle != WIRED_APP_RUNNING || app->disconnecting ) return token;
+	// Staged candidates are not published slots. Never subtract unrelated pointers.
+	for ( ; token.slot < MAX_LOCAL_CGAME_VMS; ++token.slot )
+		if ( app == &clientApps[token.slot] ) break;
+	if ( token.slot == MAX_LOCAL_CGAME_VMS ) return token;
+	token.serviceGeneration = app->serviceGeneration;
 	token.generation = app->generation;
 	if ( connection ) {
 		token.connectionScope = app->contentScopeId;
@@ -2198,10 +2202,23 @@ wired_app_token_t wired_app_token( const clientApp_t *app, qboolean connection )
 	return token;
 }
 
+wired_app_token_t wired_level_token( const clientApp_t *app ) {
+	wired_app_token_t token = wired_app_token( app, qtrue );
+	if ( token.generation ) {
+		token.levelGeneration = AppMemory_LevelGeneration( &app->memory );
+		if ( !token.levelGeneration ) token.generation = 0;
+	}
+	return token;
+}
+
 clientApp_t *wired_app_resolve( wired_app_token_t token ) {
 	if ( !token.generation || (unsigned)token.slot >= MAX_LOCAL_CGAME_VMS ) return NULL;
 	clientApp_t *app = &clientApps[token.slot];
-	if ( app->generation != token.generation ) return NULL;
+	if ( app->generation != token.generation || app->disconnecting ||
+			app->lifecycle != WIRED_APP_RUNNING || token.serviceGeneration != app->serviceGeneration )
+		return NULL;
+	if ( token.levelGeneration && ( !token.connectionScope ||
+			token.levelGeneration != AppMemory_LevelGeneration( &app->memory ) ) ) return NULL;
 	if ( token.connectionScope && (token.connectionScope != app->contentScopeId ||
 			token.connectionGeneration != app->connectionGeneration) ) return NULL;
 	return app;
@@ -2232,15 +2249,6 @@ static void wired_app_script_f( void ) {
 				(int)(app-clientApps), result[0] ? result : "unknown command" );
 }
 
-static void wired_destroy_app( clientApp_t *app ) {
-	app->generation = 0;
-	wired_app_lua_close( &app->script );
-	Cvar_UnsetScope( app->preferenceScope );
-	app->preferenceScope = CVAR_SCOPE_GLOBAL;
-	app->commands = NULL;
-	AppMemory_Destroy( &app->memory );
-}
-
 static void wired_init_identity( clientApp_t *app ) {
 	if ( ++wired_next_generation == 0 ) ++wired_next_generation;
 	app->generation = wired_next_generation;
@@ -2249,15 +2257,67 @@ static void wired_init_identity( clientApp_t *app ) {
 	app->preferenceScope = CL_AllocateContentScopeId();
 }
 
-static void CL_InitAppMemory( clientApp_t *app, int slot ) {
-	char name[32];
+// Main-thread application manager. Transport and VM teardown precede RETIRE.
+// Suspension keeps the connection alive with neutral input and retains the VM.
+typedef enum { WIRED_CREATE, WIRED_SUSPEND, WIRED_RESUME, WIRED_RETIRE } wired_app_event_t;
 
-	if ( AppMemory_IsInitialized( &app->memory ) ) return;
-	wired_init_identity( app );
-	Com_sprintf( name, sizeof( name ), "client%d", slot );
-	AppMemory_Init( &app->memory, name, 16u * 1024u * 1024u, 128u * 1024u * 1024u );
-	app->commands = App_AllocType( &app->memory, clientCommandBuffers_t );
-	memset( app->commands, 0, sizeof( *app->commands ) );
+static qboolean wired_manage_app( int slot, wired_app_event_t event ) {
+	if ( (unsigned)slot >= MAX_LOCAL_CGAME_VMS ) return qfalse;
+	clientApp_t *app = &clientApps[slot];
+	switch ( event ) {
+	case WIRED_CREATE: {
+		char name[32];
+		if ( app->lifecycle != WIRED_APP_EMPTY ) return app->lifecycle == WIRED_APP_RUNNING;
+		wired_init_identity( app );
+		Com_sprintf( name, sizeof(name), "client%d", slot );
+		AppMemory_Init( &app->memory, name, 16u * 1024u * 1024u, 128u * 1024u * 1024u );
+		app->commands = App_AllocType( &app->memory, clientCommandBuffers_t );
+		memset( app->commands, 0, sizeof(*app->commands) );
+		app->serviceGeneration = 1;
+		app->lifecycle = WIRED_APP_RUNNING;
+		return qtrue;
+	}
+	case WIRED_SUSPEND:
+	case WIRED_RESUME:
+		if ( !slot || !app->viewClient || app->disconnecting || app->state != CA_ACTIVE ||
+				app->lifecycle != (event == WIRED_SUSPEND ? WIRED_APP_RUNNING : WIRED_APP_SUSPENDED) )
+			return qfalse;
+		if ( slot == inputSlot ) wired_focus( 0 );
+#if FEAT_WIRED_UI
+		// Release the modal capture before the peer stops drawing.
+		if ( event == WIRED_SUSPEND ) wired_window_reset();
+#endif
+		if ( !++app->serviceGeneration ) ++app->serviceGeneration;
+		app->lifecycle = event == WIRED_SUSPEND ? WIRED_APP_SUSPENDED : WIRED_APP_RUNNING;
+		wired_sync_listener();
+		return qtrue;
+	case WIRED_RETIRE:
+		if ( app->lifecycle == WIRED_APP_EMPTY || app->lifecycle == WIRED_APP_CLOSING ) return qfalse;
+		app->lifecycle = WIRED_APP_CLOSING;
+		app->generation = 0;
+		wired_app_lua_close( &app->script );
+		Cvar_UnsetScope( app->preferenceScope );
+		app->preferenceScope = CVAR_SCOPE_GLOBAL;
+		app->commands = NULL;
+		AppMemory_Destroy( &app->memory );
+		app->lifecycle = WIRED_APP_EMPTY;
+		return qtrue;
+	}
+	return qfalse;
+}
+
+static void wired_view_lifecycle_f( void ) {
+	const char *slot = Cmd_Argv(1);
+	if ( Cmd_Argc() != 2 || !slot[0] || slot[1] || slot[0] < '1' || slot[0] > '9' ||
+			!wired_manage_app( slot[0] - '0', !Q_stricmp( Cmd_Argv(0), "app_suspend" )
+				? WIRED_SUSPEND : WIRED_RESUME ) )
+		Com_Log( SEV_WARN, LOG_CH(ch_client), "%s requires an eligible secondary view slot\n", Cmd_Argv(0) );
+}
+
+static void CL_InitAppMemory( clientApp_t *app, int slot ) {
+	if ( (unsigned)slot >= MAX_LOCAL_CGAME_VMS || app != &clientApps[slot] ||
+			!wired_manage_app( slot, WIRED_CREATE ) )
+		Com_Terminate( TERM_CLIENT_DROP, "Invalid app creation for slot %d", slot );
 }
 
 static void CL_ClearConnection( clientApp_t *app ) {
@@ -2695,7 +2755,7 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 		wired_window_reset();
 #endif
 		app->viewClient = qfalse;
-		wired_destroy_app( app );
+		wired_manage_app( (int)(app - clientApps), WIRED_RETIRE );
 	}
 	app->disconnecting = qfalse;
 
@@ -2957,7 +3017,7 @@ sends READY. CL_DriveHeadlessApp advances it to CA_ACTIVE on the first usable
 snapshot. The focused client keeps its own input and rendering path.
 ================
 */
-static clientApp_t *failedView;
+static wired_app_token_t failedView;
 static char failedViewMessage[128];
 
 static void wired_peer_failed( clientApp_t *app, const char *message ) {
@@ -2973,22 +3033,23 @@ static void wired_peer_failed( clientApp_t *app, const char *message ) {
 }
 
 void wired_finish_view_frame( void ) {
-	if ( failedView ) {
-		clientApp_t *app = failedView;
-		failedView = NULL;
-		wired_peer_failed( app, failedViewMessage );
+	if ( failedView.generation ) {
+		clientApp_t *app = wired_app_resolve( failedView );
+		failedView.generation = 0;
+		if ( app ) wired_peer_failed( app, failedViewMessage );
 	}
 }
 
 // A compositor callback occurs after the per-client service loop returned.
 // Arm a fresh recovery point for this synchronous VM entry.
 void wired_render_peer( clientApp_t *app, int key, int x, int y, int w, int h ) {
-	if ( failedView ) return;
+	if ( failedView.generation || app->lifecycle != WIRED_APP_RUNNING ) return;
+	wired_app_token_t owner = wired_level_token( app );
 	cl_frameApp = app;
 	if ( Q_setjmp( app->appAbortFrame ) ) {
 		wired_clear_view_clip();
 		cl_frameApp = clientActiveApp;
-		failedView = app;
+		failedView = owner;
 		Q_strncpyz( failedViewMessage, com_errorMessage, sizeof( failedViewMessage ) );
 		return;
 	}
@@ -3069,6 +3130,7 @@ static void CL_SpawnHeadlessApp_f( void ) {
 	 * slot>0 (it is not the un-kickable host). */
 	handle = WN_ConnectApp( slot, info );
 	if ( handle == CONN_INVALID ) {
+		wired_manage_app( slot, WIRED_RETIRE );
 		Com_Log( SEV_WARN, LOG_CH(ch_client),
 			"spawn_headless_client: WN_ConnectApp(%d) failed.\n", slot );
 		return;
@@ -4885,7 +4947,7 @@ static void wired_app_game_f( void ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_client), "app_game: switch pending\n" );
 		return;
 	}
-	wired_switch_target = wired_app_token( &clientApps[index[0] - '0'], qtrue );
+	wired_switch_target = wired_level_token( &clientApps[index[0] - '0'] );
 	Q_strncpyz( wired_switch_dir, dir, sizeof(wired_switch_dir) );
 	if ( !wired_switch_target.generation ) Com_Log( SEV_INFO, LOG_CH(ch_client), "app_game: inactive view\n" );
 }
@@ -5053,6 +5115,7 @@ void CL_Frame( int msec, int realMsec ) {
 		clientApp_t *other = &clientApps[ai];
 		if ( other == clientActiveApp )
 			continue;
+		if ( other->lifecycle == WIRED_APP_SUSPENDED ) continue;
 		if ( other->state >= CA_CONNECTED ) {
 			/* Point the faulting-app cursor at the app being serviced so a
 			 * recoverable error here drops THIS app (not the focused one), and
@@ -6678,6 +6741,8 @@ void CL_Init( void ) {
 	Cmd_AddCommand ("spawn_view_client", CL_SpawnHeadlessApp_f);
 	Cmd_AddCommand ("close_view_client", wired_close_view_f);
 	Cmd_AddCommand ("focus_view_client", wired_focus_f);
+	Cmd_AddCommand ("app_suspend", wired_view_lifecycle_f);
+	Cmd_AddCommand ("app_resume", wired_view_lifecycle_f);
 #if FEAT_WIRED_UI
 	Cmd_AddCommand ("view_window", wired_window_command);
 #endif
@@ -6774,6 +6839,8 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	Cmd_RemoveCommand ("disconnect");
 	Cmd_RemoveCommand( "app_eval" );
 	Cmd_RemoveCommand( "app_call" );
+	Cmd_RemoveCommand( "app_suspend" );
+	Cmd_RemoveCommand( "app_resume" );
 	Cmd_RemoveCommand( "pause" );
 	Cmd_RemoveCommand ("record");
 	Cmd_RemoveCommand ("demo");
@@ -6846,7 +6913,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 		if ( AppMemory_IsInitialized( &clientApps[appIndex].memory ) ) {
 			if ( clientApps[appIndex].residentCgame ) CL_ShutdownCGame( &clientApps[appIndex] );
 			else if ( clientApps[appIndex].collision ) CL_ShutdownCGameLevel( &clientApps[appIndex] );
-			wired_destroy_app( &clientApps[appIndex] );
+			wired_manage_app( appIndex, WIRED_RETIRE );
 		}
 	}
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "-----------------------\n" );
