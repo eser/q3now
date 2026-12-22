@@ -21,10 +21,66 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
 
 namespace {
 
+// The map compiler publishes a sorted, indented report by atomic rename.
+// Keep the raw lines so source values and diagnostic messages stay intact.
+struct MapReport {
+	const char *path = nullptr;
+	double nextRead = -1;
+	std::vector<std::string> lines;
+	ImGuiTextFilter filter;
+
+	void Draw() {
+		if ( ImGui::GetTime() >= nextRead ) {
+			nextRead = ImGui::GetTime() + 0.5;
+			std::ifstream input( path );
+			lines.clear();
+			std::string line;
+			while ( std::getline( input, line ) ) lines.push_back( line );
+		}
+		ImGui::SetNextWindowPos( ImVec2( 0, 0 ) );
+		ImGui::SetNextWindowSize( ImGui::GetIO().DisplaySize );
+		ImGui::Begin( "Wired Map", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove );
+		ImGui::TextUnformatted( path );
+		filter.Draw( "Filter" );
+		ImGui::BeginChild( "Report", ImVec2( 0, 0 ), 0, ImGuiWindowFlags_HorizontalScrollbar );
+		if ( lines.empty() ) ImGui::TextUnformatted( "Waiting for report..." );
+		bool show = true;
+		for ( const auto &line : lines ) {
+			if ( line.compare( 0, 3, "  \"" ) == 0 ) {
+				show = ImGui::CollapsingHeader( line.c_str(), ImGuiTreeNodeFlags_DefaultOpen );
+			} else if ( show && filter.PassFilter( line.c_str() ) ) {
+				ImGui::TextUnformatted( line.c_str() );
+			}
+		}
+		ImGui::EndChild();
+		ImGui::End();
+	}
+};
+
+static int CheckMapReport( MapReport &report ) {
+	ImGui::CreateContext();
+	ImGuiIO &io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = ImVec2( 1280, 720 );
+	unsigned char *pixels;
+	int width, height;
+	io.Fonts->GetTexDataAsRGBA32( &pixels, &width, &height );
+	ImGui::NewFrame();
+	report.Draw();
+	ImGui::Render();
+	const bool ok = !report.lines.empty() && ImGui::GetDrawData()->TotalIdxCount > 0;
+	ImGui::DestroyContext();
+	return ok ? 0 : 1;
+}
+
 struct HostContext {
+	MapReport map;
 	SDL_Window *window = nullptr;
 	ralBackend_t *backend = nullptr;
 	ralSwapchain_t *swapchain = nullptr;
@@ -295,7 +351,7 @@ bool RenderClearFrame( HostContext *host, const char *phase ) {
 
 	if ( !host || host->lifecycle.state != WIRED_PROFILE_HOST_ACTIVE
 	  || !host->swapchain || !Ral_GetSwapchainInfo( host->swapchain, &scInfo ) ) return false;
-	publishFrameReceipt = !host->liveTelemetry;
+	publishFrameReceipt = !host->liveTelemetry && !host->map.path;
 	acquired = Ral_CreateSemaphore( host->backend, RAL_SEMAPHORE_BINARY );
 	finished = Ral_CreateSemaphore( host->backend, RAL_SEMAPHORE_BINARY );
 	fence = Ral_CreateFence( host->backend );
@@ -330,45 +386,36 @@ bool RenderClearFrame( HostContext *host, const char *phase ) {
 			static_cast<float>( scInfo.width ) / static_cast<float>( logicalWidth ),
 			static_cast<float>( scInfo.height ) / static_cast<float>( logicalHeight ) );
 		io.DeltaTime = 1.0f / 60.0f;
-		ImGui::NewFrame();
-		if ( host->liveTelemetry && !host->telemetryReceipt.live ) {
-			ImGui::Begin( "RAL Profile" );
-			ImGui::TextUnformatted( host->telemetryReceipt.status == R_PROFILE_STATUS_SAMPLING_DISABLED
-				? "Live producer connected; r_gpuSpeeds is disabled."
-				: "Waiting for a current live renderer sample..." );
-			ImGui::End();
-		} else if ( !WiredProfileImGui_Draw( &host->profileSnapshot,
-			&host->profileHistory[0][0], host->profileHistoryFrames, &profileReceipt ) ) {
-			ImGui::EndFrame(); goto cleanup;
-		}
-		ImGui::Begin( "RAL Texture Fixture" );
-		ImGui::TextUnformatted( "font before" );
-		ImGui::Image( ImTextureRef( static_cast<ImTextureID>( host->fixtureTextureId ) ), ImVec2( 32.0f, 32.0f ) );
-		ImGui::TextUnformatted( "font after" );
-		ImGui::End();
-		ImGui::Render();
-		drawData = ImGui::GetDrawData();
-		if ( !drawData || drawData->DisplaySize.x != io.DisplaySize.x
-		  || drawData->DisplaySize.y != io.DisplaySize.y ) goto cleanup;
-		// Dear ImGui resolves an auto-fit window's final geometry after its
-		// first CPU frame. Warm that layout once on the initial generation;
-		// the frame accepted below must still contain real indexed draws.
-		if ( drawData->TotalVtxCount == 0 || drawData->TotalIdxCount == 0 ) {
+		auto drawContent = [&]() {
 			ImGui::NewFrame();
-			if ( host->liveTelemetry && !host->telemetryReceipt.live ) {
-				ImGui::Begin( "RAL Profile" ); ImGui::TextUnformatted( "Waiting for a current live renderer sample..." ); ImGui::End();
-			} else if ( !WiredProfileImGui_Draw( &host->profileSnapshot,
-				&host->profileHistory[0][0], host->profileHistoryFrames, &profileReceipt ) ) {
-				ImGui::EndFrame(); goto cleanup;
+			if ( host->map.path ) {
+				host->map.Draw();
+			} else {
+				if ( host->liveTelemetry && !host->telemetryReceipt.live ) {
+					ImGui::Begin( "RAL Profile" );
+					ImGui::TextUnformatted( host->telemetryReceipt.status == R_PROFILE_STATUS_SAMPLING_DISABLED
+						? "Live producer connected; r_gpuSpeeds is disabled."
+						: "Waiting for a current live renderer sample..." );
+					ImGui::End();
+				} else if ( !WiredProfileImGui_Draw( &host->profileSnapshot,
+					&host->profileHistory[0][0], host->profileHistoryFrames, &profileReceipt ) ) {
+					ImGui::EndFrame(); return false;
+				}
+				ImGui::Begin( "RAL Texture Fixture" );
+				ImGui::TextUnformatted( "font before" );
+				ImGui::Image( ImTextureRef( static_cast<ImTextureID>( host->fixtureTextureId ) ), ImVec2( 32.0f, 32.0f ) );
+				ImGui::TextUnformatted( "font after" );
+				ImGui::End();
 			}
-			ImGui::Begin( "RAL Texture Fixture" );
-			ImGui::TextUnformatted( "font before" );
-			ImGui::Image( ImTextureRef( static_cast<ImTextureID>( host->fixtureTextureId ) ), ImVec2( 32.0f, 32.0f ) );
-			ImGui::TextUnformatted( "font after" );
-			ImGui::End();
 			ImGui::Render();
 			drawData = ImGui::GetDrawData();
-			if ( !drawData || drawData->TotalVtxCount <= 0 || drawData->TotalIdxCount <= 0 )
+			return drawData && drawData->DisplaySize.x == io.DisplaySize.x
+				&& drawData->DisplaySize.y == io.DisplaySize.y;
+		};
+		if ( !drawContent() ) goto cleanup;
+		// Auto-fit windows may require one initial frame to settle.
+		if ( drawData->TotalVtxCount == 0 || drawData->TotalIdxCount == 0 ) {
+			if ( !drawContent() || drawData->TotalVtxCount <= 0 || drawData->TotalIdxCount <= 0 )
 				goto cleanup;
 		}
 	}
@@ -536,6 +583,8 @@ bool WaitForWindowEvent( HostContext *host, Uint32 expected, std::uint64_t timeo
 
 void PrintHelp( const char *program ) {
 	std::printf( "usage: %s [--frames N | --lifecycle-proof] [--profile-listen PORT --profile-token 32HEX]\n", program );
+	std::puts( "  --map-report PATH  inspect wired-map report.json until closed" );
+	std::puts( "  --check-report PATH  render report on CPU without a window" );
 	std::puts( "  --frames N          present N fixture-backed ImGui/RAL frames" );
 	std::puts( "  --lifecycle-proof   real SDL pixel-resize, minimize, restore, and three ImGui-presented generations" );
 	std::puts( "  --profile-listen    replace the deterministic profile fixture with loopback-only live telemetry" );
@@ -549,6 +598,7 @@ int main( int argc, char **argv ) {
 	HostContext host;
 	bool lifecycleProof = false;
 	int frames = 3;
+	bool explicitFrames = false;
 	int rc = 1;
 	int profilePort = -1;
 	int profileGenerations = 1;
@@ -558,6 +608,14 @@ int main( int argc, char **argv ) {
 	std::uint32_t width = 0, height = 0, initialWidth = 0, initialHeight = 0;
 
 	for ( int i = 1; i < argc; i++ ) {
+		if ( std::strcmp( argv[i], "--map-report" ) == 0 && i + 1 < argc ) {
+			host.map.path = argv[++i];
+			continue;
+		}
+		if ( std::strcmp( argv[i], "--check-report" ) == 0 && i + 1 < argc ) {
+			host.map.path = argv[++i];
+			return CheckMapReport( host.map );
+		}
 		if ( std::strcmp( argv[i], "--help" ) == 0 ) { PrintHelp( argv[0] ); return 0; }
 		if ( std::strcmp( argv[i], "--lifecycle-proof" ) == 0 ) { lifecycleProof = true; continue; }
 		if ( std::strcmp( argv[i], "--profile-listen" ) == 0 && i + 1 < argc ) {
@@ -571,6 +629,7 @@ int main( int argc, char **argv ) {
 		}
 		if ( std::strcmp( argv[i], "--profile-wait-terminal" ) == 0 ) { profileWaitTerminal = true; continue; }
 		if ( std::strcmp( argv[i], "--frames" ) == 0 && i + 1 < argc ) {
+			explicitFrames = true;
 			frames = std::atoi( argv[++i] );
 			if ( frames < 1 || frames > 10000 ) { std::fprintf( stderr, "invalid frame count\n" ); return 2; }
 			continue;
@@ -579,6 +638,7 @@ int main( int argc, char **argv ) {
 		return 2;
 	}
 
+	if ( host.map.path && ( lifecycleProof || profilePort >= 0 ) ) return 2;
 	WiredProfileHostLifecycle_Init( &host.lifecycle );
 	if ( ( profilePort >= 0 ) != ( profileToken != nullptr ) ) { std::fprintf( stderr, "live telemetry requires both port and token\n" ); return 2; }
 	if ( profilePort < 0 && ( profileGenerations != 1 || profileWaitTerminal ) ) {
@@ -667,12 +727,12 @@ int main( int argc, char **argv ) {
 			  || host.telemetryReceipt.sessionChanges < static_cast<std::uint64_t>( profileGenerations )
 			  || ( profileWaitTerminal && ( host.telemetryReceipt.live
 			    || host.telemetryReceipt.status != R_PROFILE_STATUS_RENDERER_STOPPED ) ) )
-			: ( host.presentedFrames < static_cast<std::uint64_t>( frames ) ) ) ) {
+			: ( ( host.map.path && !explicitFrames ) || host.presentedFrames < static_cast<std::uint64_t>( frames ) ) ) ) {
 			SDL_Event event;
 			while ( SDL_PollEvent( &event ) ) ProcessEvent( &host, event );
 			if ( host.lifecycle.state == WIRED_PROFILE_HOST_QUIT ) { rc = 0; goto cleanup; }
-			if ( SDL_GetTicks() >= deadline || !TickHost( &host, "steady" ) ) goto cleanup;
-			if ( host.liveTelemetry || host.lifecycle.state != WIRED_PROFILE_HOST_ACTIVE ) SDL_Delay( 10 );
+			if ( ( !host.map.path && SDL_GetTicks() >= deadline ) || !TickHost( &host, "steady" ) ) goto cleanup;
+			if ( host.map.path || host.liveTelemetry || host.lifecycle.state != WIRED_PROFILE_HOST_ACTIVE ) SDL_Delay( 10 );
 		}
 	}
 

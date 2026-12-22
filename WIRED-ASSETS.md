@@ -233,3 +233,10 @@ and the consecutive five-frame drop and four-frame raise. The first-person
 mapper treats the nine frames starting at drop as one transition. Verify idle
 and firing in first person and check particle falloff and HUD text after the
 map loads. Keep Bastion's test albedos at 1024 and normal/ORM at 512.
+
+## External map projects
+
+[TASK-80](tests/TASK-80.md) defines the external Quake3 legacy map recipe.
+Keep the map, textures and material scripts editable. Its generated editor
+profile, BSP, cooked lighting and PK3 are derived files. The native map
+driver owns compiler processes and temporary staging outside the browser worker.

@@ -39,7 +39,7 @@ static void Vertex( drawVert_t *vertex, float x, float y, float z,
 	memset( vertex, 0, sizeof( *vertex ) );
 	vertex->xyz[0] = x; vertex->xyz[1] = y; vertex->xyz[2] = z;
 	vertex->lightmap[0] = u; vertex->lightmap[1] = v;
-	vertex->normal[2] = 1.0f;
+	vertex->normal[2] = z > 0.0f ? -1.0f : 1.0f;
 	vertex->color.rgba[0] = vertex->color.rgba[1] =
 		vertex->color.rgba[2] = vertex->color.rgba[3] = 255u;
 }
@@ -116,7 +116,7 @@ int main( void )
 	dshader_t shaders[2];
 	dsurface_t surfaces[2];
 	drawVert_t vertices[6];
-	int indices[6] = { 0, 1, 2, 0, 1, 2 };
+	int indices[6] = { 0, 2, 1, 0, 2, 1 };
 	byte lightmap[4u * 4u * 3u];
 	byte pixels[4] = { 255u, 255u, 255u, 255u };
 	renderSubmissionState_t submission;

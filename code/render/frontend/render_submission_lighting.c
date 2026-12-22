@@ -584,6 +584,24 @@ static qboolean TriangleVertices( const renderWorldSnapshot_t *world, uint32_t f
 				return qfalse;
 		}
 	}
+	/* Q3 BSP winding can oppose the authored surface normal. The bake
+	 * graph uses a right-handed cross product for its form factors. */
+	{
+		const renderWorldVertex_t *a = &world->vertices[world->indices[firstIndex]];
+		const renderWorldVertex_t *b = &world->vertices[world->indices[firstIndex + 1u]];
+		const renderWorldVertex_t *c = &world->vertices[world->indices[firstIndex + 2u]];
+		vec3_t ab, ac, face, normal;
+		VectorSubtract( b->position, a->position, ab );
+		VectorSubtract( c->position, a->position, ac );
+		CrossProduct( ab, ac, face );
+		VectorAdd( a->normal, b->normal, normal );
+		VectorAdd( normal, c->normal, normal );
+		if ( DotProduct( face, normal ) < 0.0f ) {
+			ralLightVec3Q16_t tmp = outVertices[1];
+			outVertices[1] = outVertices[2];
+			outVertices[2] = tmp;
+		}
+	}
 	return qtrue;
 }
 

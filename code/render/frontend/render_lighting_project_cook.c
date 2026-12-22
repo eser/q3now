@@ -255,6 +255,12 @@ static void ProducerWorkspaceFree( ralLightingCookProducerWorkspace_t *workspace
 	memset( workspace, 0, sizeof( *workspace ) );
 }
 
+static int CompareProxyId( const void *a, const void *b )
+{
+	const ralLightDescription_t *left = a, *right = b;
+	return ( left->lightId > right->lightId ) - ( left->lightId < right->lightId );
+}
+
 static qboolean BuildCacheKey( const renderSubmissionState_t *submission,
 	const renderLightingProjectSourceReceipt_t *source,
 	const renderLightingProjectCookRequest_t *request,
@@ -272,7 +278,20 @@ static qboolean BuildCacheKey( const renderSubmissionState_t *submission,
 		routes = NULL; routing = NULL; routeCount = 0u; lightCount = 0u;
 	}
 	(void)routes; (void)routing; (void)routeCount;
-	if ( !Ral_LightCatalogBuild( lights, lightCount, request->cookGeneration,
+	/* Proxy lights follow surface order. Catalog keys require ascending
+	 * IDs, while live routes retain indices into the original snapshot. */
+	if ( lightCount > 1u ) {
+		ralLightDescription_t *sorted;
+		qboolean valid;
+		if ( !lights || lightCount > RAL_LIGHT_MAX_CATALOG ) return qfalse;
+		sorted = malloc( sizeof( *sorted ) * lightCount );
+		if ( !sorted ) return qfalse;
+		memcpy( sorted, lights, sizeof( *sorted ) * lightCount );
+		qsort( sorted, lightCount, sizeof( *sorted ), CompareProxyId );
+		valid = Ral_LightCatalogBuild( sorted, lightCount, request->cookGeneration, &catalog );
+		free( sorted );
+		if ( !valid ) return qfalse;
+	} else if ( !Ral_LightCatalogBuild( lights, lightCount, request->cookGeneration,
 		&catalog ) ) return qfalse;
 	memset( &inputs, 0, sizeof( inputs ) );
 	inputs.schemaVersion = RAL_LIGHTING_CACHE_SCHEMA_VERSION;

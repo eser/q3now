@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+"""Wired map project v1. Only publish complete build products."""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+sys.dont_write_bytecode = True
+from schema import Diagnostic, metadata, parse, profile
+
+
+def encode(value):
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def publish(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        staged = Path(tmp) / "new"
+        staged.write_bytes(data)
+        staged.replace(path)
+
+
+def package(files):
+    result = io.BytesIO()
+    with zipfile.ZipFile(result, "w") as archive:
+        for name, data in sorted(files.items()):
+            entry = zipfile.ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = 0o100644 << 16
+            archive.writestr(entry, data)
+    return result.getvalue()
+
+
+def compile_bsp(tool, work, files, source, probes, out):
+    for name, data in files.items():
+        path = work / "baseq3" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    bsp = source[:-4] + ".bsp"
+    stages = [["-meta"], ["-vis"]]
+    if probes:
+        stages.append(["-light"])
+    with (out / "compile.log").open("wb") as log:
+        for flags in stages:
+            command = [tool, *flags, "-game", "quake3", "-threads", "1",
+                       "-fs_basepath", ".", "-fs_homepath", "home",
+                       "baseq3/" + (source if flags == stages[0] else bsp)]
+            result = subprocess.run(command, cwd=work, stdout=log, stderr=subprocess.STDOUT,
+                                    timeout=600)
+            if result.returncode or (work / "baseq3" / source).with_suffix(".lin").exists():
+                raise Diagnostic(1, "compile", f"{flags[0]} failed or leaking map, see compile.log")
+    data = (work / "baseq3" / bsp).read_bytes()
+    if len(data) < 144 or data[:8] != b"IBSP.\0\0\0":
+        raise Diagnostic(1, "compile", "Expected IBSP 46")
+    lumps = list(struct.iter_unpack("<II", data[8:144]))
+    if not lumps[0][1]:
+        raise Diagnostic(1, "compile", "Missing BSP entity lump")
+    for offset, length in lumps:
+        if length and (offset < 144 or offset + length > len(data)):
+            raise Diagnostic(1, "compile", "Invalid BSP lump bounds")
+    # NetRadiant writes its local build time into header padding before
+    # the first lump. Never touch entity text, extensions or lump bytes.
+    first = min(offset for offset, length in lumps if length)
+    marker = re.match(rb"^I LOVE MY Q3MAP2 [^\n]+ on ([A-Za-z]{3} [^\n]{20})\n", data[152:first])
+    if marker:
+        start, end = marker.span(1)
+        data = data[:152+start] + b"Thu Jan  1 00:00:00 1970" + data[152+end:]
+    return bsp, data
+
+
+def lighting(work, files, stem, out, line):
+    # The installed renderer owns BSP retention, visibility and the sidecar transaction.
+    adapter = Path(__file__).with_name("run-client.sh").resolve()
+    publish(work / "input.pk3", package(files))
+    with (out / "lighting.log").open("wb") as log:
+        result = subprocess.run(["bash", adapter, work, stem, "cook"], stdout=log,
+                                stderr=subprocess.STDOUT, timeout=180)
+    root = work / "q3now-preview/base/maps"
+    products = list((root.parent / "materials/cooked").glob("*.wrmat*"))
+    if not any(p.suffix == ".wrmatpkg" for p in products):
+        raise Diagnostic(line, "material", "No cooked material catalog, see lighting.log")
+    for product in products:
+        files["materials/cooked/" + product.name] = product.read_bytes()
+    for ext in ("wlight", "wprobe"):
+        path = root / f"{stem}.{ext}"
+        if result.returncode or not path.is_file() or not path.stat().st_size:
+            raise Diagnostic(line, "lighting", "Project cook failed, see lighting.log")
+        files["maps/" + path.name] = path.read_bytes()
+
+
+def process(args, report):
+    out = args.out.resolve()
+    report["source"] = args.project.name
+    recipe = json.loads(args.project.read_text(encoding="utf8"))
+    if not isinstance(recipe, dict) or set(recipe) - {"scripts"} != {"map", "textures"}:
+        raise Diagnostic(1, "project", "Expected map and textures")
+    source, textures = recipe["map"], recipe["textures"]
+    if not isinstance(source, str) or not re.fullmatch(r"maps/[\w-]+\.map", source, re.ASCII):
+        raise Diagnostic(1, "project", "Expected maps/<name>.map")
+    if not isinstance(textures, list) or any(not isinstance(t, str) or not re.fullmatch(
+            r"textures/(?:[\w-]+/)*[\w-]+\.(?:tga|jpg|png)", t, re.ASCII) for t in textures):
+        raise Diagnostic(1, "project", "Expected project-local texture paths")
+    root = args.project.resolve().parent
+    scripts = recipe.get("scripts", [])
+    if not isinstance(scripts, list) or any(not isinstance(t, str) or not re.fullmatch(
+            r"scripts/[\w-]+\.shader", t, re.ASCII) for t in scripts):
+        raise Diagnostic(1, "project", "Expected scripts/<name>.shader")
+    files = {}
+    for name in [source, *textures, *scripts]:
+        path = (root / name).resolve()
+        if root not in path.parents or not path.is_file():
+            raise Diagnostic(1, "project", f"Missing or external input {name}")
+        files[name] = path.read_bytes()
+    report["source"] = source
+    report["inputs"] = {k: digest(v) for k, v in files.items()}
+    report["schema"] = schema = metadata()
+    profile(schema, out / "TrenchBroom")
+    materials = {str(Path(t).with_suffix("").as_posix())[9:] for t in textures}
+    report["entities"] = entities = parse(files[source].decode("utf8"), schema, materials)
+    if args.action == "validate":
+        return
+    tool = shutil.which(args.q3map2)
+    if not tool:
+        raise Diagnostic(1, "compile", "Set --q3map2 to an installed compiler")
+    tool = Path(tool).resolve()
+    report["compiler"] = digest(tool.read_bytes())
+    probe = next((e["line"] for e in entities if e["properties"]["classname"] == "wired_probe_volume"), None)
+    # The lighting driver also consumes the installed material catalog. Always
+    # recook probes so no stale catalog or renderer state can survive a rebuild.
+    if probe:
+        report["adapter"] = digest(Path(__file__).with_name("run-client.sh").read_bytes())
+    key = digest(encode(report))
+    cached = out / "cache" / key
+    if cached.exists() and not probe:
+        if not all((cached / n).is_file() for n in ("map.pk3", "sha256")):
+            raise Diagnostic(1, "derived-cache", f"Incomplete cache {key}")
+        data = (cached / "map.pk3").read_bytes()
+        if digest(data) != (cached / "sha256").read_text():
+            raise Diagnostic(probe or 1, "derived-cache", f"Corrupt cache {key}")
+    if not cached.exists() or probe:
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            bsp, result = compile_bsp(tool, work, files, source, probe, out)
+            del files[source]
+            files[bsp] = result
+            if probe:
+                lighting(work, files, Path(source).stem, out, probe)
+            data = package(files)
+        if not probe:
+            cached.parent.mkdir(exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=out) as tmp:
+                entry = Path(tmp) / key
+                entry.mkdir()
+                (entry / "map.pk3").write_bytes(data)
+                (entry / "sha256").write_text(digest(data))
+                entry.rename(cached)
+    name = Path(source).stem + ".pk3"
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        report["artifacts"] = {n: digest(archive.read(n)) for n in archive.namelist()}
+    report["package"] = {name: digest(data)}
+    publish(out / name, data)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["validate", "build"])
+    parser.add_argument("project", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--q3map2", default=os.getenv("WIRED_Q3MAP2", "q3map2"))
+    args = parser.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    report = dict(version=1, diagnostics=[], driver=digest(Path(__file__).read_bytes()))
+    try:
+        process(args, report)
+    except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as error:
+        line = getattr(error, "line", getattr(error, "lineno", 1))
+        category = getattr(error, "category", "build")
+        report["diagnostics"].append(dict(line=line, category=category, message=str(error)))
+        print(f"{report['source']}:{line}: {category}: {error}", file=sys.stderr)
+    publish(args.out / "report.json", encode(report))
+    return int(bool(report["diagnostics"]))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

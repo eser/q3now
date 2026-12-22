@@ -2422,11 +2422,8 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 	/* Entity-only UI subscenes use their submitted view, not a loaded BSP. */
 	for ( uint32_t i = 0u; i < commandCount; ++i ) {
 		const refEntity_t *entity = &commands[i].entity;
-		/* RF_THIRD_PERSON means mirror/portal-only in the established renderer.
-		 * Drawing it in the primary view puts the camera inside the local player
-		 * model, which appeared as giant black/untextured polygons on Metal. */
-		if ( entity->renderfx & RF_THIRD_PERSON ) continue;
-		if ( commands[i].hasTemporal ) ( *outTemporalCount )++;
+		/* Reconcile all submitted lighting receipts before view culling.
+		 * Only visible batches contribute to localIrradianceDrawCount. */
 		if ( commands[i].hasLocalIrradiance ) {
 			if ( !Ral_IrradianceEntitySampleReceiptValid(
 					&commands[i].localIrradiance )
@@ -2439,6 +2436,11 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 				return qfalse;
 			( *outLocalIrradianceCount )++;
 		}
+		/* RF_THIRD_PERSON means mirror/portal-only in the established renderer.
+		 * Drawing it in the primary view puts the camera inside the local player
+		 * model, which appeared as giant black/untextured polygons on Metal. */
+		if ( entity->renderfx & RF_THIRD_PERSON ) continue;
+		if ( commands[i].hasTemporal ) ( *outTemporalCount )++;
 		if ( entity->reType == RT_MODEL ) {
 			renderModelSnapshot_t model;
 			if ( entity->hModel <= 0 ) continue;

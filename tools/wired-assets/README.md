@@ -125,3 +125,7 @@ sampled elbow to choose the bend direction. Legs follow the sampled joint
 directions with vertical foot correction. Foot locking and individual finger
 contact remain unsolved. The browser compiler still takes
 ordinary animated GLB as input.
+
+For external legacy brush maps see [Wired map projects](../../tests/TASK-80.md).
+The separate map driver reads project-local sources and publishes derived
+packages. The portable GLB compiler retains its byte-array interface.

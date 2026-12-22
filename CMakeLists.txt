@@ -1004,6 +1004,11 @@ ADD_TEST(NAME wired_crowd_net_contract COMMAND wired_crowd_net_test)
 WIRED_CONFIGURE_HOST_TEST(wired_crowd_net_test wired_crowd_net_contract)
 SET_TESTS_PROPERTIES(wired_crowd_net_contract PROPERTIES
 	LABELS "host-only;owner.engine;performance;failure.contract" TIMEOUT 60)
+IF(UNIX)
+	ADD_TEST(NAME wired_map_contract COMMAND python3 -B ${CMAKE_SOURCE_DIR}/tests/wired_map_test.py)
+	SET_TESTS_PROPERTIES(wired_map_contract PROPERTIES
+		LABELS "host-only;owner.engine;failure.contract;feature.always" TIMEOUT 120)
+ENDIF()
 ADD_TEST(NAME workload_evidence_contract
 	COMMAND python3 -B ${CMAKE_SOURCE_DIR}/tests/workload_evidence_test.py)
 SET_TESTS_PROPERTIES(workload_evidence_contract PROPERTIES
