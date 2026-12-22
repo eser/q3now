@@ -2090,10 +2090,45 @@ static int TestStageTextureMaterialCapacityIsolation( void )
 				RENDER_SUBMISSION_MAX_MATERIALS ) );
 			CHECK( state.nextMaterialGeneration == generation && state.materialDigest == digest );
 		}
+		renderMaterialSnapshot_t *snapshot = &state.materials[state.materialCount - 1u].snapshot;
+		const uint64_t original = snapshot->digest;
 		factors[0].material = saved;
 		CHECK( RenderSubmission_PublishMaterialFactors( &state, 74u, factors,
 			RENDER_SUBMISSION_MAX_MATERIALS ) );
 		CHECK( state.nextMaterialGeneration == generation + state.materialCount );
+		CHECK( snapshot->digest != original );
+		CHECK( RenderSubmission_PublishMaterialFactors( &state, 73u, factors,
+			RENDER_SUBMISSION_MAX_MATERIALS ) );
+		CHECK( snapshot->digest == original && snapshot->factors.runtimeGeneration == 73u );
+		CHECK( state.nextMaterialGeneration == generation + 2u * state.materialCount );
+
+		// A changed factor under the same world generation must miss.
+		const float roughness = factors[0].factors.roughness;
+		factors[0].factors.roughness = 0.25f;
+		CHECK( RenderSubmission_PublishMaterialFactors( &state, 74u, factors,
+			RENDER_SUBMISSION_MAX_MATERIALS ) );
+		CHECK( snapshot->factors.factors.roughness == 0.25f );
+		const uint64_t changed = snapshot->digest;
+		CHECK( RenderSubmission_PublishMaterialFactors( &state, 73u, factors,
+			RENDER_SUBMISSION_MAX_MATERIALS ) );
+		factors[0].factors.roughness = roughness;
+		CHECK( RenderSubmission_PublishMaterialFactors( &state, 74u, factors,
+			RENDER_SUBMISSION_MAX_MATERIALS ) );
+		CHECK( snapshot->digest != changed );
+
+		// A raster edit invalidates the alternate digest even if its factors match.
+		CHECK( RenderSubmission_PublishMaterialFactors( &state, 73u, factors,
+			RENDER_SUBMISSION_MAX_MATERIALS ) );
+		const renderCullMode_t prior = snapshot->cullMode;
+		CHECK( RenderSubmission_PublishMaterialFactors( &state, 74u, factors,
+			RENDER_SUBMISSION_MAX_MATERIALS ) );
+		CHECK( RenderSubmission_SetMaterialCullMode( &state, saved,
+			prior == RENDER_CULL_NONE ? RENDER_CULL_BACK : RENDER_CULL_NONE ) );
+		CHECK( RenderSubmission_PublishMaterialFactors( &state, 73u, factors,
+			RENDER_SUBMISSION_MAX_MATERIALS ) );
+		CHECK( snapshot->digest != original );
+		CHECK( RenderSubmission_SetMaterialCullMode( &state, saved, prior ) );
+		CHECK( snapshot->digest == original );
 	}
 	CHECK( !RenderSubmission_MaterialIndex( NULL, lastMaterial, &index )
 		&& !RenderSubmission_MaterialIndex( &state, lastMaterial, NULL )

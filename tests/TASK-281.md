@@ -387,7 +387,7 @@ instances. The same Lua command returned `host:11first`, `peer:22second`
 and `host:11final`. The probe checked separate cg_zoomfov values, command
 removal, Lua error and instruction-limit recovery, slot reuse and reconnect.
 Both backends also passed views, views-trap, views-leave, views-drop and
-views-demo. Metal multi-view performance remains tracked in TASK-281.10.1.
+views-demo. See TASK-281.10.1 below for Metal multi-view measurements.
 
 
 ### TASK-281.8.2 · Per-application VFS
@@ -478,3 +478,57 @@ the hidden macOS fixture, not a bound on individual module allocations.
 An earlier Vulkan run alternated two AOT packages 1,000 times. RSS
 spanned 12.73 MiB after warmup. That run preceded the mixed WASM test
 and removal of temporary App and Level arenas from staging.
+
+### TASK-281.10.1 · Switching worlds on Metal
+
+On macOS arm64 the hidden 1280×720 client alternated two independent worlds.
+Publishing a new runtime generation rehashed the same RGBA bytes on every
+switch. The shared submission layer now retains one previous factor set
+and digest per material record. An exact factor match and an unchanged
+snapshot generation permit reuse. Any intervening raster or image change
+forces a fresh digest. Ownership, GPU resources and draw settings stay
+unchanged. Rotating through more worlds can still miss this cache.
+
+Median client frame intervals in ms, pooled across two runs per version
+with the second comparison in reverse order. These are background
+measurements. They do not measure display cadence or input latency.
+
+| Scenario | Views | Samples per version | Baseline | Optimized |
+|---|---:|---:|---:|---:|
+| views | 1 | 96 | 8.4015 | 8.2785 |
+| views | 2 × arena1 | 120 | 33.7165 | 8.3915 |
+| views-demo | 1 | 198 | 8.3995 | 8.0430 |
+| views-demo | arena1 + arena7 | 120 | 63.3725 | 8.4695 |
+
+The reverse comparison used temporary probes. Each cell gives baseline
+and optimized medians in ms. CPU measures thread time between BeginFrame
+and EndFrame. Selection, material publication and submission use elapsed
+time. Queue sums commit-to-GPU-start intervals across command buffers,
+which can overlap. GPU measures the union of GPUStartTime to GPUEndTime
+intervals per frame. Columns overlap and cannot be added.
+
+| Scenario | Views | CPU | Selection | Catalog and factors | SubmitScene | Queue | GPU |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| views | 1 | 1.929 → 1.786 | <0.001 both | 0.254 → 0.217 | 0.137 → 0.153 | 0.485 → 0.190 | 5.086 → 5.653 |
+| views | 2 | 33.328 → 4.821 | <0.001 both | 28.895 → 0.427 | 2.901 → 2.913 | 1.631 → 0.466 | 7.928 → 5.056 |
+| views-demo | 1 | 1.273 → 1.256 | <0.001 both | 0.287 → 0.270 | 0.065 → 0.065 | 0.493 → 0.463 | 3.220 → 4.030 |
+| views-demo | 2 | 63.314 → 5.349 | <0.001 both | 58.414 → 0.561 | 3.749 → 3.684 | 1.594 → 0.455 | 6.720 → 4.811 |
+
+Single-view GPU time rose in this pair and the single-view demo interval
+went from 8.454 to 8.662 ms. The pooled single-view frame medians improved.
+The repeatable gain came from CPU material publication. A separate Metal
+catalog cache alone still took 33.77 and 60.77 ms for two views and was removed.
+
+A separate instrumented run recomputed full digests on hits and verified
+at least 57,000 matches across the two scenarios with no discrepancy.
+The captures used different simulation times and differed in brightness,
+so the RGB checks establish visible content in both views, not pixel parity.
+After removing instrumentation, the hidden client-app-memory-check.sh
+matrix passed with WIRED_TEST_VIEWS=1 probe builds on both backends.
+Use AOT for all cases except the WASM trap. Each median below covers
+60 two-view frames in ms.
+
+| Backend | views | views-demo | views-drop | views-trap | views-leave |
+|---|---:|---:|---:|---:|---:|
+| Metal | 8.128 | 8.558 | 8.151 | 8.315 | 8.0735 |
+| Vulkan | 8.3995 | 8.190 | 8.3845 | 8.3275 | 8.304 |

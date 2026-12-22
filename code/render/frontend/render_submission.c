@@ -1541,10 +1541,18 @@ qboolean RenderSubmission_PublishMaterialFactors(
 			next.ready = qtrue;
 		}
 		if ( !memcmp( &snapshot->factors, &next, sizeof( next ) ) ) continue;
+		// A -> B -> A world selection changes factors but leaves the image
+		// intact. Reuse the exact full digest without rereading its RGBA bytes.
+		renderMaterialRecord_t *record = &state->materials[index];
+		const qboolean reuse = record->factorCacheGeneration == snapshot->generation &&
+			snapshot->generation && !memcmp( &record->previousFactors, &next, sizeof(next) );
+		const uint64_t alternate = record->previousDigest;
+		record->previousFactors = snapshot->factors;
+		record->previousDigest = snapshot->digest;
 		snapshot->factors = next;
 		snapshot->generation = state->nextMaterialGeneration++;
-		snapshot->digest = MaterialSnapshotDigest(
-			state->materials[index].name, snapshot );
+		record->factorCacheGeneration = snapshot->generation;
+		snapshot->digest = reuse ? alternate : MaterialSnapshotDigest( record->name, snapshot );
 	}
 	if ( changedCount ) RebuildMaterialDigest( state );
 	return qtrue;
