@@ -699,6 +699,7 @@ void vk_queue_wait_idle( void );
 // is populated with world casters). vk_render_shadow_map() runs once
 // per RB_LightingPass; vk_build_shadow_caster() builds the world caster
 // geometry once per map load (also lazily re-entrant from vk_render_shadow_map).
+void wired_vk_retire_shadow_snapshots( void );
 void vk_render_shadow_map( void );
 void vk_render_dlight_shadow( void );        // point-light omni shadow (one light)
 void vk_dlight_shadow_capture_light( void ); // capture the budgeted light from the live backend view

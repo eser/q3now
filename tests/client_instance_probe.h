@@ -75,7 +75,37 @@ static void wired_instance_probe( void ) {
 	clientApp_t *a = &clientApps[0], *b = &clientApps[1];
 	char out[128];
 	int phase = atoi( Cmd_Argv(1) );
-	if ( phase == 6 ) {
+	if ( phase == 10 ) {
+		static wired_app_token_t owners[4];
+		static int times[4];
+		for ( int i = 0; i < 4; ++i ) {
+			clientApp_t *app = &clientApps[i];
+			const char *map = Cmd_Argv(2+i);
+			Com_Log(SEV_INFO, LOG_CH(ch_client), "panel %d state=%d map=%s hud=%d time=%d\n",
+				i, app->state, app->cl.mapname, app->panelHud.time, app->cl.serverTime);
+			if ( !strcmp(map, "-") ) {
+				if ( app->cgvm || app->state > CA_DISCONNECTED ) return;
+				continue;
+			}
+			char id[64];
+			Com_sprintf(id, sizeof(id), "main_scene_full#%d", i);
+			if ( app->state != CA_ACTIVE || !app->cgvm || !app->collision ||
+				!strstr(app->cl.mapname, map) || !app->panelHud.time || !app->panelHud.text[0] ||
+				WiredUI_FindViewportOwner(i ? id : "main_scene_full") != app->cgvm ) return;
+			if ( i && owners[i].generation && ( wired_app_resolve(owners[i]) != app ||
+				app->panelHud.time <= times[i] ) ) return;
+			owners[i] = wired_level_token(app);
+			times[i] = app->panelHud.time;
+		}
+		Com_Log(SEV_INFO, LOG_CH(ch_client), "grid verified\n");
+		return;
+	}
+	if ( phase == 11 ) {
+		clientApp_t *tmp = a;
+		a = b;
+		b = tmp;
+	}
+	if ( phase == 6 || phase == 11 ) {
 		static void *vm, *world, *collision, *viewWorld, *viewVM, *viewCollision;
 		static conn_handle_t network, viewNetwork;
 		static wired_app_token_t last;
@@ -96,7 +126,7 @@ static void wired_instance_probe( void ) {
 			b->cgameBsp != viewWorld || b->collision != viewCollision || network != a->clc.quic_conn ||
 			viewNetwork != b->clc.quic_conn || wired_app_resolve(host) != a ) return;
 		if ( *dir ) {
-			wired_app_fs_t fs = { b->contentScopeId, 1, b->fileProfile };
+			wired_app_fs_t fs = { b->contentScopeId, (int)(b-clientApps), b->fileProfile };
 			if ( (viewVM == b->cgvm) != (Cmd_Argc() == 4) || strcmp(dir, b->contentGameDir) || wired_fs_app_open(fs, "probe/local.dat", NULL, FS_READ) != 1 ||
 				( wired_app_resolve(last) == b ) != ( Cmd_Argc() == 4 ) ) return;
 		}

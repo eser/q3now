@@ -115,8 +115,8 @@ static qboolean cl_viewportOwnerRenderable( const void *owner ) {
 	if ( slot < 0 || slot >= MAX_LOCAL_CGAME_VMS )
 		return qfalse;
 	app = &clientApps[ slot ];
-	return ( app->state == CA_ACTIVE
-	      || ( app->cgvm && app->state == CA_PRIMED ) ) ? qtrue : qfalse;
+	return app->lifecycle == WIRED_APP_RUNNING && app->cgvm == vm &&
+		( app->state == CA_ACTIVE || app->state == CA_PRIMED ) ? qtrue : qfalse;
 }
 
 qboolean CL_AnyViewportAppRenderable( void ) {
@@ -146,7 +146,7 @@ static qboolean wired_cvar_visible( const clientApp_t *app, const cvar_t *cv ) {
 
 static const char *wired_peer_cvar( clientApp_t *app, const char *name,
 		char *key, size_t size, qboolean preference ) {
-	if ( !app->viewClient || !name ) return name;
+	if ( ( !app->viewClient && !app->localMod ) || !name ) return name;
 	if ( strlen( name ) + 24 >= size ) Com_Terminate( TERM_CLIENT_DROP, "Peer cvar name too long" );
 	Com_sprintf( key, size, "view_%u_%s", (unsigned)app->preferenceScope, name );
 	cvar_t *local = Cvar_FindVarPublic( key );
@@ -774,6 +774,8 @@ void CL_ShutdownCGameLevel( clientApp_t *app ) {
 		FS_VM_CloseFiles( H_CGAME, (int)( app - clientApps ) );
 #if FEAT_WIRED_UI
 		WiredUI_UnregisterViewportProvidersByOwner( vm );
+		wired_store_retire( (int)(app - clientApps) );
+		memset( &app->panelHud, 0, sizeof(app->panelHud) );
 #endif
 	}
 	CL_UnloadDistantWorld( app );
@@ -1641,7 +1643,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		const char *name = wired_peer_cvar( app, t[0].p, key, sizeof( key ), qfalse );
 		cvar_t *cv = Cvar_FindVarPublic( name );
 		if ( !wired_cvar_visible( app, cv ) ) return 0;
-		if ( app->viewClient && ( !cv || !cv->ownerScopeId ) ) return 0;
+		if ( ( app->viewClient || app->localMod ) && ( !cv || !cv->ownerScopeId ) ) return 0;
 		Cvar_SetSafe( name, t[1].p );
 		return 0;
 	}
@@ -1950,6 +1952,11 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 	}
 	case CG_R_REGISTERMODEL: {
 		CL_RSND( &cl_desc_CG_R_REGISTERMODEL, 1 );
+		// Loading yields can render another panel. Inline model names are
+		// local to the issuing VM's world, even during CG_INIT.
+		if ( t[0].p && ((const char *)t[0].p)[0] == '*' && re.SelectWorld &&
+				wired_has_client_peers() && !re.SelectWorld( (int)(CL_AppForActiveCgame() - clientApps) ) )
+			return 0;
 		qhandle_t h = re.RegisterModel( t[0].p );
 		if ( CL_AppForActiveCgame()->state == CA_LOADING ) {
 			loadYield_modelCount++;
@@ -2104,8 +2111,11 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		return 0;
 	case CG_R_EMITPARTICLES:
 		if ( re.EmitParticles ) {
+			VM_CHECKBOUNDS( VM_ActiveNativeVM(), args[1], sizeof( emitterDesc_t ) );
 			CL_RSND( &cl_desc_CG_R_EMITPARTICLES, 1 );
-			re.EmitParticles( t[0].p );
+			emitterDesc_t emitter = *(const emitterDesc_t *)t[0].p;
+			emitter.cls = wired_fx_handle( emitter.cls );
+			if ( emitter.cls ) re.EmitParticles( &emitter );
 		}
 		return 0;
 	case CG_R_ADDDECALTOSCENE:
@@ -2142,8 +2152,9 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		return 0;
 	case CG_R_REGISTERPARTICLECLASS:
 		if ( re.RegisterParticleClass ) {
+			VM_CHECKBOUNDS( VM_ActiveNativeVM(), args[2], sizeof( particleClass_t ) );
 			CL_RSND( &cl_desc_CG_R_REGISTERPARTICLECLASS, 2 );
-			re.RegisterParticleClass( (int)t[0].i, t[1].p );
+			CL_WiredFx_RegisterParticleClass( (int)t[0].i, t[1].p, NULL );
 		}
 		return 0;
 	case CG_R_REGISTERPARTICLECLASSNAMED: {
@@ -2193,8 +2204,13 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		return 0;
 	case CG_R_REGISTERATMOSPHEREEFFECTPROFILE:
 		if ( re.RegisterAtmosphereEffectProfile ) {
+			VM_CHECKBOUNDS( VM_ActiveNativeVM(), args[2], sizeof( atmosphereEffectProfile_t ) );
 			CL_RSND( &cl_desc_CG_R_REGISTERATMOSPHEREEFFECTPROFILE, 2 );
-			re.RegisterAtmosphereEffectProfile( (uint32_t)t[0].i, t[1].p );
+			atmosphereEffectProfile_t profile = *(const atmosphereEffectProfile_t *)t[1].p;
+			if ( profile.stageCount > ATMOSPHERE_EFFECT_MAX_STAGES ) return 0;
+			for ( uint32_t i = 0; i < profile.stageCount; ++i )
+				profile.stages[i].particleClass = wired_fx_handle( profile.stages[i].particleClass );
+			re.RegisterAtmosphereEffectProfile( (uint32_t)t[0].i, &profile );
 		}
 		return 0;
 	case CG_R_ADDATMOSPHERESURFACEEVENT:
@@ -2482,10 +2498,29 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 
 #if FEAT_WIRED_UI
 	case CG_WIREDUI_PUSH_HUD_STATE:
-		WiredHud_ReceiveState( VMA(1) );
+		{
+			VM_CHECKBOUNDS( VM_ActiveNativeVM(), args[1], sizeof( wiredHudState_t ) );
+			clientApp_t *app = CL_AppForActiveCgame();
+			const wiredHudState_t *hud = VMA(1);
+			if ( !hud ) return 0;
+			app->panelHud.text[0] = 0;
+			if ( app->viewClient || wired_has_client_peers() ) {
+				for ( int i = 0; i < hud->numBindings && i < WIRED_HUD_MAX_BINDINGS; ++i ) {
+					const wiredHudBinding_t *b = &hud->bindings[i];
+					if ( !b->visible ) continue;
+					char item[32];
+					Com_sprintf( item, sizeof(item), "  %.10s %.8s", b->name, b->text );
+					size_t used = strlen( app->panelHud.text );
+					Q_strncpyz( app->panelHud.text + used, item, sizeof(app->panelHud.text) - used );
+				}
+			}
+			app->panelHud.time = hud->time;
+			app->panelHud.visible = !hud->hudHidden;
+			if ( app == clientActiveApp ) WiredHud_ReceiveState( VMA(1) );
+		}
 		return 0;
 	case CG_WIREDUI_PUSH_EVENT:
-		WiredHud_ReceiveEvent( args[1], VMA(2) );
+		if ( CL_AppForActiveCgame() == clientActiveApp ) WiredHud_ReceiveEvent( args[1], VMA(2) );
 		return 0;
 
 	/* V-16 (2026-05-25): viewport-provider registry syscalls. Mid-enum
@@ -3257,6 +3292,9 @@ Returns either auto-nudge or cl_timeNudge value.
 ==================
 */
 static int CL_TimeNudge( clientApp_t *app ) {
+	// A recording has no live network RTT. Host transitions change the
+	// synthetic ping and can freeze a viewer until its old lead expires.
+	if ( app->viewClient && app->clc.demoplaying ) return 0;
 	float autoNudge = cl_autoNudge->value;
 
 	if ( autoNudge != 0.0f )
@@ -3336,7 +3374,7 @@ void CL_SetCGameTime( clientApp_t *app ) {
 	}
 
 	// allow pause in single player
-	if ( sv_paused->integer && CL_CheckPaused() && com_sv_running->integer ) {
+	if ( !app->clc.demoplaying && sv_paused->integer && CL_CheckPaused() && com_sv_running->integer ) {
 		// paused
 		return;
 	}

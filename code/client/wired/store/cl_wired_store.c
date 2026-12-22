@@ -21,7 +21,17 @@ LOG_DECLARE_CHANNEL( ch_client, "client" );
 
 /* ── file-scope state ───────────────────────────────────────────────── */
 
-static wuiStore_t wired_store;
+// Host UI uses slot zero outside a cgame call. VM publications are scoped
+// even when their caller does not own keyboard focus.
+static wuiStore_t wired_stores[MAX_LOCAL_CGAME_VMS];
+static wuiStore_t *wired_current_store( void ) {
+	return &wired_stores[VM_CgameInstance( VM_ActiveNativeVM() )];
+}
+
+void wired_store_retire( int slot ) {
+	if ( slot > 0 && slot < MAX_LOCAL_CGAME_VMS )
+		memset( &wired_stores[slot], 0, sizeof(wired_stores[slot]) );
+}
 
 /* ── hash function (FNV-1a 32-bit, case-insensitive) ────────────────── */
 
@@ -46,8 +56,9 @@ O(1) average lookup. Returns NULL if the key is not found.
 ==================
 */
 wuiStoreEntry_t *WiredStore_Get( const char *key ) {
+	wuiStore_t *store = wired_current_store();
 	unsigned int bucket = WiredStore_Hash( key );
-	wuiStoreEntry_t *e = wired_store.buckets[bucket];
+	wuiStoreEntry_t *e = store->buckets[bucket];
 
 	while ( e ) {
 		if ( Q_stricmp( e->key, key ) == 0 ) {
@@ -68,20 +79,21 @@ from pool and links into the hash chain head.
 ==================
 */
 wuiStoreEntry_t *WiredStore_Set( const char *key ) {
+	wuiStore_t *store = wired_current_store();
 	wuiStoreEntry_t *e = WiredStore_Get( key );
 	if ( e ) {
 		return e;
 	}
 
-	if ( wired_store.numEntries >= WUI_STORE_MAX_ENTRIES ) {
+	if ( store->numEntries >= WUI_STORE_MAX_ENTRIES ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_client), "WiredStore: WARNING — pool exhausted (%d entries)\n", WUI_STORE_MAX_ENTRIES );
 		return NULL;
 	}
 
 	/* find a free slot in the pool */
 	for ( int i = 0; i < WUI_STORE_MAX_ENTRIES; i++ ) {
-		if ( wired_store.pool[i].key[0] == '\0' ) {
-			e = &wired_store.pool[i];
+		if ( store->pool[i].key[0] == '\0' ) {
+			e = &store->pool[i];
 			break;
 		}
 	}
@@ -95,10 +107,10 @@ wuiStoreEntry_t *WiredStore_Set( const char *key ) {
 
 	/* link into bucket chain head */
 	unsigned int bucket = WiredStore_Hash( key );
-	e->next = wired_store.buckets[bucket];
-	wired_store.buckets[bucket] = e;
+	e->next = store->buckets[bucket];
+	store->buckets[bucket] = e;
 
-	wired_store.numEntries++;
+	store->numEntries++;
 
 	return e;
 }
@@ -111,9 +123,10 @@ Remove entry from hash chain, clear slot, decrement count.
 ==================
 */
 void WiredStore_Delete( const char *key ) {
+	wuiStore_t *store = wired_current_store();
 	unsigned int bucket = WiredStore_Hash( key );
 	wuiStoreEntry_t *prev = NULL;
-	wuiStoreEntry_t *e = wired_store.buckets[bucket];
+	wuiStoreEntry_t *e = store->buckets[bucket];
 
 	while ( e ) {
 		if ( Q_stricmp( e->key, key ) == 0 ) {
@@ -121,12 +134,12 @@ void WiredStore_Delete( const char *key ) {
 			if ( prev ) {
 				prev->next = e->next;
 			} else {
-				wired_store.buckets[bucket] = e->next;
+				store->buckets[bucket] = e->next;
 			}
 
 			/* clear the pool slot */
 			memset( e, 0, sizeof( *e ) );
-			wired_store.numEntries--;
+			store->numEntries--;
 			return;
 		}
 		prev = e;
@@ -142,10 +155,11 @@ Zero all entries and buckets but keep console commands registered.
 ==================
 */
 void WiredStore_Clear( void ) {
-	memset( wired_store.buckets, 0, sizeof( wired_store.buckets ) );
-	memset( wired_store.pool, 0, sizeof( wired_store.pool ) );
-	wired_store.numEntries = 0;
-	wired_store.generation = 0;
+	wuiStore_t *store = wired_current_store();
+	memset( store->buckets, 0, sizeof( store->buckets ) );
+	memset( store->pool, 0, sizeof( store->pool ) );
+	store->numEntries = 0;
+	store->generation = 0;
 }
 
 /*
@@ -156,11 +170,11 @@ Increment generation. For each active entry: report watched+dirty,
 then clear dirty flag.
 ==================
 */
-void WiredStore_BeginFrame( void ) {
-	wired_store.generation++;
+static void wired_begin_store_frame( wuiStore_t *store ) {
+	store->generation++;
 
 	for ( int i = 0; i < WUI_STORE_MAX_ENTRIES; i++ ) {
-		wuiStoreEntry_t *e = &wired_store.pool[i];
+		wuiStoreEntry_t *e = &store->pool[i];
 
 		if ( e->key[0] == '\0' ) {
 			continue;
@@ -179,7 +193,13 @@ void WiredStore_BeginFrame( void ) {
 	 * markers). The slot (and its key) is retained for cheap re-fill; only the
 	 * count is reset. A PushMarkerList this frame overwrites count + markers. */
 	for ( int i = 0; i < WUI_MAX_MARKER_LISTS; i++ ) {
-		wired_store.markerLists[i].count = 0;
+		store->markerLists[i].count = 0;
+	}
+}
+
+void WiredStore_BeginFrame( void ) {
+	for ( int slot = 0; slot < MAX_LOCAL_CGAME_VMS; ++slot ) {
+		if ( !slot || clientApps[slot].cgvm ) wired_begin_store_frame( &wired_stores[slot] );
 	}
 }
 
@@ -192,6 +212,7 @@ slot, copy up to WUI_MAX_MARKERS_PER_LIST markers (logged drop on overflow).
 ==================
 */
 void WiredStore_SetMarkerList( const char *listKey, const wuiMarker_t *markers, int count ) {
+	wuiStore_t *store = wired_current_store();
 	wuiMarkerList_t *list = NULL;
 	int i, free = -1;
 
@@ -201,12 +222,12 @@ void WiredStore_SetMarkerList( const char *listKey, const wuiMarker_t *markers, 
 
 	/* find existing slot for this key, remembering the first free one */
 	for ( i = 0; i < WUI_MAX_MARKER_LISTS; i++ ) {
-		if ( wired_store.markerLists[i].key[0] == '\0' ) {
+		if ( store->markerLists[i].key[0] == '\0' ) {
 			if ( free < 0 ) free = i;
 			continue;
 		}
-		if ( Q_stricmp( wired_store.markerLists[i].key, listKey ) == 0 ) {
-			list = &wired_store.markerLists[i];
+		if ( Q_stricmp( store->markerLists[i].key, listKey ) == 0 ) {
+			list = &store->markerLists[i];
 			break;
 		}
 	}
@@ -218,7 +239,7 @@ void WiredStore_SetMarkerList( const char *listKey, const wuiMarker_t *markers, 
 				WUI_MAX_MARKER_LISTS, listKey );
 			return;
 		}
-		list = &wired_store.markerLists[free];
+		list = &store->markerLists[free];
 		Q_strncpyz( list->key, listKey, sizeof( list->key ) );
 	}
 
@@ -245,19 +266,20 @@ The text element iterates this each frame (stateless — no per-marker cache).
 ==================
 */
 const wuiMarker_t *WiredStore_GetMarkerList( const char *listKey, int *outCount ) {
+	wuiStore_t *store = wired_current_store();
 	int i;
 	if ( outCount ) *outCount = 0;
 	if ( !listKey || !listKey[0] ) {
 		return NULL;
 	}
 	for ( i = 0; i < WUI_MAX_MARKER_LISTS; i++ ) {
-		if ( wired_store.markerLists[i].key[0] &&
-		     Q_stricmp( wired_store.markerLists[i].key, listKey ) == 0 ) {
-			if ( wired_store.markerLists[i].count <= 0 ) {
+		if ( store->markerLists[i].key[0] &&
+		     Q_stricmp( store->markerLists[i].key, listKey ) == 0 ) {
+			if ( store->markerLists[i].count <= 0 ) {
 				return NULL;
 			}
-			if ( outCount ) *outCount = wired_store.markerLists[i].count;
-			return wired_store.markerLists[i].markers;
+			if ( outCount ) *outCount = store->markerLists[i].count;
+			return store->markerLists[i].markers;
 		}
 	}
 	return NULL;
@@ -274,11 +296,12 @@ prefix="" or NULL matches everything.
 void WiredStore_ForEach( const char *prefix,
                          void (*fn)( wuiStoreEntry_t *entry, void *userData ),
                          void *userData ) {
+	wuiStore_t *store = wired_current_store();
 	if ( !fn ) return;
 	int prefixLen = ( prefix && prefix[0] ) ? (int)strlen( prefix ) : 0;
 
 	for ( int i = 0; i < WUI_STORE_MAX_ENTRIES; i++ ) {
-		wuiStoreEntry_t *e = &wired_store.pool[i];
+		wuiStoreEntry_t *e = &store->pool[i];
 		if ( e->key[0] == '\0' ) continue;
 		if ( prefixLen > 0 && Q_stricmpn( e->key, prefix, prefixLen ) != 0 ) continue;
 		fn( e, userData );
@@ -378,9 +401,10 @@ Prints all entries in bucket order.
 ==================
 */
 static void WiredStore_Cmd_Dump( void ) {
+	wuiStore_t *store = wired_current_store();
 	int count = 0;
 	for ( int i = 0; i < WUI_STORE_BUCKETS; i++ ) {
-		wuiStoreEntry_t *e = wired_store.buckets[i];
+		wuiStoreEntry_t *e = store->buckets[i];
 		while ( e ) {
 			Com_Log( SEV_INFO, LOG_CH(ch_client), "[%3d] %-40s text=\"%s\" value=%.2f state=\"%s\"\n",
 				i, e->key, e->text, e->value, e->state );
@@ -400,11 +424,12 @@ Prints all keys sorted alphabetically.
 ==================
 */
 static void WiredStore_Cmd_List( void ) {
+	wuiStore_t *store = wired_current_store();
 	const char *keys[WUI_STORE_MAX_ENTRIES];
 	int count = 0;
 	for ( int i = 0; i < WUI_STORE_MAX_ENTRIES; i++ ) {
-		if ( wired_store.pool[i].key[0] ) {
-			keys[count++] = wired_store.pool[i].key;
+		if ( store->pool[i].key[0] ) {
+			keys[count++] = store->pool[i].key;
 		}
 	}
 
@@ -459,6 +484,7 @@ Prints bucket distribution statistics.
 ==================
 */
 static void WiredStore_Cmd_Stats( void ) {
+	wuiStore_t *store = wired_current_store();
 	int emptyBuckets = 0;
 	int maxChain = 0;
 	float totalChain = 0.0f;
@@ -469,7 +495,7 @@ static void WiredStore_Cmd_Stats( void ) {
 		wuiStoreEntry_t *e;
 
 		chainLen = 0;
-		e = wired_store.buckets[i];
+		e = store->buckets[i];
 
 		while ( e ) {
 			chainLen++;
@@ -489,11 +515,11 @@ static void WiredStore_Cmd_Stats( void ) {
 	}
 
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "WiredStore stats:\n" );
-	Com_Log( SEV_INFO, LOG_CH(ch_client), "  Entries: %d / %d\n", wired_store.numEntries, WUI_STORE_MAX_ENTRIES );
+	Com_Log( SEV_INFO, LOG_CH(ch_client), "  Entries: %d / %d\n", store->numEntries, WUI_STORE_MAX_ENTRIES );
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "  Buckets: %d (%d empty)\n", WUI_STORE_BUCKETS, emptyBuckets );
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "  Max chain: %d\n", maxChain );
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "  Avg chain: %.2f\n", nonEmptyBuckets ? totalChain / nonEmptyBuckets : 0.0f );
-	Com_Log( SEV_INFO, LOG_CH(ch_client), "  Load factor: %.2f\n", (float)wired_store.numEntries / WUI_STORE_BUCKETS );
+	Com_Log( SEV_INFO, LOG_CH(ch_client), "  Load factor: %.2f\n", (float)store->numEntries / WUI_STORE_BUCKETS );
 }
 
 /* ── init / shutdown ────────────────────────────────────────────────── */
@@ -504,7 +530,7 @@ WiredStore_Init
 ==================
 */
 void WiredStore_Init( void ) {
-	memset( &wired_store, 0, sizeof( wired_store ) );
+	memset( wired_stores, 0, sizeof( wired_stores ) );
 
 	Cmd_AddCommand( "wui_store_get", WiredStore_Cmd_Get );
 	Cmd_AddCommand( "wui_store_fingerprint", WiredStore_Cmd_Fingerprint );
@@ -529,7 +555,7 @@ void WiredStore_Shutdown( void ) {
 	Cmd_RemoveCommand( "wui_store_watch" );
 	Cmd_RemoveCommand( "wui_store_stats" );
 
-	memset( &wired_store, 0, sizeof( wired_store ) );
+	memset( wired_stores, 0, sizeof( wired_stores ) );
 }
 
 #endif /* FEAT_WIRED_UI */

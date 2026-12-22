@@ -118,9 +118,73 @@ timeout=90
 port=0
 scenario="${2:-memory}"
 case "$scenario" in
-mods)
+character)
+    cat >"$home/base/appcheck.cfg" <<'CFG'
+set attract_enabled 0
+map arena1
+waitForMap
+wait 15
+char visor/default
+wait 15
+echo character_check_start
+char missing_test_character/invalid_skin
+wait 20
+char
+skin
+echo character_check_end
+quit
+CFG
+    ;;
+grid)
+    cat >"$home/base/appcheck.cfg" <<'CFG'
+set attract_enabled 0
+set sv_seed 42
+map arena7
+waitForMap
+wait 15
+record grid7
+waitms 9500
+stoprecord
+map arena17
+waitForMap
+wait 15
+record grid17
+waitms 9500
+stoprecord
+map e1m5
+waitForMap
+wait 15
+record grid5
+waitms 9500
+stoprecord
+map arena1
+waitForMap
+wait 20
+view_demo grid7
+view_demo grid17
+view_demo grid5
+wait 45
+test_instance 10 arena1 arena7 arena17 e1m5
+screenshot grid png silent
+wait 5
+map arena17
+waitForMap
+wait 25
+test_instance 10 arena17 arena7 arena17 e1m5
+disconnect
+wait 25
+test_instance 10 - arena7 arena17 e1m5
+close_view_client 2
+wait 20
+test_instance 10 - arena7 - e1m5
+close_view_client
+wait 10
+quit
+CFG
+    ;;
+mods|primary-mod)
     timeout=240
-    python3 - "$home" "$pack/views/trap.wasm" <<'PYMOD'
+    python3 - "$home" "$pack/views/trap.wasm" "$scenario" <<'PYMOD'
 from pathlib import Path
 import sys, zipfile
 home = Path(sys.argv[1])
@@ -135,7 +199,14 @@ for name in ("moda", "modb", "broken", "trapmod"):
             pak.writestr("vm/gamecl.aot", b"invalid module" if name == "broken" else module)
         pak.writestr("probe/local.dat", name[-1])
 with (home / "base/appcheck.cfg").open("w") as cfg:
-    print("set attract_enabled 0\nset sv_maxclients 8\nmap arena1\nwaitForMap\nwait 20\nspawn_view_client\nwait 70\ntest_instance 6\ngame_restart broken", file=cfg)
+    print("set attract_enabled 0\nset sv_maxclients 8\nmap arena1\nwaitForMap\nwait 20\nspawn_view_client\nwait 70\ngame_restart broken", file=cfg)
+    if sys.argv[3] == "primary-mod":
+        print("test_instance 11", file=cfg)
+        for name, expected in (("moda","moda"), ("trapmod","moda unchanged"), ("broken","moda unchanged"), ("modb","modb")):
+            print(f"app_game 0 {name}\nwait 8\ntest_instance 11 {expected}", file=cfg)
+        print("wait 10\nquit", file=cfg)
+        sys.exit()
+    print("test_instance 6", file=cfg)
     for i in range(100):
         name = "moda" if i % 2 == 0 else "modb"
         print(f"app_game 1 {name}\nwait 3\ntest_instance 6 {name}", file=cfg)
@@ -388,6 +459,23 @@ if events != expected:
     sys.exit(f"nav teardown order failed: {events}")
 print("Server CM binding and cancellation passed", events)
 PYRETIRE
+elif [[ $scenario == character ]]; then
+    sed -n '/character_check_start/,/character_check_end/p' "$root/stdout" >"$root/selection"
+    grep -F "no loaded character definition for 'missing_test_character'" "$root/selection"
+    grep -F 'char is set to visor' "$root/selection"
+    grep -F 'skin is set to default' "$root/selection"
+    if grep -E 'ClientUserinfoChanged|Failed to load|DEFAULT_MODEL|not found in registry' "$root/selection"; then exit 1; fi
+elif [[ $scenario == grid ]]; then
+    if grep -E 'stage=inline-bsp|rejected material-runtime-catalog' "$root/stdout"; then exit 1; fi
+    [[ $(grep -c "grid verified" "$root/stdout") == 4 ]]
+elif [[ $scenario == primary-mod ]]; then
+    grep -E 'app_game 0|MOD verified' "$root/stdout"
+    [[ $(grep -c "MOD verified" "$root/stdout") == 5 ]]
+    [[ $(grep -Ec 'app_game 0 (trapmod|broken) rejected' "$root/stdout") == 2 ]]
+    [[ $(grep -Ec 'app_game 0 mod[ab] published' "$root/stdout") == 2 ]]
+    for evidence in "probe viewport entered" "private modb initialized" "WASM: gamecl trap"; do
+        grep -q "$evidence" "$root/stdout"
+    done
 elif [[ $scenario == mods ]]; then
     python3 - "$root/stdout" <<'PYMOD'
 from pathlib import Path

@@ -3745,7 +3745,19 @@ static qhandle_t FrontendEnsureMaterial( renderAssetKind_t kind,
 {
 	static const byte fallbackPixel[4] = { 255u, 255u, 255u, 255u };
 	qhandle_t material = RenderSubmission_MaterialHandle( &s_frontendSubmission, name );
-	if ( material ) return material;
+	// A registration can outlive the level images. Resolve BSP-local miptex
+	// again before publishing the new world's cooked resource catalog.
+	if ( material ) {
+		char embedded[MAX_QPATH];
+		if ( s_frontendEmbeddedTextureWorld &&
+				RenderQ1Miptex_MaterialImage( s_frontendEmbeddedTextureWorld, name, embedded ) ) {
+			image_t *image = R_FindImageFile( embedded, IMGFLAG_MIPMAP | IMGFLAG_PICMIP );
+			if ( !image || !image->ralTextureCacheKeyReady ||
+					!RenderSubmission_SetMaterialTextureCacheKey( &s_frontendSubmission,
+						material, &image->ralTextureCacheKey ) ) return 0;
+		}
+		return material;
+	}
 	material = RenderSubmission_RegisterMaterialImage( &s_frontendSubmission, kind,
 		name, qtrue, fallbackPixel, 1u, 1u );
 	if ( material && kind == RENDER_ASSET_MATERIAL ) {
@@ -3897,10 +3909,11 @@ static void FrontendLoadWorld( const mapFile_t *bsp, int worldIndex )
 		R_DeclineInit();
 		return;
 	}
+	wired_material_world_budget( &s_frontendSubmission, worldIndex );
 	RE_LoadWorldMap( bsp, worldIndex );
 	s_frontendEmbeddedTextureWorld = bsp;
 	for ( int shaderIndex = 0; shaderIndex < bsp->numShaders; ++shaderIndex )
-		if ( used[shaderIndex] && !RenderSubmission_MaterialHandle( &s_frontendSubmission, bsp->shaders[shaderIndex].shader ) )
+		if ( used[shaderIndex] )
 			FrontendDecline( FrontendEnsureMaterial( RENDER_ASSET_MATERIAL,
 				bsp->shaders[shaderIndex].shader, 0 ) > 0, "world-material" );
 	s_frontendEmbeddedTextureWorld = NULL;

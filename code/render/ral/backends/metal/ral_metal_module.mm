@@ -848,6 +848,7 @@ static void SubmitWorld( const mapFile_t *bsp, int worldIndex ) {
 	s_module.frontend.computePage = wired_metal_page;
 	s_module.frontend.pageOwner = s_module.presentation;
 	s_module.frontend.pageLog = ri.Log;
+	wired_material_world_budget( &s_module.frontend, worldIndex );
 	wired_light_cache_configure( &s_module.frontend, ri.Cvar_Get, NULL );
 	wired_light_editor_attach( &s_module.frontend, &ri );
 	const char *failure = NULL;

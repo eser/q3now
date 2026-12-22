@@ -193,6 +193,7 @@ typedef struct renderSubmissionState_s {
 	uint32_t				   registeredAssetCount;
 	uint32_t				   registeredMaterialCount;
 	uint32_t				   resolvedMaterialCount;
+	uint32_t				   materialWorldCount;
 	uint32_t				   materialBytes;
 	uint32_t				   msdfBytes;
 	uint32_t				   materialCount;
@@ -428,6 +429,7 @@ qboolean  RenderSubmission_LoadWorld( renderSubmissionState_t *state, const mapF
 qboolean  RenderSubmission_SelectWorld( renderSubmissionState_t *state, int worldIndex );
 qboolean  RenderSubmission_UnloadWorld( renderSubmissionState_t *state, int worldIndex );
 qboolean  RenderSubmission_WorldResident( const renderSubmissionState_t *state, int worldIndex );
+void wired_material_world_budget( renderSubmissionState_t *state, int incoming );
 int       RenderSubmission_ResidentWorldCount( const renderSubmissionState_t *state );
 /* Select the first drawable sky material referenced by the active world.
  * The result is a value snapshot plus its semantic name; no backend handle or

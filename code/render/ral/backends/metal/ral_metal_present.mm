@@ -7416,7 +7416,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
 		pass.colorAttachments[0].texture = offscreenScene
 			? present->sceneColorCache : present->drawable.texture;
-		const bool composite = !subview && offscreenScene && present->subviewFrame
+		// Every subsequent panel must preserve all earlier panels in this frame.
+		const bool composite = offscreenScene && present->subviewFrame
 			&& present->subviewFrame == RenderSubmission_FrameSerial( frontend );
 		pass.colorAttachments[0].loadAction = composite ? MTLLoadActionLoad : MTLLoadActionClear;
 		pass.colorAttachments[0].storeAction = MTLStoreActionStore;

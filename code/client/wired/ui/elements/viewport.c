@@ -116,6 +116,57 @@ static void wired_window_chrome( int index, int active ) {
 	re.SetColor( NULL );
 }
 
+// The two-panel desktop keeps its existing drag and modal behavior.
+// A grid also works when the primary provider has left the registry.
+static int wired_grid_providers( clientApp_t **owners, int *keys ) {
+	int count = 0;
+	if ( !wired_has_client_peers() ) return 0;
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		clientApp_t *app = &clientApps[i];
+		if ( !app->cgvm || app->state != CA_ACTIVE || app->lifecycle != WIRED_APP_RUNNING ) continue;
+		char id[64];
+		if ( i ) Com_sprintf( id, sizeof(id), "main_scene_full#%d", i );
+		else Q_strncpyz( id, "main_scene_full", sizeof(id) );
+		const wuiViewportProvider_t *provider = WiredUI_FindViewportProvider( id );
+		if ( !provider || !provider->is_vm_routed || WiredUI_FindViewportOwner( id ) != app->cgvm ) continue;
+		if ( keys ) keys[count] = provider->vm_key;
+		owners[count++] = app;
+	}
+	return (count > 2 || (count && owners[0] != clientActiveApp)) ? count : 0;
+}
+
+qboolean wired_grid_active( void ) {
+	clientApp_t *owners[MAX_LOCAL_CGAME_VMS];
+	return wired_grid_providers( owners, NULL ) > 0;
+}
+
+static qboolean wired_render_grid( int x, int y, int w, int h ) {
+	clientApp_t *owners[MAX_LOCAL_CGAME_VMS];
+	int keys[MAX_LOCAL_CGAME_VMS];
+	int count = wired_grid_providers( owners, keys );
+	if ( !count ) return qfalse;
+	int rows = count > 2 ? 2 : 1;
+	for ( int n = 0; n < count; ++n ) {
+		clientApp_t *app = owners[n];
+		int row = n/2, col = n%2, cols = MIN( 2, count - 2*row );
+		int left = x + col*w/cols, top = y + row*h/rows;
+		int width = x + (col+1)*w/cols - left, height = y + (row+1)*h/rows - top;
+		app->compositeFirst = n+1 < count;
+		if ( app == clientActiveApp ) CL_RenderCGameViewport( app->cgvm, keys[n], left, top, width, height );
+		else wired_render_peer( app, keys[n], left, top, width, height );
+		app->compositeFirst = qfalse;
+		if ( width >= 220 && height >= 60 && Cvar_VariableIntegerValue("cl_drawHud") && app->panelHud.visible ) {
+			char line[160];
+			Com_sprintf( line, sizeof(line), "%d  %.18s%s", (int)(app-clientApps),
+				app->cl.mapname, app->panelHud.text );
+			int size = MIN( 14, MAX( 8, (width-12)/(int)strlen(line) ) );
+			line[MIN( (int)sizeof(line)-1, (width-12)/size )] = 0;
+			SCR_DrawStringExt( left+6, top+height-20, size, line, colorWhite, qtrue, qtrue );
+		}
+	}
+	return qtrue;
+}
+
 void WiredUI_RenderViewport( float x, float y, float w, float h,
                               const char *viewportId )
 {
@@ -133,6 +184,8 @@ void WiredUI_RenderViewport( float x, float y, float w, float h,
 		return;
 	}
 
+	if ( !Q_stricmp( viewportId, "main_scene_full" ) &&
+			wired_render_grid( x, y, w, h ) ) return;
 	prov = WiredUI_FindViewportProvider( viewportId );
 
 	if ( !prov || ( !prov->is_vm_routed && !prov->render ) ) {

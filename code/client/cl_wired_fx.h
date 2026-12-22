@@ -5,6 +5,8 @@
 #include "../qcommon/wired/render/particle_class.h"
 #include "../render/frontend/tr_types.h"
 
+void wired_fx_release_recipes( void );
+particleClassHandle_t wired_fx_handle( particleClassHandle_t local );
 void CL_WiredFx_BeginRegistration( void );
 void CL_WiredFx_RegisterParticleClass( particleClassHandle_t handle,
 	const particleClass_t *particleClass, const char *name );

@@ -2470,6 +2470,7 @@ static void LoadWorld( const mapFile_t *bsp, int worldIndex )
 	s_module.frontend.pageOwner = s_module.product;
 	s_module.frontend.pageLog = ri.Log;
 #endif
+	wired_material_world_budget( &s_module.frontend, worldIndex );
 	wired_light_cache_configure( &s_module.frontend, ri.Cvar_Get, NULL );
 	wired_light_editor_attach( &s_module.frontend, &ri );
 	if ( !ResetLensVisibility() ) MarkFailed( "world-lens-reset" );

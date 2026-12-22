@@ -49,6 +49,7 @@ void WiredUI_UnregisterViewportProvider( const char *id );
 /* Returns the provider struct (registry-owned, do NOT free) or NULL if id
  * not registered. Callers in the render path treat NULL as a soft miss
  * (SEV_WARN + visible placeholder). */
+qboolean wired_grid_active( void );
 const wuiViewportProvider_t *WiredUI_FindViewportProvider( const char *id );
 
 /* The owner token a provider was registered with (the owning app's cgame VM

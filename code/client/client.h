@@ -501,6 +501,11 @@ typedef struct clientApp_s {
 	vm_t		*residentCgame; // App owner, also valid between levels
 	qboolean	viewClient; // local graphical peer, independent of VM readiness
 	qboolean compositeFirst;
+	struct {
+		int time;
+		char text[128];
+		qboolean visible;
+	} panelHud;
 	vm_t		*cgvm;			// per-app cgame VM handle (the deglobalized cgvm)
 
 	// per-connection CL_Frame-op state relocated out of cl_main.c file-statics

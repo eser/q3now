@@ -206,7 +206,7 @@ static void wired_focus_f( void ) {
 	if ( Cmd_Argc() == 2 && strlen( Cmd_Argv(1) ) == 1 ) wired_focus( Cmd_Argv(1)[0] - '0' );
 }
 
-static void wired_close_view_f( void );
+static void wired_close_views( qboolean includeDemos );
 
 // Active-app accessor — pull-model source for the WUI activation predicates.
 // Single-app: the pinned slot 0. clientActiveApp is initialised to &clientApps[0]
@@ -752,6 +752,7 @@ static void *wired_registration_alloc( size_t size ) {
 }
 
 static void wired_release_registrations( void ) {
+	wired_fx_release_recipes();
 	while ( registrationHead ) {
 		arena_t *arena = registrationHead->arena;
 		registrationHead = registrationHead->previous;
@@ -1548,7 +1549,7 @@ void CL_ReadDemoMessage( clientApp_t *app ) {
 CL_WalkDemoExt
 ====================
 */
-static int CL_WalkDemoExt( const char *arg, char *name, int name_len, fileHandle_t *handle )
+static int CL_WalkDemoExt( const char *arg, char *name, int name_len, fileHandle_t *handle, fsMountScopeId_t scope )
 {
 	*handle = FS_INVALID_HANDLE;
 	int i = 0;
@@ -1557,7 +1558,8 @@ static int CL_WalkDemoExt( const char *arg, char *name, int name_len, fileHandle
 	{
 		Com_sprintf( name, name_len, "demos/%s.%s%d", arg, DEMOEXT, demo_protocols[ i ] );
 		FS_BypassPure();
-		FS_FOpenFileRead( name, handle, qtrue );
+		if ( scope ) wired_fs_manifest_open( scope, name, handle );
+		else FS_FOpenFileRead( name, handle, qtrue );
 		FS_RestorePure();
 		if ( *handle != FS_INVALID_HANDLE )
 		{
@@ -1842,11 +1844,11 @@ static void CL_PlayDemoCommand( qboolean uiOwned ) {
 
 			Q_strncpyz( retry, arg, len + 1);
 			retry[len] = '\0';
-			protocol = CL_WalkDemoExt( retry, name, sizeof( name ), &hFile );
+			protocol = CL_WalkDemoExt( retry, name, sizeof( name ), &hFile, FS_MOUNT_SCOPE_GLOBAL );
 		}
 	}
 	else
-		protocol = CL_WalkDemoExt( arg, name, sizeof( name ), &hFile );
+		protocol = CL_WalkDemoExt( arg, name, sizeof( name ), &hFile, FS_MOUNT_SCOPE_GLOBAL );
 
 	if ( hFile == FS_INVALID_HANDLE ) {
 		CL_DemoOpenFailed( uiOwned, "probe", qfalse, name );
@@ -1959,6 +1961,7 @@ CL_ShutdownVMs
 */
 static void CL_ShutdownVMs( void )
 {
+	wired_close_views( qtrue );
 	CL_ShutdownCGame( clientActiveApp );
 	CL_ShutdownUI();
 }
@@ -1978,7 +1981,7 @@ Must NOT be called from process-exit paths — use CL_ShutdownAll for those.
 =====================
 */
 void CL_ShutdownLevel( void ) {
-	wired_close_view_f();
+	wired_close_views( qfalse );
 	int residentWorlds;
 	qboolean rendererWasStarted;
 	if ( !com_cl_running->integer ) {
@@ -2085,7 +2088,14 @@ Also called by Com_Error
 void CL_FlushMemory( void ) {
 
 	// shutdown all the client stuff
-	CL_ShutdownAll();
+	qboolean independent = qfalse;
+	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		if ( clientApps[i].viewClient && clientApps[i].clc.demoplaying ) independent = qtrue;
+	}
+	if ( independent && !CL_GameSwitch( clientActiveApp ) )
+		CL_ShutdownLevel();
+	else
+		CL_ShutdownAll();
 
 	CL_ClearMemory();
 
@@ -2394,7 +2404,7 @@ static qboolean CL_MountContentLayers( clientApp_t *app, int slot ) {
 	if ( !app->contentGameDir[0] ) return qtrue;
 	installRoot = FS_GetInstallResourcePath();
 	homeRoot = FS_GetHomePath();
-	result = app != &clientApps[0]
+	result = app->localMod || app != &clientApps[0]
 		? wired_fs_mount_private( installRoot, app->contentGameDir, app->contentScopeId )
 		: FS_MountLayer( installRoot, app->contentGameDir, app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
 	if ( result != FS_MOUNT_OK ) {
@@ -2405,7 +2415,7 @@ static qboolean CL_MountContentLayers( clientApp_t *app, int slot ) {
 	}
 	app->contentScopeMounted = qtrue;
 	if ( Q_stricmp( installRoot, homeRoot ) ) {
-		result = app != &clientApps[0]
+		result = app->localMod || app != &clientApps[0]
 			? wired_fs_mount_private( homeRoot, app->contentGameDir, app->contentScopeId )
 			: FS_MountLayer( homeRoot, app->contentGameDir, app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
 		if ( result != FS_MOUNT_OK ) {
@@ -2666,7 +2676,7 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 		CL_CloseAVI( qfalse );
 	}
 
-	if ( app == clientActiveApp ) wired_close_view_f();
+	if ( app == clientActiveApp ) wired_close_views( qfalse );
 	if ( app == &clientApps[inputSlot] ) wired_focus( 0 );
 	if ( app->residentCgame ) {
 		// do that right after we rendered last video frame
@@ -3057,29 +3067,42 @@ void wired_render_peer( clientApp_t *app, int key, int x, int y, int w, int h ) 
 	cl_frameApp = clientActiveApp;
 }
 
-static void wired_close_view_f( void ) {
+// Local network viewers follow the listen server. Recordings own their timeline.
+static void wired_close_views( qboolean includeDemos ) {
 	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
-		if ( clientApps[i].viewClient ) CL_Disconnect( &clientApps[i], qfalse );
+		clientApp_t *app = &clientApps[i];
+		if ( app->viewClient && ( includeDemos || !app->clc.demoplaying ) )
+			CL_Disconnect( app, qfalse );
 	}
+}
+
+static void wired_close_view_f( void ) {
+	if ( Cmd_Argc() == 1 ) {
+		wired_close_views( qtrue );
+		return;
+	}
+	const char *arg = Cmd_Argv(1);
+	if ( Cmd_Argc() != 2 || !arg[0] || arg[1] || arg[0] < '1' ||
+			arg[0] - '0' >= MAX_LOCAL_CGAME_VMS ) return;
+	clientApp_t *app = &clientApps[arg[0] - '0'];
+	if ( app->viewClient ) CL_Disconnect( app, qfalse );
 }
 
 static void CL_SpawnHeadlessApp_f( void ) {
 	qboolean demo = !Q_stricmp( Cmd_Argv( 0 ), "view_demo" );
 	qboolean view = demo || !Q_stricmp( Cmd_Argv( 0 ), "spawn_view_client" );
-	if ( view ) {
-		if ( !clientActiveApp->cgvm || clientActiveApp->cgvm->dllHandle || !Cvar_VariableIntegerValue( "vm_cgame" ) || clientActiveApp->state != CA_ACTIVE ) {
-			Com_Log( SEV_WARN, LOG_CH(ch_client), "A live WASM host is required for a second view.\n" );
-			return;
-		}
-		for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i )
-			if ( clientApps[i].viewClient ) return;
+	if ( view && ( !Cvar_VariableIntegerValue( "vm_cgame" ) ||
+			( clientActiveApp->cgvm && clientActiveApp->cgvm->dllHandle ) ||
+			( !demo && clientActiveApp->state != CA_ACTIVE ) ) ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_client), "Views require WASM and live viewers require an active host.\n" );
+		return;
 	}
 	int          slot;
 	clientApp_t *app;
 	char         info[MAX_INFO_STRING];
 	conn_handle_t handle;
 
-	if ( !com_sv_running || !com_sv_running->integer ) {
+	if ( !demo && ( !com_sv_running || !com_sv_running->integer ) ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_client),
 			"spawn_headless_client: requires a running local server.\n" );
 		return;
@@ -3101,8 +3124,7 @@ static void CL_SpawnHeadlessApp_f( void ) {
 		fileHandle_t file;
 		const char *name = Cmd_Argv( 1 );
 		if ( Cmd_Argc() != 2 || !*name || strlen( name ) + 16 >= sizeof(path)
-				|| strpbrk( name, "/\\:" ) || strstr( name, ".." )
-				|| CL_WalkDemoExt( name, path, sizeof( path ), &file ) < 0 ) {
+				|| strpbrk( name, "/\\:" ) || strstr( name, ".." ) ) {
 			Com_Log( SEV_WARN, LOG_CH(ch_client), "view_demo requires a local recording name without extension.\n" );
 			return;
 		}
@@ -3110,6 +3132,11 @@ static void CL_SpawnHeadlessApp_f( void ) {
 		CL_ClearConnection( app );
 		CL_ClearState( app );
 		app->viewClient = qtrue;
+		if ( !CL_ConfigureContentScope( app, clientActiveApp->contentGameDir ) ||
+				CL_WalkDemoExt( name, path, sizeof( path ), &file, app->contentScopeId ) < 0 ) {
+			CL_Disconnect( app, qfalse );
+			return;
+		}
 		app->clc.demofile = file;
 		app->clc.demoplaying = qtrue;
 		app->connectionGeneration = CL_NextConnectionGeneration();
@@ -4937,10 +4964,10 @@ static char wired_switch_dir[MAX_QPATH];
 
 static void wired_app_game_f( void ) {
 	const char *index = Cmd_Argv(1), *dir = Cmd_Argv(2);
-	if ( Cmd_Argc() != 3 || !index[0] || index[1] || index[0] < '1' ||
+	if ( Cmd_Argc() != 3 || !index[0] || index[1] || index[0] < '0' ||
 			index[0] - '0' >= MAX_LOCAL_CGAME_VMS || !dir[0] || strlen(dir) >= MAX_QPATH ||
 			FS_InvalidGameDir(dir) ) {
-		Com_Log( SEV_INFO, LOG_CH(ch_client), "usage: app_game <local view slot> <mod directory>\n" );
+		Com_Log( SEV_INFO, LOG_CH(ch_client), "usage: app_game <local app slot> <mod directory>\n" );
 		return;
 	}
 	if ( wired_switch_target.generation ) {
@@ -4955,10 +4982,10 @@ static void wired_app_game_f( void ) {
 static void wired_switch_mod( void ) {
 	clientApp_t *app = wired_app_resolve( wired_switch_target );
 	wired_switch_target.generation = 0;
-	if ( !app || !app->viewClient || app->state != CA_ACTIVE || !app->cgvm ||
+	if ( !app || ( app != clientActiveApp && !app->viewClient ) || app->state != CA_ACTIVE || !app->cgvm || app->cgvm->dllHandle ||
 			app->clc.demoplaying || cl_connectedToPureServer || !com_sv_running->integer ||
 			Cvar_VariableIntegerValue("sv_pure") || wired_fs_live_handles(app->contentScopeId) ) {
-		Com_Log( SEV_INFO, LOG_CH(ch_client), "app_game: requires an active, non-pure local view without open files\n" );
+		Com_Log( SEV_INFO, LOG_CH(ch_client), "app_game: requires an active, non-pure local WASM app without open files\n" );
 		return;
 	}
 	int slot = (int)(app - clientApps);
@@ -5133,8 +5160,6 @@ void CL_Frame( int msec, int realMsec ) {
 			}
 			if ( other->viewClient && other->clc.demoplaying ) {
 				if ( other->state == CA_CONNECTED && !other->cgvm ) {
-					if ( !CL_ConfigureContentScope( other, clientActiveApp->contentGameDir ) )
-						Com_Terminate( TERM_CLIENT_DROP, "Demo content unavailable" );
 					CL_ReadDemoMessage( other );
 					if ( other->state != CA_CONNECTED ) continue;
 				}
@@ -5962,12 +5987,20 @@ static void CL_SetChar_f( void ) {
 	if ( arg[0] ) {
 		// Support "char visor/gorre" shorthand — split on '/' to set skin too.
 		char charBuf[ MAX_CVAR_VALUE_STRING ];
+		if ( strlen( arg ) >= sizeof( charBuf ) ) {
+			Com_Log( SEV_WARN, LOG_CH(ch_client), "char: selection too long\n" );
+			return;
+		}
 		Q_strncpyz( charBuf, arg, sizeof( charBuf ) );
 		slash = strchr( charBuf, '/' );
-		if ( slash ) {
-			*slash = '\0';
-			Cvar_Set( "skin", slash + 1 );
+		if ( slash ) *slash = '\0';
+		// The registry already parsed the character files. Validate before
+		// changing either userinfo field, including the shorthand skin.
+		if ( !CL_Characters_Get( charBuf ) ) {
+			Com_Log( SEV_WARN, LOG_CH(ch_client), "char: no loaded character definition for '%s'\n", charBuf );
+			return;
 		}
+		if ( slash ) Cvar_Set( "skin", slash + 1 );
 		Cvar_Set( "char", charBuf );
 	} else {
 		Cvar_VariableStringBuffer( "char", name, sizeof( name ) );
@@ -6816,6 +6849,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 		return;
 	}
 	recursive = qtrue;
+	wired_close_views( qtrue );
 
 	CL_Disconnect( clientActiveApp, qfalse );
 

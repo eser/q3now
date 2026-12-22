@@ -2950,6 +2950,9 @@ void R_InitImages( void ) {
 	// vk_release_resources + ri.FreeAll) ahead of its memset(&tr,...) so
 	// tr.numImages is guaranteed to be 0 here.  We still call ri.FreeAll
 	// to clear any zone state R_Init didn't already drop.
+#if FEAT_SHADOW_MAPPING
+	wired_vk_retire_shadow_snapshots();
+#endif
 	ri.FreeAll();
 
 #ifdef USE_VULKAN

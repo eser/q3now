@@ -143,3 +143,41 @@ for api in metal vulkan; do
 done
 WIRED_RENDERER=metal bash tests/client-app-memory-check.sh build/task283/nav/wired-probe.arm64 nav-retire
 ```
+
+## Phase 2 · TASK-283.3
+
+The hidden macOS grid uses one local player and three independent demo
+connections in one compositor. It records arena7, arena17 and e1m5 and
+plays them together with arena1. The probe checks map identity, collision
+context presence, viewport ownership, nonempty HUD bindings and advancing
+peer clocks before and after a host map change, host disconnect and
+selective closure of slot 2. A host disconnect leaves the engine running.
+Local network viewers tied to the listen server still follow its lifetime.
+The grid uses compact HUD captions. Independent desktop surfaces and focus
+policy belong to phase 3.
+
+The primary-mod probe switches slot zero on a local non-pure WASM session.
+It checks two successful publications and rollback after a VM trap and a
+broken package. The peer VM, connections, collision and world pointers
+must survive. Native DLL hot-swapping and remote pure sessions are excluded.
+
+Use the phase 1 probe, trap fixture and environment above. Supply a compatible
+arm64 AOT build of gamecl as described in TASK-281.md.
+
+```sh
+export WIRED_CGAME_AOT="$PWD/build/phase1/gamecl.aot"
+for api in metal vulkan; do
+  for check in grid primary-mod; do
+    WIRED_RENDERER="$api" WIRED_CGAME_MODE=2 bash tests/client-app-memory-check.sh build/task283/wired-probe.arm64 "$check" || exit 1
+  done
+  WIRED_RENDERER="$api" WIRED_CGAME_MODE=1 bash tests/client-app-memory-check.sh build/task283/wired-probe.arm64 character || exit 1
+done
+```
+
+Both Metal and Vulkan passed all four grid checkpoints, the five mod
+snapshots and the six phase 1 scenarios. Replaying the same recordings
+after the inline-model fix also passed without inline BSP rejections.
+The character check rejects an unknown manifest before either userinfo
+field changes. On Vulkan a separate fixture without Bastion reproduced
+the missing character selection on arena1 and retained Visor/default.
+No live OpenGL or WebGPU validation was performed for this phase.

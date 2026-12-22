@@ -10,6 +10,7 @@
 
 #include "../../../client.h"
 #include "../cl_wired_ui.h"
+#include "../cl_wired_viewport.h"
 #include "../cl_wired_ui_hud_state.h"
 #include "wui_layer_policy.h"
 
@@ -22,6 +23,7 @@ qboolean hud_policy_isActive( void )
 	// this draw gate (the tick still runs, so re-enabling shows fresh data).
 	return ( CL_ActiveApp()->state == CA_ACTIVE
 	      && WiredUI_GetMenuStackDepth() == 0
+	      && !wired_grid_active()
 	      && wiredHud_state_valid
 	      && WiredHud_DrawEnabled() )
 	     ? qtrue : qfalse;

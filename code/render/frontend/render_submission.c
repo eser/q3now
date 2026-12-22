@@ -600,6 +600,7 @@ qboolean RenderSubmission_ResetRegistrationAssets( renderSubmissionState_t *stat
 	memset( state->materials, 0, sizeof( state->materials ) );
 	memset( state->stageTextures, 0, sizeof( state->stageTextures ) );
 	memset( state->models, 0, sizeof( state->models ) );
+	state->materialWorldCount = 0;
 	state->materialCount = state->materialBytes = state->msdfBytes = state->resolvedMaterialCount = 0u;
 	state->stageTextureCount = state->stageTextureBytes = 0u;
 	state->modelCount = state->modelBytes = 0u;
@@ -689,10 +690,22 @@ qboolean wired_publish_light_page( renderSubmissionState_t *state, int page, con
 	return qfalse;
 }
 
+// Shared images live through the last world's retirement. Keep the peak
+// concurrent app budget until registration reset. Never preallocate it.
+void wired_material_world_budget( renderSubmissionState_t *state, int incoming )
+{
+	uint32_t count = 0;
+	if ( !state || incoming < 0 || incoming >= MAX_RENDER_APP_WORLDS ) return;
+	for ( int i = 0; i < MAX_RENDER_APP_WORLDS; ++i )
+		if ( i == incoming || RenderSubmission_WorldResident( state, i ) ) ++count;
+	if ( count > state->materialWorldCount ) state->materialWorldCount = count;
+}
+
 static qboolean wired_material_fits( const renderSubmissionState_t *state, renderAssetKind_t kind, uint64_t bytes )
 {
 	const qboolean atlas = kind == RENDER_ASSET_MSDF;
-	const uint32_t limit = atlas ? WIRED_MSDF_ATLAS_BYTES : RENDER_SUBMISSION_MAX_MATERIAL_BYTES;
+	const uint32_t limit = atlas ? WIRED_MSDF_ATLAS_BYTES :
+		RENDER_SUBMISSION_MAX_MATERIAL_BYTES * (state->materialWorldCount ? state->materialWorldCount : 1u);
 	const uint32_t used = atlas ? state->msdfBytes : state->materialBytes - state->msdfBytes;
 	return used <= limit && bytes <= limit - used ? qtrue : qfalse;
 }

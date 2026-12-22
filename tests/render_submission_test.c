@@ -2007,12 +2007,21 @@ static int TestHudAtlasCapacity( void )
 	CHECK( state.msdfBytes == 8u && state.materialBytes == RENDER_SUBMISSION_MAX_MATERIAL_BYTES + 8u );
 	CHECK( !RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
 		"world/overflow", qfalse, pixel, 1u, 1u ) );
+	/* One shared allocation pool, bounded by the concurrent app count. */
+	state.worlds[0].loaded = qtrue;
+	wired_material_world_budget( &state, 0 );
+	CHECK( state.materialWorldCount == 1u );
+	wired_material_world_budget( &state, 1 );
+	CHECK( state.materialWorldCount == 2u );
+	CHECK( RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
+		"world/second", qfalse, pixel, 1u, 1u ) );
+	state.worlds[0].loaded = qfalse;
 	state.msdfBytes = WIRED_MSDF_ATLAS_BYTES;
 	state.materialBytes = WIRED_MSDF_ATLAS_BYTES;
 	CHECK( !RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MSDF,
 		"fonts/overflow", qtrue, pixel, 1u, 1u ) );
 	CHECK( RenderSubmission_ResetRegistrationAssets( &state ) );
-	CHECK( !state.msdfBytes && !state.materialBytes );
+	CHECK( !state.msdfBytes && !state.materialBytes && !state.materialWorldCount );
 	RenderSubmission_Reset( &state );
 	return 0;
 }

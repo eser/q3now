@@ -223,7 +223,7 @@ model_t	*R_GetModelByHandle( qhandle_t index ) {
 	}
 
 	mod = tr.models[index];
-
+	if ( mod->brushOwner && mod->brushOwner != tr.world ) return tr.models[0];
 	return mod;
 }
 
@@ -235,6 +235,11 @@ model_t	*R_GetModelByHandle( qhandle_t index ) {
 model_t *R_AllocModel( void ) {
 	model_t		*mod;
 
+	// Reuse descriptors retired by a sibling world while registration stays live.
+	for ( int i = 1; i < tr.numModels; ++i ) {
+		mod = tr.models[i];
+		if ( mod->type == MOD_BAD && !mod->name[0] ) return mod;
+	}
 	if ( tr.numModels >= MAX_MOD_KNOWN ) {
 		return NULL;
 	}
@@ -289,6 +294,7 @@ qhandle_t RE_RegisterModel( const char *name ) {
 	//
 	for ( hModel = 1 ; hModel < tr.numModels; hModel++ ) {
 		mod = tr.models[hModel];
+		if ( mod->brushOwner && mod->brushOwner != tr.world ) continue;
 		if ( !strcmp( mod->name, name ) ) {
 			if( mod->type == MOD_BAD ) {
 				return 0;

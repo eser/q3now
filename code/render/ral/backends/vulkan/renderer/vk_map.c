@@ -2513,7 +2513,7 @@ static void R_LoadSurfaces( const mapFile_t *bsp ) {
 R_LoadSubmodels
 =================
 */
-static void R_LoadSubmodels( const mapFile_t *bsp ) {
+static void R_LoadSubmodels( const mapFile_t *bsp, int worldIndex ) {
 	const dmodel_t *in;
 	bmodel_t	*out;
 	int			i, j, count;
@@ -2538,6 +2538,7 @@ static void R_LoadSubmodels( const mapFile_t *bsp ) {
 		}
 
 		model->type = MOD_BRUSH;
+		model->brushOwner = &s_worldDataSlots[worldIndex];
 		model->bmodel = out;
 		Com_sprintf( model->name, sizeof( model->name ), "*%d", i );
 
@@ -3526,6 +3527,15 @@ int R_ResidentWorldCount( void ) {
 
 qboolean R_UnloadWorldSlot( int worldIndex ) {
 	if ( worldIndex < 0 || worldIndex >= MAX_RENDER_WORLDS ) return qfalse;
+	// Registration outlives Level. Detach every brush before its backing
+	// storage can disappear, including a partially loaded world.
+	for ( int i = 1; i < tr.numModels; ++i ) {
+		model_t *mod = tr.models[i];
+		if ( mod->brushOwner != &s_worldDataSlots[worldIndex] ) continue;
+		memset( mod, 0, sizeof(*mod) );
+		mod->index = i;
+		mod->type = MOD_BAD;
+	}
 	if ( !R_WorldSlotResident( worldIndex ) ) return qtrue;
 #ifdef USE_VBO
 	vk_cull_unload_world( worldIndex );
@@ -3676,7 +3686,7 @@ void RE_LoadWorldMap( const mapFile_t *bsp, int worldIndex ) {
 	lightstyleData = NULL;
 	R_LoadMarksurfaces( bsp );
 	R_LoadNodesAndLeafs( bsp );
-	R_LoadSubmodels( bsp );
+	R_LoadSubmodels( bsp, worldIndex );
 	R_LoadVisibility( bsp );
 	R_LoadEntities( bsp );
 	R_ExtractStaticLights();   // r_unbakeStaticLights-gated (no-op when off → byte-identical)
@@ -4177,6 +4187,7 @@ qhandle_t R_RegisterBSP( const char *name, model_t *mod ) {
 	}
 
 	mod->type     = MOD_BRUSH;
+	mod->brushOwner = &s_worldDataSlots[R_WorldAllocationOwner()];
 	mod->bmodel   = bmodel;
 	mod->dataSize = allocSize;
 

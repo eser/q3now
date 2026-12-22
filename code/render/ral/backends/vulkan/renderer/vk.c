@@ -37791,7 +37791,7 @@ void vk_shadow_capture_iqm( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 	shadowIqmCaster_t *c;
 
 	if ( !vk.shadowMap.active ) return;
-	if ( !vertBuffer || !idxBuffer ) return;
+	if ( !vertBuffer || !idxBuffer || !boneMats ) return;
 	if ( numIndexes <= 0 || numBones <= 0 || numBones > IQM_GPU_MAX_JOINTS ) return;
 	if ( ent == NULL || ent == &tr.worldEntity ) return;
 	if ( ent->e.renderfx & ( RF_FIRST_PERSON | RF_DEPTHHACK | RF_NOSHADOW ) ) return;
@@ -38167,6 +38167,13 @@ static struct {
 	unsigned draws;
 } wired_pose;
 
+// An error can restart registration without the normal level shutdown.
+// Invalidate both pending captures and the point-light replay before FreeAll.
+void wired_vk_retire_shadow_snapshots( void ) {
+	memset( &wired_pose, 0, sizeof(wired_pose) );
+	vk_shadow_snap_release_cpu();
+}
+
 void vk_render_shadow_map( void ) {
 	memset(&wired_pose,0,sizeof(wired_pose));
 	const int numCascades = r_csm->integer ? WIRED_CSM_COUNT : 1;
@@ -38185,6 +38192,17 @@ void vk_render_shadow_map( void ) {
 	// GPU-skinned IQM casters — claim the prev-frame list the same way (counts taken,
 	// global zeroed here so an early-return frame discards its captures cleanly).
 	int iqmCasters = shadowIqmCasterCount;
+	// Reject the whole list before either shadow pass can reference a bad
+	// entry. Skipping only the upload would leave a stale bone-ring slot.
+	if ( !shadowIqmCasters || iqmCasters > shadowIqmCasterCap ) iqmCasters = 0;
+	for ( int i = 0; i < iqmCasters; ++i ) {
+		const int joints = shadowIqmCasters[i].numBones;
+		if ( joints <= 0 || joints > IQM_GPU_MAX_JOINTS ) {
+			R_LOG( rch_vk, SEV_WARN, "Invalid shadow pose at caster %d (%d joints)\n", i, joints );
+			iqmCasters = 0;
+			break;
+		}
+	}
 	if (!r_shadowModels->integer) snapVerts = snapIdx = snapSlices = iqmCasters = 0;
 	shadowMeshSnapVertCount = shadowMeshSnapIndexCount = shadowMeshSnapSliceCount = 0;
 	shadowIqmCasterCount = 0;

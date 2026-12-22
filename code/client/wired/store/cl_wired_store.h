@@ -17,6 +17,7 @@ cgame writes via staging buffer + batch syscall, client reads at render time.
 #include "../../../qcommon/wired/ui_store_types.h"	/* wuiMarker_t (WA-2a marker-list channel) */
 
 #if FEAT_WIRED_UI
+void wired_store_retire( int slot );
 
 /* ── flags bitfield ─────────────────────────────────────────────────── */
 

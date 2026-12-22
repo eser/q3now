@@ -51,6 +51,7 @@ typedef struct {
 typedef struct {
 	wiredFxRegistry_t registry;
 	wiredFxRuntime_t runtime;
+	particleClassHandle_t handles[MAX_PARTICLE_CLASSES];
 	clWiredFxParticleName_t particleNames[MAX_PARTICLE_CLASSES];
 	uint32_t particleNameCount;
 	clWiredFxShake_t shakes[CL_WIRED_FX_MAX_SHAKES];
@@ -68,7 +69,49 @@ typedef struct {
 	uint64_t unknownParticleResources;
 } clWiredFxState_t;
 
-static clWiredFxState_t s_fx;
+// During registration the frame owner is set before CG_INIT. During a
+// syscall use the executing VM, including nested compositor calls.
+static clWiredFxState_t wired_fx_apps[MAX_LOCAL_CGAME_VMS];
+static clWiredFxState_t *wired_fx_owner( void ) {
+	vm_t *vm = VM_ActiveNativeVM();
+	if ( vm ) return &wired_fx_apps[VM_CgameInstance( vm )];
+	clientApp_t *app = CL_FrameApp();
+	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i )
+		if ( app == &clientApps[i] ) return &wired_fx_apps[i];
+	return &wired_fx_apps[0];
+}
+#define s_fx (*wired_fx_owner())
+
+// Cgames number classes in weapon discovery order. Share only byte-identical
+// recipes and translate each local ID before handing it to the renderer.
+static particleClass_t wired_recipes[MAX_PARTICLE_CLASSES];
+static qboolean wired_registered[MAX_PARTICLE_CLASSES];
+
+void wired_fx_release_recipes( void ) {
+	memset( wired_registered, 0, sizeof(wired_registered) );
+}
+
+particleClassHandle_t wired_fx_handle( particleClassHandle_t local ) {
+	if ( local <= 0 || local > MAX_PARTICLE_CLASSES ) return INVALID_PARTICLE_CLASS;
+	return s_fx.handles[local-1];
+}
+
+static particleClassHandle_t wired_fx_intern( particleClassHandle_t local, const particleClass_t *recipe ) {
+	if ( local <= 0 || local > MAX_PARTICLE_CLASSES || !recipe ) return INVALID_PARTICLE_CLASS;
+	int freeIndex = -1;
+	for ( int i = 0; i < MAX_PARTICLE_CLASSES; ++i ) {
+		if ( !wired_registered[i] ) {
+			if ( freeIndex < 0 || i == local-1 ) freeIndex = i;
+		} else if ( !memcmp( recipe, &wired_recipes[i], sizeof(*recipe) ) ) {
+			return s_fx.handles[local-1] = i+1;
+		}
+	}
+	if ( freeIndex < 0 ) Com_Terminate( TERM_CLIENT_DROP, "Particle registry full" );
+	if ( re.RegisterParticleClass ) re.RegisterParticleClass( freeIndex+1, recipe );
+	wired_recipes[freeIndex] = *recipe;
+	wired_registered[freeIndex] = qtrue;
+	return s_fx.handles[local-1] = freeIndex+1;
+}
 LOG_DECLARE_CHANNEL( ch_wired_fx, "wired-fx" );
 
 static uint32_t CL_WiredFx_Hash( const char *text ) {
@@ -115,8 +158,8 @@ void CL_WiredFx_Stats_f( void ) {
 void CL_WiredFx_RegisterParticleClass( particleClassHandle_t handle,
 		const particleClass_t *particleClass, const char *name ) {
 	uint32_t i;
-	if ( !particleClass || !name || !*name || handle <= 0 ) return;
-	if ( re.RegisterParticleClass ) re.RegisterParticleClass( handle, particleClass );
+	handle = wired_fx_intern( handle, particleClass );
+	if ( !handle || !name || !*name ) return;
 	for ( i = 0u; i < s_fx.particleNameCount; ++i ) {
 		if ( !Q_stricmp( s_fx.particleNames[i].name, name ) ) {
 			s_fx.particleNames[i].handle = handle;
