@@ -119,6 +119,10 @@ def async_present_profile(log, frames):
             raise ValueError("Invalid OpenGL presentation count")
         result.update(max_swap_ms=max(swap) / 1000, max_wait_ms=max(wait) / 1000,
                       swap_gt4ms=sum(slow_swap), wait_gt4ms=sum(slow_wait))
+        # Retain the distribution across equal 200-frame windows. A burst
+        # in one window can dominate a whole run's slow swap count.
+        result.update(swap_stall_buckets=sum(n > 0 for n in slow_swap),
+                      max_swap_stalls_per_200=max(slow_swap))
     cpu = re.findall(r"frame trace \(200f\): bucket=\d+ count=200 valid=200 "
                      r"cpu_work_total=(\d+)us scr_end_total=(\d+)us", log)
     if cpu:

@@ -33,13 +33,23 @@ class PassProfileTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 async_present_profile(log, 400)
 
+    def test_swap_stall_distribution(self):
+        row = ("opengl async present v1: frames=200 swap_us=50000 wait_us=6000 "
+               "max_swap_us={} max_wait_us=3600 swap_gt4ms={} wait_gt4ms=0\n")
+        burst = async_present_profile(row.format(5100, 2) + row.format(3900, 0), 400)
+        spread = async_present_profile(row.format(5100, 1) * 2, 400)
+        self.assertEqual(burst["swap_gt4ms"], spread["swap_gt4ms"])
+        self.assertEqual((burst["swap_stall_buckets"], burst["max_swap_stalls_per_200"]), (1, 2))
+        self.assertEqual((spread["swap_stall_buckets"], spread["max_swap_stalls_per_200"]), (2, 1))
+
     def test_async_present_peaks(self):
         row = "opengl async present v1: frames=200 swap_us=50000 wait_us=6000"
         a = row + " max_swap_us=5100 max_wait_us=3600 swap_gt4ms=2 wait_gt4ms=0\n"
         b = row + " max_swap_us=4500 max_wait_us=4090 swap_gt4ms=1 wait_gt4ms=1\n"
         self.assertEqual(async_present_profile(a + b, 400),
                          dict(frames=400, swap_ms=0.25, wait_ms=0.03, max_swap_ms=5.1,
-                              max_wait_ms=4.09, swap_gt4ms=3, wait_gt4ms=1))
+                              max_wait_ms=4.09, swap_gt4ms=3, wait_gt4ms=1,
+                              swap_stall_buckets=2, max_swap_stalls_per_200=2))
         for log in (a + row, a + b.replace("swap_gt4ms=1", "swap_gt4ms=201")):
             with self.assertRaises(ValueError):
                 async_present_profile(log, 400)
