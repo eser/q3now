@@ -188,11 +188,7 @@ struct wired_gl_world_dispatch {
 	motionVertex_t motion[4096];
 };
 
-typedef struct wired_gl_geometry {
-	glName_t vertexBuffer;
-	glName_t indexBuffer;
-	glName_t vao;
-} transientGeometry_t;
+typedef wired_gl_geometry_t transientGeometry_t;
 
 typedef struct {
 	float viewOriginDrawSpace[4];
@@ -1430,7 +1426,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	const renderUiPrimitive_t *ui = NULL;
 	uint32_t polygonCommandCount = 0u, polyVertexCount = 0u, lightCount = 0u;
 	uint32_t entityCount = 0u, uiCount = 0u;
-	transientGeometry_t uiGeometry = { 0 }, entitiesGeometry = { 0 }, motionGeometry = { 0 };
+	wired_gl_streams_t localStreams = { 0 };
 	glName_t buffers[6] = { 0u }, vaos[3] = { 0u };
 	glName_t uniformBuffer = 0u, materialUniformBuffer = 0u;
 	productDrawUniforms_t uniforms = { 0 };
@@ -1480,8 +1476,9 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			|| plan->frontendFrameDigest != submission->frameDigest
 			|| !frontend->frameSealed || frontend->frameOpen
 			|| !wired_gl_world_dispatch( core, &gl ) ) return qfalse;
-	gl.entities = &entitiesGeometry;
-	gl.motion = &motionGeometry;
+	wired_gl_streams_t *streams = info->streams ? info->streams : &localStreams;
+	gl.entities = &streams->entities;
+	gl.motion = &streams->motion;
 	if ( distant && ( !RenderSubmission_DistantWorldSubmissionExact(
 			distant, distant ) || distant->backendType != RAL_BACKEND_OPENGL
 			|| distant->frameGeneration != info->generation ) ) return qfalse;
@@ -1827,11 +1824,14 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	gl.Viewport( 0, 0, (glSize_t)info->outputWidth,
 		(glSize_t)info->outputHeight );
 	gl.FrontFace( RAL_OPENGL_WORLD_FRONT_FACE );
-	gl.ClearColor( 0.015f, 0.02f, 0.03f, 1.0f );
 	/* Clear owns its write state; the preceding frame may end in UI/alpha. */
 	gl.DepthMask( 1u );
-	gl.Clear( GL_COLOR_BUFFER_BIT_VALUE | GL_DEPTH_BUFFER_BIT_VALUE );
 	if ( info->coverageActive ) {
+		/* A broadcast color clear would also fill the motion mask just
+		 * before its own clear. Address the two attachments separately. */
+		static const float sceneColor[4] = { 0.015f, 0.02f, 0.03f, 1.0f };
+		gl.Clear( GL_DEPTH_BUFFER_BIT_VALUE );
+		gl.ClearBufferfv( GL_COLOR_VALUE, 0, sceneColor );
 		/* TAA history trust starts at 1; draws reduce it through their own blend factors (REVERSE_SUBTRACT on this attachment). */
 		static const float fullTrust[4] = { 1.0f, RAL_OPENGL_WORLD_CAMERA_MOTION, RAL_OPENGL_WORLD_CAMERA_MOTION,
 			RAL_OPENGL_WORLD_CAMERA_MOTION };
@@ -1841,6 +1841,9 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		gl.ClearBufferfv( GL_COLOR_VALUE, 1, fullTrust );
 		gl.ColorMaski( 1u, 1u, 0u, 0u, 0u );
 		gl.BlendEquationi( 1u, GL_FUNC_REVERSE_SUBTRACT_VALUE );
+	} else {
+		gl.ClearColor( 0.015f, 0.02f, 0.03f, 1.0f );
+		gl.Clear( GL_COLOR_BUFFER_BIT_VALUE | GL_DEPTH_BUFFER_BIT_VALUE );
 	}
 	gl.Enable( GL_DEPTH_TEST_VALUE );
 	gl.DepthFunc( GL_LEQUAL_VALUE );
@@ -2155,7 +2158,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 			info->atmosphereBufferName );
 	}
 	if ( uiCount ) {
-		if ( !wired_gl_upload_ui( &gl, ui, uiCount, &uiGeometry ) ) goto cleanup;
+		if ( !wired_gl_upload_ui( &gl, ui, uiCount, &streams->ui ) ) goto cleanup;
 		gl.Disable( GL_DEPTH_TEST_VALUE );
 		uniforms.viewOriginDrawSpace[3] = 1.0f;
 		memset( uniforms.atmosphereFroxelGrid, 0,
@@ -2193,7 +2196,7 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 		}
 		if ( i == uiCount ) break;
 		if ( !i || (preview && i == world.uiPrimitiveInsertionIndex) )
-			gl.BindVertexArray( uiGeometry.vao );
+			gl.BindVertexArray( streams->ui.vao );
 		if ( ui[i].material == WIRED_UI_BACKDROP_MATERIAL ) {
 			/* gamma.vert and menubg.frag use Vulkan's top-left viewport.
 			 * The next ordinary UI draw rewrites the product draw block. */
@@ -2318,9 +2321,11 @@ cleanup:
 	if ( gl.Disable ) gl.Disable( GL_CULL_FACE_VALUE );
 	/* Leave the attachment-1 colour mask open: it is global state, and the next pass clears through it. */
 	if ( info->coverageActive && gl.ColorMaski ) gl.ColorMaski( 1u, 1u, 1u, 1u, 1u );
-	TransientDestroy( &gl, &uiGeometry );
-	TransientDestroy( &gl, &entitiesGeometry );
-	TransientDestroy( &gl, &motionGeometry );
+	if ( !info->streams || !ok ) {
+		TransientDestroy( &gl, &streams->ui );
+		TransientDestroy( &gl, &streams->entities );
+		TransientDestroy( &gl, &streams->motion );
+	}
 	if ( modelView.passes != localPasses ) free( modelView.passes );
 	if ( entityMotionStates != localMotion ) free( entityMotionStates );
 	if ( materialUniformBuffer ) gl.DeleteBuffers( 1, &materialUniformBuffer );

@@ -414,6 +414,7 @@ struct ralOpenGlProduct_s {
 	float tonemapExposure;
 	ralOptics_t optics;
 	glName_t bloomPrograms[WIRED_BLOOM_PROGRAMS], bloomTextures[WIRED_BLOOM_TARGETS];
+	wired_gl_streams_t streams;
 	glName_t bloomFramebuffer, bloomParams;
 	unsigned bloomWidth, bloomHeight;
 	qboolean exposureHistoryValid;
@@ -1468,6 +1469,13 @@ void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 	RalOpenGl_AaDestroy( product->aa );
 	product->aa = NULL;
 	if ( product->skyCaptureFramebuffer ) product->gl.DeleteFramebuffers(1,&product->skyCaptureFramebuffer);
+	const wired_gl_geometry_t *streams[] = { &product->streams.ui, &product->streams.entities, &product->streams.motion };
+	for ( unsigned i = 0; i < ARRAY_LEN( streams ); ++i ) {
+		const wired_gl_geometry_t *g = streams[i];
+		const glName_t buffers[] = { g->vertexBuffer, g->indexBuffer };
+		if ( g->vao ) product->gl.DeleteVertexArrays( 1, &g->vao );
+		if ( buffers[0] || buffers[1] ) product->gl.DeleteBuffers( 2, buffers );
+	}
 	if ( product->skyCaptureVao ) product->gl.DeleteVertexArrays(1,&product->skyCaptureVao);
 	product->gl.DeleteBuffers(3,product->skyCaptureBuffers);
 	if ( product->hdrFramebuffer ) product->gl.DeleteFramebuffers( 1, &product->hdrFramebuffer );
@@ -1828,10 +1836,11 @@ static qboolean EncodeBloom( ralOpenGlProduct_t *p, const wiredFlashBloom_t *fla
 		}
 		gl->NamedFramebufferTexture(p->bloomFramebuffer,GL_COLOR_ATTACHMENT0_VALUE,*dst,0);
 		gl->Viewport(0,0,b->width,b->height);
-		gl->UseProgram(*program);
+		if ( !i || chain.passes[i-1].program != b->program ) gl->UseProgram(*program);
 		gl->BindTextureUnit(0,b->input == WIRED_BLOOM_SOURCE ? *scene : p->bloomTextures[b->input]);
-		gl->BindTextureUnit(1,b->extra == WIRED_BLOOM_SOURCE ? *scene : p->bloomTextures[b->extra]);
-		gl->BindTextureUnit(2,*scene);
+		if ( b->program == WIRED_UP || b->program == WIRED_COMPOSITE )
+			gl->BindTextureUnit(1,p->bloomTextures[b->extra]);
+		if ( b->program == WIRED_COMPOSITE ) gl->BindTextureUnit(2,*scene);
 		gl->DrawArrays(GL_TRIANGLE_STRIP_VALUE,0,4);
 	}
 	*scene = p->bloomTextures[0];
@@ -3718,6 +3727,7 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 	}
 	memset( &lower, 0, sizeof( lower ) );
 	lower.generation		   = frameGeneration;
+	lower.streams = &product->streams;
 	lower.programName		   = product->program;
 	lower.skyProgramName = product->skyMaterialProgram;
 	lower.cloudProgramName = product->cloudProgram;

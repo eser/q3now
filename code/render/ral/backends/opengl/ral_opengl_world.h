@@ -18,8 +18,18 @@ extern "C" {
 /* Effect-mask gba value that selects the camera motion (no object offset): half-float max, far outside any per-frame offset. */
 #define RAL_OPENGL_WORLD_CAMERA_MOTION 65504.0f
 
+/* Context-owned names only. Every submission replaces the buffer stores. */
+typedef struct wired_gl_geometry {
+	uint32_t vertexBuffer, indexBuffer, vao;
+} wired_gl_geometry_t;
+
+typedef struct {
+	wired_gl_geometry_t ui, entities, motion;
+} wired_gl_streams_t;
+
 typedef struct {
 	uint64_t generation;
+	wired_gl_streams_t *streams;
 	uint32_t programName;
 	uint32_t skyProgramName, cloudProgramName, backdropProgramName;
 	uint32_t outputWidth;
