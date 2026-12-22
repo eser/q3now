@@ -12,12 +12,19 @@ this script, e.g. for run.log and tid 1234:
     python tests/frame-hitches.py run.log
 
 Use the matching trace from the same run. A missing sidecar leaves scheduler
-timings unknown. The worker's swap overlaps the main thread's join.
+timings unknown. peak_second counts all logged slow swap starts in the
+densest half-open second per worker, including those outside the top 32.
+The worker's swap overlaps the main thread's join.
 last_present_complete_to_ready_us measures the gap from the last completed
 DxgKrnl present packet submitted by the worker during or before the stall
 to ReadyThread, counting only completions during the longest deschedule.
 present_completion_interval_ms spans the previous two observed worker packet
-completions up to that wake. These timings do not measure display latency
+completions up to that wake. On supported 64-bit GPUView traces,
+other_dma_overlap_ms measures the largest overlap with one non-preempted
+DMA packet from another process on the same adapter and node as the latest
+worker present. Only packets ending in that wait by the matched completion
+qualify. Context metadata, DMA events and scheduler coverage are required.
+These timings do not measure display latency
 or establish causality. Missing evidence stays null.
 """
 import argparse

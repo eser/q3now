@@ -32,8 +32,30 @@ class Evidence(unittest.TestCase):
             self.assertEqual(row['scheduler']['last_present_complete_to_ready_us'], 200)
             self.assertEqual(row['scheduler']['present_completion_interval_ms'], 1.9)
             self.assertEqual(row['scheduler']['off_cpu_ms'], 4)
+            self.assertIsNone(row['scheduler']['other_dma_overlap_ms'])
+            sidecar.write_text(sidecar.read_text().replace('qpc,event', 'qpc,event,start_qpc')
+                               + '137,other_dma,100\n135,other_dma,120\n139,other_dma,90\n')
+            row = swap_stalls(text, log)[7]['slowest'][0]
+            self.assertEqual(row['scheduler']['other_dma_overlap_ms'], 2.7)
+            with sidecar.open('a') as f:
+                f.write('130,other_dma,140\n')
+            with self.assertRaisesRegex(ValueError, 'Invalid DMA'):
+                swap_stalls(text, log)
             with self.assertRaises(ValueError):
                 swap_stalls(text.replace('hz=10000', 'hz=0'), log)
+
+    def test_swap_burst_before_truncation(self):
+        from lib.frame_hitches import swap_stalls
+        def swap(t, duration):
+            return (f'opengl swap stall v1: tid=7 start_qpc={t} end_qpc={t+duration} '
+                    'hz=1000 join_ticks=3')
+        lines = [swap(t, 5) for t in (10, 500, 999, 1010)]
+        lines.extend(swap(3000+i*2000, 10) for i in range(32))
+        with tempfile.TemporaryDirectory() as folder:
+            worker = swap_stalls('\n'.join(reversed(lines)), Path(folder)/'log')[7]
+            self.assertEqual(len(worker['slowest']), 32)
+            self.assertEqual(worker['peak_second'], dict(qpc_start=10, count=3,
+                                                         join_ms=9, max_swap_ms=5))
 
     def test_aim_fire_replay(self):
         actions = list(aim_fire_schedule())

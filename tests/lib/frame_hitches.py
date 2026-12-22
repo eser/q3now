@@ -52,8 +52,19 @@ def attach_scheduler(hitches, path, hz):
     """Intersect observed switch-out/in spans with each incident. Unknown stays null."""
     import csv
     from bisect import bisect_right
+    events, dma = [], []
     with path.open(newline='') as f:
-        events = sorted((int(r['qpc']), r['event']) for r in csv.DictReader(f))
+        for row in csv.DictReader(f):
+            tick = int(row['qpc'])
+            if row['event'] == 'other_dma':
+                start = int(row['start_qpc'])
+                if start >= tick:
+                    raise ValueError('Invalid DMA interval')
+                dma.append((tick, start))
+            else:
+                events.append((tick, row['event']))
+    events.sort()
+    dma.sort()
     completed = [tick for tick, kind in events if kind == 'present_complete']
     events = [(tick, kind) for tick, kind in events if kind != 'present_complete']
     if not any(kind == 'in' for _, kind in events):
@@ -74,7 +85,7 @@ def attach_scheduler(hitches, path, hz):
             event['scheduler'] = None
             continue
         off, runnable = 0, None
-        longest, gap, interval = 0, None, None
+        longest, gap, interval, shared = 0, None, None, None
         for left, ready, right in spans:
             overlap = min(b, right) - max(a, left)
             if overlap > 0:
@@ -82,11 +93,19 @@ def attach_scheduler(hitches, path, hz):
                 # Correlate only the longest deschedule. A nearby packet
                 # completion is timing evidence, not proof of a dependency.
                 if overlap > longest:
-                    longest, gap, interval = overlap, None, None
+                    longest, gap, interval, shared = overlap, None, None, None
                     if ready is not None and a <= ready < b:
                         i = bisect_right(completed, ready)
                         if i and completed[i-1] >= max(a, left):
                             gap = (ready - completed[i-1])*1e6/hz
+                            # Longest single foreign DMA packet ending during
+                            # this wait, before our present completed. Clip
+                            # at switch-out and never sum concurrent packets.
+                            first = max(a, left)
+                            j = bisect_right(dma, (first, first))
+                            k = bisect_right(dma, (completed[i-1], completed[i-1]))
+                            shared = max(((end - max(first, start))*1000/hz
+                                          for end, start in dma[j:k]), default=None)
                             if i >= 2:
                                 interval = (completed[i-1] - completed[i-2])*1000/hz
                 if ready is not None:
@@ -98,6 +117,7 @@ def attach_scheduler(hitches, path, hz):
         if 'swap_ms' in event:
             event['scheduler']['last_present_complete_to_ready_us'] = gap
             event['scheduler']['present_completion_interval_ms'] = interval
+            event['scheduler']['other_dma_overlap_ms'] = shared
 
 
 def swap_stalls(text, log):
@@ -116,6 +136,19 @@ def swap_stalls(text, log):
     for tid, worker in workers.items():
         rows = worker['slowest']
         worker['count'] = len(rows)
+        # Find the densest one-second window before trimming the long tail.
+        # A burst of moderately slow swaps can miss the top 32 entirely.
+        rows.sort(key=lambda r: r['qpc_start'])
+        first = peak = start = 0
+        for i, row in enumerate(rows):
+            while row['qpc_start'] - rows[first]['qpc_start'] >= worker['qpc_hz']:
+                first += 1
+            if i - first + 1 > peak:
+                peak, start = i - first + 1, first
+        burst = rows[start:start+peak]
+        worker['peak_second'] = dict(qpc_start=burst[0]['qpc_start'], count=peak,
+                                     join_ms=sum(r['join_ms'] for r in burst),
+                                     max_swap_ms=max(r['swap_ms'] for r in burst))
         rows.sort(key=lambda r: -r['swap_ms'])
         del rows[32:]
         csv = log.with_suffix(f'.swap-{tid}.csv')
