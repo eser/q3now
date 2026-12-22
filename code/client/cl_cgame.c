@@ -117,6 +117,28 @@ qboolean CL_AnyViewportAppRenderable( void ) {
 }
 
 
+// The integrated app retains the console/config spelling. Other apps
+// resolve preferences before connection-local variables, including on reads
+// where the cgame syscall does not carry the registration flags.
+static qboolean wired_cvar_visible( const clientApp_t *app, const cvar_t *cv ) {
+	return !cv || !cv->ownerScopeId || cv->ownerScopeId == app->preferenceScope ||
+		cv->ownerScopeId == app->contentScopeId;
+}
+
+static const char *wired_peer_cvar( clientApp_t *app, const char *name,
+		char *key, size_t size, qboolean preference ) {
+	if ( !app->viewClient || !name ) return name;
+	if ( strlen( name ) + 24 >= size ) Com_Terminate( TERM_CLIENT_DROP, "Peer cvar name too long" );
+	Com_sprintf( key, size, "view_%u_%s", (unsigned)app->preferenceScope, name );
+	cvar_t *local = Cvar_FindVarPublic( key );
+	if ( local && local->ownerScopeId == app->preferenceScope ) return key;
+	cvar_t *cv = Cvar_FindVarPublic( name );
+	if ( cv && !cv->ownerScopeId && !( cv->flags & ( CVAR_USER_CREATED | CVAR_CMDLINE_CREATED | CVAR_VM_CREATED ) ) )
+		return name;
+	if ( !preference ) Com_sprintf( key, size, "view_%u_%s", (unsigned)app->contentScopeId, name );
+	return key;
+}
+
 /*
 ====================
 CL_ViewportProviderId
@@ -131,18 +153,6 @@ resolve; slot i>0 gets "<id>#<i>". Returns the bare id pointer for slot 0, or
 through this with the same slot so the two stay symmetric.
 ====================
 */
-// A local peer must never adopt another connection's VM cvar. Engine-owned
-// controls retain their public names. Private copies retire with the mount.
-static const char *wired_peer_cvar( clientApp_t *app, const char *name, char *key, size_t size ) {
-	if ( !app->viewClient || !name ) return name;
-	cvar_t *cv = Cvar_FindVarPublic( name );
-	if ( cv && !cv->ownerScopeId && !( cv->flags & ( CVAR_USER_CREATED | CVAR_CMDLINE_CREATED ) ) )
-		return name;
-	if ( strlen( name ) + 24 >= size ) Com_Terminate( TERM_CLIENT_DROP, "Peer cvar name too long" );
-	Com_sprintf( key, size, "view_%u_%s", (unsigned)app->contentScopeId, name );
-	return key;
-}
-
 static const char *CL_ViewportProviderId( const char *id, int slot, char *buf, int bufSize ) {
 	if ( slot <= 0 )
 		return id;   /* bare id verbatim — the focused app's lookups resolve this */
@@ -1551,11 +1561,12 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		CL_UnmarshalCgame( &cl_desc_CG_CVAR_REGISTER, args, t );
 		CL_TYPED_PARITY( CG_CVAR_REGISTER, args, t );
 		char key[MAX_STRING_CHARS];
-		const char *name = wired_peer_cvar( app, t[1].p, key, sizeof( key ) );
 		int flags = (int)t[3].i;
+		qboolean preference = (flags & CVAR_ARCHIVE) && !(flags & (CVAR_SERVERINFO | CVAR_SYSTEMINFO | CVAR_ROM));
+		const char *name = wired_peer_cvar( app, t[1].p, key, sizeof( key ), preference );
 		if ( name == key ) flags &= ~( CVAR_ARCHIVE | CVAR_USERINFO | CVAR_SERVERINFO | CVAR_SYSTEMINFO );
 		if ( app->contentScopeId != FS_MOUNT_SCOPE_GLOBAL ) {
-			Cvar_VM_RegisterScoped( (cvarScopeId_t)app->contentScopeId,
+			Cvar_VM_RegisterScoped( preference ? app->preferenceScope : (cvarScopeId_t)app->contentScopeId,
 				t[0].p, name, t[2].p, flags,
 				VM_ActiveNativeVM()->privateFlag );
 		} else {
@@ -1568,7 +1579,9 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_CVAR_UPDATE, args, t );
 		CL_TYPED_PARITY( CG_CVAR_UPDATE, args, t );
-		Cvar_Update( t[0].p, VM_ActiveNativeVM()->privateFlag );
+		clientApp_t *app = CL_AppForActiveCgame();
+		if ( wired_cvar_accessible( t[0].p, app->preferenceScope, app->contentScopeId ) )
+			Cvar_Update( t[0].p, VM_ActiveNativeVM()->privateFlag );
 		return 0;
 	}
 	case CG_CVAR_SET: {
@@ -1577,11 +1590,10 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		CL_TYPED_PARITY( CG_CVAR_SET, args, t );
 		char key[MAX_STRING_CHARS];
 		clientApp_t *app = CL_AppForActiveCgame();
-		const char *name = wired_peer_cvar( app, t[0].p, key, sizeof( key ) );
-		if ( app->viewClient ) {
-			cvar_t *cv = Cvar_FindVarPublic( name );
-			if ( !cv || cv->ownerScopeId != app->contentScopeId ) return 0;
-		}
+		const char *name = wired_peer_cvar( app, t[0].p, key, sizeof( key ), qfalse );
+		cvar_t *cv = Cvar_FindVarPublic( name );
+		if ( !wired_cvar_visible( app, cv ) ) return 0;
+		if ( app->viewClient && ( !cv || !cv->ownerScopeId ) ) return 0;
 		Cvar_SetSafe( name, t[1].p );
 		return 0;
 	}
@@ -1592,8 +1604,13 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		CL_UnmarshalCgame( &cl_desc_CG_CVAR_VARIABLESTRINGBUFFER, args, t );
 		CL_TYPED_PARITY( CG_CVAR_VARIABLESTRINGBUFFER, args, t );
 		char key[MAX_STRING_CHARS];
-		Cvar_VariableStringBufferSafe( wired_peer_cvar( CL_AppForActiveCgame(), t[0].p, key, sizeof( key ) ),
-			t[1].p, (int)t[2].i, CVAR_PRIVATE );
+		clientApp_t *app = CL_AppForActiveCgame();
+		const char *name = wired_peer_cvar( app, t[0].p, key, sizeof( key ), qfalse );
+		if ( !wired_cvar_visible( app, Cvar_FindVarPublic( name ) ) ) {
+			if ( t[2].i > 0 ) ((char *)t[1].p)[0] = 0;
+			return 0;
+		}
+		Cvar_VariableStringBufferSafe( name, t[1].p, (int)t[2].i, CVAR_PRIVATE );
 		return 0;
 	}
 	case CG_L10N_GET: {
@@ -1677,7 +1694,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		CL_AddCgameCommand( VMA(1) );
 		return 0;
 	case CG_REMOVECOMMAND:
-		if ( !CL_AppForActiveCgame()->viewClient ) Cmd_RemoveCommandSafe( VMA(1) );
+		wired_remove_cgame_command( VMA(1), VM_ActiveNativeVM() );
 		return 0;
 	case CG_SENDCLIENTCOMMAND: {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
@@ -2373,7 +2390,9 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 		vmTypedArg_t t[ VM_MAX_TYPED_ARGS ];
 		CL_UnmarshalCgame( &cl_desc_CG_CVAR_SETDESCRIPTION, args, t );
 		CL_TYPED_PARITY( CG_CVAR_SETDESCRIPTION, args, t );
-		if ( !CL_AppForActiveCgame()->viewClient ) Cvar_SetDescription2( (const char*)t[0].p, (const char*)t[1].p );
+		clientApp_t *app = CL_AppForActiveCgame();
+		if ( !app->viewClient && wired_cvar_visible( app, Cvar_FindVarPublic( t[0].p ) ) )
+			Cvar_SetDescription2( t[0].p, t[1].p );
 		return 0;
 	}
 
@@ -2872,11 +2891,11 @@ See if the current console command is claimed by the cgame
 qboolean CL_GameCommand( void ) {
 	qboolean bRes;
 
-	if ( !clientActiveApp->cgvm ) {
+	if ( !wired_input_app()->cgvm ) {
 		return qfalse;
 	}
 
-	bRes = (qboolean)VM_Call( clientActiveApp->cgvm, 0, CG_CONSOLE_COMMAND );
+	bRes = (qboolean)VM_Call( wired_input_app()->cgvm, 0, CG_CONSOLE_COMMAND );
 
 	Cbuf_NestedReset();
 

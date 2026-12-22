@@ -634,6 +634,8 @@ void Cvar_RegisterTable( const cvarDesc_t *table, int count, cvar_t **handles );
 // batch registration from a descriptor table; handles[i] receives Cvar_Register(&table[i]).
 // handles may be NULL if the caller does not need the individual pointers.
 
+qboolean wired_cvar_accessible( const vmCvar_t *handle, cvarScopeId_t preferences, cvarScopeId_t connection );
+void wired_remove_cgame_command( const char *name, const void *owner );
 void	Cvar_Update( vmCvar_t *vmCvar, int privateFlag );
 // updates an interpreted modules' version of a cvar
 

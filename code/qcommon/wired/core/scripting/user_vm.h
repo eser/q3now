@@ -5,7 +5,7 @@
 ===========================================================================
 user_vm.h — Untrusted Lua User VM (wired engine scripting layer)
 
-Sandbox for rcon scripts, bot AI, and future mod code.  One shared
+Application states are private. RCON scripts and bot AI use a shared
 lua_State with a configurable allocator cap and a per-call coroutine
 instruction limit.  System VM (wired_scripting.c) remains engine-trusted
 with full access.
@@ -27,6 +27,11 @@ typedef struct lua_State lua_State;
 void UserVM_Init     ( void );
 void UserVM_PostInit ( void );   /* fires all queued binding registrars */
 void UserVM_Shutdown ( void );
+
+/* Application states are created on first script load, never on lookup. */
+qboolean wired_app_lua_run( lua_State **state, const char *command,
+        const char *text, char *out, size_t size );
+void wired_app_lua_close( lua_State **state );
 
 /* ---- VM access ------------------------------------------------------- */
 

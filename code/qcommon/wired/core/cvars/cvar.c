@@ -2581,6 +2581,12 @@ Cvar_Update
 updates an interpreted modules' version of a cvar
 =====================
 */
+qboolean wired_cvar_accessible( const vmCvar_t *handle, cvarScopeId_t preferences, cvarScopeId_t connection ) {
+	if ( !handle || (unsigned)handle->handle >= MAX_CVARS ) return qfalse;
+	cvarScopeId_t owner = cvar_indexes[handle->handle].ownerScopeId;
+	return owner == CVAR_SCOPE_GLOBAL || owner == preferences || owner == connection;
+}
+
 void Cvar_Update( vmCvar_t *vmCvar, int privateFlag ) {
 	size_t	len;
 	cvar_t	*cv = NULL;

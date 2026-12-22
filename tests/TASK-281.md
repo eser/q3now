@@ -348,6 +348,43 @@ before replacing the target instance. Preserve the prior context on failure.
 
 Today peer cgame file handles check owner slot, secondary writes and host
 console injection are blocked, and peer mod cvars follow the connection.
-Lua and operator fs_game restart remain process-wide. The prototype does
+The legacy system Lua state and operator fs_game restart remain process-wide. The prototype does
 not provide a sandbox for untrusted mods or simultaneous distinct fs_game
 roots. OpenGL and WebGPU multi-view output has not been validated.
+
+
+### TASK-281.8.1 · Application identity and private services
+
+Each client slot gets a new generation on creation. Keep a
+`wired_app_token(app, qfalse)` for application work or use `qtrue` to bind
+work to the current connection too. On the client thread, dispatch with
+`wired_app_call`. A disconnected session or recycled slot rejects its old
+token before Lua lookup. The application token survives reconnect.
+
+The first `app_eval` creates a Lua state for the focused application.
+The following console commands exercise its private globals and command table.
+
+```cfg
+app_eval "label='host' preferences.color=11 commands.read=function(arg) return label..':'..preferences.color..arg end"
+app_call read first
+```
+
+Focus the other instance and register the same names with different values.
+The first instance still returns `host:11first` when focused again. Bot,
+RCON and existing system UI scripts keep their original VM. Application
+scripts have a limited library set and an instruction hook. This is logical
+state isolation within a trusted process.
+
+Cgame commands belong to their registering VM. Eligible archived cgame
+preferences live until application teardown. Connection variables retire
+on disconnect. The integrated client keeps its public config names and
+peers use private in-memory keys. Private on-disk profiles follow in 281.8.2.
+
+The hidden `instances` scenario in `tests/client-app-memory-check.sh` uses
+the instrumented client from `tests/mac_probe_build.py` with WIRED_TEST_VIEWS=1.
+Metal and Vulkan passed all five checkpoints on macOS with two arena1
+instances. The same Lua command returned `host:11first`, `peer:22second`
+and `host:11final`. The probe checked separate cg_zoomfov values, command
+removal, Lua error and instruction-limit recovery, slot reuse and reconnect.
+Both backends also passed views, views-trap, views-leave, views-drop and
+views-demo. Metal multi-view performance remains tracked in TASK-281.10.1.

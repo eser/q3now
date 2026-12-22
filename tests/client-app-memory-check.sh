@@ -118,6 +118,42 @@ timeout=90
 port=0
 scenario="${2:-memory}"
 case "$scenario" in
+instances)
+    cat >"$home/base/appcheck.cfg" <<'CFG'
+set attract_enabled 0
+set sv_maxclients 8
+map arena1
+waitForMap
+wait 20
+spawn_view_client
+wait 70
+test_instance 1
+app_eval "label='host' preferences.color=11 commands.read=function(arg) return label..':'..preferences.color..arg end"
+app_call read first
+focus_view_client 1
+app_eval "assert(label==nil and commands.read==nil and preferences.color==nil) label='peer' preferences.color=22 commands.read=function(arg) return label..':'..preferences.color..arg end"
+app_call read second
+test_instance 2
+close_view_client
+wait 10
+test_instance 3
+spawn_view_client
+wait 70
+focus_view_client 1
+app_eval "assert(label==nil and preferences.color==nil) commands.read=function(arg) return 'new'..arg end"
+test_instance 4
+close_view_client
+wait 10
+disconnect
+wait 15
+map arena1
+waitForMap
+wait 20
+test_instance 5
+app_call read final
+quit
+CFG
+    ;;
 views-demo)
     cat >"$home/base/appcheck.cfg" <<'CFG'
 set attract_enabled 0
@@ -270,6 +306,18 @@ WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 "$here/run-with-timeout.py"
 # /map after disconnect must establish a second in-process connection.
 if [[ $scenario == memory ]]; then
     analyze "$home/qconsole.jsonl"
+elif [[ $scenario == instances ]]; then
+    python3 - "$root/stdout" <<'PY'
+import re, sys
+from pathlib import Path
+log = Path(sys.argv[1]).read_text(errors="replace")
+phases = re.findall(r"INSTANCE passed (\d+)", log)
+results = re.findall(r"app\[(\d+)\] (\w+:\w+)", log)
+if (phases != list("12345") or results != [("0","host:11first"), ("1","peer:22second"), ("0","host:11final")]
+        or "WiredCore/Scripting: shutdown" not in log or re.search(r"Wired crash|\[(ERROR|FATAL)\]",log)):
+    sys.exit(f"instance isolation failed {phases=} {results=}")
+print("Instance isolation passed", phases, results)
+PY
 elif [[ $scenario == views* ]]; then
     python3 "$here/client-view-check.py" "$root" "$scenario"
 else

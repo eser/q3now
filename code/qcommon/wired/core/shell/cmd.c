@@ -947,8 +947,15 @@ Cmd_AddCommand
 ============
 */
 static void Cmd_AddCommandInternal( const char *cmd_name, xcommand_t function, qboolean cgame, const void *owner ) {
-	// fail if the command already exists
-	if ( Cmd_FindCommand( cmd_name ) )
+	// Cgame completion entries may have the same spelling in different
+	// VMs. Never shadow an engine command or duplicate an owner's entry.
+	const cmd_function_t *existing = Cmd_FindCommand( cmd_name );
+	if ( existing && cgame && owner && existing->cgame ) {
+		for ( const cmd_function_t *it = existing; it; it = it->next )
+			if ( it->owner == owner && !Q_stricmp( it->name, cmd_name ) ) return;
+		existing = NULL;
+	}
+	if ( existing )
 	{
 		// allow completion-only commands to be silently doubled
 		if ( function != NULL )
@@ -1071,7 +1078,7 @@ be torn down without disturbing another app's. A NULL owner matches NOTHING
 (engine commands carry a NULL owner and must never be swept here).
 ============
 */
-void Cmd_RemoveCgameCommandsByOwner( const void *owner )
+static void wired_remove_owned_commands( const void *owner, const char *name )
 {
 	cmd_function_t **back = &cmd_functions;
 
@@ -1080,7 +1087,7 @@ void Cmd_RemoveCgameCommandsByOwner( const void *owner )
 		if ( cmd == NULL ) {
 			return;
 		}
-		if ( !( cmd->cgame && cmd->owner == owner ) ) {
+		if ( !cmd->cgame || cmd->owner != owner || ( name && Q_stricmp( cmd->name, name ) ) ) {
 			back = &cmd->next;
 			continue;
 		}
@@ -1093,16 +1100,19 @@ void Cmd_RemoveCgameCommandsByOwner( const void *owner )
 }
 
 
-/*
-============
-Cmd_CommandCompletion
-============
-*/
+void Cmd_RemoveCgameCommandsByOwner( const void *owner ) {
+	if ( owner ) wired_remove_owned_commands( owner, NULL );
+}
+
+void wired_remove_cgame_command( const char *name, const void *owner ) {
+	if ( owner && name ) wired_remove_owned_commands( owner, name );
+}
+
 void Cmd_CommandCompletion( void(*callback)(const char *s) ) {
 	const cmd_function_t *cmd;
 
 	for ( cmd = cmd_functions ; cmd ; cmd=cmd->next ) {
-		callback( cmd->name );
+		if ( !cmd->cgame || Cmd_FindCommand( cmd->name ) == cmd ) callback( cmd->name );
 	}
 }
 

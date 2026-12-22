@@ -5,7 +5,7 @@
 ===========================================================================
 user_vm.c — Untrusted Lua User VM
 
-Single lua_State shared by bot AI, rcon scripts, and future mod code.
+Bot AI and RCON use the core state. Client applications own lazy states.
 The memory cap (user_vm_memory_mb, default 50 MB) is enforced from the
 instruction hook rather than a custom allocator — LuaJIT's own allocator is
 used, because a custom one must return addresses below 47 bits and malloc
@@ -567,4 +567,73 @@ qboolean UserVM_CallChunkNumber( int chunkRef, double *out ) {
     lua_pop( s_L, 1 );
     if ( isnum ) *out = (double) n;
     return isnum ? qtrue : qfalse;
+}
+
+/* App scripts get a distinct heap and an explicit library allowlist. Never
+ * run system or RCON registrars here. No app state is current process-wide. */
+static lua_State *wired_app_new_lua( void ) {
+    static const char *const allowed[] = {
+        "assert", "error", "ipairs", "next", "pairs", "select",
+        "tonumber", "tostring", "type", "math", "string", "table", NULL
+    };
+    lua_State *L = luaL_newstate();
+    if ( !L ) return NULL;
+    luaL_openlibs( L );
+    // Count hooks must see loops even when the engine uses LuaJIT.
+    lua_getglobal( L, "jit" );
+    if ( lua_istable( L, -1 ) ) {
+        lua_getfield( L, -1, "off" );
+        if ( lua_pcall( L, 0, 0, 0 ) ) {
+            lua_close( L );
+            return NULL;
+        }
+    }
+    lua_pop( L, 1 );
+    lua_newtable( L );
+    for ( int i = 0; allowed[i]; ++i ) {
+        lua_getglobal( L, allowed[i] );
+        lua_setfield( L, -2, allowed[i] );
+    }
+    lua_newtable( L );
+    lua_setfield( L, -2, "commands" );
+    lua_newtable( L );
+    lua_setfield( L, -2, "preferences" );
+    lua_replace( L, LUA_GLOBALSINDEX );
+    return L;
+}
+
+void wired_app_lua_close( lua_State **state ) {
+    lua_State *L = *state;
+    *state = NULL;
+    if ( L ) lua_close( L );
+}
+
+qboolean wired_app_lua_run( lua_State **state, const char *command,
+        const char *text, char *out, size_t size ) {
+    lua_State *L = state ? *state : NULL;
+    int status = 0;
+    int limit = s_insnLimitCvar ? s_insnLimitCvar->integer : 0;
+    if ( !state || !out || !size || !text ) return qfalse;
+    out[0] = 0;
+    if ( !L && !command ) *state = L = wired_app_new_lua();
+    if ( !L ) return qfalse;
+    if ( command ) {
+        lua_getglobal( L, "commands" );
+        if ( !lua_istable( L, -1 ) ) { lua_pop( L, 1 ); return qfalse; }
+        lua_getfield( L, -1, command );
+        lua_remove( L, -2 );
+        if ( !lua_isfunction( L, -1 ) ) { lua_pop( L, 1 ); return qfalse; }
+        lua_pushstring( L, text );
+    } else {
+        status = luaL_loadbufferx( L, text, strlen( text ), "app", "t" );
+    }
+    if ( !status ) {
+        lua_sethook( L, uvm_hook, LUA_MASKCOUNT, limit > 0 ? limit : DEFAULT_INSN_LIMIT );
+        status = lua_pcall( L, command ? 1 : 0, 1, 0 );
+        lua_sethook( L, NULL, 0, 0 );
+    }
+    const char *value = lua_tostring( L, -1 );
+    Q_strncpyz( out, value ? value : ( status ? "script failed" : "" ), size );
+    lua_pop( L, 1 );
+    return status ? qfalse : qtrue;
 }

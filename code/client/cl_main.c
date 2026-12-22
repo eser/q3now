@@ -4,6 +4,7 @@
 // cl_main.c  -- client main loop
 
 #include "client.h"
+#include "../qcommon/wired/core/scripting/user_vm.h"
 #if defined(__APPLE__)
 #include <time.h>
 #endif
@@ -2183,10 +2184,72 @@ void CL_MapLoading( const char *mapname ) {
 }
 
 
+static fsMountScopeId_t CL_AllocateContentScopeId( void );
+static uint64_t wired_next_generation;
+
+wired_app_token_t wired_app_token( const clientApp_t *app, qboolean connection ) {
+	wired_app_token_t token = {0};
+	if ( !app ) return token;
+	token.slot = (int)(app - clientApps);
+	token.generation = app->generation;
+	if ( connection ) {
+		token.connectionScope = app->contentScopeId;
+		token.connectionGeneration = app->connectionGeneration;
+		if ( !token.connectionScope ) token.generation = 0;
+	}
+	return token;
+}
+
+clientApp_t *wired_app_resolve( wired_app_token_t token ) {
+	if ( !token.generation || (unsigned)token.slot >= MAX_LOCAL_CGAME_VMS ) return NULL;
+	clientApp_t *app = &clientApps[token.slot];
+	if ( app->generation != token.generation ) return NULL;
+	if ( token.connectionScope && (token.connectionScope != app->contentScopeId ||
+			token.connectionGeneration != app->connectionGeneration) ) return NULL;
+	return app;
+}
+
+qboolean wired_app_call( wired_app_token_t token, const char *name,
+		const char *args, char *result, size_t size ) {
+	clientApp_t *app = wired_app_resolve( token );
+	if ( !result || !size ) return qfalse;
+	result[0] = 0;
+	if ( !app || !name || !*name ) return qfalse;
+	return wired_app_lua_run( &app->script, name, args ? args : "", result, size );
+}
+
+// Explicit namespace keeps mod commands out of the engine command table.
+static void wired_app_script_f( void ) {
+	clientApp_t *app = wired_input_app();
+	char result[MAX_STRING_CHARS] = {0};
+	qboolean ok;
+	if ( Cmd_Argc() < 2 || !app->generation ) return;
+	if ( !Q_stricmp( Cmd_Argv(0), "app_eval" ) )
+		ok = wired_app_lua_run( &app->script, NULL, Cmd_ArgsFrom(1), result, sizeof(result) );
+	else
+		ok = wired_app_call( wired_app_token( app, qfalse ), Cmd_Argv(1),
+				Cmd_ArgsFrom(2), result, sizeof(result) );
+	if ( !ok || result[0] )
+		Com_Log( ok ? SEV_INFO : SEV_WARN, LOG_CH(ch_client), "app[%d] %s\n",
+				(int)(app-clientApps), result[0] ? result : "unknown command" );
+}
+
+static void wired_destroy_app( clientApp_t *app ) {
+	app->generation = 0;
+	wired_app_lua_close( &app->script );
+	Cvar_UnsetScope( app->preferenceScope );
+	app->preferenceScope = CVAR_SCOPE_GLOBAL;
+	app->commands = NULL;
+	AppMemory_Destroy( &app->memory );
+}
+
 static void CL_InitAppMemory( clientApp_t *app, int slot ) {
 	char name[32];
 
 	if ( AppMemory_IsInitialized( &app->memory ) ) return;
+	if ( ++wired_next_generation == 0 ) ++wired_next_generation;
+	app->generation = wired_next_generation;
+	app->preferenceScope = CL_AllocateContentScopeId();
 	Com_sprintf( name, sizeof( name ), "client%d", slot );
 	AppMemory_Init( &app->memory, name, 16u * 1024u * 1024u, 128u * 1024u * 1024u );
 	app->commands = App_AllocType( &app->memory, clientCommandBuffers_t );
@@ -2620,8 +2683,7 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 		wired_window_reset();
 #endif
 		app->viewClient = qfalse;
-		app->commands = NULL;
-		AppMemory_Destroy( &app->memory );
+		wired_destroy_app( app );
 	}
 	app->disconnecting = qfalse;
 
@@ -6481,6 +6543,8 @@ void CL_Init( void ) {
 	 * The handler is currently an inert stub (spawns nothing); the transport
 	 * scaffold to drive an additional in-process client already exists. */
 	Cmd_AddCommand ("spawn_headless_client", CL_SpawnHeadlessApp_f);
+	Cmd_AddCommand ("app_eval", wired_app_script_f);
+	Cmd_AddCommand ("app_call", wired_app_script_f);
 	Cmd_AddCommand ("view_demo", CL_SpawnHeadlessApp_f);
 	Cmd_AddCommand ("spawn_view_client", CL_SpawnHeadlessApp_f);
 	Cmd_AddCommand ("close_view_client", wired_close_view_f);
@@ -6579,6 +6643,8 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	Cmd_RemoveCommand ("snd_restart");
 	Cmd_RemoveCommand ("vid_restart");
 	Cmd_RemoveCommand ("disconnect");
+	Cmd_RemoveCommand( "app_eval" );
+	Cmd_RemoveCommand( "app_call" );
 	Cmd_RemoveCommand( "pause" );
 	Cmd_RemoveCommand ("record");
 	Cmd_RemoveCommand ("demo");
@@ -6651,8 +6717,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 		if ( AppMemory_IsInitialized( &clientApps[appIndex].memory ) ) {
 			if ( clientApps[appIndex].residentCgame ) CL_ShutdownCGame( &clientApps[appIndex] );
 			else if ( clientApps[appIndex].collision ) CL_ShutdownCGameLevel( &clientApps[appIndex] );
-			clientApps[appIndex].commands = NULL;
-			AppMemory_Destroy( &clientApps[appIndex].memory );
+			wired_destroy_app( &clientApps[appIndex] );
 		}
 	}
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "-----------------------\n" );

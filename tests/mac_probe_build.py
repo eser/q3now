@@ -55,6 +55,10 @@ void wired_probe_level_retired( void ) {
         return before + marker + edit(after, call, call + '\n#include "client_live_trace_probe.h"')
     if name == "cl_main.c":
         if os.getenv("WIRED_TEST_VIEWS") == "1":
+            marker = "static void wired_app_script_f( void ) {"
+            src = edit(src, marker, '#include "client_instance_probe.h"\n' + marker)
+            marker = 'Cmd_AddCommand ("app_eval", wired_app_script_f);'
+            src = edit(src, marker, marker + '\n    Cmd_AddCommand("test_instance", wired_instance_probe);')
             timing = "CL_PROF(cgtime,  CL_SetCGameTime( clientActiveApp ));"
             src = edit(src, timing, timing + """
     {

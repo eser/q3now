@@ -440,7 +440,19 @@ typedef struct {
 	qboolean	serverCommandsIgnore[MAX_RELIABLE_COMMANDS];
 } clientCommandBuffers_t;
 
+// Copy this token into delayed work instead of a clientApp_t pointer.
+// A zero connection scope denotes work owned by the application itself.
+typedef struct {
+	int slot;
+	uint64_t generation;
+	cvarScopeId_t connectionScope;
+	uint64_t connectionGeneration;
+} wired_app_token_t;
+
 typedef struct clientApp_s {
+	uint64_t generation;
+	cvarScopeId_t preferenceScope;
+	struct lua_State *script;
 	/* Explicit game-switch/map lifetime owner.  It is independent of input
 	 * focus and VM identity, so every future clientApps[N] receives its own
 	 * App + Level pair. */
@@ -550,6 +562,10 @@ extern	clientApp_t		*clientActiveApp;
 // it from input focus. Never NULL.
 clientApp_t *CL_ActiveApp( void );
 clientApp_t *wired_input_app( void );
+wired_app_token_t wired_app_token( const clientApp_t *app, qboolean connection );
+clientApp_t *wired_app_resolve( wired_app_token_t token );
+qboolean wired_app_call( wired_app_token_t token, const char *name,
+		const char *args, char *result, size_t size );
 void wired_focus( int slot );
 void wired_clear_view_clip( void );
 void wired_finish_view_frame( void );
