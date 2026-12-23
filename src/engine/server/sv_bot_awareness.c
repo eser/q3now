@@ -4,6 +4,7 @@
 // sv_bot_awareness.c — bot peripheral awareness: WCE subscriber + per-bot sound ring
 
 #include "server.h"
+#include "wired/core/events/hearing.h"
 #include "sv_bot_awareness.h"
 LOG_DECLARE_CHANNEL( ch_server, "server" );
 
@@ -36,81 +37,7 @@ static void SV_BotAwareness_OnEvent( const wce_event_data_t *ev, void *userdata 
 
     (void)userdata;
 
-    switch ( ev->type ) {
-        case WCE_PLAYER_FOOTSTEP:
-            baseVolume = (ev->param1 == 1) ? 0.5f : 0.3f;
-            maxRange   = (ev->param1 == 1) ? 700.0f : 400.0f;
-            break;
-        case WCE_PLAYER_JUMP:
-            baseVolume = 0.4f; maxRange = 400.0f; break;
-        case WCE_PLAYER_FALL:
-            baseVolume = 0.4f + ev->param1 * 0.2f;
-            if ( baseVolume > 0.9f ) baseVolume = 0.9f;
-            maxRange = 400.0f + ev->param1 * 250.0f;
-            break;
-        case WCE_PLAYER_SWIM:
-            baseVolume = 0.2f; maxRange = 300.0f; break;
-        case WCE_PLAYER_WATER_ENTER:
-        case WCE_PLAYER_WATER_EXIT:
-            baseVolume = 0.3f; maxRange = 400.0f; break;
-        case WCE_PLAYER_WATER_SUBMERGE:
-            baseVolume = 0.2f; maxRange = 300.0f; break;
-        case WCE_PLAYER_ATTACK_PRIMARY:
-        case WCE_PLAYER_ATTACK_SECONDARY: {
-            int w = ev->param1;
-            switch ( w ) {
-                case WP_GAUNTLET:
-                    baseVolume = 0.3f; maxRange = 600.0f;   break;
-                case WP_MACHINEGUN:
-                    baseVolume = 0.6f; maxRange = 1500.0f;  break;
-                case WP_SHOTGUN:
-                    baseVolume = 0.8f; maxRange = 2000.0f;  break;
-                case WP_GRENADE_LAUNCHER:
-                    baseVolume = 0.7f; maxRange = 1800.0f;  break;
-                case WP_ROCKET_LAUNCHER:
-                    baseVolume = 0.9f; maxRange = 2200.0f;  break;
-                case WP_LIGHTNING_GUN:
-                    baseVolume = 0.7f; maxRange = 1800.0f;  break;
-                case WP_RAILGUN:
-                    baseVolume = 0.9f; maxRange = 2200.0f;  break;
-                case WP_PLASMA_RIFLE:
-                    baseVolume = 0.6f; maxRange = 1500.0f;  break;
-                default:
-                    baseVolume = 0.7f; maxRange = 1800.0f;  break;
-            }
-            break;
-        }
-        case WCE_PLAYER_TAKE_DAMAGE:
-            baseVolume = 0.4f + (ev->param1 / 100.0f) * 0.3f;
-            if ( baseVolume > 0.9f ) baseVolume = 0.9f;
-            maxRange = 800.0f;
-            break;
-        case WCE_PLAYER_DEATH:
-            baseVolume = 0.9f; maxRange = 1500.0f; break;
-        case WCE_PLAYER_TAUNT:
-            baseVolume = 0.7f; maxRange = 1200.0f; break;
-        case WCE_PLAYER_ITEM_PICKUP:
-            baseVolume = 0.4f; maxRange = 500.0f; break;
-        case WCE_PROJECTILE_IMPACT: {
-            int w = ev->param1;
-            switch ( w ) {
-                case PROJ_ROCKET:
-                    baseVolume = 1.0f; maxRange = 2500.0f;  break;
-                case PROJ_GRENADE:
-                case PROJ_LAVABALL:
-                    baseVolume = 0.9f; maxRange = 2000.0f;  break;
-                case PROJ_PLASMA:
-                    baseVolume = 0.5f; maxRange = 1200.0f;  break;
-                default:
-                    baseVolume = 0.7f; maxRange = 1500.0f;  break;
-            }
-            break;
-        }
-        case WCE_WORLD_SOUND:
-            baseVolume = 0.5f; maxRange = 1000.0f; break;
-        default:
-            return;
-    }
+    if ( !wired_sound_profile( ev->type, ev->param1, &baseVolume, &maxRange ) ) return;
 
     for ( i = 0; i < sv_maxclients->integer; i++ ) {
         client_t *cl = &svs.clients[i];
@@ -127,15 +54,10 @@ static void SV_BotAwareness_OnEvent( const wce_event_data_t *ev, void *userdata 
         dist = VectorLength( delta );
         if ( dist >= maxRange ) continue;
 
-        volume = baseVolume * (1.0f - dist / maxRange);
-
         // BSP trace — wall between source and bot attenuates but doesn't zero
         SV_Trace( &tr, ev->origin, NULL, NULL, botOrigin, -1, MASK_OPAQUE, qfalse );
-        if ( tr.fraction < 1.0f ) {
-            volume *= 0.4f;
-        }
-
-        if ( volume < 0.05f ) continue;
+        volume = wired_sound_level( baseVolume, maxRange, dist, tr.fraction < 1.0f );
+        if ( !volume ) continue;
 
         {
             bot_awareness_state_t *st  = &sv_botAwareness[i];
