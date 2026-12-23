@@ -88,14 +88,13 @@ typedef enum {
 } rserr_t;
 
 typedef enum {
-	WIRED_WINDOW_API_OPENGL = 1,
+	WIRED_WINDOW_API_OPENGL46 = 1,
 	WIRED_WINDOW_API_VULKAN,
-	WIRED_WINDOW_API_METAL,
-	WIRED_WINDOW_API_OPENGL46
+	WIRED_WINDOW_API_METAL
 } wiredWindowApi_t;
 
 static qboolean WindowApiIsOpenGl( wiredWindowApi_t api ) {
-	return api == WIRED_WINDOW_API_OPENGL || api == WIRED_WINDOW_API_OPENGL46;
+	return api == WIRED_WINDOW_API_OPENGL46;
 }
 
 glwstate_t glw_state;
@@ -1052,9 +1051,6 @@ static void GLimp_InitForApi( glconfig_t *config, wiredWindowApi_t windowApi )
 	Key_ClearStates();
 }
 
-void GLimp_Init( glconfig_t *config ) {
-	GLimp_InitForApi( config, WIRED_WINDOW_API_OPENGL );
-}
 
 #ifdef _WIN32
 /* Compare the current GL device with the actual window's active display

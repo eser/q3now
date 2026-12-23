@@ -13,8 +13,6 @@ describes how it is loaded. Changing one does not require changing the other.
 | `src/engine/` | `qcommon/`, `client/`, `server/`, `botlib/`, build rules, guest SDK and shell defaults in `system/` |
 | `src/engine/sdl/` | Shared window, input and surface backends |
 | `src/engine/{unix,macosx,win32}/` | Platform entry points and OS services |
-| `src/engine/renderer2/` | OpenGL 2 compatibility module (wired_opengl2) and GLSL source generator |
-| `src/engine/renderer/` | Legacy OpenGL module (wired_opengl_legacy) |
 | `src/engine/render/` | Shared frontend, render abstraction layer (RAL) and backend implementations |
 | `resources/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
 | `assets/` | Authoring inputs such as original fonts |
@@ -68,13 +66,18 @@ The shared frontend and RAL live in `src/engine/render/`. Use
 `ral/backends/` there for Vulkan, Metal, OpenGL 4.6 Core and WebGPU.
 The `opengl` module requests a core context through `GLimp_InitOpenGL46`.
 
-Two older OpenGL implementations call `GLimp_Init` outside RAL.
-`src/engine/renderer2/` supplies `wired_opengl2`. The dynamic client
-still tries `opengl2` after a recoverable Vulkan initialization failure,
-then `opengl`. The macOS bundle also includes `opengl2`.
-`src/engine/renderer/` supplies `wired_opengl_legacy`. The startup
-validator rejects the underscore in `opengl_legacy`. Review the fallback
-chain, packaging and static build references before retiring either tree.
+The native client defaults to Vulkan. For a missing Vulkan module or a
+recoverable initialization failure, the next choice is Metal on macOS and
+OpenGL 4.6 Core on Windows and Linux. WebGPU powers the browser client.
+Static clients compile Vulkan or the same RAL OpenGL sources into Wired.
+Keep `render/renderer/` (shared scene code) and
+`render/ral/backends/vulkan/renderer/` (Vulkan drawing code) separate.
+
+SDL3 owns windows, input and presentation integration. macOS combines
+`unix/` system services with `macosx/` thread policy and surface code.
+Windows uses `win32/` for native startup, system services and consoles.
+The server exposes `botlib/` to the game VM. Recast/Detour supplies native
+navigation while bot input, chat and goal handling still use `botlib/`.
 
 Keep tests, CI filters, compiler response files and source-policy scans in
 sync with each move. Compare the configured target inventory before and

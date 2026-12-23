@@ -757,9 +757,9 @@ endif
 ifeq ($(UNAME_S),Darwin)
 define install_libs
 	@mkdir -p "$(1)"
+	$(call remove_retired_renderers,$(1))
 	@echo "==> Installing renderer + dependency dylibs into $(1) ..."
 	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dylib" "$(1)/"
-	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl2$(RENDEXT).dylib" "$(1)/"
 	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" "$(1)/"
 	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_metal$(RENDEXT).dylib" "$(1)/"
 	@# libcrypto is in this list because picoquic's TLS links it: without the
@@ -782,7 +782,6 @@ define install_libs
 	              "$(1)/$(CMAKE_APP_NAME)-headless" \
 	              "$(1)/$(CMAKE_APP_NAME)-headless$(BINEXT)" \
 	              "$(1)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dylib" \
-	              "$(1)/$(CMAKE_APP_NAME)_opengl2$(RENDEXT).dylib" \
 	              "$(1)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" \
 	              "$(1)/$(CMAKE_APP_NAME)_metal$(RENDEXT).dylib"; do \
 	      [ -f "$$BIN" ] || continue; \
@@ -801,6 +800,7 @@ endef
 else ifdef IS_WINDOWS
 define install_libs
 	@mkdir -p "$(1)"
+	$(call remove_retired_renderers,$(1))
 	@echo "==> Installing renderer DLLs into $(1) ..."
 	@for dll in "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dll" \
 	            "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dll"; do \
@@ -810,6 +810,7 @@ endef
 else
 define install_libs
 	@mkdir -p "$(1)"
+	$(call remove_retired_renderers,$(1))
 	@echo "==> Installing renderer shared objects into $(1) ..."
 	@for so in "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).so" \
 	           "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).so"; do \

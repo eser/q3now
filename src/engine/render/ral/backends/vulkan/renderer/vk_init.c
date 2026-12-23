@@ -690,7 +690,7 @@ static void R_InitExtensions( void )
 ** InitOpenGL
 **
 ** This function is responsible for initializing a valid OpenGL subsystem.  This
-** is done by calling GLimp_Init (which gives us a working OGL subsystem) then
+** is done by calling VKimp_Init then
 ** setting variables, checking GL constants, and reporting the gfx system config
 ** to the user.
 */
@@ -699,7 +699,7 @@ static void InitOpenGL( void )
 	//
 	// initialize OS specific portions of the renderer
 	//
-	// GLimp_Init directly or indirectly references the following cvars:
+	// VKimp_Init directly or indirectly references the following cvars:
 	//		- r_fullscreen
 	//		- r_mode
 	//		- r_(color|depth|stencil)bits
@@ -708,7 +708,6 @@ static void InitOpenGL( void )
 	//
 
 	if ( glConfig.vidWidth == 0 ) {
-#ifdef USE_VULKAN
 		if ( !ri.VKimp_Init ) {
 			ri.Terminate( TERM_UNRECOVERABLE, "Vulkan interface is not initialized" );
 		}
@@ -753,19 +752,6 @@ static void InitOpenGL( void )
 		if ( !vk_initialize() ) {
 			return;
 		}
-#else
-		const char *err;
-
-		ri.GLimp_Init( &glConfig );
-
-		R_ClearSymTables();
-
-		err = R_ResolveSymbols( core_procs, ARRAY_LEN( core_procs ) );
-		if ( err )
-			ri.Terminate( TERM_UNRECOVERABLE, "Error resolving core OpenGL function '%s'", err );
-
-		R_InitExtensions();
-#endif
 
 		glConfig.deviceSupportsGamma = qfalse;
 

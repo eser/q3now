@@ -1,7 +1,7 @@
 /*
 r_q1_shaderbuild.inc  —  Q1 synthetic shader builder.
 
-TEXTUALLY INCLUDED inside each renderer's tr_shader.c (not compiled standalone).
+TEXTUALLY INCLUDED inside the Vulkan backend's vk_shader.c (not compiled standalone).
 Relies on static globals from the enclosing translation unit:
 
   stages[]            shaderStage_t [MAX_SHADER_STAGES]
@@ -10,7 +10,7 @@ Relies on static globals from the enclosing translation unit:
   InitShader()        clears shader/stages, sets name+lightmapIndex
   FinishShader()      finalises and registers the shader
 
-Include once near the bottom of tr_shader.c, BEFORE R_FindShader.
+Include once near the bottom of vk_shader.c, BEFORE R_FindShader.
 
 Usage inside R_FindShader (after the hash-table lookup, before InitShader):
   if ( R_Q1_IsActive() ) {
@@ -24,24 +24,8 @@ Usage inside R_FindShader (after the hash-table lookup, before InitShader):
 
 #include "r_q1_texture.h"
 
-/*
- * Cross-renderer field-access macros.
- *
- * renderervk (USE_VULKAN): rgbGen/alphaGen live on textureBundle_t.
- * renderer (GL1) and renderer2 (GL2): they live on shaderStage_t directly.
- *
- * renderer2 uses  bundle[0].isLightmap (qboolean) instead of
- * bundle[0].lightmap (int) + LIGHTMAP_INDEX_SHADER; detect by whether
- * LIGHTMAP_INDEX_SHADER is defined (it is in GL1 and renderervk, not in GL2).
- */
-#ifdef USE_VULKAN
 #  define Q1_ST_RGBGEN(st)           (st)->bundle[0].rgbGen
 #  define Q1_ST_ALPHAGEN(st)         (st)->bundle[0].alphaGen
-#else
-#  define Q1_ST_RGBGEN(st)           (st)->rgbGen
-#  define Q1_ST_ALPHAGEN(st)         (st)->alphaGen
-#endif
-
 /* Lightmap stage — mirrors R_CreateDefaultShading two-pass lightmap path. */
 static void Q1_AddLightmapStage( int si, int lightmapIndex ) {
     shaderStage_t *st = &stages[si];
@@ -52,21 +36,14 @@ static void Q1_AddLightmapStage( int si, int lightmapIndex ) {
         st->bundle[0].image[0] = tr.whiteImage;
     // Store the page index in Q3 convention so tr_shade.c q1ls gate recovers it correctly.
     // LIGHTMAP_INDEX_SHADER (flat sentinel) would give lmIdx = SHADER - OFFSET = -1.
-#ifdef LIGHTMAP_INDEX_SHADER
     st->bundle[0].lightmap = ( lightmapIndex >= 0 ? lightmapIndex : 0 ) + LIGHTMAP_INDEX_OFFSET;
-#else
-    st->bundle[0].isLightmap = qtrue;
-#endif
     st->bundle[0].tcGen    = TCGEN_LIGHTMAP;
     Q1_ST_RGBGEN( st )     = CGEN_IDENTITY;
     st->stateBits          = GLS_DEFAULT;
     // Tell q1ls gate in tr_shade.c to skip this stage — q1ls is a single-pass
     // shader that fires on the DIFFUSE stage only (bundle[1].lightmap encodes
     // the atlas index there; LIGHTMAP_INDEX_NONE here suppresses the check).
-    // GL2 has no bundle[].lightmap field; guard with LIGHTMAP_INDEX_SHADER.
-#ifdef LIGHTMAP_INDEX_SHADER
     st->bundle[1].lightmap = LIGHTMAP_INDEX_NONE;
-#endif
 }
 
 /* Diffuse stage (second pass in the two-pass lightmap scheme). */
@@ -177,21 +154,8 @@ static shader_t *R_Q1_BuildSyntheticShader( const char *name, int lightmapIndex 
         // the q1ls single-pass pipeline in tr_shade.c (reads pStage->bundle[1].lightmap).
         // LIGHTMAP_WHITEIMAGE signals a full-bright prop surface — leave bundle[1].lightmap
         // at zero (LIGHTMAP_INDEX_NONE) so the Q1 LS gate never fires for this shader.
-#ifdef LIGHTMAP_INDEX_SHADER
         if ( lightmapIndex != LIGHTMAP_WHITEIMAGE )
             stages[diffuse_si].bundle[1].lightmap = ( lightmapIndex >= 0 ? lightmapIndex : 0 ) + LIGHTMAP_INDEX_OFFSET;
-#endif
-        /* Renderer2 packs normalmap/specular into extra bundle slots on the
-           diffuse stage rather than separate stages.  TB_NORMALMAP / TB_SPECULARMAP
-           are only defined in renderer2; GL1 and renderervk skip this block. */
-#ifdef TB_NORMALMAP
-        if ( qi->normalmap )
-            stages[diffuse_si].bundle[TB_NORMALMAP].image[0] = qi->normalmap;
-# ifdef TB_SPECULARMAP
-        if ( qi->specular )
-            stages[diffuse_si].bundle[TB_SPECULARMAP].image[0] = qi->specular;
-# endif
-#endif
         break;
     }
 

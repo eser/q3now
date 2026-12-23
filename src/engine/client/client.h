@@ -1053,7 +1053,6 @@ void	GLimp_SetGamma(unsigned char red[256], unsigned char green[256], unsigned c
 
 // OpenGL
 #ifdef USE_OPENGL_API
-void	GLimp_Init( glconfig_t *config );
 void	GLimp_InitOpenGL46( glconfig_t *config );
 void	GLimp_Shutdown( qboolean unloadDLL );
 void	GLimp_EndFrame( void );

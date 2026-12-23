@@ -9,7 +9,13 @@ home="$root/home"
 content="${WIRED_CONTENT_ROOT:-$HOME/wired/q3now-preview}/base"
 resources="$root/fixture.app/Contents/Resources"
 mkdir -p "$home/base/apps/absent" "$resources/apps" "$resources/base"
-ln -s "$PWD/build" "$root/fixture.app/Contents/MacOS"
+bin="$root/fixture.app/Contents/MacOS"
+if [[ "${1:-}" == fallback ]]; then
+    mkdir -p "$bin"
+    ln -s "$PWD/build/wired_metal_arm64.dylib" "$bin/"
+else
+    ln -s "$PWD/build" "$bin"
+fi
 ln -s "$content/pax01.sw3z" "$PWD"/build/apps/q3now/*.sw3z "$home/base/"
 ln -s "$content/materials" "$home/base/materials"
 cp -R build/apps/canvasprobe "$resources/apps/"
@@ -36,6 +42,8 @@ for path in pathlib.Path(sys.argv[1]).glob('*.json'):
     path.write_text(json.dumps(data))
 PY
 renderer="${1:-metal}"
+requested="$renderer"
+if [[ "$renderer" == fallback ]]; then renderer=vulkan; fi
 start="${2:-q3now}"
 set -- +set cl_startApp "$start"
 case "$start" in
@@ -198,6 +206,9 @@ SDL_MAC_BACKGROUND_APP=1 python3 tests/run-with-timeout.py --timeout 60 --kill-a
     +set cl_renderer "$renderer" +set r_fullscreen 0 +set r_mode -1 \
     +set r_customwidth 1280 +set r_customheight 720 +set net_ip 127.0.0.1 +set net_port 0 \
     "$@" +set log_file_severity DEBUG +exec check-app.cfg
+if [[ "$requested" == fallback ]]; then
+    grep -F "Renderer 'vulkan' unavailable, trying 'metal'" "$root/stdout"
+fi
 grep -F 'Missing or invalid canvas package: absent' "$root/stdout"
 grep -F 'Missing or invalid canvas package: damaged' "$root/stdout"
 grep -F 'Cannot start broken:' "$root/stdout"

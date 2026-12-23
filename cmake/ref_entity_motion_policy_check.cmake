@@ -34,14 +34,6 @@ if(entity_bounds LESS 0 OR motion_bounds LESS 0 OR motion_assign LESS 0
   message(FATAL_ERROR "client temporal syscall must bounds-check both raw VM pointers before dereferencing motion")
 endif()
 
-foreach(renderer_dir IN ITEMS
-    "src/engine/renderer"
-    "src/engine/renderer2")
-  require_text("${renderer_dir}/tr_scene.c" "RefEntityMotion_ClearOwned")
-  require_text("${renderer_dir}/tr_scene.c" "if ( r_numentities == before + 1 )")
-  require_text("${renderer_dir}/tr_scene.c" "RefEntityMotion_CopyOwned")
-  require_text("${renderer_dir}/tr_init.c" "AddRefEntityToSceneTemporal = RE_AddRefEntityToSceneTemporal")
-endforeach()
 set(vulkan_renderer "src/engine/render/ral/backends/vulkan/renderer")
 require_text("${vulkan_renderer}/vk_scene.c" "RefEntityMotion_ClearOwned")
 require_text("${vulkan_renderer}/vk_scene.c" "if ( r_numentities == before + 1 )")

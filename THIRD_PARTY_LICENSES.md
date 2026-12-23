@@ -83,7 +83,7 @@ they remain `GPL-2.0-or-later`:
 - `src/engine/client/snd_codec*.c`, `src/engine/client/snd_opus.c`, `src/engine/client/snd_adpcm.c`,
   `src/engine/qcommon/json.h` — sound-codec and JSON helpers from **ioquake3** /
   ioquake3 contributors (Stuart Dalton, James Canete, et al.).
-- `src/engine/renderer*/tr_spearmint.c` — fog / corona / 2D-draw feature adaptation
+- `src/engine/render/ral/backends/vulkan/renderer/vk_spearmint.c` — fog / corona / 2D-draw feature adaptation
   derived from **Spearmint** (Zack Middleton / Spearmint contributors).
 - `src/engine/qcommon/util/md4.c` — MD4 implementation from **Samba**
   (`Copyright (c) 1997-1998 Andrew Tridgell`), GPL-2.0-or-later.
@@ -113,10 +113,8 @@ Other in-tree files are third-party code under **non-GPL** licenses; see
 - `src/engine/qcommon/bg_lib.c` — minimal libc replacement, BSD-derived
   (BSD-3-Clause — see Appendix B).
 - `src/engine/qcommon/util/md5.c` — MD5 implementation (see §4.6 for its license).
-- `src/engine/renderer/iqm.h`, `src/engine/render/ral/backends/vulkan/renderer/iqm.h` — Inter-Quake Model format
-  header, by Lee Salzman (public domain — see §4.5).
-- `src/engine/renderer2/glext.h` — OpenGL extension header from the Khronos OpenGL
-  registry (MIT — see §4.7).
+- `src/engine/render/renderer/iqm.h` — Inter-Quake Model format
+  header, by Lee Salzman (public domain — see §4.8).
 - `src/engine/render/ral/backends/vulkan/renderer/smaa_area_texture.h`, `src/engine/render/ral/backends/vulkan/renderer/smaa_search_texture.h`
   — precomputed SMAA lookup textures (MIT, see §4.4).
 - `src/engine/render/ral/backends/vulkan/include/vulkan/*.h` — Khronos Vulkan headers (Apache-2.0 —
@@ -769,22 +767,12 @@ no SPDX standard identifier; the full text is the authoritative grant).
   the Quake 3 lineage are RSA Data Security's MD5 reference implementation or a
   public-domain rewrite; the in-tree file's header is authoritative.)
 
-### 4.7 OpenGL extension header (`glext.h`)
-
-- **Upstream:** Khronos OpenGL / OpenGL ES Registry
-  (https://github.com/KhronosGroup/OpenGL-Registry)
-- **License:** MIT (modern Khronos registry headers) — see Appendix A
-- **Path:** `src/engine/renderer2/glext.h`
-- **Copyright:** `Copyright (c) 2013-2020 The Khronos Group Inc.`
-
-The file carries `SPDX-License-Identifier: MIT` and the Khronos copyright line.
-
 ### 4.8 Inter-Quake Model (IQM) format header
 
 - **Upstream:** http://sauerbraten.org/iqm/ — by Lee Salzman
 - **License:** public domain (the format and reference header are released into
   the public domain by the author)
-- **Path:** `src/engine/renderer/iqm.h`, `src/engine/render/ral/backends/vulkan/renderer/iqm.h`
+- **Path:** `src/engine/render/renderer/iqm.h`
 - The IQM model *loaders* (`tr_model_iqm.c` in each renderer) were backported
   from ioquake3 and remain under the engine's GPL terms; only the format
   *header* `iqm.h` is the public-domain upstream artifact.

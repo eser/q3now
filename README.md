@@ -39,7 +39,7 @@ for current C/C++ paths and the migration plan.
 | Window System    | Win32 + XLib             | SDL3                             |
 | Input System     | DirectInput + X11        | SDL3 Input                       |
 | Sound System     | DMA (DirectSound + OSS)  | miniaudio (WASAPI + PulseAudio)  |
-| Renderer         | OpenGL                   | Vulkan, OpenGL2, OpenGL          |
+| Renderer         | OpenGL                   | Vulkan, Metal, OpenGL 4.6 Core, WebGPU |
 
 ## Gameplay Features
 
@@ -166,21 +166,11 @@ to 200%+ FPS increase comparing to KE's original version
 
 Highly recommended to use on modern systems
 
-## OpenGL renderer
+## OpenGL 4.6 Core
 
-Based on classic OpenGL renderers from
-[idq3](https://github.com/id-Software/Quake-III-Arena)/[ioquake3](https://github.com/ioquake/ioq3)/[cnq3](https://bitbucket.org/CPMADevs/cnq3)/[openarena](https://github.com/OpenArena/engine),
-features:
-
-- OpenGL 1.1 compatible, uses features from newer versions whenever available
-- high-quality per-pixel dynamic lighting, can be triggered by **\r_dlightMode**
-  cvar
-- merged lightmaps (atlases)
-- static world surfaces cached in VBO (**\r_vbo 1**)
-- all set of offscreen rendering features mentioned in Vulkan renderer, plus:
-- bloom reflection post-processing effect
-
-Performance is usually greater or equal to other opengl1 renderers
+Select `+set cl_renderer opengl` on systems with an OpenGL 4.6 Core
+driver. The RAL module requests a forward-compatible core context through
+SDL3. Use Metal or Vulkan on macOS. The browser client uses WebGPU.
 
 ## Build & Release
 

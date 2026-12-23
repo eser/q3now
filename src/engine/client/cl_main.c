@@ -261,11 +261,20 @@ static char	s_rendererLoadPath[ MAX_OSPATH ];
 // a COPY made at CL_InitRef time; without this pointer we'd never observe
 // the DLL's late mutation.
 static refexport_t *s_re_dll;
-// Ordered renderer fallback list — cl_renderer is advanced through this on
-// recoverable init failure. Ordering matches CMakeLists.txt's RENDERER_DEFAULT
-// comment: vulkan first (current default), opengl2 next, opengl as ultimate
-// fallback. Adding a new renderer means appending here.
-static const char *s_renderer_fallback_list[] = { "vulkan", "opengl2", "opengl" };
+// Only native RAL modules can recover a failed Vulkan initialization.
+static const char *s_renderer_fallback_list[] = {
+	"vulkan",
+#ifdef __APPLE__
+	"metal",
+#else
+	"opengl",
+#endif
+};
+
+static qboolean isValidRenderer( const char *s ) {
+	return !strcmp( s, "vulkan" ) || !strcmp( s, "metal" )
+		|| !strcmp( s, "opengl" ) || !strcmp( s, "webgpu" );
+}
 #endif
 
 static ping_t cl_pinglist[MAX_PINGREQUESTS];
@@ -5552,41 +5561,31 @@ static void CL_ShutdownRef( refShutdownCode_t code ) {
 
 
 #ifdef USE_RENDERER_DLOPEN
-/*
-============
-CL_TryNextRenderer
-
-Advances `cl_renderer` to the next entry in s_renderer_fallback_list and
-queues a vid_restart. Called from CL_InitRenderer when the just-loaded
-renderer flagged a recoverable init failure (re.initFailed). The cursor
-ONLY advances — a renderer that just failed is never retried within the
-same fallback chain, so the walk is loop-safe by construction. If the
-current value is not in the list, treat as before-head (start the walk
-from list[0]). End-of-list ⇒ Com_Terminate(TERM_UNRECOVERABLE).
-============
-*/
-static void CL_TryNextRenderer( const char *failed ) {
-	int idx = -1;
-	int next;
-	for ( int i = 0; i < (int)ARRAY_LEN( s_renderer_fallback_list ); i++ ) {
-		if ( failed && Q_stricmp( failed, s_renderer_fallback_list[i] ) == 0 ) {
-			idx = i;
+// Advance in one direction for both missing libraries and recoverable init failures.
+// An explicit choice outside the platform list falls back to the default.
+static qboolean CL_AdvanceRenderer( void ) {
+	const char *failed = cl_renderer->string;
+	size_t next = 0;
+	for ( size_t i = 0; i < ARRAY_LEN( s_renderer_fallback_list ); ++i ) {
+		if ( !strcmp( failed, s_renderer_fallback_list[i] ) ) {
+			next = i + 1;
 			break;
 		}
 	}
-	// idx == -1 (current not in list) ⇒ start the walk from the head; otherwise
-	// advance one. next == ARRAY_LEN means the last entry just failed.
-	next = ( idx < 0 ) ? 0 : ( idx + 1 );
-	if ( next >= (int)ARRAY_LEN( s_renderer_fallback_list ) ) {
-		Com_Terminate( TERM_UNRECOVERABLE,
-			"renderer fallback exhausted: '%s' (last in list) failed to initialize; no renderer could initialize",
-			failed ? failed : "(null)" );
+	if ( next == ARRAY_LEN( s_renderer_fallback_list ) ) {
+		Com_Terminate( TERM_UNRECOVERABLE, "Renderer fallback exhausted after '%s'", failed );
+		return qfalse;
+	}
+	Com_Log( SEV_WARN, LOG_CH(ch_client), "Renderer '%s' unavailable, trying '%s'\n",
+		failed, s_renderer_fallback_list[next] );
+	Cvar_Set( "cl_renderer", s_renderer_fallback_list[next] );
+	return qtrue;
+}
+
+static void CL_TryNextRenderer( void ) {
+	if ( !CL_AdvanceRenderer() ) {
 		return;
 	}
-	Com_Log( SEV_WARN, LOG_CH(ch_client),
-		"renderer '%s' failed to initialize; advancing cl_renderer to '%s' and restarting video\n",
-		failed ? failed : "(null)", s_renderer_fallback_list[next] );
-	Cvar_Set( "cl_renderer", s_renderer_fallback_list[next] );
 	// Run the restart inline (not via Cbuf_AddText) so we re-enter
 	// CL_InitRenderer with the new cl_renderer BEFORE the outer
 	// CL_StartHunkUsers continues — otherwise it would invoke re.RegisterShader
@@ -5623,7 +5622,7 @@ static void CL_InitRenderer( void ) {
 	// touching re.RegisterShader / SCR_Init / etc.
 	if ( s_re_dll != NULL && s_re_dll->initFailed ) {
 		re.initFailed = qtrue;
-		CL_TryNextRenderer( cl_renderer ? cl_renderer->string : NULL );
+		CL_TryNextRenderer();
 		return;
 	}
 #endif
@@ -6007,29 +6006,16 @@ static void CL_InitRef( void ) {
 #define REND_ARCH_STRING ARCH_STRING
 #endif
 
-	Com_sprintf( dllName, sizeof( dllName ), RENDERER_PREFIX "_%s_" REND_ARCH_STRING DLL_EXT, cl_renderer->string );
-	// FS_GetInstallBinaryPath returns Contents/MacOS on macOS, fs_installpath
-	// elsewhere — covers both the .app bundle and the flat-dir layouts.
-	ospath = FS_BuildOSPath( FS_GetInstallBinaryPath(), dllName, NULL );
-	rendererLib = Sys_LoadLibrary( ospath );
-	if ( rendererLib )
-	{
-		// Copy NOW: FS_BuildOSPath returns a rotating static buffer.
-		Q_strncpyz( s_rendererLoadPath, ospath, sizeof( s_rendererLoadPath ) );
-	}
-	if ( !rendererLib )
-	{
-		Cvar_ForceReset( "cl_renderer" );
+	for ( ;; ) {
 		Com_sprintf( dllName, sizeof( dllName ), RENDERER_PREFIX "_%s_" REND_ARCH_STRING DLL_EXT, cl_renderer->string );
 		ospath = FS_BuildOSPath( FS_GetInstallBinaryPath(), dllName, NULL );
 		rendererLib = Sys_LoadLibrary( ospath );
-		if ( rendererLib )
-		{
+		if ( rendererLib ) {
 			Q_strncpyz( s_rendererLoadPath, ospath, sizeof( s_rendererLoadPath ) );
+			break;
 		}
-		if ( !rendererLib )
-		{
-			Com_Terminate( TERM_UNRECOVERABLE, "Failed to load renderer %s", dllName );
+		if ( !CL_AdvanceRenderer() ) {
+			return;
 		}
 	}
 
@@ -6199,7 +6185,6 @@ static void CL_InitRef( void ) {
 
 	// OpenGL API
 #ifdef USE_OPENGL_API
-	rimp.GLimp_Init = GLimp_Init;
 	rimp.GLimp_InitOpenGL46 = GLimp_InitOpenGL46;
 	rimp.GLimp_Shutdown = GLimp_Shutdown;
 	rimp.GL_GetProcAddress = GL_GetProcAddress;
@@ -6436,16 +6421,6 @@ static void CL_ModeList_f( void )
 }
 
 
-#ifdef USE_RENDERER_DLOPEN
-static qboolean isValidRenderer( const char *s ) {
-	while ( *s ) {
-		if ( !((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '1' && *s <= '9')) )
-			return qfalse;
-		++s;
-	}
-	return qtrue;
-}
-#endif
 
 
 static const cvarDesc_t glimpDescs[] = {

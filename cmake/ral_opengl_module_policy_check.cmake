@@ -85,11 +85,10 @@ foreach(needle IN ITEMS
 	"src/engine/render/frontend/render_submission.c"
 	"src/engine/render/frontend/render_material_script.c"
 	"TARGET_LINK_LIBRARIES(\${RENDERER_PREFIX}_opengl\${RENDEXT} PRIVATE ral_opengl)"
-	"ADD_LIBRARY(\${RENDERER_PREFIX}_opengl_legacy\${RENDEXT} SHARED"
 	"ADD_EXECUTABLE(ral_opengl_module_test tests/ral_opengl_module_test.c)")
 	string(FIND "${CMAKE_SOURCE}" "${needle}" pos)
 	if(pos EQUAL -1)
-		message(FATAL_ERROR "OpenGL module lost canonical/legacy build seam: ${needle}")
+		message(FATAL_ERROR "OpenGL module lost RAL build seam: ${needle}")
 	endif()
 endforeach()
 string(FIND "${CMAKE_SOURCE}"
@@ -107,4 +106,10 @@ foreach(forbidden IN ITEMS "src/engine/renderer/" "src/engine/renderer2/" "rende
 		message(FATAL_ERROR "canonical OpenGL module gained compatibility ownership: ${forbidden}")
 	endif()
 endforeach()
+file(READ "${ROOT}/src/engine/client/cl_main.c" client)
+if(CMAKE_SOURCE MATCHES "ADD_LIBRARY[(][^\n]*_opengl(2|_legacy)" OR
+   client MATCHES "\"opengl(2|_legacy)\"" OR
+   EXISTS "${ROOT}/src/engine/renderer" OR EXISTS "${ROOT}/src/engine/renderer2")
+	message(FATAL_ERROR "Retired OpenGL renderer reintroduced")
+endif()
 message(STATUS "RAL OpenGL renderer-module policy: PASS")

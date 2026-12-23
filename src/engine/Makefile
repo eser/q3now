@@ -17,12 +17,24 @@ ifeq ($(UNAME_S),Darwin)
 SYSTEM_RESOURCES := $(SYSTEM_INSTALL)/Contents/Resources
 SYSTEM_BIN := $(SYSTEM_INSTALL)/Contents/MacOS
 MOLTENVK_LIB ?= $(firstword $(wildcard /opt/homebrew/lib/libMoltenVK.dylib /usr/local/lib/libMoltenVK.dylib))
-SYSTEM_MODULES := $(wildcard $(BUILD_DIR)/wired_*$(RENDEXT).dylib) $(MOLTENVK_LIB)
+SYSTEM_APIS := vulkan metal opengl
+SYSTEM_EXT := dylib
+SYSTEM_LIBS := $(MOLTENVK_LIB)
 else
 SYSTEM_RESOURCES := $(SYSTEM_INSTALL)
 SYSTEM_BIN := $(SYSTEM_INSTALL)
-SYSTEM_MODULES := $(wildcard $(BUILD_DIR)/wired_*$(RENDEXT).so $(BUILD_DIR)/*.dll)
+SYSTEM_APIS := vulkan opengl
+ifdef IS_WINDOWS
+SYSTEM_EXT := dll
+SYSTEM_LIBS := $(filter-out $(BUILD_DIR)/wired_%,$(wildcard $(BUILD_DIR)/*.dll))
+else
+SYSTEM_EXT := so
 endif
+endif
+SYSTEM_RENDERERS = $(wildcard $(foreach api,$(SYSTEM_APIS),$(BUILD_DIR)/wired_$(api)$(RENDEXT).$(SYSTEM_EXT)))
+define remove_retired_renderers
+	@rm -f "$(1)/wired_opengl2$(RENDEXT).$(SYSTEM_EXT)" "$(1)/wired_opengl_legacy$(RENDEXT).$(SYSTEM_EXT)"
+endef
 
 .PHONY: package-system standalone-system run-shell build-engine
 build-engine: configure
@@ -39,9 +51,10 @@ $(SYSTEM_ARCHIVE): Makefile src/engine/Makefile $(SW3Z_BIN) $(WIRED_RESOURCES) $
 	$(SW3Z_BIN) a -x "**/.DS_Store" -x ".DS_Store" "$@" "$$stage"
 
 standalone-system: package-system
-	@test -x "$(ENGINE_BIN)" && test -n "$(strip $(SYSTEM_MODULES))" || { echo "Build the Wired client and renderer first."; exit 1; }
+	@test -x "$(ENGINE_BIN)" && test -n "$(strip $(SYSTEM_RENDERERS))" || { echo "Build the Wired client and renderer first."; exit 1; }
 	mkdir -p "$(SYSTEM_BIN)"
-	cp -f "$(ENGINE_BIN)" $(SYSTEM_MODULES) "$(SYSTEM_BIN)/"
+	$(call remove_retired_renderers,$(SYSTEM_BIN))
+	cp -f "$(ENGINE_BIN)" $(SYSTEM_RENDERERS) $(SYSTEM_LIBS) "$(SYSTEM_BIN)/"
 	mkdir -p "$(SYSTEM_RESOURCES)/system"
 	@rm -f "$(SYSTEM_RESOURCES)/system/wired.sw3z"
 	cp "$(SYSTEM_ARCHIVE)" "$(SYSTEM_RESOURCES)/system/"

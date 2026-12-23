@@ -4,7 +4,7 @@
 # + libc++ + mingw-w64/UCRT).
 #
 # This mirrors the CI Windows job's OUTPUTS (wired.x64.exe, wired-headless.x64
-# .exe, wired_{opengl,opengl2,vulkan}_x86_64.dll, game modules, pak, zip) but
+# .exe, wired_{opengl,vulkan}_x86_64.dll, game modules, pak, zip) but
 # NOT its toolchain: CI is MSYS2 MINGW64 = GCC + msvcrt (.github/workflows/
 # build.yml:371-381). llvm-mingw's macOS build is UCRT-only. See BUILD.md §
 # windows/cmake for why MSYS2 is the canonical Windows profile.
@@ -18,11 +18,11 @@
 #
 # Proven 2026-08-13/14 (probe + hands-free rerun, macOS arm64 host): full
 # artifact set — wired.x64.exe (WAMR embedded), wired-headless.x64.exe,
-# 3 renderer DLLs, gamecl/gamesv.wasm — self-contained (only system DLL +
+# 2 renderer DLLs, gamecl/gamesv.wasm — self-contained (only system DLL +
 # UCRT api-set imports). One invocation requirement remains:
 #   * CMAKE_INSTALL_PREFIX must be a host-style path (libjpeg-turbo package
 #     config chokes on the Windows-default c:/ prefix).
-# The former workarounds (stringify host-tool, LuaJIT cross args, WAMR
+# The former workarounds (LuaJIT cross args, WAMR
 # platform pin, picoquic include fixes) are now IN the build: CMakeLists.txt
 # cross branches + patches/picoquic-mingw/05-06.
 # ─────────────────────────────────────────────────────────────────────────────
@@ -185,11 +185,7 @@ set(CMAKE_MACOSX_BUNDLE          OFF CACHE INTERNAL "" FORCE)
 set(CMAKE_MACOSX_RPATH           OFF CACHE INTERNAL "" FORCE)
 
 # ── 10. No emulator ──────────────────────────────────────────────────────────
-# Build-time tools must be built for the HOST, not run under wine. The one such
-# tool in this tree is `stringify` (CMakeLists.txt:1629, executed by the custom
-# commands at :1640-1645); pass -DWIRED_HOST_STRINGIFY=<host binary> and let the
-# CMakeLists import it. Setting CMAKE_CROSSCOMPILING_EMULATOR=wine64 would
-# "work" but adds an unversioned, unpinned dependency to the build graph.
+# Build-time tools run on the host. No Windows emulator is required.
 set(CMAKE_CROSSCOMPILING_EMULATOR "")
 
 # ── 11. try_compile hygiene ──────────────────────────────────────────────────

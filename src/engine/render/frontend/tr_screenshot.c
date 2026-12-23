@@ -5,8 +5,7 @@
 ===========================================================================
 tr_screenshot.c — shared `screenshot` console-command grammar.
 
-One copy of the screenshot grammar, compiled into all three renderer DLLs
-(renderervk / renderer / renderer2). The grammar parses the command tokens
+The shared screenshot grammar parses the command tokens
 and resolves a (typeMask, filename, silent) triple, then hands off to the
 renderer-provided RB_ScheduleScreenshot hook — the actual capture and the
 "Screenshot saved as ..." message happen renderer-side, at end of frame.

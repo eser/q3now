@@ -92,7 +92,7 @@ string(FIND "${VULKAN_INIT}" "s_re.initFailed = qfalse;" init_reset)
 if(init_reset EQUAL -1)
 	message(FATAL_ERROR "Vulkan BeginRegistration does not reset its attempt-local init failure signal")
 endif()
-foreach(needle IN ITEMS "WIRED_WINDOW_API_OPENGL" "WIRED_WINDOW_API_VULKAN"
+foreach(needle IN ITEMS "WIRED_WINDOW_API_OPENGL46" "WIRED_WINDOW_API_VULKAN"
 	"WIRED_WINDOW_API_METAL" "SDL_WINDOW_METAL" "SDL_Metal_CreateView( SDL_window )"
 	"receipt.ownerIdentity = (uintptr_t)SDL_window"
 	"borrow.surfaceIdentity = (uintptr_t)layer"
@@ -103,7 +103,7 @@ foreach(needle IN ITEMS "WIRED_WINDOW_API_OPENGL" "WIRED_WINDOW_API_VULKAN"
 	endif()
 endforeach()
 foreach(needle IN ITEMS
-	"WIRED_WINDOW_API_OPENGL );" "WIRED_WINDOW_API_VULKAN );"
+	"WIRED_WINDOW_API_OPENGL46 );" "WIRED_WINDOW_API_VULKAN );"
 	"Ral_PresentationHostImportsValid" "RalMetal_PresentAdoptBorrowedLayer"
 	"s_module.imports.PresentationHost.open" "s_module.imports.PresentationHost.refresh"
 	"s_module.imports.PresentationHost.borrow" "s_module.imports.PresentationHost.close")

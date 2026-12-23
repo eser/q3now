@@ -83,7 +83,7 @@ IF(TOOLS_ENABLED)
 ELSEIF(_ninja MATCHES "build wired_profile_host:")
 	MESSAGE(FATAL_ERROR "tools-off graph contains the profile host")
 ENDIF()
-IF(_ninja MATCHES "build (wired[.](arm64|x64)([.]exe)?|wired-headless[.](arm64|x64)([.]exe)?|wired_(opengl|opengl2|vulkan)_(arm64|x86_64)[.](dylib|dll)):[^\n]*(lib)?wired_profile_imgui[.](a|lib)")
+IF(_ninja MATCHES "build (wired[.](arm64|x64)([.]exe)?|wired-headless[.](arm64|x64)([.]exe)?|wired_(opengl|metal|vulkan|webgpu)_(arm64|x86_64)[.](dylib|dll)):[^\n]*(lib)?wired_profile_imgui[.](a|lib)")
 	MESSAGE(FATAL_ERROR "tool-only ImGui archive leaked into a shipping target")
 ENDIF()
 

@@ -6,8 +6,7 @@
 tr_screenshot.h — shared `screenshot` console-command grammar.
 
 The `screenshot` command grammar (token parser, filename generation,
-command registration) lives once here and is compiled into all three
-renderer DLLs (renderervk / renderer / renderer2). Each renderer provides
+command registration) lives here. Each participating renderer provides
 the two backend hooks below — RB_ScheduleScreenshot (schedule a capture in
 the renderer's own backend) and R_LevelShot (the 128x128 menu thumbnail
 writer) — and consumes R_ScreenshotRegisterCommands / ...Unregister... /

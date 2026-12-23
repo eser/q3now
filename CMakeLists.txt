@@ -63,7 +63,7 @@ SET(CNAME "wired")
 SET(DNAME "wired-headless")
 
 SET(RENDERER_PREFIX ${CNAME})
-SET(RENDERER_DEFAULT vulkan) # valid options: opengl, vulkan, opengl2; opengl as ultimate fallback
+SET(RENDERER_DEFAULT vulkan)
 
 OPTION(USE_OPENGL "" ON)
 OPTION(USE_VULKAN "" ON)
@@ -432,6 +432,18 @@ WIRED_ADD_KTX_TRANSCODER()
 # The read-only transcoder is linked into renderer modules. Keep its static
 # objects relocatable on ELF targets as well as Mach-O.
 SET_TARGET_PROPERTIES(ktx_read PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+SET(RENDERER_MATERIAL_PROJECT_COOK_SRCS
+	src/engine/render/frontend/render_q1_miptex.c
+	code/tools/material_cook/material_cook_fs.c
+	src/engine/render/frontend/render_material_cache_vfs.c
+	src/engine/render/frontend/render_material_project_cook.c
+	src/engine/render/frontend/render_material_product.c
+	src/engine/render/frontend/render_material_package.c
+	src/engine/render/frontend/render_material_runtime_catalog.c
+	src/engine/render/frontend/render_material_runtime_owner.c
+	src/engine/render/ral/core/ral_material_cook_cache.c
+	src/engine/render/ral/core/ral_material_package.c)
 
 IF(BUILD_TESTING)
 ADD_CUSTOM_TARGET(host_tests)
@@ -1702,17 +1714,6 @@ ADD_TEST(NAME ral_texture_export_source_policy_contract
 SET_TESTS_PROPERTIES(ral_texture_export_source_policy_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.ral;owner.texture;failure.contract;backend.webgpu"
 	TIMEOUT 30)
-SET(RENDERER_MATERIAL_PROJECT_COOK_SRCS
-	src/engine/render/frontend/render_q1_miptex.c
-	code/tools/material_cook/material_cook_fs.c
-	src/engine/render/frontend/render_material_cache_vfs.c
-	src/engine/render/frontend/render_material_project_cook.c
-	src/engine/render/frontend/render_material_product.c
-	src/engine/render/frontend/render_material_package.c
-	src/engine/render/frontend/render_material_runtime_catalog.c
-	src/engine/render/frontend/render_material_runtime_owner.c
-	src/engine/render/ral/core/ral_material_cook_cache.c
-	src/engine/render/ral/core/ral_material_package.c)
 ADD_EXECUTABLE(ral_material_test
 	tests/ral_material_test.c
 	src/engine/render/ral/core/ral_texture_asset.c
@@ -2381,6 +2382,8 @@ ADD_TEST(NAME ral_frame_shell_source_policy_contract
 SET_TESTS_PROPERTIES(ral_frame_shell_source_policy_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.ral;failure.contract;feature.always" TIMEOUT 30)
 
+ENDIF() # BUILD_TESTING
+
 ADD_LIBRARY(ral_opengl STATIC
 	src/engine/render/ral/backends/opengl/ral_opengl_aa.c
 	src/engine/render/ral/backends/opengl/ral_opengl_core.c
@@ -2440,6 +2443,7 @@ IF(UNIX)
 	TARGET_LINK_LIBRARIES(ral_opengl PUBLIC m)
 ENDIF()
 
+IF(BUILD_TESTING)
 ADD_EXECUTABLE(render_material_project_cook_test
 	tests/render_material_project_cook_test.c
 	${RENDERER_MATERIAL_PROJECT_COOK_SRCS}
@@ -2458,7 +2462,6 @@ SET_TESTS_PROPERTIES(render_material_project_cook_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(render_material_project_cook_test
 	render_material_project_cook_contract)
 
-SET(RAL_WEBGPU_SKY_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/ral_webgpu_sky_shaders")
 ADD_EXECUTABLE(render_sky_atlas_test tests/render_sky_atlas_test.c)
 TARGET_INCLUDE_DIRECTORIES(render_sky_atlas_test PRIVATE src/engine/qcommon src/engine/render/frontend)
 TARGET_COMPILE_OPTIONS(render_sky_atlas_test PRIVATE -Wall -Wextra -Werror)
@@ -2478,6 +2481,9 @@ SET_TESTS_PROPERTIES(render_sky_material_packet_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;owner.renderer;failure.contract" TIMEOUT 30)
 WIRED_CONFIGURE_HOST_TEST(render_sky_material_packet_test render_sky_material_packet_contract)
 
+ENDIF() # BUILD_TESTING
+
+SET(RAL_WEBGPU_SKY_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/ral_webgpu_sky_shaders")
 SET(RAL_WEBGPU_SKY_SOURCE_WGSL
 	"${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/backends/vulkan/renderer/shaders/portable/source_sky_comp_spv.wgsl")
 SET(RAL_WEBGPU_SKY_PROJECT_SH_WGSL
@@ -2684,6 +2690,7 @@ IF(UNIX)
 	TARGET_LINK_LIBRARIES(ral_webgpu PUBLIC m)
 ENDIF()
 
+IF(BUILD_TESTING)
 ADD_EXECUTABLE(ral_webgpu_browser_bridge_test
 	tests/ral_webgpu_browser_bridge_test.c)
 TARGET_LINK_LIBRARIES(ral_webgpu_browser_bridge_test PRIVATE ral_webgpu)
@@ -2914,6 +2921,8 @@ SET_TESTS_PROPERTIES(ral_webgpu_renderer_module_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(ral_webgpu_renderer_module_test
 	ral_webgpu_renderer_module_contract)
 
+ENDIF() # BUILD_TESTING
+
 ADD_LIBRARY(${RENDERER_PREFIX}_opengl${RENDEXT} SHARED
 	code/tools/lighting_cook/lighting_cook_fs.c
 	${RENDERER_MATERIAL_PROJECT_COOK_SRCS}
@@ -2949,6 +2958,7 @@ IF(UNIX)
 	TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE m)
 ENDIF()
 
+IF(BUILD_TESTING)
 ADD_TEST(NAME ral_opengl_module_source_policy_contract
 	COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/ral_opengl_module_policy_check.cmake)
@@ -7671,7 +7681,7 @@ LIST(REMOVE_ITEM RENDERER_COMMON_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/ren
 LIST(REMOVE_ITEM RENDERER_COMMON_SRCS src/engine/render/frontend/render_material_lua.c)
 LIST(REMOVE_ITEM RENDERER_COMMON_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/frontend/render_material_lua.c)
 # Material cook/load orchestration is likewise a native/offline product path,
-# not a dependency of deprecated renderer DLLs selected by the broad glob.
+# excluded from the Vulkan frontend source glob.
 LIST(REMOVE_ITEM RENDERER_COMMON_SRCS src/engine/render/frontend/render_material_product.c)
 LIST(REMOVE_ITEM RENDERER_COMMON_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/frontend/render_material_product.c)
 LIST(REMOVE_ITEM RENDERER_COMMON_SRCS src/engine/render/frontend/render_material_package.c)
@@ -7711,27 +7721,6 @@ LIST(REMOVE_ITEM RENDERER_COMMON_SRCS src/engine/render/frontend/render_lighting
 LIST(REMOVE_ITEM RENDERER_COMMON_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/frontend/render_lighting_project_source.c)
 LIST(REMOVE_ITEM RENDERER_COMMON_SRCS src/engine/render/frontend/render_lighting_project_cook.c)
 LIST(REMOVE_ITEM RENDERER_COMMON_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/frontend/render_lighting_project_cook.c)
-# The shared frontend's lighting submission owns backend-neutral validation and
-# selection. Deprecated renderer DLLs remain compatibility consumers, but they
-# still need the small, handle-free RAL core implementations used by that
-# frontend code in order to link. This is link closure for shared frontend
-# translation units, not a legacy feature backport; native backend authority
-# stays under src/engine/render/ral/backends/*.
-SET(RENDERER_LIGHTING_COMPAT_SRCS
-	src/engine/render/ral/core/ral_atmosphere.c
-	src/engine/render/ral/core/ral_lighting.c
-	src/engine/render/ral/core/ral_static_lighting.c
-	src/engine/render/ral/core/ral_lighting_artifact.c
-	src/engine/render/ral/core/ral_irradiance_runtime.c
-	src/engine/render/ral/core/ral_lighting_composition.c
-)
-SET(RENDERER_MATERIAL_SOURCE_COMPAT_SRCS
-	src/engine/render/ral/core/ral_material_source.c
-	src/engine/render/ral/core/ral_texture_asset.c
-	src/engine/render/ral/core/ral_texture_cache.c
-)
-AUX_SOURCE_DIRECTORY(src/engine/renderer RENDERER_GL_SRCS)
-AUX_SOURCE_DIRECTORY(src/engine/renderer2 RENDERER_GL2_SRCS)
 AUX_SOURCE_DIRECTORY(src/engine/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)
 # Backend-neutral renderer logic (models, lights, animation, temporal bookkeeping): it names no Vulkan type (TASK-231)
 AUX_SOURCE_DIRECTORY(src/engine/render/renderer RENDERER_NEUTRAL_SRCS)
@@ -8046,48 +8035,6 @@ IF(APPLE AND BUILD_TESTING AND TARGET shader_xlate)
 	ENDIF()
 ENDIF()
 
-# GL2: stringify is a host tool, not a library source — remove it from the list
-LIST(REMOVE_ITEM RENDERER_GL2_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/renderer2/stringify.c)
-
-# GL2: build the stringify tool and use it to generate fallback C strings from
-# GLSL files. stringify RUNS ON THE BUILD MACHINE, so when cross-compiling it
-# must be built with a host compiler — the target-built .exe cannot execute.
-IF(CMAKE_CROSSCOMPILING)
-	SET(STRINGIFY_BIN "${CMAKE_CURRENT_BINARY_DIR}/stringify_host")
-	FIND_PROGRAM(WIRED_HOST_CC NAMES cc gcc clang REQUIRED
-		DOC "host C compiler for build-machine tools in cross builds")
-	ADD_CUSTOM_COMMAND(
-		OUTPUT ${STRINGIFY_BIN}
-		COMMAND ${WIRED_HOST_CC} -O2 ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/renderer2/stringify.c -o ${STRINGIFY_BIN}
-		DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/renderer2/stringify.c
-		COMMENT "Building host stringify (cross build)"
-	)
-	ADD_CUSTOM_TARGET(stringify_host_build DEPENDS ${STRINGIFY_BIN})
-	SET(STRINGIFY_DEP stringify_host_build)
-ELSE()
-	ADD_EXECUTABLE(stringify src/engine/renderer2/stringify.c)
-	SET(STRINGIFY_BIN stringify)
-	SET(STRINGIFY_DEP stringify)
-ENDIF()
-
-FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/renderer2_glsl")
-FILE(GLOB RENDERER_GL2_GLSL_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/renderer2/glsl/*.glsl")
-# MSDF shaders are already inlined as static strings in tr_glsl.c; skip them here
-LIST(FILTER RENDERER_GL2_GLSL_FILES EXCLUDE REGEX "msdf_")
-
-SET(RENDERER_GL2_FALLBACK_SRCS)
-FOREACH(GLSL_FILE ${RENDERER_GL2_GLSL_FILES})
-	GET_FILENAME_COMPONENT(GLSL_BASE ${GLSL_FILE} NAME_WE)
-	SET(GENERATED_C "${CMAKE_CURRENT_BINARY_DIR}/renderer2_glsl/${GLSL_BASE}.c")
-	ADD_CUSTOM_COMMAND(
-		OUTPUT ${GENERATED_C}
-		COMMAND ${STRINGIFY_BIN} ${GLSL_FILE} ${GENERATED_C}
-		DEPENDS ${STRINGIFY_DEP} ${GLSL_FILE}
-		COMMENT "Generating fallbackShader_${GLSL_BASE}"
-	)
-	LIST(APPEND RENDERER_GL2_FALLBACK_SRCS ${GENERATED_C})
-ENDFOREACH()
-
 IF(USE_RENDERER_DLOPEN)
 	SET(AUX_SRCS
 		src/engine/qcommon/q_shared.c
@@ -8100,16 +8047,6 @@ IF(USE_RENDERER_DLOPEN)
 		src/engine/qcommon/util/string.c
 	)
 	TARGET_COMPILE_DEFINITIONS(client PRIVATE USE_RENDERER_DLOPEN RENDERER_PREFIX="${RENDERER_PREFIX}" RENDERER_DEFAULT=${RENDERER_DEFAULT})
-
-	ADD_LIBRARY(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} SHARED ${RENDERER_GL_SRCS} src/engine/render/frontend/render_q1_miptex.c ${RENDERER_COMMON_SRCS} ${RENDERER_LIGHTING_COMPAT_SRCS} ${RENDERER_MATERIAL_SOURCE_COMPAT_SRCS} ${AUX_SRCS})
-	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
-	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PRIVATE src/engine/qcommon src/engine/render/ral/core)
-	SET_TARGET_PROPERTIES(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PROPERTIES PREFIX "")
-
-	ADD_LIBRARY(${RENDERER_PREFIX}_opengl2${RENDEXT} SHARED ${RENDERER_GL2_SRCS} ${RENDERER_GL2_FALLBACK_SRCS} src/engine/render/frontend/render_q1_miptex.c ${RENDERER_COMMON_SRCS} ${RENDERER_LIGHTING_COMPAT_SRCS} ${RENDERER_MATERIAL_SOURCE_COMPAT_SRCS} ${AUX_SRCS})
-	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_opengl2${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
-	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl2${RENDEXT} PRIVATE src/engine/qcommon src/engine/render/ral/core)
-	SET_TARGET_PROPERTIES(${RENDERER_PREFIX}_opengl2${RENDEXT} PROPERTIES PREFIX "")
 
 	ADD_LIBRARY(${RENDERER_PREFIX}_vulkan${RENDEXT} SHARED ${RENDERER_VK_SRCS} ${RENDERER_COMMON_SRCS} ${AUX_SRCS})
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_vulkan${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
@@ -8137,11 +8074,7 @@ IF(USE_RENDERER_DLOPEN)
 	# Linux: renderer shared libs need libm for math functions (powf etc.)
 	# and are dlopen'd at runtime, so allow host-process symbols to remain undefined.
 	IF(UNIX AND NOT APPLE)
-		TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} m)
-		TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_opengl2${RENDEXT} m)
 		TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_vulkan${RENDEXT} m)
-		TARGET_LINK_OPTIONS(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PRIVATE "LINKER:--unresolved-symbols=ignore-in-object-files")
-		TARGET_LINK_OPTIONS(${RENDERER_PREFIX}_opengl2${RENDEXT} PRIVATE "LINKER:--unresolved-symbols=ignore-in-object-files")
 		TARGET_LINK_OPTIONS(${RENDERER_PREFIX}_vulkan${RENDEXT} PRIVATE "LINKER:--unresolved-symbols=ignore-in-object-files")
 	ENDIF()
 
@@ -8151,12 +8084,12 @@ IF(USE_RENDERER_DLOPEN)
 	# Apply the same flags explicitly here. Mirrors the legacy char**/const char**
 	# patterns the qcommon-side relaxation accommodates.
 	IF(WIN32)
-		TARGET_COMPILE_OPTIONS(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PRIVATE -Wno-error=incompatible-pointer-types -Wno-error=int-conversion)
-		TARGET_COMPILE_OPTIONS(${RENDERER_PREFIX}_opengl2${RENDEXT} PRIVATE -Wno-error=incompatible-pointer-types -Wno-error=int-conversion)
 		TARGET_COMPILE_OPTIONS(${RENDERER_PREFIX}_vulkan${RENDEXT}  PRIVATE -Wno-error=incompatible-pointer-types -Wno-error=int-conversion)
 	ENDIF()
 ELSE()
 	IF(USE_VULKAN)
+		# The client and qcommon already provide effects and map metadata.
+		LIST(FILTER RENDERER_COMMON_SRCS EXCLUDE REGEX "/(render_effect_profile|render_effect_runtime|tr_meta_remap)[.]c$")
 		ADD_LIBRARY(${RENDERER_PREFIX}_vulkan OBJECT ${RENDERER_VK_SRCS} ${RENDERER_COMMON_SRCS})
 		# Statically-linked Vulkan renderer compiles into the client. Give the
 		# OBJECT lib the same include paths the DLOPEN DLL gets (src/engine/qcommon at
@@ -8169,10 +8102,15 @@ ELSE()
 		TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_vulkan PRIVATE
 			src/engine/qcommon
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core
-			${CMAKE_CURRENT_SOURCE_DIR}/code/tools/lighting_cook)
+			${CMAKE_CURRENT_SOURCE_DIR}/code/tools/lighting_cook code/tools/material_cook)
 	ELSE()
-		ADD_LIBRARY(${RENDERER_PREFIX}_opengl OBJECT ${RENDERER_GL_SRCS} ${RENDERER_COMMON_SRCS})
-		TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl PRIVATE src/engine/qcommon)
+		# Compile the same RAL module into the client. qcommon already provides puff.
+		GET_TARGET_PROPERTY(_gl_sources ${RENDERER_PREFIX}_opengl${RENDEXT} SOURCES)
+		LIST(REMOVE_ITEM _gl_sources src/engine/qcommon/puff.c)
+		ADD_LIBRARY(${RENDERER_PREFIX}_opengl OBJECT ${_gl_sources})
+		TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl PRIVATE
+			$<TARGET_PROPERTY:${RENDERER_PREFIX}_opengl${RENDEXT},INCLUDE_DIRECTORIES>)
+		TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_opengl PRIVATE ral_opengl)
 	ENDIF()
 ENDIF()
 
@@ -8559,11 +8497,13 @@ TARGET_LINK_LIBRARIES(${DNAME}${BINEXT} qcommon_ded botlib)
 
 # Native runtime only. Application VMs and content have separate build targets.
 ADD_CUSTOM_TARGET(wired_runtime DEPENDS ${CNAME}${BINEXT} ${DNAME}${BINEXT})
-FOREACH(_api opengl opengl_legacy opengl2 vulkan metal webgpu)
-	IF(TARGET ${RENDERER_PREFIX}_${_api}${RENDEXT})
-		ADD_DEPENDENCIES(wired_runtime ${RENDERER_PREFIX}_${_api}${RENDEXT})
-	ENDIF()
-ENDFOREACH()
+IF(USE_RENDERER_DLOPEN)
+	FOREACH(_api opengl vulkan metal webgpu)
+		IF(TARGET ${RENDERER_PREFIX}_${_api}${RENDEXT})
+			ADD_DEPENDENCIES(wired_runtime ${RENDERER_PREFIX}_${_api}${RENDEXT})
+		ENDIF()
+	ENDFOREACH()
+ENDIF()
 
 # Headless uses the same win_syscon.c (in Q3_SRCS) as client; the
 # Sys_ConsoleInput stdin reader path is gated #ifdef HEADLESS so only
@@ -9082,6 +9022,10 @@ IF(APPLE)
 			"${APP_BUNDLE_DIR}/Contents/MacOS/${CNAME}${BINEXT}"
 			"${APP_BUNDLE_DIR}/Contents/MacOS/${DNAME}${BINEXT}"
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${APP_BUNDLE_DIR}/Contents/MacOS"
+		# Remove retired modules from bundles produced by incremental builds.
+		COMMAND ${CMAKE_COMMAND} -E rm -f
+			"${APP_BUNDLE_DIR}/Contents/MacOS/${RENDERER_PREFIX}_opengl2${RENDEXT}.dylib"
+			"${APP_BUNDLE_DIR}/Contents/MacOS/${RENDERER_PREFIX}_opengl_legacy${RENDEXT}.dylib"
 		COMMAND ${CMAKE_COMMAND} -E make_directory "${APP_BUNDLE_DIR}/Contents/Resources"
 		COMMAND ${CMAKE_COMMAND} -E copy
 			"$<TARGET_FILE:${CNAME}${BINEXT}>"
@@ -9116,7 +9060,7 @@ IF(APPLE)
 		VERBATIM
 	)
 	IF(USE_RENDERER_DLOPEN)
-		foreach(_api opengl opengl2 vulkan metal)
+		foreach(_api opengl vulkan metal)
 			set(_renderer "${RENDERER_PREFIX}_${_api}${RENDEXT}")
 			if(TARGET ${_renderer})
 				add_custom_command(
@@ -9295,20 +9239,22 @@ ADD_SUBDIRECTORY(tools/extract-meta)
 # exists, so the list is one place rather than a rule rediscovered per target
 # from a Linux-only linker error. See WIRED_LINK_MATH for why this is not
 # needed on macOS or Windows.
-WIRED_LINK_MATH(
-	ral_temporal_test
-	vk_temporal_resolve_authority_test
-	vk_temporal_resolve_readback_test
-	tr_temporal_motion_test
-	particle_curve_test
-	nav_coord_test
-	cm_clip_position_test
-	ral_display_visibility_test
-	ral_atmosphere_test
-	ral_atmosphere_frame_graph_test
-	ral_sky_radiance_test
-	render_material_script_source_test
-	render_submission_test
-	render_lighting_project_source_test
-	wired_profile_imgui_ral_test
-)
+IF(BUILD_TESTING)
+	WIRED_LINK_MATH(
+		ral_temporal_test
+		vk_temporal_resolve_authority_test
+		vk_temporal_resolve_readback_test
+		tr_temporal_motion_test
+		particle_curve_test
+		nav_coord_test
+		cm_clip_position_test
+		ral_display_visibility_test
+		ral_atmosphere_test
+		ral_atmosphere_frame_graph_test
+		ral_sky_radiance_test
+		render_material_script_source_test
+		render_submission_test
+		render_lighting_project_source_test
+		wired_profile_imgui_ral_test
+	)
+ENDIF()

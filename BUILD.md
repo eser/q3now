@@ -49,7 +49,7 @@ docker build -t wired-cross-windows docker/cross-windows
 docker run --rm -v "$PWD:/src" wired-cross-windows /src/docker/cross-windows/build.sh
 ```
 
-Output lands in `build/cross-windows-docker/`: `wired.x64.exe`, `wired-headless.x64.exe`, the three renderer DLLs, `gamecl.wasm` / `gamesv.wasm`, and the `*_test.exe` suite (the container configures with `BUILD_TESTING=ON`).
+Output lands in `build/cross-windows-docker/`: `wired.x64.exe`, `wired-headless.x64.exe`, the Vulkan and OpenGL renderer DLLs, `gamecl.wasm` / `gamesv.wasm`, and the `*_test.exe` suite (the container configures with `BUILD_TESTING=ON`).
 
 The image pins llvm-mingw (UCRT flavour) and wasi-sdk; submodule patches under `patches/` are applied automatically at configure time. The toolchain file is `cmake/toolchains/llvm-mingw-x86_64.cmake`.
 
@@ -182,7 +182,7 @@ make
 
 ```
 build/q3now-preview.arm64.app/Contents/MacOS/{wired.arm64, wired-headless.arm64}
-build/wired_{opengl,vulkan}_arm64.dylib
+build/wired_{metal,opengl,vulkan}_arm64.dylib
 build/base/pax21.sw3z
 ```
 
@@ -237,18 +237,19 @@ Several Makefile options are available for linux/mingw/macos builds:
 
 `BUILD_HEADLESS=1` - build headless server executable, enabled by default
 
-`USE_VULKAN=1` - build vulkan modular renderer, enabled by default
+CMake defaults to `USE_RENDERER_DLOPEN=ON`. The native client loads
+Vulkan by default. Set `cl_renderer` to `metal` on macOS or `opengl` on
+a system supporting OpenGL 4.6 Core to select another native backend.
+WebGPU is part of the browser build.
 
-`USE_OPENGL=1` - build opengl modular renderer, enabled by default
-
-`USE_OPENGL2=0` - build opengl2 modular renderer, disabled by default
-
-`USE_RENDERER_DLOPEN=1` - do not link single renderer into client binary, compile all enabled renderers as dynamic libraries and allow to switch them on the fly via `\cl_renderer` cvar, enabled by default
-
-`RENDERER_DEFAULT=opengl` - set default value for `\cl_renderer` cvar or use selected renderer for static build for `USE_RENDERER_DLOPEN=0`, valid options are `opengl`, `opengl2`, `vulkan`
+For a static client, pass `-DUSE_RENDERER_DLOPEN=OFF` to CMake.
+`-DUSE_VULKAN=ON` selects Vulkan and `-DUSE_VULKAN=OFF` selects RAL OpenGL.
 
 `USE_SYSTEM_JPEG=0` - use current system JPEG library, disabled by default
 
 Example:
 
-`make BUILD_HEADLESS=0 USE_RENDERER_DLOPEN=0 RENDERER_DEFAULT=vulkan` - which means do not build headless binary, build client with single static vulkan renderer
+```sh
+cmake -S . -B build/static -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_WASM=ON -DUSE_RENDERER_DLOPEN=OFF
+cmake --build build/static --target wired_runtime
+```

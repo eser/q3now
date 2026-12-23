@@ -172,7 +172,7 @@ jobs:
         base="${{ github.base_ref }}"
         git fetch origin "$base" --depth=1
         all=$(git diff --name-only --diff-filter=ACMR "origin/$base"...HEAD \
-          | grep -E '^(apps/q3now/src/(cgame|game)|src/engine/(qcommon|server|client|botlib|sdl|unix|macosx|win32|renderer2|renderer|render))/.*\.(c|h)$' || true)
+          | grep -E '^(apps/q3now/src/(cgame|game)|src/engine/(qcommon|server|client|botlib|sdl|unix|macosx|win32|render))/.*\.(c|h)$' || true)
         c_only=$(echo "$all" | grep -E '\.c$' || true)
         # Use $'\n' delimiter so multiline outputs survive GHA's parser.
         {
@@ -211,7 +211,7 @@ jobs:
         # processed — the complete finding list survives, same as the old
         # fail-accumulator loop.
         find apps/q3now/src/cgame apps/q3now/src/game src/engine/qcommon src/engine/server src/engine/client src/engine/sdl \
-             src/engine/botlib src/engine/renderer src/engine/renderer2 src/engine/render/ral/backends/vulkan/renderer src/engine/render/frontend \
+             src/engine/botlib src/engine/render/ral/backends/vulkan/renderer src/engine/render/frontend \
              -name '*.c' | grep -vE 'sv_rankings\.c|g_rankings\.c' \
           | xargs -P "$(nproc)" -n 1 clang-tidy -p .
 

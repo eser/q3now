@@ -511,8 +511,6 @@ endforeach()
 
 file(GLOB_RECURSE PRODUCT_SOURCES
   "${ROOT}/src/engine/client/*.c" "${ROOT}/src/engine/client/*.h"
-  "${ROOT}/src/engine/renderer/*.c" "${ROOT}/src/engine/renderer/*.h"
-  "${ROOT}/src/engine/renderer2/*.c" "${ROOT}/src/engine/renderer2/*.h"
   "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c" "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.h"
   "${ROOT}/src/engine/render/frontend/*.c" "${ROOT}/src/engine/render/frontend/*.h"
   "${ROOT}/src/engine/render/frontend/*.cpp" "${ROOT}/src/engine/render/frontend/*.mm")

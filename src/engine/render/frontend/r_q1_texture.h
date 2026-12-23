@@ -19,13 +19,12 @@ Deliberately does NOT include tr_common.h or tr_local.h (renderer-specific).
 
 /* Renderer-agnostic image flags passed to the createImage callback.
    Each renderer's callback wrapper maps these to its own imgFlags_t values.
-   Values chosen to match renderer/renderervk (most renderers agree; only
-   CLAMPTOEDGE differs in renderer2 which uses 0x0040 instead of 0x0004). */
+*/
 #define Q1_IMGF_NONE    0x00u
 #define Q1_IMGF_MIPMAP  0x01u   /* IMGFLAG_MIPMAP  in all renderers */
 #define Q1_IMGF_PICMIP  0x02u   /* IMGFLAG_PICMIP  in all renderers */
 #define Q1_IMGF_CLAMP   0x04u   /* sentinel for IMGFLAG_CLAMPTOEDGE */
-#define Q1_IMGF_NORMAL  0x08u   /* hint: interpret as tangent-space normalmap (renderer2 IMGTYPE_NORMAL) */
+#define Q1_IMGF_NORMAL  0x08u   /* hint: interpret as tangent-space normalmap */
 
 /* First fullbright palette index (indices 224-255 are unlit by lightmaps). */
 #define Q1_FULLBRIGHT_FIRST  224
@@ -94,8 +93,7 @@ typedef struct image_s *(*R_Q1_CreateImageFn)( const char *name, byte *rgba,
 /* Callback for disk-based image loading — wraps R_FindImageFile per renderer.
    path is a full VFS path without extension (renderer searches .tga/.png etc.)
    or with explicit extension.  Returns NULL if the file does not exist.
-   Set Q1_IMGF_NORMAL in q1flags to request tangent-space normal processing
-   (renderer2 maps this to IMGTYPE_NORMAL; GL1/VK ignore it). */
+   Set Q1_IMGF_NORMAL in q1flags to request tangent-space normal processing. */
 typedef struct image_s *(*R_Q1_LoadImageFn)( const char *path, unsigned int q1flags );
 
 /* Callback for texture-array creation — optional; renderers that don't support

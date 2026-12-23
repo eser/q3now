@@ -5,9 +5,7 @@
 ===========================================================================
 tr_model_mdl.h  —  Q1 MDL alias model loader, shared across all renderers.
 
-Builds a synthetic md3Header_t blob in hunk memory so renderer/renderervk
-can store it in mod->md3[lod], and renderer2 can pass it to its own
-R_LoadMD3 to produce an mdvModel_t.
+Builds a synthetic md3Header_t blob in hunk memory for mod->md3[lod].
 ===========================================================================
 */
 #pragma once

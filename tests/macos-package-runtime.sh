@@ -11,11 +11,16 @@ skeleton="$tmp/stale.app"
 target="$tmp/target.app"
 mkdir -p "$skeleton/Contents/MacOS"
 cp "$build/q3now-preview.$arch.app/Contents/Info.plist" "$skeleton/Contents/"
-for file in wired.$arch wired-headless.$arch wired_{metal,vulkan,opengl,opengl2}_$arch.dylib; do
+for file in wired.$arch wired-headless.$arch wired_{metal,vulkan,opengl}_$arch.dylib; do
     echo stale > "$skeleton/Contents/MacOS/$file"
 done
+mkdir -p "$target/Contents/MacOS"
+touch "$target/Contents/MacOS/"wired_{opengl2,opengl_legacy}_$arch.dylib
 make -o build copy-libs BUILD_DIR="$build" BUILT_APP="$skeleton" Q3DIR="$target"
 bin="$target/Contents/MacOS"
+for retired in "$bin/"wired_{opengl2,opengl_legacy}_$arch.dylib; do
+    [[ ! -e $retired ]] || exit 1
+done
 # install_name_tool changes the bytes but preserves linker UUIDs.
 uuid() { otool -l "$1" | awk '$1 == "uuid" {print $2}'; }
 for src in "$skeleton/Contents/MacOS/"*; do

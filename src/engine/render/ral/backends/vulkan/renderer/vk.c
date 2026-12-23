@@ -23959,7 +23959,7 @@ qboolean vk_initialize( void )
 	// path (legacy rotating-set path retired); if
 	// caps fail here we signal a RECOVERABLE init failure and bail — cl_main
 	// reads re.initFailed and advances cl_renderer to the next entry in the
-	// renderer fallback list (vulkan → opengl2 → opengl). Vulkan spec min is
+	// platform renderer fallback list. Vulkan spec min is
 	// 4 (rare today); desktop drivers report 32, MoltenVK ≥ 8.
 	{
 		const qboolean capsBindless = ( caps->bindlessTextures

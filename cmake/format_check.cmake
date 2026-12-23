@@ -18,8 +18,6 @@ SET(_dirs
     src/engine/client
     apps/q3now/src/game
     src/engine/qcommon
-    src/engine/renderer
-    src/engine/renderer2
     src/engine/render/frontend
     src/engine/render/ral/backends/vulkan/renderer
     src/engine/sdl

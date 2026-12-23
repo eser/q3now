@@ -128,8 +128,6 @@ FOREACH(_symbol IN LISTS _bridge_symbols)
 ENDFOREACH()
 
 FILE(GLOB_RECURSE _all_sources
-	"${SOURCE_ROOT}/src/engine/renderer/*.c"
-	"${SOURCE_ROOT}/src/engine/renderer/*.h"
 	"${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/*.c"
 	"${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/*.h"
 	"${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c"

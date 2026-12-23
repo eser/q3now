@@ -506,7 +506,7 @@ typedef struct {
 	void(*GLimp_SetGamma)(unsigned char red[256], unsigned char green[256], unsigned char blue[256]);
 
 	// OpenGL
-	void	(*GLimp_Init)( glconfig_t *config );
+	void	(*reservedGLInit)( glconfig_t *config ); // preserve refimport_t ABI
 	void	(*GLimp_InitOpenGL46)( glconfig_t *config );
 	void	(*GLimp_Shutdown)( qboolean unloadDLL );
 	void	(*GLimp_EndFrame)( void );
