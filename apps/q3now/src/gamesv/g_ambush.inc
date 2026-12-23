@@ -128,6 +128,7 @@ static void wired_run_ambush( gentity_t *ent, gentity_t *enemy ) {
 	                (bs->state == BSTATE_EMERGE ? range < 1000 : Behavior_Q1Visible( ent, enemy ));
 	if ( spotted || (clear && bs->state == BSTATE_STALK) ) {
 		if ( seen ) wired_record_sight( ent, enemy );
+		wired_learn( ent, WI_AGGRESSION, -1 );
 		wired_drop_ambush( ent, seen ? BSTATE_BATTLE : BSTATE_HUNT, "ambush exposed" );
 		return;
 	}

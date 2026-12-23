@@ -44,6 +44,7 @@ static byte sg_worldPayload[SG_WORLD_PAYLOAD_BYTES];
 #define SG_SEC_CLIENTS   0x434C4E54u  // 'CLNT'
 #define SG_SEC_LEVEL     0x4C564C20u  // 'LVL '
 #define SG_SEC_BEHAVIOR  0x42484156u  // 'BHAV'
+#define SG_SEC_BEHAVIOR_V2 0x42485632u // 'BHV2' adds personality
 #define SG_SEC_END       0x454E4420u  // 'END '
 
 // Sentinel for the per-entity index marker that terminates the entity list.
@@ -123,7 +124,7 @@ static size_t SG_WriteWorld( byte *payload, size_t cap, qboolean campaign ) {
 	// behaviorState is pure data (serialized verbatim); the slot<->entity link is
 	// rebuilt on load by re-acquiring. navState is NOT saved (rebuilt from navGoal
 	// in Phase-6). List ends at -1.
-	SG_PutTag( &s, SG_SEC_BEHAVIOR );
+	SG_PutTag( &s, SG_SEC_BEHAVIOR_V2 );
 #if FEAT_MONSTER_AI
 	{
 		byte   slot[sizeof( behaviorState_t )];
@@ -223,14 +224,14 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 		scratchClient.ps.clientNum != 0 || !scratchClient.pers.localClient ) ) return 0;
 
 	// ── behavior pools ──
-	if ( !SG_ExpectTag( &s, SG_SEC_BEHAVIOR ) ) {
-		return 0;
-	}
+	uint32_t behaviorTag = 0;
+	SG_StreamReadRaw( &s, &behaviorTag, sizeof(behaviorTag) );
+	if ( s.overflow || (behaviorTag != SG_SEC_BEHAVIOR && behaviorTag != SG_SEC_BEHAVIOR_V2) ) return 0;
 #if FEAT_MONSTER_AI
 	{
 		int count = 0;
-		byte   slot[sizeof( behaviorState_t )];
-		size_t slotSz = Behavior_SlotSize();
+		behaviorState_t slot;
+		size_t slotSz = behaviorTag == SG_SEC_BEHAVIOR ? WIRED_LEGACY_BEHAVIOR_BYTES : Behavior_SlotSize();
 		for ( ;; ) {
 			int idx = SG_StreamReadI32( &s );
 			if ( s.overflow ) {
@@ -243,7 +244,11 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 				return 0;
 			}
 			if ( ++count > MAX_MONSTERS ) return 0;
-			SG_StreamReadRaw( &s, slot, slotSz );   // parse the slot (Phase-6 loads it)
+			SG_StreamReadRaw( &s, &slot, slotSz );
+			if ( !s.overflow && behaviorTag == SG_SEC_BEHAVIOR_V2 ) {
+				for ( int j = 0; j < WI_TRAITS; ++j )
+					if ( slot.personality.base[j] > 100 || abs(slot.personality.learned[j]) > WIRED_LEARNING_LIMIT ) return 0;
+			}
 			if ( s.overflow ) {
 				return 0;
 			}
@@ -367,10 +372,11 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	}
 
 	// ── behavior pools: collect the slots (apply after Phase-B) ──
-	if ( !SG_ExpectTag( &s, SG_SEC_BEHAVIOR ) ) {
-		return 0;
-	}
+	uint32_t behaviorTag = 0;
+	SG_StreamReadRaw( &s, &behaviorTag, sizeof(behaviorTag) );
+	if ( s.overflow || (behaviorTag != SG_SEC_BEHAVIOR && behaviorTag != SG_SEC_BEHAVIOR_V2) ) return 0;
 #if FEAT_MONSTER_AI
+	if ( behaviorTag == SG_SEC_BEHAVIOR ) slotSz = WIRED_LEGACY_BEHAVIOR_BYTES;
 	for ( ;; ) {
 		int idx = SG_StreamReadI32( &s );
 		if ( s.overflow ) {

@@ -1592,7 +1592,7 @@ void          Behavior_ResetPool( void );
  * Behavior_SaveSlot: 1 + writes *out if the entity holds a slot, else 0 (no slot).
  * Behavior_LoadSlot: acquires a slot for the entity and fills it from *in; 1 on
  * success, 0 if the pool is exhausted. `slotBytes` must be sizeof(behaviorState_t)
- * (the serializer asserts it via Behavior_SlotSize). */
+ * for new records. Load also accepts the legacy prefix without personality. */
 size_t        Behavior_SlotSize( void );
 int           Behavior_SaveSlot( gentity_t *ent, void *out, size_t slotBytes );
 int           Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes );

@@ -67,6 +67,16 @@ typedef enum {
 /* Named blackboard slots (see the comment above). */
 #define BB_Q1_ATTACK_READY 0
 #define BB_LAST_ATTACK 1
+#define WIRED_LEARNING_LIMIT 10
+typedef enum {
+	WI_COURAGE, WI_AGGRESSION, WI_DISCIPLINE, WI_LOYALTY, WI_CURIOSITY, WI_STABILITY, WI_TRAITS
+} wired_trait_t;
+
+typedef struct {
+	byte base[WI_TRAITS];
+	signed char learned[WI_TRAITS];
+} wired_personality_t;
+
 typedef struct behaviorState_s {
 	int      state;          /* current behaviorStateKey_t (a key, not a fn ptr) */
 	int      enemy;          /* current target entity number, or ENTITYNUM_NONE  */
@@ -106,7 +116,11 @@ typedef struct behaviorState_s {
 	 * POD field is savegame-safe and is the carrier for later per-character
 	 * attribute bands. */
 	int      difficultySkill;  /* clamped g_skill, 1..5 */
+	// BHAV records end here. Keep the legacy prefix intact.
+	wired_personality_t personality;
 } behaviorState_t;
+
+#define WIRED_LEGACY_BEHAVIOR_BYTES offsetof( behaviorState_t, personality )
 
 #endif /* FEAT_MONSTER_AI */
 

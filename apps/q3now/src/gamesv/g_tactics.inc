@@ -124,7 +124,8 @@ static wired_rejection_t wired_evaluate_point( gentity_t *actor, const vec3_t th
 	if ( tactic == WI_AMBUSH && !lanes ) return WI_NO_SHOT;
 
 	// Cover metadata is a preference, never proof of occlusion.
-	float score = -p->cost - 256 * p->exposure;
+	int discipline = actor->behaviorState ? wired_trait( actor->behaviorState, WI_DISCIPLINE ) : 50;
+	float score = -p->cost - (156 + 2 * discipline) * p->exposure;
 	if ( p->flags & NAVPOLY_COVER ) score += 32;
 	if ( tactic == WI_ESCAPE ) score += 2 * p->gain;
 	if ( tactic == WI_AMBUSH ) score += 2 * p->angle + 80 * lanes;

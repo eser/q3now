@@ -16,7 +16,13 @@ static qboolean wired_needs_retreat( gentity_t *ent ) {
 	behaviorState_t *bs = ent->behaviorState;
 	wired_retreat_t *r = wired_retreat_for( ent );
 	if ( bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE ) return wired_ground_nav( ent );
-	if ( ent->health > wired_retreat_health( ent ) * BEHAVIOR_LOWHEALTH / 100 ||
+	// Bold actors stay in combat longer. Keep a separate recovery threshold.
+	int threshold = BEHAVIOR_LOWHEALTH;
+	if ( ent->flags & FL_Q1MONSTER ) {
+		int resolve = 2 * wired_trait( bs, WI_COURAGE ) + wired_trait( bs, WI_AGGRESSION );
+		threshold += MAX( -5, MIN( 3, (150 - resolve) / 15 ) );
+	}
+	if ( ent->health > wired_retreat_health( ent ) * threshold / 100 ||
 	     (r->spentHealth && ent->health >= r->spentHealth) ) return qfalse;
 	return wired_observation_source( &bs->observation ) == WI_OBS_SIGHT && wired_ground_nav( ent );
 }
@@ -74,8 +80,10 @@ static void wired_run_retreat( gentity_t *ent, int request ) {
 					int cap = base * BEHAVIOR_COVER_CAP / 100;
 					if ( ent->health < cap )
 						ent->health = MIN( cap, ent->health + MAX( 1, base * BEHAVIOR_COVER_REGEN / 100 ) );
-					if ( ent->health > base * BEHAVIOR_LOWHEALTH / 100 )
+					if ( ent->health > base * BEHAVIOR_LOWHEALTH / 100 ) {
+						wired_learn( ent, WI_COURAGE, 1 );
 						wired_end_retreat( ent, "recovered behind cover" );
+					}
 				}
 				return;
 			}

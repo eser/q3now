@@ -63,6 +63,7 @@ static wired_retreat_t *wired_retreat_for( gentity_t *ent ) {
 
 #define Q1_AI_TICK_MS 100
 #include "g_q1_walk.inc"
+#include "g_personality.inc"
 #include "g_tactics.inc"
 
 // VM handles belong to this world only. Keep them outside serialized slots.
@@ -106,6 +107,7 @@ qboolean Behavior_BindCharacter( gentity_t *ent, const char *name )
 	char value[32];
 	wired_retreat_for( ent )->health = Q1_WalkField( name, "stats.health", value ) ? atoi( value ) : 0;
 #endif
+	wired_init_personality( ent, name );
 	Q1_LoadWalk( ent, name );
 	Q1_LoadAttacks( ent, name );
 	bs->luaDecide = ( bound == 2 );
@@ -215,14 +217,14 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 {
 	behaviorState_t *bs;
 
-	if ( !ent || slotBytes != sizeof( behaviorState_t ) ) {
+	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_LEGACY_BEHAVIOR_BYTES) ) {
 		return 0;
 	}
 	bs = Behavior_AcquireState( ent );   // grabs a free pool slot, links ent->behaviorState
 	if ( !bs ) {
 		return 0;   // pool exhausted
 	}
-	memcpy( bs, in, sizeof( behaviorState_t ) );
+	memcpy( bs, in, WIRED_LEGACY_BEHAVIOR_BYTES );
 	bs->active = qtrue;
 	// Old saves stored a hearing timestamp here, with no verifiable source.
 	if ( !wired_observation_source( &bs->observation ) )
@@ -239,6 +241,10 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 			}
 		}
 	}
+	// Binding creates a fresh profile for legacy saves only. New records
+	// retain the original individual even if the manifest has changed.
+	if ( slotBytes == sizeof(*bs) )
+		memcpy( &bs->personality, (const byte *)in + WIRED_LEGACY_BEHAVIOR_BYTES, sizeof(bs->personality) );
 	Q1_RestoreAttack( ent );
 #if FEAT_RECAST_NAVMESH
 	// Revalidate transient positions against the restored world before use.
@@ -444,6 +450,9 @@ void wired_hear_event( wce_event_type_t type, int clientNum, const vec3_t origin
 		wired_observation_source_t source = wired_observation_source( &bs->observation );
 		if ( ( source == WI_OBS_SIGHT || source == WI_OBS_DAMAGE ) &&
 		     wired_confidence( &bs->observation, bs->enemy, level.time ) ) continue;
+		// A loyal listener follows a fresh ally alert over a competing sound.
+		if ( source == WI_OBS_ALERT && wired_confidence( &bs->observation, bs->enemy, level.time ) &&
+		     wired_trait( bs, WI_LOYALTY ) > wired_trait( bs, WI_CURIOSITY ) ) continue;
 		float distance = Distance( origin, ent->r.currentOrigin );
 		if ( !wired_sound_level( volume, range, distance, qfalse ) ) continue;
 		trace_t tr;
