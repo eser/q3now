@@ -8,8 +8,8 @@ import subprocess
 import sys
 import tempfile
 
-tool, root = sys.argv[1], Path(sys.argv[2])
-fonts = Path(sys.argv[3]) if len(sys.argv) > 3 else root.parent / 'generated/fonts'
+tool = sys.argv[1]
+system, fonts, q3now, canvasprobe = map(Path, sys.argv[2:])
 
 
 def source_files(directory):
@@ -55,14 +55,14 @@ def check_content(archive, *directories, descriptor=None):
             assert actual[key].read_bytes() == path.read_bytes(), (archive, key)
 
 
-check_content(root.parent / 'system/pax01.sw3z', 'assets/runtime', 'src/engine/system')
-check_content(root / 'q3now/pax21.sw3z', 'assets/runtime', 'apps/q3now/content',
+check_content(system, 'assets/runtime', 'src/engine/system')
+check_content(q3now / 'pax21.sw3z', 'assets/runtime', 'apps/q3now/content',
               descriptor='apps/q3now/app.json')
-check_content(root / 'canvasprobe/pax01.sw3z', 'apps/canvasprobe/content',
+check_content(canvasprobe / 'pax01.sw3z', 'apps/canvasprobe/content',
               descriptor='apps/canvasprobe/app.json')
 
-for app_id in ('q3now', 'canvasprobe'):
-    app = root / app_id
+for app in (q3now, canvasprobe):
+    app_id = app.name
     assert (app / 'app.json').read_bytes() == (Path('apps') / app_id / 'app.json').read_bytes()
     for archive in app.glob('*.sw3z'):
         listing = subprocess.check_output([tool, 'l', archive], text=True)
@@ -87,15 +87,15 @@ def rejected():
 with tempfile.TemporaryDirectory() as tmp:
     candidate = Path(tmp) / 'q3now'
     candidate.mkdir()
-    for path in (root / 'q3now').glob('*.sw3z*'):
+    for path in q3now.glob('*.sw3z*'):
         (candidate / path.name).symlink_to(path.resolve())
-    definition = json.loads((root / 'q3now/app.json').read_text())
+    definition = json.loads((q3now / 'app.json').read_text())
     for entry in ('../escape.lua', '/absolute.lua', 'scripts/missing.lua', 1):
         (candidate / 'app.json').write_text(json.dumps({**definition, 'console': entry}))
         rejected()
 
     candidate = Path(tmp) / 'canvasprobe'
-    shutil.copytree(root / 'canvasprobe', candidate)
+    shutil.copytree(canvasprobe, candidate)
     desc = candidate / 'app.json'
     original = json.loads(desc.read_text())
     for key, value in [('schema', 'unknown'), ('id', 'q3now'), ('runtime', 'game-v1'),

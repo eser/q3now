@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 ifndef WIRED_ROOT_BUILD
-.PHONY: package build run release launcher
+.PHONY: clean package build run release launcher
 package:
 	$(MAKE) -C ../.. dist-q3now
 release:
@@ -13,12 +13,20 @@ build:
 	$(MAKE) -C ../.. build-q3now
 run:
 	$(MAKE) -C ../.. run-q3now
+clean:
+	$(MAKE) -C ../.. clean-q3now
 else
+
+Q3NOW_BUILD := apps/q3now/build
+Q3NOW_DIR := $(Q3NOW_BUILD)/q3now
+.PHONY: clean-q3now
+clean-q3now: clean-launcher
+	rm -rf apps/q3now/build
 
 # Role-split runtime package output. Keep pax21.sw3z as the shared-content
 # archive so content-only harnesses and existing installs retain one stable
 # identity; client/server VM bytecode lives in distinct role archives.
-PAK_STAGING := $(BUILD_DIR)/pak-staging
+PAK_STAGING := $(Q3NOW_BUILD)/pak-staging
 PAK_SHARED_STAGING := $(PAK_STAGING)/shared
 PAK_CLIENT_STAGING := $(PAK_STAGING)/client
 PAK_SERVER_STAGING := $(PAK_STAGING)/server
@@ -49,6 +57,13 @@ PAK_SERVER_VM := $(MODULE_DIR)/vm/gamesv.wasm
 PAK_VM_MODULES := $(PAK_CLIENT_VM) $(PAK_SERVER_VM)
 Q3NOW_CONTENT := apps/q3now/content
 PAK_CONTENT_SRC = $(shell find $(Q3NOW_CONTENT) ! -name .DS_Store 2>/dev/null)
+
+# A component clean removes web staging while the engine's adjacent
+# base/ archives can still be current. Restore the shared tree on demand.
+ifeq ($(wildcard $(PAK_SHARED_STAGING)/app.json),)
+.PHONY: restore-q3now-staging
+$(PAK_OUT): restore-q3now-staging
+endif
 
 # Each deployable archive is a file target keyed on exactly the content it owns.
 # Shared-data edits do not churn VM archives; a client VM edit cannot churn the
@@ -128,9 +143,9 @@ create-packs: build
 	$(SW3Z_BIN) manifest validate $(PAK_MANIFESTS)
 
 package-q3now: $(PAK_MANIFESTS)
-	mkdir -p "$(APP_ROOT)/q3now"
-	cp apps/q3now/app.json $(PAK_OUTPUTS) $(PAK_MANIFESTS) "$(APP_ROOT)/q3now/"
-	python3 tools/check_app_package.py "$(SW3Z_BIN)" "$(APP_ROOT)/q3now"
+	mkdir -p "$(Q3NOW_DIR)"
+	cp apps/q3now/app.json $(PAK_OUTPUTS) $(PAK_MANIFESTS) "$(Q3NOW_DIR)/"
+	python3 tools/check_app_package.py "$(SW3Z_BIN)" "$(Q3NOW_DIR)"
 
 # DEV controls Release vs Debug through BUILD_CFG while every output remains
 # under the single BUILD_DIR. copy-all picks up the active configuration.

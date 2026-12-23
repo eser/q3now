@@ -125,7 +125,7 @@ endif
 GAME_ARCH := $(patsubst _%,%,$(RENDEXT))
 # A release should never inherit files from a developer's installed app.
 ifneq ($(filter release release-q3now,$(MAKECMDGOALS)),)
-  Q3DIR ?= $(abspath $(BUILD_DIR))/release/q3now/$(APP_NAME)$(if $(filter Darwin,$(UNAME_S)),.app)
+  Q3DIR ?= $(abspath apps/q3now/build)/release/$(APP_NAME)$(if $(filter Darwin,$(UNAME_S)),.app)
   export Q3DIR
 endif
 ifeq ($(UNAME_S),Darwin)
@@ -284,7 +284,6 @@ release: release-q3now
 
 # Keep one dependency graph for parallel builds and component entry points.
 WIRED_ROOT_BUILD := 1
-APP_ROOT := $(BUILD_DIR)/apps
 include tools/msdf/fonts.mk
 WIRED_RESOURCES := $(shell find assets/runtime ! -name .DS_Store) $(FONT_STAMPS) $(FONT_FILES)
 include src/engine/Makefile
@@ -418,7 +417,7 @@ _build-stamp:
 clean:
 	rm -rf $(BUILD_DIR)
 
-clean-all: clean clean-launcher
+clean-all: clean clean-launcher clean-q3now clean-canvasprobe
 
 # Regenerate the committed shader SPIR-V (src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c)
 # from the GLSL sources via compile.mjs. The build COMPILES this file but never
@@ -451,7 +450,7 @@ $(SW3Z_BIN): $(SW3Z_SRC)
 
 .PHONY: check-app-packages
 check-app-packages: package-system package-q3now package-canvasprobe
-	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(APP_ROOT)" "$(FONT_OUT)"
+	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(SYSTEM_ARCHIVE)" "$(FONT_OUT)" "$(Q3NOW_DIR)" "$(CANVASPROBE_DIR)"
 
 # Package q3map2 or another content compiler as a lifecycle-distinct toolchain
 # artifact. Callers provide the built binary explicitly; runtime and toolchain

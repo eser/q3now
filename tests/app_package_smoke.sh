@@ -16,16 +16,16 @@ if [[ "${1:-}" == fallback ]]; then
 else
     ln -s "$PWD/build" "$bin"
 fi
-ln -s "$content/pax01.sw3z" "$PWD"/build/apps/q3now/*.sw3z "$home/base/"
+ln -s "$content/pax01.sw3z" "$PWD"/apps/q3now/build/q3now/*.sw3z "$home/base/"
 ln -s "$content/materials" "$home/base/materials"
-cp -R build/apps/canvasprobe "$resources/apps/"
+cp -R apps/canvasprobe/build/canvasprobe "$resources/apps/"
 # A working copy at the old global path must never satisfy an absent app.
 cp apps/canvasprobe/content/main.lua "$home/base/apps/absent/main.lua"
 # Valid receipt and Lua source, failing initialization before publication.
 broken="$resources/apps/broken"
 sw3z=tools/sw3z-archiver/cmd/sw3z/sw3z
 mkdir -p "$broken" "$root/src"
-sed s/canvasprobe/broken/g build/apps/canvasprobe/app.json > "$broken/app.json"
+sed s/canvasprobe/broken/g apps/canvasprobe/build/canvasprobe/app.json > "$broken/app.json"
 echo 'commands = { load = function() error("fixture failure") end, frame = function() end }' > "$root/src/main.lua"
 "$sw3z" a "$broken/pax01.sw3z" "$root/src"
 "$sw3z" manifest create --id broken.content.client --owner broken --version 1 \
@@ -57,7 +57,7 @@ esac
 # script still exists in pax21, so a hardcoded loader cannot pass.
 if [[ "$start" == shell ]]; then
     mkdir -p "$root/overlay/hooks"
-    sed 's|scripts/console.lua|hooks/exports.lua|' build/apps/q3now/app.json > "$root/overlay/app.json"
+    sed 's|scripts/console.lua|hooks/exports.lua|' apps/q3now/build/q3now/app.json > "$root/overlay/app.json"
     cp apps/q3now/content/scripts/console.lua "$root/overlay/hooks/exports.lua"
     echo 'function exports.manifestProbe() return true end' >> "$root/overlay/hooks/exports.lua"
     "$sw3z" a "$home/base/pax99.sw3z" "$root/overlay"

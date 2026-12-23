@@ -14,7 +14,7 @@ mkdir -p "$home/base" "$resources/base"
 macos="$root/fixture.app/Contents/MacOS"
 mkdir -p "$macos"
 for lib in "$PWD"/build/*.dylib; do ln -s "$lib" "$macos/"; done
-ln -s "$content/pax01.sw3z" "$PWD"/build/apps/q3now/*.sw3z "$home/base/"
+ln -s "$content/pax01.sw3z" "$PWD"/apps/q3now/build/q3now/*.sw3z "$home/base/"
 ln -s "$content/materials" "$home/base/materials"
 {
     echo "map arena1"

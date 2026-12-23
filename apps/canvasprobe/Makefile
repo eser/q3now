@@ -2,17 +2,24 @@
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 ifndef WIRED_ROOT_BUILD
-.PHONY: package build run
+.PHONY: clean package build run
 package:
 	$(MAKE) -C ../.. package-canvasprobe
 build:
 	$(MAKE) -C ../.. package-canvasprobe
 run:
 	$(MAKE) -C ../.. run-canvasprobe
+clean:
+	$(MAKE) -C ../.. clean-canvasprobe
 else
 
+CANVASPROBE_BUILD := apps/canvasprobe/build
+CANVASPROBE_DIR := $(CANVASPROBE_BUILD)/canvasprobe
+.PHONY: clean-canvasprobe
+clean-canvasprobe:
+	rm -rf apps/canvasprobe/build
+
 .PHONY: package-canvasprobe standalone-canvasprobe run-canvasprobe
-CANVASPROBE_DIR := $(APP_ROOT)/canvasprobe
 CANVASPROBE_ARCHIVE := $(CANVASPROBE_DIR)/pax01.sw3z
 CANVASPROBE_INPUTS = $(shell find apps/canvasprobe/content ! -name .DS_Store 2>/dev/null)
 

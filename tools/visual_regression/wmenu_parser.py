@@ -23,7 +23,7 @@ practice. If you need a widget-macro's embedded colour, add a plain
 first and point this parser at the expanded output.
 
 Default macros path: <repo>/assets/runtime/ui/wmenumacros.h (the .wmenu source
-tree lives in apps/q3now/content/ui/, *not* base/ui/ — build/pak-staging/ui/
+tree lives in apps/q3now/content/ui/, *not* base/ui/ — apps/q3now/build/pak-staging/shared/ui/
 holds the post-build staged copies).
 
 CLI:
