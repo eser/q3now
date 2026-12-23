@@ -38,6 +38,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_blackboard.inc"
 #include "q1_tactics.inc"
 #include "q1_retreat.inc"
+#include "q1_squad.inc"
 #include "q1_personality.inc"
 #include "q1_emotions.inc"
 #include "q1_reaction.inc"
@@ -96,6 +97,8 @@ qboolean ConsoleCommand(void) {
 			wired_test_goals();
 		} else if (!strcmp(cmd, "ambush")) {
 			wired_test_ambush();
+		} else if (!strcmp(cmd, "squad")) {
+			wired_test_squad();
 		} else if (!strcmp(cmd, "retreat")) {
 			wired_test_retreat();
 		} else if (!strcmp(cmd, "tactics")) {

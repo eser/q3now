@@ -148,10 +148,11 @@ def main():
                                         text=True, errors="replace", timeout=60, check=True)
                 assert "PASS monster leap save" in result.stdout, result.stdout[-2400:]
                 print("PASS monster leap save")
-                for mode, label in (("memory", "blackboard memory"), ("investigate", "independent investigations"),
+                for mode, label in (("squad", "squad pings and reservations"),
+                                    ("memory", "blackboard memory"), ("investigate", "independent investigations"),
                                     ("emotions", "monster emotions"), ("personality", "monster personality"),
                                     ("reaction", "panic and rage")):
-                    probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "340" if mode in ("personality", "reaction") else "20",
+                    probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "340" if mode in ("squad", "personality", "reaction") else "20",
                                     "+monsterprobe", mode, "+quit"]
                     result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             text=True, errors="replace", timeout=60, check=True)
