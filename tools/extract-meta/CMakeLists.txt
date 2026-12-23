@@ -13,7 +13,7 @@
 #   - vm.c, vm_wasm.c       → VM machinery + WAMR SDK
 #   - wired/core/events/event.c       → CL_/SV_ event dispatch + Sys_ConsoleInput
 #   - wired/core/logging/log_sink_console.c → CL_ConsolePrint
-#   - wired/core/scripting/*          → Lua (USE_LUA path)
+#   - wired/core/scripting/*          → only the standalone alias reader is linked below
 #   - wired/net/*                     → networking (picoquic + mpack + WN)
 #   - apps/q3now/src/game/bg_*.c                → game-side; uses VM trap_*
 #   - nav/* except nav_coord.c       → Recast navmesh
@@ -180,6 +180,14 @@ ADD_EXECUTABLE(extract-meta EXCLUDE_FROM_ALL
 )
 
 TARGET_LINK_LIBRARIES(extract-meta PRIVATE qcommon_tool)
+
+IF(USE_LUA)
+	target_sources(extract-meta PRIVATE
+		${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/scripting/wired_file_aliases.c)
+	target_compile_definitions(extract-meta PRIVATE WIRED_TOOL_LUA_ALIASES=1)
+	target_include_directories(extract-meta PRIVATE ${LUAJIT_BUILD_DIR}/src)
+	target_link_libraries(extract-meta PRIVATE luajit)
+ENDIF()
 
 IF(UNIX)
 	find_package(Threads REQUIRED)

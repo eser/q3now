@@ -20,7 +20,7 @@ This file is part of the Wired engine source code. GPLv2.
 //              CL_ForwardCommandToServer
 //   files.c  → Sys_ListFiles (real Win32 wrapper, not a stub)
 //
-// The CLI has no runtime alias catalog or lifecycle scopes. Archive
+// The CLI loads global aliases only and has no lifecycle scopes. Archive
 // discovery still needs real directory enumeration. Unix builds reuse
 // unix_shared.c and Windows builds use the FindFirstFile wrapper below.
 
@@ -34,6 +34,10 @@ This file is part of the Wired engine source code. GPLv2.
 #include "wired/core/logging/log.h"   /* log_sink_t */
 #include "wired/stalltrace.h"         /* stalltrace_register prototype */
 #include "wired/core/scripting/wired_scripting.h"  /* WiredScript_* prototypes */
+
+#ifdef WIRED_TOOL_LUA_ALIASES
+#  include "wired/core/scripting/wired_file_aliases.h"
+#endif
 
 #ifdef _WIN32
 #  include <windows.h>
@@ -77,13 +81,26 @@ void wired_client_trace_frame( uint64_t index, uint64_t released, uint64_t serve
 void wired_client_trace_flush( void ) {}
 #endif
 
-// The offline scanner never starts client recovery, telemetry, workers or Lua.
+// The offline scanner never starts client recovery, telemetry, workers or the system VM.
 qboolean wired_local_recovery( void ) { return qfalse; }
 void Playtest_Shutdown( void ) {}
 void WiredTasks_Shutdown( void ) {}
 lua_State *WiredScript_GetState( void ) { return NULL; }
 qboolean WiredScript_FileAliasCatalogReady( void ) { return qfalse; }
-qboolean WiredScript_ReloadFileAliases( void ) { return qfalse; }
+#ifdef WIRED_TOOL_LUA_ALIASES
+qboolean WiredScript_ReloadFileAliases( void ) {
+	return wired_install_file_aliases( NULL );
+}
+#else
+qboolean WiredScript_ReloadFileAliases( void ) {
+	fileHandle_t file = FS_INVALID_HANDLE;
+	wired_fs_manifest_open( FS_MOUNT_SCOPE_GLOBAL, "fs-aliases.lua", &file );
+	if ( file == FS_INVALID_HANDLE ) return qtrue;
+	FS_FCloseFile( file );
+	fprintf( stderr, "extract-meta: fs-aliases.lua requires USE_LUA=ON\n" );
+	return qfalse;
+}
+#endif
 qboolean wired_fs_scope_aliases( fsMountScopeId_t scope, wired_fs_alias_pair_t *pairs, size_t *count ) {
 	(void)scope;
 	(void)pairs;

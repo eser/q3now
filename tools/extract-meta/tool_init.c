@@ -371,6 +371,10 @@ void Tool_Init( int argc, char **argv ) {
 	// config scripts are not relevant here.
 	fs_skipExecDefaults = qtrue;
 	FS_InitFilesystem();
+	if ( !WiredScript_ReloadFileAliases() ) {
+		fprintf( stderr, "extract-meta: cannot load VFS aliases, aborting audit\n" );
+		exit( 3 );
+	}
 
 	// Step 7a — BSP format registry + meta arenas. Engine does this in
 	// Com_Init alongside FS_InitFilesystem; tool needs them explicitly

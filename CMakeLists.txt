@@ -8567,6 +8567,7 @@ IF(USE_LUA)
 		${LUAJIT_DIR}/src/*.lua ${LUAJIT_DIR}/src/Makefile ${LUAJIT_DIR}/Makefile)
 	add_custom_command(
 		OUTPUT ${LUAJIT_LIB}
+		BYPRODUCTS ${LUAJIT_BUILD_DIR}/src/luajit.h
 		COMMAND ${CMAKE_COMMAND} -E copy_directory ${LUAJIT_DIR} ${LUAJIT_BUILD_DIR}
 		COMMAND ${LUAJIT_MAKE_ENV} make -j${_LUAJIT_JOBS} -C ${LUAJIT_BUILD_DIR}/src BUILDMODE=static "XCFLAGS=${LUAJIT_XCFLAGS}" ${LUAJIT_CROSS_ARGS}
 		DEPENDS ${LUAJIT_SOURCES}
@@ -8581,6 +8582,11 @@ IF(USE_LUA)
 	# Headless Lua runtime lives in qcommon/wired/core/scripting/ — used by both client and headless server
 	AUX_SOURCE_DIRECTORY(src/engine/qcommon/wired/core/scripting QCOMMON_SCRIPTING_SRCS)
 	WIRED_ROUTE_QCOMMON_SOURCES(${QCOMMON_SCRIPTING_SRCS})
+	# The isolated alias reader uses the generated LuaJIT API to disable JIT
+	# compilation so instruction hooks also cover tight manifest loops.
+	add_dependencies(qcommon_engine_shared luajit_build)
+	set_property(SOURCE src/engine/qcommon/wired/core/scripting/wired_file_aliases.c
+		APPEND PROPERTY INCLUDE_DIRECTORIES ${LUAJIT_BUILD_DIR}/src)
 
 	# LuaJIT headers needed by qcommon (both targets) and client
 	TARGET_INCLUDE_DIRECTORIES(qcommon PRIVATE ${LUAJIT_DIR}/src)
