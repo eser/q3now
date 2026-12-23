@@ -549,70 +549,47 @@ package-content-tool: $(SW3Z_BIN)
 	@echo "==> $(CONTENT_TOOL_OUT) + manifest ready"
 
 # ── build-fonts ───────────────────────────────────────────────────────────────
-# Build MSDF font atlases from TTF sources using msdf-atlas-gen.
-# Requires: TTF files in assets/fonts/ (see assets/fonts/README.md)
+FONT_SRC := assets/_sources/fonts
+FONT_OUT := assets/runtime/fonts
+FONT_BUILD_TMP := $(BUILD_DIR)/fonts
+MSDF_BUILD := $(BUILD_DIR)/msdf-atlas-gen
+MSDF_ATLAS_GEN := $(MSDF_BUILD)/bin/msdf-atlas-gen$(if $(IS_WINDOWS),.exe)
+FONT_WEIGHT_TRANSFORM := fontforge -lang=py -script tools/font-weight-transform.py
+FONT_PYTHON ?= python3
 
-MSDF_ATLAS_GEN_DIR = tools/msdf-atlas-gen
-MSDF_ATLAS_GEN     = $(MSDF_ATLAS_GEN_DIR)/build/bin/msdf-atlas-gen
-FONT_SRC           = assets/fonts
-FONT_OUT           = assets/runtime/fonts
+$(MSDF_ATLAS_GEN): tools/msdf-atlas-gen/CMakeLists.txt
+	cmake -S tools/msdf-atlas-gen -B $(MSDF_BUILD) -DCMAKE_BUILD_TYPE=Release \
+	  -DCMAKE_CXX_STANDARD=17 -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$(abspath $(MSDF_BUILD))/bin" \
+	  -DMSDF_ATLAS_BUILD_STANDALONE=ON -DMSDF_ATLAS_USE_VCPKG=OFF \
+	  -DMSDF_ATLAS_USE_SKIA=OFF -DMSDF_ATLAS_NO_ARTERY_FONT=ON
+	cmake --build $(MSDF_BUILD) --config Release --target msdf-atlas-gen-standalone
 
-$(MSDF_ATLAS_GEN):
-	cd $(MSDF_ATLAS_GEN_DIR) && cmake -B build -DCMAKE_BUILD_TYPE=$(BUILD_CFG) -DMSDF_ATLAS_BUILD_STANDALONE=ON -DMSDF_ATLAS_USE_VCPKG=OFF -DMSDF_ATLAS_USE_SKIA=OFF && cmake --build build --config $(BUILD_CFG)
+# Input TTF, runtime atlas name, optional character list.
+define wired_font_atlas
+$(MSDF_ATLAS_GEN) -font $(1) -charset $(FONT_SRC)/$(or $(3),charset_latin.txt) \
+  -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 \
+  -imageout $(FONT_OUT)/$(2).png -json $(FONT_OUT)/$(2).json
+endef
 
-FONT_WEIGHT_TRANSFORM = python3 tools/font-weight-transform.py
-FONT_BUILD_TMP        = $(FONT_SRC)/.build
-
-# Sansman changeWeight deltas
-SANSMAN_REGULAR_DELTA = -50
-SANSMAN_MEDIUM_DELTA  = -25
-
+.PHONY: wui-icons-atlas
 build-fonts: $(MSDF_ATLAS_GEN)
-	@command -v fontforge >/dev/null 2>&1 || { echo "ERROR: fontforge not found. Install: brew install fontforge (macOS) or apt install fontforge python3-fontforge (Ubuntu)"; exit 1; }
 	@mkdir -p $(FONT_OUT) $(FONT_BUILD_TMP)
-	@echo "==> Transforming Enter Sansman weights via FontForge..."
-	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/entsans.ttf $(FONT_BUILD_TMP)/sansman-regular.ttf $(SANSMAN_REGULAR_DELTA)
-	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/entsans.ttf $(FONT_BUILD_TMP)/sansman-medium.ttf $(SANSMAN_MEDIUM_DELTA)
-	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/entsani.ttf $(FONT_BUILD_TMP)/sansman-italic.ttf $(SANSMAN_REGULAR_DELTA)
-	@echo "==> Generating MSDF atlases..."
-	$(MSDF_ATLAS_GEN) -font $(FONT_BUILD_TMP)/sansman-regular.ttf -charset $(FONT_SRC)/charset_latin.txt -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 -imageout $(FONT_OUT)/sansman-regular.png -json $(FONT_OUT)/sansman-regular.json
-	$(MSDF_ATLAS_GEN) -font $(FONT_BUILD_TMP)/sansman-medium.ttf -charset $(FONT_SRC)/charset_latin.txt -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 -imageout $(FONT_OUT)/sansman-medium.png -json $(FONT_OUT)/sansman-medium.json
-	$(MSDF_ATLAS_GEN) -font $(FONT_SRC)/entsans.ttf -charset $(FONT_SRC)/charset_latin.txt -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 -imageout $(FONT_OUT)/sansman-bold.png -json $(FONT_OUT)/sansman-bold.json
-	$(MSDF_ATLAS_GEN) -font $(FONT_BUILD_TMP)/sansman-italic.ttf -charset $(FONT_SRC)/charset_latin.txt -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 -imageout $(FONT_OUT)/sansman-italic.png -json $(FONT_OUT)/sansman-italic.json
-	$(MSDF_ATLAS_GEN) -font $(FONT_SRC)/entsani.ttf -charset $(FONT_SRC)/charset_latin.txt -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 -imageout $(FONT_OUT)/sansman-bold-italic.png -json $(FONT_OUT)/sansman-bold-italic.json
-	$(MSDF_ATLAS_GEN) -font $(FONT_SRC)/Oxanium-Regular.ttf -charset $(FONT_SRC)/charset_latin.txt -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 -imageout $(FONT_OUT)/oxanium.png -json $(FONT_OUT)/oxanium.json
-	$(MSDF_ATLAS_GEN) -font $(FONT_SRC)/Oxanium-Medium.ttf -charset $(FONT_SRC)/charset_latin.txt -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 -imageout $(FONT_OUT)/oxanium-medium.png -json $(FONT_OUT)/oxanium-medium.json
-	$(MSDF_ATLAS_GEN) -font $(FONT_SRC)/ShareTechMono-Regular.ttf -charset $(FONT_SRC)/charset_console.txt -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 -imageout $(FONT_OUT)/sharetechmono.png -json $(FONT_OUT)/sharetechmono.json
-	@rm -rf $(FONT_BUILD_TMP)
-	@echo "==> Generated 10 MSDF font atlases in $(FONT_OUT)/"
-
-# ── wui-icons-atlas ───────────────────────────────────────────────────────────
-# Phase 3e — assemble TTF from SVG icon sources and run msdf-atlas-gen against
-# it. tools/msdf/build_wui_icons.py does the SVG → TTF → atlas pipeline in
-# one step; the Makefile target is the modder-facing entry point.
-#
-# Sources : assets/_sources/fonts/wui-icons/<name>.svg (8 canonical icons,
-#           PUA-mapped per docs/wui-authoring-guide.md §5.3)
-# Outputs : assets/runtime/fonts/wui_icons.png + assets/runtime/fonts/wui_icons.json
-#           assets/fonts/wui_icons.ttf + assets/fonts/wui_icons_charset.txt
-#
-# Dependencies: $(MSDF_ATLAS_GEN) (vendored submodule, built into
-# tools/msdf-atlas-gen/build/bin/) and fontTools in the Python env (provides
-# cu2qu, fontBuilder, svgLib).
+	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/enter-sansman/entsans.ttf $(FONT_BUILD_TMP)/sansman-regular.ttf -50
+	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/enter-sansman/entsans.ttf $(FONT_BUILD_TMP)/sansman-medium.ttf -25
+	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/enter-sansman/entsani.ttf $(FONT_BUILD_TMP)/sansman-italic.ttf -50
+	$(call wired_font_atlas,$(FONT_BUILD_TMP)/sansman-regular.ttf,sansman-regular)
+	$(call wired_font_atlas,$(FONT_BUILD_TMP)/sansman-medium.ttf,sansman-medium)
+	$(call wired_font_atlas,$(FONT_SRC)/enter-sansman/entsans.ttf,sansman-bold)
+	$(call wired_font_atlas,$(FONT_BUILD_TMP)/sansman-italic.ttf,sansman-italic)
+	$(call wired_font_atlas,$(FONT_SRC)/enter-sansman/entsani.ttf,sansman-bold-italic)
+	$(call wired_font_atlas,$(FONT_SRC)/oxanium/ttf/Oxanium-Regular.ttf,oxanium)
+	$(call wired_font_atlas,$(FONT_SRC)/oxanium/ttf/Oxanium-Medium.ttf,oxanium-medium)
+	$(call wired_font_atlas,$(FONT_SRC)/share-tech-mono/ShareTechMono-Regular.ttf,sharetechmono,charset_console.txt)
+	$(call wired_font_atlas,$(FONT_SRC)/jetbrains-mono/JetBrainsMono-Regular.ttf,jetbrainsmono,jetbrains-mono/charset.txt)
 
 wui-icons-atlas: $(MSDF_ATLAS_GEN)
-	@command -v python3 >/dev/null 2>&1 || command -v python >/dev/null 2>&1 \
-	  || { echo "ERROR: python not found"; exit 1; }
-	@(python3 -c "import fontTools" 2>/dev/null \
-	  || python -c "import fontTools" 2>/dev/null) \
-	  || { echo "ERROR: fontTools missing (pip install fonttools[ufo])"; exit 1; }
-	@echo "==> Building wui_icons atlas from SVG sources..."
-	@if command -v python3 >/dev/null 2>&1; then \
-	  python3 tools/msdf/build_wui_icons.py; \
-	else \
-	  python tools/msdf/build_wui_icons.py; \
-	fi
-	@echo "==> wui_icons atlas ready: assets/runtime/fonts/wui_icons.{png,json}"
+	$(FONT_PYTHON) tools/msdf/build_wui_icons.py --build-dir "$(FONT_BUILD_TMP)" \
+	  --output-dir "$(FONT_OUT)" --generator "$(MSDF_ATLAS_GEN)"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # COPY TARGETS — assemble .app at Q3DIR

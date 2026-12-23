@@ -1,23 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-"""
-build_wui_icons.py — SVG icon → TTF → MSDF atlas pipeline for Phase 3e.
+"""Build the Wired UI icon atlas from SVGs using a temporary TrueType font."""
 
-Reads monochrome SVG glyphs from assets/_sources/fonts/wui-icons/<name>.svg,
-assigns each a PUA codepoint (U+E000+i in deterministic name order), assembles
-them into assets/fonts/wui_icons.ttf, writes the matching charset file at
-assets/fonts/wui_icons_charset.txt, and invokes the vendored
-tools/msdf-atlas-gen build to produce assets/runtime/fonts/wui_icons.{png,json}.
-
-The PUA codepoint chart is sourced from
-docs/wui-authoring-guide.md §5.3 — adding a new SVG requires bumping that
-chart so modders see a single canonical name→codepoint mapping.
-"""
-
-import os
-import re
-import sys
+import argparse
 import subprocess
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -25,22 +11,13 @@ from xml.etree import ElementTree as ET
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.pens.cu2quPen import Cu2QuPen
-from fontTools.pens.recordingPen import RecordingPen
 from fontTools.svgLib.path import parse_path
-from fontTools.ttLib import TTFont
-from fontTools.misc.transform import DecomposedTransform
 
 REPO_ROOT       = Path(__file__).resolve().parents[2]
 SVG_DIR         = REPO_ROOT / "assets/_sources/fonts/wui-icons"
-TTF_OUT         = REPO_ROOT / "assets/fonts/wui_icons.ttf"
-CHARSET_OUT     = REPO_ROOT / "assets/fonts/wui_icons_charset.txt"
-ATLAS_PNG_OUT   = REPO_ROOT / "assets/runtime/fonts/wui_icons.png"
-ATLAS_JSON_OUT  = REPO_ROOT / "assets/runtime/fonts/wui_icons.json"
-MSDF_ATLAS_BIN  = REPO_ROOT / "tools/msdf-atlas-gen/build/bin/msdf-atlas-gen.exe"
-
 # Canonical icon chart — must match docs/wui-authoring-guide.md §5.3.
 #
-# Single-byte codepoints in the 0xE0-0xE7 range (Latin-1 supplement). The
+# Single-byte codepoints in the 0xE0-0xFE range (Latin-1 supplement). The
 # Wired engine's MSDF text path (MSDF_NextRenderableChar at
 # cl_wired_msdf.c:736) reads one byte at a time via `(unsigned char)*p` and
 # has no UTF-8 multibyte decoding; PUA codepoints in the U+E000+ range
@@ -146,8 +123,8 @@ def svg_to_ttglyph(svg_path: Path) -> "Glyph":
     parse_path(big_d, cu2qu)
     return pen.glyph()
 
-def build_ttf() -> dict:
-    """Build the TTF font from SVG sources. Returns the name→codepoint map."""
+def build_ttf(ttf_out: Path, charset_out: Path) -> None:
+    """Build the TTF font from SVG sources."""
     name_to_cp = dict(CANONICAL_ICONS)
 
     # Verify each canonical icon has an SVG, no extra SVGs lurking.
@@ -194,50 +171,33 @@ def build_ttf() -> dict:
                 usWinAscent=ASCENT,    usWinDescent=DESCENT)
     fb.setupPost()
 
-    TTF_OUT.parent.mkdir(parents=True, exist_ok=True)
-    fb.save(str(TTF_OUT))
+    ttf_out.parent.mkdir(parents=True, exist_ok=True)
+    fb.save(str(ttf_out))
 
     # Charset: one codepoint per line as \uHHHH for msdf-atlas-gen.
-    CHARSET_OUT.parent.mkdir(parents=True, exist_ok=True)
-    with CHARSET_OUT.open("w", encoding="utf-8") as fp:
+    with charset_out.open("w", encoding="utf-8") as fp:
         for _, cp in CANONICAL_ICONS:
             fp.write(f"0x{cp:04X};\n")
-    return name_to_cp
 
-def run_msdf_atlas_gen():
-    if not MSDF_ATLAS_BIN.exists():
-        raise RuntimeError(
-            f"msdf-atlas-gen not built — expected at {MSDF_ATLAS_BIN}\n"
-            "Run: cd tools/msdf-atlas-gen && mkdir -p build && cd build && "
-            "cmake -G \"MinGW Makefiles\" -DCMAKE_BUILD_TYPE=Release .. && "
-            "mingw32-make -j$(nproc)"
-        )
-    ATLAS_PNG_OUT.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
-        str(MSDF_ATLAS_BIN),
-        "-font",      str(TTF_OUT),
-        "-charset",   str(CHARSET_OUT),
-        "-type",      "msdf",
-        "-format",    "png",
-        "-size",      "72",
-        "-pxrange",   "8",
-        "-dimensions","512", "512",
-        "-imageout",  str(ATLAS_PNG_OUT),
-        "-json",      str(ATLAS_JSON_OUT),
-    ]
-    print("==> msdf-atlas-gen", " ".join(cmd[1:]))
-    subprocess.run(cmd, check=True)
-    print(f"==> Generated {ATLAS_PNG_OUT.name} + {ATLAS_JSON_OUT.name}")
 
 def main():
-    print("==> build_wui_icons: assembling TTF from SVGs")
-    name_to_cp = build_ttf()
-    for name, cp in CANONICAL_ICONS:
-        print(f"    U+{cp:04X}  {name}")
-    print(f"==> {TTF_OUT}")
-    print(f"==> {CHARSET_OUT}")
-    print("==> Generating MSDF atlas")
-    run_msdf_atlas_gen()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-dir", type=Path, default=REPO_ROOT / "build/fonts")
+    parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "assets/runtime/fonts")
+    parser.add_argument("--generator", type=Path, default=REPO_ROOT / "build/msdf-atlas-gen/bin/msdf-atlas-gen")
+    args = parser.parse_args()
+    ttf = args.build_dir / "wui_icons.ttf"
+    charset = args.build_dir / "wui_icons_charset.txt"
+    build_ttf(ttf, charset)
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        args.generator, "-font", ttf, "-charset", charset,
+        "-type", "msdf", "-format", "png", "-size", "72", "-pxrange", "8",
+        "-dimensions", "512", "512",
+        "-imageout", args.output_dir / "wui_icons.png",
+        "-json", args.output_dir / "wui_icons.json",
+    ], check=True)
+
 
 if __name__ == "__main__":
     main()

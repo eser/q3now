@@ -53,7 +53,7 @@ tests/visual/scripts/*.exe
 layoutdump.jsonl
 
 # Visual-gate harness vendor tree (built by tests/visual/scripts/vendor_sync.mjs).
-# Reproducible local artifact: React UMD + repo-local fonts + design JSX compiled
+# Reproducible local artifact: React UMD + design JSX compiled
 # to plain JS. The design JSX originates in the PRIVATE wiki repo, so it must not
 # be committed to this PUBLIC repo — regenerate it instead.
 tests/visual/vendor/

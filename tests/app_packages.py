@@ -36,6 +36,11 @@ def check_content(archive, *directories, descriptor=None):
         subprocess.run([tool, 'x', archive, output], stdout=subprocess.DEVNULL, check=True)
         actual = source_files(Path(output))
         assert 'description.txt' not in actual, archive
+        for name in actual:
+            if name.startswith('fonts/'):
+                assert Path(name).suffix in ('.png', '.json'), (archive, name)
+                sibling = '.png' if name.endswith('.json') else '.json'
+                assert Path(name).with_suffix(sibling).as_posix() in actual, (archive, name)
         assert actual.keys() == expected.keys(), (archive, actual.keys() ^ expected.keys())
         for key, path in expected.items():
             assert actual[key].read_bytes() == path.read_bytes(), (archive, key)

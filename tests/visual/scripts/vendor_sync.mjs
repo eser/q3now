@@ -49,20 +49,6 @@ const designSrc =
 
 const JSX_FILES = ['qw-shared.jsx', 'qw-screens.jsx', 'qw-variants.jsx'];
 
-// Repo-local TTFs, so the harness never needs Google Fonts. The JSX only ever
-// names Oxanium and JetBrains Mono; Share Tech Mono is included because the
-// wider design system references it and the TTF is already here.
-const FONTS = [
-  ['assets/fonts/Oxanium-Light.ttf', 'Oxanium-Light.ttf'],
-  ['assets/fonts/Oxanium-Regular.ttf', 'Oxanium-Regular.ttf'],
-  ['assets/fonts/Oxanium-Medium.ttf', 'Oxanium-Medium.ttf'],
-  ['assets/fonts/Oxanium-SemiBold.ttf', 'Oxanium-SemiBold.ttf'],
-  ['assets/fonts/Oxanium-Bold.ttf', 'Oxanium-Bold.ttf'],
-  ['assets/fonts/Oxanium-ExtraBold.ttf', 'Oxanium-ExtraBold.ttf'],
-  ['assets/fonts/ShareTechMono-Regular.ttf', 'ShareTechMono-Regular.ttf'],
-  ['tools/msdf/fonts/JetBrainsMono-Regular.ttf', 'JetBrainsMono-Regular.ttf'],
-];
-
 const LIBS = [
   ['launcher/frontend/node_modules/react/umd/react.development.js', 'react.development.js'],
   ['launcher/frontend/node_modules/react-dom/umd/react-dom.development.js', 'react-dom.development.js'],
@@ -182,18 +168,12 @@ async function main() {
   console.error(`vendor_sync: design-src=${designSrc}`);
   ensureDir(path.join(VENDOR, 'lib'));
   ensureDir(path.join(VENDOR, 'jsx'));
-  ensureDir(path.join(VENDOR, 'fonts'));
 
   let failed = 0;
 
   console.error('React UMD (from launcher/frontend/node_modules):');
   for (const [rel, name] of LIBS) {
     if (!copy(path.join(REPO, rel), path.join(VENDOR, 'lib', name), name)) failed++;
-  }
-
-  console.error('Fonts (repo-local TTF, replaces Google Fonts):');
-  for (const [rel, name] of FONTS) {
-    if (!copy(path.join(REPO, rel), path.join(VENDOR, 'fonts', name), name)) failed++;
   }
 
   console.error('Design JSX -> precompiled JS:');

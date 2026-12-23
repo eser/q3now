@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Transform font weight using FontForge's changeWeight algorithm.
-Usage: python3 font-weight-transform.py <input.ttf> <output.ttf> <weight_delta>
+Usage: fontforge -lang=py -script font-weight-transform.py <input.ttf> <output.ttf> <weight_delta>
   weight_delta: negative = thinner (e.g. -30), positive = thicker (e.g. +20)
 """
 import fontforge

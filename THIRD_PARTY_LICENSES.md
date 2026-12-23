@@ -981,7 +981,7 @@ atlas outputs inherit each source font's license.
   this section satisfies that obligation. The full SIL OFL 1.1 text is
   available at https://scripts.sil.org/OFL_web . The JetBrains Mono OFL
   notice ships verbatim alongside its source TTF at
-  `tools/msdf/fonts/OFL-JetBrainsMono.txt`.
+  `assets/_sources/fonts/jetbrains-mono/OFL-JetBrainsMono.txt`.
 
   If you redistribute q3now and want to verify the font licenses
   authoritatively, check the source TTF/OTF files at the upstream font

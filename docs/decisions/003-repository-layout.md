@@ -19,7 +19,7 @@ describes how it is loaded. Changing one does not require changing the other.
 | `docs/wired/` | Wired developer references, kept outside runtime packages |
 | `assets/packaging/` | Platform packaging, signing, installation and service files |
 | `assets/runtime/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
-| `assets/_sources/`, `assets/fonts/` | Authoring inputs and font build inputs. Local `assets/_sources/Visor-IQM/` stays out of Git and runtime packages. |
+| `assets/_sources/` | Authoring inputs, including fonts and glyph lists. Font intermediates go in `build/fonts/`. Local `assets/_sources/Visor-IQM/` stays out of Git and runtime packages. |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
 | `apps/q3now/src/{gamesv,gamecl}/` | q3now server, client and shared game sources for native, WASI and browser modules |
 | `src/libs/` | Vendored dependencies |

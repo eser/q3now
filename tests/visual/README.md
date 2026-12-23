@@ -167,8 +167,8 @@ Node-match criterion (per Zhang-Shasha relabel cost = 0): exact `type` match + r
 
 ## Harness prerequisites (`vendor/`)
 
-The `scripts/artboard_*.html` harnesses render **fully offline**. They load React,
-the fonts, and the design components from `tests/visual/vendor/`, which is
+The `scripts/artboard_*.html` harnesses render **fully offline**. They read fonts directly
+from `assets/_sources/fonts/` and load React and design components from `tests/visual/vendor/`, which is
 gitignored and must be built once before any baseline run:
 
 ```
@@ -177,9 +177,8 @@ node tests/visual/scripts/vendor_sync.mjs --design-src <dir>
 QW_DESIGN_SRC=<dir> node tests/visual/scripts/vendor_sync.mjs
 ```
 
-That script (a) copies the React 18.3.1 UMD builds out of
-`launcher/frontend/node_modules`, (b) copies Oxanium / JetBrains Mono / Share Tech
-Mono TTFs out of `assets/fonts` + `tools/msdf/fonts`, and (c) compiles the design
+That script copies the React 18.3.1 UMD builds out of
+`launcher/frontend/node_modules` and compiles the design
 JSX to plain `React.createElement` JS using the `@babel/core` already vendored
 under `launcher/frontend/node_modules`.
 
