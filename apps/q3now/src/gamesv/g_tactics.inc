@@ -91,6 +91,10 @@ static wired_rejection_t wired_evaluate_point( gentity_t *actor, const vec3_t th
 	wired_rejection_t reject = wired_walk_cost( actor, actor->r.currentOrigin, p, result );
 	if ( reject ) return reject;
 	if ( wired_post_taken( actor, p->origin ) ) return WI_RESERVED;
+	if ( tactic == WI_RALLY ) {
+		p->score = -(int)p->cost;
+		return WI_REACHABLE;
+	}
 	vec3_t eye, target, lateral, approach, flank;
 	VectorCopy( p->origin, eye );
 	eye[2] += MIN( 25, actor->r.maxs[2] - 1 );
@@ -105,6 +109,11 @@ static wired_rejection_t wired_evaluate_point( gentity_t *actor, const vec3_t th
 	float dot = DotProduct( approach, flank );
 	if ( before && after ) p->angle = RAD2DEG( acos( MAX( -1, MIN( 1, dot ) ) ) );
 	p->visible = wired_open_ray( actor, eye, target, result );
+	if ( tactic == WI_FLANK ) {
+		if ( !p->visible || p->angle < 20 || p->angle > 100 ) return WI_NO_SHOT;
+		p->score = (int)(4 * p->angle - p->cost);
+		return WI_REACHABLE;
+	}
 	int exposed = p->visible + wired_open_ray( actor, p->origin, target, result );
 	VectorSet( lateral, -flank[1], flank[0], 0 );
 	float radius = MAX( actor->r.maxs[0], actor->r.maxs[1] );

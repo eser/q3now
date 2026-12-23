@@ -158,7 +158,7 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 
 static int Q1_CommitAttack( behaviorState_t *bs, int kind, float chance ) {
 	if ( kind == Q1_SHOTGUN || kind == Q1_NATIVE_MISSILE ) {
-		if ( bs->reaction.mode != WI_RAGE && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
+		if ( bs->reaction.mode != WI_RAGE && chance < 1 && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
 		int delay = kind == Q1_SHOTGUN ? 1000 + (int)(1000 * Q1_Roll()) : (int)(2000 * Q1_Roll());
 		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + delay;
 	}
@@ -345,7 +345,7 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	}
 	switch ( a->event[frame] ) {
 	case Q1_FIRE:
-		if ( bs->reaction.mode == WI_RAGE && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
+		if ( (ent->squad || bs->reaction.mode == WI_RAGE) && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
 		if ( combat->sound ) G_Sound( ent, CHAN_WEAPON, combat->sound );
 		ent->s.constantLight = 255 | (180 << 8) | (80 << 16) | (32 << 24);

@@ -836,6 +836,10 @@ static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newSta
 		Behavior_StateName( bs->state ), Behavior_StateName( newState ), why );
 
 #if FEAT_RECAST_NAVMESH
+	if ( newState != BSTATE_HUNT && newState != BSTATE_BATTLE ) {
+		wired_squad_slot( ent )->planSquad = 0;
+		wired_squad_slot( ent )->phase = WI_FORMING;
+	}
 	if ( newState != BSTATE_TAKECOVER && !wired_ambushing( newState ) )
 		wired_squad_slot( ent )->ownerSquad = 0;
 	if ( newState != BSTATE_TAKECOVER && newState != BSTATE_FLEE )
@@ -878,6 +882,7 @@ static void wired_record_sight( gentity_t *ent, gentity_t *enemy ) {
 #include "g_retreat.inc"
 #include "g_ambush.inc"
 #include "g_reaction.inc"
+#include "g_coordination.inc"
 #include "g_monster_goals.inc"
 
 /*
@@ -1167,13 +1172,14 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs, qboolean canSt
 
 	if ( (ent->flags & FL_Q1MONSTER) && ent->navMovement == NAVMOVE_GROUND &&
 	     !(ent->flags & FL_Q1_FIXED) && !bs->reaction.mode ) {
+		*legacyAttack = qfalse; // The tactical decision owns native attacks too.
 #if FEAT_RECAST_NAVMESH
 		if ( (bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE) && wired_ground_nav( ent ) ) {
 			wired_run_retreat( ent, BSTATE_TAKECOVER, NULL );
 			return;
 		}
+		if ( wired_coordinate( ent, enemy, canSee, canStart ) ) return;
 #endif
-		*legacyAttack = qfalse; // The scorer owns native attacks too. Never roll twice.
 		if ( wired_monster_goal( ent, enemy, canSee, canStart, dist ) ) return;
 	}
 

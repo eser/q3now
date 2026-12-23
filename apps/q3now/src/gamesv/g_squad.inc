@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+enum { WI_FORMING, WI_MOVING, WI_CROSSFIRE, WI_REGROUP };
+
 // A single inbox and one lease per behavior slot. Both are transient:
 // a new map, a restored world or a recycled owner starts with neither.
 typedef struct {
@@ -8,6 +10,8 @@ typedef struct {
 	wired_observation_t contact, sender;
 #if FEAT_RECAST_NAVMESH
 	int ownerSquad, renewed;
+	int leader, support, wing, planSquad, opponent, phase, until, checkAt;
+	vec3_t destination;
 	vec3_t post;
 #endif
 } wired_squad_slot_t;

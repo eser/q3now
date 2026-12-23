@@ -4,6 +4,13 @@
 #ifndef G_AUTONOMOUS_BRAIN_H
 #define G_AUTONOMOUS_BRAIN_H
 
+// Wired Intel accompany orders and monster rally use the same spacing.
+#define WIRED_FORMATION_DISTANCE (3.5f * 32.0f)
+
+static inline int wired_in_formation( float distanceSquared, float spacing ) {
+	return distanceSquared < spacing * spacing;
+}
+
 // TASK-5.2: determination belongs to the order, not the character.
 // Locked directives never divert while the order remains valid.
 typedef unsigned char wired_determination_t;

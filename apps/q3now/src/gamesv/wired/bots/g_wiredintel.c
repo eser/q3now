@@ -4511,7 +4511,7 @@ static wired_action_result_t WiredIntel_AdvanceOrder( void *actor ) {
                 bs->ltgtype        = LTG_TEAMACCOMPANY;
                 bs->teammate       = d->target_client;
                 bs->teamgoal_time  = now + 1.0f;   /* heartbeat; see above */
-                bs->formation_dist = 3.5f * 32.0f;
+                bs->formation_dist = WIRED_FORMATION_DISTANCE;
             }
             break;
 

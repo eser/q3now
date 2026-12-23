@@ -1152,7 +1152,7 @@ int BotGetLongTermGoal(bot_state_t *bs, int tfl, int retreat, bot_goal_t *goal) 
 			//update visible time
 			bs->teammatevisible_time = FloatTime();
 			VectorSubtract(entinfo.origin, bs->origin, dir);
-			if (VectorLengthSquared(dir) < Square(bs->formation_dist)) {
+			if (wired_in_formation( VectorLengthSquared(dir), bs->formation_dist )) {
 				//
 				// if the client being followed bumps into this bot then
 				// the bot should back up
