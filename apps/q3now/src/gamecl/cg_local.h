@@ -192,6 +192,7 @@ typedef struct {
 
 typedef struct {
 	int count;
+	qboolean sourceFrames;
 	wired_body_clip_t clips[WIRED_MAX_CLIP_BINDINGS];
 	animation_t reload;
 } wired_body_anims_t;

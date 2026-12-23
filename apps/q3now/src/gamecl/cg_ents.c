@@ -276,7 +276,7 @@ static void CG_Item( centity_t *cent ) {
 		// ent.customShader = cg_items[es->modelindex].icon;
 
 		// PM: Draw backpack shader if it's a backpack
-        if (es->eFlags & EF_BACKPACK)
+        if ((es->eFlags & EF_BACKPACK) && item->giType != IT_AMMO)
             ent.customShader = cgs.media.backpackIcon;
         else
             ent.customShader = cg_items[es->modelindex].icon;
@@ -346,7 +346,7 @@ static void CG_Item( centity_t *cent ) {
 	// ent.hModel = cg_items[es->modelindex].models[0];
 
 	// PM: Use backpack model
-    if (es->eFlags & EF_BACKPACK)
+    if ((es->eFlags & EF_BACKPACK) && item->giType != IT_AMMO)
         ent.hModel = cgs.media.backpackModel;
     else
         ent.hModel = cg_items[es->modelindex].models[0];

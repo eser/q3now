@@ -134,6 +134,18 @@ int main(void) {
 		wired_body_anims_t body;
 		wired_bind_body(&body, "fixture", &ci);
 		CHECK(body.count == (variant == 3 ? 2 : 3));
+		if (!variant || variant == 4) {
+			centity_t corpse = {0};
+			entityState_t *s = &corpse.currentState;
+			s->legsAnim = MANIM_DEATH;
+			s->frame = s->time2 = 20;
+			s->time = 100;
+			cg.time = 150;
+			int frame, old;
+			float back;
+			CHECK(wired_body_frame(&corpse, &body, &frame, &old, &back));
+			CHECK(frame == 20 && old == 19 && back == 0.5f);
+		}
 		for (int i = 0; i < ARRAY_LEN(rates); ++i) {
 			centity_t cent = {0};
 			entityState_t *es = &cent.currentState;

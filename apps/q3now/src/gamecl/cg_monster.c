@@ -241,6 +241,13 @@ static void CG_RunMonsterLerpFrame( lerpFrame_t *lf, const animation_t *anim, in
 // from its entityState.legsAnim (the code the server set from behaviorState).
 // Fills *frame / *oldFrame / *backLerp for the render. Returns qtrue if the
 // monster has a derived anim table (else the caller falls back to s.frame). ────
+static qboolean wired_source_frame( const entityState_t *es, int start, int *frame, int *old, float *back ) {
+	*frame = es->frame;
+	*old = es->time2 - 1;
+	*back = 1.0f - Com_Clamp( 0, 1, (cg.time - start) / 100.0f );
+	return qtrue;
+}
+
 qboolean CG_MonsterAnimation( centity_t *cent, int *frame, int *oldFrame, float *backLerp ) {
 	monsterAnimSet_t *set;
 	lerpFrame_t      *lf = &cent->pe.legs;   // single axis reuses pe.legs
@@ -257,13 +264,10 @@ qboolean CG_MonsterAnimation( centity_t *cent, int *frame, int *oldFrame, float 
 	// Q1 attack, idle and pain frames have a clock independent of movement.
 	// time2 is previous frame + 1, so zero keeps legacy/local animation.
 	const entityState_t *es = &cent->currentState;
-	if ( es->time2 > 0 && ( code == MANIM_ATTACK || code == MANIM_STAND || code == MANIM_PAIN ||
+	if ( es->time2 > 0 && ( code == MANIM_ATTACK || code == MANIM_STAND || code == MANIM_PAIN || code == MANIM_DEATH ||
 	     ( (code == MANIM_RUN || code == MANIM_WALK) && es->pos.trDuration == 100 ) ) ) {
 		int start = code == MANIM_RUN || code == MANIM_WALK ? es->pos.trTime : es->time;
-		*frame = es->frame;
-		*oldFrame = es->time2 - 1;
-		*backLerp = 1.0f - Com_Clamp( 0, 1, (cg.time - start) / 100.0f );
-		return qtrue;
+		return wired_source_frame( es, start, frame, oldFrame, backLerp );
 	}
 
 	// Locomotion fallback: a monster may carry only ONE movement cycle. Q1 soldiers
@@ -326,6 +330,7 @@ void wired_bind_body( wired_body_anims_t *body, const char *name, const clientIn
 		mdlAnimRange_t range;
 		if ( !trap_R_GetMDLAnimations( ci->bodyModel, &range, 1 ) ) return;
 	}
+	body->sourceFrames = count <= 0;
 	for ( int i = 0; i < map.count; ++i ) {
 		const wired_clip_binding_t *src = &map.entries[i];
 		int code;
@@ -385,16 +390,24 @@ static int wired_body_pose( const wired_body_clip_t *clip, int frame ) {
 qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int *frame, int *old, float *back ) {
 	const entityState_t *es = &cent->currentState;
 	int code = es->legsAnim & ~ANIM_TOGGLEBIT;
-	qboolean timed = es->time2 > 0 && (code == MANIM_ATTACK || code == MANIM_STAND || code == MANIM_PAIN ||
+	qboolean timed = es->time2 > 0 && (code == MANIM_ATTACK || code == MANIM_STAND || code == MANIM_PAIN || code == MANIM_DEATH ||
 	                 ((code == MANIM_RUN || code == MANIM_WALK) && es->pos.trDuration == 100));
 	const wired_body_clip_t *local = NULL, *idle = NULL;
 	if ( !body->count ) return qfalse;
+	// MDL indices already address every source variant directly.
+	if ( body->sourceFrames && timed && (code == MANIM_PAIN || code == MANIM_DEATH) )
+		return wired_source_frame( es, es->time, frame, old, back );
 	for ( int i = 0; i < body->count; ++i ) {
 		const wired_body_clip_t *clip = &body->clips[i];
 		if ( clip->code == MANIM_STAND ) idle = clip;
 		if ( clip->code != code ) continue;
 		if ( !timed ) { local = clip; break; }
-		if ( es->frame < clip->first || es->frame >= clip->first + clip->count ) continue;
+		if ( es->frame < clip->first || es->frame >= clip->first + clip->count ) {
+			// A rig with one pain or death clip still needs the matching
+			// action when the server selects an alternate source chain.
+			if ( !local && (code == MANIM_PAIN || code == MANIM_DEATH) ) local = clip;
+			continue;
+		}
 		// The server dispatches contact at the start of this tick. Sample
 		// forward inside the authored attack, never across a refire boundary.
 		if ( code == MANIM_ATTACK && clip->marker ) {
