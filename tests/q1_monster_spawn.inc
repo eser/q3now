@@ -83,6 +83,7 @@ static void wired_test_monster_lifecycle(void) {
 	                        "origin", "248 2392 40");
 	CHECK(guard && peer);
 	G_Damage(m, player, player, NULL, NULL, 1, 0, MOD_MACHINEGUN);
+	CHECK(m->s.origin2[WIRED_HURT_AT] == level.time);
 	CHECK(m->behaviorState->enemy == 0);
 	G_RunBehavior(guard);
 	CHECK(guard->behaviorState->enemy == ENTITYNUM_NONE && !guard->navFollower);
@@ -96,7 +97,10 @@ static void wired_test_monster_lifecycle(void) {
 	G_RunBehavior(guard);
 	CHECK(guard->behaviorState->enemy == 0 && guard->behaviorState->state == BSTATE_BATTLE);
 	number = guard->s.number;
+	guard->s.generic1 = WIRED_CROUCH | WIRED_LOOK;
+	VectorSet(guard->s.origin2, 1, 2, 3);
 	G_Damage(guard, player, player, NULL, NULL, 999, DAMAGE_NO_PROTECTION, MOD_TELEFRAG);
+	CHECK(!guard->s.generic1 && !VectorLengthSquared(guard->s.origin2));
 	CHECK(!guard->aiThink && !wired_monster_bound(number));
 	G_FreeEntity(guard);
 	CHECK(!wired_monster_bound(number));

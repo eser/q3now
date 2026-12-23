@@ -6215,7 +6215,10 @@ SET_TESTS_PROPERTIES(mdl_anim PROPERTIES
 )
 WIRED_CONFIGURE_HOST_TEST(mdl_anim_test mdl_anim)
 
-ADD_EXECUTABLE(monster_clip_test tests/monster_clip_test.c)
+ADD_EXECUTABLE(monster_clip_test tests/monster_clip_test.c src/engine/qcommon/q_math.c)
+IF(NOT WIN32)
+	TARGET_LINK_LIBRARIES(monster_clip_test m)
+ENDIF()
 TARGET_INCLUDE_DIRECTORIES(monster_clip_test PRIVATE src/engine src/engine/qcommon
 	src/engine/render/frontend apps/q3now/src/gamecl apps/q3now/src/gamesv)
 ADD_TEST(NAME monster_clips COMMAND monster_clip_test)

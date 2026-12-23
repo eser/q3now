@@ -172,6 +172,7 @@ static void wired_test_monster_attacks(void) {
 			CHECK(bs->bbInt[BB_LAST_ATTACK] == level.time - 400);
 		} else {
 			CHECK(m->s.pos.trType == TR_STATIONARY);
+			CHECK(m->s.origin2[WIRED_LEAP_AT] == level.time);
 			level.time += 100;
 			G_RunBehavior(m);
 			CHECK(m->s.frame == 61 && m->s.pos.trType == TR_GRAVITY && player->health == initial);
@@ -181,6 +182,7 @@ static void wired_test_monster_attacks(void) {
 				G_RunBehavior(m);
 			}
 			CHECK(m->s.groundEntityNum == ENTITYNUM_WORLD && !bs->action.kind);
+			CHECK(!m->s.origin2[WIRED_LEAP_AT]);
 			CHECK(initial - player->health >= 10 && initial - player->health <= 20);
 		}
 		G_FreeEntity(m);

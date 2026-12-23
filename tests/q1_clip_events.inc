@@ -34,6 +34,8 @@ static void wired_test_clip_events(void) {
 			if (player->health != before) {
 				at = level.time - start;
 				++hits;
+				CHECK(m->s.origin2[WIRED_SHOT_AT] == level.time);
+				CHECK(m->s.generic1 & WIRED_LOOK);
 				CHECK(m->s.frame == 85 && bs->bbInt[BB_LAST_ATTACK] == level.time);
 			}
 			if (m->s.constantLight && !lit) ++flashes;

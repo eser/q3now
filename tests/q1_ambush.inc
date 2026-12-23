@@ -43,6 +43,7 @@ static void wired_test_ambush(void) {
 			continue;
 		}
 		CHECK(bs->state == BSTATE_STALK && m->navFollower);
+		CHECK(m->s.generic1 & WIRED_CROUCH);
 		CHECK((m->s.legsAnim & ~ANIM_TOGGLEBIT) == MANIM_WALK);
 		CHECK(bs->observation.origin[1] == 1510);
 		int started = level.time;
