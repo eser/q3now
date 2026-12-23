@@ -1524,7 +1524,7 @@ gates remain open on Retina. No resolution or effect settings changed.
 
 Validation passed 34 Python tests and 15 of 16 selected CTests. The
 raw API boundary check flagged the existing Metal queue in
-`code/macosx/wired_surface.mm`. The platform adapter and policy were left
+`src/engine/macosx/wired_surface.mm`. The platform adapter and policy were left
 unchanged.
 
 ### Metal world and TAA at Retina density

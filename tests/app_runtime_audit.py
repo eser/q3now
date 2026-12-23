@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = {"client", "server", "qcommon", "render", "sdl", "unix", "win32", "botlib"}
+ENGINE = {"client", "server", "qcommon", "render", "sdl", "macosx", "unix", "win32", "botlib"}
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*[<"]([^">]+)[">]', re.M)
 COMMENTS = re.compile(r'''("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|//[^\n]*|/\*.*?\*/''', re.S)
 PRIMARY = re.compile(r'\bclientApps\s*\[\s*0\s*\]')

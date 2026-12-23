@@ -2,7 +2,7 @@
 
 ## Engine vs. game boundary
 
-- The **engine is "Wired"**. Engine code lives in `src/engine/qcommon`, `src/engine/client`, `src/engine/server`, `code/render`, deprecated `code/renderer*`, `src/engine/sdl`, `src/engine/unix`, `code/win32`, `src/engine/botlib`. Built into `wired` (client) and `wired-headless` (headless server) binaries; renderer DLLs ship as `wired_<api>.{dll,so,dylib}`. Display name is `Wired`; version macro is `WIRED_ENGINE_VERSION`.
+- The **engine is "Wired"**. Engine code lives in `src/engine/qcommon`, `src/engine/client`, `src/engine/server`, `code/render`, deprecated `code/renderer*`, `src/engine/sdl`, `src/engine/unix`, `src/engine/macosx`, `code/win32`, `src/engine/botlib`. Built into `wired` (client) and `wired-headless` (headless server) binaries; renderer DLLs ship as `wired_<api>.{dll,so,dylib}`. Display name is `Wired`; version macro is `WIRED_ENGINE_VERSION`.
 - **q3now is the game** that runs on Wired. Game code lives in `apps/q3now/src/game`, `apps/q3now/src/cgame`. Game content lives under `apps/q3now/content/`. `base/` is an installation path.
 
 - **Canvas Probe** owns `apps/canvasprobe/content/`. Keep app descriptors and packaging rules in `apps/<id>/`. Shared runtime resources belong in `resources/` and shell defaults in `src/engine/system/`. See [ADR 003](docs/decisions/003-repository-layout.md) before relocating native sources.
@@ -15,7 +15,7 @@ Dependency direction is one-way:
 - `client → cgame` and `client → renderer`
 - `game / cgame → bg_public.h` (shared game-side header)
 
-Engine code (`qcommon`, `client`, `server`, `renderer*`, `sdl`, `unix`, `win32`) **must NOT** `#include` `bg_public.h` or any header from `apps/q3now/src/game/` or `apps/q3now/src/cgame/`. Per-game identity (gamename, heartbeat) is published into engine cvars (`sv_gamename`, `sv_heartbeat`, `cl_gamename`) by the game/cgame module at init; engine code reads only the cvars.
+Engine code (`qcommon`, `client`, `server`, `renderer*`, `sdl`, `unix`, `macosx`, `win32`) **must NOT** `#include` `bg_public.h` or any header from `apps/q3now/src/game/` or `apps/q3now/src/cgame/`. Per-game identity (gamename, heartbeat) is published into engine cvars (`sv_gamename`, `sv_heartbeat`, `cl_gamename`) by the game/cgame module at init; engine code reads only the cvars.
 
 ## Naming conventions for new code
 

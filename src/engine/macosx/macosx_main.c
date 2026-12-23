@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../../src/engine/qcommon/qcommon.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/qcommon.h"
 
 #if defined(__APPLE__) && !defined(HEADLESS)
 #include <pthread/qos.h>

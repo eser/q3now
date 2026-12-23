@@ -11,7 +11,7 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_timer.h>
 #include <atomic>
-#include "../../src/engine/client/wired/cl_picture.h"
+#include "../client/wired/cl_picture.h"
 
 extern "C" SDL_Window *SDL_window;
 

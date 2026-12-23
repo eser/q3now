@@ -25,6 +25,7 @@ SET(_dirs
     src/engine/sdl
     src/engine/server
     src/engine/unix
+    src/engine/macosx
     code/win32
 )
 

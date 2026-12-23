@@ -8191,7 +8191,7 @@ IF(UNIX)
 		# Contents/MacOS/) is assembled by a custom target later in this file —
 		# see "Combined macOS bundle assembly".
 		SET(EXE_TYPE "")
-		list(APPEND Q3_SRCS code/macosx/macosx_main.c)
+		list(APPEND Q3_SRCS src/engine/macosx/macosx_main.c)
 	ENDIF()
 ELSEIF(WIN32)
 	# Per-target subsystem: client is GUI (game has a window), headless is
@@ -8522,7 +8522,7 @@ ADD_EXECUTABLE(${CNAME}${BINEXT} ${_CLIENT_EXE_TYPE} ${Q3_SRCS})
 TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE $<TARGET_OBJECTS:qcommon_engine_shared>)
 TARGET_LINK_LIBRARIES(${CNAME}${BINEXT} qcommon botlib client windowSystem opusfile)
 IF(APPLE)
-    TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE code/macosx/wired_surface.mm)
+    TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE src/engine/macosx/wired_surface.mm)
     TARGET_LINK_LIBRARIES(${CNAME}${BINEXT} "-framework Cocoa" "-framework GameController" "-framework QuartzCore" "-framework Metal" "-framework CoreText" "-framework CoreGraphics")
 ENDIF()
 IF(WIN32)

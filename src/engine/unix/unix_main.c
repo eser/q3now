@@ -1408,7 +1408,7 @@ int main( int argc, const char* argv[] )
 }
 
 #ifndef __APPLE__
-/* Apple has a real implementation in code/macosx/macosx_main.c that selects the
+/* Apple has a real implementation in src/engine/macosx/macosx_main.c that selects the
  * main thread scheduling policy. Linux/BSD have no
  * equivalent kernel API; latency tuning is left to the OS scheduler. */
 void Sys_SetMainThreadPolicy( void ) { }
