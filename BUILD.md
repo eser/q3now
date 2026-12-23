@@ -23,6 +23,21 @@ The native and WASM builds also require the following tools.
   pinned version and install locations. Canvas Probe uses Lua and builds
   its runtime with WASM disabled.
 
+### Root commands
+
+Run `make` or `make help` to list public targets without starting a build.
+Use `make all` for the engine and refreshed q3now packages, or `make build`
+to compile only. The root forwards `make app-<id>-<action>` to
+`make -C apps/<id> <action>` and `make distro-<id>-<action>` to
+`make -C distros/<id> <action>`. Command-line variables follow the action.
+
+```sh
+make app-canvasprobe-package
+make distro-scratch-build
+make distro-q3now-launcher
+make distro-q3now-release DISTRO_APPS="q3now canvasprobe"
+```
+
 ### Application packages and releases
 
 An app owns its code, content and package recipe in `apps/<id>/`.
@@ -112,7 +127,7 @@ Wired uses CMake as its build system, and **clang is the only compiler family ac
 
 **Building on Windows directly** remains supported for local development via MSYS2 CLANG64 (see [windows/msys2](#windowsmsys2)):
 ```
-make
+make all
 ```
 
 This wraps `cmake` + `ninja` and produces `wired.x64.exe` and `wired-headless.x64.exe` in `build/` along with renderer DLLs and game modules. Copy resulting binaries from the created `build` directory. This path is not the one CI seals — if your results differ from a release build, reproduce with the cross container before filing.
@@ -177,7 +192,7 @@ You may need to run the following commands to install packages (using a fresh Ub
 CI builds this lane with clang (installed from apt.llvm.org, matching the pinned clang-tidy major).
 gcc is not exercised by the build system.
 
-Build with: `make`
+Build with `make all`
 
 Copy the resulting binaries from created `build` directory or use command:
 
@@ -213,7 +228,7 @@ Install the build dependencies:
 
 * apt install libsdl3-dev libxxf86dga-dev libssl-dev
 
-Build with: `make`
+Build with `make all`
 
 Copy the resulting binaries from created `build` directory or use command:
 
@@ -256,7 +271,7 @@ Install the pinned release for `arm64-macos` under `/opt/wasi-sdk`, or point `WA
 **4 — Build**
 
 ```
-make
+make all
 ```
 
 `make` wraps `cmake` + `ninja`. Invoking CMake directly is also supported via presets — `cmake --preset release && cmake --build --preset release` — which carry the same configuration `make` uses (a bare `cmake -B build` does **not**: it would silently configure without WASM). On macOS CMake assembles a single product bundle rather than loose binaries:
@@ -278,7 +293,7 @@ To collect *all* compile errors rather than stopping at the first, run `ninja -k
 **Troubleshooting: Xcode SDK headers fail under `-Werror`.** If `ral_metal` fails with errors from *Apple's* headers rather than ours — for example `NSURLHandle.h: method has no return type specified` or `Script.h: 'ScriptTokenType' is deprecated` — CMake has not been given an SDK sysroot. Check `grep CMAKE_OSX_SYSROOT build/CMakeCache.txt`: when the value is empty, the Xcode SDK reaches the compiler through a plain `-F` framework path, clang does not treat those headers as system headers, and `-Werror` turns their deprecation warnings into errors. This was seen with Xcode 27.2. Pass the sysroot explicitly (`CMAKE_EXTRA_FLAGS` is appended to the configure line):
 
 ```
-make CMAKE_EXTRA_FLAGS="-DCMAKE_OSX_SYSROOT=$(xcode-select -p)/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
+make all CMAKE_EXTRA_FLAGS="-DCMAKE_OSX_SYSROOT=$(xcode-select -p)/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk"
 ```
 
 The value is cached in `build/CMakeCache.txt`, so later `make` invocations do not need the flag. Do not use `xcrun --show-sdk-path` for this when `xcode-select -p` points at Xcode but the command-line tools are also installed: it can return the `/Library/Developer/CommandLineTools` SDK instead. (Verified on an Apple Silicon Mac with Xcode 27.2, building in an existing `build/` directory, after installing the Metal Toolchain: `make run-game CMAKE_EXTRA_FLAGS=… MAP=arena1` completed all 2858 build steps and reached `CA_ACTIVE` on `arena1`.)
@@ -293,7 +308,7 @@ The value is cached in `build/CMakeCache.txt`, so later `make` invocations do no
 
 Install the build dependencies (same as generic linux above), then build with:
 
-`make`
+`make all`
 
 The JIT compiler (`vm_powerpc.c`) supports optional ISA-level optimizations that are enabled automatically based on compiler target flags:
 

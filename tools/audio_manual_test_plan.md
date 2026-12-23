@@ -15,7 +15,7 @@ copy it and fill the copy in.
 
 ## How to use this plan
 
-1. Build the engine fresh (`make` from the q3now project root).
+1. Build the engine fresh (`make all` from the q3now project root).
 2. Make a working copy:
    `cp tools/audio_manual_test_plan.md tools/audio_manual_test_results_YYYYMMDD.md`
    (use today's date).
@@ -35,7 +35,7 @@ copy it and fill the copy in.
 Build, then launch from a Bash shell so console output is captured:
 
 ```
-make
+make all
 make run-game DEV=1 2>&1 | tee /tmp/audio_manual_test_console.log
 ```
 

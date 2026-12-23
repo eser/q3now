@@ -185,7 +185,8 @@ git submodule update --init --recursive
 
 | Command                    | What it does                                                   |
 |----------------------------|----------------------------------------------------------------|
-| `make`                     | Configure + build Release (native + VM modules)                |
+| `make`                     | List app, distribution and root targets |
+| `make all` | Build Release and refresh the q3now packages |
 | `make build DEV=1`         | Reconfigure the shared build tree + build Debug                    |
 | `make -C distros/q3now launcher`     | Build the Go/Wails launcher                                    |
 | `make create-packs`        | Package apps/q3now/content/ + VM modules into q3now pack                   |

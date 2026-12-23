@@ -245,7 +245,7 @@ Two related traps, both of which have cost real debugging time:
 
 ```bash
 # 1. build (see BUILD.md) — produces pax21.sw3z
-make
+make all
 
 # 2. build and run the launcher; accept the EULA, let it download and import
 #    (one-time per machine: skip this when pax01.sw3z already exists, see step 3)
