@@ -310,6 +310,11 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	// Clear the live world first (mirrors G_InitGame's entity reset), so any
 	// entity not present in the save starts free.
 	memset( g_entities, 0, MAX_GENTITIES * sizeof( g_entities[0] ) );
+#if FEAT_RECAST_NAVMESH
+	// Pointers into the old follower pool were just discarded. Repeated
+	// restores must not leave its route slots occupied or reuse stale paths.
+	Nav_ResetEntityPool();
+#endif
 #if FEAT_MONSTER_AI
 	// Free every behaviorState pool slot before the re-acquire below — the entity
 	// memset dropped the ent->behaviorState back-pointers, so without this the
