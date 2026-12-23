@@ -96,7 +96,7 @@ foreach(path IN LISTS RENDERERS)
 		message(FATAL_ERROR "${path}: r_aa must not default to off or SMAA (${other})")
 	endif()
 endforeach()
-file(READ "${ROOT}/modfiles/ui/video.wui" VIDEO_MENU)
+file(READ "${ROOT}/apps/q3now/content/ui/video.wui" VIDEO_MENU)
 foreach(needle IN ITEMS
 		"cvar \"r_aa\""
 		"cvarFloatList { \"Off\" 0 \"TAA\" 1 \"SMAA\" 2 }"

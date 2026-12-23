@@ -2,13 +2,16 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-file(READ "${ROOT}/Makefile" makefile_text)
+file(READ "${ROOT}/Makefile" root_makefile)
+file(READ "${ROOT}/apps/q3now/Makefile" app_makefile)
+set(makefile_text "${root_makefile}\n${app_makefile}")
 
 set(required_fragments
+	"include apps/q3now/Makefile"
 	"PAK_OUTPUTS := $(PAK_OUT) $(PAK_CLIENT_OUT) $(PAK_SERVER_OUT)"
-	"$(PAK_OUT): Makefile $(PAK_CONTENT_SRC) $(SW3Z_BIN)"
-	"$(PAK_CLIENT_OUT): Makefile $(PAK_CLIENT_VM) $(SW3Z_BIN)"
-	"$(PAK_SERVER_OUT): Makefile $(PAK_SERVER_VM) $(SW3Z_BIN)"
+	"$(PAK_OUT): Makefile apps/q3now/Makefile apps/q3now/app.json $(WIRED_RESOURCES) $(PAK_CONTENT_SRC) $(SW3Z_BIN)"
+	"$(PAK_CLIENT_OUT): Makefile apps/q3now/Makefile $(PAK_CLIENT_VM) $(SW3Z_BIN)"
+	"$(PAK_SERVER_OUT): Makefile apps/q3now/Makefile $(PAK_SERVER_VM) $(SW3Z_BIN)"
 	"--role shared"
 	"--role client"
 	"--role server"

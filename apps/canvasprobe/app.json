@@ -1,0 +1,9 @@
+{
+  "schema": "wired.app/v1",
+  "id": "canvasprobe",
+  "runtime": "lua-canvas-v1",
+  "client": "main.lua",
+  "packages": {
+    "client": "pax01.sw3z"
+  }
+}

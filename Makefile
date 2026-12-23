@@ -5,7 +5,7 @@
 #
 # GENERATION TARGETS
 #   make create-launcher     build Go/Wails launcher binary
-#   make create-packs        package modfiles/ + VM modules → mod pack
+#   make create-packs        package q3now content + VM modules → mod pack
 #   make build-fonts         build MSDF font atlases from TTF sources
 #
 # COPY TARGETS (assemble .app at Q3DIR)
@@ -21,10 +21,11 @@
 #
 # FLOW TARGETS
 #   make run-launcher        		  build + assemble + codesign + open launcher
-#   make run-game                     run engine (main menu)
-#   make run-game DEV=1               debug build
-#   make run-game DEV=1 MAP=arena7    map with debug
-#   make run-game VM=1 MAP=arena7     VM modules + map
+#   make run-q3now                    start Wired with q3now
+#   make run-game                     alias for run-q3now
+#   make run-q3now DEV=1              debug build
+#   make run-q3now DEV=1 MAP=arena7   map with debug
+#   make run-q3now VM=1 MAP=arena7    VM modules + map
 #   make run-headless                 run headless (no-GUI) server
 #   make run-headless DEV=1           headless + debug build
 #   make run-headless DEV=1 MAP=arena7  headless + debug + load map
@@ -123,7 +124,7 @@ endif
 # GAME_ARCH mirrors ARCH_STRING from q_platform.h (vm.c appends it to dylib filenames)
 GAME_ARCH := $(patsubst _%,%,$(RENDEXT))
 ifeq ($(UNAME_S),Darwin)
-  JOBS      ?= $(shell sysctl -n hw.ncpu)
+  JOBS      ?= $(shell sysctl -n hw.ncpu 2>/dev/null || echo 4)
   # The app skeleton can lag behind targeted builds. Install every runtime
   # binary from the linker output directory, including the renderer modules.
   BUILT_APP  := $(BUILD_DIR)/$(APP_NAME)$(BINEXT).app
@@ -250,21 +251,6 @@ SW3Z_SRC := $(shell find $(SW3Z_DIR) -name '*.go' -o -name 'go.mod' -o -name 'go
 # VM backend toggle (moved to top, before ifeq)
 # USE_WASM is defined near other cmake flags above
 
-# Role-split runtime package output. Keep pax21.sw3z as the shared-content
-# archive so content-only harnesses and existing installs retain one stable
-# identity; client/server VM bytecode lives in distinct role archives.
-PAK_STAGING := $(BUILD_DIR)/pak-staging
-PAK_SHARED_STAGING := $(PAK_STAGING)/shared
-PAK_CLIENT_STAGING := $(PAK_STAGING)/client
-PAK_SERVER_STAGING := $(PAK_STAGING)/server
-PAK_OUT := $(BUILD_DIR)/base/pax21.sw3z
-PAK_CLIENT_OUT := $(BUILD_DIR)/base/pax21-client.sw3z
-PAK_SERVER_OUT := $(BUILD_DIR)/base/pax21-server.sw3z
-PAK_OUTPUTS := $(PAK_OUT) $(PAK_CLIENT_OUT) $(PAK_SERVER_OUT)
-PAK_MANIFEST := $(PAK_OUT).manifest.json
-PAK_CLIENT_MANIFEST := $(PAK_CLIENT_OUT).manifest.json
-PAK_SERVER_MANIFEST := $(PAK_SERVER_OUT).manifest.json
-PAK_MANIFESTS := $(PAK_MANIFEST) $(PAK_CLIENT_MANIFEST) $(PAK_SERVER_MANIFEST)
 CONTENT_TOOL_ID ?= wired.q3map2
 CONTENT_TOOL_VERSION ?= $(SOURCE_VERSION)
 CONTENT_TOOL_TARGET_OS ?= $(shell uname -s | tr '[:upper:]' '[:lower:]')
@@ -293,7 +279,7 @@ SENTRY_HANDLER_BIN := $(BUILD_DIR)/src/libs/sentry-native/sentry-crash$(EXEEXT)
         _wails-build \
         copy-libs copy-build copy-packs copy-all \
         bundle-codesign bundle-dmg bundle-tar bundle-zip bundle-docker test-ral-sky-fixture-goldens \
-        run-launcher run-game run-headless release \
+        run-launcher run-q3now run-game run-headless release \
         check smoke test-wiredui-menu-functional test-wiredui-external-actions \
         test-wiredui-external-actions-self test-wiredui-bot-actions \
         test-wiredui-bot-actions-self test-wiredui-connect-action \
@@ -336,6 +322,14 @@ SENTRY_HANDLER_BIN := $(BUILD_DIR)/src/libs/sentry-native/sentry-crash$(EXEEXT)
 # not on `all`, so this does not make them repack twice).
 all: create-packs
 
+# Keep one dependency graph for parallel builds and component entry points.
+WIRED_ROOT_BUILD := 1
+APP_ROOT := $(BUILD_DIR)/apps
+WIRED_RESOURCES := $(shell find resources ! -name .DS_Store)
+include src/engine/Makefile
+include apps/q3now/Makefile
+include apps/canvasprobe/Makefile
+
 # ══════════════════════════════════════════════════════════════════════════════
 # FOUNDATION — configure, build, clean
 # ══════════════════════════════════════════════════════════════════════════════
@@ -362,31 +356,31 @@ build-web-client: create-packs
 	$(CMAKE_BUILD) --target wired_web_full_client_wasm_module
 	node tools/web-authored-compiler.mjs \
 		--output "$(abspath $(WEB_AUTHORED_CONTENT))" \
-		--menu "$(abspath modfiles/ui/main.wui)" \
-		--servers "$(abspath modfiles/ui/servers.wui)" \
-		--console "$(abspath modfiles/ui/console_panel.wui)" \
-		--loading "$(abspath modfiles/ui/loading_screen.wui)" \
-		--ui-dir "$(abspath modfiles/ui)" \
-		--menu-manifest "$(abspath modfiles/scripts/menus.lua)" \
-		--hud "$(abspath modfiles/ui/classic.wui)" \
-		--crosshair "$(abspath modfiles/scripts/crosshair/default.lua)" \
-		--crosshair-machinegun "$(abspath modfiles/weapons/machinegun/crosshair.lua)" \
-		--crosshair-lightning "$(abspath modfiles/weapons/lightning/crosshair.lua)" \
-		--l10n "$(abspath modfiles/scripts/l10n/en.lua)" \
-		--scene "$(abspath modfiles/scripts/scene/arena1.lua)" \
-		--tokens "$(abspath modfiles/ui/_tokens.wui)" \
-		--theme-mode "$(abspath modfiles/ui/themes/dark/_tokens.wui)" \
-		--theme-accent "$(abspath modfiles/ui/themes/blood/_tokens.wui)"
+		--menu "$(abspath $(PAK_SHARED_STAGING)/ui/main.wui)" \
+		--servers "$(abspath $(PAK_SHARED_STAGING)/ui/servers.wui)" \
+		--console "$(abspath $(PAK_SHARED_STAGING)/ui/console_panel.wui)" \
+		--loading "$(abspath $(PAK_SHARED_STAGING)/ui/loading_screen.wui)" \
+		--ui-dir "$(abspath $(PAK_SHARED_STAGING)/ui)" \
+		--menu-manifest "$(abspath $(Q3NOW_CONTENT)/scripts/menus.lua)" \
+		--hud "$(abspath $(PAK_SHARED_STAGING)/ui/classic.wui)" \
+		--crosshair "$(abspath $(Q3NOW_CONTENT)/scripts/crosshair/default.lua)" \
+		--crosshair-machinegun "$(abspath $(Q3NOW_CONTENT)/weapons/machinegun/crosshair.lua)" \
+		--crosshair-lightning "$(abspath $(Q3NOW_CONTENT)/weapons/lightning/crosshair.lua)" \
+		--l10n "$(abspath $(Q3NOW_CONTENT)/scripts/l10n/en.lua)" \
+		--scene "$(abspath $(Q3NOW_CONTENT)/scripts/scene/arena1.lua)" \
+		--tokens "$(abspath $(PAK_SHARED_STAGING)/ui/_tokens.wui)" \
+		--theme-mode "$(abspath $(PAK_SHARED_STAGING)/ui/themes/dark/_tokens.wui)" \
+		--theme-accent "$(abspath $(PAK_SHARED_STAGING)/ui/themes/blood/_tokens.wui)"
 	cmake -DOUT_DIR="$(abspath $(WEB_CONTENT_OUT))" \
 		-DPAX01="$(abspath $(WEB_BASE_CONTENT))" \
 		-DPAX21="$(abspath $(PAK_OUT))" \
 		-DGAMECL="$(abspath $(WEB_CONTENT_OUT))/gameclwasm32.wasm" \
 		-DGAMESV="$(abspath $(WEB_CONTENT_OUT))/gamesvwasm32.wasm" \
-		-DCONFIG="$(abspath $(PAK_STAGING))/default.cfg" \
+		-DCONFIG="$(abspath $(PAK_SHARED_STAGING))/default.cfg" \
 		-DVISOR_ANIMATION="$(abspath $(WEB_VISOR_ANIMATION))" \
 		-DAUTHORED_CONTENT="$(abspath $(WEB_AUTHORED_CONTENT))" \
 		-DFONT_DIR="$(abspath $(PAK_SHARED_STAGING))/fonts" \
-		-DUI_DIR="$(abspath modfiles/ui)" \
+		-DUI_DIR="$(abspath $(PAK_SHARED_STAGING)/ui)" \
 		-P cmake/wired_web_content_manifest.cmake
 
 test-web-client: build-web-client
@@ -526,94 +520,12 @@ _wails-build:
 	  echo "ERROR: wails build did not produce $(LAUNCHER_BIN)"; \
 	  exit 1; }
 
-# ── create-packs ──────────────────────────────────────────────────────────────
-# Packages shared modfiles plus role-specific VM modules. pax21.sw3z remains
-# shared content; pax21-client/server contain only their corresponding module.
-
 $(SW3Z_BIN): $(SW3Z_SRC)
 	cd $(SW3Z_DIR) && go build -o $(CURDIR)/$(SW3Z_BIN) ./cmd/sw3z
 
-PAK_CLIENT_VM := $(MODULE_DIR)/vm/gamecl.wasm
-PAK_SERVER_VM := $(MODULE_DIR)/vm/gamesv.wasm
-PAK_VM_MODULES := $(PAK_CLIENT_VM) $(PAK_SERVER_VM)
-# All packed source content: any modfiles/ edit also invalidates the pak.
-PAK_CONTENT_SRC := $(shell find modfiles -type f 2>/dev/null)
-
-# Each deployable archive is a file target keyed on exactly the content it owns.
-# Shared-data edits do not churn VM archives; a client VM edit cannot churn the
-# server archive (and vice versa). Make de-duplicates these targets across
-# the manifest prerequisites so one invocation never repacks a role twice.
-$(PAK_OUT): Makefile $(PAK_CONTENT_SRC) $(SW3Z_BIN)
-	@echo "==> Staging shared pak contents..."
-	rm -rf $(PAK_SHARED_STAGING)
-	mkdir -p $(PAK_SHARED_STAGING) $(BUILD_DIR)/base
-	cp -R modfiles/. $(PAK_SHARED_STAGING)/
-	@echo "==> Stamping version..."
-	echo "$(APP_NAME) $(SOURCE_VERSION) ($(BUILD_DATE_ISO))" > $(PAK_SHARED_STAGING)/description.txt
-	@echo "==> Creating $(PAK_OUT)..."
-	$(SW3Z_BIN) a -x "**/.DS_Store" -x ".DS_Store" "$(PAK_OUT)" $(PAK_SHARED_STAGING)
-	@echo "==> $(PAK_OUT) ready"
-
-$(PAK_CLIENT_OUT): Makefile $(PAK_CLIENT_VM) $(SW3Z_BIN)
-	@echo "==> Staging client-role pak contents..."
-	rm -rf $(PAK_CLIENT_STAGING)
-	mkdir -p $(PAK_CLIENT_STAGING)/vm $(BUILD_DIR)/base
-	cp $(PAK_CLIENT_VM) $(PAK_CLIENT_STAGING)/vm/
-	$(SW3Z_BIN) a "$(PAK_CLIENT_OUT)" $(PAK_CLIENT_STAGING)
-	@echo "==> $(PAK_CLIENT_OUT) ready"
-
-$(PAK_SERVER_OUT): Makefile $(PAK_SERVER_VM) $(SW3Z_BIN)
-	@echo "==> Staging server-role pak contents..."
-	rm -rf $(PAK_SERVER_STAGING)
-	mkdir -p $(PAK_SERVER_STAGING)/vm $(BUILD_DIR)/base
-	cp $(PAK_SERVER_VM) $(PAK_SERVER_STAGING)/vm/
-	$(SW3Z_BIN) a "$(PAK_SERVER_OUT)" $(PAK_SERVER_STAGING)
-	@echo "==> $(PAK_SERVER_OUT) ready"
-
-# Sidecar lifecycle manifest. It inventories the exact staging working set and
-# is validated by the same package used by the launcher. Keeping it beside the
-# archive lets install/update/remove be planned before opening the archive.
-$(PAK_MANIFEST): $(PAK_OUT) $(SW3Z_BIN)
-	$(SW3Z_BIN) manifest create \
-		--id q3now.content.core \
-		--version "$(SOURCE_VERSION)" \
-		--owner q3now \
-		--role shared \
-		--os any --arch any --abi wired-content-v1 \
-		--provides q3now.content \
-		--file "pax21.sw3z=$(PAK_OUT)" \
-		--out "$(PAK_MANIFEST)"
-	$(SW3Z_BIN) manifest validate "$(PAK_MANIFEST)"
-
-$(PAK_CLIENT_MANIFEST): $(PAK_CLIENT_OUT) $(SW3Z_BIN)
-	$(SW3Z_BIN) manifest create \
-		--id q3now.content.client \
-		--version "$(SOURCE_VERSION)" \
-		--owner q3now \
-		--role client \
-		--os any --arch any --abi wired-content-v1 \
-		--depends q3now.content.core \
-		--provides q3now.vm.client \
-		--file "pax21-client.sw3z=$(PAK_CLIENT_OUT)" \
-		--out "$(PAK_CLIENT_MANIFEST)"
-
-$(PAK_SERVER_MANIFEST): $(PAK_SERVER_OUT) $(SW3Z_BIN)
-	$(SW3Z_BIN) manifest create \
-		--id q3now.content.server \
-		--version "$(SOURCE_VERSION)" \
-		--owner q3now \
-		--role server \
-		--os any --arch any --abi wired-content-v1 \
-		--depends q3now.content.core \
-		--provides q3now.vm.server \
-		--file "pax21-server.sw3z=$(PAK_SERVER_OUT)" \
-		--out "$(PAK_SERVER_MANIFEST)"
-
-# create-packs — public alias for a fresh deployable role package set.
-# Only the post-build submake should evaluate archive and manifest timestamps.
-# Parallel prerequisites here can finish before CMake replaces the WASM files.
-create-packs: build
-	$(SW3Z_BIN) manifest validate $(PAK_MANIFESTS)
+.PHONY: check-app-packages
+check-app-packages: package-system package-q3now package-canvasprobe
+	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(APP_ROOT)"
 
 # Package q3map2 or another content compiler as a lifecycle-distinct toolchain
 # artifact. Callers provide the built binary explicitly; runtime and toolchain
@@ -645,7 +557,7 @@ package-content-tool: $(SW3Z_BIN)
 MSDF_ATLAS_GEN_DIR = tools/msdf-atlas-gen
 MSDF_ATLAS_GEN     = $(MSDF_ATLAS_GEN_DIR)/build/bin/msdf-atlas-gen
 FONT_SRC           = assets/fonts
-FONT_OUT           = modfiles/fonts
+FONT_OUT           = resources/fonts
 
 $(MSDF_ATLAS_GEN):
 	cd $(MSDF_ATLAS_GEN_DIR) && cmake -B build -DCMAKE_BUILD_TYPE=$(BUILD_CFG) -DMSDF_ATLAS_BUILD_STANDALONE=ON -DMSDF_ATLAS_USE_VCPKG=OFF -DMSDF_ATLAS_USE_SKIA=OFF && cmake --build build --config $(BUILD_CFG)
@@ -683,7 +595,7 @@ build-fonts: $(MSDF_ATLAS_GEN)
 #
 # Sources : assets/_sources/fonts/wui-icons/<name>.svg (8 canonical icons,
 #           PUA-mapped per docs/wui-authoring-guide.md §5.3)
-# Outputs : modfiles/fonts/wui_icons.png + modfiles/fonts/wui_icons.json
+# Outputs : resources/fonts/wui_icons.png + resources/fonts/wui_icons.json
 #           assets/fonts/wui_icons.ttf + assets/fonts/wui_icons_charset.txt
 #
 # Dependencies: $(MSDF_ATLAS_GEN) (vendored submodule, built into
@@ -702,7 +614,7 @@ wui-icons-atlas: $(MSDF_ATLAS_GEN)
 	else \
 	  python tools/msdf/build_wui_icons.py; \
 	fi
-	@echo "==> wui_icons atlas ready: modfiles/fonts/wui_icons.{png,json}"
+	@echo "==> wui_icons atlas ready: resources/fonts/wui_icons.{png,json}"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # COPY TARGETS — assemble .app at Q3DIR
@@ -920,8 +832,30 @@ endef
 # (The launcher binary is sourced from $(LAUNCHER_BIN), produced earlier by
 # make create-launcher.)
 
+# Private macOS staging only. Never collect arbitrary files from the cache.
+ifeq ($(UNAME_S),Darwin)
+.PHONY: stage-character-patches
+stage-character-patches:
+	@test -n "$(WIRED_CHARACTER_PATCH_DIR)" || exit 1
+	@set -eu; dest="$(Q3DIR)/Contents/Resources/patches"; \
+	  for actor in visor bastion; do \
+	    table="launcher/internal/pipeline/$${actor}_targets.go"; \
+	    name=$$(awk '/^const .*DeltaName = / {print $$4}' "$$table" | tr -d '"'); \
+	    hash=$$(awk '/^const .*DeltaSHA256 = / {print $$4}' "$$table" | tr -d '"'); \
+	    test -n "$$name" && test -n "$$hash" || exit 1; \
+	    (cd "$(WIRED_CHARACTER_PATCH_DIR)" && printf '%s  %s\n' "$$hash" "$$name" | shasum -a 256 -c -); \
+	    mkdir -p "$$dest"; \
+	    cp "$(WIRED_CHARACTER_PATCH_DIR)/$$name" "$$dest/$$name"; \
+	  done
+endif
+
 copy-build: build
 	$(call install_app_skeleton)
+ifeq ($(UNAME_S),Darwin)
+ifneq ($(strip $(WIRED_CHARACTER_PATCH_DIR)),)
+	$(MAKE) stage-character-patches Q3DIR="$(Q3DIR)"
+endif
+endif
 	$(call install_engine,$(Q3BINDIR),$(Q3DATADIR))
 ifeq ($(UNAME_S),Darwin)
 	$(call install_libs,$(Q3BINDIR))
@@ -937,8 +871,15 @@ endif
 # ── copy-packs ────────────────────────────────────────────────────────────────
 # Copies the mod pack into Q3DATADIR. Removes stale format.
 
+ifeq ($(WITH_CANVASPROBE),1)
+copy-packs: package-canvasprobe
+endif
 copy-packs: create-packs
 	$(call install_pack,$(Q3DATADIR))
+ifeq ($(WITH_CANVASPROBE),1)
+	mkdir -p "$(dir $(Q3DATADIR))apps/canvasprobe"
+	cp "$(CANVASPROBE_ARCHIVE)" "$(CANVASPROBE_ARCHIVE).manifest.json" "$(dir $(Q3DATADIR))apps/canvasprobe/"
+endif
 
 # ── Composite helpers ────────────────────────────────────────────────────────
 
@@ -1067,7 +1008,7 @@ else
 	"$(Q3DIR)/q3now-launcher$(EXEEXT)"
 endif
 
-# ── run-game ─────────────────────────────────────────────────────────────────
+# ── run-q3now ─────────────────────────────────────────────────────────────────
 # Build engine + paks, assemble .app, run engine directly.
 #
 # Variables:
@@ -1076,73 +1017,13 @@ endif
 #   MAP=X    load map X; uses +map when DEV=1, +map otherwise
 #
 # Examples:
-#   make run-game                    main menu (native dylibs)
-#   make run-game MAP=arena7         load arena7 (temple of retribution)
-#   make run-game DEV=1              debug build
-#   make run-game DEV=1 MAP=arena7   debug build, map arena7
-#   make run-game VM=1 MAP=arena7    VM modules, load arena7
+#   make run-q3now                    main menu (native dylibs)
+#   make run-q3now MAP=arena7         load arena7 (temple of retribution)
+#   make run-q3now DEV=1              debug build
+#   make run-q3now DEV=1 MAP=arena7   debug build, map arena7
+#   make run-q3now VM=1 MAP=arena7    VM modules, load arena7
 
-# DEV controls Release vs Debug through BUILD_CFG while every output remains
-# under the single BUILD_DIR. copy-all picks up the active configuration.
-#
-# macOS runs through bundle-codesign (which itself depends on copy-all): the
-# ARM64 JIT and the VM interpreter need the allow-jit entitlement, and the
-# PlistBuddy rewrite in copy-build invalidates any earlier bundle seal — so
-# an unsigned run-game was launching a broken-signature bundle every time.
-ifeq ($(UNAME_S),Darwin)
-_RUN_GAME_DEP := bundle-codesign
-else
-_RUN_GAME_DEP := copy-all
-endif
-
-# VM mode: 0=native dylibs (default), 1=WASM AOT modules with sv_pure
-ifeq ($(VM),1)
-_RUN_VM_ARGS := +set sv_pure 1 +set vm_game 2 +set vm_cgame 2
-else
-_RUN_VM_ARGS := +set sv_pure 0 +set vm_game 0 +set vm_cgame 0
-endif
-
-# Compose command-line arguments.  Every run-game consumer, including test
-# harnesses that append +map or +exec through MAP/EXTRA_ARGS, must establish
-# the window authority first.  Do not rely on archived cvars, desktop probing,
-# or a stale mode fallback: those have historically published 640x480.
-_RUN_GAME_ARGS := +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 1280 +set r_customheight 720
-_RUN_GAME_ARGS += $(_RUN_VM_ARGS)
-ifeq ($(DEV),1)
-_RUN_GAME_ARGS += +set sv_cheats 1
-endif
-ifneq ($(MAP),)
-_RUN_GAME_ARGS += +map $(MAP)
-endif
-ifneq ($(EXTRA_ARGS),)
-_RUN_GAME_ARGS += $(EXTRA_ARGS)
-endif
-
-# Copy VM modules into .app when VM=1
-_RUN_VM_COPY :=
-ifeq ($(VM),1)
-_RUN_VM_COPY := _copy-vm
-endif
-
-_copy-vm:
-ifeq ($(UNAME_S),Darwin)
-	@mkdir -p "$(Q3DIR)/Contents/Resources/base/vm"
-	@for f in $(MODULE_DIR)/vm/*.wasm $(MODULE_DIR)/vm/*.aot; do \
-		[ -f "$$f" ] && cp "$$f" "$(Q3DIR)/Contents/Resources/base/vm/" || true; \
-	done
-else
-	@mkdir -p "$(Q3DIR)/base/vm"
-	@for f in $(MODULE_DIR)/vm/*.wasm $(MODULE_DIR)/vm/*.aot; do \
-		[ -f "$$f" ] && cp "$$f" "$(Q3DIR)/base/vm/" || true; \
-	done
-endif
-
-run-game: $(_RUN_GAME_DEP) $(_RUN_VM_COPY)
-ifeq ($(UNAME_S),Darwin)
-	"$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)$(BINEXT)" $(_RUN_GAME_ARGS)
-else
-	"$(Q3DIR)/$(CMAKE_APP_NAME)$(BINEXT)$(EXEEXT)" $(_RUN_GAME_ARGS)
-endif
+run-game: run-q3now
 
 # Compose headless-server args. The wired-headless binary is a no-GUI build
 # (compiled with HEADLESS), so it boots straight into the server — no 'dedicated'
@@ -1280,7 +1161,7 @@ test-sw3z-lifecycle:
 	cd $(LAUNCHER_DIR) && go test ./internal/manifest ./internal/subcommands
 
 # Audits every physical BSP in pax01. Imported id .shader files are accepted
-# verbatim through the static alias catalog; modfiles shaders must be canonical.
+# verbatim through the static alias catalog; q3now shaders must be canonical.
 test-shader-resource-audit: $(SW3Z_BIN) $(PAK_OUT)
 	node tests/shader-resource-audit-implicit-test.mjs
 	WIRED_BASE_CONTENT="$${WIRED_BASE_CONTENT:-$(HOME)/wired/$(APP_NAME)/base/pax01.sw3z}" \
@@ -2446,7 +2327,7 @@ help:
 	@echo "    make create-launcher   build launcher AND populate launcher/build/bin/"
 	@echo "                            (engine, ded, renderers, deps, modules, pack)"
 	@echo "                            — self-contained; runs without copy-build"
-	@echo "    make create-packs      package modfiles/ + VM modules → .sw3z"
+	@echo "    make create-packs      package q3now content + VM modules → .sw3z"
 	@echo ""
 	@echo "  Copy (assemble .app — pass DEV=1 to use Debug build):"
 	@echo "    make copy-build         engine + dylibs → .app"
@@ -2462,11 +2343,14 @@ help:
 	@echo ""
 	@echo "  Flows:"
 	@echo "    make run-launcher       build + assemble + codesign + open launcher"
-	@echo "    make run-game                     run engine (main menu)"
-	@echo "    make run-game DEV=1               debug build"
-	@echo "    make run-game DEV=1 MAP=arena7    map with debug"
-	@echo "    make run-game VM=1 MAP=arena7     VM modules + map"
-	@echo "    make run-game DEV=1 EXTRA_ARGS=\"+set bsp_q1_coverage_debug 1\"  extra cvars"
+	@echo "    make run-q3now                    start Wired with q3now"
+	@echo "    make run-game                     alias for run-q3now"
+	@echo "    make run-canvasprobe                 run the built client with standalone system and Canvas Probe packages"
+	@echo "    make run-shell                    start Wired without launching an application"
+	@echo "    make run-q3now DEV=1              debug build"
+	@echo "    make run-q3now DEV=1 MAP=arena7   map with debug"
+	@echo "    make run-q3now VM=1 MAP=arena7    VM modules + map"
+	@echo "    make run-q3now DEV=1 EXTRA_ARGS=\"+set bsp_q1_coverage_debug 1\"  extra cvars"
 	@echo "    make run-headless                 run headless (no-GUI) server"
 	@echo "    make run-headless DEV=1 MAP=arena7  headless + debug + map"
 	@echo "    make release            build + assemble + codesign + package"

@@ -20,7 +20,7 @@ for mode in 0 1; do
     wired_link_content_into_home "$home" "$content" "$pack/base"
     if [[ -d "$content/materials" ]]; then ln -s "$content/materials" "$home/base/materials"; fi
     mkdir -p "$home/base/scripts" "$home/base/vm"
-    cp -R "$here/../modfiles/scripts/sounds" "$home/base/scripts/"
+    cp -R "$here/../apps/q3now/content/scripts/sounds" "$home/base/scripts/"
     cp "$pack/base/vm/gamecl.wasm" "$home/base/vm/"
     (cd "$home/base" && zip -q -r zzzz_audio.pk3 vm/gamecl.wasm scripts/sounds)
     cat >"$home/base/ac.cfg" <<'CFG'

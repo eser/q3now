@@ -8,8 +8,8 @@ import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = path => readFileSync(join(root, path), "utf8");
-const hud = read("modfiles/ui/perspective.wui");
-const classic = read("modfiles/ui/classic.wui");
+const hud = read("apps/q3now/content/ui/perspective.wui");
+const classic = read("apps/q3now/content/ui/classic.wui");
 const header = read("src/engine/client/wired/ui/cl_wired_ui.h");
 const parser = read("src/engine/client/wired/ui/cl_wired_parse.c");
 const clay = read("src/engine/client/wired/ui/cl_wired_clay.c");

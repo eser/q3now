@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+menuDef {
+    name "wired_surfaces"
+    layer "world_viewport"
+    fullscreen 1
+    visible 1
+    itemDef {
+        name "main_scene_full"
+        type viewport
+        id "apps:main_scene_full"
+        width FIXED 1 height FIXED 1
+        decoration
+    }
+}

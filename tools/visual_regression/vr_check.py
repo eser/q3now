@@ -388,7 +388,7 @@ def main(argv=None) -> int:
                     help="--gen-scenes: HDR10 peak luminance (nits) for generated hdr10 scenes")
     ap.add_argument("--scenes-dir", default=_SCENES_DIR)
     ap.add_argument("--tolerance", default=_TOLERANCE)
-    ap.add_argument("--macros", default=None, help="path to wmenumacros.h (default: modfiles/ui/wmenumacros.h)")
+    ap.add_argument("--macros", default=None, help="path to wmenumacros.h (default: resources/ui/wmenumacros.h)")
     ap.add_argument("--binary", default=None, help="path to wired.x64.exe")
     ap.add_argument("--workdir", default=None, help="engine working dir (default build)")
     ap.add_argument("--qrenderdoc", default=None, help="path to qrenderdoc.exe")

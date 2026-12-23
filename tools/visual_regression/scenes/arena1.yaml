@@ -8,7 +8,7 @@
 # so those regions get a looser per-region tolerance.
 #
 # STATUS: the `region` names below must match `name` attributes on the
-# in-game HUD .wmenu / .whud items (modfiles/ui/ingame*.wmenu and the HUD
+# in-game HUD .wmenu / .whud items (apps/q3now/content/ui/ingame*.wmenu and the HUD
 # element definitions). As shipped, those items may not be `name`-tagged
 # yet — in which case vr_check.py reports "none of the expected regions
 # appeared in layoutdump" until tags are added. Treat the entries below as

@@ -7,21 +7,21 @@
 //
 // Buttons issue `cmd teamtask <n>`, NOT `cmd vsay_team <x>`. Rationale:
 // `cmd` forwards verbatim to the server (CL_ForwardToServer_f,
-// code/client/cl_main.c:5389), bypassing the cgame command table entirely.
+// src/engine/client/cl_main.c:5389), bypassing the cgame command table entirely.
 // The server dispatches `teamtask` -> Cmd_TeamTask_f UNGATED
-// (code/game/g_cmds.c:2593 + :472), whereas `vsay_team` sits behind
+// (apps/q3now/src/game/g_cmds.c:2593 + :472), whereas `vsay_team` sits behind
 // `#if FEAT_TA_VOICECHAT` (g_cmds.c:2536-2565), which is 0 because
 // MISSIONPACK is defined nowhere in the build. The old vsay_team buttons
 // were therefore silently inert — this screen shipped dead.
 //
 // The cgame-side `taskOffense`/`taskDefense`/... commands are NOT a usable
 // target either: they live behind `#if FEAT_TA_UI`
-// (code/cgame/cg_consolecmds.c:455-475), also 0, so they are not registered.
+// (apps/q3now/src/cgame/cg_consolecmds.c:455-475), also 0, so they are not registered.
 // Going straight at the server's numeric `teamtask` is the only live path.
 //
-// <n> values are teamtask_t (code/game/bg_public.h:588-597):
+// <n> values are teamtask_t (apps/q3now/src/game/bg_public.h:588-597):
 //   1 OFFENSE  2 DEFENSE  3 PATROL  4 FOLLOW  5 RETRIEVE  6 ESCORT  7 CAMP
-// Bots read the resulting userinfo `teamtask` key (code/game/ai_dmq3.c:361).
+// Bots read the resulting userinfo `teamtask` key (apps/q3now/src/game/ai_dmq3.c:361).
 
 menuDef {
 	name "teamorders"

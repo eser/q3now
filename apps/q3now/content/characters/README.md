@@ -1,6 +1,6 @@
 # Bot Characters
 
-A character is a folder under `modfiles/characters/<name>/` containing two files:
+A character is a folder under `apps/q3now/content/characters/<name>/` containing two files:
 
 | File | Purpose |
 |------|---------|
@@ -16,7 +16,7 @@ is optional; if it's absent the bot uses `_base/bot/main.lua` as its brain.
 
 ```
 # 1. Copy an existing character as a starting point
-cp -r modfiles/characters/visor/  modfiles/characters/jamie/
+cp -r apps/q3now/content/characters/visor/  apps/q3now/content/characters/jamie/
 
 # 2. Edit the identity fields in main.lua
 #    Change name, display_name, model, head, icon, and sound paths.

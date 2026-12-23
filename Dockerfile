@@ -87,38 +87,10 @@ RUN ARCH=$(uname -m) && \
       --parallel $(nproc) && \
     cp "build/wired-headless${BINEXT}" /tmp/wired-headless
 
-# Pack pax21.sw3z — default.cfg, scripts and the VM modules.
-#
-# This step used to be missing, and the omission was invisible: COPY of a
-# non-existent module directory is not an error. The image built and published happily,
-# then every `docker run` died with "Couldn't load default.cfg" (files.c) — a
-# message that reads like missing game data rather than a broken image.
-#
-# The pak is a Makefile target, not a CMake one, because packing runs through the
-# Go archiver in tools/sw3z-archiver. BUILD_DIR must match what the cmake step
-# above used, so the Makefile writes the pak where the runtime stage looks for it.
-#
-# The pak is packed by the Go archiver in tools/sw3z-archiver, driven from the
-# Makefile — there is no CMake target for it, which is why the cmake step above
-# cannot produce it and why this step exists at all.
-#
-# `create-packs` is NOT used, even though it is the named entry point: it depends
-# on the `build` target, which configures and compiles the entire tree including
-# the CTest executables. This image needs none of them and cannot link them —
-# the first attempt died on vk_temporal_main_activation_test. Naming the pak file
-# target instead reaches the same rule while skipping the engine graph; its own
-# prerequisites are just the WASM modules the cmake step already built, modfiles/
-# and the archiver, so it still repacks whenever those change.
-#
-# Native modules, WASM modules and the pak now share build/base/.
-#
-# The test is the point: it converts "the pak silently did not appear" into a
-# build failure here rather than a runtime failure in the operator's terminal.
-# The original omission was invisible precisely because nothing checked — COPY of
-# a non-existent directory is not an error in Docker, so the image published fine
-# and every run then died with "Couldn't load default.cfg".
-RUN make build/base/pax21.sw3z BUILD_DIR=build DEV=0 \
-    && test -f build/base/pax21.sw3z
+# The headless image needs shared content and the server VM. Both VMs
+# were compiled above, so skip the full client and test build.
+RUN make build/base/pax21.sw3z build/base/pax21-server.sw3z BUILD_DIR=build DEV=0 \
+    && test -s build/base/pax21.sw3z && test -s build/base/pax21-server.sw3z
 
 # ── Stage 2: Runtime ────────────────────────────────────────────────────────
 FROM debian:trixie-slim
@@ -138,7 +110,7 @@ COPY --from=builder /tmp/wired-headless /opt/wired/wired-headless
 COPY --from=builder /src/build/base/ /opt/wired/base/
 
 # Install default server config
-COPY modfiles/config_server.cfg /opt/wired/base/config_server.cfg
+COPY apps/q3now/content/config_server.cfg /opt/wired/base/config_server.cfg
 
 # Ship the engine and bundled third-party notices with the runtime artifact.
 COPY --from=builder /src/LICENSE /opt/wired/LICENSE

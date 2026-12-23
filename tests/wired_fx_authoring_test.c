@@ -122,7 +122,7 @@ int main( void ) {
 	};
 	uint32_t profileIndex;
 	char profilePath[512];
-	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/modfiles/scripts/effects/rocket-explosion.lua" ) == 0 );
+	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/apps/q3now/content/scripts/effects/rocket-explosion.lua" ) == 0 );
 	assert( lua_pcall( L, 0, 1, 0 ) == 0 );
 	assert( WiredFxAuthoring_ReadProfile( &profile, L, -1, &resolver, error, sizeof( error ) ) );
 	assert( profile.actionCount == 10u );
@@ -140,7 +140,7 @@ int main( void ) {
 	assert( profile.actions[9].payload.decal.size == 64.0f );
 	assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_VALID );
 	lua_pop( L, 1 );
-	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/modfiles/scripts/effects/rocket-detonation.lua" ) == 0 );
+	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/apps/q3now/content/scripts/effects/rocket-detonation.lua" ) == 0 );
 	assert( lua_pcall( L, 0, 1, 0 ) == 0 );
 	assert( WiredFxAuthoring_ReadProfile( &profile, L, -1, &resolver, error, sizeof( error ) ) );
 	assert( profile.actionCount == 9u );
@@ -151,7 +151,7 @@ int main( void ) {
 	assert( profile.actions[8].type == WIRED_FX_ACTION_RADIAL_BLUR );
 	assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_VALID );
 	lua_pop( L, 1 );
-	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/modfiles/scripts/effects/rocket-underwater.lua" ) == 0 );
+	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/apps/q3now/content/scripts/effects/rocket-underwater.lua" ) == 0 );
 	assert( lua_pcall( L, 0, 1, 0 ) == 0 );
 	assert( WiredFxAuthoring_ReadProfile( &profile, L, -1, &resolver, error, sizeof( error ) ) );
 	assert( profile.actionCount == 7u );
@@ -161,7 +161,7 @@ int main( void ) {
 	assert( profile.actions[6].payload.screenShake.radius == 600.0f );
 	assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_VALID );
 	lua_pop( L, 1 );
-	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/modfiles/scripts/effects/world-earthquake.lua" ) == 0 );
+	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/apps/q3now/content/scripts/effects/world-earthquake.lua" ) == 0 );
 	assert( lua_pcall( L, 0, 1, 0 ) == 0 );
 	assert( WiredFxAuthoring_ReadProfile( &profile, L, -1, &resolver, error, sizeof( error ) ) );
 	assert( profile.actionCount == 1u );
@@ -172,7 +172,7 @@ int main( void ) {
 	assert( WiredFx_ValidateProfile( &profile ) == WIRED_FX_VALID );
 	lua_pop( L, 1 );
 	for ( profileIndex = 0u; profileIndex < ARRAY_LEN( partOneProfiles ); ++profileIndex ) {
-		snprintf( profilePath, sizeof( profilePath ), "%s/modfiles/scripts/effects/%s",
+		snprintf( profilePath, sizeof( profilePath ), "%s/apps/q3now/content/scripts/effects/%s",
 			WIRED_SOURCE_DIR, partOneProfiles[profileIndex] );
 		assert( luaL_loadfile( L, profilePath ) == 0 );
 		assert( lua_pcall( L, 0, 1, 0 ) == 0 );
@@ -463,7 +463,7 @@ int main( void ) {
 		}
 		lua_pop( L, 1 );
 	}
-	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/modfiles/scripts/effects/manifest.lua" ) == 0 );
+	assert( luaL_loadfile( L, WIRED_SOURCE_DIR "/apps/q3now/content/scripts/effects/manifest.lua" ) == 0 );
 	assert( lua_pcall( L, 0, 1, 0 ) == 0 );
 	assert( lua_istable( L, -1 ) );
 	const char *const names[] = { "energy-flash", "plasma-flash", "gauntlet-flash", "lightning-flash",

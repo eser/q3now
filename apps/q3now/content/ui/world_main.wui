@@ -18,7 +18,7 @@
 //
 // Lifetime: the providers re-register at every level start; this panel stays
 // defined for the engine lifetime and is gated by the layer policy in
-// code/client/wired/ui/policy/world_viewport.c.
+// src/engine/client/wired/ui/policy/world_viewport.c.
 
 #include "ui/wmenumacros.h"
 
@@ -32,7 +32,8 @@ menuDef {
 	itemDef {
 		name "main_scene_full"
 		type viewport
-		id "main_scene_full"
+		// apps: fans out to the live owners of this provider.
+		id "apps:main_scene_full"
 		width FIXED 1 height FIXED 1
 		cvarTest "cl_splitScreen"
 		showCvar { "0" }

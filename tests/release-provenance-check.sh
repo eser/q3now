@@ -33,7 +33,7 @@ run_case() {
 
   output=$(
     "$MAKE_BIN" --no-print-directory --always-make -n -C "$ROOT" -f "$MAKEFILE_PATH" release \
-      UNAME_S="$uname_s" UNAME_M="$uname_m" JOBS=1 \
+      MAKE="$MAKE_BIN -f '$MAKEFILE_PATH'" UNAME_S="$uname_s" UNAME_M="$uname_m" JOBS=1 \
       CHANNEL=preview \
       VERSION="$PROBE_VERSION" SOURCE_VERSION="$PROBE_SOURCE" \
       BUILD_DATE_ISO="$PROBE_DATE" 2>&1
@@ -43,7 +43,7 @@ run_case() {
   [[ $(grep -Fc "$recursive_row" <<<"$output" || true) == 1 ]] \
     || fail "$uname_s recursive bundle did not receive the exact frozen tuple"
 
-  pack_recursive_row="build/base/pax21.sw3z build/base/pax21-client.sw3z build/base/pax21-server.sw3z VERSION=\"$PROBE_VERSION\" SOURCE_VERSION=\"$PROBE_SOURCE\" BUILD_DATE_ISO=\"$PROBE_DATE\""
+  pack_recursive_row="build/base/pax21.sw3z.manifest.json build/base/pax21-client.sw3z.manifest.json build/base/pax21-server.sw3z.manifest.json VERSION=\"$PROBE_VERSION\" SOURCE_VERSION=\"$PROBE_SOURCE\" BUILD_DATE_ISO=\"$PROBE_DATE\""
   [[ $(grep -Fc "$pack_recursive_row" <<<"$output" || true) -ge 1 ]] \
     || fail "$uname_s recursive pack did not receive the exact frozen tuple"
 
@@ -92,14 +92,18 @@ if [[ $SELF_TEST == 1 ]]; then
   expect_reject() {
     local label=$1 expression=$2 mutated
     mutated=$mutation_root/$label.mk
-    sed "$expression" "$ROOT/Makefile" >"$mutated"
+    # Mutate the app recipe as well as the root and use the same file in submakes.
+    awk -v app="$ROOT/apps/q3now/Makefile" '
+      $0 == "include apps/q3now/Makefile" { while ((getline line < app) > 0) print line; next }
+      { print }
+    ' "$ROOT/Makefile" | sed "$expression" >"$mutated"
     if (MAKEFILE_PATH=$mutated run_contract) >/dev/null 2>&1; then
       fail "self-test mutation passed: $label"
     fi
   }
 
   expect_reject missing-source-forward 's/ SOURCE_VERSION="$(SOURCE_VERSION)"//g'
-  expect_reject missing-pack-source-forward '/$(MAKE) $(PAK_OUTPUTS)/s/ SOURCE_VERSION="$(SOURCE_VERSION)"//'
+  expect_reject missing-pack-source-forward '/$(MAKE) $(PAK_MANIFESTS)/s/ SOURCE_VERSION="$(SOURCE_VERSION)"//'
   expect_reject stale-pack-stamp 's/echo "$(APP_NAME) $(SOURCE_VERSION) ($(BUILD_DATE_ISO))"/echo "$(APP_NAME) stale-source (stale-date)"/'
   expect_reject missing-artifact-postcondition '/expected release artifact missing/d'
   expect_reject missing-macos-base-filter "/--filter='H \/Contents\/MacOS\/base\/'/d"

@@ -29,13 +29,13 @@ function fail(message) {
 }
 
 for (const name of scoreboardMenus) {
-  const source = fs.readFileSync(path.join(root, "modfiles/ui", name), "utf8");
+  const source = fs.readFileSync(path.join(root, "apps/q3now/content/ui", name), "utf8");
   if (!/^\s*type\s+scorelist_widget\s*$/m.test(source)) {
     fail(`${name} has no declarative scorelist_widget`);
   }
 }
 
-const classic = fs.readFileSync(path.join(root, "modfiles/ui/classic.wui"), "utf8");
+const classic = fs.readFileSync(path.join(root, "apps/q3now/content/ui/classic.wui"), "utf8");
 const classicWithoutComments = classic.replace(/\/\/.*$/gm, "");
 if (/\bscorelist_widget\b/.test(classicWithoutComments)) {
   fail("classic.wui must not emit a normal-play scoreboard");

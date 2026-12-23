@@ -25,7 +25,7 @@
 #
 # Usage: python3 tools/gen_test_dds.py [outdir1 outdir2 ...]
 #   Writes gfx/env/test_cube.dds, gfx/test_volume.dds and
-#   gfx/test_normal_bc5.dds under each given dir (default: modfiles/).
+#   gfx/test_normal_bc5.dds under each given dir (default: apps/q3now/content/).
 
 import os
 import struct
@@ -209,7 +209,7 @@ def write(outdir, relpath, data):
 
 
 def main():
-    outdirs = sys.argv[1:] or ["modfiles"]
+    outdirs = sys.argv[1:] or ["apps/q3now/content"]
     cube       = gen_cube()
     vol        = gen_volume()
     bc5_normal = gen_bc5_normal()

@@ -1,0 +1,12 @@
+{
+  "schema": "wired.app/v1",
+  "id": "q3now",
+  "runtime": "game-v1",
+  "client": "vm/gamecl.wasm",
+  "server": "vm/gamesv.wasm",
+  "packages": {
+    "shared": "pax21.sw3z",
+    "client": "pax21-client.sw3z",
+    "server": "pax21-server.sw3z"
+  }
+}

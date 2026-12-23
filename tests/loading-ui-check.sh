@@ -23,11 +23,11 @@ PNG2RAW="${PNG2RAW:-$REPO_ROOT/tools/png2raw/png2raw}"
 [ -x "$ENGINE" ] || { echo "FAIL: engine not executable: $ENGINE"; exit 1; }
 [ -x "$PNG2RAW" ] || { echo "FAIL: png2raw not executable: $PNG2RAW"; exit 1; }
 
-if rg -n '^\s*rect\b|\bposition\s+absolute\b' "$REPO_ROOT/modfiles/ui" --glob '*.wui'; then
+if rg -n '^\s*rect\b|\bposition\s+absolute\b' "$REPO_ROOT/apps/q3now/content/ui" "$REPO_ROOT/resources/ui" --glob '*.wui'; then
   echo "FAIL: WiredUI source still contains viewport-position literals"
   exit 1
 fi
-[ ! -e "$REPO_ROOT/modfiles/ui/default.wui" ] || { echo "FAIL: superseded default.wui still ships"; exit 1; }
+[ ! -e "$REPO_ROOT/apps/q3now/content/ui/default.wui" ] || { echo "FAIL: superseded default.wui still ships"; exit 1; }
 grep -q 'Q_stricmp( hudName, "default" )' "$REPO_ROOT/src/engine/client/wired/ui/cl_wired_ui.c" || {
   echo "FAIL: legacy hud default alias is missing"; exit 1;
 }

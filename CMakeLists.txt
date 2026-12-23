@@ -8550,6 +8550,15 @@ ENDIF()
 ADD_EXECUTABLE(${DNAME}${BINEXT} ${_DED_EXE_TYPE} ${Q3_SRCS})
 TARGET_SOURCES(${DNAME}${BINEXT} PRIVATE $<TARGET_OBJECTS:qcommon_engine_shared>)
 TARGET_LINK_LIBRARIES(${DNAME}${BINEXT} qcommon_ded botlib)
+
+# Native runtime only. Application VMs and content have separate build targets.
+ADD_CUSTOM_TARGET(wired_runtime DEPENDS ${CNAME}${BINEXT} ${DNAME}${BINEXT})
+FOREACH(_api opengl opengl_legacy opengl2 vulkan metal webgpu)
+	IF(TARGET ${RENDERER_PREFIX}_${_api}${RENDEXT})
+		ADD_DEPENDENCIES(wired_runtime ${RENDERER_PREFIX}_${_api}${RENDEXT})
+	ENDIF()
+ENDFOREACH()
+
 # Headless uses the same win_syscon.c (in Q3_SRCS) as client; the
 # Sys_ConsoleInput stdin reader path is gated #ifdef HEADLESS so only
 # the headless build compiles it.
@@ -8857,13 +8866,13 @@ IF(WIRED_EMCC_EXECUTABLE)
 		IF(NOT WIN32)
 			TARGET_LINK_LIBRARIES(wired_character_cook PRIVATE m)
 		ENDIF()
-		FILE(GLOB CHARACTER_MANIFESTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/modfiles"
-			modfiles/characters/*/main.lua)
-		FILE(GLOB_RECURSE CHARACTER_INPUTS CONFIGURE_DEPENDS modfiles/characters/*.lua)
+		FILE(GLOB CHARACTER_MANIFESTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/apps/q3now/content"
+			apps/q3now/content/characters/*/main.lua)
+		FILE(GLOB_RECURSE CHARACTER_INPUTS CONFIGURE_DEPENDS apps/q3now/content/characters/*.lua)
 		SET(WIRED_CHARACTERS_OUTPUT ${CMAKE_BINARY_DIR}/wired_web_characters.inc)
 		ADD_CUSTOM_COMMAND(OUTPUT ${WIRED_CHARACTERS_OUTPUT}
 			COMMAND wired_character_cook ${WIRED_CHARACTERS_OUTPUT} ${CHARACTER_MANIFESTS}
-			WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/modfiles
+			WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/apps/q3now/content
 			DEPENDS wired_character_cook ${CHARACTER_INPUTS} VERBATIM)
 		ADD_EXECUTABLE(wired_web_fx_compiler EXCLUDE_FROM_ALL tools/wired_web_fx.c
 			src/engine/qcommon/wired/core/scripting/wired_fx_authoring.c)
@@ -8872,12 +8881,12 @@ IF(WIRED_EMCC_EXECUTABLE)
 		IF(NOT WIN32)
 			TARGET_LINK_LIBRARIES(wired_web_fx_compiler PRIVATE m)
 		ENDIF()
-		FILE(GLOB WIRED_WEB_FX_INPUTS CONFIGURE_DEPENDS modfiles/scripts/effects/*.lua)
+		FILE(GLOB WIRED_WEB_FX_INPUTS CONFIGURE_DEPENDS apps/q3now/content/scripts/effects/*.lua)
 		SET(WIRED_WEB_FX_OUTPUT ${CMAKE_BINARY_DIR}/wired_web_fx.inc ${CMAKE_BINARY_DIR}/wired_web_aliases.inc)
 		ADD_CUSTOM_COMMAND(OUTPUT ${WIRED_WEB_FX_OUTPUT}
 			COMMAND wired_web_fx_compiler ${WIRED_WEB_FX_OUTPUT}
-			WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/modfiles
-			DEPENDS wired_web_fx_compiler modfiles/fs-aliases.lua ${WIRED_WEB_FX_INPUTS} VERBATIM)
+			WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/apps/q3now/content
+			DEPENDS wired_web_fx_compiler apps/q3now/content/fs-aliases.lua ${WIRED_WEB_FX_INPUTS} VERBATIM)
 		SET(WIRED_WEB_CATALOG_FLAGS -DWIRED_WEB_FX=1 -I${CMAKE_BINARY_DIR})
 	ENDIF()
 	ADD_CUSTOM_TARGET(wired_web_full_client_wasm_module

@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+"""Verify the shell and application archives against their source trees."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+tool, root = sys.argv[1], Path(sys.argv[2])
+
+
+def source_files(directory):
+    files = {}
+    for path in directory.rglob('*'):
+        if not path.is_file() or path.name in ('.DS_Store', '.gitkeep'):
+            continue
+        key = path.relative_to(directory).as_posix().lower()
+        assert key not in files, (files.get(key), path)
+        files[key] = path
+    return files
+
+
+def check_content(archive, *directories, descriptor=None, stamped=False):
+    expected = {}
+    for directory in directories:
+        files = source_files(Path(directory))
+        overlap = expected.keys() & files.keys()
+        assert not overlap, (archive, 'multiple owners', overlap)
+        expected.update(files)
+    if descriptor:
+        assert 'app.json' not in expected
+        expected['app.json'] = Path(descriptor)
+    with tempfile.TemporaryDirectory() as output:
+        subprocess.run([tool, 'x', archive, output], stdout=subprocess.DEVNULL, check=True)
+        actual = source_files(Path(output))
+        assert actual.keys() == expected.keys(), (archive, actual.keys() ^ expected.keys())
+        for key, path in expected.items():
+            if stamped and key == 'description.txt':
+                assert actual[key].stat().st_size > 0
+            else:
+                assert actual[key].read_bytes() == path.read_bytes(), (archive, key)
+
+
+check_content(root.parent / 'system/pax01.sw3z', 'resources', 'src/engine/system')
+check_content(root / 'q3now/pax21.sw3z', 'resources', 'apps/q3now/content',
+              descriptor='apps/q3now/app.json', stamped=True)
+check_content(root / 'canvasprobe/pax01.sw3z', 'apps/canvasprobe/content',
+              descriptor='apps/canvasprobe/app.json')
+
+for app_id in ('q3now', 'canvasprobe'):
+    app = root / app_id
+    assert (app / 'app.json').read_bytes() == (Path('apps') / app_id / 'app.json').read_bytes()
+    for archive in app.glob('*.sw3z'):
+        listing = subprocess.check_output([tool, 'l', archive], text=True)
+        if app_id == 'q3now':
+            assert 'canvasprobe' not in listing.lower(), archive
+            shared = json.loads((app / 'app.json').read_text())['packages']['shared']
+            assert ('app.json' in listing.split()) == (archive.name == shared), archive
+        else:
+            assert 'q3now' not in archive.with_suffix('.sw3z.manifest.json').read_text()
+
+
+def rejected():
+    result = subprocess.run([sys.executable, 'tools/check_app_package.py', tool, candidate],
+                            capture_output=True, text=True)
+    assert result.returncode and 'Invalid app package' in result.stderr, result
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    candidate = Path(tmp) / 'canvasprobe'
+    shutil.copytree(root / 'canvasprobe', candidate)
+    desc = candidate / 'app.json'
+    original = json.loads(desc.read_text())
+    for key, value in [('schema', 'unknown'), ('id', 'q3now'), ('runtime', 'game-v1'),
+                       ('client', '../main.lua'), ('packages', {'client': 'other.sw3z'})]:
+        desc.write_text(json.dumps({**original, key: value}))
+        rejected()
+    desc.unlink()
+    subprocess.run([sys.executable, 'tools/check_app_package.py', tool, candidate], check=True)
+    sidecar = candidate / 'pax01.sw3z.manifest.json'
+    receipt = json.loads(sidecar.read_text())
+    sidecar.write_text(json.dumps({**receipt, 'owner': 'q3now'}))
+    rejected()
+    sidecar.write_text(json.dumps(receipt))
+    archive = candidate / 'pax01.sw3z'
+    damaged = bytearray(archive.read_bytes())
+    damaged[-1] ^= 1
+    archive.write_bytes(damaged)
+    rejected()
+    archive.unlink()
+    rejected()
+
+print('Application package isolation and rejection checks passed')

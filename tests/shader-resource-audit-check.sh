@@ -29,10 +29,10 @@ fi
 
 node "$ROOT/tools/shader-resource-audit.mjs" \
 	--imported-root "$AUDIT_DIR/pax01" \
-	--owned-root "$ROOT/modfiles" \
+	--owned-root "$ROOT/apps/q3now/content" \
 	--content-root "$AUDIT_DIR/pax01" \
 	--content-root "$AUDIT_DIR/pax21" \
-	--content-root "$ROOT/modfiles" \
+	--content-root "$ROOT/apps/q3now/content" \
 	--map-root "$AUDIT_DIR/pax01" \
-	--aliases "$ROOT/modfiles/fs-aliases.lua" \
+	--aliases "$ROOT/apps/q3now/content/fs-aliases.lua" \
 	"${STRICT_ARGS[@]}"

@@ -2,7 +2,7 @@
 #
 # This is the canonical regression scene: it pins the authored "menu blue"
 # panel colour (0.08 0.08 0.12 0.92, from the `main` menuDef's backcolor in
-# modfiles/ui/main.wmenu) against the swapchain readback. That single value
+# apps/q3now/content/ui/main.wmenu) against the swapchain readback. That single value
 # is what the 2026-05-11 diagnose cascade ([0,0,3] -> [222,222,222] -> ...)
 # was about — once a regression scene catches it, those manual RenderDoc
 # turns become a 1-minute automated check.
@@ -37,13 +37,13 @@ texture: backbuffer     # read the final swapchain image (the screenshot byte)
 
 expected_regions:
   # ── the main-menu panel background ───────────────────────────────────
-  # menuDef "main" in modfiles/ui/main.wmenu: `backcolor 0.08 0.08 0.12 0.92`.
+  # menuDef "main" in apps/q3now/content/ui/main.wmenu: `backcolor 0.08 0.08 0.12 0.92`.
   # `element` defaults to the region name, so this could also be written
   #   - region: main
-  #     source: { wmenu: modfiles/ui/main.wmenu }
+  #     source: { wmenu: apps/q3now/content/ui/main.wmenu }
   - region: main
     source:
-      wmenu: modfiles/ui/main.wmenu
+      wmenu: apps/q3now/content/ui/main.wmenu
       element: main
       channel: backcolor
     # tolerance comes from tolerance.yaml (`regions.main: 10`) to allow the
@@ -57,7 +57,7 @@ expected_regions:
   # here. Examples (commented — uncomment after tagging):
   #
   #  - region: main.title              # itemDef { name "main.title" text "q3now" forecolor WCOLOR_TEXT ... }
-  #    source: { wmenu: modfiles/ui/main.wmenu, element: main.title, channel: forecolor }
+  #    source: { wmenu: apps/q3now/content/ui/main.wmenu, element: main.title, channel: forecolor }
   #
   #  - region: main.separator          # one of the WSEPARATOR() lines, re-spelled as a plain
   #    source: { macro: WCOLOR_SEPARATOR }   # itemDef { name "main.separator" style 1 backcolor WCOLOR_SEPARATOR ... }

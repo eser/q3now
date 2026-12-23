@@ -4,10 +4,10 @@
 What are .meta files?
 ---------------------
 Each map can have a companion .meta file that provides metadata for the
-loading screen. The file sits next to the .bsp in modfiles/maps/ and
+loading screen. The file sits next to the .bsp in apps/q3now/content/maps/ and
 shares the map's base name:
 
-    modfiles/maps/q3dm17.bsp   ->   modfiles/maps/q3dm17.meta
+    apps/q3now/content/maps/q3dm17.bsp   ->   apps/q3now/content/maps/q3dm17.meta
 
 Format
 ------

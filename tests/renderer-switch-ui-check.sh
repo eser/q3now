@@ -37,7 +37,7 @@ for renderer in wired_metal_arm64.dylib wired_vulkan_arm64.dylib; do
   [ -f "$(dirname "$ENGINE")/$renderer" ] || { echo "FAIL: missing renderer: $renderer"; exit 1; }
 done
 if rg -n -P '^\s*(?!//)(?:(?!//).)*\b(?:rect|position\s+absolute)\b' \
-  "$REPO_ROOT/modfiles/ui" --glob '*.wui' --glob '*.wmenu' --glob '*.whud'; then
+  "$REPO_ROOT/apps/q3now/content/ui" "$REPO_ROOT/resources/ui" --glob '*.wui' --glob '*.wmenu' --glob '*.whud'; then
   echo "FAIL: WiredUI source still contains viewport-position literals"
   exit 1
 fi

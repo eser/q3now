@@ -22,13 +22,13 @@ practice. If you need a widget-macro's embedded colour, add a plain
 `itemDef` mirror with a `name` tag, or preprocess the file with `cpp`
 first and point this parser at the expanded output.
 
-Default macros path: <repo>/modfiles/ui/wmenumacros.h (the .wmenu source
-tree lives in modfiles/ui/, *not* base/ui/ — build/pak-staging/ui/
+Default macros path: <repo>/resources/ui/wmenumacros.h (the .wmenu source
+tree lives in apps/q3now/content/ui/, *not* base/ui/ — build/pak-staging/ui/
 holds the post-build staged copies).
 
 CLI:
-    python wmenu_parser.py modfiles/ui/main.wmenu
-    python wmenu_parser.py modfiles/ui/main.wmenu --macros modfiles/ui/wmenumacros.h --json
+    python wmenu_parser.py apps/q3now/content/ui/main.wmenu
+    python wmenu_parser.py apps/q3now/content/ui/main.wmenu --macros resources/ui/wmenumacros.h --json
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ import sys
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.abspath(os.path.join(_THIS_DIR, "..", ".."))
-DEFAULT_MACROS = os.path.join(_REPO_ROOT, "modfiles", "ui", "wmenumacros.h")
+DEFAULT_MACROS = os.path.join(_REPO_ROOT, "resources", "ui", "wmenumacros.h")
 
 # A token is: a quoted string, a {, a }, or a run of non-space/non-brace chars.
 _TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|[{}]|[^\s{}]+')
@@ -284,7 +284,7 @@ def resolve_authored_color(source, macros_path=None):
     Accepts one of:
       {"rgba": [r,g,b,a]}                       — literal
       {"macro": "WCOLOR_ACCENT"}                — wmenumacros.h object macro
-      {"wmenu": "modfiles/ui/main.wmenu",       — .wmenu element's colour
+      {"wmenu": "apps/q3now/content/ui/main.wmenu",       — .wmenu element's colour
        "element": "main", "channel": "backcolor"}
         (channel defaults to "backcolor"; element defaults to the region name
          when the caller passes it in — handled by vr_check, not here)

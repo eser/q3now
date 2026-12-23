@@ -127,10 +127,10 @@ def write_png(path, rgba, w, h):
 
 
 if __name__ == "__main__":
-    # repo-root/tools/flare-sprite/ -> repo-root/modfiles/gfx/misc/flare_modern.png
+    # repo-root/tools/flare-sprite/ -> repo-root/apps/q3now/content/gfx/misc/flare_modern.png
     here = os.path.dirname(os.path.abspath(__file__))
     root = os.path.abspath(os.path.join(here, "..", ".."))
-    out = os.path.join(root, "modfiles", "gfx", "misc", "flare_modern.png")
+    out = os.path.join(root, "apps/q3now/content", "gfx", "misc", "flare_modern.png")
     rgba = build_rgba()
     write_png(out, rgba, N, N)
     print("wrote", out, os.path.getsize(out), "bytes")

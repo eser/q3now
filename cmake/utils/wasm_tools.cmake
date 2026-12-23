@@ -151,7 +151,7 @@ function(add_wasm MODULE_NAME)
     # cannot collide. Clang's depfile is the header authority: an included new
     # header is discovered without reconfiguring, while unrelated headers no
     # longer rebuild the entire module.
-    set(_wasm_sources ${ARG_SOURCES} ${CMAKE_SOURCE_DIR}/code/wasm/wasm_bridge.c)
+    set(_wasm_sources ${ARG_SOURCES} ${CMAKE_SOURCE_DIR}/src/engine/sdk/wasm/wasm_bridge.c)
     list(REMOVE_DUPLICATES _wasm_sources)
     set(_wasm_objects "")
     set(_wasm_rsp_lines "")

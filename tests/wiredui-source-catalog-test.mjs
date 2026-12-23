@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-const uiRoot = join(root, "modfiles", "ui");
+const uiRoots = ["resources/ui", "apps/q3now/content/ui"].map(dir => join(root, dir));
 const extensions = /\.(?:wui|wmenu|whud)$/;
 
 function walk(dir) {
@@ -15,12 +15,14 @@ function walk(dir) {
   });
 }
 
-function uiPath(path) {
-  return `ui/${relative(uiRoot, path).replaceAll("\\", "/")}`;
+const sources = new Map();
+for (const dir of uiRoots) {
+  for (const file of walk(dir).filter(path => extensions.test(path))) {
+    const key = `ui/${relative(dir, file).replaceAll("\\", "/")}`;
+    if (sources.has(key)) throw new Error(`Duplicate UI path: ${key}`);
+    sources.set(key, readFileSync(file, "utf8"));
+  }
 }
-
-const files = walk(uiRoot).filter((path) => extensions.test(path));
-const sources = new Map(files.map((path) => [uiPath(path), readFileSync(path, "utf8")]));
 const menuRoots = new Map();
 const menuLayers = new Map();
 const includes = new Map();
@@ -39,9 +41,10 @@ for (const [path, source] of sources) {
   includes.set(path, [...source.matchAll(/^\s*#include\s+"(ui\/[^"\r\n]+)"/gm)].map((m) => m[1]));
 }
 
-const manifest = readFileSync(join(root, "modfiles", "scripts", "menus.lua"), "utf8");
+const manifest = readFileSync(join(root, "apps/q3now/content", "scripts", "menus.lua"), "utf8");
 const loaded = new Set([...manifest.matchAll(/load_menu\("(ui\/[^"\r\n]+)"\)/g)].map((m) => m[1]));
 for (const path of [
+  "ui/shell.wui",
   "ui/classic.wui",
   "ui/perspective.wui",
   "ui/loading_screen.wui",

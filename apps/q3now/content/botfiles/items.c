@@ -8,7 +8,7 @@
 // the bot goal AI needs. The fields:
 //   name         display name (matches the pickup string)
 //   model        primary world model path
-//   modelindex   MUST equal the item's index in code/game/bg_misc.c bg_itemlist
+//   modelindex   MUST equal the item's index in apps/q3now/src/game/bg_misc.c bg_itemlist
 //                (the engine sets ent->s.modelindex = item - bg_itemlist, and
 //                BotUpdateEntityItems matches level items by this index). The
 //                indices below are the FEAT_HARVESTER=1 + FEAT_PW_PORTAL=1
