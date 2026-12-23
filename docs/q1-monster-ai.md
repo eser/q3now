@@ -228,3 +228,47 @@ check melee rotation, charge, projectile impacts, mid-volley slot restore,
 pain and death. Without the import the test checks the missing-body guard.
 Run `python3 tests/monster-poses.py` with the import to compare all 21
 slice and volley poses and server events on Metal and Vulkan.
+
+## Ogre (TASK-41.7)
+
+Both `monster_ogre` and `monster_ogre_marksman` bind to the same 200 HP
+walker. The demo import supplies the MDL and the Ogre sounds. The client
+also registers the q3now grenade model when an Ogre throws on a map
+without a grenade launcher pickup.
+
+The reference is `monsters/ogre.qc`, `fight.qc` (OgreCheckAttack),
+`weapons.qc` (W_FireGrenade and GrenadeTouch) and `combat.qc` (T_RadiusDamage).
+The server uses the classic ammo drop. The rerelease branch removed it.
+Rocket Ogres and Bloody Nightmare volleys are outside this profile.
+
+| Chain | MDL frames | Events at 10 Hz |
+| --- | --- | --- |
+| Stand, walk, run | 0–8, 9–24, 25–32 | Idle on stand 5 or walk 3, drag on walk 6, running voice on run 1 |
+| Swing | 33–46 | Start the saw on step 1. Cut on steps 5–11 with up to 25° of yaw per cut. |
+| Smash | 47–60 | Start the saw on step 1. Cut on steps 6–11 and add up to 200 ms of recovery. |
+| Throw | 61–66 | Play 61, 62, 62, 63, 64, 65, 66. Launch on pose 63 at 300 ms. |
+| Pain | 67–71, 72–74, 75–80, 81–96, 97–111 | Select with weights 25, 25, 25, 13, 12. The last two stagger backward and double the cooldown to two seconds. |
+| Death | 112–125, 126–135 | Release the hull and drop two rockets on step 3. Gib only below −80 HP. |
+
+Within 120 units the Ogre can choose either saw attack even during grenade
+cooldown. Each cut checks visibility, attempts an additional ten-unit
+lunge and checks a 100-unit reach. Damage uses three independent rolls
+scaled by four and the game's integer damage rules. The unused pull poses
+remain outside the attack selection.
+
+On a clear line below 1,000 units the ranged attack sets a one-to-three
+second cooldown. OgreCheckAttack computes a near or mid chance but never
+tests it. The grenade starts at the Ogre's origin. The server scales the
+normalized aim by 600 and replaces vertical speed with 200. It uses the
+shared grenade bounce and gravity simulation with a 2.5 second fuse.
+Actor contact and fuse expiry share a single explosion. Damage starts at
+40 and falls by one point per two units from the target's centre. The
+thrower takes half damage. Player grenades retain their own rules.
+
+Run `python3 tests/q1-campaign-doors.py` after `make package-q3now` for
+the E1M1 combat, bounce, ammo, pain and restore checks. A full campaign
+reload during the throw must preserve the grenade, owner and fuse. Run
+`python3 tests/monster-poses.py` for the 34 attack poses per renderer.
+The last three four-bit action IDs (13–15) now belong to the two saw
+attacks and the throw. Extend the save encoding or reuse existing attack
+kinds before adding more IDs.

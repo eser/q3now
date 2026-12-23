@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-"""Compare Soldier, Dog, Knight and optional Hell Knight attack frames on Metal and Vulkan (macOS arm64).
+"""Compare Soldier, Dog, Knight, Ogre and optional Hell Knight attack frames on Metal and Vulkan (macOS arm64).
 
 Run python3 tests/monster-poses.py from a configured Ninja checkout. Set
 WIRED_CONTENT_ROOT to a local profile containing base/pax01.sw3z and cooked
@@ -129,12 +129,13 @@ def check_soldier_light(home):
 
 
 def run(root, exe, renderer, mode):
+    ogre = {"saw": 1, "chop": 2, "grenade": 3}.get(mode, 0)
     hell = {"slice": 1, "volley": 2}.get(mode, 0)
     knight = {"swing": 1, "flyby": 2}.get(mode, 0)
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -158,7 +159,22 @@ def run(root, exe, renderer, mode):
     assert "model rejected" not in log and "present failure" not in log
     dog = mode == "dog"
     first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
-    if hell:
+    if ogre:
+        first, count, label = {1: (33, 14, "swing"), 2: (47, 14, "smash"), 3: (61, 6, "shoot")}[ogre]
+        assert f"POSE range {label} {first} {count}\n" in log, (mode, server)
+        assert len(server) == count, server
+        if ogre == 3:
+            contact = 2
+            expected = [[ms, first+i, 0, int(i == 2), int(i == 2)]
+                        for i, ms in enumerate((0, 100, 300, 400, 500, 600))]
+        else:
+            contact = 4 if ogre == 1 else 5
+            delay = server[11][0] - 1100
+            assert 0 <= delay <= (200 if ogre == 2 else 0)
+            assert all(1 <= server[i][2] <= 12 for i in range(contact, 11)), server
+            expected = [[i*100 + (delay if i >= 11 else 0), first+i,
+                         server[i][2] if contact <= i <= 10 else 0, int(i == 0), 0] for i in range(count)]
+    elif hell:
         first, count, label = (112, 10, "slice") if hell == 1 else (155, 11, "magicc")
         assert f"POSE range {label} {first} {count}\n" in log, (mode, server)
         assert len(server) == count, server
@@ -192,6 +208,9 @@ def run(root, exe, renderer, mode):
     assert [row[1] for row in client] == list(range(first, first+count)), (mode, client)
     for i, (number, frame, segmented, old, new, back, age) in enumerate(client):
         assert number == actor and segmented == (mode == "iqm")
+        if ogre == 3 and i == 1:
+            assert back == 1
+            age += 100
         assert 0 <= age < 100 and 0 <= back <= 1, (mode, client[i])
         shot = home / "base/screenshots" / f"shot{i+first}.png"
         assert shot.stat().st_size > 10000, shot
@@ -213,10 +232,12 @@ if __name__ == "__main__":
     root = Path(tempfile.mkdtemp(prefix="poses-", dir=BUILD))
     print(root, flush=True)
     exe = prepare(root)
-    retail = ("slice", "volley") if (CONTENT / "pax05.sw3z").is_file() else ()
-    traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in retail + ("swing", "flyby", "dog", "mdl", "iqm")}
+    extra = ("saw", "chop", "grenade")
+    if (CONTENT / "pax05.sw3z").is_file():
+        extra += ("slice", "volley")
+    traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in extra + ("swing", "flyby", "dog", "mdl", "iqm")}
               for renderer in ("metal", "vulkan")}
-    for mode in retail + ("dog", "swing", "flyby"):
+    for mode in extra + ("dog", "swing", "flyby"):
         assert traces["metal"][mode]["server"] == traces["vulkan"][mode]["server"]
     for runs in traces.values():
         assert runs["mdl"]["server"] == runs["iqm"]["server"] == traces["metal"]["mdl"]["server"]

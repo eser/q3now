@@ -145,6 +145,11 @@ def main():
                 label = "Hell Knight combat" if retail.is_file() else "Hell Knight absent"
                 assert f"PASS {label}" in result.stdout, result.stdout[-2200:]
                 print(f"PASS {label}")
+                probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20", "+monsterprobe", "ogre", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                assert "PASS Ogre combat" in result.stdout, result.stdout[-2200:]
+                print("PASS Ogre combat")
                 cheat = args + ["+set", "sv_cheats", "1"]
                 probe = cheat + ["+map", name, "+wait", "20", "+savegame", "lift", "+loadgame", "lift",
                                  "+monsterprobe", "movers", "+quit"]
