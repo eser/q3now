@@ -1710,17 +1710,12 @@ static void NoShadow( float x, float y, const float *c )
 	(void)y;
 	(void)c;
 }
-static void NoRaw( int x, int y, int w, int h, int c, int r, byte *d, int n, qboolean dirty )
+static void wired_gl_draw_raw( int x, int y, int w, int h, int cols, int rows, byte *data, int slot, qboolean dirty )
 {
-	(void)x;
-	(void)y;
-	(void)w;
-	(void)h;
-	(void)c;
-	(void)r;
-	(void)d;
-	(void)n;
 	(void)dirty;
+	if ( !s_module.frameOpen || slot < MAX_VIDEO_HANDLES ) return;
+	qhandle_t image = wired_frame_image( &s_module.frontend, slot, cols, rows, data );
+	if ( image ) DrawPic( x, y, w, h, 0, 0, 1, 1, image );
 }
 static void NoUpload( int w, int h, int c, int r, byte *d, int n, qboolean dirty )
 {
@@ -1900,7 +1895,7 @@ static void FillExports( refexport_t *e )
 	e->DrawStretchPicOverlay		   = DrawPic;
 	e->DrawRotatedPic				   = DrawRotatedPic;
 	e->DrawLine						   = DrawLine;
-	e->DrawStretchRaw				   = NoRaw;
+	e->DrawStretchRaw				   = wired_gl_draw_raw;
 	e->UploadCinematic				   = NoUpload;
 	e->BeginFrame					   = BeginFrame;
 	e->EndFrame						   = EndFrame;

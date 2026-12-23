@@ -189,11 +189,13 @@ extern "C" void wired_frame_pool_end(void *pool) {
     std::atomic<unsigned> presented, completed;
     bool visible, trace;
     wired_picture_t snapshot[2];
+    unsigned char *scenePixels[2];
 }
 @end
 
 @implementation WiredSurface
 - (void)dealloc {
+    free(scenePixels[0]); free(scenePixels[1]);
     [input release];
     for (id<MTLBuffer> buffer : staging) [buffer release];
     [layer release];
@@ -509,7 +511,16 @@ unsigned wired_surface_presented(void *surface) {
 }
 
 static void wired_paint_picture(CGContextRef ctx, const wired_picture_t &pic, int x, int y) {
-    CGContextFillRect(ctx, CGRectMake(0, 0, 1280, 720));
+    if (pic.rgba) {
+        CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+        CGDataProviderRef provider = CGDataProviderCreateWithData(nullptr, pic.rgba, WIRED_SCENE_W*WIRED_SCENE_H*4, nullptr);
+        CGImageRef img = CGImageCreate(WIRED_SCENE_W, WIRED_SCENE_H, 8, 32, WIRED_SCENE_W*4,
+            rgb, kCGImageAlphaNoneSkipLast, provider, nullptr, false, kCGRenderingIntentDefault);
+        CGContextDrawImage(ctx, CGRectMake(0, 0, 1280, 720), img);
+        CGImageRelease(img);
+        CGDataProviderRelease(provider);
+        CGColorSpaceRelease(rgb);
+    } else CGContextFillRect(ctx, CGRectMake(0, 0, 1280, 720));
     CGContextSetShouldAntialias(ctx, false);
     for (int i = 0; i < pic.count; i++) {
         const wired_paint_t &p = pic.items[i];
@@ -621,7 +632,15 @@ void wired_surface_enqueue(void *surface, const wired_picture_t *pic, int x, int
         if (!draw && !s->visible) return;
         slot = (mask & 1) ? 1 : 0;
     } while (!s->busy.compare_exchange_weak(mask, mask | (1u << slot)));
-    if (draw) s->snapshot[slot] = *pic;
+    if (draw) {
+        s->snapshot[slot] = *pic;
+        if (pic->rgba) {
+            const size_t bytes = WIRED_SCENE_W*WIRED_SCENE_H*4;
+            if (!s->scenePixels[slot]) s->scenePixels[slot] = (unsigned char *)malloc(bytes);
+            s->snapshot[slot].rgba = s->scenePixels[slot];
+            if (s->scenePixels[slot]) memcpy(s->scenePixels[slot], pic->rgba, bytes);
+        }
+    }
     dispatch_async(s->jobs, ^{
         @autoreleasepool {
             wired_present_picture(s, slot, draw, x, y, stamp);

@@ -668,6 +668,29 @@ qhandle_t RenderSubmission_RegisterAsset( renderSubmissionState_t *state, render
 	return (qhandle_t)state->nextHandle++;
 }
 
+// Transient RGBA frames keep their handle across updates. The material owns a
+// copy because the producer may reuse its mailbox before presentation.
+qhandle_t wired_frame_image( renderSubmissionState_t *state, int slot, int width, int height, const byte *rgba )
+{
+	char name[32];
+	if ( !state || !rgba || slot < MAX_VIDEO_HANDLES || slot >= MAX_VIDEO_HANDLES + MAX_RENDER_APP_WORLDS ||
+		 width <= 0 || height <= 0 ||
+		 state->nextMaterialGeneration == UINT64_MAX ) return 0;
+	snprintf( name, sizeof(name), "*stream/%d", slot );
+	for ( uint32_t i = 0; i < state->materialCount; ++i ) {
+		renderMaterialRecord_t *record = &state->materials[i];
+		renderMaterialSnapshot_t *image = &record->snapshot;
+		if ( strcmp( record->name, name ) ) continue;
+		if ( !image->ready || !image->rgba8 || image->width != (uint32_t)width || image->height != (uint32_t)height ) return 0;
+		memcpy( (byte *)image->rgba8, rgba, image->byteCount );
+		image->generation = state->nextMaterialGeneration++;
+		image->digest = MaterialSnapshotDigest( name, image );
+		RebuildMaterialDigest( state );
+		return image->handle;
+	}
+	return RenderSubmission_RegisterMaterialImage( state, RENDER_ASSET_MATERIAL, name, qtrue, rgba, width, height );
+}
+
 qboolean wired_publish_light_page( renderSubmissionState_t *state, int page, const byte *rgb )
 {
 	char name[MAX_QPATH];

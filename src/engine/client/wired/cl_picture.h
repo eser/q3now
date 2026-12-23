@@ -10,6 +10,9 @@ typedef struct {
 
 typedef struct {
 	int count, used;
+#ifdef __APPLE__
+    unsigned char *rgba;
+#endif
 	wired_paint_t items[4096];
 	char text[65536];
 } wired_picture_t;
@@ -22,6 +25,15 @@ typedef enum {
 #ifdef __cplusplus
 extern "C" {
 #endif
+enum { WIRED_SCENE_W = 1280, WIRED_SCENE_H = 720 };
+void *wired_scene_create(const void *bytes, unsigned length);
+int wired_scene_art(void *scene,const void *bytes,unsigned size);
+void wired_scene_paint(void *scene,wired_picture_t *picture);
+void wired_scene_destroy(void *scene);
+void wired_scene_begin(void *scene, const float *view);
+// xyz, size, yaw, roll, cut, flash, bottom, pitch, noShadow, local Y pivot
+int wired_scene_model(void *scene, const char *name, const float *params);
+int wired_scene_render(void *scene, unsigned char *rgba);
 double wired_surface_clock(void);
 void *wired_surface_attach(int x, int y, int width, int height, int screenW, int screenH);
 enum { WIRED_POINTER_MOVE, WIRED_POINTER_PRESS, WIRED_SPACE, WIRED_RETURN, WIRED_ESCAPE, WIRED_PREVIOUS, WIRED_NEXT,

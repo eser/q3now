@@ -75,12 +75,12 @@ static qboolean wired_app_field( const char *object, const char *end, const char
 #ifdef __EMSCRIPTEN__
 // The browser runs game-v1 with compiled UI data. Reject Lua launches
 // before publishing a slot, in line with web_scripting.c.
-static lua_State *wired_canvas_prepare( const char *id, const char *profile ) {
+static lua_State *wired_canvas_prepare( const char *id, const char *profile, void **scene ) {
 	(void)profile;
 	Com_Log( SEV_WARN, LOG_CH(ch_client), "Application Lua unavailable in browser: %s\n", id );
 	return NULL;
 }
-static qboolean wired_canvas_publish( clientApp_t *app, const char *profile ) { return qfalse; }
+static qboolean wired_canvas_publish( clientApp_t *app, const char *profile, void *scene ) { return qfalse; }
 static qboolean wired_canvas_command( clientApp_t *app, const char *name, const char *args, char *result, size_t size ) {
 	return wired_app_lua_run( &app->script, name, args, result, size );
 }
@@ -90,6 +90,7 @@ static void wired_canvas_service( clientApp_t *app ) {}
 void wired_render_script( wired_app_token_t token, int x, int y, int width, int height ) {}
 void wired_script_key( clientApp_t *app, int key, unsigned eventMs ) {}
 #else
+#include "cl_picture.h"
 #include <lua.h>
 #include <lauxlib.h>
 
@@ -146,7 +147,7 @@ static qboolean wired_canvas_verify( fsMountScopeId_t scope, const char *id ) {
 }
 
 // Discovery checks the same private package as launch without starting a VM.
-static qboolean wired_canvas_package( const char *id, char **source ) {
+static qboolean wired_canvas_package( const char *id, char **source, void **scene ) {
 	fsMountScopeId_t scope = CL_AllocateContentScopeId();
 	char root[MAX_OSPATH];
 	Q_strncpyz( root, FS_BuildOSPath( FS_GetInstallResourcePath(), "apps", NULL ), sizeof(root) );
@@ -157,6 +158,34 @@ static qboolean wired_canvas_package( const char *id, char **source ) {
 		*source = Z_Malloc( limit );
 		ok = wired_canvas_read( scope, "main.lua", *source, limit ) > 0;
 	}
+#ifdef __APPLE__
+	if ( ok && source && scene ) {
+		fileHandle_t file = FS_INVALID_HANDLE;
+		int length = wired_fs_manifest_open( scope, "scene.glb", &file );
+		if ( file ) {
+			void *bytes = length > 0 && length <= 16*1024*1024 ? malloc( length ) : NULL;
+			if ( bytes && FS_Read( bytes, length, file ) == length )
+				*scene = wired_scene_create( bytes, length );
+			free( bytes );
+			FS_FCloseFile( file );
+			if ( *scene ) {
+                file = FS_INVALID_HANDLE;
+                length = wired_fs_manifest_open( scope, "canvas.bin", &file );
+                if ( file ) {
+                    bytes = length > 0 && length <= 16*1024*1024 ? malloc( length ) : NULL;
+                    if ( !bytes || FS_Read( bytes, length, file ) != length ||
+                         !wired_scene_art( *scene, bytes, length ) ) {
+                        wired_scene_destroy( *scene );
+                        *scene = NULL;
+                    }
+                    free( bytes );
+                    FS_FCloseFile( file );
+                }
+            }
+            if ( !*scene ) Com_Log( SEV_WARN, LOG_CH(ch_client), "Cannot render scene.glb for %s\n", id );
+		}
+	}
+#endif
 	if ( FS_UnmountScope( scope, NULL ) != FS_MOUNT_OK ) ok = qfalse;
 	if ( !ok && source && *source ) {
 		Z_Free( *source );
@@ -167,10 +196,10 @@ static qboolean wired_canvas_package( const char *id, char **source ) {
 
 // Prepare the Lua state off-table. No focus change, slot or generation is
 // visible until the load callback and the frame contract both succeed.
-static lua_State *wired_canvas_prepare( const char *id, const char *profile ) {
+static lua_State *wired_canvas_prepare( const char *id, const char *profile, void **scene ) {
 	char result[1024] = "", save[1024] = "";
 	char *source = NULL;
-	if ( !wired_canvas_package( id, &source ) ) {
+	if ( !wired_canvas_package( id, &source, scene ) ) {
 		Com_Log( SEV_WARN, LOG_CH(ch_client), "Missing or invalid canvas package: %s\n", id );
 		return NULL;
 	}

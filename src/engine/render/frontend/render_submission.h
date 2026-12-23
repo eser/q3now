@@ -435,6 +435,7 @@ qboolean  RenderSubmission_LoadWorld( renderSubmissionState_t *state, const mapF
 qboolean  RenderSubmission_SelectWorld( renderSubmissionState_t *state, int worldIndex );
 qboolean  RenderSubmission_UnloadWorld( renderSubmissionState_t *state, int worldIndex );
 qboolean  RenderSubmission_WorldResident( const renderSubmissionState_t *state, int worldIndex );
+qhandle_t wired_frame_image( renderSubmissionState_t *state, int slot, int width, int height, const byte *rgba );
 void wired_material_world_budget( renderSubmissionState_t *state, int incoming );
 int       RenderSubmission_ResidentWorldCount( const renderSubmissionState_t *state );
 /* Select the first drawable sky material referenced by the active world.

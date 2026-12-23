@@ -1195,10 +1195,12 @@ static void NoopLine( float x1, float y1, float x2, float y2,
 	if ( !RenderSubmission_AddUiLine( &s_module.frontend, x1, y1, x2, y2,
 			width, shader ) ) DropInvalidUiSubmission();
 }
-static void NoopRaw( int x, int y, int width, int height, int columns, int rows,
-		byte *data, int client, qboolean dirty ) {
-	(void)x; (void)y; (void)width; (void)height; (void)columns; (void)rows;
-	(void)data; (void)client; (void)dirty;
+static void wired_metal_draw_raw( int x, int y, int w, int h, int cols, int rows, byte *data, int slot, qboolean dirty )
+{
+	(void)dirty;
+	if ( !s_module.frameOpen || slot < MAX_VIDEO_HANDLES ) return;
+	qhandle_t image = wired_frame_image( &s_module.frontend, slot, cols, rows, data );
+	if ( image ) NoopPic( x, y, w, h, 0, 0, 1, 1, image );
 }
 static void NoopUpload( int width, int height, int columns, int rows,
 		byte *data, int client, qboolean dirty ) {
@@ -2320,7 +2322,7 @@ static void FillExports( refexport_t *exports ) {
 	exports->DrawStretchPic = NoopPic;
 	exports->DrawMenuBackdrop = NoopBackdrop; exports->DrawStretchPicOverlay = NoopPic;
 	exports->DrawRotatedPic = NoopRotatedPic; exports->DrawLine = NoopLine;
-	exports->DrawStretchRaw = NoopRaw; exports->UploadCinematic = NoopUpload;
+	exports->DrawStretchRaw = wired_metal_draw_raw; exports->UploadCinematic = NoopUpload;
 	exports->BeginFrame = BeginFrame; exports->EndFrame = EndFrame;
 	exports->MarkFragments = NoFragments; exports->LerpTag = SubmitTag;
 	exports->ModelBounds = ModelBounds; exports->RegisterFont = NoFont;

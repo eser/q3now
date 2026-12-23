@@ -92,6 +92,40 @@ public upload service.
   PNGs remain byte-identical for the current Metal and Vulkan IQM loaders.
   KTX2 support for this path is pending.
 
+## Canvas mesh libraries
+
+For TASK-87, Wired's Metal and WebGPU canvases read a self-contained GLB 2.0
+library directly. The native and WASM builds use the same
+[loader](../../src/engine/render/frontend/wired_glb.c). The editor compiler
+above still produces IQM. A canvas library has a narrower authoring contract.
+
+- Use a single embedded buffer with tightly packed, non-sparse accessors.
+  Each uniquely named mesh has one root node with identity placement and
+  one indexed triangle primitive. Bake transforms before export. The app
+  supplies placement per draw.
+- Supply float32 `POSITION` VEC3, normalized uint8 `COLOR_0` VEC4 in linear
+  space and uint16 indices. Lighting uses face normals and opaque colours.
+- For PBR, use float32 `TEXCOORD_0` VEC2 and one shared opaque material.
+  Bind the same embedded PNG (up to 2048²) to `occlusionTexture` and
+  `metallicRoughnessTexture` with unit factors. Sample linear red as
+  occlusion, green as perceptual roughness and blue as metallic. Use nearest
+  filtering and clamp to edge. Libraries without materials get a matte texel.
+- For skins, supply inverse bind matrices and four influences per vertex.
+  Use uint8/uint16 joint indices and float32 or normalized uint8/uint16
+  weights. Each skin has at most 128 joints, with 255 across the library.
+  Up to 64 independent clips loop together. STEP and LINEAR translation,
+  scale and quaternion rotation tracks may each write a node component once.
+  Instances of the same mesh share a pose. Morphs, separate material maps,
+  required extensions and authored punctual lights are outside this subset.
+- The limits are 16 MiB per file, 1 MiB of JSON, 128 meshes, 500,000 vertices
+  and 1,500,000 indices. Each frame allows 512 draws and 3,000,000 submitted
+  indices before the shadow pass replays the geometry.
+
+For lighting equations, regenerate Metal with
+`node src/engine/render/ral/backends/webgpu/canvas_brdf.mjs --generate`.
+The web build checks that output and extracts the matching functions from
+the portable WGSL catalog.
+
 ## Project boundary
 
 A future map document can reference the asset ID in each instance and keep
@@ -112,6 +146,10 @@ of private source files, game-specific tint selection and archive packaging.
 ### Offline q3now humanoid animation
 
 See [local humanoid motion library](../../WIRED-ASSETS.md#local-humanoid-motion-library).
+The [local motion workflow](../../WIRED-ASSETS.md#local-humanoid-motion-library)
+reads private inputs from `assets/_sources/models/visor/` and
+`assets/_sources/models/bastion/`. Keep generated test exports under `build/`.
+
 Run `node humanoid.mjs extract source.glb bank.json` on a baked Z-up Visor rig.
 Use `node humanoid.mjs full target.glb output.glb bank.json profile.json`
 for both geometry variants. Bastion's `compact.glb` has fewer vertices and

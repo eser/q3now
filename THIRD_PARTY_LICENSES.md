@@ -423,6 +423,22 @@ Copyright (C) 1994-2012 Lua.org, PUC-Rio.
 
 The full canonical MIT permission text appears in **Appendix A**.
 
+### Wired canvas GLB loader
+
+- [cgltf v1.15](https://github.com/jkuhlmann/cgltf/tree/v1.15), MIT,
+  copyright (c) 2018-2021 Johannes Kuhlmann. The full notice is in
+  `src/libs/cgltf.h` and the web build's `cgltf-LICENSE.txt`.
+- LodePNG 20250506, zlib, copyright (c) 2005-2025 Lode Vandevenne.
+  The canvas compiles the decoder from
+  `src/libs/ktx-software/external/lodepng/lodepng.cpp` in C mode.
+  The web build copies its notice into `LodePNG-LICENSE.txt`.
+
+### Canvas browser runtime
+
+The standalone browser build compiles [Lua 5.4.8](https://www.lua.org/ftp/lua-5.4.8.tar.gz)
+under the MIT license. Copyright (C) 1994-2025 Lua.org, PUC-Rio.
+The packaging script copies the license from `lua.h` into `Lua-LICENSE.txt`.
+
 ### 3.3 mpack
 
 - **Upstream:** https://github.com/ludocode/mpack

@@ -115,7 +115,7 @@ static void wired_definitions( void (*emit)( const char *id ) ) {
 	for ( int i = 0; i < count; ++i ) {
 		const char *id = dirs[i];
 		if ( wired_valid_app_id( id ) && strcmp( id, wired_game_id ) &&
-				!wired_instance_count( id ) && wired_canvas_package( id, NULL ) ) emit( id );
+				!wired_instance_count( id ) && wired_canvas_package( id, NULL, NULL ) ) emit( id );
 	}
 	Sys_FreeFileList( dirs );
 #endif
@@ -273,6 +273,7 @@ static qboolean wired_instance_open( const char *id ) {
 	clientApp_t *cursor = clientActiveApp;
 	lua_State *script = NULL;
 	char profile[MAX_QPATH];
+	void *scene = NULL;
 	if ( runtime == WIRED_RUNTIME_CANVAS ) {
 		if ( app == cursor ) {
 			// An existing transport association must never be renumbered.
@@ -285,8 +286,13 @@ static qboolean wired_instance_open( const char *id ) {
 			} else cursor = &clientApps[spare];
 		}
 		wired_canvas_profile( id, profile, sizeof(profile) );
-		script = wired_canvas_prepare( id, profile );
-		if ( !script ) return qfalse;
+		script = wired_canvas_prepare( id, profile, &scene );
+		if ( !script ) {
+#if defined(__APPLE__) && !defined(__EMSCRIPTEN__)
+			wired_scene_destroy( scene );
+#endif
+			return qfalse;
+		}
 	} else {
 		if ( cursor->lifecycle != WIRED_APP_EMPTY ) {
 #if defined(__EMSCRIPTEN__) || !FEAT_WASM
@@ -315,7 +321,7 @@ static qboolean wired_instance_open( const char *id ) {
 #endif
 	wired_game_cursor( cursor );
 	if ( runtime == WIRED_RUNTIME_CANVAS ) {
-		if ( !wired_canvas_publish( app, profile ) ) {
+		if ( !wired_canvas_publish( app, profile, scene ) ) {
 			wired_manage_app( slot, WIRED_RETIRE );
 			return qfalse;
 		}

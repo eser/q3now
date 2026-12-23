@@ -14,7 +14,8 @@
 typedef struct wired_canvas_worker_s {
 	SDL_Thread *thread;
 #ifdef __APPLE__
-	void *surface;
+	void *surface, *scene;
+	qboolean renderScene;
 	int bounds[6];
 	Uint64 replay, coverUntil, service;
 	float pointerX, pointerY;
@@ -194,6 +195,28 @@ static void wired_input_probe_f( void ) {
 }
 #endif
 
+#ifdef __APPLE__
+static int wired_canvas_world( lua_State *L ) {
+	wired_worker_t *w = lua_touserdata( L, lua_upvalueindex(1) );
+	if ( !w->writing || w->renderScene ) return luaL_error( L, "one world per frame" );
+	float view[12]={0};
+	for ( int i = 0; i < (lua_gettop(L)>8 ? 12 : 8); i++ ) view[i] = wired_canvas_number( L, i+1 );
+	wired_scene_begin( w->scene, view );
+	w->renderScene = qtrue;
+	return 0;
+}
+
+static int wired_canvas_mesh( lua_State *L ) {
+	wired_worker_t *w = lua_touserdata( L, lua_upvalueindex(1) );
+	if ( !w->writing || !w->renderScene ) return luaL_error( L, "mesh outside world" );
+	float params[12]={0};
+	for ( int i = 0; i < 12 && (i < 9 || i+2 <= lua_gettop(L)); i++ ) params[i] = wired_canvas_number( L, i+2 );
+	if ( !wired_scene_model( w->scene, luaL_checkstring(L,1), params ) )
+		return luaL_error( L, "invalid mesh or scene budget exceeded" );
+	return 0;
+}
+#endif
+
 static int wired_canvas_draw( lua_State *L ) {
 	wired_worker_t *worker = lua_touserdata( L, lua_upvalueindex(1) );
 	wired_picture_t *frame = worker->writing;
@@ -282,6 +305,9 @@ static int SDLCALL wired_canvas_loop( void *data ) {
 		SDL_LockMutex( w->vm );
 		lua_State *L = w->script;
 		w->writing = &w->pictures[index];
+#ifdef __APPLE__
+		w->renderScene = qfalse;
+#endif
 		w->writing->count = w->writing->used = 0;
 		lua_pushcfunction( L, wired_frame_call );
 		lua_pushstring( L, args );
@@ -302,7 +328,19 @@ static int SDLCALL wired_canvas_loop( void *data ) {
 		lua_pop( L, 1 );
 		w->writing = NULL;
 		SDL_UnlockMutex( w->vm );
-
+#ifdef __APPLE__
+		wired_picture_t *picture = &w->pictures[index];
+		if ( !status && w->renderScene ) {
+			if ( !picture->rgba ) picture->rgba = malloc( WIRED_SCENE_W * WIRED_SCENE_H * 4 );
+			if ( !picture->rgba || !wired_scene_render( w->scene, picture->rgba ) ) {
+				status = 1;
+				snprintf( result, sizeof(result), "scene render failed" );
+			} else wired_scene_paint( w->scene, picture );
+		} else {
+			free( picture->rgba );
+			picture->rgba = NULL;
+		}
+#endif
 		SDL_LockMutex( w->lock );
 		if ( status ) {
 			snprintf( w->error, sizeof(w->error), "%.255s", result[0] ? result : "script failed" );
@@ -336,9 +374,18 @@ static int SDLCALL wired_canvas_loop( void *data ) {
 	return 0;
 }
 
-static qboolean wired_canvas_publish( clientApp_t *app, const char *profile ) {
+#ifdef __APPLE__
+#include "cl_canvas_fx.inc"
+#include "cl_canvas_physics.inc"
+#endif
+static qboolean wired_canvas_publish( clientApp_t *app, const char *profile, void *scene ) {
 	wired_canvas_t *c = &app->ui.canvas;
 	wired_worker_t *w = calloc( 1, sizeof(*w) );
+
+#ifdef __APPLE__
+	if ( !w ) wired_scene_destroy( scene );
+	else w->scene = scene;
+#endif
 	if ( !w ) return qfalse;
 	c->worker = w;
 	w->lock = SDL_CreateMutex();
@@ -355,6 +402,18 @@ static qboolean wired_canvas_publish( clientApp_t *app, const char *profile ) {
 	lua_pushlightuserdata( app->script, w );
 	lua_pushcclosure( app->script, wired_canvas_draw, 1 );
 	lua_setglobal( app->script, "draw" );
+#ifdef __APPLE__
+	if ( scene ) {
+		wired_canvas_bind_physics( app->script );
+		if ( !wired_canvas_bind_fx( app->script ) ) return qfalse;
+		lua_pushlightuserdata( app->script, w );
+		lua_pushcclosure( app->script, wired_canvas_world, 1 );
+		lua_setglobal( app->script, "world" );
+		lua_pushlightuserdata( app->script, w );
+		lua_pushcclosure( app->script, wired_canvas_mesh, 1 );
+		lua_setglobal( app->script, "mesh" );
+	}
+#endif
 	Q_strncpyz( c->profile, profile, sizeof(c->profile) );
 	c->x = w->x = 640;
 	c->y = w->y = 360;
@@ -430,6 +489,11 @@ static void wired_canvas_stop( clientApp_t *app ) {
 #endif
 		wired_canvas_save( app->ui.canvas.profile, w->save );
 	}
+
+#ifdef __APPLE__
+	wired_scene_destroy( w->scene );
+	for ( int i = 0; i < 3; ++i ) free( w->pictures[i].rgba );
+#endif
 	SDL_DestroyCondition( w->wake );
 	SDL_DestroyMutex( w->lock );
 	SDL_DestroyMutex( w->vm );
@@ -512,6 +576,13 @@ void wired_render_script( wired_app_token_t token, int x, int y, int width, int 
 	WUI_FillRect( x, y, width, height, colorBlack );
 	if ( index >= 0 ) {
 		const wired_picture_t *pic = &w->pictures[index];
+#ifdef __APPLE__
+		if ( pic->rgba ) {
+			re.SetColor( NULL );
+			re.DrawStretchRaw( c->left, c->top, 1280*scale, 720*scale,
+				WIRED_SCENE_W, WIRED_SCENE_H, pic->rgba, MAX_VIDEO_HANDLES+(int)(app-clientApps), qtrue );
+		}
+#endif
 		for ( int i = 0; i < pic->count; ++i ) {
 			const wired_paint_t *p = &pic->items[i];
 			float px = c->left + p->x*scale, py = c->top + p->y*scale;

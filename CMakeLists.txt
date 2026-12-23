@@ -8478,7 +8478,10 @@ ADD_EXECUTABLE(${CNAME}${BINEXT} ${_CLIENT_EXE_TYPE} ${Q3_SRCS})
 TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE $<TARGET_OBJECTS:qcommon_engine_shared>)
 TARGET_LINK_LIBRARIES(${CNAME}${BINEXT} qcommon botlib client windowSystem opusfile)
 IF(APPLE)
-    TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE src/engine/macosx/wired_surface.mm)
+    TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE src/engine/macosx/wired_surface.mm
+        src/engine/render/ral/backends/metal/ral_metal_canvas.mm
+        src/engine/qcommon/wired/box_world.c
+        src/engine/render/frontend/wired_glb.c)
     TARGET_LINK_LIBRARIES(${CNAME}${BINEXT} "-framework Cocoa" "-framework GameController" "-framework QuartzCore" "-framework Metal" "-framework CoreText" "-framework CoreGraphics")
 ENDIF()
 IF(WIN32)

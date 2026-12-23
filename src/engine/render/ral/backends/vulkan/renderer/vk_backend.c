@@ -1552,6 +1552,19 @@ void RE_StretchRaw( int x, int y, int w, int h, int cols, int rows, byte *data, 
 		start = ri.Milliseconds();
 	}
 
+	// Each canvas has a dedicated texture and shader. Mutating the cinematic
+	// shader here would also rebind earlier draws queued in the same frame.
+	if ( (unsigned)client >= ARRAY_LEN(tr.scratchImage) ) return;
+	if ( client >= MAX_VIDEO_HANDLES ) {
+		if ( cols <= 0 || rows <= 0 || !data ) return;
+		RE_UploadCinematic( w, h, cols, rows, data, client, dirty );
+		if ( !tr.scratchImage[client] ) return;
+		qhandle_t material = RE_RegisterShaderFromImage( va("*canvas%d", client),
+			LIGHTMAP_2D, tr.scratchImage[client], qfalse );
+		RE_StretchPic( x, y, w, h, 0, 0, 1, 1, material );
+		return;
+	}
+
 	// make sure rows and cols are powers of 2
 	for ( i = 0 ; ( 1 << i ) < cols ; i++ ) {
 	}
