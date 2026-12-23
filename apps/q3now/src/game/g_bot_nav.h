@@ -22,8 +22,8 @@ Do NOT include g_local.h from this header to avoid double-include issues.
 
 /* Callers must include before this header (in order):
  *   g_local.h / q_shared.h
- *   ../botlib/be_ai_goal.h   (bot_goal_t)
- *   ../botlib/be_ai_move.h   (bot_moveresult_t)
+ *   botlib/be_ai_goal.h   (bot_goal_t)
+ *   botlib/be_ai_move.h   (bot_moveresult_t)
  *   ai_main.h                (bot_state_t)
  *   ../qcommon/nav/nav_types.h
  * g_bot_nav.h intentionally omits those includes to avoid double-include

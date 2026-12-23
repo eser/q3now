@@ -10,7 +10,7 @@ describes how it is loaded. Changing one does not require changing the other.
 
 | Source | Owner and purpose |
 |---|---|
-| `src/engine/` | `qcommon/`, `client/`, `server/`, build rules, guest SDK and shell defaults in `system/` |
+| `src/engine/` | `qcommon/`, `client/`, `server/`, `botlib/`, build rules, guest SDK and shell defaults in `system/` |
 | `resources/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
 | `assets/` | Authoring inputs such as original fonts |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
@@ -56,7 +56,7 @@ in `qcommon_engine_shared`. Separating that integration is follow-up work.
 The first engine move put `qcommon`, `client` and `server` together under
 `src/engine/`. Keep their sibling includes relative. Use `WIRED_ENGINE_SRC`
 in CMake for the engine include root. The temporary `SOURCE_DIR` still points
-to `code/` for the remaining botlib and renderer dependencies. Both roots
+to `code/` for the remaining renderer dependencies. Both roots
 participate in native, WASI and browser builds. The build stamp is generated
 under `src/engine/qcommon/wired/` and remains ignored.
 
@@ -88,7 +88,7 @@ configurations and browser builds need their own checks.
 
 | Current source | Destination or review |
 |---|---|
-| `code/{botlib,render,renderer,renderer2}` | Corresponding modules in `src/engine/` |
+| `code/{render,renderer,renderer2}` | Corresponding modules in `src/engine/` |
 | `code/{sdl,unix,macosx,win32}` | Platform modules in `src/engine/` |
 | `code/web`, `code/tools` | Separate browser runtime, app content and host tools by ownership before moving. |
 

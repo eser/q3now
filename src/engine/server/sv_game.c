@@ -9,7 +9,7 @@
 
 #include "../qcommon/wired/net/wn_public.h"
 
-#include "../../../code/botlib/botlib.h"
+#include "../botlib/botlib.h"
 
 // Typed/versioned VM-IPC (docs/vm-typed-ipc-design.md). The hot/high-traffic game
 // syscalls are dispatched through a per-syscall descriptor + VM_UnmarshalTyped

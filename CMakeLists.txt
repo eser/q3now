@@ -248,7 +248,7 @@ ELSEIF(CMAKE_SYSTEM_PROCESSOR MATCHES arm*)
 ENDIF()
 
 # botlib
-AUX_SOURCE_DIRECTORY(code/botlib BOTLIB_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/botlib BOTLIB_SRCS)
 ADD_LIBRARY(botlib OBJECT ${BOTLIB_SRCS})
 TARGET_COMPILE_DEFINITIONS(botlib PRIVATE BOTLIB)
 # src/engine/qcommon needed so wired/* sub-headers (e.g. wired/con/log.h) can
@@ -9187,7 +9187,7 @@ IF(BUILD_GAME_LIBRARIES)
 			ELSE()
 				SET(_wired_web_game_sources ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
 				SET(_wired_web_game_define QAGAME)
-				SET(_wired_web_game_includes ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${SOURCE_DIR}/botlib
+				SET(_wired_web_game_includes ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${WIRED_ENGINE_SRC}/botlib
 					${WIRED_ENGINE_SRC}/qcommon)
 			ENDIF()
 			LIST(REMOVE_DUPLICATES _wired_web_game_sources)

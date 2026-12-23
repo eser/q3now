@@ -13,7 +13,7 @@ IF(NOT DEFINED SOURCE_DIR)
 ENDIF()
 
 SET(_dirs
-    code/botlib
+    src/engine/botlib
     apps/q3now/src/cgame
     src/engine/client
     apps/q3now/src/game

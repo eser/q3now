@@ -5,7 +5,7 @@
 
 #include "server.h"
 #include "sv_bot_identity.h"
-#include "../../../code/botlib/botlib.h"
+#include "../botlib/botlib.h"
 LOG_DECLARE_CHANNEL( ch_botlib, "botlib" );
 LOG_DECLARE_CHANNEL( ch_server, "server" );
 

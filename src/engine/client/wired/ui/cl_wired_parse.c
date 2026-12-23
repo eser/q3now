@@ -16,7 +16,7 @@ LOG_DECLARE_CHANNEL( ch_ui, "ui" );
 
 #if FEAT_WIRED_UI
 
-#include "../../../../../code/botlib/botlib.h"
+#include "../../../botlib/botlib.h"
 #include "../../../qcommon/menudef.h"
 
 // wiredRect_t defined in cl_wired_ui.h

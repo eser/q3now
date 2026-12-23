@@ -53,8 +53,8 @@ def audit(code):
 
 def inventory(build, output):
     # POSIX nm output. Writable/linker-common candidates include static locals.
-    objects = [p for target, root in (('client', 'src/engine'), ('qcommon', 'src/engine'), ('botlib', 'code'))
-               for p in sorted((build / 'CMakeFiles' / (target + '.dir') / root).rglob('*.o'))]
+    objects = [p for target in ('client', 'qcommon', 'botlib')
+               for p in sorted((build / 'CMakeFiles' / (target + '.dir') / 'src/engine').rglob('*.o'))]
     if not objects:
         sys.exit('Build the client with CMake before requesting an inventory')
     rows = []
@@ -70,7 +70,7 @@ def inventory(build, output):
                 obj, symbol, kind = match.groups()
                 if mac:
                     kind, symbol = symbol, kind
-                file = re.split(r'\.dir/(?:code|src/engine)/', obj)[-1]
+                file = obj.rsplit('.dir/src/engine/', 1)[-1]
                 rows.append((file.split('/')[0], file, kind, symbol))
     if not rows:
         sys.exit('No data symbols found. Check nm format and build flags.')

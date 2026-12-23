@@ -14,7 +14,7 @@
 #include "wired/l10n/cl_wired_l10n.h"      /* WiredL10n_Get (caption key → text) */
 #include "../qcommon/wired/scene/wired_scene.h"   /* WiredScene_LoadFromFile + POD wiredScene_t */
 
-#include "../../../code/botlib/botlib.h"
+#include "../botlib/botlib.h"
 #include "../qcommon/vm_typed_syscall.h"   /* typed VM-IPC: hot-subset cgame syscalls */
 LOG_DECLARE_CHANNEL( ch_cgame, "cgame" );
 /* Per-entity TAA ingress receipts (one line per slot generation change: every
