@@ -1,3 +1,4 @@
-build/bin
-node_modules
-frontend/dist
+# Wails keeps source icons and manifests under build/.
+/build/bin/
+/frontend/node_modules/
+/frontend/dist/

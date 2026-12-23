@@ -1,5 +1,6 @@
 # Build artifacts
 build/
+apps/*/build/
 dist/
 
 # Host-built tool binaries. These are gitignored build products, but COPY . .

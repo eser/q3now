@@ -25,12 +25,8 @@ src/engine/qcommon/wired/wired_build_stamp_gen.h
 *.pem
 *.swp
 
-# build output
-build/
-# The Wails launcher keeps its project assets (icons, manifests, installer
-# scripts) in apps/q3now/launcher/build; only its compiled output is ignored.
-!apps/q3now/launcher/build/
-apps/q3now/launcher/build/bin/
+# Shared engine and tool output. App builds have their own ignore rules.
+/build/
 dist/
 cmake-*
 
