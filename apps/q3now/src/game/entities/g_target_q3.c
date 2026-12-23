@@ -81,6 +81,25 @@ void Q3_Think_Target_Delay( gentity_t *ent ) {
 	G_UseTargets( ent, ent->activator );
 }
 
+// A Q1 delay belongs to one activation, not to the source entity. The
+// source may fire again or be removed before this independent job runs.
+static void wired_finish_targets( gentity_t *job ) {
+	Q3_Think_Target_Delay( job );
+	if ( job->inuse ) G_FreeEntity( job );
+}
+
+void wired_queue_targets( gentity_t *source, gentity_t *activator, float seconds ) {
+	gentity_t *job = G_Spawn();
+	job->classname = "q1_delayed_use";
+	job->activator = activator;
+	job->message = source->message;
+	job->target = source->target;
+	job->q1Killtarget = source->q1Killtarget;
+	job->think = wired_finish_targets;
+	int ms = (int)( seconds * 1000.0f );
+	job->nextthink = level.time + ( ms > 0 ? ms : 1 );
+}
+
 void Q3_Use_Target_Delay( gentity_t *ent, gentity_t *other, gentity_t *activator ) {
 	// TOGGLE: if a delayed fire is already armed, this trigger disarms it
 	if ( ( ent->spawnflags & 1 ) && ent->nextthink ) {

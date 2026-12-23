@@ -174,7 +174,11 @@ struct gentity_s {
 	int			timestamp;		// body queue sinking, etc
 
 	char		*target;
-	char		*target2;		// secondary target group (target_relay chain)
+	// The two map dialects use the same serialized string and timing slots.
+	union {
+		char *target2;       // Q3 relay secondary group
+		char *q1Killtarget;  // Q1 group removed before firing target
+	};
 	char		*targetname;
 	char		*team;			// mover linkage group (map-author string) — NOT allegiance
 	char		*targetShaderName;
@@ -213,7 +217,10 @@ struct gentity_s {
 	int			methodOfDeath;
 	int			splashMethodOfDeath;
 
-	int			count;
+	union {
+		int count;
+		int triggerHealth;   // shootable volume's rearm threshold
+	};
 
 	// Squad allegiance. Applies to ANY entity — clients and non-client behavior
 	// monsters alike — which is the reason it lives here and not on gclient_t:
@@ -252,7 +259,10 @@ struct gentity_s {
 
 	// timing variables
 	float		wait;
-	float		random;
+	union {
+		float random;        // Q3 wait variance
+		float q1Delay;       // Q1 target delay in seconds, independent of wait
+	};
 
 	gitem_t		*item;			// for bonus items
 
@@ -828,6 +838,8 @@ int		G_Q1Skill( void );
 void	G_SetQ1Skill( int q1Skill );
 gentity_t *G_PickTarget (char *targetname);
 void	G_UseTargets (gentity_t *ent, gentity_t *activator);
+void	wired_queue_targets( gentity_t *source, gentity_t *activator, float seconds );
+void	wired_multi_fire( gentity_t *ent, gentity_t *activator, qboolean jitter );
 void	G_SetMovedir ( vec3_t angles, vec3_t movedir);
 
 void	G_InitGentity( gentity_t *e );

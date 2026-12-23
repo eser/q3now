@@ -575,6 +575,9 @@ void G_SpawnGEntityFromSpawnVars( void ) {
 	// g_skill (G_Q1Skill).
 	if ( ent->classname && !Q_stricmpn( ent->classname, "q1_", 3 ) ) {
 		int notBit;
+		// Parse only for Q1. Q3 target_delay has its own delay/wait rules.
+		G_SpawnFloat( "delay", "0", &ent->q1Delay );
+		ent->q1Killtarget = G_SpawnString( "killtarget", "", &s ) && *s ? G_NewString( s ) : NULL;
 		if ( !( g_gameflags.integer & GF_CAMPAIGN ) ) {
 			notBit = 2048;   /* SPAWNFLAG_NOT_DEATHMATCH */
 		} else {

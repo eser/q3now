@@ -4,6 +4,7 @@
 #define ConsoleCommand GameConsoleCommand
 #include "g_svcmds.c"
 #undef ConsoleCommand
+#include "q1_trigger_chains.inc"
 
 static int wired_test_hit_door(gentity_t *e) {
 	for (int axis = 0; axis < 3; axis++)
@@ -113,5 +114,9 @@ qboolean ConsoleCommand(void) {
 		}
 		Com_Log(SEV_INFO, LOG_CH(ch_game), "TARGET %s %d\n", e->model, m->moverState || m->count);
 	}
+	char mode[16];
+	trap_Argv(1, mode, sizeof(mode));
+	if (!strcmp(mode, "chains"))
+		wired_test_chains(player);
 	return qtrue;
 }

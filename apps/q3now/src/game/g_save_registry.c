@@ -122,6 +122,14 @@ void *SG_NameToFunction( const char *name ) {
 	if ( name == NULL || name[0] == '\0' ) {
 		return NULL;
 	}
+	// Read old saves through signature-compatible callbacks. New saves
+	// always use the canonical name returned by SG_FunctionToName.
+	if ( !strcmp( name, "q1_trigger_once_touch" ) || !strcmp( name, "q1_trigger_secret_touch" ) )
+		name = "q1_trigger_multiple_touch";
+	else if ( !strcmp( name, "q1_trigger_once_pain" ) )
+		name = "q1_trigger_multiple_pain";
+	else if ( !strcmp( name, "q1_trigger_multiple_rearm" ) )
+		name = "Q3_multi_wait";
 	SG_EnsureRegistry();
 
 	for ( i = 0; i < sg_numCentralCallbacks; i++ ) {

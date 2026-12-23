@@ -55,176 +55,110 @@ void SP_q1_info_teleport_destination( gentity_t *ent ) {
 }
 
 
-/*
-===================
-SP_q1_trigger_once
-
-Fires targets exactly once, then removes itself.
-sounds=1: secret.opus, sounds=2: talk.opus, sounds=3: trigger1.opus
-===================
-*/
-static void q1_trigger_once_touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
-	if ( !other->client ) {
-		return;
+// QuakeC uses the same volume for once, multiple and secret. Only the
+// activation policy differs from Q3 (NOTOUCH is not a red-team flag).
+static void q1_trigger_multiple_use( gentity_t *self, gentity_t *other, gentity_t *activator ) {
+	if ( self->nextthink ) return;
+	if ( !Q_stricmp( self->classname, "q1_trigger_secret" ) ) {
+		if ( !activator || !activator->client ) return;
+		level.q1_found_secrets++;
+		Com_Log( SEV_INFO, LOG_CH(ch_game), "Secret [%d/%d]\n",
+		         level.q1_found_secrets, level.q1_total_secrets );
 	}
+	if ( self->noise_index && !( self->spawnflags & Q1_TMUL_SILENT ) )
+		G_Sound( self, CHAN_VOICE, self->noise_index );
+	self->takedamage = qfalse;
+	if ( self->wait <= 0 ) self->use = NULL;
+	wired_multi_fire( self, activator, qfalse );
+}
 
-	/* Direction check: if the trigger has an angle, only fire when the player
-	   is facing toward the trigger's movedir (within 90 degrees). Mirrors Q1
-	   multi_touch angle check using makevectors(other.angles)*movedir. */
+static void q1_trigger_multiple_touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
+	if ( !other->client ) return;
 	if ( !VectorCompare( self->movedir, vec3_origin ) ) {
 		vec3_t forward;
 		AngleVectors( other->client->ps.viewangles, forward, NULL, NULL );
-		if ( DotProduct( forward, self->movedir ) < 0 ) {
-			return;
-		}
+		if ( DotProduct( forward, self->movedir ) < 0 ) return;
 	}
-
-	G_UseTargets( self, other );
-
-	if ( self->noise_index ) {
-		G_Sound( self, CHAN_AUTO, self->noise_index );
-	}
-
-	self->touch    = NULL;
-	self->nextthink = level.time + FRAMETIME;
-	self->think    = G_FreeEntity;
+	q1_trigger_multiple_use( self, other, other );
 }
 
-static void q1_trigger_once_pain( gentity_t *self, gentity_t *attacker, int damage ) {
-	/* Q1 trigger_once with health > 0: shoot-to-activate, fires once then removes.
-	 * Q1 ref: trigger_once delegates to trigger_multiple with wait=-1;
-	 *         multi_killed fires targets then removes self. */
-	G_UseTargets( self, attacker );
-	if ( self->noise_index ) {
-		G_Sound( self, CHAN_AUTO, self->noise_index );
-	}
-	self->takedamage = qfalse;
-	self->pain       = NULL;
-	self->nextthink  = level.time + FRAMETIME;
-	self->think      = G_FreeEntity;
+// Old saves stored a pain callback and sentinel health, with no original
+// threshold. Preserve their one-hit behavior until the next map spawn.
+static void q1_trigger_multiple_pain( gentity_t *self, gentity_t *attacker, int damage ) {
+	self->health = 10000;
+	q1_trigger_multiple_use( self, attacker, attacker );
 }
 
-// Q1 shootable triggers use a solid bounding box. Leaving bmodel set
-// makes the narrow phase test the authored trigger brushes, which MASK_SHOT
-// excludes even after the entity passes the CONTENTS_CORPSE broad phase.
-static void wired_link_q1_trigger( gentity_t *ent ) {
+static void q1_trigger_multiple_die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker,
+                                     int damage, int mod ) {
+	q1_trigger_multiple_use( self, inflictor, attacker );
+}
+
+static void wired_q1_volume( gentity_t *ent, int defaultSound ) {
+	int sounds;
+	G_SpawnInt( "sounds", "0", &sounds );
+	switch ( sounds ? sounds : defaultSound ) {
+	case 1: ent->noise_index = G_SoundIndex( "sound/misc/secret.opus" ); break;
+	case 2: ent->noise_index = G_SoundIndex( "sound/misc/talk.opus" ); break;
+	case 3: ent->noise_index = G_SoundIndex( "sound/misc/trigger1.opus" ); break;
+	}
 	Q3_InitTrigger( ent );
-	if ( ent->pain ) {
+	ent->use = q1_trigger_multiple_use;
+	if ( ent->health > 0 ) {
+		ent->triggerHealth = ent->health;
+		ent->die = q1_trigger_multiple_die;
+		ent->takedamage = qtrue;
+		// A Q1 shootable volume uses its bounds. The authored trigger
+		// brushes themselves are excluded by MASK_SHOT.
 		ent->r.bmodel = qfalse;
 		ent->r.contents = CONTENTS_CORPSE;
+	} else if ( !( ent->spawnflags & Q1_TMUL_NOTOUCH ) ) {
+		ent->touch = q1_trigger_multiple_touch;
 	}
 	trap_LinkEntity( ent );
 }
 
 void SP_q1_trigger_once( gentity_t *ent ) {
-	int sounds;
-
-	G_SpawnInt( "sounds", "0", &sounds );
-	switch ( sounds ) {
-	case 1: ent->noise_index = G_SoundIndex( "sound/misc/secret.opus"  ); break;
-	case 2: ent->noise_index = G_SoundIndex( "sound/misc/talk.opus"    ); break;
-	case 3: ent->noise_index = G_SoundIndex( "sound/misc/trigger1.opus"); break;
-	default: break;
-	}
-
-	if ( ent->health ) {
-		/* Q1 shoot-to-activate: fires on any hit, then removes itself.
-		 * Touch is mutually exclusive — Q1 ref: triggers.qc:131-148. */
-		ent->takedamage = qtrue;
-		ent->pain       = q1_trigger_once_pain;
-		ent->health     = 10000;   /* sentinel; original value irrelevant */
-	} else {
-		ent->touch = q1_trigger_once_touch;
-	}
-
-	wired_link_q1_trigger( ent );
+	ent->wait = -1;
+	wired_q1_volume( ent, 0 );
 }
 
+void SP_q1_trigger_multiple( gentity_t *ent ) {
+	if ( !ent->wait ) ent->wait = 0.2f;
+	wired_q1_volume( ent, 0 );
+}
 
-/*
-===================
-SP_q1_trigger_counter
+void SP_q1_trigger_secret( gentity_t *ent ) {
+	level.q1_total_secrets++;
+	ent->wait = -1;
+	if ( !ent->message || !*ent->message ) ent->message = "You found a secret area!";
+	wired_q1_volume( ent, 1 );
+}
 
-Fires targets after being touched `count` times (default 2).
-Removes itself after firing.
-===================
-*/
-/* Q1 counter_use is a use-activated entity, not a touch volume.
-   It is always targeted by buttons/triggers — never directly walked through. */
+// Counters receive uses from other entities, never direct player touches.
 static void q1_trigger_counter_use( gentity_t *self, gentity_t *other, gentity_t *activator ) {
-	self->count--;
-
-	if ( self->count > 0 ) {
-		if ( !( self->spawnflags & COUNTER_NOMESSAGE ) && self->count < 4 ) {
-			trap_SendServerCommand( -1, va( "cp \"%d more to go\n\"", self->count ) );
-		}
-		return;
+	if ( self->count <= 0 ) return;
+	--self->count;
+	if ( activator && activator->client && !( self->spawnflags & COUNTER_NOMESSAGE ) ) {
+		const char *text = self->count >= 4 ? "There are more to go..." :
+		                   self->count ? va( "%d more to go...", self->count ) : "Sequence complete!";
+		trap_SendServerCommand( activator->s.number, va( "cp \"%s\"", text ) );
 	}
-
-	if ( !( self->spawnflags & COUNTER_NOMESSAGE ) ) {
-		trap_SendServerCommand( -1, "cp \"Sequence complete!\n\"" );
-	}
-
-	G_UseTargets( self, activator );
-
+	if ( self->count ) return;
 	if ( self->spawnflags & COUNTER_LOOPS ) {
-		/* Reset to original count (stored in health at spawn) */
 		self->count = self->health;
+		G_UseTargets( self, activator );
 	} else {
-		self->use      = NULL;
-		self->nextthink = level.time + FRAMETIME;
-		self->think    = G_FreeEntity;
+		self->use = NULL;
+		wired_multi_fire( self, activator, qfalse );
 	}
 }
 
 void SP_q1_trigger_counter( gentity_t *ent ) {
-	G_SpawnInt( "count", "2", &ent->count );
-
-	/* Store original count for COUNTER_LOOPS reset */
+	if ( !ent->count ) ent->count = 2;
 	ent->health = ent->count;
-
-	/* counter_use is activated by other entities via G_UseTargets — no spatial volume */
+	ent->wait = -1;
 	ent->use = q1_trigger_counter_use;
-}
-
-
-/*
-===================
-SP_q1_trigger_secret
-
-One-shot secret trigger: plays secret sound and fires targets.
-===================
-*/
-static void q1_trigger_secret_touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
-	if ( !other->client ) {
-		return;
-	}
-
-	level.q1_found_secrets++;
-
-	G_Sound( self, CHAN_AUTO, G_SoundIndex( "sound/misc/secret.opus" ) );
-
-	/* Broadcast "secret found" to all clients */
-	trap_SendServerCommand( -1, "cp \"You found a secret area!\n\"" );
-
-	G_UseTargets( self, other );
-
-	Com_Log( SEV_INFO, LOG_CH(ch_game), "Secret [%d/%d]\n",
-	         level.q1_found_secrets, level.q1_total_secrets );
-
-	self->touch    = NULL;
-	self->nextthink = level.time + FRAMETIME;
-	self->think    = G_FreeEntity;
-}
-
-void SP_q1_trigger_secret( gentity_t *ent ) {
-	/* The BSP loader handles worldspawn separately. Count the triggers that
-	   survive campaign/skill filtering, even without a q1_worldspawn think. */
-	level.q1_total_secrets++;
-	ent->touch = q1_trigger_secret_touch;
-
-	Q3_InitTrigger( ent );
-	trap_LinkEntity( ent );
 }
 
 
@@ -467,104 +401,6 @@ void SP_q1_trigger_counter_timed( gentity_t *ent ) {
 	ent->health    = ent->count;
 	ent->timestamp = 0;
 	ent->use       = q1_trigger_counter_timed_use;
-}
-
-
-/*
-===================
-SP_q1_trigger_multiple
-
-Repeating touch trigger.  Re-arms after `wait` seconds (default 0.2).
-Spawnflags: NOTOUCH=1 (use-activated only), SILENT=4.
-Player-only is always enforced unconditionally (if (!other->client) return).
-Sounds: 1=secret.opus, 2=talk.opus, 3=trigger1.opus.
-===================
-*/
-static void q1_trigger_multiple_rearm( gentity_t *self ) {
-	self->nextthink = 0;
-	if ( self->pain ) {
-		/* Shootable trigger: re-arm so the next hit fires again. */
-		self->takedamage = qtrue;
-	}
-}
-
-static void q1_trigger_multiple_fire( gentity_t *self, gentity_t *activator ) {
-	if ( self->nextthink ) return;   /* waiting to re-arm */
-	G_UseTargets( self, activator );
-	if ( self->wait > 0 ) {
-		self->nextthink = level.time + (int)( self->wait * 1000.0f );
-		self->think     = q1_trigger_multiple_rearm;
-	} else {
-		self->touch     = NULL;
-		self->use       = NULL;
-		self->nextthink = level.time + FRAMETIME;
-		self->think     = G_FreeEntity;
-	}
-}
-
-static void q1_trigger_multiple_touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
-	if ( !other->client ) return;   /* PLAYER_ONLY is implicit: only clients reach here */
-	if ( !VectorCompare( self->movedir, vec3_origin ) ) {
-		vec3_t forward;
-		AngleVectors( other->client->ps.viewangles, forward, NULL, NULL );
-		if ( DotProduct( forward, self->movedir ) < 0 ) return;
-	}
-	if ( self->noise_index && !( self->spawnflags & Q1_TMUL_SILENT ) ) {
-		G_Sound( self, CHAN_AUTO, self->noise_index );
-	}
-	q1_trigger_multiple_fire( self, other );
-}
-
-static void q1_trigger_multiple_use( gentity_t *self, gentity_t *other, gentity_t *activator ) {
-	q1_trigger_multiple_fire( self, activator );
-}
-
-static void q1_trigger_multiple_pain( gentity_t *self, gentity_t *attacker, int damage ) {
-	/* Q1 trigger_multiple with health > 0: shoot-to-activate.
-	 * Any hit fires targets; re-arms after wait via q1_trigger_multiple_rearm.
-	 * Q1 ref: triggers.qc:131-148 (th_die=multi_killed, DAMAGE_YES, no touch). */
-	if ( self->nextthink ) {
-		return;   /* already in wait/re-arm cycle */
-	}
-	self->health     = 10000;  /* restore sentinel — G_Damage subtracted from it */
-	self->takedamage = qfalse; /* lock out until rearm */
-	if ( self->noise_index && !( self->spawnflags & Q1_TMUL_SILENT ) ) {
-		G_Sound( self, CHAN_AUTO, self->noise_index );
-	}
-	q1_trigger_multiple_fire( self, attacker );
-}
-
-void SP_q1_trigger_multiple( gentity_t *ent ) {
-	int   sounds;
-	float wait;
-
-	G_SpawnInt(   "sounds", "0",   &sounds );
-	G_SpawnFloat( "wait",   "0.2", &wait   );
-	ent->wait = wait;
-
-	switch ( sounds ) {
-	case 1: ent->noise_index = G_SoundIndex( "sound/misc/secret.opus"  ); break;
-	case 2: ent->noise_index = G_SoundIndex( "sound/misc/talk.opus"    ); break;
-	case 3: ent->noise_index = G_SoundIndex( "sound/misc/trigger1.opus"); break;
-	default: break;
-	}
-
-	ent->use = q1_trigger_multiple_use;
-
-	if ( ent->health ) {
-		/* Q1 shoot-to-activate: touch and shootable are mutually exclusive.
-		 * Q1 ref: triggers.qc:131-148 — health branch skips touch installation. */
-		ent->takedamage = qtrue;
-		ent->pain       = q1_trigger_multiple_pain;
-		ent->health     = 10000;   /* sentinel; original health value irrelevant */
-		/* do NOT install touch handler */
-	} else {
-		if ( !( ent->spawnflags & Q1_TMUL_NOTOUCH ) ) {
-			ent->touch = q1_trigger_multiple_touch;
-		}
-	}
-
-	wired_link_q1_trigger( ent );
 }
 
 

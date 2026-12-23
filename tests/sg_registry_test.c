@@ -92,12 +92,12 @@ static const char *sg_expectedNames[] = {
 static const size_t sg_numExpected =
 	sizeof( sg_expectedNames ) / sizeof( sg_expectedNames[0] );
 
-// With the default flags pinned above: central 65 + trigger 18 + mover_q1 22 +
+// With the default flags pinned above: central 65 + trigger 15 + mover_q1 22 +
 // misc_q3 3 (portal off, drops 3) + misc_q1 6 + team 0 (overload off, drops 5) +
-// target_q3 2 (location + earthquake) + mover_q3 1 + weapon 1 + missile 0
-// (destroyable off) = 118. Enabling MISSIONPACK re-adds portal(3)+obelisk(5)=8 ->
-// 126; that build variant is covered by the game's own compile, not this gate.
-#define SG_EXPECTED_TOTAL 118
+// target_q3 3 (location + earthquake + delayed use) + mover_q3 1 + weapon 1 + missile 0
+// (destroyable off) = 116. Enabling MISSIONPACK re-adds portal(3)+obelisk(5)=8 ->
+// 124; that build variant is covered by the game's own compile, not this gate.
+#define SG_EXPECTED_TOTAL 116
 
 int main( void ) {
 	size_t i, j;
@@ -183,6 +183,14 @@ int main( void ) {
 	// reassigned at runtime, not re-derivable from moverState).
 	if ( SG_NameToFunction( "Q3_ReturnToPos1" ) == NULL ) {
 		printf( "FAIL  Q3_ReturnToPos1 not registered (the canonical need-registry case)\n" );
+		failures++;
+	}
+
+	if ( SG_NameToFunction( "q1_trigger_once_touch" ) != SG_NameToFunction( "q1_trigger_multiple_touch" ) ||
+	     SG_NameToFunction( "q1_trigger_secret_touch" ) != SG_NameToFunction( "q1_trigger_multiple_touch" ) ||
+	     SG_NameToFunction( "q1_trigger_once_pain" ) != SG_NameToFunction( "q1_trigger_multiple_pain" ) ||
+	     SG_NameToFunction( "q1_trigger_multiple_rearm" ) != SG_NameToFunction( "Q3_multi_wait" ) ) {
+		printf( "FAIL  legacy Q1 trigger callbacks\n" );
 		failures++;
 	}
 

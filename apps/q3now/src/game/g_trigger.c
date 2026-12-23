@@ -19,6 +19,11 @@ void Q3_InitTrigger( gentity_t *self ) {
 // the wait time has passed, so set back up for another activation
 void Q3_multi_wait( gentity_t *ent ) {
 	ent->nextthink = 0;
+	if ( ent->pain ) ent->takedamage = qtrue; // legacy shootable volume saves
+	if ( ent->die && ent->triggerHealth > 0 ) {
+		ent->health = ent->triggerHealth;
+		ent->takedamage = qtrue;
+	}
 }
 
 
@@ -31,7 +36,7 @@ void Q3_multi_trigger( gentity_t *ent, gentity_t *activator ) {
 		return;		// can't retrigger until the wait is over
 	}
 
-	if ( activator->client ) {
+	if ( activator && activator->client ) {
 		if ( ( ent->spawnflags & 1 ) &&
 			activator->client->sess.sessionTeam != TEAM_RED ) {
 			return;
@@ -42,11 +47,20 @@ void Q3_multi_trigger( gentity_t *ent, gentity_t *activator ) {
 		}
 	}
 
-	G_UseTargets (ent, ent->activator);
+	wired_multi_fire( ent, activator, qtrue );
+}
 
+// Share dispatch and lifetime without applying Q3 team flags or wait jitter
+// to the fixed intervals in QuakeC.
+void wired_multi_fire( gentity_t *ent, gentity_t *activator, qboolean jitter ) {
+	ent->activator = activator;
+	G_UseTargets( ent, activator );
+	if ( !ent->inuse ) return;
 	if ( ent->wait > 0 ) {
+		float wait = ent->wait;
+		if ( jitter ) wait += ent->random * wired_rng_crandom( G_RNG_WORLD );
 		ent->think = Q3_multi_wait;
-		ent->nextthink = level.time + ( ent->wait + ent->random * wired_rng_crandom( G_RNG_WORLD ) ) * 1000;
+		ent->nextthink = level.time + wait * 1000;
 	} else {
 		// we can't just remove (self) here, because this is a touch function
 		// called while looping through area links...

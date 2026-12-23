@@ -271,11 +271,25 @@ match (string)self.target and call their .use function
 
 ==============================
 */
-void G_UseTargets( gentity_t *ent, gentity_t *activator ) {
-	gentity_t		*t;
+static void wired_dispatch_targets( gentity_t *ent, gentity_t *activator, qboolean quake1 ) {
+	gentity_t *t;
 
-	if ( !ent ) {
-		return;
+	if ( quake1 ) {
+		if ( ent->q1Delay > 0 ) {
+			wired_queue_targets( ent, activator, ent->q1Delay );
+			return;
+		}
+		if ( ent->message && *ent->message && activator && activator->client ) {
+			trap_SendServerCommand( activator->s.number, va( "cp \"%s\"", ent->message ) );
+			if ( !ent->noise_index )
+				G_Sound( activator, CHAN_VOICE, G_SoundIndex( "sound/misc/talk.opus" ) );
+		}
+		// killtarget precedes target even when both names are identical.
+		const char *kill = ent->q1Killtarget;
+		t = NULL;
+		while ( kill && *kill && ( t = G_Find( t, FOFS(targetname), kill ) ) != NULL )
+			G_FreeEntity( t );
+		if ( !ent->inuse ) return;
 	}
 
 	if (ent->targetShaderName && ent->targetShaderNewName) {
@@ -304,6 +318,27 @@ void G_UseTargets( gentity_t *ent, gentity_t *activator ) {
 	}
 }
 
+void G_UseTargets( gentity_t *ent, gentity_t *activator ) {
+	// Track only the current path. Separate inputs can still reach the same
+	// counter, while an immediate relay cycle cannot exhaust the VM stack.
+	static gentity_t *path[64];
+	static int depth;
+	if ( !ent ) return;
+	if ( !ent->classname || Q_stricmpn( ent->classname, "q1_", 3 ) ) {
+		wired_dispatch_targets( ent, activator, qfalse );
+		return;
+	}
+	for ( int i = 0; i < depth; ++i ) {
+		if ( path[i] == ent ) return;
+	}
+	if ( depth == ARRAY_LEN( path ) ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_game), "Target chain too deep at %s\n", ent->classname );
+		return;
+	}
+	path[depth++] = ent;
+	wired_dispatch_targets( ent, activator, qtrue );
+	--depth;
+}
 
 /*
 =============

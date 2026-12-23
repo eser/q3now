@@ -972,7 +972,7 @@ Q1_Button_Die
 Die handler for shoot-to-activate buttons (health > 0).
 Mirrors Q1 buttons.qc button_killed — three canonical steps:
   1. Guard: ignore if already moving (Q1: "if state == STATE_UP || STATE_TOP return")
-  2. Reset health to MAX_HEALTH — re-arms for next cycle (Q1: "self.health = self.max_health")
+  2. Reset health to the authored threshold — re-arms for next cycle (Q1: "self.health = self.max_health")
   3. Disable takedamage during travel — prevents concurrent fires (Q1: "self.takedamage = DAMAGE_NO")
 Re-arm (step 4: "if self.health self.takedamage = DAMAGE_YES") is done in Q1_Button_Reached.
 =================
@@ -981,7 +981,7 @@ static void Q1_Button_Die( gentity_t *self, gentity_t *inflictor, gentity_t *att
 	if ( self->moverState != MOVER_POS1 ) {
 		return;   /* already activating — ignore concurrent fire */
 	}
-	self->health     = MAX_HEALTH;         /* reset so next cycle starts from full health */
+	self->health     = self->triggerHealth;         /* reset so next cycle starts from full health */
 	self->takedamage = qfalse;             /* lock out during travel */
 	if ( self->noise_index )
 		G_Sound( self, CHAN_VOICE, self->noise_index );
@@ -1055,6 +1055,7 @@ void SP_q1_func_button( gentity_t *ent ) {
 
 	if ( ent->health ) {
 		ent->takedamage = qtrue;
+		ent->triggerHealth = ent->health;
 		ent->die        = Q1_Button_Die;
 	} else {
 		ent->touch = Q1_Button_Touch;

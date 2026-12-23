@@ -26,7 +26,7 @@
 #ifndef G_SAVE_LOCALCBS_H
 #define G_SAVE_LOCALCBS_H
 
-// ── apps/q3now/src/game/entities/g_trigger_q1.c (18, all unconditional) ────────────────
+// ── apps/q3now/src/game/entities/g_trigger_q1.c (15, all unconditional) ────────────────
 #define SG_LOCAL_CB_g_trigger_q1( X ) \
 	X( q1_hurt_touch )                 \
 	X( q1_hurt_use )                   \
@@ -34,16 +34,13 @@
 	X( q1_trigger_counter_timed_use )  \
 	X( q1_trigger_counter_use )        \
 	X( q1_trigger_multiple_pain )      \
-	X( q1_trigger_multiple_rearm )     \
+	X( q1_trigger_multiple_die )       \
 	X( q1_trigger_multiple_touch )     \
 	X( q1_trigger_multiple_use )       \
-	X( q1_trigger_once_pain )          \
-	X( q1_trigger_once_touch )         \
 	X( q1_trigger_onlyregistered_touch )\
 	X( q1_trigger_push_touch )         \
 	X( q1_trigger_push_use )           \
 	X( q1_trigger_relay_use )          \
-	X( q1_trigger_secret_touch )       \
 	X( q1_trigger_setskill_touch )     \
 	X( q1_trigger_teleport_touch )
 
@@ -108,7 +105,7 @@
 #define SG_LOCAL_CB_g_team( X )
 #endif
 
-// ── apps/q3now/src/game/entities/g_target_q3.c (2; earthquake under FEAT_EARTHQUAKE_SYSTEM) ─
+// ── apps/q3now/src/game/entities/g_target_q3.c (3; earthquake under FEAT_EARTHQUAKE_SYSTEM) ─
 #if FEAT_EARTHQUAKE_SYSTEM
 #define SG_LOCAL_CB_g_target_q3_EQ( X ) \
 	X( Q3_Use_target_earthquake )
@@ -116,6 +113,7 @@
 #define SG_LOCAL_CB_g_target_q3_EQ( X )
 #endif
 #define SG_LOCAL_CB_g_target_q3( X ) \
+	X( wired_finish_targets )           \
 	X( Q3_target_location_linkup )    \
 	SG_LOCAL_CB_g_target_q3_EQ( X )
 
