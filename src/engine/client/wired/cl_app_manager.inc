@@ -4,6 +4,7 @@
 // The legacy game adapter serves the game-v1 definition mounted by base.
 // Other adapters can prepare independent packages without a game connection.
 static char wired_game_id[MAX_QPATH];
+static char wired_game_console_path[MAX_QPATH];
 
 static qboolean wired_valid_app_id( const char *id ) {
 	return *id && strlen(id) <= 32 &&
@@ -19,10 +20,28 @@ static qboolean wired_game_package( const char *packages, const char *end, const
 		strspn( name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" ) == len - 5;
 }
 
+// Native console exports are optional. Resolve only a relative Lua entry
+// from this definition, never a default script left by another package.
+static qboolean wired_game_console_entry( const char *json, const char *end ) {
+	const char *value = JSON_ObjectGetNamedValue( json, end, "console" );
+	char path[MAX_QPATH];
+	if ( !value ) return qtrue;
+	if ( JSON_ValueGetType( value, end ) != JSONTYPE_STRING ) return qfalse;
+	unsigned len = JSON_ValueGetString( value, end, path, sizeof(path) );
+	if ( len <= 4 || len >= sizeof(path) || strcmp( path + len - 4, ".lua" ) ||
+	     path[0] == '/' || strstr( path, "//" ) || strstr( path, ".." ) ||
+	     path[0] == '.' || strstr( path, "/." ) ||
+	     strspn( path, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./" ) != len )
+		return qfalse;
+	Q_strncpyz( wired_game_console_path, path, sizeof(wired_game_console_path) );
+	return qtrue;
+}
+
 static qboolean wired_game_definition( void ) {
 	void *data = NULL;
 	int length = FS_ReadFile( "app.json", &data );
 	wired_game_id[0] = 0;
+	wired_game_console_path[0] = 0;
 	if ( length < 0 ) {
 		// Old installations predate the descriptor in the shared package.
 		Q_strncpyz( wired_game_id, PRODUCT_NAME, sizeof(wired_game_id) );
@@ -43,7 +62,8 @@ static qboolean wired_game_definition( void ) {
 			wired_app_field( json, end, "server", "vm/gamesv.wasm" ) &&
 			wired_game_package( packages, end, "shared" ) &&
 			wired_game_package( packages, end, "client" ) &&
-			wired_game_package( packages, end, "server" );
+			wired_game_package( packages, end, "server" ) &&
+			wired_game_console_entry( json, end );
 	}
 	if ( data ) FS_FreeFile( data );
 	if ( !ok ) wired_game_id[0] = 0;
@@ -233,7 +253,7 @@ static qboolean wired_instance_open( const char *id ) {
 			slot = CL_ActiveCgameInstance();
 		} else cursor = app;
 #ifndef __EMSCRIPTEN__
-		script = wired_game_console();
+		if ( *wired_game_console_path ) script = wired_game_console( wired_game_console_path );
 #endif
 	}
 

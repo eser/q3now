@@ -221,14 +221,15 @@ static void wired_export_publish( clientApp_t *app, qboolean publish ) {
 	wired_commands_changed();
 }
 
-static lua_State *wired_game_console( void ) {
+static lua_State *wired_game_console( const char *path ) {
 	void *data = NULL;
-	int len = FS_ReadFile( "app/console.lua", &data );
+	int len = FS_ReadFile( path, &data );
 	lua_State *vm = NULL;
 	char error[MAX_STRING_CHARS] = "";
-	if ( len > 0 && len <= 65536 && !memchr( data, 0, len ) &&
-			!wired_app_lua_run( &vm, NULL, data, error, sizeof(error) ) ) {
-		Com_Log( SEV_WARN, LOG_CH(ch_client), "Cannot load app/console.lua: %s\n", error );
+	if ( len <= 0 || len > 65536 || memchr( data, 0, len ) ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_client), "Missing or invalid console script: %s\n", path );
+	} else if ( !wired_app_lua_run( &vm, NULL, data, error, sizeof(error) ) ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_client), "Cannot load %s: %s\n", path, error );
 		wired_app_lua_close( &vm );
 	}
 	if ( data ) FS_FreeFile( data );

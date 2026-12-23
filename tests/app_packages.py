@@ -56,7 +56,11 @@ for app_id in ('q3now', 'canvasprobe'):
         listing = subprocess.check_output([tool, 'l', archive], text=True)
         if app_id == 'q3now':
             assert 'canvasprobe' not in listing.lower(), archive
-            shared = json.loads((app / 'app.json').read_text())['packages']['shared']
+            definition = json.loads((app / 'app.json').read_text())
+            shared = definition['packages']['shared']
+            assert definition['console'] == 'scripts/console.lua'
+            assert (definition['console'] in listing.split()) == (archive.name == shared)
+            assert not any(path.startswith(('app/', 'apps/')) for path in listing.split())
             assert ('app.json' in listing.split()) == (archive.name == shared), archive
         else:
             assert 'q3now' not in archive.with_suffix('.sw3z.manifest.json').read_text()
@@ -69,6 +73,15 @@ def rejected():
 
 
 with tempfile.TemporaryDirectory() as tmp:
+    candidate = Path(tmp) / 'q3now'
+    candidate.mkdir()
+    for path in (root / 'q3now').glob('*.sw3z*'):
+        (candidate / path.name).symlink_to(path.resolve())
+    definition = json.loads((root / 'q3now/app.json').read_text())
+    for entry in ('../escape.lua', '/absolute.lua', 'scripts/missing.lua', 1):
+        (candidate / 'app.json').write_text(json.dumps({**definition, 'console': entry}))
+        rejected()
+
     candidate = Path(tmp) / 'canvasprobe'
     shutil.copytree(root / 'canvasprobe', candidate)
     desc = candidate / 'app.json'

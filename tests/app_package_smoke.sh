@@ -53,11 +53,21 @@ case "$start" in
     canvasprobe) first=q3now; game=1; canvas=0 ;;
     *) exit 2 ;;
 esac
+# In the shell case, overlay a different console path. The original
+# script still exists in pax21, so a hardcoded loader cannot pass.
+if [[ "$start" == shell ]]; then
+    mkdir -p "$root/overlay/hooks"
+    sed 's|scripts/console.lua|hooks/exports.lua|' build/apps/q3now/app.json > "$root/overlay/app.json"
+    cp apps/q3now/content/scripts/console.lua "$root/overlay/hooks/exports.lua"
+    echo 'function exports.manifestProbe() return true end' >> "$root/overlay/hooks/exports.lua"
+    "$sw3z" a "$home/base/pax99.sw3z" "$root/overlay"
+fi
 cat > "$home/base/check-app.cfg" <<CFG
 app_list
 app_open $first
 app_focus 1
 lua_eval "assert(status==wired.instances[1].status)"
+lua_eval "if '$start'=='shell' then assert(wired.instances[1].manifestProbe()); print('MANIFEST_'..'PROBE') end"
 lua_eval "function findId(app) for id,v in pairs(wired.instances) do if v.appId==app then return id end end end"
 lua_eval "sid=findId('canvasprobe'); qid=findId('q3now'); assert(sid~=qid and type(sid)=='number' and type(qid)=='number')"
 app_focus canvasprobe
@@ -224,6 +234,7 @@ assert "Console hint: sail(...)  [focused instance]" in log
 for name in ("sail ", "theme ", "sai", "wired.instances[1]", "wired.instances[1].status ", "wired.instances[1].statu"):
     assert f"Console field: {name} height=" in log, name
 if start == 'shell':
+    assert 'MANIFEST_PROBE' in log
     boot, opened, _ = log.partition('app[0] opened q3now')
     assert opened and 'Running instances: 0' in boot
     assert 'UI shell theme=system view=wired_shell modal=none hud=0' in boot

@@ -4,6 +4,7 @@
   "runtime": "game-v1",
   "client": "vm/gamecl.wasm",
   "server": "vm/gamesv.wasm",
+  "console": "scripts/console.lua",
   "packages": {
     "shared": "pax21.sw3z",
     "client": "pax21-client.sw3z",

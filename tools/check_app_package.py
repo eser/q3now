@@ -52,10 +52,18 @@ def check(tool, root):
         digest = sha.hexdigest()
         if meta['files'] != [dict(path=name, size=archive.stat().st_size, sha256=digest)]:
             raise ValueError(f'{name}: file receipt mismatch')
-        if role in ('client', 'server'):
+        if role == 'shared' and 'console' in app:
+            entry = app['console']
+            if (not isinstance(entry, str) or len(entry) >= 64 or '..' in entry or
+                    not re.fullmatch(r'(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.lua', entry)):
+                raise ValueError('invalid console entry')
+        elif role in ('client', 'server'):
             entry = app[role]
             if app['runtime'] == 'lua-canvas-v1' and entry != 'main.lua':
                 raise ValueError('unsupported canvas entry')
+        else:
+            entry = None
+        if entry is not None:
             listing = subprocess.check_output([tool, 'l', archive], text=True)
             if not any(line.split()[:1] == [entry] for line in listing.splitlines()):
                 raise ValueError(f'{name}: missing {entry}')

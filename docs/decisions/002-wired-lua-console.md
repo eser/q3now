@@ -122,8 +122,12 @@ assert(bay.appId == "canvasprobe")
 bay.pause()
 ```
 
-* Publish the app VM's `exports` table at launch. The game adapter reads
-  `app/console.lua` from the mounted content. The canvas adapter snapshots
+* Publish the app VM's `exports` table at launch. The native game-v1 adapter
+  reads the optional `console` entry in `app.json` and loads that relative
+  Lua path through the VFS for each instance. q3now declares
+  `"console": "scripts/console.lua"` in its shared package. Omitting the
+  field skips console exports without probing a default path.
+  The canvas adapter snapshots
   exports after loading the save and before starting the worker. Keep
   lifecycle functions and private `commands` outside the public API.
   Use up to 64 functions with ASCII Lua identifiers of up to 63 bytes.
