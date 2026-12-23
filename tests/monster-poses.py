@@ -83,17 +83,34 @@ def prepare(root):
     return exe
 
 
-def check_soldier_light(home):
+def capture_light(home, frame):
     # Sample the fixed E1M1 camera at a common size on Retina and 1x displays.
     decoder = TESTS.parent / "tools/png2raw/png2raw"
     if not decoder.is_file():
         subprocess.run(["make", "png2raw"], cwd=TESTS.parent, check=True)
 
-    def capture(frame):
-        image = home / "base/screenshots" / f"shot{frame}.png"
-        return subprocess.check_output([decoder, "--size", "512x288", image])
+    image = home / "base/screenshots" / f"shot{frame}.png"
+    return subprocess.check_output([decoder, "--size", "512x288", image])
 
-    before, shot = capture(84), capture(85)
+
+def check_lighting_parity(root):
+    # Compare patch means so subpixel animation and texture filtering can differ.
+    patches = {"wall": (26, 142, 65, 64), "floor": (166, 239, 67, 30),
+               "platform": (160, 191, 55, 35), "soldier": (250, 105, 25, 21),
+               "right wall": (396, 124, 54, 55)}
+    for frame in (84, 85):
+        metal, vulkan = (capture_light(root / backend / "mdl", frame)
+                         for backend in ("metal", "vulkan"))
+        for name, (x, y, w, h) in patches.items():
+            offsets = [3*(512*j+i) for j in range(y, y+h) for i in range(x, x+w)]
+            delta = max(abs(sum(metal[k+c] - vulkan[k+c] for k in offsets)) / (w*h)
+                        for c in range(3))
+            print(f"frame {frame} {name} max RGB mean difference {delta:.2f}")
+            assert delta <= 14, (root, frame, name, delta)
+
+
+def check_soldier_light(home):
+    before, shot = capture_light(home, 84), capture_light(home, 85)
     # The muzzle is a fullbright patch in the MDL skin, independent of scene lights.
     muzzle = [shot[3*(512*y+x)] for y in range(155, 159) for x in range(236, 240)]
     assert min(muzzle) > 160, (home, "dark muzzle", muzzle)
@@ -170,4 +187,5 @@ if __name__ == "__main__":
     assert traces["metal"]["dog"]["server"] == traces["vulkan"]["dog"]["server"]
     for runs in traces.values():
         assert runs["mdl"]["server"] == runs["iqm"]["server"] == traces["metal"]["mdl"]["server"]
+    check_lighting_parity(root)
     (root / "traces.json").write_text(json.dumps(traces, indent=2) + "\n")
