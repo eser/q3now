@@ -39,6 +39,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_tactics.inc"
 #include "q1_retreat.inc"
 #include "q1_personality.inc"
+#include "q1_emotions.inc"
 #include "q1_ambush.inc"
 #undef SPAWN
 #undef CHECK
@@ -75,6 +76,8 @@ qboolean ConsoleCommand(void) {
 			wired_test_monster_attacks();
 		} else if (!strcmp(cmd, "leapsave")) {
 			wired_test_leap_save();
+		} else if (!strcmp(cmd, "emotions")) {
+			wired_test_emotions();
 		} else if (!strcmp(cmd, "personality")) {
 			wired_test_personality();
 		} else if (!strcmp(cmd, "memory")) {
