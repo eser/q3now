@@ -7,7 +7,7 @@
 #define Q1_CHAIN_MAX 512 // characters/_archetypes/_base/schema.lua
 
 typedef struct {
-	int first, count;
+	int first, count, idleFrame;
 	float distance[Q1_CHAIN_MAX];
 } q1Gait_t;
 
@@ -33,6 +33,17 @@ static qboolean Q1_WalkField( const char *name, const char *field, char value[32
 	return trap_GetValue( value, 32, key ) && value[0];
 }
 
+static float Q1_Roll( void );
+
+static void Q1_Voice( gentity_t *ent, const char *slot ) {
+	if ( !ent->behaviorState || !(ent->flags & FL_Q1MONSTER) ) return;
+	const char *name = Q1_Walker( ent )->character;
+	char key[2 * MAX_QPATH], sound[MAX_QPATH];
+	Com_sprintf( key, sizeof(key), "char:%s:sounds.%s", name, slot );
+	if ( *name && trap_GetValue( sound, sizeof(sound), key ) && *sound )
+		G_Sound( ent, CHAN_VOICE, G_SoundIndex( sound ) );
+}
+
 static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 	char field[64], value[32];
 	Com_sprintf( field, sizeof(field), "chains.%s.count", chain );
@@ -54,6 +65,11 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 		}
 	}
 	gait->count = count;
+	if ( !strcmp( chain, "walk" ) || !strcmp( chain, "run" ) ) {
+		Com_sprintf( field, sizeof(field), "chains.%s.1.event", chain );
+		if ( Q1_WalkField( name, field, value ) && !strcmp( value, "idle_chance" ) )
+			gait->idleFrame = 1;
+	}
 }
 
 static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
@@ -162,6 +178,20 @@ static qboolean Q1_WalkStep( gentity_t *ent, const vec3_t dir, float distance ) 
 	return qtrue;
 }
 
+// Signed pain and death steps share the normal sweep but keep facing.
+static void Q1_Recoil( gentity_t *ent, float distance ) {
+	if ( distance ) {
+		vec3_t dir;
+		float yaw = ent->r.currentAngles[YAW];
+		VectorSet( dir, cosf(DEG2RAD(yaw)), sinf(DEG2RAD(yaw)), 0 );
+		if ( distance < 0 ) VectorNegate( dir, dir );
+		if ( Q1_WalkStep( ent, dir, fabsf(distance) ) ) {
+			ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
+			trap_LinkEntity( ent );
+		}
+	}
+}
+
 // Recheck dynamic occupancy during playback. A client or pusher may
 // have entered an already validated step since the decision tick.
 static void Q1_PlayStep( gentity_t *ent ) {
@@ -211,6 +241,7 @@ static void Q1_StartStep( gentity_t *ent ) {
 		ent->s.time2 = (index ? gait->first + index - 1 : gait->first + gait->count - 1) + 1;
 		ent->s.frame = gait->first + index;
 		distance = gait->distance[index];
+		if ( gait->idleFrame == index + 1 && Q1_Roll() < 0.2f ) Q1_Voice( ent, "idle" );
 	}
 	if ( remaining <= 1 ) {
 		ent->navFollower = qfalse;

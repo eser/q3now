@@ -886,6 +886,7 @@ static void wired_record_sight( gentity_t *ent, gentity_t *enemy ) {
 
 #include "g_q1_attack.inc"
 #include "g_q1_idle.inc"
+#include "g_q1_death.inc"
 #include "g_retreat.inc"
 #include "g_ambush.inc"
 #include "g_reaction.inc"
@@ -1145,8 +1146,10 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs, qboolean canSt
 	const qboolean acquiring = !assigned && ( ent->flags & FL_Q1MONSTER ) &&
 	                            wired_observation_source( &bs->observation ) != WI_OBS_SIGHT;
 	canSee = ( !acquiring || Behavior_Q1Visible( ent, enemy ) ) && Behavior_CanSeeEnemy( ent, enemy );
-	if ( canSee && acquiring && wired_observation_source( &bs->observation ) != WI_OBS_DAMAGE )
+	if ( canSee && acquiring && wired_observation_source( &bs->observation ) != WI_OBS_DAMAGE ) {
 		Behavior_Q1Wake( ent, enemy );
+		Q1_Voice( ent, "sight" );
+	}
 	if ( canSee ) wired_record_sight( ent, enemy );
 	if ( !wired_confidence( &bs->observation, bs->enemy, level.time ) ) {
 		Behavior_StopNav( ent );
@@ -1405,27 +1408,16 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 	self->takedamage = qfalse;
 	Behavior_StopNav( self );
 
-	/* The corpse is not solid (Q1: the dog sets SOLID_NOT on death, the grunt on its
-	 * third death frame, id quake-rerelease-qc monsters/rottweiler.qc, grunt.qc).  It
-	 * stayed CONTENTS_BODY for the 2 s until the free below and blocked players:
-	 * measured on e1m1 (order 0, seed 1337), dog 251 killed on the climb link at
-	 * (-126 2086 -136) held the bot at the link's foot for 1.5 s, the CLIMB run-jump
-	 * never fired and the link was blocked.  Contents 0, not CONTENTS_CORPSE:
-	 * MASK_SHOT includes the corpse bit, and a Q1 corpse does not stop bullets. */
-	self->r.contents = 0;
-	trap_LinkEntity( self );
-
-	/* Play the death animation, then free the corpse after it has had time to run.
-	 * s.legsAnim = MANIM_DEATH is a code the client resolves to the death frame
-	 * range (which plays ONCE — loopFrames 0 — and holds the last frame). The
-	 * generic think dispatcher still runs after aiThink clears, so a deferred
-	 * G_FreeEntity think reaps the corpse (mirrors the BodySink corpse pattern). */
 	self->s.generic1 = 0;
 	VectorClear( self->s.origin2 );
 	VectorClear( self->s.angles2 );
 	self->s.legsAnim = ( ( self->s.legsAnim & ANIM_TOGGLEBIT ) ^ ANIM_TOGGLEBIT ) | MANIM_DEATH;
 	self->think     = G_FreeEntity;
 	self->nextthink = level.time + 2000;
+	if ( !Q1_StartDeath( self ) ) {
+		self->r.contents = 0;
+		trap_LinkEntity( self );
+	}
 }
 
 /*

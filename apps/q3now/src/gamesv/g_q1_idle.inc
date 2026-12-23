@@ -93,6 +93,7 @@ void Behavior_Q1Pain( gentity_t *ent, int damage ) {
 		Q1_PainGait( w, 1 );
 	}
 	if ( w->soldier ) ent->pain_debounce_time = level.time + (variant ? 1100 : 600);
+	Q1_Voice( ent, w->soldier && variant ? "pain.2" : "pain" );
 	bs->painChain = variant + 1;
 	bs->painFrame = 0;
 }
@@ -129,16 +130,6 @@ static qboolean Q1_PainFrame( gentity_t *ent, behaviorState_t *bs ) {
 	ent->s.time = ent->s.pos.trTime = level.time - late % Q1_AI_TICK_MS;
 	ent->s.pos.trDuration = Q1_AI_TICK_MS;
 	ent->navLegEnd = ent->s.time + Q1_AI_TICK_MS;
-	float distance = pain->distance[i];
-	if ( distance ) {
-		vec3_t dir;
-		float yaw = ent->r.currentAngles[YAW];
-		VectorSet( dir, cosf(DEG2RAD(yaw)), sinf(DEG2RAD(yaw)), 0 );
-		if ( distance < 0 ) VectorNegate( dir, dir );
-		if ( Q1_WalkStep( ent, dir, fabsf(distance) ) ) {
-			ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
-			trap_LinkEntity( ent );
-		}
-	}
+	Q1_Recoil( ent, pain->distance[i] );
 	return qtrue;
 }

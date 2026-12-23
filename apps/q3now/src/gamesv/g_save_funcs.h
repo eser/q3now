@@ -70,6 +70,7 @@ typedef struct {
 	X( BodySink )                    \
 	X( FinishSpawningItem )          \
 	X( G_ExplodeMissile )            \
+	X( wired_q1_corpse )             \
 	X( G_FreeEntity )                \
 	X( Kamikaze_DeathActivate )      \
 	X( Offhand_Grapple_Free )        \

@@ -142,16 +142,15 @@ void Add_Ammo (gentity_t *ent, int weapon, int count)
 
 int Pickup_Ammo (gentity_t *ent, gentity_t *other)
 {
-    int		quantity;
-
-    // if (ent->count) {
-    //    quantity = ent->count;
-    // }
-    // else {
-        quantity = bg_weaponlist[ent->item->giTag].ammoBox;
-    // }
-
-    Add_Ammo(other, ent->item->giTag, quantity);
+	int weapon = ent->item->giTag;
+	// Monster packs grant their exact contents, even below the normal
+	// ammo box minimum. Preserve the weapon cap and normal item rules.
+	if ( (ent->s.eFlags & EF_BACKPACK) && ent->count > 0 ) {
+		int *ammo = &other->client->ps.ammo[weapon];
+		*ammo = MIN( *ammo + ent->count, bg_weaponlist[weapon].maxAmmunition );
+	} else {
+		Add_Ammo( other, weapon, bg_weaponlist[weapon].ammoBox );
+	}
 
 	return G_ItemRespawnSeconds( ent->item );
 }

@@ -249,6 +249,16 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	if ( tr.plane.normal[2] >= 0.7f || tr.startsolid ) {
 		ent->s.pos.trType = TR_STATIONARY;
 		ent->s.groundEntityNum = tr.entityNum;
+		// dog.qc:100-120. A lip can stop the hull without supporting
+		// its feet. Only the still-owned leap may wind up another jump.
+		if ( bs->action.kind == Q1_LEAP ) {
+			bs->nextThink = level.time + Q1_AI_TICK_MS;
+			if ( !tr.startsolid && !Q1_Supported( ent, ent->r.currentOrigin, NULL ) ) {
+				bs->action.cursor = 0;
+				ent->s.origin2[WIRED_LEAP_AT] = 0;
+				return;
+			}
+		}
 		wired_action_finish( &bs->action, &q1AttackOps, ent, ACTION_SUCCEEDED );
 	}
 }
@@ -373,6 +383,7 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		if ( action->cursor & Q1_LEAP_LAUNCHED ) break;
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
 		Q1_Launch( ent, a );
+		if ( ent->s.pos.trType != TR_GRAVITY ) return ACTION_CANCELLED;
 		break;
 	}
 	return ACTION_RUNNING;

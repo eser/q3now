@@ -20,6 +20,7 @@ return {
         loyalty = 70, curiosity = 45, stability = 55, variation = 25,
     },
     stats = { health = 30 },
+    drop_shells = 5, -- Classic Q1. The 2025 rerelease removed this drop.
     combat_style = "ranged",
     allow_pathfind = true,
     sounds = {

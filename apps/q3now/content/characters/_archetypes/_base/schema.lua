@@ -41,7 +41,7 @@ local function keys(names)
 end
 
 local top = keys([[bot name display_name nicknames bio role archetype model sounds stats personality selectable
-    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips]])
+    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells]])
 local model = keys("root parts icon headoffset skins bbox extension")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
     falling1 gasp1 drown1 fall1 taunt1 sight idle pain death attack]])
@@ -96,6 +96,10 @@ local function validate(spec, name, warn)
     check(spec.name == nil or (type(spec.name) == "string" and spec.name ~= ""), "name")
 
     local out = {}
+    if spec.drop_shells ~= nil then
+        check(integer(spec.drop_shells, 1, 255), "drop_shells")
+        out.drop_shells = tostring(spec.drop_shells)
+    end
     for _, k in ipairs({"selectable", "bot_eligible", "can_activate", "allow_pathfind"}) do
         if spec[k] ~= nil then
             check(type(spec[k]) == "boolean", k)
