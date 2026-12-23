@@ -410,15 +410,22 @@ SP_q1_trigger_teleport
 
 Touch-activated teleport.  Finds `info_teleport_destination` by targetname match.
 Spawnflags: PLAYER_ONLY=1, SILENT=2, IGNORE_TARGETNAME=4 (find any destination).
-200 ms debounce via `timestamp` prevents re-trigger during telefrag window.
+Named volumes accept touches only during the 200 ms after a use.
 ===================
 */
 static void q1_trigger_teleport_touch( gentity_t *self, gentity_t *other, trace_t *trace ) {
 	gentity_t *dest;
 
-	if ( !other->client ) return;
-	if ( other->client->ps.pm_type == PM_DEAD ) return;
-	if ( self->timestamp > level.time ) return;   /* debounce */
+	if ( self->targetname && *self->targetname ) {
+		if ( self->timestamp <= level.time ) return;
+	} else if ( self->timestamp > level.time ) return;
+	if ( other->client ) {
+		if ( other->client->ps.pm_type == PM_DEAD ) return;
+	} else {
+		if ( ( self->spawnflags & Q1_TELE_PLAYER_ONLY ) || other->health <= 0 ||
+		     !G_ClassnameIs( other, "monster_behavior" ) ) return;
+	}
+	if ( !self->target && !( self->spawnflags & Q1_TELE_IGNORE_TNAME ) ) return;
 
 	if ( self->spawnflags & Q1_TELE_IGNORE_TNAME ) {
 		dest = G_Find( NULL, FOFS(classname), "q1_info_teleport_destination" );
@@ -436,8 +443,41 @@ static void q1_trigger_teleport_touch( gentity_t *self, gentity_t *other, trace_
 		G_Sound( other, CHAN_AUTO, G_SoundIndex( "sound/misc/tele1.opus" ) );
 	}
 
-	TeleportPlayer( other, dest->s.origin, dest->movedir, (int)self->speed );
+	if ( other->client ) {
+		TeleportPlayer( other, dest->s.origin, dest->movedir, (int)self->speed );
+	} else {
+		// TeleportPlayer owns client prediction and hooks. Non-client actors
+		// only need a discontinuous origin change and a fresh navigation leg.
+		trap_UnlinkEntity( other );
+#if FEAT_RECAST_NAVMESH
+		Nav_ReleaseState( other );
+		other->navLegEnd = 0;
+#endif
+		G_SetOrigin( other, dest->s.origin );
+		VectorCopy( dest->movedir, other->s.angles );
+		VectorCopy( dest->movedir, other->r.currentAngles );
+		other->s.groundEntityNum = ENTITYNUM_NONE;
+		other->s.eFlags ^= EF_TELEPORT_BIT;
+		G_KillBox( other );
+		if ( other->inuse ) trap_LinkEntity( other );
+	}
+	if ( !self->targetname || !*self->targetname ) self->timestamp = level.time + 200;
+	G_UseTargets( self, other );
+}
+
+static void q1_trigger_teleport_use( gentity_t *self, gentity_t *source, gentity_t *activator ) {
+	int ids[MAX_GENTITIES];
+	if ( !self->targetname || !*self->targetname ) return;
 	self->timestamp = level.time + 200;
+	// QuakeC force_retouch includes stationary actors waiting inside the
+	// trigger when the relay fires. Moving players also use G_TouchTriggers.
+	int n = trap_EntitiesInBox( self->r.absmin, self->r.absmax, ids, MAX_GENTITIES );
+	for ( int i = 0; i < n && self->inuse; ++i ) {
+		gentity_t *actor = &g_entities[ids[i]];
+		if ( !actor->inuse || !( actor->r.contents & CONTENTS_BODY ) ) continue;
+		if ( trap_EntityContact( actor->r.absmin, actor->r.absmax, self ) )
+			q1_trigger_teleport_touch( self, actor, NULL );
+	}
 }
 
 void SP_q1_trigger_teleport( gentity_t *ent ) {
@@ -445,6 +485,7 @@ void SP_q1_trigger_teleport( gentity_t *ent ) {
 	if ( ent->speed <= 0 ) ent->speed = 300.0f;
 
 	ent->touch = q1_trigger_teleport_touch;
+	ent->use = q1_trigger_teleport_use;
 
 	Q3_InitTrigger( ent );
 	trap_LinkEntity( ent );
@@ -513,7 +554,7 @@ static void q1_trigger_onlyregistered_touch( gentity_t *self, gentity_t *other, 
 		/* Registered: clear message, fire targets, remove self */
 		self->message = NULL;
 		G_UseTargets( self, other );
-		G_FreeEntity( self );
+		if ( self->inuse ) G_FreeEntity( self );
 	} else {
 		/* Non-registered: show centerprint + talk sound (Q1 "shareware nag") */
 		if ( self->message && self->message[0] ) {

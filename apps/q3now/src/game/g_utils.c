@@ -627,13 +627,23 @@ void G_KillBox (gentity_t *ent) {
 	gentity_t	*hit;
 	vec3_t		mins, maxs;
 
-	VectorAdd( ent->client->ps.origin, ent->r.mins, mins );
-	VectorAdd( ent->client->ps.origin, ent->r.maxs, maxs );
+	const float *origin = ent->client ? ent->client->ps.origin : ent->r.currentOrigin;
+	VectorAdd( origin, ent->r.mins, mins );
+	VectorAdd( origin, ent->r.maxs, maxs );
 	num = trap_EntitiesInBox( mins, maxs, touch, MAX_GENTITIES );
 
 	for (i=0 ; i<num ; i++) {
 		hit = &g_entities[touch[i]];
-		if ( !hit->client ) {
+		if ( !ent->client ) {
+			// Q1 tdeath_touch: an arriving monster loses to a player, but
+			// displaces a previous monster at the same destination.
+			if ( hit == ent || hit->health <= 0 ) continue;
+			if ( hit->client ) {
+				G_Damage( ent, NULL, NULL, NULL, NULL, 100000, DAMAGE_NO_PROTECTION, MOD_TELEFRAG );
+				return;
+			}
+			if ( !G_ClassnameIs( hit, "monster_behavior" ) ) continue;
+		} else if ( !hit->client ) {
 			continue;
 		}
 

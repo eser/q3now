@@ -107,8 +107,18 @@ static void wired_test_chains(gentity_t *player) {
 	vanilla->use(vanilla, NULL, player);
 	CHECK(a->count == 7 && vanilla->nextthink == level.time + 1000);
 
+	// A vanilla TOGGLE delay cancels the previous use instead of queuing
+	// independent QuakeC jobs.
+	gentity_t *delay = SPAWN("targetname", "test_delay", "classname", "target_delay", "delay", "1",
+							   "target", "test_sink", "spawnflags", "1");
+	CHECK(delay && delay->use);
+	delay->use(delay, NULL, player);
+	CHECK(delay->nextthink == level.time + 1000);
+	delay->use(delay, NULL, player);
+	CHECK(!delay->nextthink && !G_Find(NULL, FOFS(classname), "q1_delayed_use"));
+
 	gentity_t *button = SPAWN("targetname", "test_button", "classname", "q1_func_button", "model", "*4",
-							   "health", "12", "target", "test_sink");
+							  "health", "12", "target", "test_sink");
 	CHECK(button && button->die && button->use);
 	G_Damage(button, player, player, NULL, NULL, 8, 0, MOD_MACHINEGUN);
 	CHECK(button->health == 4 && button->moverState == MOVER_POS1);
@@ -125,6 +135,57 @@ static void wired_test_chains(gentity_t *player) {
 	CHECK(calls == beforeKill);
 	CHECK(!a->inuse && !b->inuse);
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS trigger chains\n");
+}
+
+// E1M7 t18 -> t16 -> five delayed pairs of named teleport volumes.
+static void wired_test_teleport_chain(gentity_t *player) {
+	gentity_t *relay = G_Find(NULL, FOFS(targetname), "t18");
+	CHECK(relay && relay->use);
+	int start = level.time;
+	relay->use(relay, NULL, player);
+	const int times[] = {200, 2000, 2800, 4800, 6300};
+	int arrived = 0;
+	for (int i = 0; i < 5; i++) {
+		gentity_t *job = NULL;
+		while ((job = G_Find(job, FOFS(classname), "q1_delayed_use")) && job->nextthink != start + times[i]) {
+		}
+		CHECK(job && job->activator == player);
+		gentity_t *gate = NULL;
+		char *target = job->target;
+		level.time = start + times[i] - 1;
+		G_RunThink(job);
+		CHECK(job->inuse);
+		level.time++;
+		G_RunThink(job);
+		int gates = 0;
+		while ((gate = G_Find(gate, FOFS(targetname), target))) {
+			CHECK(gate->timestamp == level.time + 200);
+			int fired = level.time;
+			level.time = gate->timestamp + 1;
+			vec3_t original;
+			VectorCopy(player->client->ps.origin, original);
+			gate->touch(gate, player, NULL);
+			CHECK(VectorCompare(original, player->client->ps.origin));
+			level.time = fired;
+			gates++;
+			gentity_t *dest = G_Find(NULL, FOFS(targetname), gate->target);
+			CHECK(dest);
+			int live = 0;
+			gentity_t *mob = NULL;
+			while ((mob = G_Find(mob, FOFS(classname), "monster_behavior"))) {
+				if (VectorCompare(mob->r.currentOrigin, dest->s.origin)) {
+					arrived++;
+					if (mob->health > 0)
+						live++;
+				}
+			}
+			CHECK(live == 1);
+		}
+		CHECK(gates == 2);
+	}
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "Teleport arrivals %d\n", arrived);
+	CHECK(arrived == 20);
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS timed teleport chain\n");
 }
 #undef SPAWN
 #undef CHECK

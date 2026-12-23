@@ -118,5 +118,7 @@ qboolean ConsoleCommand(void) {
 	trap_Argv(1, mode, sizeof(mode));
 	if (!strcmp(mode, "chains"))
 		wired_test_chains(player);
+	if (!strcmp(mode, "timed"))
+		wired_test_teleport_chain(player);
 	return qtrue;
 }

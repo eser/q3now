@@ -92,12 +92,12 @@ static const char *sg_expectedNames[] = {
 static const size_t sg_numExpected =
 	sizeof( sg_expectedNames ) / sizeof( sg_expectedNames[0] );
 
-// With the default flags pinned above: central 65 + trigger 15 + mover_q1 22 +
+// With the default flags pinned above: central 65 + trigger 16 + mover_q1 22 +
 // misc_q3 3 (portal off, drops 3) + misc_q1 6 + team 0 (overload off, drops 5) +
 // target_q3 3 (location + earthquake + delayed use) + mover_q3 1 + weapon 1 + missile 0
-// (destroyable off) = 116. Enabling MISSIONPACK re-adds portal(3)+obelisk(5)=8 ->
-// 124; that build variant is covered by the game's own compile, not this gate.
-#define SG_EXPECTED_TOTAL 116
+// (destroyable off) = 117. Enabling MISSIONPACK re-adds portal(3)+obelisk(5)=8 ->
+// 125; that build variant is covered by the game's own compile, not this gate.
+#define SG_EXPECTED_TOTAL 117
 
 int main( void ) {
 	size_t i, j;

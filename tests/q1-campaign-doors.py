@@ -55,6 +55,9 @@ def verify(name, log):
     if name == "e1m1":
         assert "PASS trigger chains" in log, log[-1600:]
         print("PASS trigger chains")
+    if name == "e1m7":
+        assert "PASS timed teleport chain" in log, log[-1600:]
+        print("PASS timed teleport chain")
     doors = rows("PROBE")
     targets = {master for _, _, _, target, master, *_ in doors if target != "-"}
     keys = {master for kind, _, flags, _, master, *_ in doors
@@ -106,7 +109,8 @@ def main():
             args += shlex.split("+set net_ip 127.0.0.1 +set net_port 0 +set vm_game 0 +set sv_pure 0 "
                                 "+set g_gameflags 1 +set g_skill 3 +set com_automated 1 "
                                 "+set com_noHardReboot 1 +set g_autoBots 0 +set s_initsound 0 +set s_volume 0")
-            result = subprocess.run(args + ["+map", name, "+wait", "20", "+doorprobe", "chains" if name == "e1m1" else "doors", "+quit"],
+            mode = {"e1m1": "chains", "e1m7": "timed"}.get(name, "doors")
+            result = subprocess.run(args + ["+map", name, "+wait", "20", "+doorprobe", mode, "+quit"],
                                     cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, errors="replace", timeout=60)
             if result.returncode or " PROBE " not in result.stdout:

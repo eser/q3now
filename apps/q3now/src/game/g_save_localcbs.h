@@ -26,7 +26,7 @@
 #ifndef G_SAVE_LOCALCBS_H
 #define G_SAVE_LOCALCBS_H
 
-// ── apps/q3now/src/game/entities/g_trigger_q1.c (15, all unconditional) ────────────────
+// ── apps/q3now/src/game/entities/g_trigger_q1.c (16, all unconditional) ────────────────
 #define SG_LOCAL_CB_g_trigger_q1( X ) \
 	X( q1_hurt_touch )                 \
 	X( q1_hurt_use )                   \
@@ -42,6 +42,7 @@
 	X( q1_trigger_push_use )           \
 	X( q1_trigger_relay_use )          \
 	X( q1_trigger_setskill_touch )     \
+	X( q1_trigger_teleport_use )       \
 	X( q1_trigger_teleport_touch )
 
 // ── apps/q3now/src/game/entities/g_mover_q1.c (22, all unconditional) ──────────────────
