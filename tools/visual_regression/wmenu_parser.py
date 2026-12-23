@@ -124,7 +124,19 @@ def _floats_from_tokens(tokens, macros):
     return rgba
 
 
-def parse_wmenu(path, macros_path=None):
+def _palette_colors(path):
+    """Read literal RGB and RGBA tokens from a Wired UI palette."""
+    colors = {}
+    with open(path, encoding="utf-8") as source:
+        for line in source:
+            match = re.match(r'\s*token\s+(\w+)\s+"#([\da-fA-F]{6}(?:[\da-fA-F]{2})?)"', line)
+            if match:
+                rgb = bytes.fromhex(match[2])
+                colors["$" + match[1]] = " ".join(str(byte / 255) for byte in rgb)
+    return colors
+
+
+def parse_wmenu(path, macros_path=None, palette=None):
     """Parse a .wmenu file. Returns a dict:
         {
           "elements": { name: {"kind": "menu"|"item",
@@ -136,6 +148,8 @@ def parse_wmenu(path, macros_path=None):
     Only blocks that declare a `name "..."` are recorded."""
     macros_path = macros_path or DEFAULT_MACROS
     macros = parse_macros(macros_path)
+    if palette:
+        macros.update(_palette_colors(os.path.join(_REPO_ROOT, palette)))
     warnings = []
 
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
@@ -298,7 +312,7 @@ def resolve_authored_color(source, macros_path=None):
         wm_path = source["wmenu"]
         if not os.path.isabs(wm_path):
             wm_path = os.path.join(_REPO_ROOT, wm_path)
-        parsed = parse_wmenu(wm_path, macros_path)
+        parsed = parse_wmenu(wm_path, macros_path, source.get("palette"))
         elem_name = source.get("element")
         if elem_name is None:
             raise ValueError("wmenu source requires an 'element' (or pass region name)")

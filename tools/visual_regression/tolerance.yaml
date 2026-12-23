@@ -35,11 +35,4 @@ hdr10:
 shoulder: 15
 shoulder_regions: []
 
-regions:
-  # The main-menu panel ("main" menuDef backcolor, 0.08 0.08 0.12 0.92) is
-  # alpha 0.92 over the WFULLSCREEN_BACKGROUND ownerdraw — ~8% of the
-  # composited result bleeds through from whatever that ownerdraw renders,
-  # so allow a bit more slack here than the default. (Still tight enough to
-  # catch the [0,0,3] / [222,222,222] regressions, whose deltas are ~19 /
-  # ~200 respectively.)
-  main: 10
+regions: {}

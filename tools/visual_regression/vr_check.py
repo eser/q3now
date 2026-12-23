@@ -279,17 +279,27 @@ def run_scene(scene_cfg, *, macros_path=None, tolerance_path=_TOLERANCE,
     texture = scene_cfg.get("texture", "backbuffer")
     samples = []      # list of (region, (px, py))
     missing = []
-    for region in expected:
+    for detail in details:
+        region = detail["region"]
         if region not in layout:
             missing.append(region)
             continue
-        samples.append((region, _sample_point(layout[region])))
+        rect = layout[region]
+        if detail["source"].get("sample") == "text":
+            # A title's centre can be transparent. Probe distinct points
+            # across the item so several opaque glyph interiors must match.
+            points = {(int(rect["x"] + rect["w"] * x / 16),
+                       int(rect["y"] + rect["h"] * y / 8))
+                      for x in range(1, 16) for y in range(1, 8)}
+            samples.extend((region, point) for point in sorted(points))
+        else:
+            samples.append((region, _sample_point(rect)))
     if missing:
         out["warning_missing_layout"] = missing
     if not samples:
         out["error"] = (f"none of the expected regions {sorted(expected)} appeared in layoutdump "
                         f"(saw {sorted(layout)}). Did the menu author add matching `name` tags to "
-                        f"the .wmenu items?")
+                        f"the UI items?")
         out["ok"] = False
         return out
 
@@ -303,13 +313,31 @@ def run_scene(scene_cfg, *, macros_path=None, tolerance_path=_TOLERANCE,
         out["ok"] = False
         return out
 
-    actual = {}
+    if len(rb["pixels"]) != len(samples):
+        out.update(ok=False, error="Incomplete pixel readback")
+        return out
+    readings = {region: [] for region in expected}
     for (region, _pt), pix in zip(samples, rb["pixels"]):
-        if pix.get("byte") is not None:
-            actual[region] = pix["byte"]
-        else:
-            actual[region] = None
+        if pix.get("byte") is None:
             out.setdefault("warning_pixel_errors", []).append({"region": region, **pix})
+        else:
+            readings[region].append(pix["byte"])
+
+    actual = {}
+    for detail in details:
+        region = detail["region"]
+        pixels = readings[region]
+        if detail["source"].get("sample") == "text":
+            # The fourth closest pixel passes exactly when at least four
+            # independent samples meet the per-channel tolerance.
+            target = expected[region]
+            pixels.sort(key=lambda p: max(abs(a - b) for a, b in zip(p, target)))
+            if len(pixels) < 4:
+                out.update(ok=False, error=f"Insufficient text samples for {region}")
+                return out
+            actual[region] = pixels[3]
+        elif pixels:
+            actual[region] = pixels[0]
 
     # 5. diff
     cfg = diff_harness.load_tolerance(tolerance_path)
