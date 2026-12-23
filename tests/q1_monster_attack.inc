@@ -88,7 +88,10 @@ static void wired_test_monster_attacks(void) {
 				level.time += 25;
 				G_RunBehavior(m);
 				CHECK(!bs->action.kind && !m->s.constantLight);
-				CHECK(!m->s.time2 || ((m->s.legsAnim & ~ANIM_TOGGLEBIT) == MANIM_STAND &&
+				if (scenario == DEATH) {
+					CHECK((m->s.legsAnim & ~ANIM_TOGGLEBIT) == MANIM_DEATH && m->s.time2 == m->s.frame + 1);
+					CHECK(m->r.contents == CONTENTS_BODY);
+				} else CHECK(!m->s.time2 || ((m->s.legsAnim & ~ANIM_TOGGLEBIT) == MANIM_STAND &&
 				                      m->s.frame < 8 && m->s.time2 <= 8));
 				CHECK(player->health == initial && !bs->bbInt[BB_LAST_ATTACK]);
 				break;
@@ -154,7 +157,7 @@ static void wired_test_monster_attacks(void) {
 	}
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS monster shotgun and refire\n");
 
-	for (int leap = 0; leap <= 1; leap++) {
+	for (int leap = 0; leap <= 2; leap++) {
 		wired_attack_target(player, leap ? 210 : 160);
 		gentity_t *m = SPAWN("targetname", "hound", "classname", "q1_monster_dog",
 		                     "origin", "80 554 24.125");
@@ -181,15 +184,131 @@ static void wired_test_monster_attacks(void) {
 			G_RunBehavior(m);
 			CHECK(m->s.frame == 61 && m->s.pos.trType == TR_GRAVITY && player->health == initial);
 			CHECK(m->s.pos.trDelta[0] == 300 && m->s.pos.trDelta[2] == 200);
+			if (leap == 2) {
+				// The hull lands on a narrow lip, but all four feet hang
+				// over its edges. Retry the jump after one decision tick.
+				gentity_t *lip = G_Spawn();
+				vec3_t base = {80, 554, 0};
+				VectorSet(lip->r.mins, -8, -8, -1);
+				VectorSet(lip->r.maxs, 8, 8, 32);
+				lip->r.contents = CONTENTS_SOLID;
+				G_SetOrigin(lip, base);
+				trap_LinkEntity(lip);
+				VectorSet(m->r.currentOrigin, 80, 554, 57);
+				VectorCopy(m->r.currentOrigin, m->s.pos.trBase);
+				VectorSet(m->s.pos.trDelta, 0, 0, -100);
+				trap_LinkEntity(m);
+				level.time += 25;
+				G_RunBehavior(m);
+				CHECK(m->s.groundEntityNum == lip->s.number && bs->action.kind && !bs->action.cursor);
+				level.time += 100;
+				G_RunBehavior(m);
+				CHECK(m->s.frame == 60 && m->s.pos.trType == TR_STATIONARY);
+				level.time += 100;
+				G_RunBehavior(m);
+				CHECK(m->s.frame == 61 && m->s.pos.trType == TR_GRAVITY && player->health == initial);
+				G_FreeEntity(lip);
+				G_FreeEntity(m);
+				continue;
+			}
 			for (int i = 0; i < 40 && m->s.pos.trType == TR_GRAVITY; i++) {
 				level.time += 25;
 				G_RunBehavior(m);
 			}
 			CHECK(m->s.groundEntityNum == ENTITYNUM_WORLD && !bs->action.kind);
 			CHECK(!m->s.origin2[WIRED_LEAP_AT]);
+			CHECK(bs->nextThink == level.time + 100);
+			level.time += 99;
+			G_RunBehavior(m);
+			CHECK(!bs->action.kind);
 			CHECK(initial - player->health >= 10 && initial - player->health <= 20);
 		}
 		G_FreeEntity(m);
 	}
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS monster bite and leap\n");
+}
+
+static int wired_count_packs(gentity_t **pack) {
+	int found = 0;
+	for (int i = MAX_CLIENTS; i < level.num_entities; ++i) {
+		gentity_t *item = &g_entities[i];
+		if (item->inuse && item->s.eType == ET_ITEM && (item->s.eFlags & EF_BACKPACK)) {
+			*pack = item;
+			++found;
+		}
+	}
+	return found;
+}
+
+static void wired_test_monster_deaths(void) {
+	gentity_t *pack = NULL;
+	for (int dog = 0; dog < 2; ++dog) {
+		int variants = 0;
+		for (int trial = 0; trial < 32 && variants != 3; ++trial) {
+			gentity_t *m = SPAWN("targetname", "victim", "classname", dog ? "q1_monster_dog" : "q1_monster_army",
+			                     "origin", "120 554 24.125");
+			CHECK(m && m->r.contents == CONTENTS_BODY);
+			int start = level.time;
+			float x = m->r.currentOrigin[0];
+			const char *death = dog ? "sound/dog/ddeath.opus" : "sound/soldier/death1.opus";
+			int calls = wired_voice_events(death);
+			G_Damage(m, NULL, NULL, NULL, NULL, m->health + (trial ? 35 : 36), DAMAGE_NO_PROTECTION, MOD_SHOTGUN);
+			CHECK(!m->aiThink && !m->takedamage);
+			CHECK(wired_voice_events(death) == calls + (trial != 0));
+			if (!trial) {
+				CHECK(m->s.eType == ET_INVISIBLE && !m->r.contents && !wired_count_packs(&pack));
+				G_FreeEntity(m);
+				continue;
+			}
+			int first = m->s.frame;
+			CHECK(first == 8 || first == (dog ? 17 : 18));
+			variants |= first == 8 ? 1 : 2;
+			int count = dog ? 9 : first == 8 ? 10 : 11;
+			for (int tick = 0; tick <= 44; ++tick) {
+				level.time = start + tick * 25;
+				G_RunThink(m);
+				CHECK(m->s.frame == first + MIN(tick / 4, count - 1));
+				CHECK(m->r.contents == ((!dog && tick < 8) ? CONTENTS_BODY : 0));
+				CHECK(wired_count_packs(&pack) == (!dog && tick >= 8));
+			}
+			CHECK(fabs(m->r.currentOrigin[0] - x + (first == 18 ? 25 : 0)) < 0.01f);
+			CHECK(m->think == G_FreeEntity && m->nextthink == start + 2000);
+			if (!dog) {
+				gentity_t *player = &g_entities[0];
+				playerState_t *ps = &player->client->ps;
+				ps->ammo[WP_SHOTGUN] = 10;
+				ps->stats[STAT_WEAPONS] &= ~(1 << WP_SHOTGUN);
+				CHECK(pack && pack->touch && pack->count == 5);
+				pack->touch(pack, player, NULL);
+				CHECK(ps->ammo[WP_SHOTGUN] == 15 && !(ps->stats[STAT_WEAPONS] & (1 << WP_SHOTGUN)));
+				if (pack->inuse) G_FreeEntity(pack);
+			}
+			G_FreeEntity(m);
+		}
+		CHECK(variants == 3);
+	}
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS monster death chains\n");
+}
+
+static void wired_test_death_save(void) {
+	gentity_t *m = SPAWN("targetname", "fallen", "classname", "q1_monster_army",
+	                     "origin", "120 554 24.125");
+	CHECK(m);
+	G_Damage(m, NULL, NULL, NULL, NULL, m->health, DAMAGE_NO_PROTECTION, MOD_SHOTGUN);
+	level.time += 100;
+	G_RunThink(m);
+	CHECK(m->r.contents == CONTENTS_BODY && (m->s.frame == 9 || m->s.frame == 19));
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS saved death windup\n");
+}
+
+static void wired_test_death_resume(void) {
+	gentity_t *m = G_Find(NULL, FOFS(targetname), "fallen"), *pack = NULL;
+	CHECK(m && m->think && m->r.contents == CONTENTS_BODY && !wired_count_packs(&pack));
+	level.time = m->s.time + 100;
+	G_RunThink(m);
+	CHECK(!m->r.contents && wired_count_packs(&pack) == 1 && pack->count == 5);
+	level.time += 900;
+	G_RunThink(m);
+	CHECK(wired_count_packs(&pack) == 1 && m->think == G_FreeEntity);
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS restored death drop\n");
 }

@@ -144,18 +144,21 @@ def main():
                 assert "PASS monster census 0 " in result.stdout, result.stdout[-1600:]
                 probe = cheat + ["+set", "g_suppressMonsters", "0", "+map", name, "+wait", "20",
                                  "+monsterprobe", "patrol", "+savegame", "recoil", "+monsterprobe", "forget",
-                                 "+loadgame", "recoil", "+monsterprobe", "resume", "+quit"]
+                                 "+loadgame", "recoil", "+monsterprobe", "resume",
+                                 "+monsterprobe", "dying", "+savegame", "death",
+                                 "+loadgame", "death", "+monsterprobe", "fallen", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, errors="replace", timeout=60, check=True)
                 for label in ("PASS timed monster patrol", "PASS monster pain and forward", "savegame: wrote",
                               "PASS removed patroller before load", "loadgame: save/recoil.svg RESUMED",
-                              "PASS monster world resume"):
+                              "PASS monster world resume", "PASS saved death windup",
+                              "loadgame: save/death.svg RESUMED", "PASS restored death drop"):
                     assert label in result.stdout, result.stdout[-2000:]
                 print("PASS monster suppression, patrol, pain and savegame resume")
                 probe = args + ["+map", name, "+wait", "20", "+monsterprobe", "attacks", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, errors="replace", timeout=60, check=True)
-                for label in ("monster shotgun and refire", "monster bite and leap", "monster clip events"):
+                for label in ("monster shotgun and refire", "monster death chains", "monster bite and leap", "monster clip events"):
                     assert f"PASS {label}" in result.stdout, result.stdout[-2400:]
                     print(f"PASS {label}")
                 probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20",

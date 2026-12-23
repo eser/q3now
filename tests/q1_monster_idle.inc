@@ -28,8 +28,12 @@ static void wired_test_patrol(void) {
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS timed monster patrol\n");
 
 	m->attackMode = ATTACK_RANGED; // Exercise a nonzero legacy fallback independently of the attack chain.
+	int pain1 = wired_voice_events("sound/soldier/pain1.opus");
+	int pain2 = wired_voice_events("sound/soldier/pain2.opus");
 	Behavior_Q1Pain(m, 10);
 	CHECK(bs->painChain && !bs->painFrame);
+	CHECK(wired_voice_events("sound/soldier/pain1.opus") == pain1 + (bs->painChain == 1));
+	CHECK(wired_voice_events("sound/soldier/pain2.opus") == pain2 + (bs->painChain != 1));
 	// Force both recoil directions independent of the seed.
 	bs->painChain = 1;
 	float start = m->r.currentOrigin[0];

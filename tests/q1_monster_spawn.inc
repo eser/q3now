@@ -3,6 +3,18 @@
 
 #include "g_behavior.h"
 
+static int wired_voice_events(const char *path) {
+	int count = 0;
+	for (int i = MAX_CLIENTS; i < level.num_entities; ++i) {
+		gentity_t *sound = &g_entities[i];
+		if (!sound->inuse || sound->s.eType != ET_EVENTS + EV_GENERAL_SOUND) continue;
+		char registered[MAX_QPATH];
+		trap_GetConfigstring(CS_SOUNDS + sound->s.eventParm, registered, sizeof(registered));
+		if (!strcmp(registered, path)) count++;
+	}
+	return count;
+}
+
 // Decide returns false for an unbound entity, true even for the native default.
 // Reading a profile field alone cannot tell a default from a missing binding.
 static int wired_monster_bound(int number) {
@@ -113,8 +125,10 @@ static void wired_test_monster_lifecycle(void) {
 	G_SetOrigin(player, guard->r.currentOrigin);
 	trap_LinkEntity(player);
 	guard->behaviorState->nextThink = level.time;
+	int calls = wired_voice_events("sound/soldier/sight1.opus");
 	G_RunBehavior(guard);
 	CHECK(guard->behaviorState->enemy == 0 && guard->behaviorState->state == BSTATE_BATTLE);
+	CHECK(wired_voice_events("sound/soldier/sight1.opus") == calls + 1);
 	number = guard->s.number;
 	guard->s.generic1 = WIRED_CROUCH | WIRED_LOOK;
 	VectorSet(guard->s.origin2, 1, 2, 3);

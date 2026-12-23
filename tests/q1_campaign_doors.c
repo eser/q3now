@@ -78,6 +78,8 @@ qboolean ConsoleCommand(void) {
 	trap_Argv(0, cmd, sizeof(cmd));
 	if (!strcmp(cmd, "monsterprobe")) {
 		trap_Argv(1, cmd, sizeof(cmd));
+		if (!strcmp(cmd, "dying")) { wired_test_death_save(); return qtrue; }
+		if (!strcmp(cmd, "fallen")) { wired_test_death_resume(); return qtrue; }
 		if (!strcmp(cmd, "patrol")) { wired_test_patrol(); return qtrue; }
 		if (!strcmp(cmd, "forget")) {
 			gentity_t *m = G_Find(NULL, FOFS(targetname), "patroller");
@@ -92,6 +94,7 @@ qboolean ConsoleCommand(void) {
 		wired_test_monster_census();
 		if (!strcmp(cmd, "attacks")) {
 			wired_test_monster_attacks();
+			wired_test_monster_deaths();
 			wired_test_clip_events();
 		} else if (!strcmp(cmd, "leapsave")) {
 			wired_test_leap_save();

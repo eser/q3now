@@ -89,3 +89,33 @@ for version in before after; do
 done
 python3 tests/q1-monster-routes.py build/routes/before build/routes/after
 ```
+
+## Soldier and Dog (TASK-41.4 and TASK-41.5)
+
+The Q1 source references below use the same revision as the table above.
+
+- Soldier fires on shoot frame 5 and checks Nightmare refire on frame 7.
+  Pain A uses the first pain voice. B and C use the second. Both death
+  chains keep the hull until frame 3, 200 ms after the killing hit.
+  The alternate death moves backward by 5, 13, 3 and 4 units on frames
+  2, 4, 5 and 6 if the walker hull clears the path (soldier.qc 164–268).
+- The Soldier manifest requests the classic five shells via `drop_shells`.
+  The rerelease removed this drop at soldier.qc 223 and 236. Omit the
+  field for that behaviour. The nonsolid event spawns a dropped ammo item
+  with a two-minute lifetime. It uses the shells model, grants no shotgun
+  and respects the ammo cap without applying the ordinary box minimum.
+- Dog charges on each bite frame and bites on frame 4. A leap launches on
+  frame 2 at 300 units/s forward and 200 up. On landing, a supported dog
+  returns to decisions after 100 ms. An unsupported lip restarts the
+  windup only if the action is still active. Both death variants release
+  the hull immediately (dog.qc 62–120, 162–192 and 218–271).
+- Both use the first walk/run frame's idle sound event with 20% probability.
+  Health below −35 uses q3now's existing gib effect without dropping ammo.
+  Ordinary corpses retain q3now's two-second cleanup. MDL uses the exact
+  source frames. A rig without a matching variant can use its bound clip
+  for the same action.
+
+The campaign probe checks both variants, the gib boundary, the real ammo
+pickup and a save on Soldier's second death frame. Loading must fire the
+drop exactly once. Run `python3 tests/monster-poses.py` for Metal and Vulkan
+attack timing. Inspect movement in a live E1M1 client separately.
