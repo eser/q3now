@@ -183,7 +183,6 @@ static qboolean Verb_Wave             ( gentity_t *ent, behaviorState_t *bs, scr
 static qboolean Verb_WaitPlayerRadius ( gentity_t *ent, behaviorState_t *bs, scriptItem_t *it );
 static qboolean Verb_Invuln           ( gentity_t *ent, behaviorState_t *bs, scriptItem_t *it );
 static qboolean Verb_Shock             ( gentity_t *ent, behaviorState_t *bs, scriptItem_t *it );
-static int      Script_ResolveCharacter( const char *name );
 
 /* The core set-piece + scene-control verbs. The full ~135-verb vocabulary —
  * CINEMATIC / SURVIVAL / the remaining aicast verbs — is added by category in a
@@ -702,13 +701,11 @@ static qboolean Script_MarkerOrigin( const char *name, vec3_t out )
  * named character archetype at the marker. The archetype is a characters/<name>/
  * directory (e.g. `visor`); its main.lua is loaded + bound so the monster carries
  * that character's identity/model (and its Lua "decide" override if it has one).
- * If the archetype can't be loaded the monster still spawns pure-C (never wedge).
  * A bare `spawncast <archetype>` with no marker is a no-op WARN. */
 static qboolean Verb_SpawnCast( gentity_t *ent, behaviorState_t *bs, scriptItem_t *it )
 {
 	vec3_t     org;
 	gentity_t *mob;
-	int        characterHandle = 0;
 	(void)ent; (void)bs;
 
 	if ( it->argc < 2 || !Script_MarkerOrigin( it->arg[1], org ) ) {
@@ -716,10 +713,7 @@ static qboolean Verb_SpawnCast( gentity_t *ent, behaviorState_t *bs, scriptItem_
 		return qtrue;   /* skip — don't wedge the script */
 	}
 
-	/* Resolve arg[0] as a character archetype (empty/unloadable → generic pure-C). */
-	characterHandle = Script_ResolveCharacter( it->arg[0] );
-
-	mob = G_SpawnBehaviorMonster( org, ENTITYNUM_NONE, 0, characterHandle, it->arg[0] );
+	mob = G_SpawnBehaviorMonster( NULL, org, ENTITYNUM_NONE, 0, it->arg[0] );
 	if ( mob && mob->behaviorState ) {
 		mob->behaviorState->scripted = qtrue;   /* a spawned cast is script-driven */
 	}
@@ -1304,24 +1298,6 @@ static qboolean Verb_WaitScene( gentity_t *ent, behaviorState_t *bs, scriptItem_
 	return ( bs->sceneStartTime + ms < level.time ) ? qtrue : qfalse;
 }
 
-/* Resolve a character archetype name (a characters/<name>/ directory) to a
- * positive monster-bind handle, or 0 if the name is empty or unloadable.
- * trap_BotLoadCharacter returns a NEGATIVE handle for a Lua character; the
- * monster bind wants the raw positive handle, so negate it. */
-static int Script_ResolveCharacter( const char *name )
-{
-	char path[MAX_QPATH];
-	int  botChar;
-
-	if ( !name || !name[0] ) return 0;
-	Com_sprintf( path, sizeof( path ), "characters/%s/main.lua", name );
-	botChar = trap_BotLoadCharacter( path, 3.0f );
-	if ( botChar < 0 ) return -botChar;
-	Com_Log( SEV_WARN, LOG_CH(ch_script),
-		"could not load character '%s' (spawning pure-C)\n", name );
-	return 0;
-}
-
 /* ── Script load + spawn ───────────────────────────────────────────────────
  * Load a set-piece script FILE as data (a verb-list text block), parse it into
  * an item list, spawn one scripted monster, and bind the script to it. The
@@ -1347,7 +1323,7 @@ struct gentity_s *Script_SpawnDriven( const char *scriptPath, const vec3_t origi
 	buf[len] = '\0';
 	trap_FS_FCloseFile( f );
 
-	mob = G_SpawnBehaviorMonster( origin, enemyNum, 0, Script_ResolveCharacter( characterName ), characterName );
+	mob = G_SpawnBehaviorMonster( NULL, origin, enemyNum, 0, characterName );
 	if ( !mob || !mob->behaviorState ) {
 		return NULL;
 	}

@@ -730,8 +730,12 @@ void G_InitGame( int levelTime, int randomSeed, int restart ) {
 
 	{
 		extern void Q1_LinkDoors( void );
-		if ( trap_Cvar_VariableIntegerValue( "com_mapBspVersion" ) == 29 )
+		if ( trap_Cvar_VariableIntegerValue( "com_mapBspVersion" ) == 29 ) {
 			Q1_LinkDoors();
+#if FEAT_MONSTER_AI
+			Q1_SettleMonsters();
+#endif
+		}
 	}
 
     if (g_gametype.integer == GT_LASTMANSTANDING) {
@@ -848,6 +852,9 @@ G_ShutdownGame
 void G_ShutdownGame( int restart ) {
 	Com_Log( SEV_INFO, LOG_CH(ch_game), "==== ShutdownGame ====\n");
 
+#if FEAT_MONSTER_AI
+	Behavior_ResetPool();
+#endif
 	G_CrowdShutdown();
 
 	if ( level.logFile ) {

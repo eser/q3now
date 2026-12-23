@@ -4,7 +4,35 @@
 #define ConsoleCommand GameConsoleCommand
 #include "g_svcmds.c"
 #undef ConsoleCommand
+
+void G_SpawnGEntityFromSpawnVars(void);
+
+#define SPAWN(...) wired_test_spawn((char *[]){__VA_ARGS__, NULL})
+#define CHECK(expr)                                                                                          \
+	do {                                                                                                     \
+		if (!(expr)) {                                                                                       \
+			Com_Log(SEV_WARN, LOG_CH(ch_game), "Campaign check failed: %s\n", #expr);                         \
+			return;                                                                                          \
+		}                                                                                                    \
+	} while (0)
+
+static gentity_t *wired_test_spawn(char **pairs) {
+	level.spawning = qtrue;
+	level.numSpawnVars = 0;
+	for (int i = 0; pairs[i]; i += 2) {
+		level.spawnVars[level.numSpawnVars][0] = pairs[i];
+		level.spawnVars[level.numSpawnVars++][1] = pairs[i + 1];
+	}
+	G_SpawnGEntityFromSpawnVars();
+	level.spawning = qfalse;
+	level.numSpawnVars = 0;
+	return G_Find(NULL, FOFS(targetname), pairs[1]);
+}
+
 #include "q1_trigger_chains.inc"
+#include "q1_monster_spawn.inc"
+#undef SPAWN
+#undef CHECK
 
 static int wired_test_hit_door(gentity_t *e) {
 	for (int axis = 0; axis < 3; axis++)
@@ -31,8 +59,14 @@ void G_TouchTriggers(gentity_t *ent);
 qboolean ConsoleCommand(void) {
 	char cmd[64];
 	trap_Argv(0, cmd, sizeof(cmd));
+	if (!strcmp(cmd, "monsterprobe")) {
+		wired_test_monster_census();
+		if (trap_Argc() > 1) wired_test_monster_lifecycle();
+		return qtrue;
+	}
 	if (strcmp(cmd, "doorprobe"))
 		return GameConsoleCommand();
+	wired_test_monster_census();
 	gentity_t *player = &g_entities[0];
 	player->client = &level.clients[0];
 	player->health = player->client->ps.stats[STAT_HEALTH] = 100;

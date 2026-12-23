@@ -34,10 +34,6 @@ void Q3_InitTrigger( gentity_t *self );
 #define Q1_TELE_SILENT        2   /* suppress teleport sound */
 #define Q1_TELE_IGNORE_TNAME  4   /* find any info_teleport_destination */
 
-/* Q1 monster flag for MONSTER_ONLY check */
-#define FL_Q1MONSTER  0x00000080
-
-
 /*
 ===================
 SP_q1_info_teleport_destination
@@ -247,9 +243,6 @@ static void q1_trigger_push_touch( gentity_t *self, gentity_t *other, trace_t *t
 		/* Additive push: accumulate velocity per tick */
 		speed = self->speed ? self->speed : 300.0f;
 		VectorScale( self->movedir, speed, push );
-		/* Clear FL_ONGROUND for monsters */
-		if ( other->flags & FL_Q1MONSTER )
-			other->flags &= ~FL_Q1MONSTER;  /* FL_ONGROUND not tracked same as Q1 */
 		VectorAdd( other->client->ps.velocity, push, other->client->ps.velocity );
 	} else {
 		/* Standard push: use Q3 jump pad mechanism */

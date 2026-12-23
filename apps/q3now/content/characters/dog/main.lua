@@ -10,7 +10,7 @@
 -- stand/walk/run/leap/attack/pain/death, all already mapped by the monster alias table),
 -- driven server-side by the behavior FSM's MANIM code. Skins are empty: the .mdl carries
 -- its own embedded skin. The bbox is the dog's own collision hull — a dog is wider and
--- lower than a soldier, so it carries its size here rather than borrowing the default.
+-- taller than a soldier, so it carries its size here rather than borrowing the default.
 return {
     archetype    = "mechanized_male",
     name         = "dog",
@@ -63,10 +63,10 @@ return {
     model = {
         parts = { "body" },
         skins = {},
-        -- Q1 dog collision hull (setsize -32 -32 -24 / 32 32 40).
+        -- quakec_mg3 StartMonster applies MONSTER_SIZE_LARGE.
         bbox  = {
             mins = { -32, -32, -24 },
-            maxs = {  32,  32,  40 },
+            maxs = {  32,  32,  64 },
         },
     },
 }

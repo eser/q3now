@@ -35,10 +35,10 @@ return {
     model = {
         parts = { "body" },
         skins = {},
-        -- Q1 scrag collision hull (setsize -16 -16 -24 / 16 16 40).
+        -- quakec_mg3 StartMonster applies MONSTER_SIZE_SMALL.
         bbox  = {
             mins = { -16, -16, -24 },
-            maxs = {  16,  16,  40 },
+            maxs = {  16,  16,  32 },
         },
     },
 }

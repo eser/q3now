@@ -29,6 +29,9 @@ EXPECTED = {
 }
 
 
+MONSTERS = dict(start=9, e1m1=23, e1m2=24, e1m3=47, e1m4=42, e1m5=39, e1m6=24, e1m7=21, e1m8=28)
+
+
 def build_probe(root, base):
     # Reuse the game's exact compile flags and objects. Only the console
     # translation unit differs, and no production output is overwritten.
@@ -52,7 +55,9 @@ def verify(name, log):
     def rows(tag):
         return [line.split() for line in re.findall(r"\[INFO *\] " + tag + r" (.*)", log)]
 
+    assert f"PASS monster census {MONSTERS[name]} " in log, log[-1800:]
     if name == "e1m1":
+        assert "PASS monster census 23 riders 1" in log
         assert "PASS trigger chains" in log, log[-1600:]
         print("PASS trigger chains")
     if name == "e1m7":
@@ -109,6 +114,22 @@ def main():
             args += shlex.split("+set net_ip 127.0.0.1 +set net_port 0 +set vm_game 0 +set sv_pure 0 "
                                 "+set g_gameflags 1 +set g_skill 3 +set com_automated 1 "
                                 "+set com_noHardReboot 1 +set g_autoBots 0 +set s_initsound 0 +set s_volume 0")
+            if name == "e1m1":
+                for skill, campaign, expected in [(2, 1, 10), (3, 1, 23), (4, 1, 42), (3, 0, 0)]:
+                    probe = args.copy()
+                    probe[probe.index("g_skill") + 1] = str(skill)
+                    probe[probe.index("g_gameflags") + 1] = str(campaign)
+                    probe += ["+map", name, "+wait", "20", "+monsterprobe"]
+                    if expected == 23:
+                        probe.append("lifecycle")
+                    result = subprocess.run(probe + ["+quit"],
+                                            cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, errors="replace", timeout=60)
+                    log = result.stdout
+                    assert not result.returncode and f"PASS monster census {expected} " in log, log[-1600:]
+                    if expected == 23:
+                        assert "PASS monster lifecycle and ambush" in log, log[-1600:]
+                    print(f"PASS {name} skill {skill} campaign {campaign} monsters {expected}")
             mode = {"e1m1": "chains", "e1m7": "timed"}.get(name, "doors")
             result = subprocess.run(args + ["+map", name, "+wait", "20", "+doorprobe", mode, "+quit"],
                                     cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

@@ -2,30 +2,6 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // Included by the private campaign probe. Use E1M1 inline bounds but spawn
 // synthetic entities through the production parser and both game dialects.
-void G_SpawnGEntityFromSpawnVars(void);
-
-#define SPAWN(...) wired_test_spawn((char *[]){__VA_ARGS__, NULL})
-#define CHECK(expr)                                                                                          \
-	do {                                                                                                     \
-		if (!(expr)) {                                                                                       \
-			Com_Log(SEV_WARN, LOG_CH(ch_game), "Trigger check failed: %s\n", #expr);                         \
-			return;                                                                                          \
-		}                                                                                                    \
-	} while (0)
-
-static gentity_t *wired_test_spawn(char **pairs) {
-	level.spawning = qtrue;
-	level.numSpawnVars = 0;
-	for (int i = 0; pairs[i]; i += 2) {
-		level.spawnVars[level.numSpawnVars][0] = pairs[i];
-		level.spawnVars[level.numSpawnVars++][1] = pairs[i + 1];
-	}
-	G_SpawnGEntityFromSpawnVars();
-	level.spawning = qfalse;
-	level.numSpawnVars = 0;
-	return G_Find(NULL, FOFS(targetname), pairs[1]);
-}
-
 static int calls;
 
 static void wired_test_record(gentity_t *self, gentity_t *source, gentity_t *player) {
@@ -187,5 +163,3 @@ static void wired_test_teleport_chain(gentity_t *player) {
 	CHECK(arrived == 20);
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS timed teleport chain\n");
 }
-#undef SPAWN
-#undef CHECK

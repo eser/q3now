@@ -422,7 +422,7 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	for ( i = 0; i < numBehav; i++ ) {
 		gentity_t *ent = &g_entities[behav[i].idx];
 		if ( ent->inuse ) {
-			Behavior_LoadSlot( ent, behav[i].slot, slotSz );
+			if ( !Behavior_LoadSlot( ent, behav[i].slot, slotSz ) ) return 0;
 		}
 	}
 #endif

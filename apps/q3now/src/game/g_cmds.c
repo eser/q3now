@@ -2066,20 +2066,15 @@ static void Cmd_NavSpawnFollower_f( gentity_t *ent )
 =================
 G_SpawnBehaviorMonster
 
-Spawn one non-client behavior monster at `origin`, seed `enemyNum` as its enemy,
-and start its FSM (aiThink). If characterHandle > 0, bind it to that character
-via the monster Lua trap; the bind return tells us whether the character carries
-a Lua "decide" override (2) or not (1), which sets luaDecide so the FSM either
-consults Lua for state selection (opt-in) or stays pure C. Returns the entity, or
-NULL if no free entity / behavior pool full.
+Map spawns retain the original entity's targeting, flags and facing.
+All spawn paths acquire one character per live behavior slot.
 =================
 */
-gentity_t *G_SpawnBehaviorMonster( const vec3_t origin, int enemyNum, int startHealth, int characterHandle,
-								   const char *characterName )
+gentity_t *G_SpawnBehaviorMonster( gentity_t *mob, const vec3_t origin, int enemyNum,
+                                  int startHealth, const char *characterName )
 {
-	gentity_t *mob = G_Spawn();
-	if ( !mob )
-		return NULL;
+	if ( !mob ) mob = G_Spawn();
+	if ( !mob ) return NULL;
 
 	// One name drives the monster's whole identity: its primary model and collision hull
 	// come from the character manifest, while characters/<name>/tag carries the explicit
@@ -2089,6 +2084,7 @@ gentity_t *G_SpawnBehaviorMonster( const vec3_t origin, int enemyNum, int startH
 
 	mob->classname = "monster_behavior";
 	mob->s.eType   = ET_GENERAL;
+	mob->s.groundEntityNum = ENTITYNUM_NONE;
 	VectorCopy( origin, mob->s.pos.trBase );
 	VectorCopy( origin, mob->r.currentOrigin );
 	mob->s.pos.trType = TR_STATIONARY;
@@ -2209,12 +2205,9 @@ gentity_t *G_SpawnBehaviorMonster( const vec3_t origin, int enemyNum, int startH
 	mob->behaviorState->difficultySkill =
 		Com_Clamp( 1, 5, trap_Cvar_VariableIntegerValue( "g_skill" ) );
 
-	// Optional Lua-decide opt-in: bind a character. The trap returns 2 when the
-	// bound character carries a Lua "decide" override, 1 when it does not, 0 on
-	// failure. Only a "2" flips the monster onto the Lua-decide path.
-	if ( characterHandle > 0 ) {
-		int bound					  = trap_MonsterLuaBind( mob->s.number, characterHandle );
-		mob->behaviorState->luaDecide = ( bound == 2 );
+	if ( !Behavior_BindCharacter( mob, monsterName ) ) {
+		G_FreeEntity( mob );
+		return NULL;
 	}
 
 	mob->aiThink = qtrue;
@@ -2280,7 +2273,7 @@ static void Cmd_SpawnMonster_f( gentity_t *ent )
 	char   buffer[MAX_TOKEN_CHARS];
 	char   charName[MAX_QPATH];
 	int	   count = 1, startHealth = 0, i, spawned = 0;
-	int	   characterHandle = 0;
+	qboolean luaDecide = qfalse;
 	int	   argBase		   = 1; /* first numeric arg (shifts by 1 if a name leads) */
 
 	charName[0] = '\0';
@@ -2297,19 +2290,6 @@ static void Cmd_SpawnMonster_f( gentity_t *ent )
 		if ( buffer[0] && !isdigit( (unsigned char)buffer[0] ) && buffer[0] != '-' ) {
 			Q_strncpyz( charName, buffer, sizeof( charName ) );
 			argBase = 2;
-
-			// Optionally bind the same character for the Lua-decide FSM opt-in (a monster
-			// whose bot/main.lua defines decide()). trap_BotLoadCharacter returns a NEGATIVE
-			// handle for a Lua character; the monster bind wants the raw positive handle.
-			{
-				char path[MAX_QPATH];
-				int	 botChar;
-				Com_sprintf( path, sizeof( path ), "characters/%s/main.lua", charName );
-				botChar = trap_BotLoadCharacter( path, 3.0f );
-				if ( botChar < 0 ) {
-					characterHandle = -botChar;
-				}
-			}
 		}
 	}
 
@@ -2335,16 +2315,17 @@ static void Cmd_SpawnMonster_f( gentity_t *ent )
 		VectorCopy( base, origin );
 		origin[0] += ( i % 10 ) * 40.0f;
 		origin[1] += ( i / 10 ) * 40.0f;
-		gentity_t *mob = G_SpawnBehaviorMonster( origin, ent->s.number, startHealth, characterHandle, charName );
+		gentity_t *mob = G_SpawnBehaviorMonster( NULL, origin, ent->s.number, startHealth, charName );
 		if ( mob ) {
 			startHealth = mob->health;
+			luaDecide = mob->behaviorState->luaDecide;
 			spawned++;
 		}
 	}
 
 	trap_SendServerCommand( ent - g_entities,
 							va( "print \"monster: spawned %d/%d (health %d, %s) — running FSM\n\"", spawned, count,
-								startHealth, characterHandle > 0 ? "lua-bound" : "pure-C" ) );
+								startHealth, luaDecide ? "Lua decide" : "native decide" ) );
 }
 
 /*

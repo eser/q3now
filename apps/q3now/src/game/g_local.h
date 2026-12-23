@@ -42,6 +42,8 @@
 #define	FL_GODMODE				0x00000010
 #define	FL_CLOAK				0x00000020
 #define	FL_NOTARGET				0x00000040
+#define FL_Q1MONSTER            0x00000080  // map-placed Q1 monster
+#define FL_Q1_FIXED             0x00000100  // attached or scripted placement
 #define	FL_TEAMMEMBER			0x00000400	// not the first on the team
 #define FL_NO_KNOCKBACK			0x00000800
 #define FL_NO_BOTS				0x00001000	// spawn point not for bot use
@@ -1563,12 +1565,12 @@ void          G_RunBehavior( gentity_t *ent );
 void          Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor,
                                     gentity_t *attacker, int damage, int mod );
 
-/* Spawn one behavior monster at origin, enemy=enemyNum, health=startHealth. If
- * characterHandle>0, bind it to that character (the Lua-decide opt-in engages
- * when the character defines a "decide" fn). Returns the entity or NULL. */
-struct gentity_s *G_SpawnBehaviorMonster( const vec3_t origin, int enemyNum,
-                                          int startHealth, int characterHandle,
-                                          const char *characterName );
+/* A map entity is initialized in place. Pass NULL for console/script spawns. */
+gentity_t *G_SpawnBehaviorMonster( gentity_t *mob, const vec3_t origin, int enemyNum,
+                                  int startHealth, const char *characterName );
+qboolean Behavior_BindCharacter( gentity_t *ent, const char *name );
+void Q1_SettleMonsters( void );
+void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker );
 
 /* Per-monster behavior-state pool (mirrors the nav-state pool). A monster
  * acquires a slot (ent->behaviorState) when it starts thinking; it is returned

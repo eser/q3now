@@ -67,12 +67,10 @@ return {
         parts = { "body" },
         -- Empty: the .mdl's embedded skin renders; no manifest skin is applied.
         skins = {},
-        -- The soldier's collision hull (the human-ish default the spawn used before the
-        -- bbox became manifest-driven — carried here so every monster is sized uniformly
-        -- from its own manifest).
+        -- quakec_mg3 StartMonster applies MONSTER_SIZE_SMALL.
         bbox  = {
-            mins = { -15, -15, -24 },
-            maxs = {  15,  15,  32 },
+            mins = { -16, -16, -24 },
+            maxs = {  16,  16,  32 },
         },
     },
 }

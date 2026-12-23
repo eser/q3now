@@ -244,15 +244,48 @@ deleted, unlike a suspended item). MASK_SOLID (not MASK_PLAYERSOLID):
 the barrel rests on real world brushes, not player-clip volumes.
 =================
 */
+// Q1 hulls can touch both the floor and a wall at the authored origin.
+// Prefer the original XY, then try a one-unit seam correction. Only a
+// walker may climb up to a stair height and sweep down to a floor.
+static qboolean Q1_ClearSpawnHull( gentity_t *ent, vec3_t start, qboolean walker, int mask ) {
+	static const int offsets[][2] = {
+		{0,0}, {1,0}, {-1,0}, {0,1}, {0,-1}, {1,1}, {1,-1}, {-1,1}, {-1,-1}
+	};
+	trace_t tr;
+	for ( int z = walker ? 1 : 0; z <= ( walker ? 18 : 1 ); z++ ) {
+		for ( int i = 0; i < ARRAY_LEN( offsets ); i++ ) {
+			VectorCopy( ent->s.origin, start );
+			start[0] += offsets[i][0];
+			start[1] += offsets[i][1];
+			start[2] += z;
+			trap_Trace( &tr, start, ent->r.mins, ent->r.maxs, start, ent->s.number, mask );
+			if ( !tr.startsolid && !tr.allsolid ) return qtrue;
+		}
+	}
+	return qfalse;
+}
+
 static void Q1_DropToFloor( gentity_t *ent ) {
 	trace_t tr;
-	vec3_t  end;
+	vec3_t start, end;
+	const qboolean monster = ent->aiThink;
+	int mask = MASK_SOLID | ( monster ? CONTENTS_BODY : 0 );
 
-	VectorCopy( ent->s.origin, end );
-	end[2] -= 4096.0f;
-	trap_Trace( &tr, ent->s.origin, ent->r.mins, ent->r.maxs, end, ent->s.number, MASK_SOLID );
-	if ( tr.startsolid || tr.fraction >= 1.0f )
-		return;	// spawned in solid, or nothing below within 4096u — leave at authored origin
+	VectorCopy( ent->s.origin, start );
+	if ( monster ) {
+		if ( ent->flags & FL_Q1_FIXED ) return; // preserve authored wall and boss anchors
+		qboolean walker = ent->navMovement == NAVMOVE_GROUND;
+		if ( !Q1_ClearSpawnHull( ent, start, walker, mask ) ) return;
+		if ( !walker ) {
+			VectorCopy( start, ent->s.origin );
+			G_SetOrigin( ent, start );
+			return;
+		}
+	}
+	VectorCopy( start, end );
+	end[2] = ent->s.origin[2] - ( monster ? 255 : 4096 );
+	trap_Trace( &tr, start, ent->r.mins, ent->r.maxs, end, ent->s.number, mask );
+	if ( tr.startsolid || tr.allsolid || tr.fraction >= 1.0f ) return;
 
 	Com_Log( SEV_DEBUG, LOG_CH(ch_game), "%s: drop-to-floor %.1f units (onto entity %d)\n",
 	         ent->classname, ent->s.origin[2] - tr.endpos[2], (int)tr.entityNum );
@@ -704,8 +737,7 @@ adapter places any of the shipped monsters — it strips the prefix and hands th
 origin + facing to the same name-driven spawn the console/script paths use. No monster
 logic lives here: the character's model, hull, and attack all come from its manifest.
 
-The BSP placeholder entity is freed after — G_SpawnBehaviorMonster spawns a fresh
-behavior monster; the map entity was only carrying the origin/angle/classname.
+Keep the original entity so mover targets, ambush flags and facing survive.
 =================
 */
 // Q1 monster classname suffix -> our character directory, for the few whose Q1 name
@@ -727,8 +759,7 @@ static const char *Q1MonsterCharacter( const char *suffix ) {
 
 void SP_q1_monster( gentity_t *ent ) {
 	const char *name;
-	gentity_t  *mob;
-	int         health;
+	qboolean fixed;
 
 	/* "q1_monster_boss" -> "boss". Anything not so prefixed is not ours. */
 	if ( !ent->classname || Q_stricmpn( ent->classname, "q1_monster_", 11 ) != 0 ) {
@@ -749,20 +780,24 @@ void SP_q1_monster( gentity_t *ent ) {
 		return;
 	}
 
-	/* A mapper may set "health"; zero selects stats.health from the character manifest.
-	 * The boss is killed by the scripted shock, not by its
-	 * health pool, so its exact value is not load-bearing. */
-	health = ent->health;
+	// Chthon rises by script. Crucified and hanging zombies stay attached.
+	fixed = !Q_stricmp( name, "boss" ) ||
+	        ( !Q_stricmp( name, "zombie" ) && ( ent->spawnflags & ( 1 | 8388608 ) ) );
+	if ( !G_SpawnBehaviorMonster( ent, ent->s.origin, ENTITYNUM_NONE, ent->health, name ) ) return;
+	VectorCopy( ent->s.angles, ent->r.currentAngles );
+	ent->flags |= FL_Q1MONSTER;
+	if ( fixed ) ent->flags |= FL_Q1_FIXED;
+}
 
-	mob = G_SpawnBehaviorMonster( ent->s.origin, ENTITYNUM_NONE, health, 0, name );
-	if ( mob ) {
-		/* carry the map's facing onto the spawned monster */
-		VectorCopy( ent->s.angles, mob->s.angles );
-		VectorCopy( ent->s.angles, mob->r.currentAngles );
+// Run once after all map brushes have linked, regardless of BSP entity order.
+void Q1_SettleMonsters( void ) {
+	for ( int i = MAX_CLIENTS; i < level.num_entities; ++i ) {
+		gentity_t *ent = &g_entities[i];
+		if ( !ent->inuse || !ent->aiThink || !ent->behaviorState ||
+		     !( ent->flags & FL_Q1MONSTER ) ) continue;
+		Q1_DropToFloor( ent );
+		trap_LinkEntity( ent );
 	}
-
-	/* the placeholder has done its job — the real monster is a separate entity */
-	G_FreeEntity( ent );
 }
 
 // ── savegame callback registry — TIER 2 file-local sub-list ──────────────────

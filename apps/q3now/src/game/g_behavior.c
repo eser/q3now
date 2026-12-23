@@ -8,13 +8,7 @@ g_behavior.c -- non-client monster behavior tick (the decision layer).
 A monster is two stacked non-client systems: it DECIDES (this behavior layer)
 and it MOVES (the nav-follower movement layer in g_bot_nav.c). G_RunBehavior is
 the upper hook — dispatched each server frame from G_RunFrame when ent->aiThink
-is set. A later phase fills it with the actual decision logic (choose a goal,
-pick a mode); the goal it sets is then walked by the nav-follower below it.
-
-This is the inert shell: it only runs the entity's scheduled think, exactly as
-G_RunMover / G_RunNavFollower do, so a behaving entity's think fires on time.
-Nothing sets ent->aiThink yet, so this is dead code until the decision layer
-lands — the build is byte-identical with it present.
+is set.
 ===========================================================================
 */
 
@@ -38,6 +32,45 @@ LOG_DECLARE_CHANNEL( ch_botai, "botlib.ai" );   /* shared bot-nav telemetry stre
 static behaviorState_t behaviorPool[MAX_MONSTERS];
 static qboolean        behaviorPoolUsed[MAX_MONSTERS];
 
+// VM handles belong to this world only. Keep them outside serialized slots.
+// Key by entity so reset also works after a save load wipes g_entities.
+static int monsterCharacters[MAX_GENTITIES];
+static int q1SightEntity = ENTITYNUM_NONE;
+static int q1SightTime;
+
+static void Behavior_UnbindCharacter( int number )
+{
+	if ( q1SightEntity == number ) q1SightEntity = ENTITYNUM_NONE;
+	int handle = monsterCharacters[number];
+	if ( !handle ) return;
+	monsterCharacters[number] = 0;
+	trap_MonsterLuaUnbind( number );
+	trap_BotFreeCharacter( handle );
+}
+
+qboolean Behavior_BindCharacter( gentity_t *ent, const char *name )
+{
+	char path[MAX_QPATH + 32];
+	int number = ent->s.number;
+	behaviorState_t *bs = ent->behaviorState;
+	float skill = ( Com_Clamp( 1, 5, bs->difficultySkill ) - 1 ) / 4.0f;
+
+	Behavior_UnbindCharacter( number );
+	bs->luaDecide = qfalse;
+	Com_sprintf( path, sizeof( path ), "characters/%s/main.lua", name );
+	int handle = trap_BotLoadCharacter( path, skill );
+	// Bot API uses negative Lua handles, the monster API takes their magnitude.
+	int bound = handle < 0 ? trap_MonsterLuaBind( number, -handle ) : 0;
+	if ( !bound ) {
+		if ( handle ) trap_BotFreeCharacter( handle );
+		Com_Log( SEV_WARN, LOG_CH(ch_behavior), "monster %d: cannot bind '%s'\n", number, name );
+		return qfalse;
+	}
+	monsterCharacters[number] = handle;
+	bs->luaDecide = ( bound == 2 );
+	return qtrue;
+}
+
 /*
 =================
 Behavior_ResetPool — free every slot (called on map/game init)
@@ -45,6 +78,7 @@ Behavior_ResetPool — free every slot (called on map/game init)
 */
 void Behavior_ResetPool( void )
 {
+	for ( int i = 0; i < MAX_GENTITIES; i++ ) Behavior_UnbindCharacter( i );
 	memset( behaviorPool, 0, sizeof( behaviorPool ) );
 	memset( behaviorPoolUsed, 0, sizeof( behaviorPoolUsed ) );
 }
@@ -94,6 +128,7 @@ void Behavior_ReleaseState( gentity_t *ent )
 
 	ptrdiff_t idx = ent->behaviorState - behaviorPool;
 	if ( idx >= 0 && idx < MAX_MONSTERS ) {
+		Behavior_UnbindCharacter( ent->s.number );
 		behaviorPoolUsed[idx] = qfalse;
 	}
 	ent->behaviorState = NULL;
@@ -137,7 +172,19 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 		return 0;   // pool exhausted
 	}
 	memcpy( bs, in, sizeof( behaviorState_t ) );
-	bs->active = qtrue;   // the acquired slot is live regardless of the saved flag
+	bs->active = qtrue;
+	bs->luaDecide = qfalse;
+	if ( ent->aiThink && ent->s.modelindex2 > 0 && ent->s.modelindex2 < MAX_MODELS ) {
+		char tag[MAX_QPATH];
+		trap_GetConfigstring( CS_MODELS + ent->s.modelindex2, tag, sizeof( tag ) );
+		if ( !strncmp( tag, "characters/", 11 ) ) {
+			char *end = strchr( tag + 11, '/' );
+			if ( end && !strcmp( end, "/tag" ) ) {
+				*end = '\0';
+				if ( !Behavior_BindCharacter( ent, tag + 11 ) ) return 0;
+			}
+		}
+	}
 	return 1;
 }
 
@@ -264,8 +311,66 @@ static qboolean Behavior_CanSeeEnemy( gentity_t *ent, gentity_t *enemy )
 	if ( !enemy ) return qfalse;
 
 	VectorCopy( ent->r.currentOrigin, eye );
-	eye[2] += BEHAVIOR_EYE_HEIGHT;
+	eye[2] += ( ent->flags & FL_Q1MONSTER ) ? 25.0f : BEHAVIOR_EYE_HEIGHT;
 	return CanDamage( enemy, eye );
+}
+
+// quakec_mg3/ai.qc FindTarget and FoundTarget. A newly alerted monster
+// briefly becomes a visible cue for nearby monsters. Ambush ignores that
+// cue, but still allows direct sight and retaliation against a shooter.
+static qboolean Behavior_Q1Player( gentity_t *ent, gentity_t *player )
+{
+	return player && player->inuse && player->client && player->health > 0 &&
+	       player->client->sess.sessionTeam != TEAM_SPECTATOR &&
+	       !( player->flags & FL_NOTARGET ) && !G_SameSquad( ent, player );
+}
+
+static qboolean Behavior_Q1Visible( gentity_t *ent, gentity_t *other )
+{
+	vec3_t dir, forward;
+	VectorSubtract( other->r.currentOrigin, ent->r.currentOrigin, dir );
+	float distance = VectorNormalize( dir );
+	if ( distance >= 1000 ) return qfalse;
+	if ( distance >= 120 ) {
+		AngleVectors( ent->r.currentAngles, forward, NULL, NULL );
+		if ( DotProduct( forward, dir ) <= 0.3f ) return qfalse;
+	}
+	return Behavior_CanSeeEnemy( ent, other );
+}
+
+static void Behavior_Q1Wake( gentity_t *ent, gentity_t *player )
+{
+	ent->behaviorState->enemy = player->s.number;
+	q1SightEntity = ent->s.number;
+	q1SightTime = level.time;
+}
+
+void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker )
+{
+	if ( !( ent->flags & FL_Q1MONSTER ) || ( ent->flags & FL_Q1_FIXED ) ||
+	     !ent->aiThink || ent->behaviorState->scripted || Behavior_EnemyEnt( ent->behaviorState ) ) return;
+	if ( Behavior_Q1Player( ent, attacker ) ) Behavior_Q1Wake( ent, attacker );
+}
+
+static gentity_t *Behavior_Q1FindPlayer( gentity_t *ent )
+{
+	// Bit 2 is the alternate ambush flag for zombies (bit 1 is crucified).
+	if ( !( ent->spawnflags & 3 ) && q1SightEntity != ENTITYNUM_NONE &&
+	     level.time - q1SightTime <= 100 ) {
+		gentity_t *source = &g_entities[q1SightEntity];
+		if ( source != ent && source->aiThink && source->behaviorState &&
+		     ( !source->squad || !ent->squad || G_SameSquad( source, ent ) ) ) {
+			gentity_t *player = Behavior_EnemyEnt( source->behaviorState );
+			if ( Behavior_Q1Player( ent, player ) && Behavior_Q1Visible( ent, source ) ) return player;
+		}
+	}
+	for ( int i = 0; i < level.maxclients; i++ ) {
+		gentity_t *player = &g_entities[i];
+		if ( !Behavior_Q1Player( ent, player ) || ( player->flags & FL_CLOAK ) ||
+		     player->client->ps.powerups[PW_INVIS] > level.time ) continue;
+		if ( Behavior_Q1Visible( ent, player ) ) return player;
+	}
+	return NULL;
 }
 
 /*
@@ -741,6 +846,17 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	qboolean   sightRecent, heardRecent;
 
 	enemy = Behavior_EnemyEnt( bs );
+	if ( !enemy && ( ent->flags & FL_Q1MONSTER ) ) {
+		bs->enemy = ENTITYNUM_NONE;
+		if ( !( ent->flags & FL_Q1_FIXED ) ) enemy = Behavior_Q1FindPlayer( ent );
+		if ( !enemy ) {
+			// Map sentries wait at their authored post instead of wandering.
+			if ( ent->navFollower ) Behavior_StopNav( ent );
+			Behavior_Transition( ent, bs, BSTATE_IDLE, "waiting" );
+			return;
+		}
+		Behavior_Q1Wake( ent, enemy );
+	}
 
 	/* No valid enemy at all → relax and patrol (the top of the awareness axis).
 	 * A wandering RELAXED monster still re-acquires when a target is assigned. */
@@ -825,7 +941,8 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	}
 
 	/* Rule 1 — low health outranks everything: take cover. */
-	if ( ent->health <= BEHAVIOR_LOWHEALTH && bs->state != BSTATE_TAKECOVER ) {
+	// The generic cover threshold exceeds a healthy dog’s entire HP pool.
+	if ( !( ent->flags & FL_Q1MONSTER ) && ent->health <= BEHAVIOR_LOWHEALTH && bs->state != BSTATE_TAKECOVER ) {
 		/* cover point = a spot COVER_DIST away from the enemy, behind us. */
 		VectorSubtract( ent->r.currentOrigin, enemy->r.currentOrigin, dir );
 		dir[2] = 0.0f;
@@ -967,6 +1084,7 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 	Script_FireEvent( self, "death", NULL );
 	G_RunScriptDispatcher( self );
 
+	Behavior_UnbindCharacter( self->s.number );
 	self->aiThink    = qfalse;
 	self->takedamage = qfalse;
 	Behavior_StopNav( self );
