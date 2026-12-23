@@ -136,8 +136,12 @@ typedef struct behaviorState_s {
 	wired_emotions_t emotions;
 	wired_reaction_t reaction;
 	wired_commitment_t commitment;
+	// BHV6. Zero means an unresolved map target or no active pain chain.
+	int patrolCorner, patrolResume;
+	int painChain, painFrame;
 } behaviorState_t;
 
+#define WIRED_COMMITMENT_BEHAVIOR_BYTES offsetof( behaviorState_t, patrolCorner )
 #define WIRED_REACTION_BEHAVIOR_BYTES offsetof( behaviorState_t, commitment )
 #define WIRED_EMOTION_BEHAVIOR_BYTES offsetof( behaviorState_t, reaction )
 #define WIRED_PERSONALITY_BEHAVIOR_BYTES offsetof( behaviorState_t, emotions )

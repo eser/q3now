@@ -1456,7 +1456,10 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 	// A scripted monster that survived a hit fires its `pain` event (selects the
 	// pain block; the dispatcher runs it next frame). No-op for anything else.
 	if ( targ->behaviorState ) {
-		if ( take > 0 ) Behavior_Q1DamageAlert( targ, attacker, dir );
+		if ( take > 0 ) {
+			Behavior_Q1DamageAlert( targ, attacker, dir );
+			Behavior_Q1Pain( targ, take );
+		}
 		Script_FireEvent( targ, "pain", NULL );
 	}
 #endif

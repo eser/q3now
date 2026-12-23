@@ -191,6 +191,7 @@ static cvarTable_t		gameCvarTable[] = {
 	// after the entity lump spawned: a fresh process then read 0 at spawn, so every
 	// map-placed monster got difficultySkill 1.  Same name, default and flags.
 	{ NULL, "g_skill", "3", 0, 0, qfalse },
+	{ NULL, "g_suppressMonsters", "0", CVAR_CHEAT | CVAR_LATCH, 0, qfalse },
 
 	{ &g_maxclients, "sv_maxclients", "8", CVAR_SERVERINFO | CVAR_LATCH | CVAR_ARCHIVE, 0, qfalse  },
 	{ &g_maxGameClients, "g_maxGameClients", "0", CVAR_SERVERINFO | CVAR_LATCH | CVAR_ARCHIVE, 0, qfalse  },

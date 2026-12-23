@@ -36,6 +36,11 @@ static void wired_update_reaction( gentity_t *ent ) {
 	qboolean critical = bs->commitment.criticalHit && ent->s.pos.trType != TR_GRAVITY &&
 	                    4LL * ent->health <= Q1_Walker( ent )->maxHealth;
 	bs->commitment.criticalHit = 0;
+	if ( critical && bs->painChain ) {
+		if ( bs->painFrame && ent->s.pos.trType == TR_LINEAR_STOP )
+			G_SetOrigin( ent, ent->r.currentOrigin );
+		bs->painChain = bs->painFrame = 0;
+	}
 	if ( !critical && !r->mode && !r->latched && (level.time < bs->nextThink ||
 	     (!bs->emotions.fear && !bs->emotions.anger)) ) return;
 	int discipline = wired_trait( bs, WI_DISCIPLINE );

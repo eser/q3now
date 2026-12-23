@@ -12,8 +12,8 @@
 //
 // Grounding: the field selection follows the savegame surface map (Map-2). The
 // EXCLUDED classes (deliberately absent from the SAVE tables):
-//   - `r` (entityShared_t): linked/absmin/currentOrigin are re-derived by
-//     trap_LinkEntity + trajectory eval on load — never saved.
+//   - `r` (entityShared_t): ENT2 preserves collision inputs separately before
+//     trap_LinkEntity rebuilds the spatial index on load.
 //   - The 7 gentity func-pointers as ADDRESSES: they are listed with SG_FUNCTION
 //     so the serializer stores the callback's registered NAME (Phase-2 registry),
 //     NOT an address — this is the func-ptr DROP (replaces RealRTCW funcList[]).

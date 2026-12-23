@@ -40,6 +40,7 @@ static byte sg_worldPayload[SG_WORLD_PAYLOAD_BYTES];
 
 // Section tags — a light structural frame so the read can sanity-check ordering.
 // (The header/magic is the file-level guard from Phase-3; these bound the walks.)
+#define SG_SEC_LINKED_ENTITIES 0x454E5432u // ENT2: collision state and actor modes
 #define SG_SEC_ENTITIES  0x454E5453u  // 'ENTS'
 #define SG_SEC_CLIENTS   0x434C4E54u  // 'CLNT'
 #define SG_SEC_LEVEL     0x4C564C20u  // 'LVL '
@@ -48,6 +49,7 @@ static byte sg_worldPayload[SG_WORLD_PAYLOAD_BYTES];
 #define SG_SEC_BEHAVIOR_V3 0x42485633u // 'BHV3' adds emotions
 #define SG_SEC_BEHAVIOR_V4 0x42485634u // 'BHV4' adds interrupted orders
 #define SG_SEC_BEHAVIOR_V5 0x42485635u // BHV5 adds goal commitment
+#define SG_SEC_BEHAVIOR_V6 0x42485636u // BHV6 adds patrol and pain cursors
 #define SG_SEC_END       0x454E4420u  // 'END '
 
 static size_t wired_behavior_bytes( sgStream_t *s ) {
@@ -59,11 +61,12 @@ static size_t wired_behavior_bytes( sgStream_t *s ) {
 	if ( tag == SG_SEC_BEHAVIOR_V2 ) return WIRED_PERSONALITY_BEHAVIOR_BYTES;
 	if ( tag == SG_SEC_BEHAVIOR_V3 ) return WIRED_EMOTION_BEHAVIOR_BYTES;
 	if ( tag == SG_SEC_BEHAVIOR_V4 ) return WIRED_REACTION_BEHAVIOR_BYTES;
-	return tag == SG_SEC_BEHAVIOR_V5 ? Behavior_SlotSize() : 0;
+	if ( tag == SG_SEC_BEHAVIOR_V5 ) return WIRED_COMMITMENT_BEHAVIOR_BYTES;
+	return tag == SG_SEC_BEHAVIOR_V6 ? Behavior_SlotSize() : 0;
 #else
 	// Only an empty list is accepted without monster AI.
 	return tag == SG_SEC_BEHAVIOR || tag == SG_SEC_BEHAVIOR_V2 || tag == SG_SEC_BEHAVIOR_V3 ||
-	       tag == SG_SEC_BEHAVIOR_V4 || tag == SG_SEC_BEHAVIOR_V5;
+	       tag == SG_SEC_BEHAVIOR_V4 || tag == SG_SEC_BEHAVIOR_V5 || tag == SG_SEC_BEHAVIOR_V6;
 #endif
 }
 
@@ -93,12 +96,35 @@ static int SG_ExpectTag( sgStream_t *s, uint32_t want ) {
 	return ( !s->overflow && got == want );
 }
 
-// Campaign saves are restored into a freshly spawned map. LinkEntity rebuilds
+// World saves must restore collision before relinking. LinkEntity rebuilds
 // spatial indices, but needs the original bounds, contents and mover origin.
 // Skip the unused entityState prefix of entityShared_t.
 #define WIRED_CAMPAIGN_TAG 0x43504731u // CPG1
 #define WIRED_LINK_OFFSET offsetof( entityShared_t, linked )
 #define WIRED_LINK_BYTES ( sizeof( entityShared_t ) - WIRED_LINK_OFFSET )
+
+// Original ENTS records carried link state only in campaign saves.
+// Validation and live loading must consume exactly the same extension.
+static int wired_read_link( sgStream_t *s, gentity_t *ent, qboolean extended ) {
+	SG_StreamReadRaw( s, &ent->r.linked, WIRED_LINK_BYTES );
+	if ( s->overflow || (unsigned)ent->r.linked > 1 ) return 0;
+	for ( int axis = 0; axis < 3; ++axis ) {
+		if ( !isfinite(ent->r.currentOrigin[axis]) || !isfinite(ent->r.currentAngles[axis]) ||
+		     !isfinite(ent->r.mins[axis]) || !isfinite(ent->r.maxs[axis]) ) return 0;
+	}
+#if FEAT_MONSTER_AI
+	if ( extended && ent->aiThink ) {
+		ent->squad = SG_StreamReadI32( s );
+		ent->attackMode = SG_StreamReadI32( s );
+		if ( (unsigned)ent->attackMode > ATTACK_RANGED ) return 0;
+#if FEAT_RECAST_NAVMESH
+		ent->navMovement = SG_StreamReadI32( s );
+		if ( (unsigned)ent->navMovement > NAVMOVE_SWIM ) return 0;
+#endif
+	}
+#endif
+	return !s->overflow;
+}
 
 // ── WRITE: serialize the live world into the payload buffer ──────────────────
 // Returns the payload byte count, or (size_t)-1 on overflow.
@@ -118,7 +144,7 @@ static size_t SG_WriteWorld( byte *payload, size_t cap, qboolean campaign ) {
 		SG_PutTag( &s, WIRED_CAMPAIGN_TAG );
 		SG_StreamWriteI32( &s, trap_Cvar_VariableIntegerValue( "sv_mapChecksum" ) );
 	}
-	SG_PutTag( &s, SG_SEC_ENTITIES );
+	SG_PutTag( &s, SG_SEC_LINKED_ENTITIES );
 	for ( i = 0; i < level.num_entities; i++ ) {
 		gentity_t *ent = &g_entities[i];
 		if ( !ent->inuse ) {
@@ -126,7 +152,16 @@ static size_t SG_WriteWorld( byte *payload, size_t cap, qboolean campaign ) {
 		}
 		SG_StreamWriteI32( &s, i );                       // the entity's own index
 		SG_WriteFields( gentityFields, ent, &bases, &s );
-		if ( campaign ) SG_StreamWriteRaw( &s, &ent->r.linked, WIRED_LINK_BYTES );
+		SG_StreamWriteRaw( &s, &ent->r.linked, WIRED_LINK_BYTES );
+#if FEAT_MONSTER_AI
+		if ( ent->aiThink ) {
+			SG_StreamWriteI32( &s, ent->squad );
+			SG_StreamWriteI32( &s, ent->attackMode );
+#if FEAT_RECAST_NAVMESH
+			SG_StreamWriteI32( &s, ent->navMovement );
+#endif
+		}
+#endif
 	}
 	SG_StreamWriteI32( &s, SG_ENT_LIST_END );
 
@@ -144,7 +179,7 @@ static size_t SG_WriteWorld( byte *payload, size_t cap, qboolean campaign ) {
 	// behaviorState is pure data (serialized verbatim); the slot<->entity link is
 	// rebuilt on load by re-acquiring. navState is NOT saved (rebuilt from navGoal
 	// in Phase-6). List ends at -1.
-	SG_PutTag( &s, SG_SEC_BEHAVIOR_V5 );
+	SG_PutTag( &s, SG_SEC_BEHAVIOR_V6 );
 #if FEAT_MONSTER_AI
 	{
 		byte   slot[sizeof( behaviorState_t )];
@@ -195,9 +230,10 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	SG_FillBases( &bases );
 
 	// ── entities ──
-	if ( !SG_ExpectTag( &s, SG_SEC_ENTITIES ) ) {
-		return 0;
-	}
+	uint32_t entities = 0;
+	SG_StreamReadRaw( &s, &entities, sizeof(entities) );
+	qboolean extended = entities == SG_SEC_LINKED_ENTITIES;
+	if ( !extended && entities != SG_SEC_ENTITIES ) return 0;
 	for ( ;; ) {
 		int idx = SG_StreamReadI32( &s );
 		if ( s.overflow ) {
@@ -213,9 +249,9 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 		lastEntity = idx;
 		memset( &scratchEnt, 0, sizeof( scratchEnt ) );
 		if ( !SG_ReadFields( gentityFields, &scratchEnt, &bases, &s, NULL ) ) return 0;
-		if ( campaign ) {
+		if ( campaign || extended ) {
 			if ( scratchEnt.s.number != idx || !scratchEnt.inuse ) return 0;
-			SG_StreamReadRaw( &s, &scratchEnt.r.linked, WIRED_LINK_BYTES );
+			if ( !wired_read_link( &s, &scratchEnt, extended ) ) return 0;
 		}
 	}
 
@@ -264,6 +300,11 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 			if ( ++count > MAX_MONSTERS ) return 0;
 			SG_StreamReadRaw( &s, &slot, slotSz );
 			if ( !s.overflow && slotSz == sizeof(slot) ) {
+				if ( slot.patrolCorner < -1 || slot.patrolCorner >= MAX_GENTITIES ||
+				     slot.painChain < 0 || slot.painChain > 3 ||
+				     slot.painFrame < 0 || slot.painFrame > 512 ) return 0;
+			}
+			if ( !s.overflow && slotSz >= WIRED_COMMITMENT_BEHAVIOR_BYTES ) {
 				const wired_commitment_t *c = &slot.commitment;
 				if ( c->determination > WI_LOCKED || c->goal > WI_GOAL_COUNT || c->visible > 1 ||
 				     c->criticalHit > 1 || c->since < 0 || c->since > scratchLevel.time ||
@@ -367,9 +408,10 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 #endif
 
 	// ── Phase-A: entities into their fixed-base slots ──
-	if ( !SG_ExpectTag( &s, SG_SEC_ENTITIES ) ) {
-		return 0;
-	}
+	uint32_t entities = 0;
+	SG_StreamReadRaw( &s, &entities, sizeof(entities) );
+	qboolean extended = entities == SG_SEC_LINKED_ENTITIES;
+	if ( !extended && entities != SG_SEC_ENTITIES ) return 0;
 	for ( ;; ) {
 		int idx = SG_StreamReadI32( &s );
 		if ( s.overflow ) {
@@ -385,7 +427,7 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 		if ( !SG_ReadFields( gentityFields, &g_entities[idx], &bases, &s, G_NewString ) ) {
 			return 0;
 		}
-		if ( campaign ) SG_StreamReadRaw( &s, &g_entities[idx].r.linked, WIRED_LINK_BYTES );
+		if ( (campaign || extended) && !wired_read_link( &s, &g_entities[idx], extended ) ) return 0;
 		loadedEnts[numLoadedEnts++] = idx;
 	}
 
@@ -458,7 +500,7 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	for ( i = 0; i < numLoadedEnts; i++ ) {
 		gentity_t *ent = &g_entities[loadedEnts[i]];
 		wired_renew_identity( loadedEnts[i] );
-		if ( ent->inuse && ( !campaign || ent->r.linked ) ) {
+		if ( ent->inuse && ( (!campaign && !extended) || ent->r.linked ) ) {
 			ent->r.linked = qfalse;
 			trap_LinkEntity( ent );
 		}

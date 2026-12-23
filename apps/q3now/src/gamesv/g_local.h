@@ -312,7 +312,7 @@ struct gentity_s {
 
 	// How this monster attacks (from the character manifest's `attack`). ATTACK_MELEE
 	// (0, memset-zero-safe) = the unchanged forward-swing path; ATTACK_RANGED fires a
-	// projectile aimed in 3D. Set once at spawn. Game-private, never serialized.
+	// projectile aimed in 3D. Restored with ENT2 actor state.
 	attackMode_t	attackMode;
 
 	// Behavior-FSM state for a non-client monster (the decision layer's per-
@@ -1582,6 +1582,7 @@ qboolean Behavior_BindCharacter( gentity_t *ent, const char *name );
 void Q1_SettleMonsters( void );
 void wired_shot_begin( gentity_t *shooter );
 void wired_shot_end( void );
+void Behavior_Q1Pain( gentity_t *ent, int damage );
 void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t dir );
 
 /* Per-monster behavior-state pool (mirrors the nav-state pool). A monster

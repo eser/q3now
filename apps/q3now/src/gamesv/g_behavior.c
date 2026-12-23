@@ -235,7 +235,8 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 {
 	behaviorState_t *bs;
 
-	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_REACTION_BEHAVIOR_BYTES &&
+	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_COMMITMENT_BEHAVIOR_BYTES &&
+	               slotBytes != WIRED_REACTION_BEHAVIOR_BYTES &&
 	               slotBytes != WIRED_EMOTION_BEHAVIOR_BYTES &&
 	               slotBytes != WIRED_PERSONALITY_BEHAVIOR_BYTES &&
 	               slotBytes != WIRED_LEGACY_BEHAVIOR_BYTES) ) {
@@ -274,8 +275,11 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 	if ( slotBytes >= WIRED_REACTION_BEHAVIOR_BYTES )
 		memcpy( &bs->reaction, (const byte *)in + WIRED_EMOTION_BEHAVIOR_BYTES, sizeof(bs->reaction) );
 	bs->commitment = wired_new_order( WI_BALANCED );
-	if ( slotBytes == sizeof(*bs) )
+	if ( slotBytes >= WIRED_COMMITMENT_BEHAVIOR_BYTES )
 		memcpy( &bs->commitment, (const byte *)in + WIRED_REACTION_BEHAVIOR_BYTES, sizeof(bs->commitment) );
+	if ( slotBytes == sizeof(*bs) )
+		memcpy( (byte *)bs + WIRED_COMMITMENT_BEHAVIOR_BYTES, (const byte *)in + WIRED_COMMITMENT_BEHAVIOR_BYTES,
+		        sizeof(*bs) - WIRED_COMMITMENT_BEHAVIOR_BYTES );
 	Q1_RestoreAttack( ent );
 #if FEAT_RECAST_NAVMESH
 	// Revalidate transient positions against the restored world before use.
@@ -881,6 +885,7 @@ static void wired_record_sight( gentity_t *ent, gentity_t *enemy ) {
 }
 
 #include "g_q1_attack.inc"
+#include "g_q1_idle.inc"
 #include "g_retreat.inc"
 #include "g_ambush.inc"
 #include "g_reaction.inc"
@@ -1108,9 +1113,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs, qboolean canSt
 		bs->enemy = ENTITYNUM_NONE;
 		if ( !( ent->flags & FL_Q1_FIXED ) ) enemy = Behavior_Q1FindPlayer( ent );
 		if ( !enemy ) {
-			// Map sentries wait at their authored post instead of wandering.
-			if ( ent->navFollower ) Behavior_StopNav( ent );
-			Behavior_Transition( ent, bs, BSTATE_IDLE, "waiting" );
+			Q1_Patrol( ent, bs );
 			return;
 		}
 		bs->enemy = enemy->s.number;
@@ -1444,7 +1447,7 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 	switch ( bs->state ) {
 	case BSTATE_IDLE:
 	case BSTATE_RELAXED:
-		code = MANIM_STAND;
+		code = (ent->flags & FL_Q1MONSTER) && ent->navFollower ? MANIM_WALK : MANIM_STAND;
 		break;
 	case BSTATE_AMBUSH:
 		code = MANIM_STAND;
@@ -1545,7 +1548,11 @@ static void wired_run_behavior( gentity_t *ent )
 			return;
 		}
 	}
-	if ( walker && ( ent->navFollower || bs->action.kind ) ) Q1_PlayStep( ent );
+	if ( walker && ( ent->navFollower || bs->action.kind || bs->painChain ) ) Q1_PlayStep( ent );
+	if ( mapWalker && Q1_PainFrame( ent, bs ) ) {
+		G_RunThink( ent );
+		return;
+	}
 
 	/* ── DECIDE (throttled) ─────────────────────────────────────────────── */
 	/* Scripted monsters run their dispatcher every frame. Autonomous Q1
@@ -1606,6 +1613,8 @@ static void wired_run_behavior( gentity_t *ent )
 	// Publish the intent first. Ground steps with an authored gait also
 	// publish the exact frame pair for the client to interpolate.
 	Behavior_UpdateAnim( ent, bs );
+	if ( walker && !ent->navFollower && (ent->s.legsAnim & ~ANIM_TOGGLEBIT) == MANIM_STAND )
+		Q1_StandFrame( ent );
 
 	/* ── ACT (every frame) ──────────────────────────────────────────────── */
 	enemy = Behavior_EnemyEnt( bs );

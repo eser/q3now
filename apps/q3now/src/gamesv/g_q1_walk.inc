@@ -12,7 +12,10 @@ typedef struct {
 } q1Gait_t;
 
 typedef struct {
-	q1Gait_t walk, run;
+	q1Gait_t walk, run, pain;
+	char character[MAX_QPATH];
+	int standFirst, standCount, cachedPain;
+	qboolean soldier;
 	qboolean pathfind;
 	float directRange;
 	int maxHealth;
@@ -43,6 +46,12 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 		Com_sprintf( field, sizeof(field), "chains.%s.%d.distance", chain, i + 1 );
 		if ( !Q1_WalkField( name, field, value ) ) return;
 		gait->distance[i] = atof( value );
+		if ( !strncmp( chain, "pain", 4 ) && gait->distance[i] ) {
+			Com_sprintf( field, sizeof(field), "chains.%s.%d.ai", chain, i + 1 );
+			if ( !Q1_WalkField( name, field, value ) ) return;
+			if ( !strcmp( value, "pain" ) ) gait->distance[i] *= -1;
+			else if ( strcmp( value, "painforward" ) ) gait->distance[i] = 0;
+		}
 	}
 	gait->count = count;
 }
@@ -51,6 +60,14 @@ static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
 	q1Walk_t *w = Q1_Walker( ent );
 	char value[32];
 	memset( w, 0, sizeof(*w) );
+	if ( Q1_WalkField( name, "chains.stand.first", value ) ) {
+		w->standFirst = atoi( value );
+		if ( Q1_WalkField( name, "chains.stand.count", value ) ) w->standCount = atoi( value );
+	}
+	Q_strncpyz( w->character, name, sizeof(w->character) );
+	Q1_LoadGait( &w->pain, name, "pain" );
+	w->cachedPain = 1;
+	w->soldier = !strcmp( name, "soldier" );
 	Q1_LoadGait( &w->walk, name, "walk" );
 	Q1_LoadGait( &w->run, name, "run" );
 	w->maxHealth = Q1_WalkField( name, "stats.health", value ) ? atoi( value ) : 0;

@@ -254,12 +254,12 @@ qboolean CG_MonsterAnimation( centity_t *cent, int *frame, int *oldFrame, float 
 		code = MANIM_STAND;
 	}
 
-	// Q1 attack frames have their own clock, independent of charge and leap trajectories.
+	// Q1 attack, idle and pain frames have a clock independent of movement.
 	// time2 is previous frame + 1, so zero keeps legacy/local animation.
 	const entityState_t *es = &cent->currentState;
-	if ( es->time2 > 0 && ( code == MANIM_ATTACK ||
+	if ( es->time2 > 0 && ( code == MANIM_ATTACK || code == MANIM_STAND || code == MANIM_PAIN ||
 	     ( (code == MANIM_RUN || code == MANIM_WALK) && es->pos.trDuration == 100 ) ) ) {
-		int start = code == MANIM_ATTACK ? es->time : es->pos.trTime;
+		int start = code == MANIM_RUN || code == MANIM_WALK ? es->pos.trTime : es->time;
 		*frame = es->frame;
 		*oldFrame = es->time2 - 1;
 		*backLerp = 1.0f - Com_Clamp( 0, 1, (cg.time - start) / 100.0f );
@@ -385,7 +385,7 @@ static int wired_body_pose( const wired_body_clip_t *clip, int frame ) {
 qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int *frame, int *old, float *back ) {
 	const entityState_t *es = &cent->currentState;
 	int code = es->legsAnim & ~ANIM_TOGGLEBIT;
-	qboolean timed = es->time2 > 0 && (code == MANIM_ATTACK ||
+	qboolean timed = es->time2 > 0 && (code == MANIM_ATTACK || code == MANIM_STAND || code == MANIM_PAIN ||
 	                 ((code == MANIM_RUN || code == MANIM_WALK) && es->pos.trDuration == 100));
 	const wired_body_clip_t *local = NULL, *idle = NULL;
 	if ( !body->count ) return qfalse;
@@ -408,7 +408,7 @@ qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int 
 			return qtrue;
 		}
 		int prev = es->time2 - 1;
-		int start = code == MANIM_ATTACK ? es->time : es->pos.trTime;
+		int start = code == MANIM_RUN || code == MANIM_WALK ? es->pos.trTime : es->time;
 		*frame = wired_body_pose( clip, es->frame );
 		*old = prev >= clip->first && prev < clip->first + clip->count ? wired_body_pose( clip, prev ) : *frame;
 		*back = 1.0f - Com_Clamp( 0, 1, (cg.time - start) / 100.0f );
