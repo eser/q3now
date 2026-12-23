@@ -205,9 +205,8 @@ endef
 # install_app_skeleton — installs the launcher binary into Q3DIR.  macOS
 # rsyncs the engine .app skeleton (Contents/Info.plist, Resources/, etc.)
 # and overlays the launcher binary, rewriting CFBundleExecutable so
-# double-click runs the launcher.  Windows copies the launcher .exe into
-# Q3DIR.  Linux is a no-op — Q3DIR-installed launcher isn't part of the
-# Linux flow; users run distros/q3now/launcher/build/bin/q3now-launcher directly.
+# double-click runs the launcher. Linux and Windows launch the staged
+# executable next to Wired in Q3DIR.
 ifeq ($(UNAME_S),Darwin)
 define install_app_skeleton
 	@echo "==> Installing .app skeleton to $(Q3DIR) ..."
@@ -261,16 +260,14 @@ define install_app_skeleton
 	    "$(Q3DIR)/Contents/Info.plist"; \
 	fi
 endef
-else ifdef IS_WINDOWS
-define install_app_skeleton
-	@mkdir -p "$(Q3DIR)"
-	@test -f "$(LAUNCHER_BIN)" && \
-	  cp "$(LAUNCHER_BIN)" "$(Q3DIR)/q3now-launcher.exe" || \
-	  echo "  NOTE: launcher not built (run make create-q3now-launcher)"
-endef
 else
 define install_app_skeleton
-	@true
+	@mkdir -p "$(Q3DIR)"
+	@if test -f "$(LAUNCHER_BIN)"; then \
+	  cp "$(LAUNCHER_BIN)" "$(Q3DIR)/q3now-launcher$(EXEEXT)"; \
+	else \
+	  echo "  NOTE: launcher not built (run make create-q3now-launcher)"; \
+	fi
 endef
 endif
 

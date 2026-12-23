@@ -41,6 +41,15 @@ done
 make -n run-q3now-launcher >"$tmp/launcher"
 grep -Fq 'wails build' "$tmp/launcher"
 
+# The non-bundle launch command must execute the copy staged next to Wired.
+for platform in Linux MINGW64_NT; do
+    exe=q3now-launcher
+    if [[ $platform == MINGW* ]]; then exe+=.exe; fi
+    make -n run-q3now-launcher UNAME_S="$platform" UNAME_M=x86_64 Q3DIR="$tmp/stage" >"$tmp/run"
+    grep -Fq "cp \"distros/q3now/launcher/build/bin/$exe\" \"$tmp/stage/$exe\"" "$tmp/run"
+    grep -Fxq "\"$tmp/stage/$exe\"" "$tmp/run"
+done
+
 check_forwarding() {
     local kind=$1 id=$2 action
     shift 2
