@@ -139,7 +139,7 @@ def main():
                 probe = args + ["+map", name, "+wait", "20", "+monsterprobe", "attacks", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, errors="replace", timeout=60, check=True)
-                for label in ("monster shotgun and refire", "monster bite and leap"):
+                for label in ("monster shotgun and refire", "monster bite and leap", "monster clip events"):
                     assert f"PASS {label}" in result.stdout, result.stdout[-2400:]
                     print(f"PASS {label}")
                 probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20",

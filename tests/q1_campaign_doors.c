@@ -36,6 +36,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_monster_leap.inc"
 #include "q1_agent_orders.inc"
 #include "q1_blackboard.inc"
+#include "q1_clip_events.inc"
 #include "q1_tactics.inc"
 #include "q1_retreat.inc"
 #include "q1_squad.inc"
@@ -79,6 +80,7 @@ qboolean ConsoleCommand(void) {
 		trap_Argv(1, cmd, sizeof(cmd));
 		if (!strcmp(cmd, "attacks")) {
 			wired_test_monster_attacks();
+			wired_test_clip_events();
 		} else if (!strcmp(cmd, "leapsave")) {
 			wired_test_leap_save();
 		} else if (!strcmp(cmd, "reaction")) {

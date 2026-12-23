@@ -6215,6 +6215,15 @@ SET_TESTS_PROPERTIES(mdl_anim PROPERTIES
 )
 WIRED_CONFIGURE_HOST_TEST(mdl_anim_test mdl_anim)
 
+ADD_EXECUTABLE(monster_clip_test tests/monster_clip_test.c)
+TARGET_INCLUDE_DIRECTORIES(monster_clip_test PRIVATE src/engine src/engine/qcommon
+	src/engine/render/frontend apps/q3now/src/gamecl apps/q3now/src/gamesv)
+ADD_TEST(NAME monster_clips COMMAND monster_clip_test)
+SET_TESTS_PROPERTIES(monster_clips PROPERTIES
+	LABELS "host-only;subsystem;owner.q3now-cgame;failure.contract;feature.always"
+	TIMEOUT 30)
+WIRED_CONFIGURE_HOST_TEST(monster_clip_test monster_clips)
+
 # Browser getinfo/infoResponse ingress contract. Compiles the exact production
 # parser as a dependency-free host leaf and drives malicious numeric/text rows
 # that previously reached the server-list cache through atoi/truncation.

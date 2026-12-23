@@ -45,6 +45,9 @@ local function resolve(spec)
 end
 local spec = wired.load("characters/dog/main")
 local profile, snapshot = resolve(spec)
+assert(profile.clips[4].first == 0 and profile.clips[4].marker == 4)
+assert(profile.clips[5].first == 60 and profile.clips[5].marker == 2)
+assert(profile.clips[5].pose == 2 and profile.clips[5].fallback == "attack")
 assert(snapshot["stats.speed"] == "123" and snapshot["stats.health"] == "25")
 assert(#profile.model.parts == 1 and #arch.model.parts == 2 and base.stats.health == 100)
 profile.stats.health = 999
@@ -68,6 +71,11 @@ for _, mutate in ipairs({
     function(t) t.personality.variation = 101 end,
     function(t) t.personality.loyalty = 0.5 end,
     function(t) t.personality.stability = "50" end,
+    function(t) t.clips[4].marker = "fire" end,
+    function(t) t.clips[4].chain = "missing" end,
+    function(t) t.clips[4].pose = 0 end,
+    function(t) t.clips[4].fallback = nil end,
+    function(t) t.model.extension = "../mdl" end,
     function(t) t.stats.health = 0 end,
     function(t) t.combat_style = "unknown" end,
     function(t) t.allow_pathfind = 1 end,
