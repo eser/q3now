@@ -3,9 +3,9 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // ioquake3 PNG decoder
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "tr_public.h"
-#include "../../qcommon/puff.h"
+#include "../../../src/engine/qcommon/puff.h"
 #include "r_log.h"                       // rilog-channel-mechanism Turn B — renderer.assets
 
 R_LOG_DECLARE_CHANNEL( rch_assets, "renderer.assets" );

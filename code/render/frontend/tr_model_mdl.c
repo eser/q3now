@@ -15,8 +15,8 @@ MDL format reference: FTEQW engine/client/modelgen.h (ALIAS_VERSION 6).
 
 #include <math.h>
 
-#include "../../qcommon/q_shared.h"
-#include "../../qcommon/qfiles.h"
+#include "../../../src/engine/qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/qfiles.h"
 #include "tr_public.h"
 #include "tr_model_mdl.h"
 #include "r_q1_texture.h"

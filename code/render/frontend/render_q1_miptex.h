@@ -10,7 +10,7 @@
  * RenderQ1Miptex_DecodeImage. The same reference is produced at cook time and at runtime by RenderQ1Miptex_MaterialImage, so the
  * cooked texture key and the resident texture key agree. This module is pure: no renderer globals, no allocation of its own. */
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "tr_public.h"
 
 #ifdef __cplusplus

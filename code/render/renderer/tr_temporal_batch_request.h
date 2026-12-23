@@ -4,7 +4,7 @@
 #ifndef WIRED_TR_TEMPORAL_BATCH_REQUEST_H
 #define WIRED_TR_TEMPORAL_BATCH_REQUEST_H
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 
 #include <stdint.h>
 

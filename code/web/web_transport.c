@@ -8,7 +8,7 @@
  * socket path. A later WebTransport adapter can replace these operations
  * without changing qcommon or client ownership.
  */
-#include "../qcommon/wired/net/wn_local.h"
+#include "../../src/engine/qcommon/wired/net/wn_local.h"
 
 #include <string.h>
 

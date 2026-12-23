@@ -24,6 +24,7 @@ endforeach()
 
 file(GLOB_RECURSE SOURCES
 	"${ROOT}/code/*.c" "${ROOT}/code/*.h" "${ROOT}/code/*.mm" "${ROOT}/code/*.m" "${ROOT}/code/*.cpp" "${ROOT}/code/*.mjs"
+	"${ROOT}/src/engine/*.c" "${ROOT}/src/engine/*.h" "${ROOT}/src/engine/*.mm" "${ROOT}/src/engine/*.m" "${ROOT}/src/engine/*.cpp" "${ROOT}/src/engine/*.mjs"
 	"${ROOT}/apps/q3now/src/*.c" "${ROOT}/apps/q3now/src/*.h" "${ROOT}/apps/q3now/src/*.mm" "${ROOT}/apps/q3now/src/*.m" "${ROOT}/apps/q3now/src/*.cpp" "${ROOT}/apps/q3now/src/*.mjs")
 foreach(path IN LISTS SOURCES)
 	file(READ "${path}" TEXT)

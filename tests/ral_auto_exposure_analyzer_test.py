@@ -86,7 +86,7 @@ class ExposureAnalyzerTest(unittest.TestCase):
     def test_bootstrap_fits_engine_startup_command_budget(self):
         # Com_ParseCommandLine ignores commands beyond MAX_CONSOLE_LINES.
         # In particular, the final +exec must survive additions to this list.
-        source = (HARNESS.parent.parent / "code/qcommon/common.c").read_text()
+        source = (HARNESS.parent.parent / "src/engine/qcommon/common.c").read_text()
         limit = int(re.search(r"#define\s+MAX_CONSOLE_LINES\s+(\d+)", source)[1])
         invocation = HARNESS.read_text().split('python3 "$TIMEOUT_RUNNER"', 1)[1].split('\nRC=$?', 1)[0]
         commands = re.findall(r"\+(?:set|exec)\b", invocation)

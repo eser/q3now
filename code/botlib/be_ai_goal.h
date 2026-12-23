@@ -11,7 +11,7 @@
  *
  *****************************************************************************/
 
-#include "../qcommon/q_shared.h"
+#include "../../src/engine/qcommon/q_shared.h"
 
 #define MAX_AVOIDGOALS			256
 #define MAX_GOALSTACK			8

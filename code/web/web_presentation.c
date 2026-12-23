@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../client/client.h"
+#include "../../src/engine/client/client.h"
 #include "../render/ral/backends/webgpu/ral_webgpu_browser_emscripten.h"
 
 #include <string.h>

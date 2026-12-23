@@ -510,7 +510,7 @@ foreach(needle IN ITEMS
 endforeach()
 
 file(GLOB_RECURSE PRODUCT_SOURCES
-  "${ROOT}/code/client/*.c" "${ROOT}/code/client/*.h"
+  "${ROOT}/src/engine/client/*.c" "${ROOT}/src/engine/client/*.h"
   "${ROOT}/code/renderer/*.c" "${ROOT}/code/renderer/*.h"
   "${ROOT}/code/renderer2/*.c" "${ROOT}/code/renderer2/*.h"
   "${ROOT}/code/render/ral/backends/vulkan/renderer/*.c" "${ROOT}/code/render/ral/backends/vulkan/renderer/*.h"

@@ -7,7 +7,7 @@
 #include "../../../../frontend/render_bsp_vertex_light.h"
 #include "../../../../frontend/wired_fog_optics.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.assets
-#include "../../../../../qcommon/maps/map_format_registry.h"
+#include "../../../../../../src/engine/qcommon/maps/map_format_registry.h"
 #include "../../../../frontend/r_q1_texture.h"
 
 R_LOG_DECLARE_CHANNEL( rch_assets,    "renderer.assets"    );

@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #include "tr_local.h"
 #include "../render/frontend/r_log.h"  // rilog-channel-mechanism Turn C — renderer.shaders
-#include "../qcommon/maps/meta.h"
+#include "../../src/engine/qcommon/maps/meta.h"
 
 R_LOG_DECLARE_CHANNEL( rch_shaders, "renderer.shaders" );
 

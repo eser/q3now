@@ -30,7 +30,7 @@
 #include <string.h>
 #include <math.h>
 
-#include "../code/qcommon/wired/scene/wired_scene_eval.h"
+#include "../src/engine/qcommon/wired/scene/wired_scene_eval.h"
 #include "../apps/q3now/src/cgame/cg_camera_history.h"
 
 /* Angle indices — the header deliberately avoids q_shared.h, so the test names

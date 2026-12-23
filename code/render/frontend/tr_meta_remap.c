@@ -4,7 +4,7 @@
 // tr_meta_remap.c -- renderer-DLL side of the q3now typed meta-remap.
 //
 // The renderer DLL is loaded dynamically and does not link against
-// code/qcommon/maps/meta_remap.c (the engine-side authoritative copy of
+// src/engine/qcommon/maps/meta_remap.c (the engine-side authoritative copy of
 // the remap state). To keep the renderer's R_FindShader call sites
 // agnostic, we define R_TryRemapShader / R_TryRemapTexture and the
 // recursion-guard helpers here with the same signatures as meta.h
@@ -17,8 +17,8 @@
 // void (the engine-side counterpart matches; old `remap_table_t *`
 // signatures are gone).
 
-#include "../../qcommon/q_shared.h"
-#include "../../qcommon/maps/meta.h"
+#include "../../../src/engine/qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/maps/meta.h"
 #include "tr_public.h"
 
 extern refimport_t ri;

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../code/client/client.h"
-#include "../code/client/snd_acoustic_world.inc"
+#include "../src/engine/client/client.h"
+#include "../src/engine/client/snd_acoustic_world.inc"
 
 extern cmWorld_t *wired_test_door_world(void);
 static clientApp_t owner;

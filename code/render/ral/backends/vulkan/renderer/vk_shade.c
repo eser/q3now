@@ -7,7 +7,7 @@
 #include "../../../../frontend/wired_fog_optics.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.cmd
 #include "../../../../frontend/r_q1_texture.h"
-#include "../../../../../qcommon/q_feats.h"
+#include "../../../../../../src/engine/qcommon/q_feats.h"
 
 R_LOG_DECLARE_CHANNEL( rch_cmd,       "renderer.cmd"       );
 R_LOG_DECLARE_CHANNEL( rch_assets_q1, "renderer.assets.q1" );

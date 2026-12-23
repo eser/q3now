@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 1999-2005 Id Software, Inc.
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "tr_public.h"
 
 #include "render_material_noise.h"

@@ -317,7 +317,7 @@ capture_fixed_cam() {
         +screenshot "vrf_$tag" +wait 30 +quit \
         >"$logfile" 2>&1 || true )
     # ── Why the settle is folded into single "+wait N" tokens ──────────────────
-    # Com_ParseCommandLine (code/qcommon/common.c) splits the command line at every
+    # Com_ParseCommandLine (src/engine/qcommon/common.c) splits the command line at every
     # unquoted "+" into at most MAX_CONSOLE_LINES (== 32) console lines; past the 32nd
     # "+" it STOPS splitting and leaves the entire remaining tail glued into the last
     # console line. This recipe's ~20 "+set" plus the "$@" cvars plus the map/cmd lead

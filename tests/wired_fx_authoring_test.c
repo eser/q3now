@@ -6,7 +6,7 @@
 #undef NDEBUG
 #endif
 
-#include "../code/qcommon/wired/core/scripting/wired_fx_authoring.h"
+#include "../src/engine/qcommon/wired/core/scripting/wired_fx_authoring.h"
 #include "../code/render/frontend/render_effect_profile.h"
 
 #include <assert.h>

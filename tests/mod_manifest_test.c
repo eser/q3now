@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "../code/qcommon/mod_manifest.h"
+#include "../src/engine/qcommon/mod_manifest.h"
 
 #include <stdio.h>
 #include <string.h>

@@ -2,7 +2,7 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-set(_client "${ROOT}/code/client/cl_cgame.c")
+set(_client "${ROOT}/src/engine/client/cl_cgame.c")
 if(NOT EXISTS "${_client}")
 	message(FATAL_ERROR "missing client map-load source: ${_client}")
 endif()

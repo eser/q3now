@@ -3,7 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include <SDL3/SDL.h>
-#include "../client/client.h"
+#include "../../src/engine/client/client.h"
 #include "sdl_glw.h"
 
 /*

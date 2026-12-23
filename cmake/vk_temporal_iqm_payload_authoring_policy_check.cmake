@@ -78,6 +78,7 @@ endforeach()
 # contract may consume and revalidate the sealed content receipt, but it cannot
 # instantiate or author the payload transaction before the Stage4 pre-scan.
 file(GLOB_RECURSE PRODUCT_SURFACE "${ROOT}/code/*.c" "${ROOT}/code/*.h"
+	"${ROOT}/src/engine/*.c" "${ROOT}/src/engine/*.h"
 	"${ROOT}/apps/q3now/src/*.c" "${ROOT}/apps/q3now/src/*.h")
 foreach(source IN LISTS PRODUCT_SURFACE)
 	if(source STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_iqm_payload_authoring.c" OR

@@ -14,7 +14,7 @@ file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_cmds.c" COMMANDS)
 file(READ "${ROOT}/code/render/renderer/tr_temporal_submit.c" SUBMIT)
 file(READ "${ROOT}/tests/tr_temporal_submit_test.c" SUBMIT_TEST)
 file(READ "${ROOT}/code/renderer2/tr_extratypes.h" RENDERER2_TYPES)
-file(READ "${ROOT}/code/client/cl_cgame.c" CLIENT)
+file(READ "${ROOT}/src/engine/client/cl_cgame.c" CLIENT)
 
 function(require_text haystack needle label)
 	string(FIND "${${haystack}}" "${needle}" pos)

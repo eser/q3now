@@ -4,7 +4,7 @@
 #define WIRED_RAL_METAL_BLOOM_H
 #include "../../core/ral_bloom.h"
 #import <Metal/Metal.h>
-#include "../../../../qcommon/wired/render/effect_profile.h"
+#include "../../../../../src/engine/qcommon/wired/render/effect_profile.h"
 typedef struct ralMetalBloom_s ralMetalBloom_t;
 ralMetalBloom_t *RalMetal_BloomCreate(id<MTLDevice> device);
 void RalMetal_BloomDestroy(ralMetalBloom_t *state);

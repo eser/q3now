@@ -15,8 +15,8 @@
 #include <dlfcn.h>
 #include <libgen.h>
 
-#include "../qcommon/q_shared.h"
-#include "../qcommon/qcommon.h"
+#include "../../src/engine/qcommon/q_shared.h"
+#include "../../src/engine/qcommon/qcommon.h"
 LOG_DECLARE_CHANNEL( ch_system, "system" );
 
 //=============================================================================

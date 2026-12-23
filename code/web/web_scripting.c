@@ -7,18 +7,18 @@
  * ahead of time into the bounded portable authored-content catalog, while
  * unrelated general-purpose/user/server scripting stays unavailable.
  */
-#include "../client/client.h"
-#include "../qcommon/wired/core/scripting/user_vm.h"
-#include "../qcommon/wired/core/scripting/wired_scripting.h"
-#include "../qcommon/wired/scene/wired_scene.h"
-#include "../client/wired/hud/cl_wired_crosshair.h"
-#include "../client/wired/l10n/cl_wired_l10n.h"
-#include "../client/wired/scene/cl_wired_scene_lua.h"
-#include "../client/wired/store/cl_wired_store.h"
-#include "../client/wired/ui/cl_wired_attract.h"
-#include "../client/wired/ui/cl_wired_lua_test.h"
-#include "../server/sv_lua.h"
-#include "../server/sv_wired_rcon_lua.h"
+#include "../../src/engine/client/client.h"
+#include "../../src/engine/qcommon/wired/core/scripting/user_vm.h"
+#include "../../src/engine/qcommon/wired/core/scripting/wired_scripting.h"
+#include "../../src/engine/qcommon/wired/scene/wired_scene.h"
+#include "../../src/engine/client/wired/hud/cl_wired_crosshair.h"
+#include "../../src/engine/client/wired/l10n/cl_wired_l10n.h"
+#include "../../src/engine/client/wired/scene/cl_wired_scene_lua.h"
+#include "../../src/engine/client/wired/store/cl_wired_store.h"
+#include "../../src/engine/client/wired/ui/cl_wired_attract.h"
+#include "../../src/engine/client/wired/ui/cl_wired_lua_test.h"
+#include "../../src/engine/server/sv_lua.h"
+#include "../../src/engine/server/sv_wired_rcon_lua.h"
 #include "web_authored_content.h"
 
 #include <string.h>
@@ -231,7 +231,7 @@ qboolean WiredCrosshair_Eval( cgCrosshairDrawSpec_t *out ) {
 #endif /* WIRED_WEB_UI_NATIVE */
 
 LOG_DECLARE_CHANNEL( ch_client, "client" );
-#include "../client/cl_character_registry.inc"
+#include "../../src/engine/client/cl_character_registry.inc"
 
 void CL_Characters_Shutdown( void ) {
 	s_clCharacterCount = s_characterSkinCount = 0;

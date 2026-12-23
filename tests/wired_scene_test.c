@@ -28,7 +28,7 @@
 #include <lauxlib.h>
 #include <lualib.h>
 
-#include "../code/qcommon/wired/scene/wired_scene.h"
+#include "../src/engine/qcommon/wired/scene/wired_scene.h"
 
 static int g_checks = 0;
 static int g_fail   = 0;

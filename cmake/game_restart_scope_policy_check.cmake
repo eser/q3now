@@ -4,11 +4,11 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-file(READ "${ROOT}/code/qcommon/common.c" COMMON)
-file(READ "${ROOT}/code/qcommon/wired/core/vfs/files.c" VFS)
-file(READ "${ROOT}/code/server/sv_init.c" SERVER_INIT)
-file(READ "${ROOT}/code/client/wired/ui/cl_wired_clay.c" WIRED_CLAY)
-file(GLOB CLIENT_SOURCES "${ROOT}/code/client/*.c")
+file(READ "${ROOT}/src/engine/qcommon/common.c" COMMON)
+file(READ "${ROOT}/src/engine/qcommon/wired/core/vfs/files.c" VFS)
+file(READ "${ROOT}/src/engine/server/sv_init.c" SERVER_INIT)
+file(READ "${ROOT}/src/engine/client/wired/ui/cl_wired_clay.c" WIRED_CLAY)
+file(GLOB CLIENT_SOURCES "${ROOT}/src/engine/client/*.c")
 set(CLIENT "")
 foreach(SOURCE IN LISTS CLIENT_SOURCES)
 	file(READ "${SOURCE}" BODY)
@@ -32,7 +32,7 @@ if(OPTIONAL_BACKDROP_GUARD EQUAL -1)
 	message(FATAL_ERROR
 		"map-transition loading UI must not call an optional renderer export through NULL")
 endif()
-file(READ "${ROOT}/code/client/wired/ui/cl_wired_ui.c" UI)
+file(READ "${ROOT}/src/engine/client/wired/ui/cl_wired_ui.c" UI)
 
 foreach(NEEDLE IN ITEMS
 	"static void Com_GameRestart_f( void )"

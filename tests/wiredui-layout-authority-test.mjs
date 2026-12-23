@@ -17,10 +17,10 @@ function fail(message) {
   process.exitCode = 1;
 }
 
-const layout = read("code/client/wired/ui/cl_wired_layout.c");
-const layoutHeader = read("code/client/wired/ui/cl_wired_layout.h");
-const clay = read("code/client/wired/ui/cl_wired_clay.c");
-const loading = read("code/client/cl_loading_ui.c");
+const layout = read("src/engine/client/wired/ui/cl_wired_layout.c");
+const layoutHeader = read("src/engine/client/wired/ui/cl_wired_layout.h");
+const clay = read("src/engine/client/wired/ui/cl_wired_clay.c");
+const loading = read("src/engine/client/cl_loading_ui.c");
 
 for (const [name, source] of [["layout source", layout], ["layout header", layoutHeader], ["Clay emitter", clay]]) {
   for (const retired of ["WUI_LayoutMenu", "WUI_LayoutFlex", "WUI_LayoutItem"]) {

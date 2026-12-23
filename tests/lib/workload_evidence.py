@@ -14,7 +14,7 @@ import math
 import re
 from typing import Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-# Must match code/qcommon/wired/workload_stats.h.
+# Must match src/engine/qcommon/wired/workload_stats.h.
 MIN_EXP = 7
 SUB_BITS = 2
 SUBS = 1 << SUB_BITS

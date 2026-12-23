@@ -5,7 +5,7 @@
 // materials key on them, so the format is pinned: changing it makes every
 // cooked material stale and must be deliberate.
 
-#include "../code/qcommon/wired/core/vfs/fs_resource_identity.h"
+#include "../src/engine/qcommon/wired/core/vfs/fs_resource_identity.h"
 
 #include <stdio.h>
 

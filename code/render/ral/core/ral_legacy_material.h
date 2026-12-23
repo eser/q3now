@@ -3,7 +3,7 @@
 #ifndef WIRED_RAL_LEGACY_MATERIAL_H
 #define WIRED_RAL_LEGACY_MATERIAL_H
 
-#include "../../../qcommon/q_shared.h"
+#include "../../../../src/engine/qcommon/q_shared.h"
 
 typedef enum {
 	RAL_LEGACY_COMBINE_MODULATE = 0,

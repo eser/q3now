@@ -5,7 +5,7 @@
 #ifndef __TR_TYPES_H
 #define __TR_TYPES_H
 
-#include "../../qcommon/wired/render/effect_profile.h"
+#include "../../../src/engine/qcommon/wired/render/effect_profile.h"
 
 #define MAX_VIDEO_HANDLES	16
 
@@ -335,7 +335,7 @@ typedef struct {
 #endif
 
 // ── IQM animation query (renderer -> cgame) ─────────────────────────
-#include "../../qcommon/q_feats.h"
+#include "../../../src/engine/qcommon/q_feats.h"
 #if FEAT_IQM
 #define MAX_IQM_ANIMS	64
 typedef struct {

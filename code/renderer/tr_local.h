@@ -21,9 +21,9 @@
 #define USE_VBO_GRID		/* put SF_GRID to VBO */
 #endif
 
-#include "../qcommon/q_shared.h"
-#include "../qcommon/qfiles.h"
-#include "../qcommon/qcommon.h"
+#include "../../src/engine/qcommon/q_shared.h"
+#include "../../src/engine/qcommon/qfiles.h"
+#include "../../src/engine/qcommon/qcommon.h"
 #include "../render/frontend/tr_public.h"
 #include "tr_common.h"
 #include "../render/frontend/tr_screenshot.h"

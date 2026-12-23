@@ -53,8 +53,8 @@ def audit(code):
 
 def inventory(build, output):
     # POSIX nm output. Writable/linker-common candidates include static locals.
-    objects = [p for target in ('client', 'qcommon', 'botlib')
-               for p in sorted((build / 'CMakeFiles' / (target + '.dir') / 'code').rglob('*.o'))]
+    objects = [p for target, root in (('client', 'src/engine'), ('qcommon', 'src/engine'), ('botlib', 'code'))
+               for p in sorted((build / 'CMakeFiles' / (target + '.dir') / root).rglob('*.o'))]
     if not objects:
         sys.exit('Build the client with CMake before requesting an inventory')
     rows = []
@@ -70,7 +70,7 @@ def inventory(build, output):
                 obj, symbol, kind = match.groups()
                 if mac:
                     kind, symbol = symbol, kind
-                file = obj.rsplit('.dir/code/', 1)[-1]
+                file = re.split(r'\.dir/(?:code|src/engine)/', obj)[-1]
                 rows.append((file.split('/')[0], file, kind, symbol))
     if not rows:
         sys.exit('No data symbols found. Check nm format and build flags.')
@@ -90,7 +90,7 @@ if __name__ == '__main__':
     #include "../qcommon/game_api.h"'''
     if list(imports(fixture)) != ['../game/a.h', '../cgame/b.h', 'bg_public.h']:
         sys.exit('Import detector self-test failed')
-    errors = audit(ROOT / 'code')
+    errors = audit(ROOT / 'code') + audit(ROOT / 'src/engine')
     if errors:
         sys.exit(f'Unexpected engine dependencies on game headers: {errors}')
     if args.inventory:

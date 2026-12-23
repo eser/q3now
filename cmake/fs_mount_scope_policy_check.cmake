@@ -3,9 +3,9 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/qcommon/qcommon.h" PUBLIC)
-file(READ "${ROOT}/code/qcommon/wired/core/vfs/files.c" VFS)
-file(READ "${ROOT}/code/qcommon/wired/core/vfs/files_pack.h" PACK)
+file(READ "${ROOT}/src/engine/qcommon/qcommon.h" PUBLIC)
+file(READ "${ROOT}/src/engine/qcommon/wired/core/vfs/files.c" VFS)
+file(READ "${ROOT}/src/engine/qcommon/wired/core/vfs/files_pack.h" PACK)
 file(READ "${ROOT}/tests/smoke-fs-alias.sh" PROCESS_SMOKE)
 file(READ "${ROOT}/tests/smoke-fs-dedup.sh" GLOBAL_PROCESS_SMOKE)
 foreach(NEEDLE IN ITEMS "typedef uint32_t fsMountScopeId_t"

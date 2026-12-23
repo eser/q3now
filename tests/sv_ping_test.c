@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../code/qcommon/q_shared.h"
-#include "../code/qcommon/qcommon.h"
-#include "../code/qcommon/wired/protocol.h"
-#include "../code/server/sv_ping.h"
+#include "../src/engine/qcommon/q_shared.h"
+#include "../src/engine/qcommon/qcommon.h"
+#include "../src/engine/qcommon/wired/protocol.h"
+#include "../src/engine/server/sv_ping.h"
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "Failed: %s\n", #x); return 1; } } while (0)
 

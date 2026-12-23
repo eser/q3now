@@ -7,14 +7,14 @@ r_q1_texture.h  —  Q1 embedded miptex expansion, shared across all renderers.
 
 Compiled into each renderer shared library via code/render/frontend/.
 Only includes headers visible to renderercommon compilation:
-  - code/qcommon/q_shared.h  (byte, qboolean, Q_stricmp, …)
+  - src/engine/qcommon/q_shared.h  (byte, qboolean, Q_stricmp, …)
   - code/render/frontend/tr_public.h  (mapFile_t forward-decl, ri extern)
 Deliberately does NOT include tr_common.h or tr_local.h (renderer-specific).
 ===========================================================================
 */
 #pragma once
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "tr_public.h"   /* mapFile_t forward-decl, extern refimport_t ri */
 
 /* Renderer-agnostic image flags passed to the createImage callback.

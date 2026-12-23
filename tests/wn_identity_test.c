@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "../code/qcommon/wired/net/wn_identity.h"
+#include "../src/engine/qcommon/wired/net/wn_identity.h"
 
 #include <stdio.h>
 

@@ -20,9 +20,9 @@ function(require_regex FILE PATTERN)
 	endif()
 endfunction()
 
-require_text("code/qcommon/wired/render/primitives.h"
+require_text("src/engine/qcommon/wired/render/primitives.h"
 	"WIRED_ATMOSPHERE_SURFACE_EVENT_SCHEMA_VERSION")
-require_text("code/qcommon/wired/render/primitives.h"
+require_text("src/engine/qcommon/wired/render/primitives.h"
 	"WIRED_ATMOSPHERE_MEDIA_VOLUME_SCHEMA_VERSION")
 require_regex("code/render/frontend/render_submission_effects.h"
 	"RENDER_SUBMISSION_MAX_SURFACE_CLIMATE_TILES[ \t]+256u")
@@ -56,13 +56,13 @@ require_text("code/render/frontend/tr_public.h"
 	"AddAtmosphereSurfaceEvent")
 require_text("code/render/frontend/tr_public.h"
 	"AddAtmosphereMediaVolume")
-require_text("code/qcommon/cgame_api.h"
+require_text("src/engine/qcommon/cgame_api.h"
 	"CG_R_ADDATMOSPHERESURFACEEVENT")
-require_text("code/qcommon/cgame_api.h"
+require_text("src/engine/qcommon/cgame_api.h"
 	"CG_R_ADDATMOSPHEREMEDIAVOLUME")
 require_text("apps/q3now/src/cgame/cg_syscalls.c"
 	"trap_R_AddAtmosphereSurfaceEvent")
-require_text("code/client/cl_cgame.c"
+require_text("src/engine/client/cl_cgame.c"
 	"cl_desc_CG_R_ADDATMOSPHERESURFACEEVENT")
 require_text("code/render/ral/backends/vulkan/renderer/vk_init.c"
 	"FrontendAddAtmosphereSurfaceEvent")

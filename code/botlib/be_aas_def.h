@@ -11,7 +11,7 @@
  *
  *****************************************************************************/
 
-#include "../qcommon/q_shared.h"
+#include "../../src/engine/qcommon/q_shared.h"
 
 //debugging on
 #define AAS_DEBUG

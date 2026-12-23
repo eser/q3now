@@ -4,7 +4,7 @@
 #ifndef WIRED_VK_TEMPORAL_IQM_GEOMETRY_H
 #define WIRED_VK_TEMPORAL_IQM_GEOMETRY_H
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "../ral/core/ral_types.h"
 
 #include <stddef.h>

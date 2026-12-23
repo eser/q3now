@@ -11,8 +11,8 @@ set(FILES
 	"${ROOT}/code/web/web_scripting.c"
 	"${ROOT}/code/web/web_ui_native.c"
 	"${ROOT}/code/web/web_ui_compat.h"
-	"${ROOT}/code/client/wired/ui/cl_wired_parse.c"
-	"${ROOT}/code/client/wired/ui/cl_wired_clay.c"
+	"${ROOT}/src/engine/client/wired/ui/cl_wired_parse.c"
+	"${ROOT}/src/engine/client/wired/ui/cl_wired_clay.c"
 	"${ROOT}/code/web/web_authored_content.c"
 	"${ROOT}/code/web/web_authored_content.h"
 	"${ROOT}/tools/web-authored-compiler.mjs"
@@ -65,7 +65,7 @@ foreach(NEEDLE IN ITEMS "WiredWebUi_ReceiveHudState" "WiredWebUi_ReceiveStoreBat
 		message(FATAL_ERROR "browser native UI bridge misses contract: ${NEEDLE}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/client/wired/ui/cl_wired_parse.c" UI_PARSE)
+file(READ "${ROOT}/src/engine/client/wired/ui/cl_wired_parse.c" UI_PARSE)
 foreach(NEEDLE IN ITEMS "WIRED_WEB_UI_NATIVE" "WiredWebAuthored_Catalog"
 		"catalog->sourceCount" "catalog->sourcePaths" "WiredUI_LoadMenuFile")
 	string(FIND "${UI_PARSE}" "${NEEDLE}" POSITION)
@@ -73,7 +73,7 @@ foreach(NEEDLE IN ITEMS "WIRED_WEB_UI_NATIVE" "WiredWebAuthored_Catalog"
 		message(FATAL_ERROR "browser native parser misses AOT manifest seam: ${NEEDLE}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/client/wired/ui/cl_wired_clay.c" UI_CLAY)
+file(READ "${ROOT}/src/engine/client/wired/ui/cl_wired_clay.c" UI_CLAY)
 foreach(NEEDLE IN ITEMS "CLAY_IMPLEMENTATION" "Clay_BeginLayout"
 		"WiredUI_CompositorEmitFrame" "WiredUI_ClayFrame")
 	string(FIND "${UI_CLAY}" "${NEEDLE}" POSITION)

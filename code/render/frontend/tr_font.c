@@ -50,8 +50,8 @@
 // uncheck the exclude from build check box in the FreeType2 area of the Renderer project.
 
 
-#include "../../qcommon/q_shared.h"
-#include "../../qcommon/qcommon.h"
+#include "../../../src/engine/qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/qcommon.h"
 #include "tr_public.h"
 #include "r_log.h"                       // rilog-channel-mechanism Turn B — renderer.assets
 

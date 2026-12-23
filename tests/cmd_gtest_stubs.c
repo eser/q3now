@@ -203,6 +203,6 @@ cvar_t *com_cl_running = &s_notRunning;
 cvar_t *com_sv_running = &s_notRunning;
 
 // Com_Filter is deliberately NOT stubbed: its real implementation lives in
-// code/qcommon/util/string.c, which this target already compiles for
+// src/engine/qcommon/util/string.c, which this target already compiles for
 // Com_sprintf. Using the real wildcard matcher is strictly better than a stub —
 // a stub would define behaviour the engine does not have.

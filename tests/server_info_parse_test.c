@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include "../code/client/client.h"
+#include "../src/engine/client/client.h"
 
 #include <stdio.h>
 #include <string.h>

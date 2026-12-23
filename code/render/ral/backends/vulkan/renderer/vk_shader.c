@@ -5,7 +5,7 @@
 #include "../../../core/ral_ui_policy.h"
 #include "../../../../frontend/render_iqm_material.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.shaders
-#include "../../../../../qcommon/maps/meta.h"
+#include "../../../../../../src/engine/qcommon/maps/meta.h"
 
 // tr_shader.c -- this file deals with the parsing and definition of shaders
 

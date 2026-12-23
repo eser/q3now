@@ -5,7 +5,7 @@
 
 #include "tr_local.h"
 #include "../render/frontend/r_log.h"  // rilog-channel-mechanism Turn C — renderer.assets
-#include "../qcommon/maps/map_format_registry.h"
+#include "../../src/engine/qcommon/maps/map_format_registry.h"
 #include "../render/frontend/r_q1_texture.h"
 
 R_LOG_DECLARE_CHANNEL( rch_assets, "renderer.assets" );

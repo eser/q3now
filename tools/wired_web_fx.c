@@ -4,9 +4,9 @@
 /* Compile the same trusted Lua tables as the native client. Only the used
  * prefix of each POD profile is emitted. Resource IDs belong to the running
  * client, so emit relocations instead of copying host handles. */
-#include "../code/qcommon/wired/core/scripting/wired_fx_authoring.h"
+#include "../src/engine/qcommon/wired/core/scripting/wired_fx_authoring.h"
 #include <lauxlib.h>
-#include "../code/qcommon/wired/core/vfs/fs_alias.h"
+#include "../src/engine/qcommon/wired/core/vfs/fs_alias.h"
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -6,7 +6,7 @@
 #define VK_NO_PROTOTYPES
 #endif
 #include "../include/vulkan/vulkan.h"
-#include "../../../../../qcommon/q_shared.h"
+#include "../../../../../../src/engine/qcommon/q_shared.h"
 
 enum {
 	VK_GENERIC_VERTEX_SPEC_COUNT = 1,

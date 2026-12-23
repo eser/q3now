@@ -46,7 +46,7 @@ function(forbid_regex body pattern why)
 endfunction()
 
 set(public_abi_path "${SOURCE_ROOT}/code/render/frontend/tr_public.h")
-set(client_path "${SOURCE_ROOT}/code/client/client.h")
+set(client_path "${SOURCE_ROOT}/src/engine/client/client.h")
 set(sdl_path "${SOURCE_ROOT}/code/sdl/sdl_glimp.c")
 set(vk_boot_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_textures.c")
 set(vk_buffer_shadow_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_buffer_shadow.c")
@@ -731,10 +731,13 @@ endforeach()
 # exempt: its cap is zero and the retired-entry inventory rejects recurrence.
 file(GLOB_RECURSE production_sources
 	"${SOURCE_ROOT}/code/*.c" "${SOURCE_ROOT}/code/*.h"
+	"${SOURCE_ROOT}/src/engine/*.c" "${SOURCE_ROOT}/src/engine/*.h"
 	"${SOURCE_ROOT}/apps/q3now/src/*.c" "${SOURCE_ROOT}/apps/q3now/src/*.h"
 	"${SOURCE_ROOT}/code/*.cpp" "${SOURCE_ROOT}/code/*.hpp"
+	"${SOURCE_ROOT}/src/engine/*.cpp" "${SOURCE_ROOT}/src/engine/*.hpp"
 	"${SOURCE_ROOT}/apps/q3now/src/*.cpp" "${SOURCE_ROOT}/apps/q3now/src/*.hpp"
 	"${SOURCE_ROOT}/code/*.m" "${SOURCE_ROOT}/code/*.mm"
+	"${SOURCE_ROOT}/src/engine/*.m" "${SOURCE_ROOT}/src/engine/*.mm"
 	"${SOURCE_ROOT}/apps/q3now/src/*.m" "${SOURCE_ROOT}/apps/q3now/src/*.mm")
 set(vk_type_count 0)
 set(vk_macro_count 0)

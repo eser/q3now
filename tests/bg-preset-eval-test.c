@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026-present Wired Engine contributors
 //
 // Contract for the background preset evaluator. Compiles the production
-// translation unit (code/client/wired/ui/policy/wui_bg_preset.c) directly, so
+// translation unit (src/engine/client/wired/ui/policy/wui_bg_preset.c) directly, so
 // this checks the real table rather than a copy that can drift away from it.
 //
 // The case that matters most is `pop re-applies the parent`. The model this

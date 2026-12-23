@@ -31,26 +31,26 @@ ENDIF()
 # This is intentionally independent of the CMake router/manifest. A mistaken
 # allowlist edit must not make both producer and checker agree with each other.
 SET(_expected_variant_relative
-	code/qcommon/common.c
-	code/qcommon/crash.c
-	code/qcommon/history.c
-	code/qcommon/msg.c
-	code/qcommon/net_ip.c
-	code/qcommon/vm.c
-	code/qcommon/wired/core/console/con_buffer.c
-	code/qcommon/wired/core/cvars/cvar.c
-	code/qcommon/wired/core/events/event.c
-	code/qcommon/wired/core/logging/log.c
-	code/qcommon/wired/core/logging/log_sink_console.c
-	code/qcommon/wired/core/shell/cmd.c
-	code/qcommon/wired/core/vfs/files.c
-	code/qcommon/wired/net/wn_bg_stubs.c
-	code/qcommon/wired/net/wn_inmem.c
-	code/qcommon/wired/net/wn_main.c
-	code/qcommon/wired/net/wn_transport.c
-	code/server/sv_client.c
-	code/server/sv_init.c
-	code/server/sv_main.c
+	src/engine/qcommon/common.c
+	src/engine/qcommon/crash.c
+	src/engine/qcommon/history.c
+	src/engine/qcommon/msg.c
+	src/engine/qcommon/net_ip.c
+	src/engine/qcommon/vm.c
+	src/engine/qcommon/wired/core/console/con_buffer.c
+	src/engine/qcommon/wired/core/cvars/cvar.c
+	src/engine/qcommon/wired/core/events/event.c
+	src/engine/qcommon/wired/core/logging/log.c
+	src/engine/qcommon/wired/core/logging/log_sink_console.c
+	src/engine/qcommon/wired/core/shell/cmd.c
+	src/engine/qcommon/wired/core/vfs/files.c
+	src/engine/qcommon/wired/net/wn_bg_stubs.c
+	src/engine/qcommon/wired/net/wn_inmem.c
+	src/engine/qcommon/wired/net/wn_main.c
+	src/engine/qcommon/wired/net/wn_transport.c
+	src/engine/server/sv_client.c
+	src/engine/server/sv_init.c
+	src/engine/server/sv_main.c
 )
 SET(_variant_relative)
 SET(_variant_absolute)

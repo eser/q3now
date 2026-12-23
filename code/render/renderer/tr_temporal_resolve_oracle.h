@@ -21,7 +21,7 @@
 
 #include <stdint.h>
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 
 // Constants duplicated from temporal_resolve.comp (pinned in both files by the
 // resolve policy check).

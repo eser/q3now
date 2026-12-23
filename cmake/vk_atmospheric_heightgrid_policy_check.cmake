@@ -220,6 +220,7 @@ ENDFOREACH()
 # Product authority is intentionally narrow: only the owner TU and vk.c may use
 # this transaction API. Other shipping code cannot grow a second lifecycle.
 FILE(GLOB_RECURSE _shipping_sources "${SOURCE_ROOT}/code/*.c" "${SOURCE_ROOT}/code/*.h"
+	"${SOURCE_ROOT}/src/engine/*.c" "${SOURCE_ROOT}/src/engine/*.h"
 	"${SOURCE_ROOT}/apps/q3now/src/*.c" "${SOURCE_ROOT}/apps/q3now/src/*.h")
 FOREACH(_path IN LISTS _shipping_sources)
 	IF(_path STREQUAL _core_path OR _path STREQUAL _header_path OR _path STREQUAL _vk_path)

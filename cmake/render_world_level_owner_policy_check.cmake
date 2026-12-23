@@ -6,8 +6,8 @@ if(NOT DEFINED SOURCE_ROOT)
 endif()
 
 file(READ "${SOURCE_ROOT}/code/render/frontend/tr_public.h" public_source)
-file(READ "${SOURCE_ROOT}/code/client/cl_main.c" client_source)
-file(READ "${SOURCE_ROOT}/code/client/cl_cgame.c" cgame_source)
+file(READ "${SOURCE_ROOT}/src/engine/client/cl_main.c" client_source)
+file(READ "${SOURCE_ROOT}/src/engine/client/cl_cgame.c" cgame_source)
 file(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_map.c" world_source)
 file(READ "${SOURCE_ROOT}/code/render/renderer/tr_curve.c" curve_source)
 file(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_vbo.c" vbo_source)
@@ -90,9 +90,9 @@ require_before_after("${vbo_source}" "void VBO_UnloadWorld( int worldIndex )" "R
 
 # The final resident world and full shutdown both retire registrations only
 # after the renderer has released GPU children and their host pointers.
-file(READ "${SOURCE_ROOT}/code/qcommon/common.c" common_source)
-file(READ "${SOURCE_ROOT}/code/qcommon/vm.c" vm_source)
-file(READ "${SOURCE_ROOT}/code/server/sv_init.c" server_source)
+file(READ "${SOURCE_ROOT}/src/engine/qcommon/common.c" common_source)
+file(READ "${SOURCE_ROOT}/src/engine/qcommon/vm.c" vm_source)
+file(READ "${SOURCE_ROOT}/src/engine/server/sv_init.c" server_source)
 file(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_image.c" image_source)
 foreach(owner IN ITEMS client_source common_source server_source vm_source public_source)
   foreach(retired IN ITEMS Hunk_ClearLevel Hunk_ClearToMark Hunk_SetMark Hunk_AllocDebug "Hunk_Alloc(")

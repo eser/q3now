@@ -14,8 +14,8 @@
 // same dimensions and well under "1.3x raw" worst case. If real
 // compression is ever needed, that is a separate turn.
 
-#include "../../qcommon/q_shared.h"
-#include "../../qcommon/wired/wired_build_stamp.h"
+#include "../../../src/engine/qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/wired/wired_build_stamp.h"
 #include "tr_public.h"
 #include "r_log.h"
 

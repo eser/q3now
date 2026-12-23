@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../code/qcommon/wired/core/cvars/cvar_value.h"
+#include "../src/engine/qcommon/wired/core/cvars/cvar_value.h"
 
 #include <errno.h>
 #include <limits.h>

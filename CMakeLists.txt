@@ -97,26 +97,26 @@ UNSET(_retired_ral_feature)
 # existed in this repository, leaving half the module search path dead.
 SET(CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
 
-AUX_SOURCE_DIRECTORY(code/qcommon QCOMMON_SRCS)
-AUX_SOURCE_DIRECTORY(code/qcommon/maps QCOMMON_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/qcommon QCOMMON_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/qcommon/maps QCOMMON_SRCS)
 
 # Arena allocator (must be explicit — AUX_SOURCE_DIRECTORY is configure-time only)
-list(APPEND QCOMMON_SRCS code/qcommon/arena.c)
+list(APPEND QCOMMON_SRCS src/engine/qcommon/arena.c)
 
 # VM candidate policy (explicit for already-configured build graphs).
-list(APPEND QCOMMON_SRCS code/qcommon/vm_interpret_policy.c)
+list(APPEND QCOMMON_SRCS src/engine/qcommon/vm_interpret_policy.c)
 
 # stalltrace diagnostic (temporary; cvar-gated, default-off)
-list(APPEND QCOMMON_SRCS code/qcommon/wired/stalltrace.c)
+list(APPEND QCOMMON_SRCS src/engine/qcommon/wired/stalltrace.c)
 
 # per-workload CPU telemetry for the parallelization decision (TASK-130); cvar-gated, default-off
-list(APPEND QCOMMON_SRCS code/qcommon/wired/workload_stats.c)
+list(APPEND QCOMMON_SRCS src/engine/qcommon/wired/workload_stats.c)
 
 # WiredTasks: standalone task module plus its engine glue (capacity roadmap Phase 1)
-list(APPEND QCOMMON_SRCS code/qcommon/wired/tasks/wired_tasks.c code/qcommon/wired/tasks/wired_tasks_engine.c)
+list(APPEND QCOMMON_SRCS src/engine/qcommon/wired/tasks/wired_tasks.c src/engine/qcommon/wired/tasks/wired_tasks_engine.c)
 
 # WiredCrowd: standalone crowd storage and stepping (capacity roadmap Phase 3)
-list(APPEND QCOMMON_SRCS code/qcommon/wired/crowd/wired_crowd.c code/qcommon/wired/crowd/wired_crowd_net.c)
+list(APPEND QCOMMON_SRCS src/engine/qcommon/wired/crowd/wired_crowd.c src/engine/qcommon/wired/crowd/wired_crowd_net.c)
 
 # LZ4 decoder (for SW3Z archive reader). These vendor translation units are
 # independent of qcommon headers and the HEADLESS compile definition, so build
@@ -135,26 +135,26 @@ SET(QCOMMON_VENDOR_SHARED_SRCS
 # explicit and fail-closed: the graph contract verifies every listed source is
 # present in both variants and every other engine source is shared exactly once.
 SET(QCOMMON_VARIANT_ALLOWLIST
-	code/qcommon/common.c
-	code/qcommon/crash.c
-	code/qcommon/history.c
-	code/qcommon/msg.c
-	code/qcommon/net_ip.c
-	code/qcommon/vm.c
-	code/qcommon/wired/core/console/con_buffer.c
-	code/qcommon/wired/core/cvars/cvar.c
-	code/qcommon/wired/core/events/event.c
-	code/qcommon/wired/core/logging/log.c
-	code/qcommon/wired/core/logging/log_sink_console.c
-	code/qcommon/wired/core/shell/cmd.c
-	code/qcommon/wired/core/vfs/files.c
-	code/qcommon/wired/net/wn_bg_stubs.c
-	code/qcommon/wired/net/wn_inmem.c
-	code/qcommon/wired/net/wn_main.c
-	code/qcommon/wired/net/wn_transport.c
-	code/server/sv_client.c
-	code/server/sv_init.c
-	code/server/sv_main.c
+	src/engine/qcommon/common.c
+	src/engine/qcommon/crash.c
+	src/engine/qcommon/history.c
+	src/engine/qcommon/msg.c
+	src/engine/qcommon/net_ip.c
+	src/engine/qcommon/vm.c
+	src/engine/qcommon/wired/core/console/con_buffer.c
+	src/engine/qcommon/wired/core/cvars/cvar.c
+	src/engine/qcommon/wired/core/events/event.c
+	src/engine/qcommon/wired/core/logging/log.c
+	src/engine/qcommon/wired/core/logging/log_sink_console.c
+	src/engine/qcommon/wired/core/shell/cmd.c
+	src/engine/qcommon/wired/core/vfs/files.c
+	src/engine/qcommon/wired/net/wn_bg_stubs.c
+	src/engine/qcommon/wired/net/wn_inmem.c
+	src/engine/qcommon/wired/net/wn_main.c
+	src/engine/qcommon/wired/net/wn_transport.c
+	src/engine/server/sv_client.c
+	src/engine/server/sv_init.c
+	src/engine/server/sv_main.c
 )
 
 FUNCTION(WIRED_PARTITION_QCOMMON_SOURCES shared_out variant_out)
@@ -251,22 +251,23 @@ ENDIF()
 AUX_SOURCE_DIRECTORY(code/botlib BOTLIB_SRCS)
 ADD_LIBRARY(botlib OBJECT ${BOTLIB_SRCS})
 TARGET_COMPILE_DEFINITIONS(botlib PRIVATE BOTLIB)
-# code/qcommon needed so wired/* sub-headers (e.g. wired/con/log.h) can
+# src/engine/qcommon needed so wired/* sub-headers (e.g. wired/con/log.h) can
 # resolve q_shared.h and peer headers via the include-dir search path.
-TARGET_INCLUDE_DIRECTORIES(botlib PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(botlib PRIVATE src/engine/qcommon)
 
-AUX_SOURCE_DIRECTORY(code/server SERVER_SRCS)
-list(REMOVE_ITEM SERVER_SRCS code/server/sv_rankings.c)
+AUX_SOURCE_DIRECTORY(src/engine/server SERVER_SRCS)
+list(REMOVE_ITEM SERVER_SRCS src/engine/server/sv_rankings.c)
 
 # bg_weapons.c, bg_misc.c and bg_gametypes.c go into qcommon so the headless
 # server can access bg_weaponlist, bg_itemlist and bg_gametypelist
 # (e.g. for MCP tools like game.items, coaching.tick)
+SET(WIRED_ENGINE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/engine")
 SET(Q3NOW_SRC "${CMAKE_CURRENT_SOURCE_DIR}/apps/q3now/src")
 list(APPEND QCOMMON_SRCS
 	${Q3NOW_SRC}/game/bg_weapons.c
 	${Q3NOW_SRC}/game/bg_misc.c
 	${Q3NOW_SRC}/game/bg_gametypes.c
-	code/qcommon/wired/entity/event.c)
+	src/engine/qcommon/wired/entity/event.c)
 
 # Partition the initial qcommon + server inventory before target creation.
 WIRED_PARTITION_QCOMMON_SOURCES(
@@ -300,22 +301,22 @@ TARGET_COMPILE_DEFINITIONS(qcommon_ded PUBLIC HEADLESS)
 TARGET_INCLUDE_DIRECTORIES(qcommon PRIVATE src/libs/lz4)
 TARGET_INCLUDE_DIRECTORIES(qcommon_ded PRIVATE src/libs/lz4)
 
-# code/qcommon as explicit include root so wired/* sub-components can resolve
+# src/engine/qcommon as explicit include root so wired/* sub-components can resolve
 # sibling headers (qcommon.h, q_shared.h, unzip.h, etc.) without relative paths.
-TARGET_INCLUDE_DIRECTORIES(qcommon     PRIVATE code/qcommon)
-TARGET_INCLUDE_DIRECTORIES(qcommon_ded PRIVATE code/qcommon)
-TARGET_INCLUDE_DIRECTORIES(qcommon_engine_shared PRIVATE code/qcommon code)
+TARGET_INCLUDE_DIRECTORIES(qcommon     PRIVATE src/engine/qcommon)
+TARGET_INCLUDE_DIRECTORIES(qcommon_ded PRIVATE src/engine/qcommon)
+TARGET_INCLUDE_DIRECTORIES(qcommon_engine_shared PRIVATE src/engine/qcommon code src/engine)
 
 # wired/core/vfs — virtual filesystem
-FILE(GLOB WIRED_VFS_SRCS  code/qcommon/wired/core/vfs/*.c)
+FILE(GLOB WIRED_VFS_SRCS  src/engine/qcommon/wired/core/vfs/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_VFS_SRCS})
 
 # wired/core/cvars — cvar sub-component
-FILE(GLOB WIRED_CVAR_SRCS code/qcommon/wired/core/cvars/*.c)
+FILE(GLOB WIRED_CVAR_SRCS src/engine/qcommon/wired/core/cvars/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_CVAR_SRCS})
 
 # wired/core/shell — keys + cmd
-FILE(GLOB WIRED_CON_SRCS  code/qcommon/wired/core/shell/*.c)
+FILE(GLOB WIRED_CON_SRCS  src/engine/qcommon/wired/core/shell/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_CON_SRCS})
 
 # wired/core/console — presentation-agnostic ring buffer + history +
@@ -323,37 +324,37 @@ WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_CON_SRCS})
 # reflow (Con_Reflow). Turn 3 V-20 extracted all UI-tier touches (glconfig,
 # render metrics, color vecs, Key_*/Field_*/cgvm, the toggleconsole/messagemode
 # commands, and Con_CheckResize's glconfig half) into the projection at
-# code/client/wired/ui/elements/console.c. con_buffer.c now includes ZERO
+# src/engine/client/wired/ui/elements/console.c. con_buffer.c now includes ZERO
 # client/* headers, so it joins the dedicated-server (qcommon_ded) target too.
-FILE(GLOB WIRED_CONSOLE_SRCS code/qcommon/wired/core/console/*.c)
+FILE(GLOB WIRED_CONSOLE_SRCS src/engine/qcommon/wired/core/console/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_CONSOLE_SRCS})
 
 # wired/core/logging — log pipeline (console/tty/file sinks, ring buffer)
-FILE(GLOB WIRED_LOG_SRCS  code/qcommon/wired/core/logging/*.c)
+FILE(GLOB WIRED_LOG_SRCS  src/engine/qcommon/wired/core/logging/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_LOG_SRCS})
 
 # wired/core/events — event primitive stubs (V2 bodies TBD)
-FILE(GLOB WIRED_EVENT_SRCS code/qcommon/wired/core/events/*.c)
+FILE(GLOB WIRED_EVENT_SRCS src/engine/qcommon/wired/core/events/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_EVENT_SRCS})
 
 # wired/core/time — time subsystem (Sys_NanoTime, Sys_Milliseconds, Com_RealTime, Com_FormatTimestamp)
-FILE(GLOB WIRED_TIME_SRCS  code/qcommon/wired/core/time/*.c)
+FILE(GLOB WIRED_TIME_SRCS  src/engine/qcommon/wired/core/time/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_TIME_SRCS})
 
 # wired/core/thread — portable thread + atomic primitives (Sys_CreateThread, ...), links
 # into both client and headless (unlike SDL threads) for the background navmesh bake
-FILE(GLOB WIRED_THREAD_SRCS  code/qcommon/wired/core/thread/*.c)
+FILE(GLOB WIRED_THREAD_SRCS  src/engine/qcommon/wired/core/thread/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_THREAD_SRCS})
 
 # wired/core — orchestration layer (WiredCore_Init / WiredCore_Shutdown)
-FILE(GLOB WIRED_CORE_SRCS code/qcommon/wired/core/*.c)
+FILE(GLOB WIRED_CORE_SRCS src/engine/qcommon/wired/core/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_CORE_SRCS})
 
 # wired/math — pure-CPU math (spline curve core; NOT renderer, NOT RAL).
 # Cinematic-scene spline core: RBDOOM Curve.h port (Catmull-Rom + TCB +
 # arc-length reparameterization). No Vulkan/RAL dependency — only q_shared.h
 # vec macros.
-FILE(GLOB WIRED_MATH_SRCS code/qcommon/wired/math/*.c)
+FILE(GLOB WIRED_MATH_SRCS src/engine/qcommon/wired/math/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_MATH_SRCS})
 
 # wired_curve math-core unit test (cinematic-scene spline core gate).
@@ -957,7 +958,7 @@ FUNCTION(WIRED_CONFIGURE_HOST_TEST target test_name)
 ENDFUNCTION()
 
 ADD_EXECUTABLE(vpage_test tests/vpage_test.c)
-TARGET_INCLUDE_DIRECTORIES(vpage_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(vpage_test PRIVATE src/engine/qcommon)
 ADD_TEST(NAME vpage_contract COMMAND vpage_test)
 WIRED_CONFIGURE_HOST_TEST(vpage_test vpage_contract)
 
@@ -965,7 +966,7 @@ WIRED_CONFIGURE_HOST_TEST(vpage_test vpage_contract)
 # allocators with logger/error stubs so it remains a small host-only ownership
 # check instead of pulling an engine executable into CTest.
 ADD_EXECUTABLE(frame_interval_stats_test tests/frame_interval_stats_test.c)
-TARGET_INCLUDE_DIRECTORIES(frame_interval_stats_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(frame_interval_stats_test PRIVATE src/engine/qcommon)
 TARGET_COMPILE_OPTIONS(frame_interval_stats_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME frame_interval_stats_contract COMMAND frame_interval_stats_test)
 WIRED_CONFIGURE_HOST_TEST(frame_interval_stats_test frame_interval_stats_contract)
@@ -973,7 +974,7 @@ SET_TESTS_PROPERTIES(frame_interval_stats_contract PROPERTIES
 	LABELS "host-only;owner.engine;performance;failure.contract" TIMEOUT 10)
 # Per-workload telemetry window arithmetic (TASK-130, capacity roadmap Phase 0).
 ADD_EXECUTABLE(workload_stats_test tests/workload_stats_test.c)
-TARGET_INCLUDE_DIRECTORIES(workload_stats_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(workload_stats_test PRIVATE src/engine/qcommon)
 TARGET_COMPILE_OPTIONS(workload_stats_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME workload_stats_contract COMMAND workload_stats_test)
 WIRED_CONFIGURE_HOST_TEST(workload_stats_test workload_stats_contract)
@@ -982,8 +983,8 @@ SET_TESTS_PROPERTIES(workload_stats_contract PROPERTIES
 # WiredTasks (capacity roadmap Phase 1): the module links against nothing of the
 # engine, so its contract test builds it standalone.
 FIND_PACKAGE(Threads REQUIRED)
-ADD_EXECUTABLE(wired_tasks_test tests/wired_tasks_test.c code/qcommon/wired/tasks/wired_tasks.c)
-TARGET_INCLUDE_DIRECTORIES(wired_tasks_test PRIVATE code/qcommon)
+ADD_EXECUTABLE(wired_tasks_test tests/wired_tasks_test.c src/engine/qcommon/wired/tasks/wired_tasks.c)
+TARGET_INCLUDE_DIRECTORIES(wired_tasks_test PRIVATE src/engine/qcommon)
 TARGET_COMPILE_OPTIONS(wired_tasks_test PRIVATE -Wall -Wextra -Werror)
 TARGET_LINK_LIBRARIES(wired_tasks_test PRIVATE Threads::Threads)
 ADD_TEST(NAME wired_tasks_contract COMMAND wired_tasks_test)
@@ -992,16 +993,16 @@ SET_TESTS_PROPERTIES(wired_tasks_contract PROPERTIES
 	LABELS "host-only;owner.engine;performance;failure.contract" TIMEOUT 120)
 # WiredCrowd (capacity roadmap Phase 3): standalone with WiredTasks, no engine links.
 ADD_EXECUTABLE(wired_crowd_test tests/wired_crowd_test.c
-	code/qcommon/wired/crowd/wired_crowd.c code/qcommon/wired/tasks/wired_tasks.c)
-TARGET_INCLUDE_DIRECTORIES(wired_crowd_test PRIVATE code/qcommon)
+	src/engine/qcommon/wired/crowd/wired_crowd.c src/engine/qcommon/wired/tasks/wired_tasks.c)
+TARGET_INCLUDE_DIRECTORIES(wired_crowd_test PRIVATE src/engine/qcommon)
 TARGET_COMPILE_OPTIONS(wired_crowd_test PRIVATE -Wall -Wextra -Werror)
 TARGET_LINK_LIBRARIES(wired_crowd_test PRIVATE Threads::Threads m)
 ADD_TEST(NAME wired_crowd_contract COMMAND wired_crowd_test)
 WIRED_CONFIGURE_HOST_TEST(wired_crowd_test wired_crowd_contract)
 SET_TESTS_PROPERTIES(wired_crowd_contract PROPERTIES
 	LABELS "host-only;owner.engine;performance;failure.contract" TIMEOUT 120)
-ADD_EXECUTABLE(wired_crowd_net_test tests/wired_crowd_net_test.c code/qcommon/wired/crowd/wired_crowd_net.c)
-TARGET_INCLUDE_DIRECTORIES(wired_crowd_net_test PRIVATE code/qcommon)
+ADD_EXECUTABLE(wired_crowd_net_test tests/wired_crowd_net_test.c src/engine/qcommon/wired/crowd/wired_crowd_net.c)
+TARGET_INCLUDE_DIRECTORIES(wired_crowd_net_test PRIVATE src/engine/qcommon)
 TARGET_COMPILE_OPTIONS(wired_crowd_net_test PRIVATE -Wall -Wextra -Werror)
 TARGET_LINK_LIBRARIES(wired_crowd_net_test PRIVATE Threads::Threads m)
 ADD_TEST(NAME wired_crowd_net_contract COMMAND wired_crowd_net_test)
@@ -1030,7 +1031,7 @@ SET_TESTS_PROPERTIES(frame_interval_evidence_contract PROPERTIES
 
 FIND_PACKAGE(Threads REQUIRED)
 ADD_EXECUTABLE(snd_doppler_test tests/snd_doppler_test.c)
-TARGET_INCLUDE_DIRECTORIES(snd_doppler_test PRIVATE code/client)
+TARGET_INCLUDE_DIRECTORIES(snd_doppler_test PRIVATE src/engine/client)
 TARGET_LINK_LIBRARIES(snd_doppler_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 IF(NOT WIN32)
 	TARGET_LINK_LIBRARIES(snd_doppler_test PRIVATE m)
@@ -1042,7 +1043,7 @@ SET_TESTS_PROPERTIES(snd_doppler_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(snd_doppler_test snd_doppler_contract)
 
 ADD_EXECUTABLE(snd_acoustic_test tests/snd_acoustic_test.c)
-TARGET_INCLUDE_DIRECTORIES(snd_acoustic_test PRIVATE code/client)
+TARGET_INCLUDE_DIRECTORIES(snd_acoustic_test PRIVATE src/engine/client)
 TARGET_LINK_LIBRARIES(snd_acoustic_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 IF(NOT WIN32)
 	TARGET_LINK_LIBRARIES(snd_acoustic_test PRIVATE m)
@@ -1054,7 +1055,7 @@ SET_TESTS_PROPERTIES(snd_acoustic_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(snd_acoustic_test snd_acoustic_contract)
 
 ADD_EXECUTABLE(wired_gpu_memory_test tests/wired_gpu_memory_test.c)
-TARGET_INCLUDE_DIRECTORIES(wired_gpu_memory_test PRIVATE code/qcommon code/render/frontend code/render/ral/core)
+TARGET_INCLUDE_DIRECTORIES(wired_gpu_memory_test PRIVATE src/engine/qcommon code/render/frontend code/render/ral/core)
 ADD_TEST(NAME wired_gpu_memory_contract COMMAND wired_gpu_memory_test)
 SET_TESTS_PROPERTIES(wired_gpu_memory_contract PROPERTIES
 	LABELS "host-only;owner.renderer;failure.contract;feature.always" TIMEOUT 30)
@@ -1062,10 +1063,10 @@ WIRED_CONFIGURE_HOST_TEST(wired_gpu_memory_test wired_gpu_memory_contract)
 
 ADD_EXECUTABLE(app_memory_test
 	tests/app_memory_test.c
-	code/qcommon/app_memory.c
-	code/qcommon/arena.c
+	src/engine/qcommon/app_memory.c
+	src/engine/qcommon/arena.c
 )
-TARGET_INCLUDE_DIRECTORIES(app_memory_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(app_memory_test PRIVATE src/engine/qcommon)
 ADD_TEST(NAME app_memory_contract COMMAND app_memory_test)
 SET_TESTS_PROPERTIES(app_memory_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.qcommon;failure.contract;feature.always"
@@ -1117,7 +1118,7 @@ FUNCTION(WIRED_ADD_GTEST target ctest_prefix labels)
 	ENDIF()
 
 	ADD_EXECUTABLE(${target} ${ARG_SOURCES})
-	TARGET_INCLUDE_DIRECTORIES(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon)
+	TARGET_INCLUDE_DIRECTORIES(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon)
 	# gtest_main supplies main(); GTest::gtest is linked to THIS TARGET ONLY, never
 	# to an engine or shipping target — that is TASK-122 #8's actual requirement.
 	TARGET_LINK_LIBRARIES(${target} PRIVATE GTest::gtest GTest::gtest_main)
@@ -1180,7 +1181,7 @@ ADD_EXECUTABLE(ral_vulkan_translate_test
 	code/render/ral/backends/vulkan/ral_vulkan_translate.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_translate_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan
 	code/render/frontend
@@ -1196,7 +1197,7 @@ ADD_EXECUTABLE(ral_sampler_policy_test
 	tests/ral_sampler_policy_test.c
 	code/render/ral/core/ral_sampler.c)
 TARGET_INCLUDE_DIRECTORIES(ral_sampler_policy_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_sampler_policy_contract COMMAND ral_sampler_policy_test)
 SET_TESTS_PROPERTIES(ral_sampler_policy_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always"
@@ -1224,7 +1225,7 @@ ADD_EXECUTABLE(ral_transition_command_test
 	code/render/ral/backends/vulkan/ral_vulkan_transition.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_transition_command_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan
 	code/render/frontend
@@ -1241,7 +1242,7 @@ ADD_EXECUTABLE(ral_command_lifecycle_test
 	code/render/ral/core/ral_command_lifecycle.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_command_lifecycle_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 )
@@ -1256,7 +1257,7 @@ ADD_EXECUTABLE(ral_bind_group_arena_lifecycle_test
 	code/render/ral/core/ral_bind_group_arena.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_bind_group_arena_lifecycle_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 )
@@ -1271,7 +1272,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_bind_group_arena_lifecycle_test
 ADD_EXECUTABLE(ral_vulkan_bind_group_arena_test
 	tests/ral_vulkan_bind_group_arena_test.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_bind_group_arena_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan
 	code/render/frontend
@@ -1325,7 +1326,7 @@ ADD_EXECUTABLE(ral_webgpu_command_lifecycle_test
 	code/render/ral/core/ral_command_lifecycle.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu_command_lifecycle_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 )
@@ -1347,7 +1348,7 @@ ADD_EXECUTABLE(ral_capability_profile_test
 	tests/ral_capability_profile_test.c
 	code/render/ral/core/ral_capability.c)
 TARGET_INCLUDE_DIRECTORIES(ral_capability_profile_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_capability_profile_contract COMMAND ral_capability_profile_test)
 SET_TESTS_PROPERTIES(ral_capability_profile_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -1356,7 +1357,7 @@ ADD_EXECUTABLE(ral_webgpu_capability_profile_test
 	tests/ral_webgpu_capability_profile_test.c
 	code/render/ral/core/ral_capability.c)
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu_capability_profile_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_webgpu_capability_profile_contract COMMAND ral_webgpu_capability_profile_test)
 SET_TESTS_PROPERTIES(ral_webgpu_capability_profile_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -1379,7 +1380,7 @@ ADD_EXECUTABLE(ral_frame_graph_test
 	code/render/ral/core/ral_transition.c
 	code/render/ral/core/ral_transient.c)
 TARGET_INCLUDE_DIRECTORIES(ral_frame_graph_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_frame_graph_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_frame_graph_contract COMMAND ral_frame_graph_test)
 SET_TESTS_PROPERTIES(ral_frame_graph_contract PROPERTIES
@@ -1393,7 +1394,7 @@ ADD_EXECUTABLE(ral_frame_graph_execution_test
 	code/render/ral/core/ral_transition.c
 	code/render/ral/core/ral_transient.c)
 TARGET_INCLUDE_DIRECTORIES(ral_frame_graph_execution_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_frame_graph_execution_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_frame_graph_execution_contract COMMAND ral_frame_graph_execution_test)
 SET_TESTS_PROPERTIES(ral_frame_graph_execution_contract PROPERTIES
@@ -1412,7 +1413,7 @@ ADD_EXECUTABLE(ral_frame_graph_transient_test
 	code/render/ral/core/ral_transient_texture.c
 	code/render/ral/core/ral_transition.c)
 TARGET_INCLUDE_DIRECTORIES(ral_frame_graph_transient_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_frame_graph_transient_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_frame_graph_transient_contract COMMAND ral_frame_graph_transient_test)
 SET_TESTS_PROPERTIES(ral_frame_graph_transient_contract PROPERTIES
@@ -1430,7 +1431,7 @@ ADD_EXECUTABLE(ral_frame_graph_record_test
 	code/render/ral/core/ral_transition.c
 	code/render/ral/core/ral_transient.c)
 TARGET_INCLUDE_DIRECTORIES(ral_frame_graph_record_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_frame_graph_record_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_frame_graph_record_contract COMMAND ral_frame_graph_record_test)
 SET_TESTS_PROPERTIES(ral_frame_graph_record_contract PROPERTIES
@@ -1448,7 +1449,7 @@ ADD_EXECUTABLE(ral_frame_graph_submit_test
 	code/render/ral/core/ral_transition.c
 	code/render/ral/core/ral_transient.c)
 TARGET_INCLUDE_DIRECTORIES(ral_frame_graph_submit_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_frame_graph_submit_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_frame_graph_submit_contract COMMAND ral_frame_graph_submit_test)
 SET_TESTS_PROPERTIES(ral_frame_graph_submit_contract PROPERTIES
@@ -1459,7 +1460,7 @@ ADD_EXECUTABLE(ral_frame_graph_native_receipt_test
 	tests/ral_frame_graph_native_receipt_test.c
 	code/render/ral/core/frame_graph/ral_frame_graph_native_receipt.c)
 TARGET_INCLUDE_DIRECTORIES(ral_frame_graph_native_receipt_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/core/frame_graph code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_frame_graph_native_receipt_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_frame_graph_native_receipt_contract
 	COMMAND ral_frame_graph_native_receipt_test)
@@ -1484,7 +1485,7 @@ SET_TESTS_PROPERTIES(ral_frame_graph_runtime_analyzer_contract PROPERTIES
 ADD_EXECUTABLE(ral_frame_shell_test
 	tests/ral_frame_shell_test.c code/render/ral/core/ral_frame_shell.c)
 TARGET_INCLUDE_DIRECTORIES(ral_frame_shell_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_frame_shell_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_frame_shell_contract COMMAND ral_frame_shell_test)
 SET_TESTS_PROPERTIES(ral_frame_shell_contract PROPERTIES
@@ -1495,7 +1496,7 @@ ADD_EXECUTABLE(ral_presentation_host_test
 	tests/ral_presentation_host_test.c
 	code/render/ral/core/ral_presentation_host.c)
 TARGET_INCLUDE_DIRECTORIES(ral_presentation_host_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_presentation_host_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_presentation_host_contract COMMAND ral_presentation_host_test)
 SET_TESTS_PROPERTIES(ral_presentation_host_contract PROPERTIES
@@ -1505,7 +1506,7 @@ ADD_EXECUTABLE(ral_presentation_policy_test
 	tests/ral_presentation_policy_test.c
 	code/render/ral/core/ral_presentation_policy.c)
 TARGET_INCLUDE_DIRECTORIES(ral_presentation_policy_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_presentation_policy_test PRIVATE Threads::Threads)
 TARGET_COMPILE_OPTIONS(ral_presentation_policy_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_presentation_policy_contract COMMAND ral_presentation_policy_test)
@@ -1522,7 +1523,7 @@ SET_TESTS_PROPERTIES(ral_presentation_policy_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_color_output_test
 	tests/ral_color_output_test.c code/render/ral/core/ral_color_output.c)
 TARGET_INCLUDE_DIRECTORIES(ral_color_output_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_color_output_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_color_output_contract COMMAND ral_color_output_test)
 SET_TESTS_PROPERTIES(ral_color_output_contract PROPERTIES
@@ -1533,7 +1534,7 @@ ADD_EXECUTABLE(ral_display_visibility_test
 	tests/ral_display_visibility_test.c
 	code/render/ral/core/ral_display_visibility.c)
 TARGET_INCLUDE_DIRECTORIES(ral_display_visibility_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_display_visibility_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_display_visibility_contract COMMAND ral_display_visibility_test)
 SET_TESTS_PROPERTIES(ral_display_visibility_contract PROPERTIES
@@ -1578,7 +1579,7 @@ SET_TESTS_PROPERTIES(ral_color_output_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_texture_asset_test
 	tests/ral_texture_asset_test.c code/render/ral/core/ral_texture_asset.c)
 TARGET_INCLUDE_DIRECTORIES(ral_texture_asset_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_texture_asset_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_texture_asset_contract COMMAND ral_texture_asset_test)
 SET_TESTS_PROPERTIES(ral_texture_asset_contract PROPERTIES
@@ -1596,7 +1597,7 @@ ADD_EXECUTABLE(ral_texture_transcode_test
 	code/render/ral/core/ral_texture_asset.c
 	code/render/ral/core/ral_texture_transcode.c)
 TARGET_INCLUDE_DIRECTORIES(ral_texture_transcode_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_texture_transcode_test PRIVATE ktx_read)
 TARGET_COMPILE_OPTIONS(ral_texture_transcode_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_texture_transcode_contract COMMAND ral_texture_transcode_test)
@@ -1615,7 +1616,7 @@ ADD_EXECUTABLE(ral_texture_upload_test
 	code/render/ral/core/ral_texture_asset.c
 	code/render/ral/core/ral_texture_upload.c)
 TARGET_INCLUDE_DIRECTORIES(ral_texture_upload_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_texture_upload_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_texture_upload_contract COMMAND ral_texture_upload_test)
 SET_TESTS_PROPERTIES(ral_texture_upload_contract PROPERTIES
@@ -1633,7 +1634,7 @@ ADD_EXECUTABLE(ral_texture_cache_test
 	code/render/ral/core/ral_texture_asset.c
 	code/render/ral/core/ral_texture_cache.c)
 TARGET_INCLUDE_DIRECTORIES(ral_texture_cache_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_texture_cache_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_texture_cache_contract COMMAND ral_texture_cache_test)
 SET_TESTS_PROPERTIES(ral_texture_cache_contract PROPERTIES
@@ -1654,7 +1655,7 @@ ADD_EXECUTABLE(ral_texture_stream_test
 	code/render/ral/core/ral_texture_stream.c
 	code/render/ral/core/ral_residency.c)
 TARGET_INCLUDE_DIRECTORIES(ral_texture_stream_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_texture_stream_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_texture_stream_contract COMMAND ral_texture_stream_test)
 SET_TESTS_PROPERTIES(ral_texture_stream_contract PROPERTIES
@@ -1687,7 +1688,7 @@ ADD_EXECUTABLE(ral_texture_export_test
 	code/render/ral/core/ral_readback.c
 	code/render/ral/core/ral_texture_export.c)
 TARGET_INCLUDE_DIRECTORIES(ral_texture_export_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_texture_export_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_texture_export_contract COMMAND ral_texture_export_test)
 SET_TESTS_PROPERTIES(ral_texture_export_contract PROPERTIES
@@ -1717,7 +1718,7 @@ ADD_EXECUTABLE(ral_material_test
 	code/render/ral/core/ral_texture_cache.c
 	code/render/ral/core/ral_material.c)
 TARGET_INCLUDE_DIRECTORIES(ral_material_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_material_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_material_contract COMMAND ral_material_test)
 SET_TESTS_PROPERTIES(ral_material_contract PROPERTIES
@@ -1729,7 +1730,7 @@ ADD_EXECUTABLE(ral_material_source_test
 	code/render/ral/core/ral_material_source.c)
 FIND_PACKAGE(Threads REQUIRED)
 TARGET_INCLUDE_DIRECTORIES(ral_material_source_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_material_source_test PRIVATE -Wall -Wextra -Werror)
 TARGET_LINK_LIBRARIES(ral_material_source_test PRIVATE Threads::Threads)
 ADD_TEST(NAME ral_material_source_ir_contract COMMAND ral_material_source_test)
@@ -1742,7 +1743,7 @@ ADD_EXECUTABLE(render_material_script_source_test
 	code/render/frontend/render_material_script.c
 	code/render/ral/core/ral_material_source.c)
 TARGET_INCLUDE_DIRECTORIES(render_material_script_source_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(render_material_script_source_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME render_material_script_source_contract
 	COMMAND render_material_script_source_test)
@@ -1773,7 +1774,7 @@ ADD_EXECUTABLE(ral_material_cook_test
 	code/render/ral/core/ral_material_proxy.c
 	code/render/ral/core/ral_material_proxy_lower.c)
 TARGET_INCLUDE_DIRECTORIES(ral_material_cook_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_material_cook_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_material_cook_contract COMMAND ral_material_cook_test)
 SET_TESTS_PROPERTIES(ral_material_cook_contract PROPERTIES
@@ -1792,7 +1793,7 @@ ADD_EXECUTABLE(ral_material_cook_cache_test
 	code/render/ral/core/ral_material_proxy_lower.c
 	code/render/ral/core/ral_material_cook_cache.c)
 TARGET_INCLUDE_DIRECTORIES(ral_material_cook_cache_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_material_cook_cache_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_material_cook_cache_contract
 	COMMAND ral_material_cook_cache_test)
@@ -1813,7 +1814,7 @@ ADD_EXECUTABLE(render_material_product_test
 	code/render/ral/core/ral_material_proxy_lower.c
 	code/render/ral/core/ral_material_cook_cache.c)
 TARGET_INCLUDE_DIRECTORIES(render_material_product_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(render_material_product_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME render_material_product_contract COMMAND render_material_product_test)
 SET_TESTS_PROPERTIES(render_material_product_contract PROPERTIES
@@ -1849,7 +1850,7 @@ ADD_EXECUTABLE(render_material_package_test
 	code/render/ral/core/ral_material_package.c
 	code/render/ral/core/ral_material_runtime.c)
 TARGET_INCLUDE_DIRECTORIES(render_material_package_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(render_material_package_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME render_material_package_contract COMMAND render_material_package_test)
 SET_TESTS_PROPERTIES(render_material_package_contract PROPERTIES
@@ -1877,7 +1878,7 @@ ADD_EXECUTABLE(render_material_cook_fs_test
 	code/render/ral/core/ral_material_runtime.c)
 FIND_PACKAGE(Threads REQUIRED)
 TARGET_INCLUDE_DIRECTORIES(render_material_cook_fs_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend
+	src/engine/qcommon code/render/ral/core code/render/frontend
 	code/tools/material_cook)
 TARGET_LINK_LIBRARIES(render_material_cook_fs_test PRIVATE Threads::Threads)
 TARGET_COMPILE_OPTIONS(render_material_cook_fs_test PRIVATE -Wall -Wextra -Werror)
@@ -1936,7 +1937,7 @@ ADD_EXECUTABLE(ral_material_runtime_test
 	code/render/ral/core/ral_material_proxy_lower.c
 	code/render/ral/core/ral_material_runtime.c)
 TARGET_INCLUDE_DIRECTORIES(ral_material_runtime_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_material_runtime_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_material_runtime_contract COMMAND ral_material_runtime_test)
 SET_TESTS_PROPERTIES(ral_material_runtime_contract PROPERTIES
@@ -1999,7 +2000,7 @@ MATH(EXPR VK_SKY_PACKET_LENGTH "${VK_SKY_PACKET_END} - ${VK_SKY_PACKET_BEGIN}")
 STRING(SUBSTRING "${VK_SELECTION_TEXT}" ${VK_SKY_PACKET_BEGIN} ${VK_SKY_PACKET_LENGTH} VK_SKY_PACKET_IMPL)
 FILE(WRITE "${CMAKE_CURRENT_BINARY_DIR}/vk_sky_material_packet_impl.inc" "${VK_SKY_PACKET_IMPL}")
 ADD_EXECUTABLE(vk_sky_material_packet_test tests/vk_sky_material_packet_test.c)
-TARGET_INCLUDE_DIRECTORIES(vk_sky_material_packet_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" code/qcommon code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(vk_sky_material_packet_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src/engine/qcommon code/render/frontend)
 TARGET_COMPILE_OPTIONS(vk_sky_material_packet_test PRIVATE -UNDEBUG)
 IF(NOT WIN32)
   TARGET_LINK_LIBRARIES(vk_sky_material_packet_test PRIVATE m)
@@ -2023,7 +2024,7 @@ ADD_EXECUTABLE(ral_material_proxy_test
 	code/render/ral/core/ral_material.c
 	code/render/ral/core/ral_material_proxy.c)
 TARGET_INCLUDE_DIRECTORIES(ral_material_proxy_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_material_proxy_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_material_proxy_contract COMMAND ral_material_proxy_test)
 SET_TESTS_PROPERTIES(ral_material_proxy_contract PROPERTIES
@@ -2039,7 +2040,7 @@ ADD_EXECUTABLE(ral_material_proxy_lower_test
 	code/render/ral/core/ral_material_proxy.c
 	code/render/ral/core/ral_material_proxy_lower.c)
 TARGET_INCLUDE_DIRECTORIES(ral_material_proxy_lower_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_material_proxy_lower_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_material_proxy_lower_contract
 	COMMAND ral_material_proxy_lower_test)
@@ -2067,7 +2068,7 @@ ADD_EXECUTABLE(ral_material_reload_test
 	code/render/ral/core/ral_material_proxy.c
 	code/render/ral/core/ral_material_reload.c)
 TARGET_INCLUDE_DIRECTORIES(ral_material_reload_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_material_reload_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_material_reload_contract COMMAND ral_material_reload_test)
 SET_TESTS_PROPERTIES(ral_material_reload_contract PROPERTIES
@@ -2084,7 +2085,7 @@ ADD_EXECUTABLE(ral_lighting_test
 	tests/ral_lighting_test.c
 	code/render/ral/core/ral_lighting.c)
 TARGET_INCLUDE_DIRECTORIES(ral_lighting_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_contract COMMAND ral_lighting_test)
 SET_TESTS_PROPERTIES(ral_lighting_contract PROPERTIES
@@ -2102,7 +2103,7 @@ ADD_EXECUTABLE(ral_static_lighting_test
 	code/render/ral/core/ral_lighting.c
 	code/render/ral/core/ral_static_lighting.c)
 TARGET_INCLUDE_DIRECTORIES(ral_static_lighting_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_static_lighting_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_static_lighting_contract COMMAND ral_static_lighting_test)
 SET_TESTS_PROPERTIES(ral_static_lighting_contract PROPERTIES
@@ -2120,7 +2121,7 @@ ADD_EXECUTABLE(ral_lighting_cook_test tests/ral_lighting_cook_test.c
 	code/render/ral/core/ral_lighting_artifact.c code/render/ral/core/ral_lighting_cook.c
 	code/render/ral/core/ral_lighting_cache.c code/render/ral/core/ral_lighting_cook_pipeline.c
 	code/render/ral/core/ral_lighting_cook_driver.c)
-TARGET_INCLUDE_DIRECTORIES(ral_lighting_cook_test PRIVATE code/qcommon code/render/ral/core code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(ral_lighting_cook_test PRIVATE src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_cook_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_cook_contract COMMAND ral_lighting_cook_test)
 SET_TESTS_PROPERTIES(ral_lighting_cook_contract PROPERTIES
@@ -2136,7 +2137,7 @@ ADD_EXECUTABLE(ral_lighting_cook_producer_test
 	code/render/ral/core/ral_irradiance_product.c
 	code/render/ral/core/ral_lighting_cook_producer.c)
 TARGET_INCLUDE_DIRECTORIES(ral_lighting_cook_producer_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_cook_producer_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_cook_producer_contract
 	COMMAND ral_lighting_cook_producer_test)
@@ -2152,7 +2153,7 @@ ADD_EXECUTABLE(ral_lighting_cook_fs_test
 	code/render/ral/core/ral_lighting_artifact.c
 	code/render/ral/core/ral_lighting_cache.c)
 TARGET_INCLUDE_DIRECTORIES(ral_lighting_cook_fs_test PRIVATE
-	code/qcommon code/render/ral/core code/tools/lighting_cook)
+	src/engine/qcommon code/render/ral/core code/tools/lighting_cook)
 TARGET_COMPILE_OPTIONS(ral_lighting_cook_fs_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_cook_filesystem_contract
 	COMMAND ral_lighting_cook_fs_test)
@@ -2166,7 +2167,7 @@ ADD_EXECUTABLE(ral_lighting_cache_test tests/ral_lighting_cache_test.c
 	code/render/ral/core/ral_lighting_artifact.c
 	code/render/ral/core/ral_lighting_cache.c)
 TARGET_INCLUDE_DIRECTORIES(ral_lighting_cache_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_cache_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_cache_contract COMMAND ral_lighting_cache_test)
 SET_TESTS_PROPERTIES(ral_lighting_cache_contract PROPERTIES
@@ -2175,14 +2176,14 @@ SET_TESTS_PROPERTIES(ral_lighting_cache_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(ral_lighting_cache_test ral_lighting_cache_contract)
 ADD_EXECUTABLE(render_lighting_metadata_test
 	tests/render_lighting_metadata_test.c
-	code/qcommon/wired/entity/metadata.c
+	src/engine/qcommon/wired/entity/metadata.c
 	code/render/frontend/render_lighting_metadata.c
 	code/render/ral/core/ral_lighting.c
 	code/render/ral/core/ral_static_lighting.c
 	code/render/ral/core/ral_lighting_artifact.c
 	code/render/ral/core/ral_irradiance_runtime.c)
 TARGET_INCLUDE_DIRECTORIES(render_lighting_metadata_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(render_lighting_metadata_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME render_lighting_metadata_contract COMMAND render_lighting_metadata_test)
 SET_TESTS_PROPERTIES(render_lighting_metadata_contract PROPERTIES
@@ -2197,7 +2198,7 @@ SET_TESTS_PROPERTIES(ral_lighting_cook_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_lighting_artifact_test tests/ral_lighting_artifact_test.c
 	code/render/ral/core/ral_lighting.c code/render/ral/core/ral_static_lighting.c
 	code/render/ral/core/ral_lighting_artifact.c)
-TARGET_INCLUDE_DIRECTORIES(ral_lighting_artifact_test PRIVATE code/qcommon code/render/ral/core code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(ral_lighting_artifact_test PRIVATE src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_artifact_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_artifact_contract COMMAND ral_lighting_artifact_test)
 SET_TESTS_PROPERTIES(ral_lighting_artifact_contract PROPERTIES
@@ -2210,7 +2211,7 @@ SET_TESTS_PROPERTIES(ral_lighting_artifact_source_policy_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.ral;owner.lighting;failure.contract;backend.webgpu" TIMEOUT 30)
 ADD_EXECUTABLE(ral_lighting_bake_test tests/ral_lighting_bake_test.c
 	code/render/ral/core/ral_lighting_bake.c)
-TARGET_INCLUDE_DIRECTORIES(ral_lighting_bake_test PRIVATE code/qcommon code/render/ral/core code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(ral_lighting_bake_test PRIVATE src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_bake_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_bake_contract COMMAND ral_lighting_bake_test)
 SET_TESTS_PROPERTIES(ral_lighting_bake_contract PROPERTIES
@@ -2225,7 +2226,7 @@ ADD_EXECUTABLE(ral_lighting_product_test tests/ral_lighting_product_test.c
 	code/render/ral/core/ral_lighting.c code/render/ral/core/ral_static_lighting.c
 	code/render/ral/core/ral_lighting_bake.c code/render/ral/core/ral_lighting_artifact.c
 	code/render/ral/core/ral_lighting_product.c)
-TARGET_INCLUDE_DIRECTORIES(ral_lighting_product_test PRIVATE code/qcommon code/render/ral/core code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(ral_lighting_product_test PRIVATE src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_product_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_product_contract COMMAND ral_lighting_product_test)
 SET_TESTS_PROPERTIES(ral_lighting_product_contract PROPERTIES
@@ -2240,7 +2241,7 @@ ADD_EXECUTABLE(ral_lighting_runtime_test tests/ral_lighting_runtime_test.c
 	code/render/ral/core/ral_lighting.c code/render/ral/core/ral_static_lighting.c
 	code/render/ral/core/ral_lighting_bake.c code/render/ral/core/ral_lighting_artifact.c
 	code/render/ral/core/ral_lighting_product.c code/render/ral/core/ral_lighting_runtime.c)
-TARGET_INCLUDE_DIRECTORIES(ral_lighting_runtime_test PRIVATE code/qcommon code/render/ral/core code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(ral_lighting_runtime_test PRIVATE src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_runtime_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_runtime_contract COMMAND ral_lighting_runtime_test)
 SET_TESTS_PROPERTIES(ral_lighting_runtime_contract PROPERTIES
@@ -2255,7 +2256,7 @@ ADD_EXECUTABLE(ral_lighting_composition_test tests/ral_lighting_composition_test
 	code/render/ral/core/ral_lighting_composition.c
 	code/render/ral/core/ral_lighting_runtime.c
 	code/render/ral/core/ral_lighting_artifact.c)
-TARGET_INCLUDE_DIRECTORIES(ral_lighting_composition_test PRIVATE code/qcommon code/render/ral/core code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(ral_lighting_composition_test PRIVATE src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_lighting_composition_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_composition_contract COMMAND ral_lighting_composition_test)
 SET_TESTS_PROPERTIES(ral_lighting_composition_contract PROPERTIES
@@ -2276,7 +2277,7 @@ ADD_EXECUTABLE(ral_irradiance_product_test tests/ral_irradiance_product_test.c
 	code/render/ral/core/ral_lighting.c code/render/ral/core/ral_static_lighting.c
 	code/render/ral/core/ral_lighting_bake.c code/render/ral/core/ral_lighting_artifact.c
 	code/render/ral/core/ral_irradiance_product.c)
-TARGET_INCLUDE_DIRECTORIES(ral_irradiance_product_test PRIVATE code/qcommon code/render/ral/core code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(ral_irradiance_product_test PRIVATE src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_irradiance_product_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_irradiance_product_contract COMMAND ral_irradiance_product_test)
 SET_TESTS_PROPERTIES(ral_irradiance_product_contract PROPERTIES
@@ -2290,7 +2291,7 @@ SET_TESTS_PROPERTIES(ral_irradiance_product_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_irradiance_runtime_test tests/ral_irradiance_runtime_test.c
 	code/render/ral/core/ral_lighting.c code/render/ral/core/ral_static_lighting.c
 	code/render/ral/core/ral_lighting_artifact.c code/render/ral/core/ral_irradiance_runtime.c)
-TARGET_INCLUDE_DIRECTORIES(ral_irradiance_runtime_test PRIVATE code/qcommon code/render/ral/core code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(ral_irradiance_runtime_test PRIVATE src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_irradiance_runtime_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_irradiance_runtime_contract COMMAND ral_irradiance_runtime_test)
 SET_TESTS_PROPERTIES(ral_irradiance_runtime_contract PROPERTIES
@@ -2305,7 +2306,7 @@ ADD_EXECUTABLE(ral_reflection_probe_test
 	tests/ral_reflection_probe_test.c
 	code/render/ral/core/ral_reflection_probe.c)
 TARGET_INCLUDE_DIRECTORIES(ral_reflection_probe_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_reflection_probe_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_reflection_probe_contract COMMAND ral_reflection_probe_test)
 SET_TESTS_PROPERTIES(ral_reflection_probe_contract PROPERTIES
@@ -2321,7 +2322,7 @@ SET_TESTS_PROPERTIES(ral_reflection_probe_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_planar_water_test tests/ral_planar_water_test.c
 	code/render/ral/core/ral_planar_water.c)
 TARGET_INCLUDE_DIRECTORIES(ral_planar_water_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_planar_water_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_planar_water_contract COMMAND ral_planar_water_test)
 SET_TESTS_PROPERTIES(ral_planar_water_contract PROPERTIES
@@ -2337,7 +2338,7 @@ SET_TESTS_PROPERTIES(ral_planar_water_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_ssr_policy_test tests/ral_ssr_policy_test.c
 	code/render/ral/core/ral_reflection_probe.c code/render/ral/core/ral_ssr_policy.c)
 TARGET_INCLUDE_DIRECTORIES(ral_ssr_policy_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_ssr_policy_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_ssr_policy_contract COMMAND ral_ssr_policy_test)
 SET_TESTS_PROPERTIES(ral_ssr_policy_contract PROPERTIES
@@ -2352,7 +2353,7 @@ SET_TESTS_PROPERTIES(ral_ssr_source_policy_contract PROPERTIES
 	TIMEOUT 30)
 ADD_EXECUTABLE(ral_ui_presentation_test tests/ral_ui_presentation_test.c
 	code/render/ral/core/ral_ui_presentation.c)
-TARGET_INCLUDE_DIRECTORIES(ral_ui_presentation_test PRIVATE code/qcommon code/render/ral/core)
+TARGET_INCLUDE_DIRECTORIES(ral_ui_presentation_test PRIVATE src/engine/qcommon code/render/ral/core)
 TARGET_COMPILE_OPTIONS(ral_ui_presentation_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_ui_presentation_contract COMMAND ral_ui_presentation_test)
 SET_TESTS_PROPERTIES(ral_ui_presentation_contract PROPERTIES
@@ -2365,8 +2366,8 @@ SET_TESTS_PROPERTIES(ral_ui_presentation_source_policy_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.ral;owner.ui;failure.contract;backend.webgpu" TIMEOUT 30)
 ADD_EXECUTABLE(wired_display_catalog_test
 	tests/wired_display_catalog_test.c
-	code/client/cl_display_catalog.c)
-TARGET_INCLUDE_DIRECTORIES(wired_display_catalog_test PRIVATE code/client)
+	src/engine/client/cl_display_catalog.c)
+TARGET_INCLUDE_DIRECTORIES(wired_display_catalog_test PRIVATE src/engine/client)
 TARGET_COMPILE_OPTIONS(wired_display_catalog_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME wired_display_catalog_contract COMMAND wired_display_catalog_test)
 SET_TESTS_PROPERTIES(wired_display_catalog_contract PROPERTIES
@@ -2401,7 +2402,7 @@ ADD_LIBRARY(ral_opengl STATIC
 	code/render/ral/core/ral_lighting_cache.c
 	code/render/ral/core/ral_lighting_cook_pipeline.c
 	code/render/ral/core/ral_lighting_cook_driver.c
-	code/qcommon/wired/entity/metadata.c
+	src/engine/qcommon/wired/entity/metadata.c
 	code/render/frontend/render_lighting_metadata.c
 	code/render/ral/core/ral_lighting_artifact.c
 	code/render/ral/core/ral_lighting_bake.c
@@ -2430,7 +2431,7 @@ ADD_LIBRARY(ral_opengl STATIC
 	code/render/ral/core/ral_texture_cache.c
 	code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(ral_opengl PUBLIC
-	code/qcommon code/render/frontend code/render/ral/core
+	src/engine/qcommon code/render/frontend code/render/ral/core
 	code/render/ral/backends/opengl)
 TARGET_COMPILE_OPTIONS(ral_opengl PRIVATE -Wall -Wextra -Werror)
 SET_TARGET_PROPERTIES(ral_opengl PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -2443,7 +2444,7 @@ ADD_EXECUTABLE(render_material_project_cook_test
 	${RENDERER_MATERIAL_PROJECT_COOK_SRCS}
 	code/render/frontend/render_material_script.c)
 TARGET_INCLUDE_DIRECTORIES(render_material_project_cook_test PRIVATE
-	code/qcommon code/render/frontend code/render/ral/core
+	src/engine/qcommon code/render/frontend code/render/ral/core
 	code/tools/material_cook)
 TARGET_LINK_LIBRARIES(render_material_project_cook_test PRIVATE ral_opengl)
 TARGET_COMPILE_OPTIONS(render_material_project_cook_test PRIVATE
@@ -2458,7 +2459,7 @@ WIRED_CONFIGURE_HOST_TEST(render_material_project_cook_test
 
 SET(RAL_WEBGPU_SKY_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/ral_webgpu_sky_shaders")
 ADD_EXECUTABLE(render_sky_atlas_test tests/render_sky_atlas_test.c)
-TARGET_INCLUDE_DIRECTORIES(render_sky_atlas_test PRIVATE code/qcommon code/render/frontend)
+TARGET_INCLUDE_DIRECTORIES(render_sky_atlas_test PRIVATE src/engine/qcommon code/render/frontend)
 TARGET_COMPILE_OPTIONS(render_sky_atlas_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME render_sky_atlas_contract COMMAND render_sky_atlas_test)
 SET_TESTS_PROPERTIES(render_sky_atlas_contract PROPERTIES
@@ -2466,7 +2467,7 @@ SET_TESTS_PROPERTIES(render_sky_atlas_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(render_sky_atlas_test render_sky_atlas_contract)
 
 ADD_EXECUTABLE(render_sky_material_packet_test tests/render_sky_material_packet_test.c)
-TARGET_INCLUDE_DIRECTORIES(render_sky_material_packet_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(render_sky_material_packet_test PRIVATE src/engine/qcommon)
 TARGET_COMPILE_OPTIONS(render_sky_material_packet_test PRIVATE -Wall -Wextra -Werror)
 IF(UNIX)
 	TARGET_LINK_LIBRARIES(render_sky_material_packet_test PRIVATE m)
@@ -2645,7 +2646,7 @@ ADD_LIBRARY(ral_webgpu STATIC
 	code/render/ral/core/ral_lighting_cache.c
 	code/render/ral/core/ral_lighting_cook_pipeline.c
 	code/render/ral/core/ral_lighting_cook_driver.c
-	code/qcommon/wired/entity/metadata.c
+	src/engine/qcommon/wired/entity/metadata.c
 	code/render/frontend/render_lighting_metadata.c
 	code/render/ral/core/ral_lighting_artifact.c
 	code/render/ral/core/ral_lighting_bake.c
@@ -2673,7 +2674,7 @@ ADD_LIBRARY(ral_webgpu STATIC
 	code/render/ral/core/ral_texture_cache.c
 	code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu PUBLIC
-	code/qcommon code/render/frontend code/render/ral/core
+	src/engine/qcommon code/render/frontend code/render/ral/core
 	code/render/ral/backends/webgpu ${RAL_WEBGPU_SKY_SHADER_DIR})
 ADD_DEPENDENCIES(ral_webgpu ral_webgpu_sky_shaders)
 TARGET_COMPILE_OPTIONS(ral_webgpu PRIVATE -Wall -Wextra -Werror)
@@ -2794,7 +2795,7 @@ ADD_EXECUTABLE(ral_webgpu_frontend_test
 	code/render/frontend/render_submission_ui.c
 	code/render/frontend/render_submission_world.c)
 TARGET_LINK_LIBRARIES(ral_webgpu_frontend_test PRIVATE ral_webgpu)
-TARGET_INCLUDE_DIRECTORIES(ral_webgpu_frontend_test PRIVATE code/qcommon
+TARGET_INCLUDE_DIRECTORIES(ral_webgpu_frontend_test PRIVATE src/engine/qcommon
 	code/render/frontend code/render/ral/core code/render/ral/backends/webgpu)
 TARGET_COMPILE_OPTIONS(ral_webgpu_frontend_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_webgpu_frontend_contract COMMAND ral_webgpu_frontend_test)
@@ -2821,7 +2822,7 @@ SET_TESTS_PROPERTIES(ral_atmosphere_surface_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_atmosphere_test tests/ral_atmosphere_test.c
 	code/render/ral/core/ral_atmosphere.c)
 TARGET_INCLUDE_DIRECTORIES(ral_atmosphere_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_atmosphere_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_atmosphere_contract COMMAND ral_atmosphere_test)
 SET_TESTS_PROPERTIES(ral_atmosphere_contract PROPERTIES
@@ -2831,7 +2832,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_atmosphere_test ral_atmosphere_contract)
 ADD_EXECUTABLE(ral_sky_radiance_test tests/ral_sky_radiance_test.c
 	code/render/ral/core/ral_sky_radiance.c code/render/ral/core/ral_atmosphere.c)
 TARGET_INCLUDE_DIRECTORIES(ral_sky_radiance_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_sky_radiance_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_sky_radiance_contract COMMAND ral_sky_radiance_test)
 SET_TESTS_PROPERTIES(ral_sky_radiance_contract PROPERTIES
@@ -2846,7 +2847,7 @@ ADD_EXECUTABLE(ral_atmosphere_frame_graph_test
 	code/render/ral/core/ral_transient.c
 	code/render/ral/core/ral_transition.c)
 TARGET_INCLUDE_DIRECTORIES(ral_atmosphere_frame_graph_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 TARGET_COMPILE_OPTIONS(ral_atmosphere_frame_graph_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_atmosphere_frame_graph_contract
 	COMMAND ral_atmosphere_frame_graph_test)
@@ -2899,7 +2900,7 @@ ADD_EXECUTABLE(ral_webgpu_renderer_module_test
 	code/render/frontend/render_submission_ui.c
 	code/render/frontend/render_submission_world.c)
 TARGET_LINK_LIBRARIES(ral_webgpu_renderer_module_test PRIVATE ral_webgpu)
-TARGET_INCLUDE_DIRECTORIES(ral_webgpu_renderer_module_test PRIVATE code/qcommon
+TARGET_INCLUDE_DIRECTORIES(ral_webgpu_renderer_module_test PRIVATE src/engine/qcommon
 	code/render/frontend code/render/ral/core code/render/ral/backends/webgpu
 	code/tools/lighting_cook)
 TARGET_COMPILE_OPTIONS(ral_webgpu_renderer_module_test PRIVATE
@@ -2935,9 +2936,9 @@ ADD_LIBRARY(${RENDERER_PREFIX}_opengl${RENDEXT} SHARED
 	code/render/frontend/tr_image_jpg.c
 	code/render/frontend/tr_image_png.c
 	code/render/frontend/tr_image_tga.c
-	code/qcommon/puff.c)
+	src/engine/qcommon/puff.c)
 TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE
-	code/qcommon code/render/frontend code/render/ral/core
+	src/engine/qcommon code/render/frontend code/render/ral/core
 	code/render/ral/backends/opengl code/tools/lighting_cook code/tools/material_cook)
 TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE ral_opengl)
 TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
@@ -2957,7 +2958,7 @@ SET_TESTS_PROPERTIES(ral_opengl_module_source_policy_contract PROPERTIES
 IF(BUILD_TESTING AND UNIX)
 	ADD_EXECUTABLE(ral_opengl_module_test tests/ral_opengl_module_test.c)
 	ADD_DEPENDENCIES(ral_opengl_module_test ${RENDERER_PREFIX}_opengl${RENDEXT})
-	TARGET_INCLUDE_DIRECTORIES(ral_opengl_module_test PRIVATE code/qcommon
+	TARGET_INCLUDE_DIRECTORIES(ral_opengl_module_test PRIVATE src/engine/qcommon
 		code/render/frontend code/render/ral/core code/render/ral/backends/opengl)
 	TARGET_COMPILE_DEFINITIONS(ral_opengl_module_test PRIVATE USE_RENDERER_DLOPEN
 		RAL_OPENGL_TEST_MODULE="$<TARGET_FILE:${RENDERER_PREFIX}_opengl${RENDEXT}>")
@@ -3012,7 +3013,7 @@ ADD_EXECUTABLE(ral_opengl_frontend_test
 	code/render/frontend/render_submission_ui.c
 	code/render/frontend/render_submission_world.c)
 TARGET_LINK_LIBRARIES(ral_opengl_frontend_test PRIVATE ral_opengl)
-TARGET_INCLUDE_DIRECTORIES(ral_opengl_frontend_test PRIVATE code/qcommon
+TARGET_INCLUDE_DIRECTORIES(ral_opengl_frontend_test PRIVATE src/engine/qcommon
 	code/render/frontend code/render/ral/core code/render/ral/backends/opengl)
 TARGET_COMPILE_OPTIONS(ral_opengl_frontend_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_opengl_frontend_contract COMMAND ral_opengl_frontend_test)
@@ -3054,7 +3055,7 @@ SET_TESTS_PROPERTIES(ral_opengl_core_source_policy_contract PROPERTIES
 	TIMEOUT 30)
 
 ADD_LIBRARY(ral_opengl_sdl STATIC code/sdl/sdl_opengl46_ral.c)
-TARGET_INCLUDE_DIRECTORIES(ral_opengl_sdl PUBLIC code/qcommon
+TARGET_INCLUDE_DIRECTORIES(ral_opengl_sdl PUBLIC src/engine/qcommon
 	code/render/ral/core code/render/ral/backends/opengl code/sdl)
 TARGET_LINK_LIBRARIES(ral_opengl_sdl PUBLIC ral_opengl SDL3::SDL3)
 TARGET_COMPILE_OPTIONS(ral_opengl_sdl PRIVATE -Wall -Wextra -Werror)
@@ -3411,7 +3412,7 @@ IF(APPLE)
 		code/render/ral/core/ral_lighting_cache.c
 		code/render/ral/core/ral_lighting_cook_pipeline.c
 		code/render/ral/core/ral_lighting_cook_driver.c
-		code/qcommon/wired/entity/metadata.c
+		src/engine/qcommon/wired/entity/metadata.c
 		code/render/frontend/render_lighting_metadata.c
 		code/render/ral/core/ral_lighting_artifact.c
 		code/render/ral/core/ral_lighting_bake.c
@@ -3455,7 +3456,7 @@ IF(APPLE)
 		code/render/ral/core/ral_transfer.c
 		code/render/ral/core/ral_temporal.c)
 	TARGET_INCLUDE_DIRECTORIES(ral_metal PUBLIC
-		code/qcommon code/render/ral/core code/render/ral/backends/metal code/render/frontend)
+		src/engine/qcommon code/render/ral/core code/render/ral/backends/metal code/render/frontend)
 	TARGET_INCLUDE_DIRECTORIES(ral_metal PRIVATE ${RAL_METAL_PRODUCT_SHADER_DIR})
 	ADD_DEPENDENCIES(ral_metal ral_metal_product_metallib ral_metal_light_page_metallib
 		ral_metal_particle_metallibs ral_metal_sky_metallibs ral_metal_exposure_metallibs ral_metal_bloom_metallibs ral_metal_smaa_metallibs ral_metal_taa_metallibs
@@ -3467,14 +3468,14 @@ IF(APPLE)
 	TARGET_COMPILE_OPTIONS(ral_metal PRIVATE -Wall -Wextra -Werror -fblocks)
 	ADD_LIBRARY(ral_metal_sdl STATIC code/sdl/sdl_metal_ral.mm)
 	TARGET_INCLUDE_DIRECTORIES(ral_metal_sdl PUBLIC
-		code/qcommon code/render/ral/core code/render/ral/backends/metal
+		src/engine/qcommon code/render/ral/core code/render/ral/backends/metal
 		code/render/frontend code/sdl)
 	TARGET_LINK_LIBRARIES(ral_metal_sdl PUBLIC ral_metal SDL3::SDL3)
 	TARGET_COMPILE_OPTIONS(ral_metal_sdl PRIVATE -Wall -Wextra -Werror)
 	ADD_LIBRARY(ral_sdl_presentation_host STATIC
 		code/sdl/sdl_ral_presentation.mm)
 	TARGET_INCLUDE_DIRECTORIES(ral_sdl_presentation_host PUBLIC
-		code/qcommon code/render/ral/core code/render/ral/backends/metal
+		src/engine/qcommon code/render/ral/core code/render/ral/backends/metal
 		code/render/frontend code/sdl)
 	TARGET_LINK_LIBRARIES(ral_sdl_presentation_host PUBLIC ral_metal SDL3::SDL3)
 	TARGET_COMPILE_OPTIONS(ral_sdl_presentation_host PRIVATE -Wall -Wextra -Werror)
@@ -3655,7 +3656,7 @@ IF(APPLE)
 	WIRED_CONFIGURE_HOST_TEST(ral_metal_sky_source_test ral_metal_sky_source_contract)
 	ADD_EXECUTABLE(ral_lens_depth_gpu_test tests/ral_lens_depth_gpu_test.mm)
 	TARGET_LINK_LIBRARIES(ral_lens_depth_gpu_test PRIVATE ral_metal)
-	TARGET_INCLUDE_DIRECTORIES(ral_lens_depth_gpu_test PRIVATE code/qcommon)
+	TARGET_INCLUDE_DIRECTORIES(ral_lens_depth_gpu_test PRIVATE src/engine/qcommon)
 	TARGET_COMPILE_OPTIONS(ral_lens_depth_gpu_test PRIVATE -Wall -Wextra -Werror -fobjc-arc)
 	ADD_TEST(NAME ral_lens_depth_gpu_contract COMMAND ral_lens_depth_gpu_test
 		${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/vulkan/renderer/shaders/portable/lens_occlusion_comp_spv.msl)
@@ -3693,7 +3694,7 @@ IF(APPLE)
 		TIMEOUT 30)
 	WIRED_CONFIGURE_HOST_TEST(ral_atmosphere_depth_gpu_test ral_atmosphere_depth_gpu_contract)
 	TARGET_LINK_LIBRARIES(ral_metal_lighting_test PRIVATE ral_metal)
-	TARGET_INCLUDE_DIRECTORIES(ral_metal_lighting_test PRIVATE code/qcommon
+	TARGET_INCLUDE_DIRECTORIES(ral_metal_lighting_test PRIVATE src/engine/qcommon
 		code/render/frontend code/render/ral/core code/render/ral/backends/metal)
 	TARGET_COMPILE_OPTIONS(ral_metal_lighting_test PRIVATE -Wall -Wextra -Werror)
 	ADD_TEST(NAME ral_metal_lighting_contract COMMAND ral_metal_lighting_test)
@@ -3726,7 +3727,7 @@ ADD_EXECUTABLE(ral_allocation_receipt_test
 	tests/ral_allocation_receipt_test.c
 	code/render/ral/core/ral_allocation.c)
 TARGET_INCLUDE_DIRECTORIES(ral_allocation_receipt_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_allocation_receipt_contract COMMAND ral_allocation_receipt_test)
 SET_TESTS_PROPERTIES(ral_allocation_receipt_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3735,7 +3736,7 @@ ADD_EXECUTABLE(ral_webgpu_allocation_receipt_test
 	tests/ral_webgpu_allocation_receipt_test.c
 	code/render/ral/core/ral_allocation.c)
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu_allocation_receipt_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_webgpu_allocation_receipt_contract COMMAND ral_webgpu_allocation_receipt_test)
 SET_TESTS_PROPERTIES(ral_webgpu_allocation_receipt_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3750,7 +3751,7 @@ ADD_EXECUTABLE(ral_transient_plan_test
 	tests/ral_transient_plan_test.c
 	code/render/ral/core/ral_transient.c)
 TARGET_INCLUDE_DIRECTORIES(ral_transient_plan_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_transient_plan_contract COMMAND ral_transient_plan_test)
 SET_TESTS_PROPERTIES(ral_transient_plan_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3759,7 +3760,7 @@ ADD_EXECUTABLE(ral_webgpu_transient_plan_test
 	tests/ral_webgpu_transient_plan_test.c
 	code/render/ral/core/ral_transient.c)
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu_transient_plan_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_webgpu_transient_plan_contract COMMAND ral_webgpu_transient_plan_test)
 SET_TESTS_PROPERTIES(ral_webgpu_transient_plan_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3776,7 +3777,7 @@ ADD_EXECUTABLE(ral_transient_texture_cohort_test
 	code/render/ral/core/ral_transient.c
 	code/render/ral/core/ral_allocation.c)
 TARGET_INCLUDE_DIRECTORIES(ral_transient_texture_cohort_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_transient_texture_cohort_contract COMMAND ral_transient_texture_cohort_test)
 SET_TESTS_PROPERTIES(ral_transient_texture_cohort_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3795,7 +3796,7 @@ ADD_EXECUTABLE(ral_shader_abi_test
 ADD_EXECUTABLE(ral_transfer_lifecycle_test
 	tests/ral_transfer_lifecycle_test.c code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(ral_transfer_lifecycle_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_transfer_lifecycle_contract COMMAND ral_transfer_lifecycle_test)
 SET_TESTS_PROPERTIES(ral_transfer_lifecycle_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3803,7 +3804,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_transfer_lifecycle_test ral_transfer_lifecycle_con
 ADD_EXECUTABLE(ral_webgpu_transfer_lifecycle_test
 	tests/ral_webgpu_transfer_lifecycle_test.c code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu_transfer_lifecycle_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_webgpu_transfer_lifecycle_contract COMMAND ral_webgpu_transfer_lifecycle_test)
 SET_TESTS_PROPERTIES(ral_webgpu_transfer_lifecycle_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3816,7 +3817,7 @@ SET_TESTS_PROPERTIES(ral_transfer_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_vulkan_buffer_write_test
 	tests/ral_vulkan_buffer_write_test.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_buffer_write_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_vulkan_buffer_write_test PRIVATE ral_vulkan)
 ADD_TEST(NAME ral_vulkan_buffer_write_contract COMMAND ral_vulkan_buffer_write_test)
 SET_TESTS_PROPERTIES(ral_vulkan_buffer_write_contract PROPERTIES
@@ -3825,7 +3826,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_vulkan_buffer_write_test ral_vulkan_buffer_write_c
 ADD_EXECUTABLE(ral_vulkan_clear_storage_test
 	tests/ral_vulkan_clear_storage_test.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_clear_storage_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_vulkan_clear_storage_test PRIVATE ral_vulkan)
 ADD_TEST(NAME ral_vulkan_clear_storage_contract COMMAND ral_vulkan_clear_storage_test)
 SET_TESTS_PROPERTIES(ral_vulkan_clear_storage_contract PROPERTIES
@@ -3848,7 +3849,7 @@ ADD_EXECUTABLE(ral_readback_owner_test
 	code/render/ral/core/ral_allocation.c
 	code/render/ral/core/ral_buffer_map.c)
 TARGET_INCLUDE_DIRECTORIES(ral_readback_owner_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_readback_owner_contract COMMAND ral_readback_owner_test)
 SET_TESTS_PROPERTIES(ral_readback_owner_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3859,7 +3860,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_readback_owner_test ral_readback_owner_contract)
 ADD_EXECUTABLE(ral_texture_resource_receipt_test
 	tests/ral_texture_resource_receipt_test.c)
 TARGET_INCLUDE_DIRECTORIES(ral_texture_resource_receipt_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_texture_resource_receipt_test PRIVATE ral_vulkan)
 ADD_TEST(NAME ral_texture_resource_receipt_contract
 	COMMAND ral_texture_resource_receipt_test)
@@ -3871,7 +3872,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_texture_resource_receipt_test
 ADD_EXECUTABLE(ral_vulkan_texture_copy_test
 	tests/ral_vulkan_texture_copy_test.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_texture_copy_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_vulkan_texture_copy_test PRIVATE ral_vulkan)
 ADD_TEST(NAME ral_vulkan_texture_copy_contract
 	COMMAND ral_vulkan_texture_copy_test)
@@ -3882,7 +3883,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_vulkan_texture_copy_test
 	ral_vulkan_texture_copy_contract)
 ADD_EXECUTABLE(ral_vulkan_render_layer_test tests/ral_vulkan_render_layer_test.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_render_layer_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_vulkan_render_layer_test PRIVATE ral_vulkan)
 ADD_TEST(NAME ral_vulkan_render_layer_contract COMMAND ral_vulkan_render_layer_test)
 SET_TESTS_PROPERTIES(ral_vulkan_render_layer_contract PROPERTIES
@@ -3891,7 +3892,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_vulkan_render_layer_test ral_vulkan_render_layer_c
 ADD_EXECUTABLE(ral_vulkan_buffer_copy_test
 	tests/ral_vulkan_buffer_copy_test.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_buffer_copy_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_vulkan_buffer_copy_test PRIVATE ral_vulkan)
 ADD_TEST(NAME ral_vulkan_buffer_copy_contract
 	COMMAND ral_vulkan_buffer_copy_test)
@@ -3903,7 +3904,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_vulkan_buffer_copy_test
 ADD_EXECUTABLE(ral_vulkan_buffer_bind_test
 	tests/ral_vulkan_buffer_bind_test.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_buffer_bind_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_vulkan_buffer_bind_test PRIVATE ral_vulkan)
 ADD_TEST(NAME ral_vulkan_buffer_bind_contract
 	COMMAND ral_vulkan_buffer_bind_test)
@@ -3938,7 +3939,7 @@ SET_TESTS_PROPERTIES(ral_readback_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_memory_recovery_test
 	tests/ral_memory_recovery_test.c code/render/ral/core/ral_memory_recovery.c)
 TARGET_INCLUDE_DIRECTORIES(ral_memory_recovery_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_memory_recovery_contract COMMAND ral_memory_recovery_test)
 SET_TESTS_PROPERTIES(ral_memory_recovery_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3951,7 +3952,7 @@ SET_TESTS_PROPERTIES(ral_memory_recovery_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_suballocation_test
 	tests/ral_suballocation_test.c code/render/ral/core/ral_suballocation.c)
 TARGET_INCLUDE_DIRECTORIES(ral_suballocation_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/frontend)
 ADD_TEST(NAME ral_suballocation_contract COMMAND ral_suballocation_test)
 SET_TESTS_PROPERTIES(ral_suballocation_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -3968,7 +3969,7 @@ ADD_EXECUTABLE(ral_vulkan_suballocation_test
 	code/render/ral/core/ral_suballocation.c
 	code/render/ral/backends/vulkan/ral_vulkan_memory.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_suballocation_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 TARGET_LINK_LIBRARIES(ral_vulkan_suballocation_test PRIVATE Threads::Threads)
 ADD_TEST(NAME ral_vulkan_suballocation_contract COMMAND ral_vulkan_suballocation_test)
 SET_TESTS_PROPERTIES(ral_vulkan_suballocation_contract PROPERTIES
@@ -3978,7 +3979,7 @@ ADD_EXECUTABLE(ral_vulkan_bridge_test
 	tests/ral_vulkan_bridge_test.c
 	code/render/ral/backends/vulkan/ral_vulkan_bridge.c)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_bridge_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan code/render/frontend)
 ADD_TEST(NAME ral_vulkan_bridge_contract COMMAND ral_vulkan_bridge_test)
 SET_TESTS_PROPERTIES(ral_vulkan_bridge_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.ral;failure.contract;feature.always;backend.vulkan" TIMEOUT 30)
@@ -3994,7 +3995,7 @@ ADD_TEST(NAME vk_presentation_domain_source_policy_contract
 SET_TESTS_PROPERTIES(vk_presentation_domain_source_policy_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.ral;owner.presentation;failure.contract;feature.always;backend.vulkan" TIMEOUT 30)
 TARGET_INCLUDE_DIRECTORIES(ral_shader_abi_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 )
@@ -4009,7 +4010,7 @@ ADD_EXECUTABLE(ral_webgpu_shader_abi_test
 	code/render/ral/core/ral_shader_abi.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu_shader_abi_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 )
@@ -4169,8 +4170,8 @@ IF(WIRED_EMCC_EXECUTABLE)
 		code/render/ral/backends/webgpu/ral_webgpu_image_decode.c
 		code/render/frontend/tr_image_bmp.c code/render/frontend/tr_image_jpg.c
 		code/render/frontend/tr_image_png.c code/render/frontend/tr_image_tga.c
-		code/qcommon/puff.c)
-	TARGET_INCLUDE_DIRECTORIES(ral_webgpu_smoke_cook PRIVATE tests code/qcommon
+		src/engine/qcommon/puff.c)
+	TARGET_INCLUDE_DIRECTORIES(ral_webgpu_smoke_cook PRIVATE tests src/engine/qcommon
 		code/render/frontend code/render/ral/core code/tools/material_cook)
 	TARGET_LINK_LIBRARIES(ral_webgpu_smoke_cook PRIVATE ral_opengl)
 	TARGET_COMPILE_OPTIONS(ral_webgpu_smoke_cook PRIVATE -Wall -Wextra -Werror)
@@ -4196,7 +4197,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/ral_webgpu_atmosphere_probe.c
 			--embed-file ${WIRED_WEBGPU_SMOKE_ROOT}@/wired-smoke
 			${WIRED_WEBGPU_BROWSER_EMCC_CONFIG}
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/webgpu
@@ -4244,8 +4245,8 @@ IF(WIRED_EMCC_EXECUTABLE)
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend/tr_image_jpg.c
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend/tr_image_png.c
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend/tr_image_tga.c
-			${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon/puff.c
-			${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon/wired/entity/metadata.c
+			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/puff.c
+			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/wired/entity/metadata.c
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_allocation.c
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_atmosphere.c
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_sky_radiance.c
@@ -4311,7 +4312,7 @@ ADD_EXECUTABLE(wired_web_client_lifecycle_test
 	tests/wired_web_client_lifecycle_test.c
 	code/web/web_main.c)
 TARGET_INCLUDE_DIRECTORIES(wired_web_client_lifecycle_test PRIVATE
-	code/qcommon code/render/frontend code/render/ral/core
+	src/engine/qcommon code/render/frontend code/render/ral/core
 	code/render/ral/backends/webgpu code/web)
 TARGET_COMPILE_OPTIONS(wired_web_client_lifecycle_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME wired_web_client_lifecycle_contract
@@ -4324,10 +4325,10 @@ WIRED_CONFIGURE_HOST_TEST(wired_web_client_lifecycle_test
 ADD_EXECUTABLE(wired_web_authored_content_test
 	tests/wired_web_authored_content_test.c
 	code/web/web_authored_content.c
-	code/qcommon/wired/math/wired_curve.c)
+	src/engine/qcommon/wired/math/wired_curve.c)
 TARGET_COMPILE_DEFINITIONS(wired_web_authored_content_test PRIVATE
 	WIRED_WEB_AUTHORED_STANDALONE)
-TARGET_INCLUDE_DIRECTORIES(wired_web_authored_content_test PRIVATE code/qcommon code/web)
+TARGET_INCLUDE_DIRECTORIES(wired_web_authored_content_test PRIVATE src/engine/qcommon code/web)
 TARGET_COMPILE_OPTIONS(wired_web_authored_content_test PRIVATE -Wall -Wextra -Werror)
 TARGET_LINK_LIBRARIES(wired_web_authored_content_test m)
 ADD_TEST(NAME wired_web_authored_content_contract
@@ -4370,7 +4371,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 	ADD_CUSTOM_TARGET(wired_web_platform_wasm_probe
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/webgpu
@@ -4379,13 +4380,13 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-o ${CMAKE_BINARY_DIR}/wired_web_main.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
 			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_sys.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_sys.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/webgpu
@@ -4394,8 +4395,8 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-o ${CMAKE_BINARY_DIR}/wired_web_presentation.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon/wired/net
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/wired/net
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/picoquic/picoquic
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/picotls/include
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
@@ -4403,14 +4404,14 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-o ${CMAKE_BINARY_DIR}/wired_web_transport.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE -DFEAT_WIRED_UI=0
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/luajit/src
 			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_scripting.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_scripting.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE -DFEAT_WIRED_UI=0
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
 			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_ui.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_ui.o
@@ -4439,7 +4440,7 @@ ADD_EXECUTABLE(ral_shader_manifest_schema_test
 	code/render/ral/core/ral_shader_abi.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_shader_manifest_schema_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 )
@@ -4469,7 +4470,7 @@ ADD_EXECUTABLE(ral_buffer_map_state_test
 	code/render/ral/core/ral_buffer_map.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_buffer_map_state_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 )
@@ -4485,7 +4486,7 @@ ADD_EXECUTABLE(ral_vulkan_buffer_map_test
 	code/render/ral/backends/vulkan/ral_vulkan_map.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_buffer_map_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan
 	code/render/frontend
@@ -4500,7 +4501,7 @@ ADD_EXECUTABLE(ral_vulkan_dynamic_bind_test
 	tests/ral_vulkan_dynamic_bind_test.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan_dynamic_bind_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan
 	code/render/frontend
@@ -4591,7 +4592,7 @@ ADD_EXECUTABLE(vk_ral_pool_render_test
 	tests/vk_ral_pool_render_test.c
 	code/render/ral/backends/vulkan/renderer/vk_ral_pool_render.c)
 TARGET_INCLUDE_DIRECTORIES(vk_ral_pool_render_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer code/render/renderer)
@@ -4613,7 +4614,7 @@ ADD_EXECUTABLE(vk_atmospheric_heightgrid_test
 	code/render/ral/core/ral_allocation.c
 	code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(vk_atmospheric_heightgrid_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer code/render/renderer)
@@ -4637,7 +4638,7 @@ ADD_EXECUTABLE(vk_atmospheric_pool_test
 	code/render/ral/core/ral_allocation.c
 	code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(vk_atmospheric_pool_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer code/render/renderer)
@@ -4661,7 +4662,7 @@ ADD_EXECUTABLE(vk_atmospheric_frame_test
 	code/render/ral/core/ral_allocation.c
 	code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(vk_atmospheric_frame_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer code/render/renderer)
@@ -4684,7 +4685,7 @@ ADD_EXECUTABLE(vk_ral_frame_uniform_test
 	code/render/ral/core/ral_allocation.c
 	code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(vk_ral_frame_uniform_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer code/render/renderer)
@@ -4701,7 +4702,7 @@ ADD_EXECUTABLE(vk_ral_buffer_shadow_test
 	code/render/ral/core/ral_allocation.c
 	code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(vk_ral_buffer_shadow_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer code/render/renderer)
@@ -4725,7 +4726,7 @@ ADD_EXECUTABLE(vk_ral_shadow_storage_test
 	code/render/ral/core/ral_allocation.c
 	code/render/ral/core/ral_transfer.c)
 TARGET_INCLUDE_DIRECTORIES(vk_ral_shadow_storage_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer code/render/renderer)
@@ -4755,7 +4756,7 @@ ADD_EXECUTABLE(ral_webgpu_buffer_map_contract_test
 	code/render/ral/core/ral_buffer_map.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu_buffer_map_contract_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 )
@@ -4781,7 +4782,7 @@ ADD_EXECUTABLE(ral_mrt_contract_test
 	code/render/ral/backends/vulkan/ral_vulkan_translate.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_mrt_contract_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan
 	code/render/frontend
@@ -4798,7 +4799,7 @@ ADD_EXECUTABLE(vk_ral_attachment_translate_test
 	code/render/ral/backends/vulkan/renderer/vk_ral_attachment_translate.c
 )
 TARGET_INCLUDE_DIRECTORIES(vk_ral_attachment_translate_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer
@@ -4836,7 +4837,7 @@ ADD_EXECUTABLE(vk_temporal_pipeline_cohort_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_cohort.c
 )
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_pipeline_cohort_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
@@ -4854,7 +4855,7 @@ ADD_EXECUTABLE(vk_temporal_shader_cohort_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_shader_cohort.c
 )
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_shader_cohort_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
@@ -4872,7 +4873,7 @@ ADD_EXECUTABLE(vk_temporal_pipeline_factory_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_generic_catalog.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_shader_cohort.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_pipeline_factory_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 TARGET_COMPILE_DEFINITIONS(vk_temporal_pipeline_factory_test PRIVATE
 	WIRED_TEMPORAL_REPRESENTATIVE_FACTORY_TEST_ONLY=1)
 ADD_TEST(NAME vk_temporal_pipeline_factory_contract COMMAND vk_temporal_pipeline_factory_test)
@@ -4885,7 +4886,7 @@ ADD_EXECUTABLE(vk_generic_specialization_contract_test
 	code/render/ral/backends/vulkan/renderer/vk_generic_specialization_contract.c
 	code/render/ral/core/ral_legacy_material.c)
 TARGET_INCLUDE_DIRECTORIES(vk_generic_specialization_contract_test PRIVATE
-	code/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_generic_specialization_contract
 	COMMAND vk_generic_specialization_contract_test)
 SET_TESTS_PROPERTIES(vk_generic_specialization_contract PROPERTIES
@@ -4897,7 +4898,7 @@ ADD_EXECUTABLE(ral_legacy_material_test
 	tests/ral_legacy_material_test.c
 	code/render/ral/core/ral_legacy_material.c)
 TARGET_INCLUDE_DIRECTORIES(ral_legacy_material_test PRIVATE
-	code/qcommon code/render/ral/core)
+	src/engine/qcommon code/render/ral/core)
 ADD_TEST(NAME ral_legacy_material_contract COMMAND ral_legacy_material_test)
 SET_TESTS_PROPERTIES(ral_legacy_material_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -4936,7 +4937,7 @@ ADD_EXECUTABLE(vk_temporal_generic_catalog_test
 	tests/vk_temporal_generic_catalog_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_generic_catalog.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_generic_catalog_test PRIVATE
-	code/qcommon code/render/ral/core code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_generic_catalog_contract COMMAND vk_temporal_generic_catalog_test)
 SET_TESTS_PROPERTIES(vk_temporal_generic_catalog_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.renderer;owner.ral;failure.contract;feature.always" TIMEOUT 30)
@@ -4949,7 +4950,7 @@ ADD_EXECUTABLE(vk_temporal_generic_recipe_table_test
 	code/render/ral/core/ral_legacy_material.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_generic_catalog.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_generic_recipe_table_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_generic_recipe_table_contract
 	COMMAND vk_temporal_generic_recipe_table_test)
 SET_TESTS_PROPERTIES(vk_temporal_generic_recipe_table_contract PROPERTIES
@@ -4967,7 +4968,7 @@ ADD_EXECUTABLE(vk_temporal_generic_pipeline_table_test
 	code/render/ral/backends/vulkan/renderer/vk_generic_specialization_contract.c
 	code/render/ral/core/ral_legacy_material.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_generic_pipeline_table_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_generic_pipeline_table_contract
 	COMMAND vk_temporal_generic_pipeline_table_test)
 SET_TESTS_PROPERTIES(vk_temporal_generic_pipeline_table_contract PROPERTIES
@@ -4988,7 +4989,7 @@ ADD_TEST(NAME vk_temporal_generic_recipe_table_source_policy_contract
 SET_TESTS_PROPERTIES(vk_temporal_generic_recipe_table_source_policy_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.renderer;failure.contract;feature.always" TIMEOUT 30)
 TARGET_INCLUDE_DIRECTORIES(ral_swapchain_policy_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan
 	code/render/frontend
@@ -5016,7 +5017,7 @@ ADD_EXECUTABLE(ral_submission_lifecycle_test
 	tests/ral_submission_lifecycle_test.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_submission_lifecycle_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan
 	code/render/frontend
@@ -5049,7 +5050,7 @@ ADD_EXECUTABLE(ral_host_import_test
 	code/render/ral/core/ral_host.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_host_import_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 )
 ADD_TEST(NAME ral_host_import_contract COMMAND ral_host_import_test)
@@ -5115,7 +5116,7 @@ SET_TESTS_PROPERTIES(render_antialiasing_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(render_antialiasing_test render_antialiasing_contract)
 
 ADD_EXECUTABLE(render_temporal_view_test tests/render_temporal_view_test.c)
-TARGET_INCLUDE_DIRECTORIES(render_temporal_view_test PRIVATE code/render/frontend code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(render_temporal_view_test PRIVATE code/render/frontend src/engine/qcommon)
 ADD_TEST(NAME render_temporal_view_contract COMMAND render_temporal_view_test)
 SET_TESTS_PROPERTIES(render_temporal_view_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.renderer;failure.contract;feature.always"
@@ -5135,7 +5136,7 @@ ADD_EXECUTABLE(tr_temporal_motion_targets_test
 	code/render/renderer/tr_temporal_motion_targets.c
 )
 TARGET_INCLUDE_DIRECTORIES(tr_temporal_motion_targets_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
@@ -5153,7 +5154,7 @@ ADD_EXECUTABLE(tr_temporal_motion_payload_test
 	code/render/renderer/tr_temporal_motion_payload.c
 )
 TARGET_INCLUDE_DIRECTORIES(tr_temporal_motion_payload_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer
@@ -5179,7 +5180,7 @@ ADD_EXECUTABLE(vk_temporal_entmat_adoption_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_entmat_adoption.c
 )
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_entmat_adoption_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
@@ -5197,7 +5198,7 @@ ADD_EXECUTABLE(tr_temporal_batch_request_test
 	code/render/renderer/tr_temporal_batch_request.c
 )
 TARGET_INCLUDE_DIRECTORIES(tr_temporal_batch_request_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
 )
@@ -5216,7 +5217,7 @@ ADD_EXECUTABLE(vk_temporal_entmat_runtime_test
 	code/render/renderer/tr_temporal_motion_payload.c
 )
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_entmat_runtime_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer
@@ -5235,7 +5236,7 @@ ADD_EXECUTABLE(vk_temporal_motion_recording_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_motion_sequence.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_motion_recording.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_motion_recording_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_motion_recording_contract
 	COMMAND vk_temporal_motion_recording_test)
 SET_TESTS_PROPERTIES(vk_temporal_motion_recording_contract PROPERTIES
@@ -5248,7 +5249,7 @@ ADD_EXECUTABLE(vk_temporal_motion_sequence_test
 	tests/vk_temporal_motion_sequence_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_motion_sequence.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_motion_sequence_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_motion_sequence_contract
 	COMMAND vk_temporal_motion_sequence_test)
 SET_TESTS_PROPERTIES(vk_temporal_motion_sequence_contract PROPERTIES
@@ -5274,7 +5275,7 @@ ADD_EXECUTABLE(vk_temporal_main_activation_test
 	code/render/frontend/render_temporal_entity.c
 	code/render/ral/backends/vulkan/renderer/vk_bindless_publication.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_main_activation_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 # tr_temporal_iqm_motion.c calls acosf/sinf. On macOS libm lives inside libc so
 # this links without asking; on Linux it does not, and the target failed there
 # with "undefined reference to `acosf'" while building clean locally. Same
@@ -5295,7 +5296,7 @@ ADD_EXECUTABLE(vk_temporal_motion_readback_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_motion_readback.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_motion_sequence.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_motion_readback_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_motion_readback_contract
 	COMMAND vk_temporal_motion_readback_test)
 SET_TESTS_PROPERTIES(vk_temporal_motion_readback_contract PROPERTIES
@@ -5308,7 +5309,7 @@ ADD_EXECUTABLE(vk_temporal_history_consume_test
 	tests/vk_temporal_history_consume_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_history_consume.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_history_consume_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer
 	code/render/ral/backends/vulkan/include)
 ADD_TEST(NAME vk_temporal_history_consume_contract
 	COMMAND vk_temporal_history_consume_test)
@@ -5322,7 +5323,7 @@ ADD_EXECUTABLE(vk_temporal_history_store_test
 	tests/vk_temporal_history_store_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_history_store.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_history_store_test PRIVATE
-	code/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_history_store_contract
 	COMMAND vk_temporal_history_store_test)
 SET_TESTS_PROPERTIES(vk_temporal_history_store_contract PROPERTIES
@@ -5334,7 +5335,7 @@ ADD_EXECUTABLE(vk_temporal_bootstrap_aa_test
 	tests/vk_temporal_bootstrap_aa_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_bootstrap_aa.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_bootstrap_aa_test PRIVATE
-	code/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_bootstrap_aa_contract
 	COMMAND vk_temporal_bootstrap_aa_test)
 SET_TESTS_PROPERTIES(vk_temporal_bootstrap_aa_contract PROPERTIES
@@ -5347,7 +5348,7 @@ ADD_EXECUTABLE(tr_temporal_submit_test
 	code/render/renderer/tr_temporal_submit.c
 	code/render/renderer/tr_temporal_batch_request.c)
 TARGET_INCLUDE_DIRECTORIES(tr_temporal_submit_test PRIVATE
-	code/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME tr_temporal_submit_contract COMMAND tr_temporal_submit_test)
 SET_TESTS_PROPERTIES(tr_temporal_submit_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.renderer;owner.ral;failure.contract;feature.always"
@@ -5377,7 +5378,7 @@ ADD_EXECUTABLE(vk_temporal_main_rendering_test
 	tests/vk_temporal_main_rendering_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_main_rendering.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_main_rendering_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_main_rendering_contract
 	COMMAND vk_temporal_main_rendering_test)
 SET_TESTS_PROPERTIES(vk_temporal_main_rendering_contract PROPERTIES
@@ -5404,7 +5405,7 @@ ADD_EXECUTABLE(vk_temporal_motion_materialization_test
 	code/render/renderer/tr_temporal_motion_targets.c
 )
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_motion_materialization_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/core
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer
@@ -5430,7 +5431,7 @@ ADD_EXECUTABLE(vk_temporal_resolved_hdr_test
 	tests/vk_temporal_resolved_hdr_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_resolved_hdr.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_resolved_hdr_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_resolved_hdr_contract
 	COMMAND vk_temporal_resolved_hdr_test)
 SET_TESTS_PROPERTIES(vk_temporal_resolved_hdr_contract PROPERTIES
@@ -5449,7 +5450,7 @@ ADD_EXECUTABLE(vk_temporal_resolve_authority_test
 	tests/vk_temporal_resolve_authority_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_resolve_authority.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_resolve_authority_test PRIVATE
-	code/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_resolve_authority_contract
 	COMMAND vk_temporal_resolve_authority_test)
 SET_TESTS_PROPERTIES(vk_temporal_resolve_authority_contract PROPERTIES
@@ -5469,7 +5470,7 @@ ADD_EXECUTABLE(vk_temporal_resolve_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_resolve.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_resolved_hdr.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_resolve_test PRIVATE
-	code/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_resolve_contract COMMAND vk_temporal_resolve_test)
 SET_TESTS_PROPERTIES(vk_temporal_resolve_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.renderer;owner.ral;failure.contract;feature.always"
@@ -5480,7 +5481,7 @@ ADD_EXECUTABLE(vk_temporal_resolve_readback_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_resolve_readback.c
 	code/render/renderer/tr_temporal_resolve_oracle.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_resolve_readback_test PRIVATE
-	code/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_resolve_readback_contract
 	COMMAND vk_temporal_resolve_readback_test)
 SET_TESTS_PROPERTIES(vk_temporal_resolve_readback_contract PROPERTIES
@@ -5492,7 +5493,7 @@ ADD_EXECUTABLE(tr_temporal_resolve_oracle_test
 	tests/tr_temporal_resolve_oracle_test.c
 	code/render/renderer/tr_temporal_resolve_oracle.c)
 TARGET_INCLUDE_DIRECTORIES(tr_temporal_resolve_oracle_test PRIVATE
-	code/qcommon code/render/renderer)
+	src/engine/qcommon code/render/renderer)
 IF(NOT WIN32)
 	TARGET_LINK_LIBRARIES(tr_temporal_resolve_oracle_test m)
 ENDIF()
@@ -5554,7 +5555,7 @@ ADD_EXECUTABLE(render_q1_miptex_test
 	code/render/frontend/render_q1_miptex.c
 )
 TARGET_INCLUDE_DIRECTORIES(render_q1_miptex_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/frontend
 )
 ADD_TEST(NAME render_q1_miptex_contract
@@ -5572,11 +5573,11 @@ WIRED_CONFIGURE_HOST_TEST(render_q1_miptex_test
 ADD_EXECUTABLE(cm_clip_position_test
 	tests/cm_clip_position_test.c
 	tests/snd_acoustic_world_test.c
-	code/qcommon/cm_trace.c
-	code/qcommon/cm_test.c
-	code/qcommon/q_math.c
+	src/engine/qcommon/cm_trace.c
+	src/engine/qcommon/cm_test.c
+	src/engine/qcommon/q_math.c
 )
-TARGET_INCLUDE_DIRECTORIES(cm_clip_position_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(cm_clip_position_test PRIVATE src/engine/qcommon)
 ADD_TEST(NAME cm_clip_position_contract
 	COMMAND cm_clip_position_test)
 SET_TESTS_PROPERTIES(cm_clip_position_contract PROPERTIES
@@ -5590,7 +5591,7 @@ ADD_EXECUTABLE(ral_temporal_entity_cache_test
 	code/render/frontend/render_temporal_entity.c
 )
 TARGET_INCLUDE_DIRECTORIES(ral_temporal_entity_cache_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
@@ -5609,7 +5610,7 @@ ADD_EXECUTABLE(tr_temporal_motion_test
 	code/render/frontend/render_temporal_entity.c
 )
 TARGET_INCLUDE_DIRECTORIES(tr_temporal_motion_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
@@ -5630,7 +5631,7 @@ ADD_EXECUTABLE(tr_temporal_iqm_motion_test
 	code/render/ral/backends/vulkan/renderer/vk_bindless_publication.c
 )
 TARGET_INCLUDE_DIRECTORIES(tr_temporal_iqm_motion_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/frontend
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
@@ -5651,7 +5652,7 @@ ADD_EXECUTABLE(vk_temporal_iqm_geometry_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_iqm_geometry.c
 )
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_iqm_geometry_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/frontend
 	code/render/ral/core
 	code/render/ral/backends/vulkan/renderer
@@ -5670,7 +5671,7 @@ ADD_EXECUTABLE(vk_bindless_publication_test
 	code/render/ral/backends/vulkan/renderer/vk_bindless_publication.c
 )
 TARGET_INCLUDE_DIRECTORIES(vk_bindless_publication_test PRIVATE
-	code/qcommon
+	src/engine/qcommon
 	code/render/ral/backends/vulkan/renderer
 	code/render/renderer
 )
@@ -5694,7 +5695,7 @@ ADD_EXECUTABLE(vk_bindless_cohort_test
 	code/render/ral/backends/vulkan/renderer/vk_bindless_cohort.c
 	code/render/ral/backends/vulkan/renderer/vk_bindless_publication.c)
 TARGET_INCLUDE_DIRECTORIES(vk_bindless_cohort_test PRIVATE
-	code/qcommon code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_bindless_cohort_contract
 	COMMAND vk_bindless_cohort_test)
 SET_TESTS_PROPERTIES(vk_bindless_cohort_contract PROPERTIES
@@ -5711,7 +5712,7 @@ ADD_EXECUTABLE(vk_temporal_iqm_payload_test
 	code/render/frontend/render_temporal_entity.c
 	code/render/ral/backends/vulkan/renderer/vk_bindless_publication.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_iqm_payload_test PRIVATE
-	code/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/ral/core)
+	src/engine/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/ral/core)
 IF(NOT WIN32)
 	TARGET_LINK_LIBRARIES(vk_temporal_iqm_payload_test m)
 ENDIF()
@@ -5739,7 +5740,7 @@ ADD_EXECUTABLE(vk_temporal_iqm_payload_authoring_test
 	code/render/frontend/render_temporal_entity.c
 	code/render/ral/backends/vulkan/renderer/vk_bindless_publication.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_iqm_payload_authoring_test PRIVATE
-	code/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/ral/core)
+	src/engine/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/ral/core)
 IF(NOT WIN32)
 	TARGET_LINK_LIBRARIES(vk_temporal_iqm_payload_authoring_test m)
 ENDIF()
@@ -5767,7 +5768,7 @@ ADD_EXECUTABLE(vk_temporal_iqm_exact3_factory_test
 	code/render/frontend/render_temporal_entity.c
 	code/render/ral/backends/vulkan/renderer/vk_bindless_publication.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_iqm_exact3_factory_test PRIVATE
-	code/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/ral/core)
+	src/engine/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/ral/core)
 IF(NOT WIN32)
 	TARGET_LINK_LIBRARIES(vk_temporal_iqm_exact3_factory_test m)
 ENDIF()
@@ -5788,7 +5789,7 @@ ADD_EXECUTABLE(vk_temporal_iqm_command_test
 	code/render/frontend/render_temporal_entity.c
 	code/render/ral/backends/vulkan/renderer/vk_bindless_publication.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_iqm_command_test PRIVATE
-	code/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/ral/core)
+	src/engine/qcommon code/render/frontend code/render/ral/backends/vulkan/renderer code/render/ral/core)
 IF(NOT WIN32)
 	TARGET_LINK_LIBRARIES(vk_temporal_iqm_command_test m)
 ENDIF()
@@ -5843,9 +5844,9 @@ SET_TESTS_PROPERTIES(ral_temporal_entity_source_policy_contract PROPERTIES
 	TIMEOUT 30)
 
 ADD_EXECUTABLE(ref_entity_motion_test tests/ref_entity_motion_test.c)
-TARGET_INCLUDE_DIRECTORIES(ref_entity_motion_test PRIVATE code
+TARGET_INCLUDE_DIRECTORIES(ref_entity_motion_test PRIVATE code src/engine
 	apps/q3now/src/cgame
-	code/qcommon
+	src/engine/qcommon
 	code/render/frontend
 )
 ADD_TEST(NAME ref_entity_motion_contract COMMAND ref_entity_motion_test)
@@ -5858,9 +5859,9 @@ WIRED_CONFIGURE_HOST_TEST(ref_entity_motion_test ref_entity_motion_contract)
 ADD_EXECUTABLE(cg_temporal_identity_test
 	tests/cg_temporal_identity_test.c
 	apps/q3now/src/cgame/cg_temporal_identity.c)
-TARGET_INCLUDE_DIRECTORIES(cg_temporal_identity_test PRIVATE code
+TARGET_INCLUDE_DIRECTORIES(cg_temporal_identity_test PRIVATE code src/engine
 	apps/q3now/src/cgame
-	code/qcommon
+	src/engine/qcommon
 	code/render/frontend)
 ADD_TEST(NAME cg_temporal_identity_contract COMMAND cg_temporal_identity_test)
 SET_TESTS_PROPERTIES(cg_temporal_identity_contract PROPERTIES
@@ -5869,9 +5870,9 @@ SET_TESTS_PROPERTIES(cg_temporal_identity_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(cg_temporal_identity_test cg_temporal_identity_contract)
 
 ADD_EXECUTABLE(cg_hitscan_impact_test tests/cg_hitscan_impact_test.c)
-TARGET_INCLUDE_DIRECTORIES(cg_hitscan_impact_test PRIVATE code
+TARGET_INCLUDE_DIRECTORIES(cg_hitscan_impact_test PRIVATE code src/engine
 	apps/q3now/src/game
-	code/qcommon)
+	src/engine/qcommon)
 ADD_TEST(NAME cg_hitscan_impact_contract COMMAND cg_hitscan_impact_test)
 SET_TESTS_PROPERTIES(cg_hitscan_impact_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-cgame;owner.q3now-server;failure.contract;feature.always"
@@ -6005,9 +6006,9 @@ SET_TESTS_PROPERTIES(ral_profile_host_policy_contract PROPERTIES
 
 ADD_EXECUTABLE(wired_curve_test
 	tests/wired_curve_test.c
-	code/qcommon/wired/math/wired_curve.c
+	src/engine/qcommon/wired/math/wired_curve.c
 )
-TARGET_INCLUDE_DIRECTORIES(wired_curve_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(wired_curve_test PRIVATE src/engine/qcommon)
 IF(NOT WIN32)
 	TARGET_LINK_LIBRARIES(wired_curve_test m)
 ENDIF()
@@ -6030,8 +6031,8 @@ WIRED_CONFIGURE_HOST_TEST(wired_curve_test wired_curve)
 # Run with: ctest -R wired_scene_eval
 ADD_EXECUTABLE(wired_scene_eval_test
 	tests/wired_scene_eval_test.c
-	code/qcommon/wired/scene/wired_scene_eval.c
-	code/qcommon/wired/math/wired_curve.c
+	src/engine/qcommon/wired/scene/wired_scene_eval.c
+	src/engine/qcommon/wired/math/wired_curve.c
 )
 TARGET_COMPILE_DEFINITIONS(wired_scene_eval_test PRIVATE WIRED_SCENE_STANDALONE WIRED_CURVE_STANDALONE)
 IF(NOT WIN32)
@@ -6046,9 +6047,9 @@ WIRED_CONFIGURE_HOST_TEST(wired_scene_eval_test wired_scene_eval)
 
 ADD_EXECUTABLE(wired_entity_metadata_test
 	tests/wired_entity_metadata_test.c
-	code/qcommon/wired/entity/metadata.c
+	src/engine/qcommon/wired/entity/metadata.c
 )
-TARGET_INCLUDE_DIRECTORIES(wired_entity_metadata_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(wired_entity_metadata_test PRIVATE src/engine/qcommon)
 TARGET_COMPILE_OPTIONS(wired_entity_metadata_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME wired_entity_metadata_contract COMMAND wired_entity_metadata_test)
 SET_TESTS_PROPERTIES(wired_entity_metadata_contract PROPERTIES
@@ -6058,8 +6059,8 @@ SET_TESTS_PROPERTIES(wired_entity_metadata_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(wired_entity_metadata_test wired_entity_metadata_contract)
 ADD_EXECUTABLE(wired_entity_event_test
 	tests/wired_entity_event_test.c
-	code/qcommon/wired/entity/event.c)
-TARGET_INCLUDE_DIRECTORIES(wired_entity_event_test PRIVATE code/qcommon)
+	src/engine/qcommon/wired/entity/event.c)
+TARGET_INCLUDE_DIRECTORIES(wired_entity_event_test PRIVATE src/engine/qcommon)
 TARGET_COMPILE_OPTIONS(wired_entity_event_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME wired_entity_event_contract COMMAND wired_entity_event_test)
 SET_TESTS_PROPERTIES(wired_entity_event_contract PROPERTIES
@@ -6081,7 +6082,7 @@ ADD_EXECUTABLE(sg_registry_test
 	tests/sg_registry_test.c
 	apps/q3now/src/game/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_registry_test PRIVATE code apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_registry_test PRIVATE code src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_registry COMMAND sg_registry_test)
 SET_TESTS_PROPERTIES(sg_registry PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6102,7 +6103,7 @@ ADD_EXECUTABLE(sg_savefile_test
 	tests/sg_savefile_test.c
 	apps/q3now/src/game/g_save_codec.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_savefile_test PRIVATE code apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_savefile_test PRIVATE code src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_savefile COMMAND sg_savefile_test)
 SET_TESTS_PROPERTIES(sg_savefile PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6124,7 +6125,7 @@ ADD_EXECUTABLE(sg_serialize_test
 	apps/q3now/src/game/g_save_serialize.c
 	apps/q3now/src/game/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_serialize_test PRIVATE code apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_serialize_test PRIVATE code src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_serialize COMMAND sg_serialize_test)
 SET_TESTS_PROPERTIES(sg_serialize PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6146,7 +6147,7 @@ ADD_EXECUTABLE(sg_psw_test
 	apps/q3now/src/game/g_save_serialize.c
 	apps/q3now/src/game/g_save_codec.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_psw_test PRIVATE code apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_psw_test PRIVATE code src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_psw COMMAND sg_psw_test)
 SET_TESTS_PROPERTIES(sg_psw PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6168,7 +6169,7 @@ ADD_EXECUTABLE(sg_reloc_test
 	apps/q3now/src/game/g_save_serialize.c
 	apps/q3now/src/game/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_reloc_test PRIVATE code apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_reloc_test PRIVATE code src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_reloc COMMAND sg_reloc_test)
 SET_TESTS_PROPERTIES(sg_reloc PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6200,7 +6201,7 @@ WIRED_CONFIGURE_HOST_TEST(mdl_anim_test mdl_anim)
 # that previously reached the server-list cache through atoi/truncation.
 ADD_EXECUTABLE(server_info_parse_test
 	tests/server_info_parse_test.c
-	code/client/cl_server_info.c
+	src/engine/client/cl_server_info.c
 )
 ADD_TEST(NAME server_info_parse_contract COMMAND server_info_parse_test)
 SET_TESTS_PROPERTIES(server_info_parse_contract PROPERTIES
@@ -6213,9 +6214,9 @@ WIRED_CONFIGURE_HOST_TEST(server_info_parse_test server_info_parse_contract)
 # generation freshness even when the platform RNG repeats identical bytes.
 ADD_EXECUTABLE(cl_info_challenge_test
 	tests/cl_info_challenge_test.c
-	code/client/cl_info_challenge.c
+	src/engine/client/cl_info_challenge.c
 )
-TARGET_INCLUDE_DIRECTORIES(cl_info_challenge_test PRIVATE code/client)
+TARGET_INCLUDE_DIRECTORIES(cl_info_challenge_test PRIVATE src/engine/client)
 ADD_TEST(NAME cl_info_challenge_contract COMMAND cl_info_challenge_test)
 SET_TESTS_PROPERTIES(cl_info_challenge_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-client;failure.security-contract;feature.always"
@@ -6229,9 +6230,9 @@ WIRED_CONFIGURE_HOST_TEST(cl_info_challenge_test cl_info_challenge_contract)
 # request under saturation, and an all-live saturated queue evicts oldest.
 ADD_EXECUTABLE(cl_ping_queue_test
 	tests/cl_ping_queue_test.c
-	code/client/cl_ping_queue.c
+	src/engine/client/cl_ping_queue.c
 )
-TARGET_INCLUDE_DIRECTORIES(cl_ping_queue_test PRIVATE code/client)
+TARGET_INCLUDE_DIRECTORIES(cl_ping_queue_test PRIVATE src/engine/client)
 ADD_TEST(NAME cl_ping_queue_contract COMMAND cl_ping_queue_test)
 SET_TESTS_PROPERTIES(cl_ping_queue_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
@@ -6243,7 +6244,7 @@ WIRED_CONFIGURE_HOST_TEST(cl_ping_queue_test cl_ping_queue_contract)
 # seam that keeps direct/local/global/favorites consumers and cache effects
 # source-scoped while the existing queue capacity remains shared.
 ADD_EXECUTABLE(cl_frame_rate_test tests/cl_frame_rate_test.c)
-TARGET_INCLUDE_DIRECTORIES(cl_frame_rate_test PRIVATE code/client)
+TARGET_INCLUDE_DIRECTORIES(cl_frame_rate_test PRIVATE src/engine/client)
 ADD_TEST(NAME cl_frame_rate_contract COMMAND cl_frame_rate_test)
 SET_TESTS_PROPERTIES(cl_frame_rate_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
@@ -6253,9 +6254,9 @@ WIRED_CONFIGURE_HOST_TEST(cl_frame_rate_test cl_frame_rate_contract)
 
 ADD_EXECUTABLE(cl_ping_owner_test
 	tests/cl_ping_owner_test.c
-	code/client/cl_ping_owner.c
+	src/engine/client/cl_ping_owner.c
 )
-TARGET_INCLUDE_DIRECTORIES(cl_ping_owner_test PRIVATE code/client)
+TARGET_INCLUDE_DIRECTORIES(cl_ping_owner_test PRIVATE src/engine/client)
 ADD_TEST(NAME cl_ping_owner_contract COMMAND cl_ping_owner_test)
 SET_TESTS_PROPERTIES(cl_ping_owner_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
@@ -6276,10 +6277,10 @@ WIRED_CONFIGURE_HOST_TEST(sv_ping_test sv_ping_contract)
 # publishes a partial frame on rejection.
 ADD_EXECUTABLE(cl_demo_frame_test
 	tests/cl_demo_frame_test.c
-	code/client/cl_demo_frame.c
-	code/qcommon/huffman_static.c
+	src/engine/client/cl_demo_frame.c
+	src/engine/qcommon/huffman_static.c
 )
-TARGET_INCLUDE_DIRECTORIES(cl_demo_frame_test PRIVATE code/client code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(cl_demo_frame_test PRIVATE src/engine/client src/engine/qcommon)
 ADD_TEST(NAME cl_demo_frame_contract COMMAND cl_demo_frame_test)
 SET_TESTS_PROPERTIES(cl_demo_frame_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-client;failure.security-contract;feature.always"
@@ -6294,9 +6295,9 @@ WIRED_CONFIGURE_HOST_TEST(cl_demo_frame_test cl_demo_frame_contract)
 # server-pushed map changes hard-close, non-session edges do nothing.
 ADD_EXECUTABLE(cl_console_close_policy_test
 	tests/cl_console_close_policy_test.c
-	code/client/cl_console_close_policy.c
+	src/engine/client/cl_console_close_policy.c
 )
-TARGET_INCLUDE_DIRECTORIES(cl_console_close_policy_test PRIVATE code/client)
+TARGET_INCLUDE_DIRECTORIES(cl_console_close_policy_test PRIVATE src/engine/client)
 ADD_TEST(NAME cl_console_close_policy_contract COMMAND cl_console_close_policy_test)
 SET_TESTS_PROPERTIES(cl_console_close_policy_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
@@ -6325,9 +6326,9 @@ WIRED_CONFIGURE_HOST_TEST(attract_input_promotion_test attract_input_promotion_c
 # not rely on CL_FlushMemory reinitializing the scheduler after disconnect.
 ADD_EXECUTABLE(cl_wired_attract_policy_test
 	tests/cl_wired_attract_policy_test.c
-	code/client/wired/ui/cl_wired_attract_policy.c
+	src/engine/client/wired/ui/cl_wired_attract_policy.c
 )
-TARGET_INCLUDE_DIRECTORIES(cl_wired_attract_policy_test PRIVATE code/client/wired/ui)
+TARGET_INCLUDE_DIRECTORIES(cl_wired_attract_policy_test PRIVATE src/engine/client/wired/ui)
 ADD_TEST(NAME cl_wired_attract_policy_contract COMMAND cl_wired_attract_policy_test)
 SET_TESTS_PROPERTIES(cl_wired_attract_policy_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
@@ -6346,9 +6347,9 @@ WIRED_CONFIGURE_HOST_TEST(cl_wired_attract_policy_test cl_wired_attract_policy_c
 # up on black. Evaluating from the stack top every frame has no write to skip.
 ADD_EXECUTABLE(bg_preset_eval_test
 	tests/bg-preset-eval-test.c
-	code/client/wired/ui/policy/wui_bg_preset.c
+	src/engine/client/wired/ui/policy/wui_bg_preset.c
 )
-TARGET_INCLUDE_DIRECTORIES(bg_preset_eval_test PRIVATE code/client/wired/ui)
+TARGET_INCLUDE_DIRECTORIES(bg_preset_eval_test PRIVATE src/engine/client/wired/ui)
 ADD_TEST(NAME bg_preset_eval_contract COMMAND bg_preset_eval_test)
 SET_TESTS_PROPERTIES(bg_preset_eval_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-client;failure.contract;feature.always"
@@ -6383,8 +6384,8 @@ ADD_EXECUTABLE(playtest_envelope_test
 	tests/playtest-envelope-test.c
 )
 TARGET_COMPILE_DEFINITIONS(playtest_envelope_test PRIVATE
-	PLAYTEST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon/wired/core/logging/playtest.c"
-	PLAYTEST_HEADER="${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon/wired/core/logging/playtest.h"
+	PLAYTEST_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/wired/core/logging/playtest.c"
+	PLAYTEST_HEADER="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/wired/core/logging/playtest.h"
 )
 ADD_TEST(NAME playtest_envelope_contract COMMAND playtest_envelope_test)
 SET_TESTS_PROPERTIES(playtest_envelope_contract PROPERTIES
@@ -6397,8 +6398,8 @@ ADD_EXECUTABLE(bg_layer_zorder_test
 	tests/bg-layer-zorder-test.c
 )
 TARGET_COMPILE_DEFINITIONS(bg_layer_zorder_test PRIVATE
-	WUI_BG_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/ui/cl_wired_bg.c"
-	WUI_BG_HEADER="${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/ui/cl_wired_bg.h"
+	WUI_BG_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui/cl_wired_bg.c"
+	WUI_BG_HEADER="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui/cl_wired_bg.h"
 )
 ADD_TEST(NAME bg_layer_zorder_contract COMMAND bg_layer_zorder_test)
 SET_TESTS_PROPERTIES(bg_layer_zorder_contract PROPERTIES
@@ -6428,9 +6429,9 @@ ADD_EXECUTABLE(bg_animated_emitter_test
 	tests/bg-animated-emitter-test.c
 )
 TARGET_COMPILE_DEFINITIONS(bg_animated_emitter_test PRIVATE
-	WUI_CLAY_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/ui/cl_wired_clay.c"
-	WUI_BG_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/ui/cl_wired_bg.c"
-	WUI_BG_HEADER="${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/ui/cl_wired_bg.h"
+	WUI_CLAY_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui/cl_wired_clay.c"
+	WUI_BG_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui/cl_wired_bg.c"
+	WUI_BG_HEADER="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui/cl_wired_bg.h"
 	WUI_MENUBG_SHADER="${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/vulkan/renderer/shaders/menubg.frag"
 )
 ADD_TEST(NAME bg_animated_emitter_contract COMMAND bg_animated_emitter_test)
@@ -6452,8 +6453,8 @@ ADD_EXECUTABLE(bg_emit_budget_test
 	tests/bg-emit-budget-test.c
 )
 TARGET_COMPILE_DEFINITIONS(bg_emit_budget_test PRIVATE
-	WUI_BG_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/ui/cl_wired_bg.c"
-	WUI_BG_HEADER="${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/ui/cl_wired_bg.h"
+	WUI_BG_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui/cl_wired_bg.c"
+	WUI_BG_HEADER="${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui/cl_wired_bg.h"
 )
 ADD_TEST(NAME bg_emit_budget_contract COMMAND bg_emit_budget_test)
 SET_TESTS_PROPERTIES(bg_emit_budget_contract PROPERTIES
@@ -6502,9 +6503,9 @@ WIRED_CONFIGURE_HOST_TEST(wiredui_audio_test wiredui_audio_contract)
 # physical client slot.
 ADD_EXECUTABLE(bot_slot_identity_test
 	tests/bot_slot_identity_test.c
-	code/server/sv_bot_identity.c
+	src/engine/server/sv_bot_identity.c
 )
-TARGET_INCLUDE_DIRECTORIES(bot_slot_identity_test PRIVATE code/server)
+TARGET_INCLUDE_DIRECTORIES(bot_slot_identity_test PRIVATE src/engine/server)
 ADD_TEST(NAME bot_slot_identity_contract COMMAND bot_slot_identity_test)
 SET_TESTS_PROPERTIES(bot_slot_identity_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-server;failure.security-contract;feature.always"
@@ -6521,7 +6522,7 @@ ADD_EXECUTABLE(gametype_entity_filter_test
 	tests/gametype_entity_filter_test.c
 	apps/q3now/src/game/bg_gametypes.c
 )
-TARGET_INCLUDE_DIRECTORIES(gametype_entity_filter_test PRIVATE code/qcommon code apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(gametype_entity_filter_test PRIVATE src/engine/qcommon code src/engine apps/q3now/src/game)
 ADD_TEST(NAME gametype_entity_filter_contract COMMAND gametype_entity_filter_test)
 SET_TESTS_PROPERTIES(gametype_entity_filter_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-game;failure.contract;feature.always"
@@ -6534,9 +6535,9 @@ WIRED_CONFIGURE_HOST_TEST(gametype_entity_filter_test gametype_entity_filter_con
 # .aot then .wasm, and NATIVE is DLL then compiled-WASM fallback.
 ADD_EXECUTABLE(vm_interpret_policy_test
 	tests/vm_interpret_policy_test.c
-	code/qcommon/vm_interpret_policy.c
+	src/engine/qcommon/vm_interpret_policy.c
 )
-TARGET_INCLUDE_DIRECTORIES(vm_interpret_policy_test PRIVATE code/qcommon)
+TARGET_INCLUDE_DIRECTORIES(vm_interpret_policy_test PRIVATE src/engine/qcommon)
 ADD_TEST(NAME vm_interpret_policy_contract COMMAND vm_interpret_policy_test)
 SET_TESTS_PROPERTIES(vm_interpret_policy_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.wired-vm;failure.contract;feature.always"
@@ -6548,7 +6549,7 @@ WIRED_CONFIGURE_HOST_TEST(vm_interpret_policy_test vm_interpret_policy_contract)
 # production seam used by qcommon and qcommon_ded; rejection must be byte-atomic.
 ADD_EXECUTABLE(cvar_value_test
 	tests/cvar_value_test.c
-	code/qcommon/wired/core/cvars/cvar_value.c
+	src/engine/qcommon/wired/core/cvars/cvar_value.c
 )
 ADD_TEST(NAME cvar_value_contract COMMAND cvar_value_test)
 SET_TESTS_PROPERTIES(cvar_value_contract PROPERTIES
@@ -6565,7 +6566,7 @@ WIRED_ADD_GTEST(cvar_value_gtest cvar_value
 	"host-only;subsystem;owner.wired-cvars;failure.security-contract;feature.always"
 	SOURCES
 		tests/cvar_value_gtest.cpp
-		code/qcommon/wired/core/cvars/cvar_value.c
+		src/engine/qcommon/wired/core/cvars/cvar_value.c
 )
 
 # Command tokenizer + registration/dispatch. Unlike the seams above, cmd.c has
@@ -6580,11 +6581,11 @@ WIRED_ADD_GTEST(cmd_gtest cmd
 	SOURCES
 		tests/cmd_gtest.cpp
 		tests/cmd_gtest_stubs.c
-		code/qcommon/wired/core/shell/cmd.c
-		code/qcommon/q_shared.c
-		code/qcommon/q_string.c
-		code/qcommon/q_math.c
-		code/qcommon/util/string.c
+		src/engine/qcommon/wired/core/shell/cmd.c
+		src/engine/qcommon/q_shared.c
+		src/engine/qcommon/q_string.c
+		src/engine/qcommon/q_math.c
+		src/engine/qcommon/util/string.c
 )
 
 # VFS qpaths must reject exact parent-directory components before any handle
@@ -6596,7 +6597,7 @@ WIRED_ADD_GTEST(cmd_gtest cmd
 # cg_local.h and stubbing the cgame surface to test two functions.
 ADD_EXECUTABLE(particle_curve_test
 	tests/particle_curve_test.c
-	code/qcommon/wired/render/particle_curve.c
+	src/engine/qcommon/wired/render/particle_curve.c
 )
 TARGET_COMPILE_DEFINITIONS(particle_curve_test PRIVATE
 	SHADER_DIR="${CMAKE_SOURCE_DIR}/code/render/ral/backends/vulkan/renderer/shaders"
@@ -6615,7 +6616,7 @@ ADD_EXECUTABLE(wired_fx_profile_test
 	code/render/frontend/render_effect_profile.c
 )
 TARGET_INCLUDE_DIRECTORIES(wired_fx_profile_test PRIVATE
-	code/qcommon code/render/frontend
+	src/engine/qcommon code/render/frontend
 )
 TARGET_COMPILE_OPTIONS(wired_fx_profile_test PRIVATE -Wall -Wextra -Werror)
 IF(NOT WIN32)
@@ -6634,7 +6635,7 @@ ADD_EXECUTABLE(wired_fx_runtime_test
 	code/render/frontend/render_effect_runtime.c
 )
 TARGET_INCLUDE_DIRECTORIES(wired_fx_runtime_test PRIVATE
-	code/qcommon code/render/frontend
+	src/engine/qcommon code/render/frontend
 )
 TARGET_COMPILE_OPTIONS(wired_fx_runtime_test PRIVATE -Wall -Wextra -Werror)
 IF(NOT WIN32)
@@ -6649,7 +6650,7 @@ WIRED_CONFIGURE_HOST_TEST(wired_fx_runtime_test wired_fx_runtime_contract)
 
 ADD_EXECUTABLE(fs_qpath_test
 	tests/fs_qpath_test.c
-	code/qcommon/wired/core/vfs/fs_qpath.c
+	src/engine/qcommon/wired/core/vfs/fs_qpath.c
 )
 ADD_TEST(NAME fs_qpath_contract COMMAND fs_qpath_test)
 SET_TESTS_PROPERTIES(fs_qpath_contract PROPERTIES
@@ -6660,7 +6661,7 @@ WIRED_CONFIGURE_HOST_TEST(fs_qpath_test fs_qpath_contract)
 
 ADD_EXECUTABLE(fs_alias_test
 	tests/fs_alias_test.c
-	code/qcommon/wired/core/vfs/fs_alias.c
+	src/engine/qcommon/wired/core/vfs/fs_alias.c
 )
 TARGET_COMPILE_OPTIONS(fs_alias_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME fs_alias_contract COMMAND fs_alias_test)
@@ -6672,7 +6673,7 @@ WIRED_CONFIGURE_HOST_TEST(fs_alias_test fs_alias_contract)
 
 ADD_EXECUTABLE(fs_resource_identity_test
 	tests/fs_resource_identity_test.c
-	code/qcommon/wired/core/vfs/fs_resource_identity.c
+	src/engine/qcommon/wired/core/vfs/fs_resource_identity.c
 )
 TARGET_COMPILE_OPTIONS(fs_resource_identity_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME fs_resource_identity_contract COMMAND fs_resource_identity_test)
@@ -6684,7 +6685,7 @@ WIRED_CONFIGURE_HOST_TEST(fs_resource_identity_test fs_resource_identity_contrac
 
 ADD_EXECUTABLE(mod_manifest_test
 	tests/mod_manifest_test.c
-	code/qcommon/mod_manifest.c
+	src/engine/qcommon/mod_manifest.c
 )
 TARGET_COMPILE_OPTIONS(mod_manifest_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME mod_manifest_contract COMMAND mod_manifest_test)
@@ -6740,7 +6741,7 @@ WIRED_ADD_GTEST(fs_qpath_gtest fs_qpath
 	"host-only;subsystem;owner.wired-vfs;failure.security-contract;feature.always"
 	SOURCES
 		tests/fs_qpath_gtest.cpp
-		code/qcommon/wired/core/vfs/fs_qpath.c
+		src/engine/qcommon/wired/core/vfs/fs_qpath.c
 )
 
 # Recyclable game-connection handles must be paired with their monotonic
@@ -6778,7 +6779,7 @@ WIRED_CONFIGURE_HOST_TEST(wn_identity_test wired_connection_identity_contract)
 # ── the map-transition binary is a DEBUG-build dependency ────────────────────
 # The map-transition smoke is fail-closed against a release binary: the
 # ZONEID zone-consistency assertion it needs is compiled only under _DEBUG
-# (code/qcommon/common.c:409-412), so pointing it at a release build would
+# (src/engine/qcommon/common.c:409-412), so pointing it at a release build would
 # manufacture a vacuous green and the script refuses with exit 1, not 77.
 # That means it can only be REGISTERED in Debug. In Release it
 # is registered in its engine-free `--self-test` form (the analyzer mutation
@@ -6906,19 +6907,19 @@ ENDIF()
 # decoded event list) atop the wired/math spline core. Depends on WiredScript
 # (the Lua VM) — scene definitions are Lua like the rest of Wired content. The
 # luajit include dir + link for qcommon/qcommon_ded are set with WiredScript's.
-FILE(GLOB WIRED_SCENE_SRCS code/qcommon/wired/scene/*.c)
+FILE(GLOB WIRED_SCENE_SRCS src/engine/qcommon/wired/scene/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${WIRED_SCENE_SRCS})
 
 # The wired_scene Lua-loader unit test links LuaJIT, so its target is defined
 # in the IF(USE_LUA) block below (after LUAJIT_DIR / the luajit target exist).
 
 # util/ — utility sub-components (crypto, md5, md4; string/sort/hash extraction TBD)
-FILE(GLOB UTIL_SRCS code/qcommon/util/*.c)
+FILE(GLOB UTIL_SRCS src/engine/qcommon/util/*.c)
 WIRED_ROUTE_QCOMMON_SOURCES(${UTIL_SRCS})
-TARGET_INCLUDE_DIRECTORIES(qcommon     PRIVATE code/qcommon/util)
-TARGET_INCLUDE_DIRECTORIES(qcommon_ded PRIVATE code/qcommon/util)
-TARGET_INCLUDE_DIRECTORIES(qcommon_engine_shared PRIVATE code/qcommon/util)
-TARGET_INCLUDE_DIRECTORIES(botlib      PRIVATE code/qcommon/util)
+TARGET_INCLUDE_DIRECTORIES(qcommon     PRIVATE src/engine/qcommon/util)
+TARGET_INCLUDE_DIRECTORIES(qcommon_ded PRIVATE src/engine/qcommon/util)
+TARGET_INCLUDE_DIRECTORIES(qcommon_engine_shared PRIVATE src/engine/qcommon/util)
+TARGET_INCLUDE_DIRECTORIES(botlib      PRIVATE src/engine/qcommon/util)
 
 # ── zlib-ng (faster inflate for pk3 decompression) ────────────────
 # Replaces the embedded zlib in unzip.c via USE_ZLIB_NG guard.
@@ -7202,7 +7203,7 @@ ENDIF()
 FILE(GLOB MPACK_SRCS    src/libs/mpack/src/mpack/*.c)
 
 # wired/net module — WiredNet transport layer
-FILE(GLOB WN_SRCS code/qcommon/wired/net/*.c)
+FILE(GLOB WN_SRCS src/engine/qcommon/wired/net/*.c)
 
 SET(WIREDNET_MATERIAL_SRCS ${PICOQUIC_SRCS} ${PICOTLS_SRCS} ${MPACK_SRCS})
 
@@ -7223,7 +7224,7 @@ SET(WIREDNET_INCLUDE_DIRS
 	src/libs/picoquic/picoquic
 	src/libs/picotls/include
 	src/libs/mpack/src/mpack
-	code/qcommon/wired/net
+	src/engine/qcommon/wired/net
 )
 
 # OpenSSL (required by picotls for crypto primitives)
@@ -7380,9 +7381,9 @@ ELSE()
 		src/libs/recastnavigation/DetourCrowd/Include
 	)
 
-	# Nav integration layer: code/qcommon/nav/*.cpp + *.c
-	FILE(GLOB NAV_CPP_SRCS code/qcommon/nav/*.cpp)
-	FILE(GLOB NAV_C_SRCS   code/qcommon/nav/*.c)
+	# Nav integration layer: src/engine/qcommon/nav/*.cpp + *.c
+	FILE(GLOB NAV_CPP_SRCS src/engine/qcommon/nav/*.cpp)
+	FILE(GLOB NAV_C_SRCS   src/engine/qcommon/nav/*.c)
 
 	# Nav CPP files inherit from rcContext which is compiled without RTTI.
 	# Apply -fno-rtti to avoid typeinfo mismatch at link time.
@@ -7404,7 +7405,7 @@ ELSE()
 		# Run with: ctest -R nav_coord_contract
 		ADD_EXECUTABLE(nav_coord_test
 			tests/nav_coord_test.c
-			code/qcommon/nav/nav_coord.c
+			src/engine/qcommon/nav/nav_coord.c
 		)
 		ADD_TEST(NAME nav_coord_contract COMMAND nav_coord_test)
 		SET_TESTS_PROPERTIES(nav_coord_contract PROPERTIES
@@ -7527,7 +7528,7 @@ target_include_directories(opusfile PUBLIC src/libs/ogg/include)
 target_include_directories(opusfile PRIVATE src/libs/opus/include/opus)
 
 # client + Wired UI + miniaudio test
-AUX_SOURCE_DIRECTORY(code/client CLIENT_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/client CLIENT_SRCS)
 LIST(APPEND CLIENT_SRCS
 	code/render/frontend/render_effect_profile.c
 	code/render/frontend/render_effect_runtime.c
@@ -7537,12 +7538,12 @@ list(FILTER CLIENT_SRCS EXCLUDE REGEX "cl_ui\\.c$")
 # snd_miniaudio_test.c is a standalone test runner with its own main();
 # it must NOT be linked into the client library or it duplicates _main.
 list(FILTER CLIENT_SRCS EXCLUDE REGEX "snd_miniaudio_test\\.c$")
-AUX_SOURCE_DIRECTORY(code/client/wired/ui          CLIENT_SRCS)
-AUX_SOURCE_DIRECTORY(code/client/wired/store       CLIENT_SRCS)
-# V-13 (2026-05-25): code/client/wired/hud/ top-level files relocated to
-# code/client/wired/ui/ as cl_wired_ui_hud_*.
+AUX_SOURCE_DIRECTORY(src/engine/client/wired/ui          CLIENT_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/client/wired/store       CLIENT_SRCS)
+# V-13 (2026-05-25): src/engine/client/wired/hud/ top-level files relocated to
+# src/engine/client/wired/ui/ as cl_wired_ui_hud_*.
 # hud-element-relocation (2026-05-31): the 46 cl_wired_hud_elem_*.c element
-# modules moved from code/client/wired/hud/elements/ to code/client/wired/ui/
+# modules moved from src/engine/client/wired/hud/elements/ to src/engine/client/wired/ui/
 # elements/ — they now compile via the ui/elements glob below; the old
 # hud/elements glob is retired. cl_wired_ui_hud_register.c (in ui/) is the
 # PERMANENT C-13 HUD registration infra (name→element table + config-bridge
@@ -7551,16 +7552,16 @@ AUX_SOURCE_DIRECTORY(code/client/wired/store       CLIENT_SRCS)
 # shim. See that file's header for the rationale.
 # Chain 6.0: the procedural-crosshair Lua pipeline (cl_wired_crosshair.c) is a
 # top-level wired/hud module — compile the directory back in (it is already on
-# the include path below). It stays in code/client/wired/hud/.
-AUX_SOURCE_DIRECTORY(code/client/wired/hud          CLIENT_SRCS)
+# the include path below). It stays in src/engine/client/wired/hud/.
+AUX_SOURCE_DIRECTORY(src/engine/client/wired/hud          CLIENT_SRCS)
 # cinematic-scene Lua trigger surface (scene.play/stop/skip on the System VM;
 # bridges to the cgame playback state via the sceneplay/scenestop/sceneskip commands).
-AUX_SOURCE_DIRECTORY(code/client/wired/scene       CLIENT_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/client/wired/scene       CLIENT_SRCS)
 # localization table loader (scripts/l10n/<lang>.lua key->text on the System VM).
-AUX_SOURCE_DIRECTORY(code/client/wired/l10n        CLIENT_SRCS)
-AUX_SOURCE_DIRECTORY(code/client/wired/ui/panels   CLIENT_SRCS)
-AUX_SOURCE_DIRECTORY(code/client/wired/ui/elements CLIENT_SRCS)
-AUX_SOURCE_DIRECTORY(code/client/wired/ui/policy   CLIENT_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/client/wired/l10n        CLIENT_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/client/wired/ui/panels   CLIENT_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/client/wired/ui/elements CLIENT_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/client/wired/ui/policy   CLIENT_SRCS)
 # bg_misc.c, bg_weapons.c and bg_gametypes.c are in QCOMMON_SRCS (shared with headless server); not duplicated here
 # cURL support was removed 2026-08-10: the USE_CURL macro was never defined in
 # the CMake era (cl_curl.c compiled to an empty TU), and in-game file download
@@ -7642,10 +7643,10 @@ target_include_directories(client PRIVATE
     src/libs/ogg/include
     src/libs/opus/include
     src/libs/opus/include/opus
-    code/client/wired/ui
-    code/client/wired/hud
-    code/client/wired/store
-    code/client/wired/scripting
+    src/engine/client/wired/ui
+    src/engine/client/wired/hud
+    src/engine/client/wired/store
+    src/engine/client/wired/scripting
 )
 
 # Clay layout engine — WiredUI compositor only. Client target only;
@@ -7773,7 +7774,7 @@ SET(RAL_VK_SRCS
 	${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_lighting_cache.c
 	${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_lighting_cook_pipeline.c
 	${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_lighting_cook_driver.c
-	${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon/wired/entity/metadata.c
+	${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/wired/entity/metadata.c
 	${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend/render_lighting_metadata.c
 	${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_lighting_artifact.c
 	${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_lighting_bake.c
@@ -7855,7 +7856,7 @@ SET_TARGET_PROPERTIES(ral_vulkan PROPERTIES POSITION_INDEPENDENT_CODE ON)
 TARGET_INCLUDE_DIRECTORIES(ral_vulkan PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core
 	${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend
-	${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon)
+	${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon)
 IF(USE_RENDERER_DLOPEN)
 	TARGET_COMPILE_DEFINITIONS(ral_vulkan PRIVATE USE_RENDERER_DLOPEN)
 ENDIF()
@@ -7874,7 +7875,7 @@ IF(APPLE AND BUILD_TESTING)
 	ADD_EXECUTABLE(ral_backend_conformance_test
 		tests/ral_backend_conformance_test.mm tests/vk_sky_capture_fixture.c)
 	TARGET_INCLUDE_DIRECTORIES(ral_backend_conformance_test PRIVATE
-		code/qcommon code/render/ral/core code/render/ral/backends/metal
+		src/engine/qcommon code/render/ral/core code/render/ral/backends/metal
 		code/render/ral/backends/vulkan code/render/ral/backends/vulkan/include
 		code/render/frontend)
 	TARGET_LINK_LIBRARIES(ral_backend_conformance_test PRIVATE
@@ -8020,7 +8021,7 @@ IF(APPLE AND BUILD_TESTING AND TARGET shader_xlate)
 			"${STAGE_PROBE_BASE}.metallib" "${STAGE_PROBE_BASE}_native.metallib")
 		ADD_EXECUTABLE(ral_material_stage_gpu_test tests/ral_material_stage_gpu_test.mm)
 		ADD_DEPENDENCIES(ral_material_stage_gpu_test ral_material_stage_probe_libraries)
-		TARGET_INCLUDE_DIRECTORIES(ral_material_stage_gpu_test PRIVATE code/qcommon)
+		TARGET_INCLUDE_DIRECTORIES(ral_material_stage_gpu_test PRIVATE src/engine/qcommon)
 		TARGET_LINK_LIBRARIES(ral_material_stage_gpu_test PRIVATE "-framework Foundation" "-framework Metal")
 		TARGET_COMPILE_OPTIONS(ral_material_stage_gpu_test PRIVATE -Wall -Wextra -Werror -fobjc-arc)
 		ADD_TEST(NAME ral_material_stage_gpu_contract COMMAND ral_material_stage_gpu_test
@@ -8029,7 +8030,7 @@ IF(APPLE AND BUILD_TESTING AND TARGET shader_xlate)
 			LABELS "host-only;subsystem;owner.ral;owner.renderer;failure.contract;backend.metal" TIMEOUT 30)
 		WIRED_CONFIGURE_HOST_TEST(ral_material_stage_gpu_test ral_material_stage_gpu_contract)
 		ADD_EXECUTABLE(ral_sky_material_gpu_test tests/ral_sky_material_gpu_test.mm)
-		TARGET_INCLUDE_DIRECTORIES(ral_sky_material_gpu_test PRIVATE code/qcommon)
+		TARGET_INCLUDE_DIRECTORIES(ral_sky_material_gpu_test PRIVATE src/engine/qcommon)
 		TARGET_LINK_LIBRARIES(ral_sky_material_gpu_test PRIVATE "-framework Foundation" "-framework Metal")
 		TARGET_COMPILE_OPTIONS(ral_sky_material_gpu_test PRIVATE -Wall -Wextra -Werror -fobjc-arc)
 		ADD_TEST(NAME ral_sky_material_gpu_contract COMMAND ral_sky_material_gpu_test
@@ -8087,31 +8088,31 @@ ENDFOREACH()
 
 IF(USE_RENDERER_DLOPEN)
 	SET(AUX_SRCS
-		code/qcommon/q_shared.c
-		code/qcommon/q_string.c
-		code/qcommon/puff.c
-		code/qcommon/q_math.c
+		src/engine/qcommon/q_shared.c
+		src/engine/qcommon/q_string.c
+		src/engine/qcommon/puff.c
+		src/engine/qcommon/q_math.c
 		# util/ functions extracted from q_shared.c — must ship with every renderer module
-		code/qcommon/util/math.c
-		code/qcommon/util/hash.c
-		code/qcommon/util/string.c
+		src/engine/qcommon/util/math.c
+		src/engine/qcommon/util/hash.c
+		src/engine/qcommon/util/string.c
 	)
 	TARGET_COMPILE_DEFINITIONS(client PRIVATE USE_RENDERER_DLOPEN RENDERER_PREFIX="${RENDERER_PREFIX}" RENDERER_DEFAULT=${RENDERER_DEFAULT})
 
 	ADD_LIBRARY(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} SHARED ${RENDERER_GL_SRCS} code/render/frontend/render_q1_miptex.c ${RENDERER_COMMON_SRCS} ${RENDERER_LIGHTING_COMPAT_SRCS} ${RENDERER_MATERIAL_SOURCE_COMPAT_SRCS} ${AUX_SRCS})
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
-	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PRIVATE code/qcommon code/render/ral/core)
+	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PRIVATE src/engine/qcommon code/render/ral/core)
 	SET_TARGET_PROPERTIES(${RENDERER_PREFIX}_opengl_legacy${RENDEXT} PROPERTIES PREFIX "")
 
 	ADD_LIBRARY(${RENDERER_PREFIX}_opengl2${RENDEXT} SHARED ${RENDERER_GL2_SRCS} ${RENDERER_GL2_FALLBACK_SRCS} code/render/frontend/render_q1_miptex.c ${RENDERER_COMMON_SRCS} ${RENDERER_LIGHTING_COMPAT_SRCS} ${RENDERER_MATERIAL_SOURCE_COMPAT_SRCS} ${AUX_SRCS})
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_opengl2${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
-	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl2${RENDEXT} PRIVATE code/qcommon code/render/ral/core)
+	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl2${RENDEXT} PRIVATE src/engine/qcommon code/render/ral/core)
 	SET_TARGET_PROPERTIES(${RENDERER_PREFIX}_opengl2${RENDEXT} PROPERTIES PREFIX "")
 
 	ADD_LIBRARY(${RENDERER_PREFIX}_vulkan${RENDEXT} SHARED ${RENDERER_VK_SRCS} ${RENDERER_COMMON_SRCS} ${AUX_SRCS})
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_vulkan${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
 	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_vulkan${RENDEXT} PRIVATE
-		code/qcommon code/tools/lighting_cook code/tools/material_cook)
+		src/engine/qcommon code/tools/lighting_cook code/tools/material_cook)
 	SET_TARGET_PROPERTIES(${RENDERER_PREFIX}_vulkan${RENDEXT} PROPERTIES PREFIX "")
 	# Emit a linker map file alongside the DLL — includes every symbol (static
 	# functions, compiler-generated helpers, etc.) with its VMA. Built-in
@@ -8156,7 +8157,7 @@ ELSE()
 	IF(USE_VULKAN)
 		ADD_LIBRARY(${RENDERER_PREFIX}_vulkan OBJECT ${RENDERER_VK_SRCS} ${RENDERER_COMMON_SRCS})
 		# Statically-linked Vulkan renderer compiles into the client. Give the
-		# OBJECT lib the same include paths the DLOPEN DLL gets (code/qcommon at
+		# OBJECT lib the same include paths the DLOPEN DLL gets (src/engine/qcommon at
 		# line ~857) plus code/render/ral/core — the renderervk sources reference the
 		# RAL surface (Ral_* in vk.c, vk_ral_textures.c) and need its headers. The
 		# whole-archive helper is for the DLL (force-exporting Ral_Dump); the
@@ -8164,12 +8165,12 @@ ELSE()
 		# so a plain link of ral_vulkan into the executable suffices (done at the
 		# client link list below). Just put the include path on the OBJECT lib here.
 		TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_vulkan PRIVATE
-			code/qcommon
+			src/engine/qcommon
 			${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core
 			${CMAKE_CURRENT_SOURCE_DIR}/code/tools/lighting_cook)
 	ELSE()
 		ADD_LIBRARY(${RENDERER_PREFIX}_opengl OBJECT ${RENDERER_GL_SRCS} ${RENDERER_COMMON_SRCS})
-		TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl PRIVATE code/qcommon)
+		TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl PRIVATE src/engine/qcommon)
 	ENDIF()
 ENDIF()
 
@@ -8215,7 +8216,7 @@ ELSEIF(WIN32)
 		code/win32/win_syscon.c
 		code/win32/win_resource.rc)
 
-	# Note: audio is handled by code/client/snd_miniaudio.c (vendored
+	# Note: audio is handled by src/engine/client/snd_miniaudio.c (vendored
 	# miniaudio.h), not by a per-platform SNDDMA backend.
 	#
 	# The window/input/surface backend is SDL3 (code/sdl). The OS-tier files in
@@ -8271,7 +8272,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 			code/render/ral/core/ral_lighting_cache.c
 			code/render/ral/core/ral_lighting_cook_pipeline.c
 			code/render/ral/core/ral_lighting_cook_driver.c
-			code/qcommon/wired/entity/metadata.c
+			src/engine/qcommon/wired/entity/metadata.c
 			code/render/frontend/render_lighting_metadata.c
 			code/render/ral/core/ral_lighting_artifact.c
 			code/render/ral/core/ral_lighting_bake.c
@@ -8312,7 +8313,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 			code/render/ral/core/ral_texture_transcode.c
 			code/render/ral/core/ral_texture_upload.c
 			code/render/ral/core/ral_transfer.c)
-		TARGET_INCLUDE_DIRECTORIES(ral_metal PUBLIC code/qcommon code/render/ral/core
+		TARGET_INCLUDE_DIRECTORIES(ral_metal PUBLIC src/engine/qcommon code/render/ral/core
 			code/render/ral/backends/metal code/render/frontend)
 		TARGET_LINK_LIBRARIES(ral_metal PUBLIC ${WIRED_METAL_FRAMEWORK}
 			${WIRED_FOUNDATION_FRAMEWORK} ${WIRED_QUARTZCORE_FRAMEWORK}
@@ -8322,7 +8323,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 	ENDIF()
 	IF(NOT TARGET ral_metal_sdl)
 		ADD_LIBRARY(ral_metal_sdl STATIC code/sdl/sdl_metal_ral.mm)
-		TARGET_INCLUDE_DIRECTORIES(ral_metal_sdl PUBLIC code/qcommon code/render/ral/core
+		TARGET_INCLUDE_DIRECTORIES(ral_metal_sdl PUBLIC src/engine/qcommon code/render/ral/core
 			code/render/ral/backends/metal code/render/frontend code/sdl)
 		TARGET_LINK_LIBRARIES(ral_metal_sdl PUBLIC ral_metal SDL3::SDL3)
 		TARGET_COMPILE_OPTIONS(ral_metal_sdl PRIVATE -Wall -Wextra -Werror)
@@ -8330,7 +8331,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 	IF(NOT TARGET ral_sdl_presentation_host)
 		ADD_LIBRARY(ral_sdl_presentation_host STATIC
 			code/sdl/sdl_ral_presentation.mm)
-		TARGET_INCLUDE_DIRECTORIES(ral_sdl_presentation_host PUBLIC code/qcommon
+		TARGET_INCLUDE_DIRECTORIES(ral_sdl_presentation_host PUBLIC src/engine/qcommon
 			code/render/ral/core code/render/ral/backends/metal code/render/frontend code/sdl)
 		TARGET_LINK_LIBRARIES(ral_sdl_presentation_host PUBLIC ral_metal SDL3::SDL3)
 		TARGET_COMPILE_OPTIONS(ral_sdl_presentation_host PRIVATE -Wall -Wextra -Werror)
@@ -8353,14 +8354,14 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		code/render/frontend/tr_image_jpg.c
 		code/render/frontend/tr_image_png.c
 		code/render/frontend/tr_image_tga.c
-		code/qcommon/puff.c
+		src/engine/qcommon/puff.c
 		code/render/ral/backends/metal/ral_metal_image_decode.mm)
 	# The renderer boundary itself is a native-free C ABI. Metal and SDL
 	# ownership remain in their Objective-C++ libraries below that boundary.
 	SET_SOURCE_FILES_PROPERTIES(code/render/ral/backends/metal/ral_metal_module.mm
 		PROPERTIES LANGUAGE C)
 	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE
-		code/qcommon code/render/ral/core code/render/ral/backends/metal
+		src/engine/qcommon code/render/ral/core code/render/ral/backends/metal
 		code/render/frontend code/sdl code/tools/lighting_cook code/tools/material_cook)
 	TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE ral_metal)
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE
@@ -8385,7 +8386,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		SET_SOURCE_FILES_PROPERTIES(tests/ral_metal_module_test.mm
 			PROPERTIES LANGUAGE C)
 		ADD_DEPENDENCIES(ral_metal_module_test ${RENDERER_PREFIX}_metal${RENDEXT})
-		TARGET_INCLUDE_DIRECTORIES(ral_metal_module_test PRIVATE code/qcommon
+		TARGET_INCLUDE_DIRECTORIES(ral_metal_module_test PRIVATE src/engine/qcommon
 			code/render/ral/core code/render/ral/backends/metal code/render/frontend code/sdl)
 		TARGET_LINK_LIBRARIES(ral_metal_module_test PRIVATE
 			ral_sdl_presentation_host)
@@ -8413,7 +8414,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		code/render/ral/core/ral_texture_cache.c
 		code/render/frontend/render_lighting_sidecar.c
 		code/render/frontend/render_lighting_metadata.c
-		code/qcommon/wired/entity/metadata.c
+		src/engine/qcommon/wired/entity/metadata.c
 		code/render/ral/core/ral_lighting.c
 		code/render/ral/core/ral_static_lighting.c
 		code/render/ral/core/ral_lighting_artifact.c
@@ -8421,7 +8422,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		code/render/ral/core/ral_lighting_composition.c
 		code/render/ral/core/ral_atmosphere.c)
 		TARGET_INCLUDE_DIRECTORIES(render_submission_test PRIVATE
-			code/qcommon code/render/frontend code/render/ral/core)
+			src/engine/qcommon code/render/frontend code/render/ral/core)
 		TARGET_COMPILE_OPTIONS(render_submission_test PRIVATE -Wall -Wextra -Werror)
 		ADD_TEST(NAME render_submission_contract COMMAND render_submission_test)
 		SET_TESTS_PROPERTIES(render_submission_contract PROPERTIES
@@ -8442,7 +8443,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 			code/render/frontend/render_submission_model.c
 			code/render/frontend/render_submission_ui.c
 			code/render/frontend/render_submission_world.c
-			code/qcommon/wired/entity/metadata.c
+			src/engine/qcommon/wired/entity/metadata.c
 			code/render/ral/core/ral_lighting.c
 			code/render/ral/core/ral_atmosphere.c
 			code/render/ral/core/ral_lighting_product.c
@@ -8460,7 +8461,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 			code/render/ral/core/ral_texture_asset.c
 			code/render/ral/core/ral_texture_cache.c)
 		TARGET_INCLUDE_DIRECTORIES(render_lighting_project_source_test PRIVATE
-			code/qcommon code/render/frontend code/render/ral/core
+			src/engine/qcommon code/render/frontend code/render/ral/core
 			code/tools/lighting_cook)
 		TARGET_COMPILE_OPTIONS(render_lighting_project_source_test PRIVATE
 			-Wall -Wextra -Werror)
@@ -8622,7 +8623,7 @@ IF(USE_LUA)
 	add_dependencies(luajit luajit_build)
 
 	# Headless Lua runtime lives in qcommon/wired/core/scripting/ — used by both client and headless server
-	AUX_SOURCE_DIRECTORY(code/qcommon/wired/core/scripting QCOMMON_SCRIPTING_SRCS)
+	AUX_SOURCE_DIRECTORY(src/engine/qcommon/wired/core/scripting QCOMMON_SCRIPTING_SRCS)
 	WIRED_ROUTE_QCOMMON_SOURCES(${QCOMMON_SCRIPTING_SRCS})
 
 	# LuaJIT headers needed by qcommon (both targets) and client
@@ -8650,8 +8651,8 @@ IF(USE_LUA)
 	# Run with: ctest -R wired_scene
 	ADD_EXECUTABLE(wired_scene_test
 		tests/wired_scene_test.c
-		code/qcommon/wired/scene/wired_scene.c
-		code/qcommon/wired/math/wired_curve.c
+		src/engine/qcommon/wired/scene/wired_scene.c
+		src/engine/qcommon/wired/math/wired_curve.c
 	)
 	TARGET_COMPILE_DEFINITIONS(wired_scene_test PRIVATE WIRED_SCENE_STANDALONE WIRED_CURVE_STANDALONE)
 	TARGET_INCLUDE_DIRECTORIES(wired_scene_test PRIVATE ${LUAJIT_DIR}/src)
@@ -8672,13 +8673,13 @@ IF(USE_LUA)
 	ADD_LIBRARY(render_material_lua_frontend STATIC
 		code/render/frontend/render_material_lua.c)
 	TARGET_INCLUDE_DIRECTORIES(render_material_lua_frontend PUBLIC
-		code/qcommon code/render/frontend code/render/ral/core ${LUAJIT_DIR}/src)
+		src/engine/qcommon code/render/frontend code/render/ral/core ${LUAJIT_DIR}/src)
 	TARGET_LINK_LIBRARIES(render_material_lua_frontend PUBLIC luajit)
 	TARGET_COMPILE_OPTIONS(render_material_lua_frontend PRIVATE -Wall -Wextra -Werror)
 	ADD_LIBRARY(render_material_vfs_frontend STATIC
 		code/render/frontend/render_material_vfs.c)
 	TARGET_INCLUDE_DIRECTORIES(render_material_vfs_frontend PUBLIC
-		code/qcommon code/render/frontend code/render/ral/core ${LUAJIT_DIR}/src)
+		src/engine/qcommon code/render/frontend code/render/ral/core ${LUAJIT_DIR}/src)
 	TARGET_LINK_LIBRARIES(render_material_vfs_frontend PUBLIC
 		render_material_lua_frontend)
 	TARGET_COMPILE_OPTIONS(render_material_vfs_frontend PRIVATE -Wall -Wextra -Werror)
@@ -8691,7 +8692,7 @@ IF(USE_LUA)
 		code/render/ral/core/ral_material_proxy.c
 		code/render/ral/core/ral_material_proxy_lower.c)
 	TARGET_INCLUDE_DIRECTORIES(render_material_lua_test PRIVATE
-		code/qcommon code/render/frontend code/render/ral/core ${LUAJIT_DIR}/src)
+		src/engine/qcommon code/render/frontend code/render/ral/core ${LUAJIT_DIR}/src)
 	TARGET_LINK_LIBRARIES(render_material_lua_test PRIVATE
 		render_material_lua_frontend)
 	IF(NOT WIN32)
@@ -8707,7 +8708,7 @@ IF(USE_LUA)
 		tests/render_material_vfs_test.c
 		code/render/ral/core/ral_material_source.c)
 	TARGET_INCLUDE_DIRECTORIES(render_material_vfs_test PRIVATE
-		code/qcommon code/render/frontend code/render/ral/core ${LUAJIT_DIR}/src)
+		src/engine/qcommon code/render/frontend code/render/ral/core ${LUAJIT_DIR}/src)
 	TARGET_LINK_LIBRARIES(render_material_vfs_test PRIVATE
 		render_material_vfs_frontend)
 	IF(NOT WIN32)
@@ -8737,7 +8738,7 @@ IF(USE_LUA)
 	# retain lua_State or expose raw Lua across the native/WASM boundary.
 	ADD_EXECUTABLE(wired_fx_authoring_test
 		tests/wired_fx_authoring_test.c
-		code/qcommon/wired/core/scripting/wired_fx_authoring.c
+		src/engine/qcommon/wired/core/scripting/wired_fx_authoring.c
 		code/render/frontend/render_effect_profile.c
 	)
 	TARGET_INCLUDE_DIRECTORIES(wired_fx_authoring_test PRIVATE ${LUAJIT_DIR}/src)
@@ -8803,7 +8804,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 		code/render/frontend/tr_image_jpg.c
 		code/render/frontend/tr_image_png.c
 		code/render/frontend/tr_image_tga.c
-		code/qcommon/puff.c)
+		src/engine/qcommon/puff.c)
 	# OPUS_ARCH_SRCS follows the native configure host (arm64 on this machine).
 	# wasm32 must use Opus' generic C implementation; host NEON/SSE translation
 	# units are neither valid nor useful in the browser artifact.
@@ -8813,21 +8814,21 @@ IF(WIRED_EMCC_EXECUTABLE)
 	# keep native material out of this artifact rather than accidentally shipping
 	# a raw-socket fallback that browsers cannot execute.
 	LIST(FILTER WIRED_WEB_FULL_CLIENT_SOURCES EXCLUDE REGEX
-		"(^|/)code/qcommon/wired/net/|(^|/)src/libs/picoquic/|(^|/)src/libs/picotls/|(^|/)src/libs/mpack/")
+		"(^|/)src/engine/qcommon/wired/net/|(^|/)src/libs/picoquic/|(^|/)src/libs/picotls/|(^|/)src/libs/mpack/")
 	LIST(APPEND WIRED_WEB_FULL_CLIENT_SOURCES
-		code/qcommon/wired/net/wn_transport.c
-		code/qcommon/wired/net/wn_inmem.c
+		src/engine/qcommon/wired/net/wn_transport.c
+		src/engine/qcommon/wired/net/wn_inmem.c
 		# App/Level-owned material runtime owner is removed from the shared
 		# renderer list and added per host; the browser client hosts it too.
 		code/render/frontend/render_material_runtime_owner.c)
 	LIST(FILTER WIRED_WEB_FULL_CLIENT_SOURCES EXCLUDE REGEX
-		"(^|/)code/qcommon/nav/nav_impl\\.cpp$")
+		"(^|/)src/engine/qcommon/nav/nav_impl\\.cpp$")
 	# LuaJIT has no wasm32 VM backend. Keep raw lua_* ABI out of W0 and route
 	# browser builds through the explicit subsystem-level fail-closed adapter.
 	LIST(FILTER WIRED_WEB_FULL_CLIENT_SOURCES EXCLUDE REGEX
-		"(^|/)code/qcommon/wired/core/scripting/|(^|/)code/qcommon/wired/scene/wired_scene\\.c$|(^|/)code/server/sv_lua\\.c$|(^|/)code/server/sv_wired_rcon_lua\\.c$|(^|/)code/client/cl_characters\\.c$")
+		"(^|/)src/engine/qcommon/wired/core/scripting/|(^|/)src/engine/qcommon/wired/scene/wired_scene\\.c$|(^|/)src/engine/server/sv_lua\\.c$|(^|/)src/engine/server/sv_wired_rcon_lua\\.c$|(^|/)src/engine/client/cl_characters\\.c$")
 	LIST(FILTER WIRED_WEB_FULL_CLIENT_SOURCES EXCLUDE REGEX
-		"(^|/)code/client/wired/(store/cl_wired_store_lua|scene/cl_wired_scene_lua|hud/cl_wired_crosshair|l10n/cl_wired_l10n|ui/cl_wired_attract|ui/cl_wired_lua_test)\\.c$")
+		"(^|/)src/engine/client/wired/(store/cl_wired_store_lua|scene/cl_wired_scene_lua|hud/cl_wired_crosshair|l10n/cl_wired_l10n|ui/cl_wired_attract|ui/cl_wired_lua_test)\\.c$")
 	LIST(REMOVE_DUPLICATES WIRED_WEB_FULL_CLIENT_SOURCES)
 	SET(WIRED_WEB_FULL_CLIENT_ABSOLUTE)
 	FOREACH(_wired_web_source IN LISTS WIRED_WEB_FULL_CLIENT_SOURCES)
@@ -8848,8 +8849,8 @@ IF(WIRED_EMCC_EXECUTABLE)
 		SET(WIRED_WEB_CLIENT_EMCC_CONFIG -O3)
 	ENDIF()
 	IF(TARGET luajit AND NOT CMAKE_CROSSCOMPILING)
-		ADD_EXECUTABLE(wired_character_cook EXCLUDE_FROM_ALL code/client/cl_characters.c)
-		TARGET_INCLUDE_DIRECTORIES(wired_character_cook PRIVATE ${LUAJIT_DIR}/src code/qcommon code/render/frontend)
+		ADD_EXECUTABLE(wired_character_cook EXCLUDE_FROM_ALL src/engine/client/cl_characters.c)
+		TARGET_INCLUDE_DIRECTORIES(wired_character_cook PRIVATE ${LUAJIT_DIR}/src src/engine/qcommon code/render/frontend)
 		TARGET_COMPILE_DEFINITIONS(wired_character_cook PRIVATE WIRED_CHARACTER_COOK=1)
 		TARGET_LINK_LIBRARIES(wired_character_cook PRIVATE luajit ${CMAKE_DL_LIBS})
 		IF(NOT WIN32)
@@ -8864,7 +8865,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 			WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/modfiles
 			DEPENDS wired_character_cook ${CHARACTER_INPUTS} VERBATIM)
 		ADD_EXECUTABLE(wired_web_fx_compiler EXCLUDE_FROM_ALL tools/wired_web_fx.c
-			code/qcommon/wired/core/scripting/wired_fx_authoring.c)
+			src/engine/qcommon/wired/core/scripting/wired_fx_authoring.c)
 		TARGET_INCLUDE_DIRECTORIES(wired_web_fx_compiler PRIVATE ${LUAJIT_DIR}/src)
 		TARGET_LINK_LIBRARIES(wired_web_fx_compiler PRIVATE luajit ${CMAKE_DL_LIBS})
 		IF(NOT WIN32)
@@ -8888,17 +8889,18 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-DOPUS_BUILD -DUSE_ALLOCA -DFLOATING_POINT -DHAVE_LRINTF
 			-DPRODUCT_NAME=\"q3now\" -DCHANNEL_SUFFIX=\"-preview\"
 			-include ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_ui_compat.h
+			-I${WIRED_ENGINE_SRC}
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon/util
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/util
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/frontend
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/backends/webgpu
 			-I${RAL_WEBGPU_SKY_SHADER_DIR}
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/ui
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/hud
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/client/wired/store
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/hud
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/store
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/clay
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/lz4
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/zlib-ng
@@ -8920,7 +8922,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/picoquic/picoquic
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/picotls/include
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/mpack/src/mpack
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/qcommon/wired/net
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/wired/net
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/recastnavigation/Recast/Include
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/recastnavigation/Detour/Include
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/recastnavigation/DetourCrowd/Include
@@ -9164,13 +9166,13 @@ IF(BUILD_GAME_LIBRARIES)
 			IF(_wired_web_game_module STREQUAL "gamecl")
 				SET(_wired_web_game_sources ${CGAME_SOURCES_BASEGAME} ${CGAME_BINARY_SOURCES})
 				SET(_wired_web_game_define CGAME)
-				SET(_wired_web_game_includes ${SOURCE_DIR} ${Q3NOW_SRC}/cgame ${Q3NOW_SRC}/game
-					${SOURCE_DIR}/qcommon)
+				SET(_wired_web_game_includes ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/cgame ${Q3NOW_SRC}/game
+					${WIRED_ENGINE_SRC}/qcommon)
 			ELSE()
 				SET(_wired_web_game_sources ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
 				SET(_wired_web_game_define QAGAME)
-				SET(_wired_web_game_includes ${SOURCE_DIR} ${Q3NOW_SRC}/game ${SOURCE_DIR}/botlib
-					${SOURCE_DIR}/qcommon)
+				SET(_wired_web_game_includes ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${SOURCE_DIR}/botlib
+					${WIRED_ENGINE_SRC}/qcommon)
 			ENDIF()
 			LIST(REMOVE_DUPLICATES _wired_web_game_sources)
 			STRING(REPLACE ";" "\n" _wired_web_game_response "${_wired_web_game_sources}")
@@ -9211,7 +9213,7 @@ ENDIF()
 
 # Per-build stamp (WIRED_BUILD_ID / WIRED_BUILD_DATE for `sysinfo`) is NOT a
 # compile definition: the Makefile `_build-stamp` target writes a generated header
-# (code/qcommon/wired/wired_build_stamp_gen.h) that wired/wired_build_stamp.h
+# (src/engine/qcommon/wired/wired_build_stamp_gen.h) that wired/wired_build_stamp.h
 # includes. That refreshes every build with no cmake reconfigure and reaches the
 # WASI wasm builds for free — see the Makefile comment + wired_build_stamp.h.
 

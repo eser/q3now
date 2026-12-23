@@ -58,6 +58,7 @@ endforeach()
 # Stage 4 adds a pure receipt-bound authoring transaction. Product
 # materialization still waits for the exact IQM pre-scan/activation authority.
 file(GLOB_RECURSE PRODUCT_C "${ROOT}/code/*.c"
+	"${ROOT}/src/engine/*.c"
 	"${ROOT}/apps/q3now/src/*.c")
 foreach(source IN LISTS PRODUCT_C)
 	if(source STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_iqm_payload.c")

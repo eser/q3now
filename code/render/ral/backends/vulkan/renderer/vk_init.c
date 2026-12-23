@@ -25,7 +25,7 @@
 #include "../ral_vulkan_lighting.h"
 #include "vk_ral_textures.h"
 #include "vk_sky_material.h"
-#include "../../../../../qcommon/wired/wired_build_stamp.h" // WIRED_BUILD_ID / WIRED_BUILD_DATE (this DLL's own stamp)
+#include "../../../../../../src/engine/qcommon/wired/wired_build_stamp.h" // WIRED_BUILD_ID / WIRED_BUILD_DATE (this DLL's own stamp)
 #ifdef USE_VULKAN
 #include "vk_ral_textures.h" // \ral_textures dump cmd registration
 #endif

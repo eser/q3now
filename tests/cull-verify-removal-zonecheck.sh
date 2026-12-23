@@ -5,7 +5,7 @@
 #
 # The removed scaffolding's defect was file-scope static mirror pointers left
 # dangling across the per-map zone reclaim, which the _DEBUG zone consistency
-# check (Z_Free / Z_CheckHeap in code/qcommon/common.c) flagged on the 2nd
+# check (Z_Free / Z_CheckHeap in src/engine/qcommon/common.c) flagged on the 2nd
 # map load. With the scaffolding (and the now-dead vk_cull_release_cpu_mirrors
 # mitigation) gone, the stale-static class is removed at the source, so a
 # 1st → 2nd → 3rd map transition must produce ZERO zone complaints.

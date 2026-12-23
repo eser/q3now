@@ -8,7 +8,7 @@
 #include <string.h>
 
 #ifndef WIRED_WEB_AUTHORED_STANDALONE
-#include "../qcommon/qcommon.h"
+#include "../../src/engine/qcommon/qcommon.h"
 #endif
 
 #define AUTHORED_RUNTIME_READY 0x1u

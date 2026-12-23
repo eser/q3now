@@ -44,12 +44,12 @@ set(CGAME_SOURCES
     ${Q3NOW_SRC}/cgame/wired/cg_wired_store.c
     # cinematic-scene evaluator + spline math run cgame-side (pure plain-C, no
     # engine/RAL/VM dep); the scene POD ships in via trap, cgame runs Eval locally.
-    ${SOURCE_DIR}/qcommon/wired/scene/wired_scene_eval.c
-    ${SOURCE_DIR}/qcommon/wired/math/wired_curve.c
+    ${WIRED_ENGINE_SRC}/qcommon/wired/scene/wired_scene_eval.c
+    ${WIRED_ENGINE_SRC}/qcommon/wired/math/wired_curve.c
     # particle curve table + parm evaluator: pure plain-C, split out of the
     # cgame registry so a contract test can compile the exact production
     # code without stubbing cg_local.h.
-    ${SOURCE_DIR}/qcommon/wired/render/particle_curve.c
+    ${WIRED_ENGINE_SRC}/qcommon/wired/render/particle_curve.c
 )
 
 set(CGAME_BINARY_SOURCES ${Q3NOW_SRC}/cgame/cg_syscalls.c)
@@ -131,16 +131,16 @@ set(GAME_SOURCES
 set(GAME_BINARY_SOURCES ${Q3NOW_SRC}/game/g_syscalls.c)
 
 set(GAME_MODULE_SHARED_SOURCES
-    ${SOURCE_DIR}/qcommon/q_color.c
-    ${SOURCE_DIR}/qcommon/q_math.c
-    ${SOURCE_DIR}/qcommon/q_shared.c
-    ${SOURCE_DIR}/qcommon/q_string.c
-	${SOURCE_DIR}/qcommon/wired/entity/metadata.c
-	${SOURCE_DIR}/qcommon/wired/entity/event.c
+    ${WIRED_ENGINE_SRC}/qcommon/q_color.c
+    ${WIRED_ENGINE_SRC}/qcommon/q_math.c
+    ${WIRED_ENGINE_SRC}/qcommon/q_shared.c
+    ${WIRED_ENGINE_SRC}/qcommon/q_string.c
+	${WIRED_ENGINE_SRC}/qcommon/wired/entity/metadata.c
+	${WIRED_ENGINE_SRC}/qcommon/wired/entity/event.c
     # util/ functions extracted from q_shared.c — must ship with every game module
-    ${SOURCE_DIR}/qcommon/util/math.c
-    ${SOURCE_DIR}/qcommon/util/hash.c
-    ${SOURCE_DIR}/qcommon/util/string.c
+    ${WIRED_ENGINE_SRC}/qcommon/util/math.c
+    ${WIRED_ENGINE_SRC}/qcommon/util/hash.c
+    ${WIRED_ENGINE_SRC}/qcommon/util/string.c
 )
 
 set(CGAME_SOURCES_BASEGAME ${CGAME_SOURCES} ${GAME_MODULE_SHARED_SOURCES})
@@ -164,7 +164,7 @@ if(BUILD_GAME_LIBRARIES)
     # `="${Q3NOW_GAMEDATE}"` form double-quotes the spaced string on the Ninja/Windows
     # toolchain — verified in build.ninja, it mis-escapes even on the engine libs, so
     # `gamedate` is "unknown" engine-wide. Closing that is a separate quote-safe fix.)
-    target_include_directories( ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE ${SOURCE_DIR} ${Q3NOW_SRC}/cgame ${SOURCE_DIR}/qcommon)
+    target_include_directories( ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/cgame ${WIRED_ENGINE_SRC}/qcommon)
     target_link_libraries(      ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE ${COMMON_LIBRARIES})
     set_target_properties(      ${GAMECL_MODULE_BINARY_BASEGAME} PROPERTIES OUTPUT_NAME "${GAMECL_MODULE_BINARY}${_GAME_ARCH}" PREFIX "")
     set_output_dirs(            ${GAMECL_MODULE_BINARY_BASEGAME} SUBDIRECTORY ${BASEGAME})
@@ -172,7 +172,7 @@ if(BUILD_GAME_LIBRARIES)
     add_library(                ${GAMESV_MODULE_BINARY_BASEGAME} SHARED ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
     target_compile_definitions( ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE QAGAME)
     # WIRED_BUILD_* via generated header; Q3NOW_GAMEDATE left as-is (see gamecl note).
-    target_include_directories( ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE ${SOURCE_DIR} ${Q3NOW_SRC}/game ${SOURCE_DIR}/botlib ${SOURCE_DIR}/qcommon)
+    target_include_directories( ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${SOURCE_DIR}/botlib ${WIRED_ENGINE_SRC}/qcommon)
     target_link_libraries(      ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE ${COMMON_LIBRARIES})
     set_target_properties(      ${GAMESV_MODULE_BINARY_BASEGAME} PROPERTIES OUTPUT_NAME "${GAMESV_MODULE_BINARY}${_GAME_ARCH}" PREFIX "")
     set_output_dirs(            ${GAMESV_MODULE_BINARY_BASEGAME} SUBDIRECTORY ${BASEGAME})
@@ -189,14 +189,14 @@ if(USE_WASM)
         OUTPUT_NAME ${GAMESV_MODULE}
         DEFINITIONS -DQAGAME
         OUTPUT_DIRECTORY ${BASEGAME}/vm
-        INCLUDE_DIRECTORIES ${SOURCE_DIR} ${Q3NOW_SRC}/game ${SOURCE_DIR}/botlib ${SOURCE_DIR}/qcommon
+        INCLUDE_DIRECTORIES ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${SOURCE_DIR}/botlib ${WIRED_ENGINE_SRC}/qcommon
         SOURCES ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
 
     add_wasm(${GAMECL_MODULE}_wasm
         OUTPUT_NAME ${GAMECL_MODULE}
         DEFINITIONS -DCGAME
         OUTPUT_DIRECTORY ${BASEGAME}/vm
-        INCLUDE_DIRECTORIES ${SOURCE_DIR} ${Q3NOW_SRC}/cgame ${Q3NOW_SRC}/game ${SOURCE_DIR}/qcommon
+        INCLUDE_DIRECTORIES ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/cgame ${Q3NOW_SRC}/game ${WIRED_ENGINE_SRC}/qcommon
         SOURCES ${CGAME_SOURCES_BASEGAME} ${CGAME_BINARY_SOURCES})
 
 endif()

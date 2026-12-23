@@ -5,7 +5,7 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-file(READ "${ROOT}/code/server/sv_init.c" SOURCE)
+file(READ "${ROOT}/src/engine/server/sv_init.c" SOURCE)
 
 # Scope each check to its own function. Both paths release the same CM.
 function(check_teardown signature)
@@ -34,7 +34,7 @@ check_teardown("void SV_Shutdown( const char *finalmsg ) {"
 	"CM_ClearMap()" "wired_cm_set_server_allocator( NULL, NULL )"
 	"AppMemory_Destroy( &svs.memory )")
 
-file(READ "${ROOT}/code/qcommon/nav/nav_impl.cpp" SOURCE)
+file(READ "${ROOT}/src/engine/qcommon/nav/nav_impl.cpp" SOURCE)
 check_teardown("static void Nav_JoinBake( void )\n{"
 	"navBake.cancelled.store( true" "Sys_JoinThread( navBake.thread )"
 	"Nav_Geom_HeapFree( &navBake.geom )" "navBake.state = NAV_BAKE_IDLE")

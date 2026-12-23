@@ -21,8 +21,8 @@ those dumps were only meaningful when the botlib stdio log was open.
 
 #include <stdio.h>         /* FILE* — required for Log_FilePointer signature */
 
-#include "../qcommon/q_shared.h"
-#include "../qcommon/qcommon.h"
+#include "../../src/engine/qcommon/q_shared.h"
+#include "../../src/engine/qcommon/qcommon.h"
 #include "l_log.h"
 LOG_DECLARE_CHANNEL( ch_botlib, "botlib" );
 

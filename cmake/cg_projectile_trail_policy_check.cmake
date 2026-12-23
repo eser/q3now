@@ -14,7 +14,7 @@ file(READ "${ROOT}/apps/q3now/src/cgame/cg_event.c" EVENTS)
 file(READ "${ROOT}/apps/q3now/src/cgame/cg_local.h" CG_LOCAL)
 file(READ "${ROOT}/apps/q3now/src/cgame/cg_q1_particles.c" Q1_TRAILS)
 file(READ "${ROOT}/apps/q3now/src/cgame/wired/cg_wired_particles.c" PARTICLE_CLASSES)
-file(READ "${ROOT}/code/client/cl_wired_fx.c" FX_CLIENT)
+file(READ "${ROOT}/src/engine/client/cl_wired_fx.c" FX_CLIENT)
 file(READ "${ROOT}/apps/q3now/src/game/g_weapon.c" GAME_WEAPONS)
 file(READ "${ROOT}/modfiles/scripts/q3now.shader" Q3NOW_SHADERS)
 file(READ "${ROOT}/modfiles/scripts/effects/rocket-trail.lua" ROCKET_PROFILE)
@@ -82,7 +82,7 @@ require_text(GRENADE_PROFILE "particle=\"grenade_classic_trail\"" "classic grena
 require_text(WEAPONS
 	"CG_WiredFx_InitEvent( &event,\n#if GRENADE_FX_EXPLOSION\n\t\tWIRED_FX_PROFILE_GRENADE_LAYERED_EXPLOSION,\n#else\n\t\tWIRED_FX_PROFILE_GRENADE_EXPLOSION,\n#endif\n\t\torigin, normal );"
 	"medium-independent grenade detonation recipe")
-file(READ "${ROOT}/code/qcommon/q_feats.h" FEATS)
+file(READ "${ROOT}/src/engine/qcommon/q_feats.h" FEATS)
 string(REGEX MATCH "#define GRENADE_FX_EXPLOSION[ \t]+1" GRENADE_FX_DEFAULT "${FEATS}")
 if(NOT GRENADE_FX_DEFAULT)
 	message(FATAL_ERROR "GRENADE_FX_EXPLOSION must default to the layered explosion")

@@ -5,7 +5,7 @@
 #ifndef __IQM_H__
 #define __IQM_H__
 
-#include "../qcommon/q_feats.h"
+#include "../../src/engine/qcommon/q_feats.h"
 
 #if FEAT_IQM
 

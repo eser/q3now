@@ -7,11 +7,11 @@ import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
-const parser = read("code/client/wired/ui/cl_wired_parse.c");
-const dump = read("code/client/wired/ui/cl_wired_layout_dump.c");
-const header = read("code/client/wired/ui/cl_wired_layout.h");
-const scripting = read("code/qcommon/wired/core/scripting/wired_scripting.c");
-const luaHarness = read("code/client/wired/ui/cl_wired_lua_test.c");
+const parser = read("src/engine/client/wired/ui/cl_wired_parse.c");
+const dump = read("src/engine/client/wired/ui/cl_wired_layout_dump.c");
+const header = read("src/engine/client/wired/ui/cl_wired_layout.h");
+const scripting = read("src/engine/qcommon/wired/core/scripting/wired_scripting.c");
+const luaHarness = read("src/engine/client/wired/ui/cl_wired_lua_test.c");
 
 function requireMatch(text, pattern, message) {
   if (!pattern.test(text)) throw new Error(message);

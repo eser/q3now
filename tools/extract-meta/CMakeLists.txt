@@ -33,21 +33,21 @@
 
 set(QCOMMON_TOOL_SRCS
 	# qcommon top-level
-	${CMAKE_SOURCE_DIR}/code/qcommon/arena.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/asset_load_log.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/common.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/crash.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/help.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/history.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/huffman.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/huffman_static.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/puff.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/q_color.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/q_math.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/q_shared.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/q_string.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/sw3z.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/unzip.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/arena.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/asset_load_log.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/common.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/crash.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/help.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/history.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/huffman.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/huffman_static.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/puff.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/q_color.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/q_math.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/q_shared.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/q_string.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/sw3z.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/unzip.c
 
 	# maps/* — needed by B2 for Map_Load + Meta_*. Pulling these in
 	# also forces:
@@ -59,54 +59,54 @@ set(QCOMMON_TOOL_SRCS
 	# All cm_* sources are self-contained except cm_patch.c, which
 	# references BotDrawDebugPolygons (botlib). That single symbol
 	# is satisfied by a no-op stub in stubs.c.
-	${CMAKE_SOURCE_DIR}/code/qcommon/cm_load.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/cm_patch.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/cm_polylib.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/cm_q1.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/cm_test.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/cm_trace.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/maps/map_format_registry.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/maps/map_q1_bsp.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/maps/map_q3_bsp.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/maps/meta_aliases.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/maps/meta_parse.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/maps/meta_remap.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/maps/meta_scan.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/maps/meta_write.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/nav/nav_coord.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/cm_load.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/cm_patch.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/cm_polylib.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/cm_q1.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/cm_test.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/cm_trace.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/maps/map_format_registry.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/maps/map_q1_bsp.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/maps/map_q3_bsp.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/maps/meta_aliases.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/maps/meta_parse.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/maps/meta_remap.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/maps/meta_scan.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/maps/meta_write.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/nav/nav_coord.c
 
 	# util/
-	${CMAKE_SOURCE_DIR}/code/qcommon/util/crypto.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/util/hash.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/util/math.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/util/md4.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/util/md5.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/util/sort.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/util/string.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util/crypto.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util/hash.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util/math.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util/md4.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util/md5.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util/sort.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util/string.c
 
 	# wired/core/* (excluding events/event.c, logging/log_sink_console.c,
 	# core/core.c — the latter calls into events + scripting orchestration
 	# which are already excluded; tool stubs WiredCore_Init/Shutdown +
 	# WiredScript_PostInit instead)
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/cvars/cvar.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/cvars/cvar_value.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/logging/log.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/logging/log_buffer.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/logging/log_channels.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/logging/log_sink_file.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/logging/log_sink_tty.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/shell/cmd.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/shell/keys.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/time/time.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/vfs/files.c
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/core/vfs/fs_qpath.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/cvars/cvar.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/cvars/cvar_value.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/logging/log.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/logging/log_buffer.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/logging/log_channels.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/logging/log_sink_file.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/logging/log_sink_tty.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/shell/cmd.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/shell/keys.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/time/time.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/vfs/files.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/vfs/fs_qpath.c
 
 	# Sound codec dispatcher (split TU). Provides S_CodecResolves for
 	# offline asset auditing without dragging the codec implementations
 	# (snd_codec_opus.c / _wav.c / _ogg.c) or the engine's S_CodecInit
 	# (which lives in snd_codec_init.c — NOT in this list). The static
 	# codec extension list inside snd_codec.c is what powers the probe.
-	${CMAKE_SOURCE_DIR}/code/client/snd_codec.c
+	${CMAKE_SOURCE_DIR}/src/engine/client/snd_codec.c
 
 	# Image availability probe — same role as snd_codec.c above but
 	# for textures. Mirrors R_FindImageFile's extension fallback
@@ -127,13 +127,13 @@ set(QCOMMON_TOOL_SRCS
 ADD_LIBRARY(qcommon_tool STATIC ${QCOMMON_TOOL_SRCS})
 
 TARGET_INCLUDE_DIRECTORIES(qcommon_tool PRIVATE
-	${CMAKE_SOURCE_DIR}/code/qcommon
-	${CMAKE_SOURCE_DIR}/code/qcommon/util
-	${CMAKE_SOURCE_DIR}/code/qcommon/wired/net
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/net
 	${CMAKE_SOURCE_DIR}/src/libs/lz4
 )
 # Notes on the include dirs:
-#  - `code/qcommon/wired/net` is here NOT because the tool uses
+#  - `src/engine/qcommon/wired/net` is here NOT because the tool uses
 #    networking sources (it doesn't), but because several engine
 #    sources (logging/log.c, shell/keys.c) use `../../../foo` style
 #    relative includes that only resolve correctly when an
@@ -141,7 +141,7 @@ TARGET_INCLUDE_DIRECTORIES(qcommon_tool PRIVATE
 #    qcommon target gets this same `-I` for free via WIREDNET. We
 #    keep nothing else from wired/net — its sources are not in
 #    QCOMMON_TOOL_SRCS.
-#  - Do NOT add `code/qcommon/wired/core/time` (or any
+#  - Do NOT add `src/engine/qcommon/wired/core/time` (or any
 #    wired/core/<x>) as an include dir — its `time.h` would shadow
 #    the system `<time.h>`. Wired sub-headers should be included via
 #    their full relative path (`wired/core/time/time.h`).
@@ -193,9 +193,9 @@ ADD_EXECUTABLE(extract-meta EXCLUDE_FROM_ALL
 TARGET_LINK_LIBRARIES(extract-meta PRIVATE qcommon_tool)
 
 TARGET_INCLUDE_DIRECTORIES(extract-meta PRIVATE
-	${CMAKE_SOURCE_DIR}/code/qcommon
-	${CMAKE_SOURCE_DIR}/code/qcommon/util
-	${CMAKE_SOURCE_DIR}/code/client          # snd_codec.h (S_CodecResolves)
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util
+	${CMAKE_SOURCE_DIR}/src/engine/client          # snd_codec.h (S_CodecResolves)
 	${CMAKE_SOURCE_DIR}/code/render/frontend  # r_image_probe.h (R_ImageResolves)
 )
 

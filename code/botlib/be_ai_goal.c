@@ -12,7 +12,7 @@
  *****************************************************************************/
 
 #include "be_ai_goal.h"
-#include "../qcommon/q_shared.h"
+#include "../../src/engine/qcommon/q_shared.h"
 #include "aasfile.h"
 #include "be_aas.h"
 #include "be_aas_funcs.h"

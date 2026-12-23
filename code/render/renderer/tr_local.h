@@ -32,12 +32,12 @@
 //#define USE_TESS_NEEDS_NORMAL
 //#define USE_TESS_NEEDS_ST2
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "tr_temporal_batch_request.h"
 #include "tr_temporal_history.h"
 #include "../frontend/render_antialiasing.h"
-#include "../../qcommon/qfiles.h"
-#include "../../qcommon/qcommon.h"
+#include "../../../src/engine/qcommon/qfiles.h"
+#include "../../../src/engine/qcommon/qcommon.h"
 #include "../frontend/tr_public.h"
 #include "../frontend/render_fog_light.h"
 #include "../frontend/render_submission_world.h"

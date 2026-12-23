@@ -3,7 +3,7 @@
 Copyright (C) 2024 Wired engine contributors
 
 This file is part of Quake III Arena source code.
-Released under GPLv2 — see code/qcommon/maps/meta.h for the full notice.
+Released under GPLv2 — see src/engine/qcommon/maps/meta.h for the full notice.
 ===========================================================================
 */
 

@@ -9,8 +9,8 @@
 // state, no GL/Vulkan dependencies. Linked into every renderer DLL
 // (via AUX_SOURCE_DIRECTORY) and into extract-meta's qcommon_tool.
 
-#include "../../qcommon/q_shared.h"
-#include "../../qcommon/qcommon.h"
+#include "../../../src/engine/qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/qcommon.h"
 #include "r_image_probe.h"
 
 // Single source of truth for image extension priority. Order

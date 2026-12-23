@@ -3,11 +3,11 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // win_main.c
 
-#include "../qcommon/q_shared.h"
-#include "../qcommon/qcommon.h"
-#include "../qcommon/crash.h"
+#include "../../src/engine/qcommon/q_shared.h"
+#include "../../src/engine/qcommon/qcommon.h"
+#include "../../src/engine/qcommon/crash.h"
 #ifndef HEADLESS
-#include "../client/client.h"
+#include "../../src/engine/client/client.h"
 #endif
 #include "win_local.h"
 #include "resource.h"

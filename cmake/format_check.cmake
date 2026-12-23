@@ -15,15 +15,15 @@ ENDIF()
 SET(_dirs
     code/botlib
     apps/q3now/src/cgame
-    code/client
+    src/engine/client
     apps/q3now/src/game
-    code/qcommon
+    src/engine/qcommon
     code/renderer
     code/renderer2
     code/render/frontend
     code/render/ral/backends/vulkan/renderer
     code/sdl
-    code/server
+    src/engine/server
     code/unix
     code/win32
 )

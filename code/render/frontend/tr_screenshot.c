@@ -15,7 +15,7 @@ See tr_screenshot.h for the grammar reference.
 ===========================================================================
 */
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "tr_public.h"
 #include "tr_screenshot.h"
 #include "r_log.h"

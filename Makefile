@@ -442,7 +442,7 @@ endif
 # outside the signature (their names appear in `git status`, their bytes do
 # not) — acceptable: untracked sources don't reach the build without a
 # reconfigure anyway.
-WIRED_BUILD_STAMP_HDR := code/qcommon/wired/wired_build_stamp_gen.h
+WIRED_BUILD_STAMP_HDR := src/engine/qcommon/wired/wired_build_stamp_gen.h
 _build-stamp:
 	@sig=$$( { git rev-parse HEAD; git diff HEAD; git status --porcelain; } 2>/dev/null \
 	         | git hash-object --stdin 2>/dev/null || date +%s ); \
@@ -2391,7 +2391,7 @@ diff-api:
 # Static analysis via clang-tidy.  Requires a compile_commands.json — run
 # "make configure" first if the build directory doesn't exist yet.
 # Override LINT_JOBS to control parallelism (default: CPU count).
-# Override LINT_SRCS to lint specific files: make lint LINT_SRCS="code/server/sv_main.c"
+# Override LINT_SRCS to lint specific files: make lint LINT_SRCS="src/engine/server/sv_main.c"
 
 CLANG_TIDY      ?= clang-tidy
 RUN_CLANG_TIDY  ?= $(shell command -v run-clang-tidy 2>/dev/null || echo /opt/homebrew/opt/llvm/bin/run-clang-tidy)
@@ -2418,11 +2418,11 @@ lint: $(BUILD_DIR)/CMakeCache.txt
 	  $(RUN_CLANG_TIDY) -p $(BUILD_DIR) -j $(LINT_JOBS) \
 	    -clang-tidy-binary $(CLANG_TIDY) \
 	    -extra-arg='-isysroot$(shell xcrun --show-sdk-path 2>/dev/null)' \
-	    -header-filter='(^|/)(code|apps/q3now/src)/.*' \
-	    '(code|apps/q3now/src)/.*\.c$$'; \
+	    -header-filter='(^|/)(code|src/engine|apps/q3now/src)/.*' \
+	    '(code|src/engine|apps/q3now/src)/.*\.c$$'; \
 	else \
 	  echo "==> clang-tidy (sequential — install run-clang-tidy for parallel)"; \
-	  find code apps/q3now/src -name '*.c' -not -path '*/asm/*' | sort | while read -r f; do \
+	  find code src/engine apps/q3now/src -name '*.c' -not -path '*/asm/*' | sort | while read -r f; do \
 	    echo "  $$f"; \
 	    $(CLANG_TIDY) -p $(BUILD_DIR) $(LINT_EXTRA_ARGS) "$$f" || true; \
 	  done; \

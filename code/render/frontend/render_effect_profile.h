@@ -4,7 +4,7 @@
 #ifndef WIRED_RENDER_FRONTEND_EFFECT_PROFILE_H
 #define WIRED_RENDER_FRONTEND_EFFECT_PROFILE_H
 
-#include "../../qcommon/wired/render/effect_profile.h"
+#include "../../../src/engine/qcommon/wired/render/effect_profile.h"
 
 typedef enum {
 	WIRED_FX_VALID = 0,

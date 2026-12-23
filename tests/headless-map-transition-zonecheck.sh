@@ -3,23 +3,23 @@
 #
 # #96 is the "FATAL: Server crashed" that fired on the FIRST FRAME OF THE SECOND
 # MAP (originally Windows, 2026-06-15). The zone allocator's consistency
-# terminate is `Z_Free: freed a pointer without ZONEID` (code/qcommon/common.c:740).
+# terminate is `Z_Free: freed a pointer without ZONEID` (src/engine/qcommon/common.c:740).
 #
 # WHY THIS IS HEADLESS-ABLE (the whole point of this file):
 #   The suspect path is server-side memory lifetime across a map change. The GUI
 #   and headless binaries share the SAME object code for it — qcommon_engine_shared
 #   (CMakeLists.txt:245-249) is injected byte-identically into both (:2872, :2903),
 #   and the transition's zone work is unguarded:
-#     code/server/sv_init.c  CM_ClearMap(); Level_Reset();  (no #ifndef HEADLESS)
-#     code/server/sv_init.c:531      CM_LoadMap()                       (unconditional)
-#     code/server/sv_init.c:115,344,371,1116  the Z_Free() call sites
-#   FEAT_HEADLESS_RENDERER is 0 (code/qcommon/q_feats.h:95), so no renderer is
+#     src/engine/server/sv_init.c  CM_ClearMap(); Level_Reset();  (no #ifndef HEADLESS)
+#     src/engine/server/sv_init.c:531      CM_LoadMap()                       (unconditional)
+#     src/engine/server/sv_init.c:115,344,371,1116  the Z_Free() call sites
+#   FEAT_HEADLESS_RENDERER is 0 (src/engine/qcommon/q_feats.h:95), so no renderer is
 #   linked or reachable. A GPU is NOT required to exercise this crash class.
 #
 # 🔴 BUILD-CONFIG CONTRACT — READ BEFORE TRUSTING A PASS:
 #   The ZONEID assertion is compiled ONLY into _DEBUG builds:
-#     code/qcommon/common.c:409-412   #ifdef _DEBUG / #define USE_ZONE_ID / #endif
-#     code/qcommon/common.c:739-743   the terminate is #ifdef USE_ZONE_ID
+#     src/engine/qcommon/common.c:409-412   #ifdef _DEBUG / #define USE_ZONE_ID / #endif
+#     src/engine/qcommon/common.c:739-743   the terminate is #ifdef USE_ZONE_ID
 #   and _DEBUG is set only for Debug (CMakeLists.txt:2835). In a RELEASE build the
 #   check does not exist, so a release run cannot witness #96 — it would corrupt
 #   silently instead. This gate therefore REFUSES a binary without the assertion
@@ -27,10 +27,10 @@
 #   DEBUG wired-headless.
 #
 # The chain is arena1 -> e1m1 -> arena7: three loads, two transitions, and e1m1
-# crosses the Q1 BSP format (code/qcommon/cm_q1.c is dense with Z_Free), matching
+# crosses the Q1 BSP format (src/engine/qcommon/cm_q1.c is dense with Z_Free), matching
 # the recorded probe in the wiki (alpha-ux-defect-sweep, 2026-08-11).
 #
-# NOTE: `+waitForMap` is CLIENT-ONLY (registered at code/client/cl_main.c:5430),
+# NOTE: `+waitForMap` is CLIENT-ONLY (registered at src/engine/client/cl_main.c:5430),
 # so a headless run must gate with bare `+wait N` (cmd.c:1287).
 #
 # Usage:   tests/headless-map-transition-zonecheck.sh /path/to/wired-headless
@@ -66,7 +66,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 MAP_CHAIN="arena1 e1m1 arena7"
 
-# The zone allocator's consistency terminates (code/qcommon/common.c) plus the
+# The zone allocator's consistency terminates (src/engine/qcommon/common.c) plus the
 # crash funnel string emitted by log.c:878.
 ZONE_RE='Z_Free: freed a pointer without ZONEID|Z_Free: freed a freed pointer|Z_Free: memory block wrote past end|Z_CheckHeap: block size does not touch the next block|Z_CheckHeap: next block does not have proper back link|Z_CheckHeap: two consecutive free blocks'
 CRASH_RE='Server crashed|Server fatal crashed'
@@ -707,7 +707,7 @@ done
 ZONEID_HITS="$(strings "$HEADLESS" 2>/dev/null | grep -c "freed a pointer without ZONEID" || true)"
 if [ "$FLAG_INVENTORY" = 0 ] && [ "${ZONEID_HITS:-0}" -lt 1 ]; then
     echo "FAIL: '$HEADLESS' has no ZONEID assertion — USE_ZONE_ID is _DEBUG-only"
-    echo "      (code/qcommon/common.c:409-412; _DEBUG set only for Debug, CMakeLists.txt:2835)."
+    echo "      (src/engine/qcommon/common.c:409-412; _DEBUG set only for Debug, CMakeLists.txt:2835)."
     echo "      A release build cannot witness #96. Point this gate at a DEBUG wired-headless."
     exit 1
 fi

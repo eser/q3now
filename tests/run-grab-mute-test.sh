@@ -55,20 +55,20 @@ fi
 # audio-mute: focus-only. The audio gate must NOT read the console catcher —
 # audio follows focus, not console. (The grab gate reads it; the audio mute
 # predicate must not.)
-if grep -q 'KEYCATCH_CONSOLE' code/client/snd_dma.c; then
+if grep -q 'KEYCATCH_CONSOLE' src/engine/client/snd_dma.c; then
 	echo "  FAIL  snd_dma: audio gate references KEYCATCH_CONSOLE (audio must be focus-only)"
 	fail=1
 else
 	echo "  PASS  snd_dma: audio gate is focus-only (no console term)"
 fi
-guard code/client/snd_dma.c 'qboolean unfocused = !S_FocusUnmuted();' \
+guard src/engine/client/snd_dma.c 'qboolean unfocused = !S_FocusUnmuted();' \
 	'snd_dma: focus mute (S_FocusUnmuted) preserved'
-guard code/client/snd_dma.c 'if ( s_autoMute_OverrideMute ) {' \
+guard src/engine/client/snd_dma.c 'if ( s_autoMute_OverrideMute ) {' \
 	'snd_dma: match-alert override preserved'
 
 # comment-style guard: no roadmap/phase tags in the touched source.
 if grep -nE '\bS4\b|Phase [0-9]|SDL3-migration|milestone' \
-		code/sdl/sdl_input.c code/client/snd_dma.c \
+		code/sdl/sdl_input.c src/engine/client/snd_dma.c \
 		code/sdl/sdl_glimp.c >/dev/null; then
 	echo "  FAIL  comment-style: roadmap/phase tag in touched source"
 	fail=1

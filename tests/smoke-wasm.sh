@@ -19,7 +19,7 @@
 #   The launcher's q3copy pipeline converts raw demo PAKs (TGA→PNG,
 #   WAV→Opus, repackage) into q3now's SW3Z format under
 #   `<work>/wired-preview/base/pax01.sw3z`. The q3now engine accepts
-#   `.sw3z` natively (code/qcommon/sw3z.c), so smoke launches against
+#   `.sw3z` natively (src/engine/qcommon/sw3z.c), so smoke launches against
 #   that directory as `fs_installpath`.
 #
 #   If the launcher binary is missing, smoke fails with a clear pointer

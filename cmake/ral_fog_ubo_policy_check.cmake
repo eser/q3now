@@ -26,7 +26,7 @@ FILE(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/shaders/porta
 FILE(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/shaders/portable/frag_light_bindless.wgsl" LIGHT_WGSL)
 FILE(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/shaders/portable/forwardplus_lit_frag_spv.msl" FORWARDPLUS_MSL)
 FILE(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/shaders/portable/forwardplus_lit_frag_spv.wgsl" FORWARDPLUS_WGSL)
-FILE(READ "${SOURCE_ROOT}/code/qcommon/q_feats.h" FEATURES)
+FILE(READ "${SOURCE_ROOT}/src/engine/qcommon/q_feats.h" FEATURES)
 FILE(READ "${SOURCE_ROOT}/CMakeLists.txt" BUILD)
 FILE(READ "${SOURCE_ROOT}/Makefile" MAKEFILE)
 FILE(READ "${SOURCE_ROOT}/tests/advanced-fog-runtime-check.sh" FOG_RUNTIME_HARNESS)

@@ -3,8 +3,8 @@
 
 #include <SDL3/SDL.h>
 
-#include "../client/client.h"
-#include "../client/cl_display_catalog.h"
+#include "../../src/engine/client/client.h"
+#include "../../src/engine/client/cl_display_catalog.h"
 #include "sdl_glw.h"
 
 #include <stdio.h>

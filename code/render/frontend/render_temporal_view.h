@@ -14,7 +14,7 @@
  * - Camera cut: a cut (RDF_CAMERA_CUT, or the RDF_HYPERSPACE teleport effect) on any frame, one without a temporal plan included, is
  *   latched and cuts the next temporal frame; the latch clears only when a temporal frame commits. */
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "tr_types.h"
 
 static inline qboolean RenderTemporal_PrimaryScene( uint32_t rdflags ) {

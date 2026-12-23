@@ -4,7 +4,7 @@
 #ifndef WIRED_VK_BINDLESS_PUBLICATION_H
 #define WIRED_VK_BINDLESS_PUBLICATION_H
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include <stdint.h>
 
 #define VK_BINDLESS_PUBLICATION_IMAGE_SLOTS 4096u

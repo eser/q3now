@@ -32,17 +32,17 @@ require_text("apps/q3now/src/cgame/cg_view.c" "CG_UpdateThirdPersonCenterAim")
 require_text("apps/q3now/src/cgame/cg_view.c" "cg.refdef.viewaxis[0], cameraEnd")
 require_text("apps/q3now/src/cgame/cg_view.c" "cg.predictedPlayerState.clientNum, MASK_SHOT")
 require_text("apps/q3now/src/cgame/cg_view.c" "trap_SetUserCmdAim( UCMD_AIM_THIRD_PERSON_CENTER")
-require_text("code/qcommon/cgame_api.h" "CG_SETUSERCMDAIM               = 237")
-require_text("code/client/cl_input.c" "cmd->aimMode = wired_input_app()->cl.cgameAimMode;")
-require_text("code/client/cl_input.c" "cmd->angles[i] = ANGLE2SHORT(wired_input_app()->cl.viewangles[i]);")
-require_text("code/client/cl_cgame.c" "app->cgameStarted = qfalse;\n\tapp->cl.cgameAimMode = UCMD_AIM_NONE;")
+require_text("src/engine/qcommon/cgame_api.h" "CG_SETUSERCMDAIM               = 237")
+require_text("src/engine/client/cl_input.c" "cmd->aimMode = wired_input_app()->cl.cgameAimMode;")
+require_text("src/engine/client/cl_input.c" "cmd->angles[i] = ANGLE2SHORT(wired_input_app()->cl.viewangles[i]);")
+require_text("src/engine/client/cl_cgame.c" "app->cgameStarted = qfalse;\n\tapp->cl.cgameAimMode = UCMD_AIM_NONE;")
 
 # The distinct aim channel is part of the versioned wire contract and survives
 # both changed and unchanged delta-usercmd paths.
-require_text("code/qcommon/qcommon.h" "#define\tPROTOCOL_VERSION\t75")
-require_text("code/qcommon/wired/protocol.h" "int\t\t\t\taimAngles[2]")
-require_text("code/qcommon/msg.c" "to->aimMode = MSG_ReadDeltaKey")
-require_text("code/qcommon/msg.c" "to->aimMode = from->aimMode;")
+require_text("src/engine/qcommon/qcommon.h" "#define\tPROTOCOL_VERSION\t75")
+require_text("src/engine/qcommon/wired/protocol.h" "int\t\t\t\taimAngles[2]")
+require_text("src/engine/qcommon/msg.c" "to->aimMode = MSG_ReadDeltaKey")
+require_text("src/engine/qcommon/msg.c" "to->aimMode = from->aimMode;")
 
 # Server-authoritative primary/alt/offhand dispatch shares the same validated
 # direction and near-wall muzzle clamp. Pose follows aim yaw while retaining

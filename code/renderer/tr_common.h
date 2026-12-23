@@ -4,9 +4,9 @@
 #ifndef TR_COMMON_H
 #define TR_COMMON_H
 
-#include "../qcommon/q_shared.h"
+#include "../../src/engine/qcommon/q_shared.h"
 #include "../render/frontend/tr_public.h"
-#include "../qcommon/q_feats.h"
+#include "../../src/engine/qcommon/q_feats.h"
 
 #define MAX_TEXTURE_UNITS 8
 

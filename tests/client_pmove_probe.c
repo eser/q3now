@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // Test-only bridge. No game headers enter the engine build.
-#include "../code/client/client.h"
+#include "../src/engine/client/client.h"
 #include "../apps/q3now/src/game/bg_public.h"
 
 static void (*move)( pmove_t * );

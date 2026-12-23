@@ -23,9 +23,9 @@
 #define MINSDL_MINOR 2
 #define MINSDL_MICRO 0
 
-#include "../client/client.h"
+#include "../../src/engine/client/client.h"
 #include "../render/frontend/tr_public.h"
-#include "../qcommon/wired/stalltrace.h"
+#include "../../src/engine/qcommon/wired/stalltrace.h"
 #include "sdl_glw.h"
 #include "sdl_icon.h"
 

@@ -48,7 +48,7 @@ trap "rm -f $LOGFILE" EXIT
 # branch, on the stated assumption that "QUIC init happens before
 # FS_InitFilesystem". That assumption is wrong: pointing fs_installpath at a
 # directory with no pax21 makes the engine abort at
-#   code/qcommon/wired/core/vfs/files.c — Com_Terminate("Couldn't load default.cfg")
+#   src/engine/qcommon/wired/core/vfs/files.c — Com_Terminate("Couldn't load default.cfg")
 # BEFORE the transport comes up, so the run proved nothing about QUIC. It is
 # also the exact override GAME-DATA.md §4 warns against. Letting the engine
 # resolve its own install path (Sys_Pwd from the binary's own directory) is
@@ -88,7 +88,7 @@ fi
 #
 # The engine prints exactly one line that is reachable ONLY after
 # picoquic_create() succeeded, the demux registered and wn.initialized was set:
-#   code/qcommon/wired/net/wn_main.c:582
+#   src/engine/qcommon/wired/net/wn_main.c:582
 #     "WiredNet: listening on port %d (IPv4), ALPN: %s, max clients: %d, ..."
 # Requiring that literal makes the absence of the transport a FAILURE.
 QUIC_READY_RE='WiredNet: listening on port [0-9]+ \(IPv4\), ALPN:'
@@ -100,7 +100,7 @@ fi
 if ! grep -qE "$QUIC_READY_RE" "$LOGFILE"; then
   echo "FAIL: QUIC game transport never reached the listening state."
   echo "      Expected a line matching: $QUIC_READY_RE"
-  echo "      (emitted at code/qcommon/wired/net/wn_main.c:582, only after"
+  echo "      (emitted at src/engine/qcommon/wired/net/wn_main.c:582, only after"
   echo "       picoquic_create succeeded and the transport was published)."
   echo "---- last 20 lines of output ----"
   tail -20 "$LOGFILE"

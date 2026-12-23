@@ -13,7 +13,7 @@
 #include <stdio.h>
 #include <math.h>
 
-#include "../code/qcommon/nav/nav_coord.h"
+#include "../src/engine/qcommon/nav/nav_coord.h"
 
 #define EPSILON 1e-6f
 

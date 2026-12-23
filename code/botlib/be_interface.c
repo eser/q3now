@@ -11,8 +11,8 @@
  *
  *****************************************************************************/
 
-#include "../qcommon/q_shared.h"
-#include "../qcommon/q_feats.h"
+#include "../../src/engine/qcommon/q_shared.h"
+#include "../../src/engine/qcommon/q_feats.h"
 #include "l_memory.h"
 #include "l_log.h"
 #include "l_libvar.h"

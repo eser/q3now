@@ -61,13 +61,13 @@
 #include <pthread.h>
 #ifdef __APPLE__
 #include <time.h>
-#include "../../../../../qcommon/wired/frame_pacing.h"
+#include "../../../../../../src/engine/qcommon/wired/frame_pacing.h"
 #endif
 #endif
 #include "smaa_area_texture.h"
 #include "smaa_search_texture.h"
 #include "blue_noise_texture.h"
-#include "../../../../../qcommon/q_feats.h"
+#include "../../../../../../src/engine/qcommon/q_feats.h"
 
 // Per-TU handles for the renderer sub-channels
 // used in this file. rch_init covers the five subsystem-init

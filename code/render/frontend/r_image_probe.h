@@ -12,7 +12,7 @@
 #ifndef WIRED_RENDERERCOMMON_R_IMAGE_PROBE_H
 #define WIRED_RENDERERCOMMON_R_IMAGE_PROBE_H
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 
 // Probe whether `name` resolves to any registered image format,
 // applying the same path normalization and extension fallback as

@@ -5,7 +5,7 @@ IF(NOT DEFINED SOURCE_ROOT)
 ENDIF()
 
 FILE(READ "${SOURCE_ROOT}/CMakeLists.txt" _cmake)
-FILE(READ "${SOURCE_ROOT}/code/qcommon/q_feats.h" _features)
+FILE(READ "${SOURCE_ROOT}/src/engine/qcommon/q_feats.h" _features)
 
 SET(_required_cmake
 	"OPTION(USE_AO \"Compile the XeAO renderer path (current product default ON; OFF is an explicit compiled-out permutation)\" ON)"

@@ -7,15 +7,15 @@
 #include "tr_types.h"
 #include "r_profile_telemetry.h"
 #include "../ral/core/ral_presentation_host.h"
-#include "../../qcommon/asset_load_log.h"
-#include "../../qcommon/wired/render/primitives.h"
-#include "../../qcommon/wired/render/particle_class.h"
+#include "../../../src/engine/qcommon/asset_load_log.h"
+#include "../../../src/engine/qcommon/wired/render/primitives.h"
+#include "../../../src/engine/qcommon/wired/render/particle_class.h"
 
 typedef struct mapFile_s mapFile_t;
 
 /* Forward-declared so refimport_t can carry arena allocator function
  * pointers without pulling arena.h into renderer headers. The full
- * definition lives in code/qcommon/arena.h and is linked into the engine
+ * definition lives in src/engine/qcommon/arena.h and is linked into the engine
  * (wired.x64). The renderer DLL only sees the opaque pointer. */
 typedef struct arena_s arena_t;
 
@@ -521,7 +521,7 @@ typedef struct {
 	// (shaders / textures / sounds / music; values match the engine-side
 	// remap_kind_t enum 0..3). Returns the substitute path on hit, NULL
 	// otherwise. May itself be NULL in early-init paths; callers must
-	// null-check. Engine-side state lives in code/qcommon/maps/meta_remap.c.
+	// null-check. Engine-side state lives in src/engine/qcommon/maps/meta_remap.c.
 	const char *(*MetaRemap_Lookup)( int kind, const char *name );
 
 	// rilog-channel-mechanism Turn A — channel-aware logging.

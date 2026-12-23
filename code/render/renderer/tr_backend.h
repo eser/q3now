@@ -14,7 +14,7 @@
  * A backend that wants to compile the neutral renderer implements this whole list.
  */
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 
 struct ralBackend_s;
 

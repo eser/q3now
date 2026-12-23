@@ -41,7 +41,7 @@ if (/\bscorelist_widget\b/.test(classicWithoutComments)) {
   fail("classic.wui must not emit a normal-play scoreboard");
 }
 
-const statePath = path.join(root, "code/client/wired/ui/cl_wired_ui_hud_state.c");
+const statePath = path.join(root, "src/engine/client/wired/ui/cl_wired_ui_hud_state.c");
 const state = fs.readFileSync(statePath, "utf8");
 const fallbackStart = state.indexOf("} else {", state.indexOf("if ( sbMenu )"));
 const profileEnd = state.indexOf("cl_prof.whud_score", fallbackStart);

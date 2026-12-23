@@ -4,7 +4,7 @@
 #include "ral_hitch.h"
 #include "ral_display_feedback.h"
 #include "ral_presentation_policy.h"
-#include "../code/client/cl_motion_pacing.h"
+#include "../src/engine/client/cl_motion_pacing.h"
 
 #include <stdio.h>
 #include <string.h>

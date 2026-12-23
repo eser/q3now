@@ -13,7 +13,7 @@ typedef struct {
 } wiredLightPage_t;
 
 typedef struct { float v[4]; } wiredPageWord_t;
-#include "../../qcommon/wired/core/vpage.h"
+#include "../../../src/engine/qcommon/wired/core/vpage.h"
 
 #if WIRED_PAGE_LAYERS < 2 || WIRED_PAGE_LAYERS > 32 || WIRED_PAGE_LAYERS % 2
 #error Invalid page bank size

@@ -35,13 +35,13 @@
 #include <string.h>
 
 #ifndef WUI_CLAY_SOURCE
-#error "WUI_CLAY_SOURCE must be defined (absolute path to code/client/wired/ui/cl_wired_clay.c)"
+#error "WUI_CLAY_SOURCE must be defined (absolute path to src/engine/client/wired/ui/cl_wired_clay.c)"
 #endif
 #ifndef WUI_BG_SOURCE
-#error "WUI_BG_SOURCE must be defined (absolute path to code/client/wired/ui/cl_wired_bg.c)"
+#error "WUI_BG_SOURCE must be defined (absolute path to src/engine/client/wired/ui/cl_wired_bg.c)"
 #endif
 #ifndef WUI_BG_HEADER
-#error "WUI_BG_HEADER must be defined (absolute path to code/client/wired/ui/cl_wired_bg.h)"
+#error "WUI_BG_HEADER must be defined (absolute path to src/engine/client/wired/ui/cl_wired_bg.h)"
 #endif
 
 #define MAX_SRC  ( 4 * 1024 * 1024 )

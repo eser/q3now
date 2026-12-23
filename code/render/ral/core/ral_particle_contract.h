@@ -5,7 +5,7 @@
 
 #include <stdint.h>
 
-#include "../../../qcommon/wired/render/particle_class.h"
+#include "../../../../src/engine/qcommon/wired/render/particle_class.h"
 
 /* Backend-neutral GPU ABI for Wired particle execution.  Every production
  * RAL backend consumes this exact layout; a backend may not silently lower a

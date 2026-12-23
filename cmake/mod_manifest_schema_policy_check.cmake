@@ -3,8 +3,8 @@ if(NOT DEFINED ROOT)
 endif()
 
 file(READ "${ROOT}/tools/sw3z-archiver/lifecycle/manifest.go" GO_SCHEMA)
-file(READ "${ROOT}/code/qcommon/mod_manifest.h" C_SCHEMA)
-file(READ "${ROOT}/code/qcommon/mod_manifest.c" C_RUNTIME)
+file(READ "${ROOT}/src/engine/qcommon/mod_manifest.h" C_SCHEMA)
+file(READ "${ROOT}/src/engine/qcommon/mod_manifest.c" C_RUNTIME)
 
 foreach(TOKEN IN ITEMS
 	"wired.sw3z.package/v1"

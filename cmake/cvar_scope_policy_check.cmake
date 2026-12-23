@@ -4,10 +4,10 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-file(READ "${ROOT}/code/qcommon/q_shared.h" SHARED)
-file(READ "${ROOT}/code/qcommon/qcommon.h" PUBLIC)
-file(READ "${ROOT}/code/qcommon/wired/core/cvars/cvar.c" CVAR)
-file(READ "${ROOT}/code/client/cl_main.c" CLIENT)
+file(READ "${ROOT}/src/engine/qcommon/q_shared.h" SHARED)
+file(READ "${ROOT}/src/engine/qcommon/qcommon.h" PUBLIC)
+file(READ "${ROOT}/src/engine/qcommon/wired/core/cvars/cvar.c" CVAR)
+file(READ "${ROOT}/src/engine/client/cl_main.c" CLIENT)
 file(READ "${ROOT}/tests/smoke-fs-alias.sh" PROCESS_SMOKE)
 
 foreach(NEEDLE IN ITEMS "typedef uint32_t cvarScopeId_t"

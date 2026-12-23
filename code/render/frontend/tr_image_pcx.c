@@ -3,9 +3,9 @@
 // SPDX-FileCopyrightText: 2008 Ludwig Nussel
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../../qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/q_shared.h"
 #include "tr_public.h"
-#include "../../qcommon/q_feats.h"
+#include "../../../src/engine/qcommon/q_feats.h"
 #include "r_log.h"                       // rilog-channel-mechanism Turn B — renderer.assets
 
 R_LOG_DECLARE_CHANNEL( rch_assets, "renderer.assets" );

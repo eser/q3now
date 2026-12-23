@@ -6,7 +6,7 @@
 #define __GLW_LINUX_H__
 
 #include <SDL3/SDL.h>
-#include "../client/cl_display_catalog.h"
+#include "../../src/engine/client/cl_display_catalog.h"
 
 #define USE_JOYSTICK
 

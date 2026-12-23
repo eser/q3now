@@ -30,7 +30,7 @@
 #include <math.h>
 #include <string.h>
 
-#include "../code/qcommon/wired/math/wired_curve.h"
+#include "../src/engine/qcommon/wired/math/wired_curve.h"
 
 #ifdef WIRED_CURVE_STANDALONE
 #error "wired_curve_test must exercise the production q_shared.h configuration"

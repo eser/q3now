@@ -8,7 +8,7 @@
 #include "../include/vulkan/vulkan.h"
 #include "../../../../renderer/tr_common.h"
 #include "../../../../renderer/tr_temporal_batch_request.h"
-#include "../../../../../qcommon/q_feats.h"
+#include "../../../../../../src/engine/qcommon/q_feats.h"
 #include "../../../core/ral_types.h"   // ralFormat_t (renderer attachment-format helpers)
 #include "../../../core/ral_command.h"
 #include "../../../core/ral_presentation_policy.h"

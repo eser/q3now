@@ -4,7 +4,7 @@
 #include "vk_local.h"
 #include "../../../../renderer/tr_temporal_iqm_motion.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.cmd
-#include "../../../../../qcommon/q_feats.h"
+#include "../../../../../../src/engine/qcommon/q_feats.h"
 #include "../../../core/ral.h"       // Ral_Cmd* — RB_MenuBackdrop's fullscreen RAL draw
 
 R_LOG_DECLARE_CHANNEL( rch_cmd,  "renderer.cmd"  );

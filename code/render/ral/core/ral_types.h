@@ -16,7 +16,7 @@
 #define WIRED_RAL_TYPES_H
 
 #include <stdint.h>
-#include "../../../qcommon/q_shared.h"   // qboolean, byte, vec4_t, Q_EXPORT, ...
+#include "../../../../src/engine/qcommon/q_shared.h"   // qboolean, byte, vec4_t, Q_EXPORT, ...
 
 #ifdef __cplusplus
 extern "C" {

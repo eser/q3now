@@ -27,8 +27,8 @@
 #include <string.h>
 #include <math.h>
 
-#include "../code/qcommon/q_shared.h"
-#include "../code/qcommon/wired/render/particle_class.h"
+#include "../src/engine/qcommon/q_shared.h"
+#include "../src/engine/qcommon/wired/render/particle_class.h"
 
 static int failures;
 

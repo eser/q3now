@@ -19,7 +19,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SOURCE="${1:-$REPO_ROOT/code/client/snd_miniaudio.c}"
+SOURCE="${1:-$REPO_ROOT/src/engine/client/snd_miniaudio.c}"
 
 if [ ! -f "$SOURCE" ]; then
     echo "ERROR: $SOURCE not found"
@@ -164,7 +164,7 @@ if [ "$TOTAL_VIOLATIONS" -gt 0 ]; then
     echo ""
     echo "FAIL: $TOTAL_VIOLATIONS forbidden token(s) found across audio-thread functions."
     echo "These functions run on the miniaudio audio thread and must remain lock-free."
-    echo "See code/client/snd_miniaudio.c header comment for the audio thread rules."
+    echo "See src/engine/client/snd_miniaudio.c header comment for the audio thread rules."
     exit 1
 fi
 

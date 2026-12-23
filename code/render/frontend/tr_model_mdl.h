@@ -12,8 +12,8 @@ R_LoadMD3 to produce an mdvModel_t.
 */
 #pragma once
 
-#include "../../qcommon/q_shared.h"
-#include "../../qcommon/qfiles.h"
+#include "../../../src/engine/qcommon/q_shared.h"
+#include "../../../src/engine/qcommon/qfiles.h"
 #include "tr_public.h"
 
 /* ---- MDL on-disk constants ---- */

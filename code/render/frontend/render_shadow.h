@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #ifndef WIRED_RENDER_SHADOW_H
 #define WIRED_RENDER_SHADOW_H
-#include "../../qcommon/wired/core/vpage.h"
+#include "../../../src/engine/qcommon/wired/core/vpage.h"
 #include "../ral/core/ral_shadow_layout.h"
 #include <stdlib.h>
 #include <math.h>

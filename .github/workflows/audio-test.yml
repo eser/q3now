@@ -11,18 +11,18 @@ on:
     branches:
       - main
     paths:
-      - 'code/client/snd_miniaudio*.c'
-      - 'code/client/snd_public.h'
-      - 'code/client/wired/hud/elements/cl_wired_hud_elem_audio_waveform.c'
-      - 'code/client/wired/ui/cl_wired_populate.c'
+      - 'src/engine/client/snd_miniaudio*.c'
+      - 'src/engine/client/snd_public.h'
+      - 'src/engine/client/wired/hud/elements/cl_wired_hud_elem_audio_waveform.c'
+      - 'src/engine/client/wired/ui/cl_wired_populate.c'
       - 'tools/check_audio_callback.sh'
       - '.github/workflows/audio-test.yml'
   pull_request:
     paths:
-      - 'code/client/snd_miniaudio*.c'
-      - 'code/client/snd_public.h'
-      - 'code/client/wired/hud/elements/cl_wired_hud_elem_audio_waveform.c'
-      - 'code/client/wired/ui/cl_wired_populate.c'
+      - 'src/engine/client/snd_miniaudio*.c'
+      - 'src/engine/client/snd_public.h'
+      - 'src/engine/client/wired/hud/elements/cl_wired_hud_elem_audio_waveform.c'
+      - 'src/engine/client/wired/ui/cl_wired_populate.c'
       - 'tools/check_audio_callback.sh'
       - '.github/workflows/audio-test.yml'
 
@@ -37,7 +37,7 @@ jobs:
         run: |
           gcc -O2 -Wall -Wno-unused-function \
               -o /tmp/snd_miniaudio_test \
-              code/client/snd_miniaudio_test.c \
+              src/engine/client/snd_miniaudio_test.c \
               -lm -lpthread
 
       - name: Run snd_miniaudio_test

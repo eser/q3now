@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "web_sys.h"
-#include "../qcommon/q_shared.h"
-#include "../qcommon/qcommon.h"
-#include "../client/keycodes.h"
+#include "../../src/engine/qcommon/q_shared.h"
+#include "../../src/engine/qcommon/qcommon.h"
+#include "../../src/engine/client/keycodes.h"
 
 #include <stdarg.h>
 #include <dirent.h>

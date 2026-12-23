@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../code/client/wired/ui/cl_wired_mix.h"
+#include "../src/engine/client/wired/ui/cl_wired_mix.h"
 #include <string.h>
 #include <stdio.h>
 
