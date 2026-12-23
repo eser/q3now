@@ -87,7 +87,7 @@ static const char *vmName[ VM_COUNT ] = {
 };
 
 // Resolve a vm index to its storage slot. VM_GAME -> the game table; VM_CGAME ->
-// the cgame array (slot 0 today). cgameInstance selects the cgame app-slot.
+// the cgame array. cgameInstance selects the cgame app-slot.
 static vm_t *VM_SlotFor( vmIndex_t index, int cgameInstance ) {
 #ifndef HEADLESS
 	if ( index == VM_CGAME ) {
@@ -112,7 +112,7 @@ sysinfo cares about). "" when the slot is not loaded.
 const char *VM_LoadPath( vmIndex_t index ) {
 #ifndef HEADLESS
 	if ( index == VM_CGAME ) {
-		const vm_t *vm = wired_bank( VM_APP_SLOT_PRIMARY, qfalse );
+		const vm_t *vm = wired_bank( CL_ActiveCgameInstance(), qfalse );
 		return ( vm->name && vm->loadPath[0] ) ? vm->loadPath : "";
 	}
 #endif

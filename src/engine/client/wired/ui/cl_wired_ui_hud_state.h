@@ -20,16 +20,11 @@ cl_wired_ui_hud_state.h — Wired UI HUD: state + receivers + tick.
 
 const char *wired_hud_placement( int teamFilter );
 
-// global HUD state — written by cgame trap handler, read by element routines
-extern wiredHudState_t  wired_hudStateStorage;
-extern wiredHudState_t *wiredHud;
-
-/* V-11 (2026-05-25): renamed from `wiredHud->valid` so the engine-tier
- * fail-fast gate has an explicit symbol. Set qtrue by WiredHud_ReceiveState
- * once cgame pushes its first state frame; queried by the compositor's HUD
- * layer activation predicate (skips the entire HUD-layer walk when qfalse,
- * preventing phantom predecorate+empty-text frames). */
-extern qboolean wiredHud_state_valid;
+// The game adapter may occupy any slot. Canvas HUDs use their private Lua state.
+wiredHudState_t *wired_hud_current( void );
+void wired_hud_retire( int slot );
+#define wiredHud (wired_hud_current())
+#define wiredHud_state_valid (wiredHud->valid)
 
 // Both cl_drawHud and the game module’s cg_drawHUD must allow HUD drawing.
 qboolean WiredHud_DrawEnabled( void );

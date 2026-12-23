@@ -1384,6 +1384,8 @@ static qboolean WiredUI_ParseItemProperties( int handle,
 			/* Provider-registry lookup key for viewport itemDefs. Other
 			 * item types currently ignore the field. */
 			if ( WiredPC_String( handle, &str ) ) {
+				// Older world_main packages predate explicit provider families.
+				if ( !Q_stricmp( str, "main_scene_full" ) ) str = "apps:main_scene_full";
 				Q_strncpyz( item->viewportId, str, sizeof( item->viewportId ) );
 			}
 		}
@@ -1873,7 +1875,7 @@ static qboolean WiredUI_ParseItemProperties( int handle,
 		else if ( !Q_stricmp( token.string, "direction" ) ) {
 			/* `direction` is shared between two
 			 * semantics: legacy HUD widget direction (R/L/T/B for statusbar
-* bar fill direction, see modfiles/ui/classic.wui) and
+* bar fill direction, see apps/q3now/content/ui/classic.wui) and
 			 * the modern flex container axis (row/column, see WiredPC_ParseFlexProps).
 			 * The legacy handler used to fire first and silently swallowed
 			 * `direction column`, leaving flexContainer.direction at NONE —

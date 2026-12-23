@@ -11,7 +11,7 @@ LOG_DECLARE_CHANNEL( ch_loading, "loading" );
 
 #ifdef BSPC
 
-#include "../../../code/bspc/l_qfiles.h"
+#include "../bspc/l_qfiles.h"
 
 void SetPlaneSignbits( cplane_t *out ) {
 	int	bits, j;

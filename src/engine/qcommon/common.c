@@ -3013,7 +3013,7 @@ void Com_Init( char *commandLine ) {
 
 #ifndef HEADLESS
 	// Load character archetypes before SV_Init so BotLua preload finds them at init time.
-	CL_Characters_Init();
+	if ( !wired_system_only() ) CL_Characters_Init();
 #endif
 
 	SV_Init();
@@ -3222,6 +3222,9 @@ void Com_Frame( qboolean noDelay ) {
 
 #ifndef HEADLESS
 	static int biasUsec = 0;
+#ifdef __APPLE__
+	static int recoveryCreditUs;
+#endif
 #endif
 
 	if ( Q_setjmp( abortframe ) ) {
@@ -3290,13 +3293,21 @@ void Com_Frame( qboolean noDelay ) {
 			const int limit = wired_client_frame_limit();
 			const int targetUsec = limit > 0 ? 1000000 / limit : 1000;
 			int64_t elapsedUsec = com_frameTimeUsec - lastTimeUsec;
-			if ( elapsedUsec < 0 || elapsedUsec > 2 * targetUsec )
-				biasUsec = 0;
-			else
-				biasUsec += (int)elapsedUsec - targetUsec;
-
-			if ( biasUsec > targetUsec )
-				biasUsec = targetUsec;
+#ifdef __APPLE__
+			if ( limit > 0 && wired_client_rate_period() == targetUsec ) {
+				biasUsec = wired_frame_recover_us( targetUsec, elapsedUsec, biasUsec, &recoveryCreditUs );
+			} else {
+				recoveryCreditUs = 0;
+#endif
+				if ( elapsedUsec < 0 || elapsedUsec > 2 * targetUsec )
+					biasUsec = 0;
+				else
+					biasUsec += (int)elapsedUsec - targetUsec;
+				if ( biasUsec > targetUsec )
+					biasUsec = targetUsec;
+#ifdef __APPLE__
+			}
+#endif
 
 			// Adjust minUsec if previous frame took too long to render so
 			// that framerate is stable at the requested value.
@@ -3832,7 +3843,10 @@ static cvar_t *con_completionStyle;
 FindMatches
 ===============
 */
+static qboolean wired_numeric_argument;
+
 static void FindMatches( const char *s ) {
+	if ( wired_numeric_argument && !isdigit( (unsigned char)*s ) ) return;
 	int		i, n;
 
 	if ( Q_stricmpn( s, completionString, strlen( completionString ) ) ) {
@@ -3894,6 +3908,9 @@ static void FindLuaMatches( const char *s ) {
 
 	/* member-name prefix: completionString prefixes the part after the
 	   last '.' (e.g. typing "clear" surfaces "attract.clear") */
+	// Qualified app exports belong to their namespace. Bare matches
+	// come exclusively from the focused instance.
+	if ( !strncmp( s, "wired.instances[", 16 ) ) return;
 	member = strrchr( s, '.' );
 	if ( member == NULL ) {
 		return;
@@ -3917,6 +3934,7 @@ PrintMatches
 ===============
 */
 static void PrintMatches( const char *s ) {
+	if ( wired_numeric_argument && !isdigit( (unsigned char)*s ) ) return;
 	if ( !Q_stricmpn( s, shortestMatch, strlen( shortestMatch ) ) ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_system), "    %s\n", s );
 	}
@@ -3941,6 +3959,9 @@ static void PrintLuaMatches( const char *s ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_system), "    %s\n", s );
 		return;
 	}
+	// Qualified app exports belong to their namespace. Bare matches
+	// come exclusively from the focused instance.
+	if ( !strncmp( s, "wired.instances[", 16 ) ) return;
 	member = strrchr( s, '.' );
 	if ( member != NULL && !Q_stricmpn( member + 1, completionString, clen ) ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_system), "    %s\n", s );
@@ -3948,35 +3969,18 @@ static void PrintLuaMatches( const char *s ) {
 }
 
 
-/*
-===============
-PrintMatchesEscaped
-
-Like PrintMatches, but prints the '\' command escape ahead of the name.
-Used for the Q3 command/cvar half of console completion: a leading '\'
-is what runs them from the Lua-first console.  Filters on completionString
-rather than shortestMatch -- a Lua member-name match can leave shortestMatch
-empty, which would otherwise pass every command through this filter.
-===============
-*/
-static void PrintMatchesEscaped( const char *s ) {
-	if ( !Q_stricmpn( s, completionString, strlen( completionString ) ) ) {
-		Com_Log( SEV_INFO, LOG_CH(ch_system), "    \\%s\n", s );
-	}
+// A Lua member-only match can leave shortestMatch empty. Filter on
+// the typed prefix so that unrelated commands and cvars stay hidden.
+static void wired_print_command( const char *s ) {
+	if ( !Q_stricmpn( s, completionString, strlen( completionString ) ) )
+		Com_Log( SEV_INFO, LOG_CH(ch_system), "    %s\n", s );
 }
 
-
-/*
-===============
-PrintCvarMatchesEscaped
-===============
-*/
-static void PrintCvarMatchesEscaped( const char *s ) {
-	char value[ TRUNCATE_LENGTH ];
-
+static void wired_print_cvar( const char *s ) {
+	char value[TRUNCATE_LENGTH];
 	if ( !Q_stricmpn( s, completionString, strlen( completionString ) ) ) {
 		Com_TruncateLongString( value, Cvar_VariableString( s ) );
-		Com_Log( SEV_INFO, LOG_CH(ch_system), "    \\%s = \"%s\"\n", s, value );
+		Com_Log( SEV_INFO, LOG_CH(ch_system), "    %s = \"%s\"\n", s, value );
 	}
 }
 
@@ -4003,9 +4007,13 @@ static const char *Field_FindFirstSeparator( const char *s )
 Field_AddSpace
 ===============
 */
+static qboolean wired_completing_argument;
+
 static void Field_AddSpace( void )
 {
+	if ( wired_completing_argument ) return;
 	size_t len = strlen( completionField->buffer );
+	if ( len && completionField->buffer[len-1] == ']' && !strncmp( completionString, "wired.instances[", 16 ) ) return;
 	if ( len && len < sizeof( completionField->buffer ) - 1 && completionField->buffer[ len - 1 ] != ' ' )
 	{
 		memcpy( completionField->buffer + len, " ", 2 );
@@ -4078,7 +4086,7 @@ match list.  Returns qtrue when a cycle step was performed.
 */
 static qboolean Field_AdvanceCycle( field_t *field )
 {
-	if ( field->acOffset <= 0 || cycleMatchCount < 2 ) {
+	if ( field->acLength <= 0 || cycleMatchCount < 2 ) {
 		return qfalse;
 	}
 
@@ -4263,6 +4271,9 @@ command/cvar completion.
 static void Field_LuaGlobalSink( const char *name, int type, void *ctx ) {
 	void ( **emit )( const char * ) = ctx;
 	(void)type;
+	// Complete an instance selector before offering the instance's members.
+	if ( !strncmp( name, "wired.instances[", 16 ) &&
+		strstr( name, "]." ) && !strstr( completionString, "]." ) ) return;
 	( *emit )( name );
 }
 
@@ -4270,6 +4281,19 @@ static void Field_CompleteLuaGlobals( void ( *emit )( const char *s ) ) {
 	WiredScript_EnumerateGlobalsAndMembers( Field_LuaGlobalSink, &emit );
 }
 
+
+static void wired_find_unshadowed( const char *s ) {
+	if ( !Q_stricmpn( s, completionString, strlen(completionString) ) && !wired_focused_export( s ) )
+		FindMatches( s );
+}
+
+static void wired_print_unshadowed_command( const char *s ) {
+	if ( !wired_focused_export( s ) ) wired_print_command( s );
+}
+
+static void wired_print_unshadowed_cvar( const char *s ) {
+	if ( !wired_focused_export( s ) ) wired_print_cvar( s );
+}
 
 /*
 ===============
@@ -4282,6 +4306,7 @@ void Field_CompleteCommand( const char *cmd, qboolean doCommands, qboolean doCva
 
 	// Skip leading whitespace and quotes
 	cmd = Com_SkipCharset( cmd, " \"" );
+	if ( !*cmd ) return;
 
 	Cmd_TokenizeStringIgnoreQuotes( cmd );
 	completionArgument = Cmd_Argc();
@@ -4312,7 +4337,7 @@ void Field_CompleteCommand( const char *cmd, qboolean doCommands, qboolean doCva
 		}
 		else
 		{
-			qboolean argumentCompleted = Cmd_CompleteArgument( baseCmd, cmd, completionArgument );
+			qboolean argumentCompleted = Cmd_CompleteArgument( baseCmd, *cmd == '\\' ? cmd + 1 : cmd, completionArgument );
 			if ( ( matchCount == 1 || argumentCompleted ) && doCvars )
 			{
 				if ( cmd[0] == '\\' )
@@ -4326,8 +4351,17 @@ void Field_CompleteCommand( const char *cmd, qboolean doCommands, qboolean doCva
 	{
 		// A leading '\' is the Q3-escape: complete commands and cvars only.
 		// Bare input is Lua-first, so the sandbox globals are completed too
-		// and listed ahead of the '\'-prefixed command/cvar matches.
+		// alongside commands and cvars.
 		qboolean luaPass = ( doCommands && completionString[0] != '\\' );
+		// The proxy tables resolve members dynamically. Complete the suffix
+		// from the live registry and leave the namespace in the input field.
+		if ( luaPass && !strncmp( completionString, "wired.cmd.", 10 ) ) {
+			completionString += 10;
+			luaPass = doCvars = qfalse;
+		} else if ( luaPass && !strncmp( completionString, "wired.cvar.", 11 ) ) {
+			completionString += 11;
+			luaPass = doCommands = qfalse;
+		}
 
 		if ( completionString[0] == '\\' )
 			completionString++;
@@ -4343,23 +4377,21 @@ void Field_CompleteCommand( const char *cmd, qboolean doCommands, qboolean doCva
 			Field_CompleteLuaGlobals( FindLuaMatches );
 
 		if ( doCommands )
-			Cmd_CommandCompletion( FindMatches );
+			Cmd_CommandCompletion( luaPass ? wired_find_unshadowed : FindMatches );
 
 		if ( doCvars )
-			Cvar_CommandCompletion( FindMatches );
+			Cvar_CommandCompletion( luaPass ? wired_find_unshadowed : FindMatches );
 
 		if ( !Field_Complete() )
 		{
-			// run through again, printing matches: Lua entries bare (they
-			// run unprefixed), commands and cvars with the '\' escape.
 			if ( luaPass )
 				Field_CompleteLuaGlobals( PrintLuaMatches );
 
 			if ( doCommands )
-				Cmd_CommandCompletion( PrintMatchesEscaped );
+				Cmd_CommandCompletion( luaPass ? wired_print_unshadowed_command : wired_print_command );
 
 			if ( doCvars )
-				Cvar_CommandCompletion( PrintCvarMatchesEscaped );
+				Cvar_CommandCompletion( luaPass ? wired_print_unshadowed_cvar : wired_print_cvar );
 		}
 	}
 }
@@ -4385,6 +4417,63 @@ void Field_ResetCompletionCycle( field_t *field )
 }
 
 
+// Native Lua completion uses only the current line. Delegate a quoted
+// first argument to the same registry used by the legacy console, with
+// no trailing space inside the string. Never rewrite a later line.
+static void wired_complete_lua( field_t *field ) {
+	const char *line = strrchr( field->buffer, '\n' );
+	line = line ? line + 1 : field->buffer;
+	if ( *field->buffer == '\\' ) {
+		if ( line == field->buffer ) Field_CompleteCommand( line, qtrue, qtrue );
+		return;
+	}
+	line += strspn( line, " \t" );
+	if ( *line == '=' ) line += 1 + strspn( line + 1, " \t" );
+	const char *open = strchr( line, '(' );
+	if ( open ) {
+		qboolean explicitCmd = !strncmp( line, "wired.cmd.", 10 );
+		if ( explicitCmd ) line += 10;
+		int len = open - line;
+		const char *arg = open + 1;
+		arg += strspn( arg, " \t" );
+		if ( len <= 0 || len >= MAX_EDIT_LINE ) return;
+		char command[MAX_EDIT_LINE];
+		memcpy( command, line, len );
+		command[len] = 0;
+		if ( !explicitCmd && wired_focused_export( command ) ) return;
+		completionFunc_t complete = Cmd_GetCommandCompletionFunc( command );
+		if ( !complete ) return;
+		qboolean numeric = *arg != '"' && *arg != '\'';
+		if ( numeric ) {
+			if ( strcmp( command, "app_focus" ) && strcmp( command, "app_close" ) ) return;
+			if ( strspn( arg, "0123456789" ) != strlen( arg ) ) return;
+		} else if ( strpbrk( ++arg, " \t\"';\n" ) ) return;
+		char args[MAX_EDIT_LINE];
+		Com_sprintf( args, sizeof(args), "%s %s", command, arg );
+		completionString = args + len + 1;
+		wired_completing_argument = qtrue;
+		wired_numeric_argument = numeric;
+		complete( args, 2 );
+		wired_numeric_argument = qfalse;
+		wired_completing_argument = qfalse;
+		return;
+	}
+	// Complete the trailing identifier in expressions and assignments.
+	const char *tail = line + strlen( line );
+	const char *start = tail;
+	while ( start > line && ( isalnum( (unsigned char)start[-1] ) || start[-1] == '_' || start[-1] == '.' ) ) --start;
+	// Preserve the numeric instance selector when completing either the
+	// selector itself or a member after its closing bracket.
+	const char *selector = start;
+	if ( selector > line && selector[-1] == ']' ) {
+		--selector;
+		while ( selector > line && isdigit( (unsigned char)selector[-1] ) ) --selector;
+	}
+	if ( selector - line >= 16 && !strncmp( selector - 16, "wired.instances[", 16 ) )
+		start = selector - 16;
+	if ( start != tail ) Field_CompleteCommand( start, qtrue, qtrue );
+}
+
 /*
 ===============
 Field_AutoComplete
@@ -4392,10 +4481,12 @@ Field_AutoComplete
 Perform Tab expansion
 ===============
 */
-void Field_AutoComplete( field_t *field )
+static void wired_auto_complete( field_t *field, qboolean interactive )
 {
+	if ( interactive && field->cursor != (int)strlen( field->buffer ) ) return;
 	int style;
 	qboolean cycleValid;
+	static unsigned cycleRevision;
 
 	completionField = field;
 
@@ -4417,7 +4508,7 @@ void Field_AutoComplete( field_t *field )
 	 * route through Field_ResetCompletionCycle), drop the stale cycle
 	 * and start a fresh completion pass. */
 	cycleValid = qfalse;
-	if ( style == 1 && field->acOffset > 0 && cycleMatchCount >= 2
+	if ( style == 1 && cycleRevision == wired_command_revision() && field->acLength > 0 && cycleMatchCount >= 2
 		&& field->acMatchIndex >= 0 && field->acMatchIndex < cycleMatchCount ) {
 		const int bufLen = (int)strlen( field->buffer );
 		const int expected = field->acOffset + field->acLength;
@@ -4438,12 +4529,22 @@ void Field_AutoComplete( field_t *field )
 	/* Starting a fresh completion pass.  Reset cycle state; when style 1
 	 * is active, mark collection so FindMatches populates cycleMatches. */
 	Field_ResetCompletionCycle( field );
+	cycleRevision = wired_command_revision();
 	cycleMatchCount = 0;
 	cycleCollecting = ( style == 1 ) ? qtrue : qfalse;
 
-	Field_CompleteCommand( completionField->buffer, qtrue, qtrue );
+	if ( interactive ) wired_complete_lua( field );
+	else Field_CompleteCommand( completionField->buffer, qtrue, qtrue );
 
 	cycleCollecting = qfalse;
+}
+
+void Field_AutoComplete( field_t *field ) {
+	wired_auto_complete( field, qfalse );
+}
+
+void wired_console_complete( field_t *field ) {
+	wired_auto_complete( field, qtrue );
 }
 
 

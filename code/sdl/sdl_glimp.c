@@ -342,19 +342,28 @@ static int GLW_SetMode( int mode, const char *modeFS, qboolean fullscreen,
 		Com_Log( SEV_INFO, LOG_CH(ch_client), "Initializing OpenGL display\n");
 	}
 
+#ifdef __APPLE__
+	// An occluded Metal layer can complete every command without ever
+	// presenting it. Only the explicit display probe needs an exposed window.
+	if ( com_automated && com_automated->integer && SDL_GetHintBoolean( "WIRED_REQUIRE_DISPLAY", false ) )
+		flags |= SDL_WINDOW_NOT_FOCUSABLE | SDL_WINDOW_ALWAYS_ON_TOP;
+#endif
 #ifdef _WIN32
 	/* Keep automated captures drawable without taking keyboard focus. */
 	if ( com_automated && com_automated->integer && SDL_GetHintBoolean( "WIRED_TEST_HIDDEN", false ) )
 		flags |= SDL_WINDOW_NOT_FOCUSABLE;
 #endif
 
-	// Request a full physical-pixel backing on HiDPI displays. Without this flag a
-	// window on a scaled (e.g. 2x) display is backed at the logical (downscaled)
-	// resolution, so SDL_GetWindowSizeInPixels would report the logical size and the
-	// swapchain/viewport (which read pixel size) would render below native
-	// resolution. With it, pixel size is the true physical size and the render path
-	// runs at full resolution. On a 1x display logical == pixel, so this is a no-op.
+	// Use native pixels unless a macOS Metal or Vulkan window opts out.
 	flags |= SDL_WINDOW_HIGH_PIXEL_DENSITY;
+#ifdef __APPLE__
+	if ( !WindowApiIsOpenGl( windowApi ) ) {
+		static const cvarDesc_t density = CVAR_BOOL( "r_highDpi", "1", CVAR_ARCHIVE | CVAR_LATCH,
+			"Use high-density backing for Metal and Vulkan. Set 0 for logical pixels, then vid_restart." );
+		const cvar_t *highDpi = Cvar_Register( &density );
+		if ( highDpi && !highDpi->integer ) flags &= ~SDL_WINDOW_HIGH_PIXEL_DENSITY;
+	}
+#endif
 
 	// If a window exists, note its display
 	if ( SDL_window != NULL )
@@ -1497,7 +1506,7 @@ void GLW_HideFullscreenWindow( void ) {
 Sys_GetClipboardData
 ===============
 */
-char *Sys_GetClipboardData( void )
+char *wired_clipboard_text( qboolean multiline )
 {
 #ifdef HEADLESS
 	return NULL;
@@ -1512,8 +1521,7 @@ char *Sys_GetClipboardData( void )
 			data = Z_Malloc( bufsize );
 			Q_strncpyz( data, cliptext, bufsize );
 
-			// find first listed char and set to '\0'
-			strtok( data, "\n\r\b" );
+			if ( !multiline ) data[strcspn( data, "\n\r\b" )] = '\0';
 		}
 		SDL_free( cliptext );
 	}
@@ -1521,6 +1529,8 @@ char *Sys_GetClipboardData( void )
 #endif
 }
 
+
+char *Sys_GetClipboardData( void ) { return wired_clipboard_text( qfalse ); }
 
 /*
 ===============

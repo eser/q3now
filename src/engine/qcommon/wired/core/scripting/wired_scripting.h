@@ -29,8 +29,9 @@ void WiredScript_Shutdown( void );
 
 /* ---- Console integration --------------------------------------------- */
 
-/* Try to evaluate a string as Lua.  Returns qtrue if it was handled as Lua,
-   qfalse if it should fall through to the old command system. */
+qboolean wired_focused_export( const char *name );
+/* False requests another line. No part of the chunk has run. */
+qboolean wired_console_eval( const char *text );
 qboolean WiredScript_TryEval( const char *text );
 
 /* Enumerate the sandbox global table (_G) for console tab-completion.
@@ -38,7 +39,7 @@ qboolean WiredScript_TryEval( const char *text );
    lua_type() value, and the opaque ctx.  Additionally, for every global
    whose value is a table, the callback is invoked once per string-keyed
    member with a synthesized "<table>.<member>" name (one level only --
-   nested tables are reported but not descended into).  Names are valid
+   except for the published wired.instances[id].<function> names).  Names are valid
    only for the duration of the callback -- copy them if you need to keep
    them.  No-op when Lua is not initialised. */
 void WiredScript_EnumerateGlobalsAndMembers(

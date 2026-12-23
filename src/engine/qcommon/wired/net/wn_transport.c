@@ -12,10 +12,8 @@ events).  This is the sole transport — there is no UDP netchan fallback.
 conn_handle_t mapping:
   CONN_INVALID          (0)               — no connection
   1..WN_MAX_CLIENTS                        — wn.game_conns[handle - 1]
-  CONN_CLIENT_HANDLE    (WN_MAX_CLIENTS+1) — wtcl_array[0] (primary client cnx)
-  WN_APP_CONN_BASE..    (100 + app_idx)    — wtcl_array[app_idx], per-app local
-                                             client (in-process-queue; no
-                                             producer emits these until spawn/P5)
+  CONN_CLIENT_QUIC + slot                — outgoing QUIC client
+  WN_APP_CONN_BASE + slot                  — in-process client
 
 Wire protocols:
   Stream 0x00 — binary TLV session control (CONNECT/ACCEPT/REFUSE/READY)
@@ -47,8 +45,13 @@ LOG_DECLARE_CHANNEL( ch_network_common, "network.common" );
 /* ── Global transport pointer (extern declared in net_transport.h) ── */
 transport_t *transport = NULL;
 
-/* Sentinel handle for the primary outgoing client connection (wtcl_array[0]). */
-#define CONN_CLIENT_HANDLE  ((conn_handle_t)(WN_MAX_CLIENTS + 1))
+_Static_assert( CONN_CLIENT_QUIC == WN_MAX_CLIENTS + 1 &&
+	CONN_CLIENT_QUIC + WN_MAX_LOCAL_CLIENTS <= WN_APP_CONN_BASE, "QUIC handle range overlaps" );
+
+static qboolean wired_quic_handle( conn_handle_t conn ) {
+	return conn >= CONN_CLIENT_QUIC && conn < CONN_CLIENT_QUIC + WN_MAX_LOCAL_CLIENTS;
+}
+
 
 /* WN_APP_CONN_BASE / WN_APP_CONN_COUNT now live in wn_public.h (promoted so the
  * transport_for_handle selector is visible to all conn-bearing call sites). Pin
@@ -78,26 +81,19 @@ static wn_game_conn_t *wn_get_game_conn( conn_handle_t conn )
 _Static_assert( sizeof( wtcl_array ) == WN_MAX_LOCAL_CLIENTS * sizeof( wtcl_array[0] ),
 	"wtcl_array must be WN_MAX_LOCAL_CLIENTS elements (guards the zero-size-array bug)" );
 
-/* Resolve the per-app client transport state for a conn handle. At N=1 the only
- * client handle ever passed is CONN_CLIENT_HANDLE -> slot 0 -> wtcl_array[0],
- * byte-identical to the former singleton. The WN_APP_CONN_BASE range is decoded
- * here for the N-ready path but is never produced at runtime until spawn (P5). */
 static wn_client_state_t *wn_get_client_state( conn_handle_t conn )
 {
-	if ( conn == CONN_CLIENT_HANDLE )
-		return &wtcl_array[0];
+	if ( wired_quic_handle( conn ) )
+		return &wtcl_array[conn - CONN_CLIENT_QUIC];
 	if ( conn >= WN_APP_CONN_BASE && conn < WN_APP_CONN_BASE + WN_MAX_LOCAL_CLIENTS )
 		return &wtcl_array[conn - WN_APP_CONN_BASE];
 	return NULL;
 }
 #endif
 
-/* Public: decode a client conn_handle to its per-app local-client slot. Lives
- * outside the HEADLESS guard (declared in wn_public.h, may be linked from
- * client recv/parse routing). CONN_CLIENT_HANDLE -> 0; WN_APP_CONN_BASE+i -> i;
- * anything else -> 0. At N=1 only CONN_CLIENT_HANDLE is ever passed -> 0. */
 int WN_AppSlotForConn( conn_handle_t conn )
 {
+	if ( wired_quic_handle( conn ) ) return (int)(conn - CONN_CLIENT_QUIC);
 	if ( conn >= WN_APP_CONN_BASE && conn < WN_APP_CONN_BASE + WN_MAX_LOCAL_CLIENTS )
 		return (int)( conn - WN_APP_CONN_BASE );
 	return 0;
@@ -106,7 +102,7 @@ int WN_AppSlotForConn( conn_handle_t conn )
 static picoquic_cnx_t *wn_get_cnx( conn_handle_t conn )
 {
 #if !defined(HEADLESS)
-	if ( conn == CONN_CLIENT_HANDLE || ( conn >= WN_APP_CONN_BASE && conn < WN_APP_CONN_BASE + WN_MAX_LOCAL_CLIENTS ) ) {
+	if ( wired_quic_handle( conn ) || ( conn >= WN_APP_CONN_BASE && conn < WN_APP_CONN_BASE + WN_MAX_LOCAL_CLIENTS ) ) {
 		wn_client_state_t *c = wn_get_client_state( conn );
 		return ( c && c->initialized && c->cnx ) ? c->cnx : NULL;
 	}
@@ -380,7 +376,7 @@ static void wn_reliable_server_consume_stream( wn_game_conn_t *gc, uint64_t stre
 }
 
 #if !defined(HEADLESS)
-static void wn_reliable_client_consume_stream( uint64_t stream_id, const byte *data,
+static void wn_reliable_client_consume_stream( wn_client_state_t *client, uint64_t stream_id, const byte *data,
 	int len, qboolean fin )
 {
 	wn_rel_partial_t *partial;
@@ -389,9 +385,9 @@ static void wn_reliable_client_consume_stream( uint64_t stream_id, const byte *d
 
 	/* See wn_reliable_server_consume_stream for rationale: the 2-byte header
 	 * may arrive across multiple chunks. Stage header bytes, then append. */
-	partial = wn_reliable_find_partial( wtcl_array[0].rel_partials, stream_id );
+	partial = wn_reliable_find_partial( client->rel_partials, stream_id );
 	if ( !partial ) {
-		partial = wn_reliable_alloc_partial( wtcl_array[0].rel_partials, stream_id );
+		partial = wn_reliable_alloc_partial( client->rel_partials, stream_id );
 		if ( !partial ) {
 			Com_Log( SEV_DEBUG, LOG_CH(ch_network), "QUIC client: no partial slots for stream %llu\n",
 				(unsigned long long)stream_id );
@@ -412,35 +408,35 @@ static void wn_reliable_client_consume_stream( uint64_t stream_id, const byte *d
 				"(%d/2 bytes) — dropped\n",
 				(unsigned long long)stream_id, partial->header_bytes );
 			wn_reliable_free_partial( partial );
-			picoquic_reset_stream_ctx( wtcl_array[0].cnx, stream_id );
+			picoquic_reset_stream_ctx( client->cnx, stream_id );
 		}
 		return;
 	}
 	/* CHAN_BOOTSTRAP exceeds MAX_MSGLEN — route to the dedicated large buffer. */
 	if ( partial->channel == CHAN_BOOTSTRAP ) {
-		if ( wtcl_array[0].bootstrap_recv_ready ) {
+		if ( client->bootstrap_recv_ready ) {
 			Com_Log( SEV_DEBUG, LOG_CH(ch_network), "QUIC client: bootstrap already pending; stream %llu dropped\n",
 				(unsigned long long)stream_id );
 			wn_reliable_free_partial( partial );
-			picoquic_reset_stream_ctx( wtcl_array[0].cnx, stream_id );
+			picoquic_reset_stream_ctx( client->cnx, stream_id );
 			return;
 		}
-		if ( wtcl_array[0].bootstrap_recv_len + payload_len > WN_BOOTSTRAP_MAX ) {
+		if ( client->bootstrap_recv_len + payload_len > WN_BOOTSTRAP_MAX ) {
 			Com_Log( SEV_DEBUG, LOG_CH(ch_network), "QUIC client: bootstrap stream %llu overflow — dropped\n",
 				(unsigned long long)stream_id );
 			wn_reliable_free_partial( partial );
-			picoquic_reset_stream_ctx( wtcl_array[0].cnx, stream_id );
+			picoquic_reset_stream_ctx( client->cnx, stream_id );
 			return;
 		}
 		if ( payload_len > 0 ) {
-			memcpy( wtcl_array[0].bootstrap_recv_data + wtcl_array[0].bootstrap_recv_len,
+			memcpy( client->bootstrap_recv_data + client->bootstrap_recv_len,
 				payload, (size_t)payload_len );
-			wtcl_array[0].bootstrap_recv_len += payload_len;
+			client->bootstrap_recv_len += payload_len;
 		}
 		if ( fin ) {
-			wtcl_array[0].bootstrap_recv_ready = qtrue;
+			client->bootstrap_recv_ready = qtrue;
 			wn_reliable_free_partial( partial );
-			picoquic_reset_stream_ctx( wtcl_array[0].cnx, stream_id );
+			picoquic_reset_stream_ctx( client->cnx, stream_id );
 		}
 		return;
 	}
@@ -459,39 +455,32 @@ static void wn_reliable_client_consume_stream( uint64_t stream_id, const byte *d
 	if ( fin ) {
 		Com_Log( SEV_TRACE, LOG_CH(ch_network_common), "QUIC client: partial slot for stream %llu: %d bytes COMPLETE (chan=%d)\n",
 			(unsigned long long)stream_id, partial->len, partial->channel );
-		if ( !wn_reliable_queue_push( wtcl_array[0].rel_queue, &wtcl_array[0].rel_head, &wtcl_array[0].rel_tail,
+		if ( !wn_reliable_queue_push( client->rel_queue, &client->rel_head, &client->rel_tail,
 			partial->channel, partial->data, partial->len ) ) {
 			Com_Log( SEV_DEBUG, LOG_CH(ch_network), "QUIC client: reliable recv queue full for stream %llu\n",
 				(unsigned long long)stream_id );
 		}
 		wn_reliable_free_partial( partial );
-		picoquic_reset_stream_ctx( wtcl_array[0].cnx, stream_id );
+		picoquic_reset_stream_ctx( client->cnx, stream_id );
 	}
 }
 #endif
 
 static wn_game_conn_t *WN_GameFindConnForAddr( const netadr_t *addr )
 {
-	int i;
-	for ( i = 0; i < WN_MAX_CLIENTS; i++ ) {
+	wn_game_conn_t *match = NULL;
+	for ( int i = 0; i < WN_MAX_CLIENTS; ++i ) {
 		wn_game_conn_t *gc = &wn.game_conns[i];
-		if ( !gc->conn || !WN_GameConnIdentityAccepted( gc->pub_handle,
-			gc->allocation_id ) )
-			continue;
-		{
-			const netadr_t *a = &gc->conn->addr;
-			if ( NET_IS_IPV6( a->type ) && NET_IS_IPV6( addr->type ) ) {
-				if ( memcmp( a->ipv._6, addr->ipv._6, 16 ) == 0 )
-					return gc;
-			} else if ( !NET_IS_IPV6( a->type ) && !NET_IS_IPV6( addr->type ) ) {
-				if ( memcmp( a->ipv._4, addr->ipv._4, 4 ) == 0 )
-					return gc;
-			}
-		}
+		if ( !gc->conn || !WN_GameConnIdentityAccepted( gc->pub_handle, gc->allocation_id ) ) continue;
+		const netadr_t *a = &gc->conn->addr;
+		if ( a->port != addr->port || NET_IS_IPV6( a->type ) != NET_IS_IPV6( addr->type ) ) continue;
+		if ( NET_IS_IPV6( a->type ) ? memcmp( a->ipv._6, addr->ipv._6, 16 )
+				: memcmp( a->ipv._4, addr->ipv._4, 4 ) ) continue;
+		if ( match ) return NULL;
+		match = gc;
 	}
-	return NULL;
+	return match;
 }
-
 
 // ═══════════════════════════════════════════════════════════════════
 // Binary TLV helpers — Stream 0 session channel
@@ -1149,35 +1138,14 @@ try_client:
 ==================
 WN_GetConnHandleByAddr
 
-Look up a conn_handle_t for a network address. Returns CONN_INVALID when
-no active game connection exists for that address. Type-agnostic (NA_QUIC
-and NA_IP both match the underlying IP bytes).
-
-Used in sv_client.c / sv_main.c to replace NET_IS_QUIC() checks.
+Address-only compatibility lookup. Game traffic uses the connection
+handle directly because multiple players can share an IP and port.
 ==================
 */
 conn_handle_t WN_GetConnHandleByAddr( const netadr_t *addr )
 {
-	int i;
-	for ( i = 0; i < WN_MAX_CLIENTS; i++ ) {
-		wn_game_conn_t *gc = &wn.game_conns[i];
-		if ( !gc->conn || !WN_GameConnIdentityAccepted( gc->pub_handle,
-			gc->allocation_id ) )
-			continue;
-		{
-			const netadr_t *a = &gc->conn->addr;
-			if ( NET_IS_IPV6( a->type ) && NET_IS_IPV6( addr->type ) ) {
-				if ( memcmp( a->ipv._6, addr->ipv._6, 16 ) == 0 )
-					// NOLINTNEXTLINE(bugprone-misplaced-widening-cast) — small client index widened to conn_handle_t; no precision loss
-					return (conn_handle_t)(i + 1);
-			} else if ( !NET_IS_IPV6( a->type ) && !NET_IS_IPV6( addr->type ) ) {
-				if ( memcmp( a->ipv._4, addr->ipv._4, 4 ) == 0 )
-					// NOLINTNEXTLINE(bugprone-misplaced-widening-cast) — small client index widened to conn_handle_t; no precision loss
-					return (conn_handle_t)(i + 1);
-			}
-		}
-	}
-	return CONN_INVALID;
+	wn_game_conn_t *gc = WN_GameFindConnForAddr( addr );
+	return gc ? gc->pub_handle : CONN_INVALID;
 }
 
 /*
@@ -1191,9 +1159,10 @@ Returns qtrue on success, qfalse when the handle is invalid.
 qboolean WN_GetAddrByConnHandle( conn_handle_t conn, netadr_t *out )
 {
 #if !defined(HEADLESS)
-	if ( conn == CONN_CLIENT_HANDLE ) {
-		if ( wtcl_array[0].initialized ) {
-			*out = wtcl_array[0].server_addr;
+	if ( wired_quic_handle( conn ) ) {
+		wn_client_state_t *client = wn_get_client_state( conn );
+		if ( client->initialized ) {
+			*out = client->server_addr;
 			return qtrue;
 		}
 		return qfalse;
@@ -1424,12 +1393,12 @@ void WN_ClientSendReady( int app_slot )
 
 	/* Route READY on this client's own handle. An in-process client (no picoquic)
 	 * uses its WN_APP_CONN_BASE+slot handle → inmem_transport; a QUIC client uses
-	 * CONN_CLIENT_HANDLE → the QUIC backend. The integrated host is the in-process
+	 * CONN_CLIENT_QUIC+slot → the QUIC backend. The integrated host is the in-process
 	 * client at slot 0, so it sends on WN_APP_CONN_BASE+0 exactly as before. */
 	if ( wtcl_array[app_slot].initialized && wtcl_array[app_slot].quic == NULL )
 		client_conn = (conn_handle_t)( WN_APP_CONN_BASE + app_slot );
 	else
-		client_conn = (conn_handle_t)CONN_CLIENT_HANDLE;
+		client_conn = CONN_CLIENT_QUIC + app_slot;
 
 	ready_transport = transport_for_handle( client_conn );
 	if ( !ready_transport->send_reliable( client_conn,
@@ -1464,8 +1433,7 @@ uint32_t WN_GetRecvQueueFullDrops( void )
 	return wn_recv_queue_full_drops;
 }
 
-static void WN_ClientSessionFail( int failureClass ) {
-	wn_client_state_t *client = &wtcl_array[0];
+static void WN_ClientSessionFail( wn_client_state_t *client, int failureClass ) {
 	Q_SecureZeroMemory( client->session_recv_data,
 		sizeof( client->session_recv_data ) );
 	client->session_recv_len = 0;
@@ -1480,11 +1448,10 @@ static void WN_ClientSessionFail( int failureClass ) {
 		failureClass );
 }
 
-static void WN_ClientConsumeSession( const byte *data, int len, qboolean fin ) {
-	wn_client_state_t *client = &wtcl_array[0];
+static void WN_ClientConsumeSession( wn_client_state_t *client, const byte *data, int len, qboolean fin ) {
 
 	if ( len < 0 || len > WN_SESSION_BUFFER_MAX - client->session_recv_len ) {
-		WN_ClientSessionFail( 1 );
+		WN_ClientSessionFail( client, 1 );
 		return;
 	}
 	if ( len > 0 ) {
@@ -1497,17 +1464,17 @@ static void WN_ClientConsumeSession( const byte *data, int len, qboolean fin ) {
 		int payloadLen = message[1] | ( (int)message[2] << 8 );
 		int totalLen = 3 + payloadLen;
 		if ( totalLen > WN_SESSION_BUFFER_MAX ) {
-			WN_ClientSessionFail( 2 );
+			WN_ClientSessionFail( client, 2 );
 			return;
 		}
 		if ( client->session_recv_len < totalLen ) break;
 		if ( client->admission_terminal != 0 ) {
-			WN_ClientSessionFail( 3 );
+			WN_ClientSessionFail( client, 3 );
 			return;
 		}
 		if ( message[0] == 0x02 ) {
 			if ( payloadLen != 4 ) {
-				WN_ClientSessionFail( 4 );
+				WN_ClientSessionFail( client, 4 );
 				return;
 			}
 			client->admission_terminal = 1;
@@ -1517,7 +1484,7 @@ static void WN_ClientConsumeSession( const byte *data, int len, qboolean fin ) {
 		} else if ( message[0] == 0x03 ) {
 			netRefuseClass_t refusalClass;
 			if ( payloadLen != 1 ) {
-				WN_ClientSessionFail( 5 );
+				WN_ClientSessionFail( client, 5 );
 				return;
 			}
 			refusalClass = (netRefuseClass_t)message[3];
@@ -1540,7 +1507,7 @@ static void WN_ClientConsumeSession( const byte *data, int len, qboolean fin ) {
 					sizeof( client->connect_error ) );
 				break;
 			default:
-				WN_ClientSessionFail( 6 );
+				WN_ClientSessionFail( client, 6 );
 				return;
 			}
 			client->pending_disconnect = qtrue;
@@ -1548,7 +1515,7 @@ static void WN_ClientConsumeSession( const byte *data, int len, qboolean fin ) {
 				"QUIC connect refused class=%d deferred_disconnect=1\n",
 				(int)refusalClass );
 		} else {
-			WN_ClientSessionFail( 7 );
+			WN_ClientSessionFail( client, 7 );
 			return;
 		}
 		memmove( client->session_recv_data,
@@ -1559,7 +1526,7 @@ static void WN_ClientConsumeSession( const byte *data, int len, qboolean fin ) {
 			(size_t)totalLen );
 	}
 	if ( fin && client->session_recv_len != 0 )
-		WN_ClientSessionFail( 8 );
+		WN_ClientSessionFail( client, 8 );
 }
 
 static int WN_ClientCallback(
@@ -1571,7 +1538,7 @@ static int WN_ClientCallback(
 	void                      *callback_ctx,
 	void                      *v_ctx )
 {
-	(void)callback_ctx;
+	wn_client_state_t *client = callback_ctx;
 	(void)v_ctx;
 
 	Com_Log( SEV_TRACE, LOG_CH(ch_network_common), "QUIC client CB: event=%d stream=%llu conn=%s len=%zu\n",
@@ -1582,11 +1549,11 @@ static int WN_ClientCallback(
 
 	case picoquic_callback_ready:
 		Com_Log( SEV_DEBUG, LOG_CH(ch_network), "QUIC client: connected to server %s\n",
-			NET_AdrToString( &wtcl_array[0].server_addr ) );
+			NET_AdrToString( &client->server_addr ) );
 		{
 			/* Send TLV 0x01 CONNECT on session stream 0x00:
 			 * version:u16le=0x0100, userinfo_len:u16le, userinfo:bytes */
-			uint16_t ulen = (uint16_t)strlen( wtcl_array[0].userinfo );
+			uint16_t ulen = (uint16_t)strlen( client->userinfo );
 			byte     connect_pl[MAX_INFO_STRING + 4];
 			byte     connect_tlv[MAX_INFO_STRING + 8];
 			int      tlv_len;
@@ -1597,7 +1564,7 @@ static int WN_ClientCallback(
 			connect_pl[2] = (byte)( ulen & 0xFF );
 			connect_pl[3] = (byte)( (ulen >> 8) & 0xFF );
 			if ( ulen > 0 )
-				memcpy( connect_pl + 4, wtcl_array[0].userinfo, ulen );
+				memcpy( connect_pl + 4, client->userinfo, ulen );
 			tlv_len = TLV_Write( connect_tlv, (int)sizeof(connect_tlv),
 				0x01, connect_pl, (uint16_t)( 4 + ulen ) );
 			if ( tlv_len > 0 ) {
@@ -1605,12 +1572,12 @@ static int WN_ClientCallback(
 					connect_tlv, (size_t)tlv_len, 0 );
 			}
 			if ( tlv_len <= 0 || send_result != 0 ) {
-				wtcl_array[0].connect_failed = qtrue;
-				wtcl_array[0].connect_error_kind = NET_CONNECT_ERROR_GENERIC;
-				Q_strncpyz( wtcl_array[0].connect_error,
+				client->connect_failed = qtrue;
+				client->connect_error_kind = NET_CONNECT_ERROR_GENERIC;
+				Q_strncpyz( client->connect_error,
 					"Unable to start server admission",
-					sizeof( wtcl_array[0].connect_error ) );
-				wtcl_array[0].pending_disconnect = qtrue;
+					sizeof( client->connect_error ) );
+				client->pending_disconnect = qtrue;
 				Com_Log( SEV_WARN, LOG_CH(ch_network),
 					"QUIC client: CONNECT send failed result=%d deferred_disconnect=1\n",
 					send_result );
@@ -1619,8 +1586,8 @@ static int WN_ClientCallback(
 					"QUIC client: sent TLV CONNECT on stream 0x%02X (%d bytes)\n",
 					(unsigned)WIREDNET_SESSION_STREAM_ID, tlv_len );
 			}
-			Q_SecureZeroMemory( wtcl_array[0].userinfo,
-				sizeof( wtcl_array[0].userinfo ) );
+			Q_SecureZeroMemory( client->userinfo,
+				sizeof( client->userinfo ) );
 			Q_SecureZeroMemory( connect_pl, sizeof( connect_pl ) );
 			Q_SecureZeroMemory( connect_tlv, sizeof( connect_tlv ) );
 		}
@@ -1629,14 +1596,14 @@ static int WN_ClientCallback(
 	case picoquic_callback_stream_data:
 	case picoquic_callback_stream_fin:
 		if ( stream_id == WIREDNET_SESSION_STREAM_ID ) {
-			WN_ClientConsumeSession( (const byte *)bytes, (int)length,
+			WN_ClientConsumeSession( client, (const byte *)bytes, (int)length,
 				event == picoquic_callback_stream_fin );
 			break;
 		}
 		/* Non-session game-reliable message from server.
 		 * Each logical message uses its own QUIC stream and starts with a small
 		 * game envelope that identifies the semantic channel. */
-		wn_reliable_client_consume_stream( stream_id, bytes, (int)length,
+		wn_reliable_client_consume_stream( client, stream_id, bytes, (int)length,
 			event == picoquic_callback_stream_fin );
 		break;
 
@@ -1646,9 +1613,9 @@ static int WN_ClientCallback(
 			break;
 		}
 		{
-			int            next_head = ( wtcl_array[0].recv_head + 1 ) % WN_GAME_QUEUE_SIZE;
+			int            next_head = ( client->recv_head + 1 ) % WN_GAME_QUEUE_SIZE;
 			wn_snap_pkt_t *pkt;
-			if ( next_head == wtcl_array[0].recv_tail ) {
+			if ( next_head == client->recv_tail ) {
 				/* Rate-limited surfacing of recv-queue overflow. First drop per
 				 * process emits a one-shot SEV_WARN; subsequent drops emit at
 				 * most once per 5 s, batched with an accumulated count. */
@@ -1677,12 +1644,12 @@ static int WN_ClientCallback(
 				}
 				break;
 			}
-			pkt            = &wtcl_array[0].recv_queue[wtcl_array[0].recv_head];
-			pkt->from      = wtcl_array[0].server_addr;
-			pkt->from.type = ( wtcl_array[0].server_addr.type == NA_IP6 ) ? NA_QUIC6 : NA_QUIC;
+			pkt            = &client->recv_queue[client->recv_head];
+			pkt->from      = client->server_addr;
+			pkt->from.type = ( client->server_addr.type == NA_IP6 ) ? NA_QUIC6 : NA_QUIC;
 			pkt->len       = (int)length;
 			memcpy( pkt->data, bytes, length );
-			wtcl_array[0].recv_head = next_head;
+			client->recv_head = next_head;
 		}
 		break;
 
@@ -1701,7 +1668,7 @@ static int WN_ClientCallback(
 		 * is still walking (use-after-free → SIGSEGV).
 		 * Set pending_disconnect; WN_ClientFlushOutbound checks the flag
 		 * after picoquic_prepare_next_packet_ex returns and does cleanup safely. */
-		wtcl_array[0].pending_disconnect = qtrue;
+		client->pending_disconnect = qtrue;
 		break;
 
 	default:
@@ -1710,7 +1677,9 @@ static int WN_ClientCallback(
 	return 0;
 }
 
-static void WN_ClientFlushOutbound( void )
+static void wired_client_disconnect( wn_client_state_t *client );
+
+static void WN_ClientFlushOutbound( wn_client_state_t *client )
 {
 #if defined(__EMSCRIPTEN__)
 	return;
@@ -1727,7 +1696,7 @@ static void WN_ClientFlushOutbound( void )
 	netadr_t                 to;
 	int                      ret;
 
-	if ( !wtcl_array[0].initialized || !wtcl_array[0].quic )
+	if ( !client->initialized || !client->quic )
 		return;
 
 	// Clear-before-send contract: anything in net_lastSendError after the
@@ -1739,7 +1708,7 @@ static void WN_ClientFlushOutbound( void )
 	while ( 1 ) {
 		send_len = 0;
 		ret = picoquic_prepare_next_packet_ex(
-			wtcl_array[0].quic, current_time,
+			client->quic, current_time,
 			send_buf, sizeof(send_buf), &send_len,
 			&addr_to, &addr_from, &if_index,
 			&log_cid, &last_cnx, &send_msg_size );
@@ -1772,21 +1741,21 @@ static void WN_ClientFlushOutbound( void )
 	}
 
 	// Promote any sendto error from this frame to the connect-error slot.
-	if ( NET_HasLastSendError() && !wtcl_array[0].connect_failed ) {
+	if ( NET_HasLastSendError() && !client->connect_failed ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_network), "*** WN_ClientFlushOutbound: send error → connect_failed: %s ***\n",
 			NET_LastSendError() );
-		Q_strncpyz( wtcl_array[0].connect_error, NET_LastSendError(),
-		            sizeof( wtcl_array[0].connect_error ) );
-		wtcl_array[0].connect_failed = qtrue;
-		wtcl_array[0].connect_error_kind = NET_CONNECT_ERROR_GENERIC;
+		Q_strncpyz( client->connect_error, NET_LastSendError(),
+		            sizeof( client->connect_error ) );
+		client->connect_failed = qtrue;
+		client->connect_error_kind = NET_CONNECT_ERROR_GENERIC;
 	}
 
 	// Deferred disconnect: if the close callback fired during the loop above,
 	// now that we are outside picoquic it is safe to call picoquic_free.
-	if ( wtcl_array[0].pending_disconnect ) {
+	if ( client->pending_disconnect ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_network), "*** WN_ClientFlushOutbound: pending_disconnect → WN_ClientDisconnect ***\n" );
-		wtcl_array[0].pending_disconnect = qfalse;
-		WN_ClientDisconnect();
+		client->pending_disconnect = qfalse;
+		wired_client_disconnect( client );
 	}
 #endif
 }
@@ -1806,8 +1775,8 @@ typedef struct {
 	char addr[128];    /* "ip:port" key in known_servers.txt */
 } wn_tofu_ctx_t;
 
-static ptls_openssl_verify_certificate_t s_tofu_verif;
-static wn_tofu_ctx_t                     s_tofu_ctx;
+static ptls_openssl_verify_certificate_t s_tofu_verif[WN_MAX_LOCAL_CLIENTS];
+static wn_tofu_ctx_t                     s_tofu_ctx[WN_MAX_LOCAL_CLIENTS];
 
 /* SHA-256 of SubjectPublicKeyInfo DER, hex-encoded into hex_out. */
 static void wn_tofu_fingerprint( X509 *cert, char *hex_out, int hex_size )
@@ -1942,42 +1911,43 @@ static void tofu_free_fn( ptls_verify_certificate_t *ctx )
 	ptls_openssl_dispose_verify_certificate( (ptls_openssl_verify_certificate_t *)ctx );
 }
 
-void WN_ClientConnect( const netadr_t *serverAddr,
+static void wired_start_quic( int slot, const netadr_t *serverAddr,
                           const char *userinfo, int qport )
 {
 	uint64_t              current_time;
 	struct sockaddr_storage ss;
 	int                   ss_len = 0;
 
-	if ( wtcl_array[0].initialized ) {
+	wn_client_state_t *client = &wtcl_array[slot];
+	if ( client->initialized ) {
 		Com_Log( SEV_DEBUG, LOG_CH(ch_network), "WN_ClientConnect: already connected\n" );
 		return;
 	}
 
-	Q_SecureZeroMemory( &wtcl_array[0], sizeof( wtcl_array[0] ) );
+	Q_SecureZeroMemory( client, sizeof( *client ) );
 	// Reset connect-error state so a retry starts clean (ED1 fix).
-	wtcl_array[0].connect_failed  = qfalse;
-	wtcl_array[0].connect_error[0] = '\0';
-	wtcl_array[0].connect_error_kind = NET_CONNECT_ERROR_NONE;
-	Q_strncpyz( wtcl_array[0].userinfo, userinfo, sizeof(wtcl_array[0].userinfo) );
-	wtcl_array[0].qport       = qport;
-	wtcl_array[0].server_addr = *serverAddr;
+	client->connect_failed  = qfalse;
+	client->connect_error[0] = '\0';
+	client->connect_error_kind = NET_CONNECT_ERROR_NONE;
+	Q_strncpyz( client->userinfo, userinfo, sizeof(client->userinfo) );
+	client->qport       = qport;
+	client->server_addr = *serverAddr;
 
 	current_time = picoquic_current_time();
 
-	wtcl_array[0].quic = picoquic_create(
+	client->quic = picoquic_create(
 		1, NULL, NULL, NULL,
 		WN_ALPN, NULL, NULL, NULL, NULL, NULL,
 		current_time, NULL, NULL, NULL, 0 );
 
-	if ( !wtcl_array[0].quic ) {
+	if ( !client->quic ) {
 		COM_ERROR( LOG_CH(ch_network), "WN_ClientConnect: picoquic_create failed\n" );
-		wtcl_array[0].connect_failed = qtrue;
-		wtcl_array[0].connect_error_kind = NET_CONNECT_ERROR_GENERIC;
-		Q_strncpyz( wtcl_array[0].connect_error, "picoquic_create failed",
-		            sizeof( wtcl_array[0].connect_error ) );
-		Q_SecureZeroMemory( wtcl_array[0].userinfo,
-			sizeof( wtcl_array[0].userinfo ) );
+		client->connect_failed = qtrue;
+		client->connect_error_kind = NET_CONNECT_ERROR_GENERIC;
+		Q_strncpyz( client->connect_error, "picoquic_create failed",
+		            sizeof( client->connect_error ) );
+		Q_SecureZeroMemory( client->userinfo,
+			sizeof( client->userinfo ) );
 		return;
 	}
 
@@ -1988,32 +1958,32 @@ void WN_ClientConnect( const netadr_t *serverAddr,
 		Cvar_Register( &d );
 	}
 	if ( Cvar_VariableIntegerValue( "wn_cert_verify" ) == 0 ) {
-		picoquic_set_null_verifier( wtcl_array[0].quic );
+		picoquic_set_null_verifier( client->quic );
 	} else {
 		/* Build addr string for known_servers.txt lookup.
 		 * Handle loopback before the NA_LOOPBACK→127.0.0.1 fixup below. */
 		if ( serverAddr->type == NA_LOOPBACK ) {
-			Com_sprintf( s_tofu_ctx.addr, sizeof(s_tofu_ctx.addr), "127.0.0.1:%d",
+			Com_sprintf( s_tofu_ctx[slot].addr, sizeof(s_tofu_ctx[slot].addr), "127.0.0.1:%d",
 				(int)ntohs( serverAddr->port ) );
 		} else if ( serverAddr->type == NA_IP ) {
-			Com_sprintf( s_tofu_ctx.addr, sizeof(s_tofu_ctx.addr), "%d.%d.%d.%d:%d",
+			Com_sprintf( s_tofu_ctx[slot].addr, sizeof(s_tofu_ctx[slot].addr), "%d.%d.%d.%d:%d",
 				(int)serverAddr->ipv._4[0], (int)serverAddr->ipv._4[1],
 				(int)serverAddr->ipv._4[2], (int)serverAddr->ipv._4[3],
 				(int)ntohs( serverAddr->port ) );
 		} else {
-			Q_strncpyz( s_tofu_ctx.addr, "unknown", sizeof(s_tofu_ctx.addr) );
+			Q_strncpyz( s_tofu_ctx[slot].addr, "unknown", sizeof(s_tofu_ctx[slot].addr) );
 		}
-		s_tofu_ctx.base.cb = tofu_override_cb;
-		ptls_openssl_init_verify_certificate( &s_tofu_verif, NULL );
-		s_tofu_verif.override_callback = &s_tofu_ctx.base;
-		picoquic_set_verify_certificate_callback( wtcl_array[0].quic,
-			&s_tofu_verif.super, tofu_free_fn );
+		s_tofu_ctx[slot].base.cb = tofu_override_cb;
+		ptls_openssl_init_verify_certificate( &s_tofu_verif[slot], NULL );
+		s_tofu_verif[slot].override_callback = &s_tofu_ctx[slot].base;
+		picoquic_set_verify_certificate_callback( client->quic,
+			&s_tofu_verif[slot].super, tofu_free_fn );
 	}
-	picoquic_set_default_datagram_priority( wtcl_array[0].quic, 1 );
+	picoquic_set_default_datagram_priority( client->quic, 1 );
 	/* Advertise datagram support.  Without this the local_parameters.max_datagram_frame_size
 	 * defaults to 0, and any received datagram triggers FRAME_FORMAT_ERROR (error 7) even
 	 * though picoquic_queue_datagram_frame only guards large datagrams on the send side. */
-	picoquic_set_default_tp_value( wtcl_array[0].quic, picoquic_tp_max_datagram_frame_size,
+	picoquic_set_default_tp_value( client->quic, picoquic_tp_max_datagram_frame_size,
 	                               WN_SNAP_DGRAM_MAX );
 	/* Loopback (integrated server): client and server are the same process.
 	 * An idle timeout would fire during long map loads (WAMR init, bot AI,
@@ -2023,9 +1993,9 @@ void WN_ClientConnect( const netadr_t *serverAddr,
 	 * large value.  Remote servers keep the 30-second timeout so dead
 	 * connections are detected promptly. */
 	if ( serverAddr->type == NA_LOOPBACK ) {
-		picoquic_set_default_idle_timeout( wtcl_array[0].quic, 3600000 );   /* 1 hour */
+		picoquic_set_default_idle_timeout( client->quic, 3600000 );   /* 1 hour */
 	} else {
-		picoquic_set_default_idle_timeout( wtcl_array[0].quic, 30000 );
+		picoquic_set_default_idle_timeout( client->quic, 30000 );
 	}
 
 	memset( &ss, 0, sizeof(ss) );
@@ -2044,12 +2014,12 @@ void WN_ClientConnect( const netadr_t *serverAddr,
 		v4->sin_port        = serverAddr->port;
 		ss_len = sizeof(struct sockaddr_in);
 		/* update stored addr so WN_ClientCallback route-checks pass */
-		wtcl_array[0].server_addr.type        = NA_IP;
-		wtcl_array[0].server_addr.ipv._4[0]   = 127;
-		wtcl_array[0].server_addr.ipv._4[1]   = 0;
-		wtcl_array[0].server_addr.ipv._4[2]   = 0;
-		wtcl_array[0].server_addr.ipv._4[3]   = 1;
-		wtcl_array[0].server_addr.port        = serverAddr->port;
+		client->server_addr.type        = NA_IP;
+		client->server_addr.ipv._4[0]   = 127;
+		client->server_addr.ipv._4[1]   = 0;
+		client->server_addr.ipv._4[2]   = 0;
+		client->server_addr.ipv._4[3]   = 1;
+		client->server_addr.port        = serverAddr->port;
 	}
 #if FEAT_IPV6
 	else if ( serverAddr->type == NA_IP6 ) {
@@ -2064,42 +2034,77 @@ void WN_ClientConnect( const netadr_t *serverAddr,
 	else {
 		COM_ERROR( LOG_CH(ch_network), "WN_ClientConnect: unsupported address type %d\n",
 			serverAddr->type );
-		picoquic_free( wtcl_array[0].quic );
-		wtcl_array[0].quic = NULL;
-		wtcl_array[0].connect_failed = qtrue;
-		wtcl_array[0].connect_error_kind = NET_CONNECT_ERROR_GENERIC;
-		Q_strncpyz( wtcl_array[0].connect_error,
+		picoquic_free( client->quic );
+		client->quic = NULL;
+		client->connect_failed = qtrue;
+		client->connect_error_kind = NET_CONNECT_ERROR_GENERIC;
+		Q_strncpyz( client->connect_error,
 		            va( "unsupported address type %d", serverAddr->type ),
-		            sizeof( wtcl_array[0].connect_error ) );
-		Q_SecureZeroMemory( wtcl_array[0].userinfo,
-			sizeof( wtcl_array[0].userinfo ) );
+		            sizeof( client->connect_error ) );
+		Q_SecureZeroMemory( client->userinfo,
+			sizeof( client->userinfo ) );
 		return;
 	}
 	(void)ss_len;
 
-	wtcl_array[0].cnx = picoquic_create_client_cnx(
-		wtcl_array[0].quic, (struct sockaddr *)&ss,
+	client->cnx = picoquic_create_client_cnx(
+		client->quic, (struct sockaddr *)&ss,
 		current_time, 0, NULL,
-		WN_ALPN, WN_ClientCallback, NULL );
+		WN_ALPN, WN_ClientCallback, client );
 
-	if ( !wtcl_array[0].cnx ) {
+	if ( !client->cnx ) {
 		/* picoquic_create_client_cnx already calls picoquic_start_client_cnx internally.
 		 * NULL here means TLS init failed (ALPN missing, crypto error, etc.). */
 		COM_ERROR( LOG_CH(ch_network), "WN_ClientConnect: picoquic_create_client_cnx failed\n" );
-		picoquic_free( wtcl_array[0].quic );
-		wtcl_array[0].quic = NULL;
-		wtcl_array[0].connect_failed = qtrue;
-		wtcl_array[0].connect_error_kind = NET_CONNECT_ERROR_GENERIC;
-		Q_strncpyz( wtcl_array[0].connect_error, "picoquic_create_client_cnx failed (TLS/crypto error)",
-		            sizeof( wtcl_array[0].connect_error ) );
-		Q_SecureZeroMemory( wtcl_array[0].userinfo,
-			sizeof( wtcl_array[0].userinfo ) );
+		picoquic_free( client->quic );
+		client->quic = NULL;
+		client->connect_failed = qtrue;
+		client->connect_error_kind = NET_CONNECT_ERROR_GENERIC;
+		Q_strncpyz( client->connect_error, "picoquic_create_client_cnx failed (TLS/crypto error)",
+		            sizeof( client->connect_error ) );
+		Q_SecureZeroMemory( client->userinfo,
+			sizeof( client->userinfo ) );
 		return;
 	}
 
-	wtcl_array[0].initialized = qtrue;
+	client->initialized = qtrue;
 	Com_Log( SEV_INFO, LOG_CH(ch_network), "QUIC client: connecting to %s...\n",
 		NET_AdrToStringwPort( serverAddr ) );
+}
+
+// Long headers carry the destination CID length after the version. Short
+// headers use the receiver's configured length. Ask picoquic for ownership
+// on each packet so that rotated IDs work without a separate routing table.
+// Address-only legacy sends are safe only if exactly one client matches.
+static wn_client_state_t *wired_quic_peer( const netadr_t *addr, const byte *packet, int len ) {
+	wn_client_state_t *owner = NULL;
+	for ( int i = 0; i < WN_MAX_LOCAL_CLIENTS; ++i ) {
+		wn_client_state_t *client = &wtcl_array[i];
+		if ( !client->initialized || !client->quic || !NET_CompareAdr( addr, &client->server_addr ) ) continue;
+		if ( packet ) {
+			if ( len < 1 ) return NULL;
+			int offset = (packet[0] & 0x80) ? 6 : 1;
+			if ( len < offset ) return NULL;
+			picoquic_connection_id_t cid = {0};
+			cid.id_len = offset == 6 ? packet[5] : picoquic_get_local_cid_length( client->quic );
+			if ( !cid.id_len || cid.id_len > sizeof(cid.id) || len - offset < cid.id_len ) continue;
+			memcpy( cid.id, packet + offset, cid.id_len );
+			if ( !picoquic_is_local_cid( client->quic, &cid ) ) continue;
+		}
+		if ( owner ) return NULL;
+		owner = client;
+	}
+	return owner;
+}
+
+conn_handle_t wired_quic_connect( int slot, const netadr_t *addr, const char *userinfo, int qport ) {
+	if ( (unsigned)slot >= WN_MAX_LOCAL_CLIENTS || wtcl_array[slot].initialized ) return CONN_INVALID;
+	wired_start_quic( slot, addr, userinfo, qport );
+	return wtcl_array[slot].initialized ? CONN_CLIENT_QUIC + slot : CONN_INVALID;
+}
+
+void WN_ClientConnect( const netadr_t *addr, const char *userinfo, int qport ) {
+	wired_quic_connect( 0, addr, userinfo, qport );
 }
 #endif
 
@@ -2122,27 +2127,35 @@ void WN_ClientClearError( void )
 	wtcl_array[0].connect_error_kind = NET_CONNECT_ERROR_NONE;
 }
 
-void WN_ClientFrame( void )
-{
-	if ( !wtcl_array[0].initialized || !wtcl_array[0].quic )
-		return;
-	WN_ClientFlushOutbound();
+void WN_ClientFrame( void ) {
+	for ( int i = 0; i < WN_MAX_LOCAL_CLIENTS; ++i )
+		if ( wtcl_array[i].initialized && wtcl_array[i].quic )
+			WN_ClientFlushOutbound( &wtcl_array[i] );
 }
 
-void WN_ClientDisconnect( void )
+void WN_ClientDisconnect( void ) {
+	wired_client_disconnect( &wtcl_array[0] );
+}
+
+qboolean wired_quic_live( int slot ) {
+	return (unsigned)slot < WN_MAX_LOCAL_CLIENTS && wtcl_array[slot].initialized &&
+		wtcl_array[slot].quic && !wtcl_array[slot].connect_failed;
+}
+
+static void wired_client_disconnect( wn_client_state_t *client )
 {
 #if defined(__EMSCRIPTEN__)
-	Q_SecureZeroMemory( &wtcl_array[0], sizeof( wtcl_array[0] ) );
+	Q_SecureZeroMemory( client, sizeof( *client ) );
 #else
 	picoquic_cnx_t  *cnx;
 	picoquic_quic_t *quic;
-	char connectError[sizeof( wtcl_array[0].connect_error )];
+	char connectError[sizeof( client->connect_error )];
 	netConnectErrorKind_t connectErrorKind;
 	qboolean connectFailed;
 
-	if ( !wtcl_array[0].initialized ) {
-		Q_SecureZeroMemory( wtcl_array[0].userinfo,
-			sizeof( wtcl_array[0].userinfo ) );
+	if ( !client->initialized ) {
+		Q_SecureZeroMemory( client->userinfo,
+			sizeof( client->userinfo ) );
 		return;
 	}
 
@@ -2151,24 +2164,24 @@ void WN_ClientDisconnect( void )
 	/* Zero state BEFORE calling into picoquic. picoquic_free triggers
 	 * picoquic_delete_cnx → picoquic_connection_disconnect → callback_close
 	 * → re-enters WN_ClientDisconnect. Without this guard the re-entrant
-	 * call sees wtcl_array[0].quic != NULL and calls picoquic_free a second time. */
-	cnx  = wtcl_array[0].cnx;
-	quic = wtcl_array[0].quic;
-	connectFailed = wtcl_array[0].connect_failed;
-	connectErrorKind = wtcl_array[0].connect_error_kind;
-	Q_strncpyz( connectError, wtcl_array[0].connect_error,
+	 * call sees client->quic != NULL and calls picoquic_free a second time. */
+	cnx  = client->cnx;
+	quic = client->quic;
+	connectFailed = client->connect_failed;
+	connectErrorKind = client->connect_error_kind;
+	Q_strncpyz( connectError, client->connect_error,
 		sizeof( connectError ) );
-	Q_SecureZeroMemory( &wtcl_array[0], sizeof( wtcl_array[0] ) );
+	Q_SecureZeroMemory( client, sizeof( *client ) );
 
 	if ( cnx )
 		picoquic_close( cnx, 0 );
 	if ( quic )
 		picoquic_free( quic );
 	if ( connectFailed ) {
-		wtcl_array[0].connect_failed = qtrue;
-		wtcl_array[0].connect_error_kind = connectErrorKind;
-		Q_strncpyz( wtcl_array[0].connect_error, connectError,
-			sizeof( wtcl_array[0].connect_error ) );
+		client->connect_failed = qtrue;
+		client->connect_error_kind = connectErrorKind;
+		Q_strncpyz( client->connect_error, connectError,
+			sizeof( client->connect_error ) );
 	}
 	Q_SecureZeroMemory( connectError, sizeof( connectError ) );
 #endif
@@ -2179,7 +2192,7 @@ qboolean WN_ClientIsConnecting( void )
 	return wtcl_array[0].initialized && wtcl_array[0].quic != NULL;
 }
 
-qboolean WN_ClientCheckPacket( const netadr_t *from, byte *buf, int len )
+qboolean WN_ClientCheckPacket( const netadr_t *from, const byte *buf, int len )
 {
 #if defined(__EMSCRIPTEN__)
 	(void)from; (void)buf; (void)len;
@@ -2189,8 +2202,8 @@ qboolean WN_ClientCheckPacket( const netadr_t *from, byte *buf, int len )
 	struct sockaddr_storage ss_from;
 	struct sockaddr_in      ss_to;
 
-	if ( !wtcl_array[0].initialized || !wtcl_array[0].quic )
-		return qfalse;
+	wn_client_state_t *client = wired_quic_peer( from, buf, len );
+	if ( !client ) return qfalse;
 	if ( len <= 0 || len > WN_PACKET_BUF_SIZE )
 		return qfalse;
 
@@ -2220,15 +2233,15 @@ qboolean WN_ClientCheckPacket( const netadr_t *from, byte *buf, int len )
 	ss_to.sin_port        = from->port;
 
 	current_time = picoquic_current_time();
-	memcpy( wtcl_array[0].recv_buf, buf, len );
+	memcpy( client->recv_buf, buf, len );
 
 	picoquic_incoming_packet(
-		wtcl_array[0].quic, wtcl_array[0].recv_buf, (size_t)len,
+		client->quic, client->recv_buf, (size_t)len,
 		(struct sockaddr *)&ss_from,
 		(struct sockaddr *)&ss_to,
 		0, 0, current_time );
 
-	WN_ClientFlushOutbound();
+	WN_ClientFlushOutbound( client );
 	return qtrue;
 #endif
 }
@@ -2238,24 +2251,14 @@ void WN_ClientSendPacket( const netadr_t *to, const void *data, int length )
 #if defined(__EMSCRIPTEN__)
 	(void)to; (void)data; (void)length;
 #else
-	if ( !wtcl_array[0].initialized || !wtcl_array[0].cnx ) {
-		Com_Log( SEV_DEBUG, LOG_CH(ch_network), "WN_ClientSendPacket: no client connection\n" );
-		return;
-	}
-	{
-		/* Verify destination matches our server (type-agnostic IP compare) */
-		const netadr_t *a     = &wtcl_array[0].server_addr;
-		qboolean        match = qfalse;
-		if ( NET_IS_IPV6( a->type ) && NET_IS_IPV6( to->type ) )
-			match = ( memcmp( a->ipv._6, to->ipv._6, 16 ) == 0 );
-		else if ( !NET_IS_IPV6( a->type ) && !NET_IS_IPV6( to->type ) )
-			match = ( memcmp( a->ipv._4, to->ipv._4, 4 ) == 0 );
-		if ( !match ) {
-			Com_Log( SEV_DEBUG, LOG_CH(ch_network), "WN_ClientSendPacket: address mismatch\n" );
-			return;
-		}
-	}
-	picoquic_queue_datagram_frame( wtcl_array[0].cnx, (size_t)length, (const uint8_t *)data );
+	netadr_t addr = *to;
+	if ( addr.type == NA_QUIC ) addr.type = NA_IP;
+#if FEAT_IPV6
+	if ( addr.type == NA_QUIC6 ) addr.type = NA_IP6;
+#endif
+	wn_client_state_t *client = wired_quic_peer( &addr, NULL, 0 );
+	if ( !client || !client->cnx ) return;
+	picoquic_queue_datagram_frame( client->cnx, (size_t)length, (const uint8_t *)data );
 #endif
 }
 
@@ -2340,7 +2343,7 @@ static void wn_drop_client( conn_handle_t conn, const char *reason )
 
 static conn_handle_t wn_connect( const char *address, int port, const char *userinfo )
 {
-#if !defined(HEADLESS)
+#if !defined(HEADLESS) && !defined(__EMSCRIPTEN__)
 	netadr_t adr;
 	/* "loopback" is returned by NET_AdrToString for NA_LOOPBACK addresses.
 	 * Pass it through as-is so WN_ClientConnect handles the 127.0.0.1 mapping. */
@@ -2351,8 +2354,7 @@ static conn_handle_t wn_connect( const char *address, int port, const char *user
 		return CONN_INVALID;
 	}
 	adr.port = BigShort( (short)port );
-	WN_ClientConnect( &adr, userinfo, 0 );
-	return CONN_CLIENT_HANDLE;
+	return wired_quic_connect( 0, &adr, userinfo, 0 );
 #else
 	(void)address; (void)port; (void)userinfo;
 	return CONN_INVALID;
@@ -2362,10 +2364,14 @@ static conn_handle_t wn_connect( const char *address, int port, const char *user
 static void wn_disconnect( conn_handle_t conn, const char *reason )
 {
 #if !defined(HEADLESS)
-	if ( conn == CONN_CLIENT_HANDLE ) {
-		Com_Log( SEV_INFO, LOG_CH(ch_network), "*** wn_disconnect: CONN_CLIENT_HANDLE reason=%s ***\n",
+	if ( wired_quic_handle( conn ) ) {
+		Com_Log( SEV_INFO, LOG_CH(ch_network), "*** wn_disconnect: CONN_CLIENT_QUIC reason=%s ***\n",
 			reason ? reason : "NULL" );
-		WN_ClientDisconnect();
+		wn_client_state_t *client = wn_get_client_state( conn );
+		// Give the final reliable disconnect command a chance to leave
+		// before the connection and its send queue are destroyed.
+		if ( client->quic && !client->pending_disconnect ) WN_ClientFlushOutbound( client );
+		wired_client_disconnect( client );
 		return;
 	}
 #endif
@@ -2459,15 +2465,6 @@ qboolean WN_ServerRecvUsercmd( conn_handle_t *conn_out,
  * returned handle is decoded back to clientApps[slot] by WN_AppSlotForConn in
  * CL_CheckSnapshotDatagrams (cl_parse.c), so each client's snapshots route to its
  * own clientApp_t.
- *
- * Slot 0 (the integrated host) returns the historical client handle
- * CONN_CLIENT_HANDLE (9), not WN_APP_CONN_BASE+0 — keeping the host's recv routing
- * unchanged and reserving the WN_APP_CONN_BASE range for additional in-process
- * clients (slot i>0 returns WN_APP_CONN_BASE+i).
- *
- * Only slot 0 is initialized today; slots 1..3 are BSS-zero (initialized==qfalse,
- * head==tail==0) and are skipped, so the loop finds slot 0 and returns 9 with the
- * same pop logic as a single-client drain.
  */
 static qboolean wn_recv_unreliable( conn_handle_t *conn_out, byte *buf, int *len_out )
 {
@@ -2480,8 +2477,7 @@ static qboolean wn_recv_unreliable( conn_handle_t *conn_out, byte *buf, int *len
 			continue;
 		pkt = &c->recv_queue[c->recv_tail];
 		if ( pkt->len <= *len_out ) {
-			*conn_out = ( slot == 0 ) ? (conn_handle_t)CONN_CLIENT_HANDLE
-			                          : (conn_handle_t)( WN_APP_CONN_BASE + slot );
+			*conn_out = ( c->quic ? CONN_CLIENT_QUIC : WN_APP_CONN_BASE ) + slot;
 			*len_out  = pkt->len;
 			memcpy( buf, pkt->data, pkt->len );
 			c->recv_tail = ( c->recv_tail + 1 ) % WN_GAME_QUEUE_SIZE;
@@ -2510,7 +2506,7 @@ static qboolean wn_send_reliable( conn_handle_t conn, int channel,
 	int ret;
 	if ( !cnx || !data || len <= 0 )
 		return qfalse;
-	sending_from_client = ( conn == CONN_CLIENT_HANDLE ) ? qtrue : qfalse;
+	sending_from_client = ( wired_quic_handle( conn ) ) ? qtrue : qfalse;
 	stream_id = wn_resolve_reliable_send_stream( cnx, channel, sending_from_client );
 	if ( stream_id == UINT64_MAX ) {
 		COM_WARN( LOG_CH(ch_network), "QUIC: invalid reliable channel %d for conn %llu\n",
@@ -2637,8 +2633,9 @@ static qboolean wn_recv_reliable( conn_handle_t *conn_out, int *channel_out,
 	 * returns allocation identity. This vtable slot is client-only so it cannot
 	 * discard that identity or cross-route cli->srv traffic in a listen server. */
 #if !defined(HEADLESS)
-	if ( WN_ClientRecvReliable( 0, channel_out, buf, len_out ) ) {
-		if ( conn_out ) *conn_out = CONN_CLIENT_HANDLE;
+	for ( int slot = 0; slot < WN_MAX_LOCAL_CLIENTS; ++slot ) {
+		if ( !wtcl_array[slot].quic || !WN_ClientRecvReliable( slot, channel_out, buf, len_out ) ) continue;
+		if ( conn_out ) *conn_out = CONN_CLIENT_QUIC + slot;
 		return qtrue;
 	}
 #endif
@@ -2680,8 +2677,8 @@ static int wn_get_bandwidth( conn_handle_t conn )
 static void wn_get_address_string( conn_handle_t conn, char *buf, int buflen )
 {
 #if !defined(HEADLESS)
-	if ( conn == CONN_CLIENT_HANDLE ) {
-		Q_strncpyz( buf, NET_AdrToStringwPort( &wtcl_array[0].server_addr ), buflen );
+	if ( wired_quic_handle( conn ) ) {
+		Q_strncpyz( buf, NET_AdrToStringwPort( &wn_get_client_state( conn )->server_addr ), buflen );
 		return;
 	}
 #endif

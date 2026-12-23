@@ -536,11 +536,23 @@ void Cmd_ForEachName( void (*callback)( const char *cmd_name, void *userdata ), 
 
 // help system (help/man/searchhelp + con_drawHelp panel)
 void Help_Init( void );
+qboolean wired_help_line( const char *line, const char *token, char *out, int size );
+int wired_help_token( const char *line, int cursor, char *out, int size );
 qboolean Help_LookupText( const char *token, char *out, int outSize );
 qboolean Help_IsKnownCvar( const char *token );
 qboolean Help_IsKnownCommand( const char *token );
 
 typedef void (*completionFunc_t)( const char *args, int argNum );
+
+typedef struct wired_cmd_binding_s {
+	const char *help;
+	void (*release)( struct wired_cmd_binding_s *binding );
+} wired_cmd_binding_t;
+
+wired_cmd_binding_t *wired_cmd_binding( const char *name );
+void wired_cmd_publish( const char *name, xcommand_t fn, completionFunc_t complete, wired_cmd_binding_t *binding );
+unsigned wired_command_revision( void );
+void wired_commands_changed( void );
 
 // don't allow VMs to remove system commands
 void	Cmd_RemoveCommandSafe( const char *cmd_name );
@@ -1071,6 +1083,11 @@ void FS_VM_CloseFile( fileHandle_t f, handleOwner_t owner );
 void FS_VM_CloseFiles( handleOwner_t owner, int appSlot );
 
 const char *FS_GetCurrentGameDir( void );
+#if defined(HEADLESS) || defined(__EMSCRIPTEN__)
+static ID_INLINE qboolean wired_system_only( void ) { return qfalse; }
+#else
+qboolean wired_system_only( void );
+#endif
 
 const char *FS_GetHomePath( void );
 
@@ -1141,8 +1158,8 @@ typedef struct {
 	int		widthInChars;
 	char	buffer[MAX_EDIT_LINE];
 	/* cycling auto-completion (con_completionStyle 1) */
-	int		acOffset;	/* buffer offset at which the current cycle began, 0 = no active cycle */
-	int		acLength;	/* length of the most recently inserted match (for future use) */
+	int		acOffset;	/* offset may be zero for a bare command. acLength marks an active cycle. */
+	int		acLength;	/* length of the active completion, zero when inactive */
 	int		acMatchIndex;	/* current match index used by cycling tab */
 	/* Text selection: selActive=false means no selection.
 	 * When active, selection spans [min(selAnchor,cursor), max(selAnchor,cursor)]. */
@@ -1151,6 +1168,7 @@ typedef struct {
 } field_t;
 
 void Field_Clear( field_t *edit );
+void wired_console_complete( field_t *field );
 void Field_AutoComplete( field_t *edit );
 void Field_ResetCompletionCycle( field_t *edit );
 void Field_CompleteKeyname( void );
@@ -1508,6 +1526,7 @@ void wired_client_trace_flush( void );
 qboolean wired_perf_tracing( void );
 int wired_client_frame_start( int intervalUs, int periodUs );
 #ifdef __APPLE__
+int wired_client_rate_period( void );
 int wired_client_slot_budget( void );
 qboolean wired_client_slot_busy( void );
 #endif
@@ -1582,6 +1601,7 @@ void S_ClearSoundBuffer( void );
 // call before filesystem access
 
 struct clientApp_s *CL_ActiveApp( void );
+int CL_ActiveCgameInstance( void );
 void CL_SystemInfoChanged( struct clientApp_s *app, qboolean onlyGame );
 qboolean wired_has_client_peers( void );
 qboolean CL_GameSwitch( struct clientApp_s *app );
@@ -1591,10 +1611,11 @@ qboolean CL_GameSwitch( struct clientApp_s *app );
 // recoverable error); CL_FrameAppAbort returns that app's per-frame setjmp recovery
 // point as a (jmp_buf *) so qcommon (log.c) can Q_longjmp into it without seeing
 // the clientApp_t layout (jmp_buf is a standard type; the field deref happens
-// client-tier). Platform-specific casts live inside the Q_setjmp/Q_longjmp macros. At N=1 both resolve to
-// clientApps[0]; in HEADLESS neither is referenced (the global abortframe is kept).
+// client-tier). Platform-specific casts live inside the Q_setjmp/Q_longjmp macros.
+// HEADLESS keeps the global abortframe.
 struct clientApp_s *CL_FrameApp( void );
 jmp_buf *CL_FrameAppAbort( void );
+qboolean wired_local_recovery( void );
 // Is the faulting-app per-frame recovery point currently armed? Outside the armed
 // window (startup cbuf '+map'/'+demo' that runs in Com_Frame before the per-app
 // setjmp, Com_EventLoop, init) the per-app jmp_buf is zero-initialized and longjmp
@@ -1686,6 +1707,7 @@ char	*Sys_ConsoleInput( void );
 
 void	NORETURN FORMAT_PRINTF(1, 2) QDECL Sys_Error( const char *error, ... );
 void	NORETURN Sys_Quit( void );
+char *wired_clipboard_text( qboolean multiline );
 char	*Sys_GetClipboardData( void );	// note that this isn't journaled...
 void	Sys_SetClipboardData( const char *text );
 void	Sys_SetClipboardBitmap( const byte *bitmap, int length );

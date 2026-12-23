@@ -31,7 +31,7 @@ qboolean world_viewport_policy_isActive( void )
 	 * The per-itemDef provider lookup still happens at the walk handler; a
 	 * missing provider there emits the red placeholder rect (elements/viewport.c)
 	 * rather than skipping the walk. */
-	return CL_AnyViewportAppRenderable();
+	return wired_canvas_surfaces( NULL ) || CL_AnyViewportAppRenderable();
 }
 
 #endif /* FEAT_WIRED_UI */

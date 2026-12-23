@@ -1109,7 +1109,7 @@ void SV_Init( void )
 	memset( svs.rconSessions, 0, sizeof( svs.rconSessions ) );
 	UserVM_Init();
 	SV_RconLua_Init();
-	SV_Lua_Init();
+	if ( !wired_system_only() ) SV_Lua_Init();
 
 	WN_Init();
 	WN_RegisterCommands();

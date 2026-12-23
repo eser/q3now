@@ -3303,7 +3303,12 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 	 * Clay emit pass must do the same, otherwise a cvar-hidden item still
 	 * emits its rect (and, for a viewport item, still invokes its provider).
 	 * Culling here keeps the rect and any provider dormant when hidden. */
-	if ( !WiredUI_ItemVisibleByCvarRules( item ) ) return;
+	// A local camera split is subordinate to the application layout.
+	// Keep the user's setting for when the other surface goes away.
+	if ( panel->layer == WUI_LAYER_WORLD_VIEWPORT && item->type == ITEM_TYPE_VIEWPORT &&
+			!Q_stricmp( item->cvarTest, "cl_splitScreen" ) && wired_canvas_surfaces( NULL ) ) {
+		if ( Q_stricmpn( item->viewportId, "apps:", 5 ) ) return;
+	} else if ( !WiredUI_ItemVisibleByCvarRules( item ) ) return;
 
 	/* visible="lua:..." per-frame evaluation. The Lua
 	 * chunk is compiled at parse time; failure here treats the item as
@@ -5493,6 +5498,14 @@ static void wui_clay_scissor_pop( void )
 	re.SetClipRegion( region );
 }
 
+void wired_clipped_script( wired_app_token_t owner, int x, int y, int width, int height ) {
+	Clay_BoundingBox bounds = { x, y, width, height };
+	if ( wui_scissor_depth >= WUI_COMPOSITOR_SCISSOR_DEPTH ) return;
+	wui_clay_scissor_push( &bounds );
+	wired_render_script( owner, x, y, width, height );
+	wui_clay_scissor_pop();
+}
+
 #ifdef _DEBUG
 /* scripted Clay render-command-array → JSON dump for
  * structural diff against Chrome DOM extraction. Tree shape mirrors DOM
@@ -6380,7 +6393,7 @@ static qboolean wui_clay_dropdown_drawn = qfalse;
  * than deciding it, and so the background family's preset lookup has one home. */
 static void wui_clay_resolve_layer_states( void )
 {
-	const wiredMenuDef_t *top = WiredUI_GetActiveMenu();
+	const wiredMenuDef_t *top = wired_shell_active() ? WiredUI_FindMenu( "wired_shell" ) : WiredUI_GetActiveMenu();
 	wuiBgLayerState_t     bg;
 	qboolean              isLoading;
 	int                   L;
@@ -6419,6 +6432,16 @@ static void wui_clay_resolve_layer_states( void )
 	/* The rest keep their own predicates; recording the answer here gives
 	 * every layer a uniform queryable state and a clock. */
 	for ( L = 0; L < WUI_LAYER_COUNT; L++ ) {
+		// Keep servicing the world beneath an opaque surface. The shell owns
+		// the console, while the game's HUD and popup queue stay hidden.
+		if ( (wired_shell_active() || wired_canvas_active() ||
+				(clientActiveApp->state == CA_DISCONNECTED && wired_input_app()->state == CA_ACTIVE)) &&
+				L != WUI_LAYER_WORLD_VIEWPORT &&
+				L != WUI_LAYER_CONSOLE ) {
+			qboolean visible = wired_shell_active() && L == WUI_LAYER_MENU;
+			WiredUI_LayerStateSet( (wuiLayer_t)L, visible, !visible );
+			continue;
+		}
 		if ( L == WUI_LAYER_BG_DARK || L == WUI_LAYER_BG_ANIMATED
 		  || L == WUI_LAYER_BG_ATTRACT ) continue;
 		WiredUI_LayerStateSet( (wuiLayer_t) L, wui_layer_active( (wuiLayer_t) L ), qfalse );
@@ -6432,6 +6455,7 @@ static void wui_clay_resolve_layer_states( void )
  * too, and the cursor vanished behind any open dropdown. */
 static void wui_clay_dispatch_multidropdown( void )
 	{
+		if ( wired_shell_active() || wired_canvas_active() ) return;
 		Clay_RenderCommandArray ddCmds;
 		int                     j;
 		Clay_Vector2            ddPointer;
@@ -6535,7 +6559,7 @@ void WiredUI_CompositorEmitFrame( void )
 			 * stack. */
 
 			if ( L == WUI_LAYER_MENU ) {
-				m = WiredUI_GetActiveMenu();
+				m = wired_shell_active() ? WiredUI_FindMenu( "wired_shell" ) : WiredUI_GetActiveMenu();
 				if ( m && m->visible
 				  && wui_visible_panel_count < WIRED_MAX_MENUS ) {
 					wui_visible_panels[ wui_visible_panel_count++ ] = m;

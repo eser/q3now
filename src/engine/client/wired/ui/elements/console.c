@@ -7,7 +7,7 @@
  *
  * V-20 (2026-05-25): relocated from src/engine/client/wired/ui/panels/console.c.
  * Dispatched by the compositor's WUI_LAYER_CONSOLE walk via the
- * `type console_view` itemDef in modfiles/ui/console_panel.wui. Data model
+ * `type console_view` itemDef in resources/ui/console_panel.wui. Data model
  * (ring buffer, search/mark state, Con_PrintSeverity) lives in
  * src/engine/qcommon/wired/core/console/con_buffer.c (WCE-tier, presentation-
  * agnostic, joins the headless build).
@@ -477,9 +477,9 @@ static float Con_NativeToVirtualY( float nativeY ) {
 
 /* ── Input prompt ───────────────────────────────────────────────────── */
 
-static void Con_DrawInput( void ) {
+static int Con_DrawInput( void ) {
 	if ( clientActiveApp->state != CA_DISCONNECTED && !(Key_GetCatcher( ) & KEYCATCH_CONSOLE ) ) {
-		return;
+		return 1;
 	}
 
 	int lineWidth = Con_GetLineWidth();
@@ -529,77 +529,65 @@ static void Con_DrawInput( void ) {
 			}
 
 			re.SetColor( NULL );
-			return;
+			return 1;
 		}
 	}
 
 	{
 		float vxa = Con_NativeToVirtualX( s_conUI.xadjust );
-		Text_DrawChar( ']', vxa + 1 * vcw, vy, FONT_MONO, con_textPointSize, s_conUI.color );
-
-		Field_Draw( &g_consoleField, s_conUI.xadjust + 2 * cw, y,
-			cls.glconfig.vidWidth - 3 * smallchar_width, qtrue, qtrue );
-
-		{
-			const char *buf = g_consoleField.buffer;
-			int start = 0;
-			int end = 0;
-			char token[128];
-			qboolean knownCvar = qfalse;
-			qboolean knownCmd  = qfalse;
-			const float *highlightColor = NULL;
-			char helpText[MAX_STRING_CHARS];
-
-			if ( buf[start] == '/' || buf[start] == '\\' )
-				start++;
-
-			while ( buf[start] == ' ' || buf[start] == '\t' )
-				start++;
-
-			end = start;
-			while ( buf[end] != '\0' && buf[end] != ' ' && buf[end] != '\t' )
-				end++;
-
-			int tokLen = end - start;
-
-			if ( tokLen > 0 && tokLen < (int)sizeof( token ) ) {
-				for ( int k = 0; k < tokLen; k++ )
-					token[k] = buf[start + k];
-				token[tokLen] = '\0';
-
-				knownCvar = Help_IsKnownCvar( token );
-				if ( !knownCvar )
-					knownCmd = Help_IsKnownCommand( token );
-
-				if ( knownCvar )
-					highlightColor = con_cvarColor;
-				else if ( knownCmd )
-					highlightColor = con_cmdColor;
-
-				int tokenStartCharOffset = start - g_consoleField.scroll;
-				if ( tokenStartCharOffset >= 0 && highlightColor != NULL ) {
-					float tx = s_conUI.xadjust + (2 + tokenStartCharOffset) * cw;
-					float tw = tokLen * cw;
-					float ty = y + (int)con_textPointSize - 2;
-					re.SetColor( highlightColor );
-					re.DrawStretchPic( tx, ty, tw, 2, 0, 0, 1, 1, cls.whiteShader );
-					re.SetColor( NULL );
-				}
-			}
-
-			if ( tokLen > 0 && Help_LookupText( token, helpText, sizeof( helpText ) ) ) {
-				float hy  = (float)( y + (int)con_lineAdvance + 2 );
-				float hvy = Con_NativeToVirtualY( hy );
-				int hLen  = (int)strlen( helpText );
-				if ( hLen > lineWidth - 2 )
-					hLen = lineWidth - 2;
-				for ( int hi = 0; hi < hLen; hi++ ) {
-					Text_DrawChar( helpText[hi],
-						vxa + (1 + hi) * vcw, hvy,
-						FONT_MONO, con_textPointSize, con_textColor );
-				}
+		// Keep one length-prefixed history entry, but draw a viewport of
+		// physical lines around the cursor with selection clipped per row.
+		const field_t *input = &g_consoleField;
+		const char *source = input->buffer;
+		int active = 0, total = 1;
+		for ( int i = 0; source[i]; ++i ) {
+			if ( source[i] == '\n' ) {
+				total++;
+				if ( i < input->cursor ) active++;
 			}
 		}
+		int capacity = MAX( 1, MIN( 8, s_conUI.vislines / MAX( 1, (int)con_lineAdvance ) - 4 ) );
+		int rows = MIN( total, capacity );
+		int first = MIN( total - rows, MAX( 0, active - rows + 1 ) );
+		const char *line = source;
+		for ( int i = 0; i < first + rows; ++i ) {
+			int len = strcspn( line, "\n" );
+			if ( i >= first ) {
+				int offset = line - source;
+				field_t view = *input;
+				memcpy( view.buffer, line, len );
+				view.buffer[len] = 0;
+				for ( int t = 0; t < len; ++t ) if ( view.buffer[t] == '\t' ) view.buffer[t] = ' ';
+				view.cursor = MAX( 0, MIN( len, input->cursor - offset ) );
+				view.selAnchor = MAX( 0, MIN( len, input->selAnchor - offset ) );
+				view.scroll = i == active ? MAX( 0, view.cursor - view.widthInChars + 2 ) : 0;
+				int rowY = y - (first + rows - 1 - i) * (int)con_lineAdvance;
+				Text_DrawChar( i ? '>' : ']', vxa + vcw, Con_NativeToVirtualY( rowY ),
+					FONT_MONO, con_textPointSize, s_conUI.color );
+				Field_Draw( &view, s_conUI.xadjust + 2 * cw, rowY,
+					cls.glconfig.vidWidth - 3 * smallchar_width, i == active, qtrue );
+				if ( i == active ) {
+					char token[128], help[MAX_STRING_CHARS];
+					int start = wired_help_token( view.buffer, view.cursor, token, sizeof(token) );
+					const float *color = Help_IsKnownCvar( token ) ? con_cvarColor :
+						Help_IsKnownCommand( token ) ? con_cmdColor : NULL;
+					if ( color && start >= view.scroll ) {
+						float tx = s_conUI.xadjust + (2 + start - view.scroll) * cw;
+						re.SetColor( color );
+						re.DrawStretchPic( tx, rowY + (int)con_textPointSize - 2, strlen(token)*cw,
+							2, 0, 0, 1, 1, cls.whiteShader );
+						re.SetColor( NULL );
+					}
+					if ( wired_help_line( view.buffer, token, help, sizeof(help) ) ) {
+						float hy = Con_NativeToVirtualY( y + (int)con_lineAdvance + 2 );
+						for ( int h = 0; help[h] && h < lineWidth - 2; ++h )
+							Text_DrawChar( help[h], vxa + (1+h)*vcw, hy, FONT_MONO, con_textPointSize, con_textColor );
+					}
+				}
+			}
+			line += len + (line[len] == '\n');
+		}
+		return rows;
 	}
 }
 
@@ -818,7 +806,10 @@ static void Con_DrawSolidConsole( float frac ) {
 	}
 
 	s_conUI.vislines = lines;
-	int rows = lines / smallchar_width - 1;
+	// Reserve the prompt and status before scrollback can exhaust the
+	// renderer's UI primitive budget on large displays.
+	int inputRows = Con_DrawInput();
+	Con_DrawStatus();
 
 	const short *buffer     = Con_GetBuffer();
 	int          lineWidth  = Con_GetLineWidth();
@@ -832,7 +823,7 @@ static void Con_DrawSolidConsole( float frac ) {
 	if ( !buffer || lineWidth <= 0 || totalLines <= 0 )
 		return;
 
-	int y   = lines - ((int)con_lineAdvance * 4);
+	int y   = lines - ((int)con_lineAdvance * (3 + inputRows));
 	int row = display;
 
 	{
@@ -850,7 +841,7 @@ static void Con_DrawSolidConsole( float frac ) {
 		}
 
 
-		for ( int i = 0; i < rows; i++, y -= (int)con_lineAdvance, row-- )
+		for ( ; y > -(int)con_lineAdvance; y -= (int)con_lineAdvance, row-- )
 		{
 			if ( row < 0 )
 				break;
@@ -953,9 +944,6 @@ static void Con_DrawSolidConsole( float frac ) {
 		}
 	}
 #endif
-
-	Con_DrawInput();
-	Con_DrawStatus();
 
 	re.SetColor( NULL );
 }

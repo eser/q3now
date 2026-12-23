@@ -7175,6 +7175,28 @@ static void FS_DeduplicateArchives( void )
 #endif /* FEAT_FS_PRECEDENCE */
 
 
+#define WIRED_SYSTEM_DIR "system"
+
+#if !defined(HEADLESS) && !defined(__EMSCRIPTEN__)
+// Select the distribution before mounting any home or mod content. Keep
+// that decision across restarts, including when cvars have been registered.
+static qboolean fs_systemOnly;
+
+qboolean wired_system_only( void ) {
+	return fs_systemOnly;
+}
+
+static qboolean wired_system_installed( void ) {
+	if ( fs_skipExecDefaults || Cvar_VariableString( "fs_basegame" )[0] ||
+			Cvar_VariableString( "fs_game" )[0] ) return qfalse;
+	FILE *archive = Sys_FOpen( FS_BuildOSPath( FS_GetInstallResourcePath(),
+		WIRED_SYSTEM_DIR, "pax01.sw3z" ), "rb" );
+	if ( !archive ) return qfalse;
+	fclose( archive );
+	return qtrue;
+}
+#endif
+
 /*
 ================
 FS_Startup
@@ -7199,7 +7221,13 @@ static void FS_Startup( void ) {
 	{
 		static const cvarDesc_t d = CVAR_STRING( "fs_basegame", BASEGAME, CVAR_INIT | CVAR_PROTECTED,
 			"Write-protected CVAR specifying the path to the base game folder." );
-		fs_basegame = Cvar_Register( &d );
+		// Renderer modules use fs_basegame as the cache directory as well.
+		static const cvarDesc_t systemRoot = CVAR_STRING( "fs_basegame", WIRED_SYSTEM_DIR,
+			CVAR_INIT | CVAR_PROTECTED, "Wired system resource and cache directory." );
+#if !defined(HEADLESS) && !defined(__EMSCRIPTEN__)
+		if ( !fs_basegame ) fs_systemOnly = wired_system_installed();
+#endif
+		fs_basegame = Cvar_Register( wired_system_only() ? &systemRoot : &d );
 	}
 
 	if ( fs_basegame->string[0] == '\0' )
@@ -7224,7 +7252,7 @@ static void FS_Startup( void ) {
 	fs_homepath = Cvar_Get( "fs_homepath", homePath, CVAR_INIT | CVAR_PROTECTED | CVAR_PRIVATE );
 	Cvar_SetDescription( fs_homepath, "Directory to store user configuration and downloaded files." );
 
-	fs_gamedirvar = Cvar_Get( "fs_game", "", CVAR_INIT | CVAR_SYSTEMINFO );
+	fs_gamedirvar = Cvar_Get( "fs_game", "", wired_system_only() ? CVAR_ROM : CVAR_INIT | CVAR_SYSTEMINFO );
 	Cvar_CheckRange( fs_gamedirvar, NULL, NULL, CV_FSPATH );
 	Cvar_SetDescription( fs_gamedirvar, "Specify an alternate mod directory and run the game with this mod." );
 
@@ -7263,7 +7291,7 @@ static void FS_Startup( void ) {
 	}
 
 	// check for additional game folder for mods
-	if ( fs_gamedirvar->string[0] != '\0' && !FS_IsBaseGame( fs_gamedirvar->string ) ) {
+	if ( !wired_system_only() && fs_gamedirvar->string[0] && !FS_IsBaseGame( fs_gamedirvar->string ) ) {
 		if ( fs_installpath->string[0] != '\0' ) {
 			FS_AddGameDirectory( FS_GetInstallResourcePath(), fs_gamedirvar->string );
 		}
@@ -7326,7 +7354,7 @@ static void FS_Startup( void ) {
 		}
 		if ( !hasSW3Z )
 #endif
-		if ( FS_IsBaseGame( BASEGAME ) ) {
+		if ( !wired_system_only() && FS_IsBaseGame( BASEGAME ) ) {
 			FS_CheckIdPaks();
 		}
 #if FEAT_SW3Z

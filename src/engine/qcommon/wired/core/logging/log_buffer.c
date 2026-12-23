@@ -113,6 +113,22 @@ static void Ring_Free( log_buffer_t *ring )
 }
 
 // -------------------------------------------------------------------------
+// Retire only after any in-progress dump has copied this ring. The engine
+// joins its workers before destroying the registry at shutdown.
+// -------------------------------------------------------------------------
+
+void wired_log_release_thread( void )
+{
+    log_buffer_t *ring = tls_ring;
+    if ( !ring || !s_initialized ) return;
+    tls_ring = NULL;
+    Sys_MutexLock( &s_registry_mutex );
+    Registry_Remove( ring );
+    Sys_MutexUnlock( &s_registry_mutex );
+    Ring_Free( ring );
+}
+
+// -------------------------------------------------------------------------
 // Lazy per-thread ring init
 // -------------------------------------------------------------------------
 

@@ -1335,7 +1335,18 @@ void HandleEvents( void )
 						case SDL_BUTTON_X2:     b = K_MOUSE5;     break;
 						default:                b = K_AUX1 + ( e.button.button - SDL_BUTTON_X2 + 1 ) % 16; break;
 					}
-					Com_QueueEvent( in_eventTime, SE_KEY, b,
+					int64_t buttonTime = in_eventTime;
+#if defined(__APPLE__) && FEAT_WIRED_UI
+					// Preserve the original event time through the regular SDL path
+					// as well as the cooperative viewport pump.
+					if ( b == K_MOUSE1 && e.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+							e.button.timestamp && wired_canvas_active() ) {
+						Uint64 now = SDL_GetTicksNS();
+						if ( now >= e.button.timestamp && now-e.button.timestamp < 1000000000ULL )
+							buttonTime = Sys_NanoTime() - (int64_t)(now-e.button.timestamp);
+					}
+#endif
+					Com_QueueEvent( buttonTime, SE_KEY, b,
 						( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN ? qtrue : qfalse ), 0, NULL );
 				}
 				break;
@@ -1636,6 +1647,18 @@ void IN_Init( void )
 			"  1 - enabled (relative-mouse mode)", 0, 1 );
 		in_mouse = Cvar_Register( &d );
 	}
+#if defined(__APPLE__) && FEAT_WIRED_UI
+	{
+		static const cvarDesc_t d = CVAR_BOOL( "in_tapToClick", "0", CVAR_ARCHIVE,
+			"Recognize short trackpad taps as primary presses on a focused split canvas." );
+		Cvar_Register( &d );
+	}
+	{
+		static const cvarDesc_t d = CVAR_BOOL( "in_pressureClick", "0", CVAR_ARCHIVE,
+			"Use a single-finger Force Touch stage-one press before mouseDown on a focused split canvas." );
+		Cvar_Register( &d );
+	}
+#endif
 
 #ifdef USE_JOYSTICK
 	Cvar_RegisterTable( joystickDescs, ARRAY_LEN( joystickDescs ), joystickHandles );

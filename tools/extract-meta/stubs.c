@@ -113,6 +113,7 @@ void WiredCore_Shutdown    ( void ) { /* unreached */ }
 void WiredScript_PostInit  ( void ) { /* unreached */ }
 // Lua globals/members enumeration (scripting layer excluded). No Lua state in
 // the tool, so the callback is never invoked.
+qboolean wired_focused_export( const char *name ) { (void)name; return qfalse; }
 void WiredScript_EnumerateGlobalsAndMembers(
 		void (*callback)( const char *name, int type, void *ctx ), void *ctx ) {
 	(void)callback; (void)ctx; /* unreached — no Lua in tool */

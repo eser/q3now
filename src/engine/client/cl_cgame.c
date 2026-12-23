@@ -39,6 +39,9 @@ extern	botlib_export_t	*botlib_export;
 static struct {
 	int      x, y, w, h;
 	qboolean active;
+#if defined(__APPLE__) && FEAT_WIRED_UI
+	qboolean serviceCanvas;
+#endif
 } s_viewportClip;
 
 /*
@@ -51,12 +54,9 @@ not the input-focused app's — otherwise a non-focused app's cgame would touch
 the focused app's data. The executing VM is VM_ActiveNativeVM() (set around the
 vmMain call on both backends); its slot index maps to clientApps[].
 
-Single-app: the only cgame VM is clientApps[0].cgvm, slot 0, so this returns
-&clientApps[0] == clientActiveApp — identical to reading clientActiveApp directly.
-
 A cgame syscall reached with no executing VM is a control-flow invariant
 violation (every handler is entered via VM_Call, which sets the token); fail
-loudly rather than silently serving slot 0.
+loudly to avoid serving the wrong connection.
 ====================
 */
 static clientApp_t *wired_staging;
@@ -78,7 +78,7 @@ static clientApp_t *CL_AppForActiveCgame( void ) {
 	}
 	slot = VM_CgameInstance( vm );
 	if ( slot < 0 || slot >= MAX_LOCAL_CGAME_VMS ) {
-		// Fail loud rather than silently serving slot 0's connection/snapshot
+		// Fail loud rather than silently serving the integrated connection/snapshot
 		// state for a corrupted instance index (matches the invariant
 		// VM_SlotFor enforces at VM creation and the sibling viewport guards).
 		Com_Terminate( TERM_CLIENT_DROP, "CL_AppForActiveCgame: cgame VM has bad instance %i", slot );
@@ -101,8 +101,6 @@ its world when it is in-game (CA_ACTIVE) or when it has a cgame VM and is primed
 
 This decouples the world-viewport layer from input focus: the layer activates
 because SOME app with a viewport is renderable, not because the focused app is.
-Single-client: the only owner is clientApps[0] (== the focused app), so this
-returns exactly what the focused-app state check returned.
 ====================
 */
 static qboolean cl_viewportOwnerRenderable( const void *owner ) {
@@ -165,15 +163,13 @@ CL_ViewportProviderId
 Map the cgame-supplied viewport-provider id to the effective registry id,
 namespaced by the executing app's cgame slot. The viewport registry is single-
 occupancy per id, so without namespacing a second client app registering the
-same hardcoded id would evict the first app's provider. Slot 0 (the input-
-focused app) keeps the bare id verbatim so its menu-authored lookups still
-resolve; slot i>0 gets "<id>#<i>". Returns the bare id pointer for slot 0, or
-`buf` (filled) for slot>0. Both the register and unregister syscalls route
-through this with the same slot so the two stay symmetric.
+same hardcoded id would evict the first app's provider. The integrated game
+keeps the bare id for menu lookups. Other views use <id>#<slot> for both
+registration and removal.
 ====================
 */
 static const char *CL_ViewportProviderId( const char *id, int slot, char *buf, int bufSize ) {
-	if ( slot <= 0 )
+	if ( slot == CL_ActiveCgameInstance() )
 		return id;   /* bare id verbatim — the focused app's lookups resolve this */
 	Com_sprintf( buf, bufSize, "%s#%d", id, slot );
 	return buf;
@@ -592,8 +588,8 @@ static int CL_DistantWorldIndex( const clientApp_t *app ) {
 
 static void CL_UnloadDistantWorld( clientApp_t *app ) {
 	if ( !app || !app->distantWorldBsp ) return;
-	if ( re.UnloadWorld )
-		(void)re.UnloadWorld( CL_DistantWorldIndex( app ) );
+	if ( re.UnloadWorld && !re.UnloadWorld( CL_DistantWorldIndex( app ) ) )
+		Com_Terminate( TERM_UNRECOVERABLE, "Renderer failed to retire world %d", CL_DistantWorldIndex( app ) );
 	Map_Free( app->distantWorldBsp );
 	app->distantWorldBsp = NULL;
 	app->distantWorldMap[0] = '\0';
@@ -784,9 +780,8 @@ void CL_ShutdownCGameLevel( clientApp_t *app ) {
 		/* The renderer may retain the parsed BSP through its per-app world slot.
 		 * Retire that slot before releasing the map backing store; global renderer
 		 * level teardown remains owned by CL_ShutdownLevel. */
-		if ( re.UnloadWorld ) {
-			(void)re.UnloadWorld( (int)( app - clientApps ) );
-		}
+		if ( re.UnloadWorld && !re.UnloadWorld( (int)( app - clientApps ) ) )
+			Com_Terminate( TERM_UNRECOVERABLE, "Renderer failed to retire world %d", (int)( app - clientApps ) );
 		Map_Free( app->cgameBsp );
 		app->cgameBsp = NULL;
 	}
@@ -1513,6 +1508,11 @@ The cgame module is making a system call
 static intptr_t CL_DispatchCgame( intptr_t *args );
 
 static intptr_t CL_CgameSystemCalls( intptr_t *args ) {
+#if defined(__APPLE__) && FEAT_WIRED_UI
+	// A long viewport may cross the host boundary many times before
+	// returning. Keep the focused peer responsive without re-entering a VM.
+	if ( s_viewportClip.active && s_viewportClip.serviceCanvas ) wired_canvas_pump();
+#endif
 	// Scope only collision queries. In particular, never carry a client
 	// binding across a loading yield, a server tick or a nested VM call.
 	switch ( args[0] ) {
@@ -2516,6 +2516,7 @@ static intptr_t CL_DispatchCgame( intptr_t *args ) {
 			}
 			app->panelHud.time = hud->time;
 			app->panelHud.visible = !hud->hudHidden;
+			app->panelHud.crosshair = hud->crosshair.shaderIndex >= 0;
 			if ( app == clientActiveApp ) WiredHud_ReceiveState( VMA(1) );
 		}
 		return 0;
@@ -2770,8 +2771,7 @@ static void CL_CgameTeardown_Viewports( void *owner ) {
 // concurrent apps, but the handles are now tagged with the owning app's slot at
 // open, so this closes ONLY this app's files (its slot) — no focused-app gate
 // needed (the per-app slot replaces it; the old gate existed only because the
-// class-only key would otherwise wipe every app's files). At N=1 the single app
-// is slot 0, byte-identical to the prior focused-app close of the whole table.
+// class-only key would otherwise wipe every app's files).
 static void CL_CgameTeardown_Files( void *owner ) {
 	const clientApp_t *app = (const clientApp_t *)owner;
 	FS_VM_CloseFiles( H_CGAME, (int)( app - clientApps ) );
@@ -2871,6 +2871,10 @@ void CL_InitCGame( clientApp_t *app ) {
 
 	// load native DLL or WASM module per vm_cgame cvar (0=native, 1=WASM interp, 2=WASM AOT)
 	vmInterpret_t interpret = Cvar_VariableIntegerValue( "vm_cgame" );
+	// A native module has process-wide globals. Only the integrated client
+	// can use it. Each additional game owns a separate WASM instance.
+	if ( app != clientActiveApp && app->runtime == WIRED_RUNTIME_GAME && interpret == VMI_NATIVE )
+		interpret = VMI_COMPILED;
 	if ( cl_connectedToPureServer )
 	{
 		// pure server: force WASM (native DLLs bypass pak integrity checks)
@@ -3107,6 +3111,9 @@ void CL_RenderCGameViewport( void *ownerCgvm, int vmKey, int x, int y, int w, in
 	s_viewportClip.y = y;
 	s_viewportClip.w = w;
 	s_viewportClip.h = h;
+#if defined(__APPLE__) && FEAT_WIRED_UI
+	s_viewportClip.serviceCanvas = wired_canvas_active();
+#endif
 	s_viewportClip.active = qtrue;
 	VM_Call( cgvm, 1, CG_RENDER_VIEWPORT, vmKey );
 	s_viewportClip.active = qfalse;

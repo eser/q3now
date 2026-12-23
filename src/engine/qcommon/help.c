@@ -176,6 +176,60 @@ static void Help_PrintCvar( const cvar_t *var )
 }
 
 
+// Only show signatures for live commands. Cgame commands can disappear
+// on disconnect and command arguments still use their native completers.
+static const char *wired_usage( const char *name ) {
+	static const struct { const char *name, *args; } usage[] = {
+		{ "map", "\"map\"" }, { "devmap", "\"map\"" }, { "exec", "\"file.cfg\"" },
+		{ "connect", "\"address\"" }, { "demo", "\"demo\"" },
+		{ "bind", "\"key\", \"command\"" }, { "unbind", "\"key\"" },
+		{ "say", "\"message\"" }, { "say_team", "\"message\"" }, { "tell", "\"player\", \"message\"" },
+		{ "set", "\"cvar\", value" }, { "seta", "\"cvar\", value" },
+		{ "toggle", "\"cvar\"" }, { "reset", "\"cvar\"" },
+		{ "help", "\"command or cvar\"" }, { "man", "\"command or cvar\"" },
+		{ "app_open", "\"app id\"" }, { "app_close", "id" },
+		{ "app_focus", "id or \"shell\"" }, { "wait", "frames" },
+		{ "app_list", "" }, { "quit", "" }, { "disconnect", "" }, { "vid_restart", "" }
+	};
+	for ( int i = 0; i < ARRAY_LEN( usage ); ++i )
+		if ( !Q_stricmp( name, usage[i].name ) ) return usage[i].args;
+	return "...";
+}
+
+// Resolve the active line without mutating the global command tokenizer.
+// For set/help, prefer the target's help once its name is complete.
+int wired_help_token( const char *line, int cursor, char *out, int size ) {
+	const char *p = line + strspn( line, " \t" );
+	if ( *p == '\\' || *p == '=' ) p++;
+	p += strspn( p, " \t" );
+	if ( !strncmp( p, "wired.cmd.", 10 ) ) p += 10;
+	else if ( !strncmp( p, "wired.cvar.", 11 ) ) p += 11;
+	int n = strcspn( p, " \t(=,)\r\n" );
+	out[0] = 0;
+	if ( !n || n >= size ) return 0;
+	memcpy( out, p, n );
+	out[n] = 0;
+	const char *arg = p + n;
+	if ( *arg && ( !Q_stricmp( out, "set" ) || !Q_stricmp( out, "seta" ) ||
+		!Q_stricmp( out, "toggle" ) || !Q_stricmp( out, "reset" ) ||
+		!Q_stricmp( out, "help" ) || !Q_stricmp( out, "man" ) ) ) {
+		arg += strspn( arg, " (\t'\"" );
+		int len = strcspn( arg, " \t,'\")\r\n" );
+		if ( len && len < size && cursor >= arg - line ) {
+			char target[MAX_EDIT_LINE];
+			if ( len < (int)sizeof(target) ) {
+				memcpy( target, arg, len );
+				target[len] = 0;
+				if ( Cvar_FindVarPublic( target ) || Cmd_Exists( target ) ) {
+					Q_strncpyz( out, target, size );
+					return arg - line;
+				}
+			}
+		}
+	}
+	return p - line;
+}
+
 /*
 ============
 Help_PrintCommand
@@ -184,7 +238,10 @@ Help_PrintCommand
 static void Help_PrintCommand( const char *name )
 {
 	Com_Log( SEV_INFO, LOG_CH(ch_system), "command " S_COLOR_WHITE "%s\n", name );
-	Com_Log( SEV_INFO, LOG_CH(ch_system), "  (no description available)\n" );
+	const wired_cmd_binding_t *binding = wired_cmd_binding( name );
+	if ( binding && *binding->help ) Com_Log( SEV_INFO, LOG_CH(ch_system), "  %s\n", binding->help );
+	const char *usage = wired_usage( name );
+	Com_Log( SEV_INFO, LOG_CH(ch_system), "  Lua  wired.cmd.%s(%s)\n", name, usage );
 }
 
 
@@ -255,7 +312,8 @@ static void Help_SearchCmdCallback( const char *cmd_name, void *userdata )
 {
 	helpSearchCtx_t *ctx = (helpSearchCtx_t *)userdata;
 
-	if ( Q_stristr( cmd_name, ctx->pattern ) ) {
+	const wired_cmd_binding_t *binding = wired_cmd_binding( cmd_name );
+	if ( Q_stristr( cmd_name, ctx->pattern ) || ( binding && Q_stristr( binding->help, ctx->pattern ) ) ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_system), "  " S_COLOR_YELLOW "command " S_COLOR_WHITE "%s\n", cmd_name );
 		ctx->matches++;
 	}
@@ -321,9 +379,6 @@ qboolean Help_LookupText( const char *token, char *out, int outSize )
 	cvar_t *var = Cvar_FindVarPublic( token );
 	if ( var != NULL ) {
 		qboolean haveText = ( var->description && var->description[0] ) ? qtrue : qfalse;
-		if ( !haveText && !( flags & HELP_FLAG_ALWAYS ) )
-			return qfalse;
-
 		char attribBuf[32];
 		attribBuf[0] = '\0';
 		if ( flags & HELP_FLAG_ATTRIBS ) {
@@ -336,33 +391,74 @@ qboolean Help_LookupText( const char *token, char *out, int outSize )
 			attribBuf[ap] = '\0';
 		}
 
-		if ( flags & HELP_FLAG_MODULES ) {
-			Com_sprintf( out, outSize, "[cvar%s%s] %s: %s",
-				attribBuf[0] ? " " : "", attribBuf,
-				var->name,
-				haveText ? var->description : "(no help)" );
-		} else {
-			Com_sprintf( out, outSize, "%s%s%s: %s",
-				var->name,
-				attribBuf[0] ? " " : "",
-				attribBuf,
-				haveText ? var->description : "(no help)" );
+		char values[160] = "";
+		if ( !(var->flags & CVAR_PRIVATE) && !Q_stristr( var->name, "password" ) ) {
+			Com_sprintf( values, sizeof(values), " = %.32s  default %.32s", var->string,
+				var->resetString ? var->resetString : "" );
+			if ( var->latchedString ) {
+				size_t used = strlen(values);
+				Com_sprintf( values + used, sizeof(values) - used, "  pending %.32s", var->latchedString );
+			}
 		}
+		Com_sprintf( out, outSize, "%s%s%s%s%s%s%s",
+			flags & HELP_FLAG_MODULES ? "[cvar] " : "", var->name,
+			*attribBuf ? " " : "", attribBuf, values,
+			haveText ? "  " : "", haveText ? var->description : (flags & HELP_FLAG_ALWAYS ? " (no help)" : "") );
+		out[strcspn( out, "\r\n" )] = 0;
 		return qtrue;
 	}
 
 	if ( Cmd_Exists( token ) ) {
-		if ( flags & HELP_FLAG_MODULES ) {
-			Com_sprintf( out, outSize, "[cmd] %s", token );
-		} else {
-			Com_sprintf( out, outSize, "%s (command)", token );
-		}
+		const char *usage = wired_usage( token );
+		const wired_cmd_binding_t *binding = wired_cmd_binding( token );
+		Com_sprintf( out, outSize, "%s%s(%s)%s%s%s", flags & HELP_FLAG_MODULES ? "[cmd] " : "",
+			token, usage, Cmd_GetCommandCompletionFunc( token ) ? "  [Tab]" : "",
+			binding && *binding->help ? "  " : "", binding ? binding->help : "" );
 		return qtrue;
 	}
 
 	return qfalse;
 }
 
+
+// Migration hints are display-only. Show an actual argument only when
+// the legacy input has an unambiguous, printable Lua representation.
+qboolean wired_help_line( const char *line, const char *token, char *out, int size ) {
+	if ( *line != '\\' ) {
+		const char *p = line + strspn( line, " \t=" );
+		if ( *token && !strncmp( p, token, strlen(token) ) && wired_focused_export( token ) ) {
+			Com_sprintf( out, size, "%s(...)  [focused instance]", token );
+			return qtrue;
+		}
+		return Help_LookupText( token, out, size );
+	}
+	char summary[MAX_STRING_CHARS];
+	if ( !Help_LookupText( token, summary, sizeof(summary) ) ) return qfalse;
+	const char *cmd = line + 1;
+	cmd += strspn( cmd, " \t" );
+	const char *args = cmd + strcspn( cmd, " \t" );
+	args += strspn( args, " \t" );
+	if ( Cvar_FindVarPublic( token ) ) {
+		if ( !Q_stricmpn( cmd, "set ", 4 ) || !Q_stricmpn( cmd, "seta ", 5 ) ) {
+			args += strcspn( args, " \t" );
+			args += strspn( args, " \t" );
+		}
+		char *end;
+		strtod( args, &end );
+		const char *example = end != args && !*end &&
+			strspn( args, "-.0123456789" ) == strlen( args ) ? args : "value";
+		Com_sprintf( out, size, "Lua  %s = %s  |  %s", token, example, summary );
+	} else {
+		const char *usage = wired_usage( token );
+		if ( *args && *usage == '"' && !strchr( usage, ',' ) &&
+			!strpbrk( args, "\\\";\r\n" ) && (!strpbrk( args, " \t" ) ||
+			!Q_stricmp( token, "say" ) || !Q_stricmp( token, "say_team" )) ) {
+			Com_sprintf( out, size, "Lua  %s(\"%s\")%s", token, args,
+				Cmd_GetCommandCompletionFunc( token ) ? "  [Tab]" : "" );
+		} else Com_sprintf( out, size, "Lua  %s", summary );
+	}
+	return qtrue;
+}
 
 /*
 ============

@@ -1980,20 +1980,18 @@ static intptr_t SV_GameSystemCalls( intptr_t *args ) {
 
 	case G_WIREDNET_GET_LOSS:
 		if ( args[1] >= 0 && args[1] < sv_maxclients->integer ) {
-			conn_handle_t conn = ( transport && transport->lookup_by_addr )
-				? transport->lookup_by_addr( &svs.clients[ args[1] ].netchan.remoteAddress )
-				: CONN_INVALID;
-			if ( conn != CONN_INVALID )
+			const client_t *client = &svs.clients[args[1]];
+			conn_handle_t conn = client->quic_conn;
+			if ( WN_GameConnIdentityAccepted( conn, client->quic_allocation_id ) )
 				return (int)( transport_for_handle( conn )->get_loss( conn ) * 1000.0f );
 		}
 		return 0;
 
 	case G_WIREDNET_GET_BANDWIDTH:
 		if ( args[1] >= 0 && args[1] < sv_maxclients->integer ) {
-			conn_handle_t conn = ( transport && transport->lookup_by_addr )
-				? transport->lookup_by_addr( &svs.clients[ args[1] ].netchan.remoteAddress )
-				: CONN_INVALID;
-			if ( conn != CONN_INVALID )
+			const client_t *client = &svs.clients[args[1]];
+			conn_handle_t conn = client->quic_conn;
+			if ( WN_GameConnIdentityAccepted( conn, client->quic_allocation_id ) )
 				return transport_for_handle( conn )->get_bandwidth( conn );
 		}
 		return 0;

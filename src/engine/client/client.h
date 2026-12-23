@@ -21,6 +21,9 @@
 #include "keys.h"
 #include "cl_ping_owner.h"
 #include "cl_frame_rate.h"
+#if FEAT_WIRED_UI
+#include "wired/ui/cl_wired_context.h"
+#endif
 
 
 #define	RECONNECT_TIMEOUT	3000	// time between packet retransmits at CA_CONNECTING / CA_CHALLENGING
@@ -155,10 +158,7 @@ typedef struct {
 	int				crowdResyncTime;	// cl.serverTime when it was requested
 } clientActive_t;
 
-// 'cl' is no longer a bare global — it lives in the per-app container
-// clientApp_t (see below). A macro alias preserves every existing `cl.field`
-// access site; in single-app it resolves to clientApps[0].cl (the pinned
-// instance), byte-identical to the former file-scope global.
+// Active state belongs to each clientApp_t.
 
 #define EM_GAMESTATE 1
 #define EM_SNAPSHOT  2
@@ -263,9 +263,6 @@ typedef struct {
 	int		demoMessageSequence;
 
 } clientConnection_t;
-
-// 'clc' is no longer a bare global — see clientApp_t below. Macro alias
-// preserves every `clc.field` site; single-app resolves to clientApps[0].clc.
 
 /*
 ==================================================================
@@ -411,7 +408,7 @@ fields that historically lived in the process-wide clientStatic_t
 (state, gameSwitch, servername, the cgame boot flags/BSP, video-capture
 dimensions, and the async-download state machine).
 
-Slot zero hosts the primary connection. Additional view clients own
+The game adapter owns the integrated connection. Additional view clients own
 separate state in the same array. Dispatch by explicit owner, not by
 input focus. cl_frameApp follows the current frame or staged context.
 
@@ -453,7 +450,16 @@ typedef enum {
 	WIRED_APP_EMPTY, WIRED_APP_RUNNING, WIRED_APP_SUSPENDED, WIRED_APP_CLOSING
 } wired_app_state_t;
 
+typedef enum {
+	WIRED_RUNTIME_SESSION, WIRED_RUNTIME_GAME, WIRED_RUNTIME_CANVAS
+} wired_runtime_t;
+
 typedef struct clientApp_s {
+	char appId[MAX_QPATH];
+	wired_runtime_t runtime;
+#if FEAT_WIRED_UI
+	wired_ui_context_t ui;
+#endif
 	wired_app_state_t lifecycle;
 	uint64_t serviceGeneration;
 	uint64_t generation;
@@ -504,7 +510,7 @@ typedef struct clientApp_s {
 	struct {
 		int time;
 		char text[128];
-		qboolean visible;
+		qboolean visible, crosshair;
 	} panelHud;
 	vm_t		*cgvm;			// per-app cgame VM handle (the deglobalized cgvm)
 
@@ -544,8 +550,7 @@ typedef struct clientApp_s {
 	// Per-app TERM_CLIENT_DROP/LEAVE/KICK recovery target. Armed each frame at
 	// the CL_Frame call boundary (common.c); Com_Terminate longjmps here (via the
 	// cl_frameApp cursor) instead of the process-global abortframe, so a recoverable
-	// error in one app does not abort co-resident apps. At N=1 this is clientApps[0]
-	// and the recovery is behaviorally identical to the global path.
+	// error in one app does not abort co-resident apps.
 	jmp_buf		appAbortFrame;
 } clientApp_t;
 
@@ -565,7 +570,25 @@ void wired_focus( int slot );
 void wired_clear_view_clip( void );
 void wired_finish_view_frame( void );
 #if FEAT_WIRED_UI
+qboolean wired_canvas_active( void );
+#ifdef __APPLE__
+qboolean wired_canvas_echo( int key, unsigned eventMs );
+void wired_canvas_pump( void );
+#endif
+clientApp_t *wired_canvas_owner( void );
+int wired_canvas_surfaces( wired_app_token_t *owners );
+void wired_clipped_script( wired_app_token_t token, int x, int y, int width, int height );
+void wired_render_script( wired_app_token_t token, int x, int y, int width, int height );
+void wired_script_key( clientApp_t *app, int key, unsigned eventMs );
+void wired_select_ui( clientApp_t *app );
+qboolean wired_surface_key( int key, qboolean down, unsigned eventMs );
+void wired_surfaces_begin( void );
+int wired_surface_frame( int damage[4] );
+int wired_surface_hit( int x, int y );
 void wired_window_command( void );
+void wired_sync_surface_pointer( float x, float y );
+void wired_release_surface_pointer( void );
+void wired_test_surface_f( void );
 qboolean wired_window_modal( void );
 void wired_window_reset( void );
 void wired_window_error( const char *message );
@@ -575,9 +598,12 @@ clientApp_t *wired_sound_app( void );
 void wired_reset_game_input( clientApp_t *app );
 void wired_render_peer( clientApp_t *app, int key, int x, int y, int w, int h );
 
-// The active app's cgame slot index (== its cgameInstance). Lets engine-side
-// level-transition teardown scope its VM clear to the active app. Single-app: 0.
-int CL_ActiveCgameInstance( void );
+// WiredNet lane zero is the integrated connection. Swapping its index
+// with the game owner is its own inverse for both receive and send.
+static ID_INLINE int wired_transport_slot( int index ) {
+	int game = (int)(clientActiveApp - clientApps);
+	return index == game ? 0 : index == 0 ? game : index;
+}
 
 // True if any app owning a registered viewport provider is in a world-rendering
 // state (in-game, or primed with a cgame VM). Lets the world-viewport layer
@@ -741,6 +767,7 @@ void CL_SendAckOnly( clientApp_t *app );	// per-app ack-only datagram (in-proces
 //
 extern  field_t     chatField;
 extern  field_t     g_consoleField;
+void wired_console_paste( const char *text );
 
 void Field_Draw( field_t *edit, int x, int y, int width, qboolean showCursor, qboolean noColorEscape );
 void Field_BigDraw( field_t *edit, int x, int y, int width, qboolean showCursor, qboolean noColorEscape );

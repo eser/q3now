@@ -241,18 +241,10 @@ void WiredUI_CompositorFrame( int realtimeMs )
  * popup queue
  * ─────────────────────────────────────────────────────────────────── */
 
-#define WUI_POPUP_QUEUE_MAX 8
-
-typedef struct {
-	char     menuName[ 64 ];
-	qboolean active;
-	int      pushTimeMs;
-} wui_popup_slot_t;
-
-static wui_popup_slot_t wui_popup_queue[ WUI_POPUP_QUEUE_MAX ];
-static int              wui_popup_head = 0;   /* dismiss pops from head */
-static int              wui_popup_tail = 0;   /* push appends at tail */
-static int              wui_popup_count = 0;
+#define wui_popup_queue (wired_native_ui()->popups)
+#define wui_popup_head  (wired_native_ui()->popupHead)
+#define wui_popup_tail  (wired_native_ui()->popupTail)
+#define wui_popup_count (wired_native_ui()->popupCount)
 
 void WiredUI_PushPopup( const char *menuName )
 {

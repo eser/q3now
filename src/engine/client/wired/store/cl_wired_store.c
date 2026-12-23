@@ -21,15 +21,16 @@ LOG_DECLARE_CHANNEL( ch_client, "client" );
 
 /* ── file-scope state ───────────────────────────────────────────────── */
 
-// Host UI uses slot zero outside a cgame call. VM publications are scoped
+// Host UI follows the game adapter outside a cgame call. VM publications are scoped
 // even when their caller does not own keyboard focus.
 static wuiStore_t wired_stores[MAX_LOCAL_CGAME_VMS];
 static wuiStore_t *wired_current_store( void ) {
-	return &wired_stores[VM_CgameInstance( VM_ActiveNativeVM() )];
+	vm_t *vm = VM_ActiveNativeVM();
+	return &wired_stores[vm ? VM_CgameInstance( vm ) : CL_ActiveCgameInstance()];
 }
 
 void wired_store_retire( int slot ) {
-	if ( slot > 0 && slot < MAX_LOCAL_CGAME_VMS )
+	if ( (unsigned)slot < MAX_LOCAL_CGAME_VMS && (slot != CL_ActiveCgameInstance() || !clientApps[slot].generation) )
 		memset( &wired_stores[slot], 0, sizeof(wired_stores[slot]) );
 }
 
@@ -199,7 +200,7 @@ static void wired_begin_store_frame( wuiStore_t *store ) {
 
 void WiredStore_BeginFrame( void ) {
 	for ( int slot = 0; slot < MAX_LOCAL_CGAME_VMS; ++slot ) {
-		if ( !slot || clientApps[slot].cgvm ) wired_begin_store_frame( &wired_stores[slot] );
+		if ( &clientApps[slot] == clientActiveApp || clientApps[slot].cgvm ) wired_begin_store_frame( &wired_stores[slot] );
 	}
 }
 

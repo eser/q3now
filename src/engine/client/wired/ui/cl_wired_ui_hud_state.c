@@ -56,15 +56,21 @@ extern void WiredHud_DrawDuelBoard( float ox, float oy, float ow, float oh );
 
 #if FEAT_WIRED_UI
 
-// ── global HUD state ─────────────────────────────────────────────────
+typedef struct {
+	wiredHudState_t state;
+	char chat[WIRED_HUD_CHAT_RING_MAX][MAX_SAY_TEXT];
+	int chatTime[WIRED_HUD_CHAT_RING_MAX], chatCount;
+	char feed[WIRED_HUD_FEED_RING_MAX][MAX_SAY_TEXT];
+	int feedCount;
+} wired_hud_context_t;
 
-wiredHudState_t  wired_hudStateStorage;
-wiredHudState_t *wiredHud = &wired_hudStateStorage;
-/* engine-tier fail-fast flag. Mirrors wired_hudStateStorage
- * .valid for the duration of the transition cycle so external callers
- * (cl_scrn.c, cl_wired_clay.c HUD-layer activation predicate) read a stable
- * public symbol while internal helpers retain the .valid member access. */
-qboolean         wiredHud_state_valid    = qfalse;
+static wired_hud_context_t wired_huds[MAX_LOCAL_CGAME_VMS];
+#define wired_hud_context (wired_huds[CL_ActiveCgameInstance()])
+
+wiredHudState_t *wired_hud_current( void ) {
+	return &wired_hud_context.state;
+}
+
 static qboolean  wiredHud_elementsLoaded = qfalse;
 static cvar_t   *cl_drawHud             = NULL;
 
@@ -94,9 +100,13 @@ static cvar_t   *cl_drawHud             = NULL;
 #define WIRED_HUD_CHAT_FADEDELAY   2000   /* fade-out window (ms)        */
 #define WIRED_HUD_CHAT_LIFETIME    ( WIRED_HUD_CHAT_TIME + WIRED_HUD_CHAT_FADEDELAY )
 
-static char wired_hudChatRing[ WIRED_HUD_CHAT_RING_MAX ][ MAX_SAY_TEXT ];
-static int  wired_hudChatTime[ WIRED_HUD_CHAT_RING_MAX ];  /* arrival time (wiredHud->time) */
-static int  wired_hudChatCount = 0;
+#define wired_hudChatRing (wired_hud_context.chat)
+#define wired_hudChatTime (wired_hud_context.chatTime)
+#define wired_hudChatCount (wired_hud_context.chatCount)
+
+void wired_hud_retire( int slot ) {
+	memset( &wired_huds[slot], 0, sizeof(wired_huds[slot]) );
+}
 
 /* Re-publish the live chat ring into the WiredStore `hud.chat.*` prefix.
  * Writes hud.chat.<i>.text for every live row + hud.chat.count. */
@@ -194,30 +204,29 @@ void WiredHud_ReceiveEvent( int type, const char *data ) {
 			/* Recent kill feed. Newest obituary at slot 0;
 			 * older shift down; capped at WIRED_HUD_FEED_RING_MAX. Exposed
 			 * via the hud.feed.* WiredStore prefix, mirroring hud.chat.*. */
-			static char     feed_ring[ WIRED_HUD_FEED_RING_MAX ][ MAX_SAY_TEXT ];
-			static int      feed_count = 0;
+			wired_hud_context_t *history = &wired_hud_context;
 			wuiStoreEntry_t *fe;
 			int             i;
 
-			for ( i = ( feed_count < WIRED_HUD_FEED_RING_MAX
-			              ? feed_count
+			for ( i = ( history->feedCount < WIRED_HUD_FEED_RING_MAX
+			              ? history->feedCount
 			              : WIRED_HUD_FEED_RING_MAX - 1 );
 			      i > 0; i-- ) {
-				Q_strncpyz( feed_ring[ i ], feed_ring[ i - 1 ], MAX_SAY_TEXT );
+				Q_strncpyz( history->feed[ i ], history->feed[ i - 1 ], MAX_SAY_TEXT );
 			}
-			Q_strncpyz( feed_ring[ 0 ], data, MAX_SAY_TEXT );
-			if ( feed_count < WIRED_HUD_FEED_RING_MAX ) feed_count++;
+			Q_strncpyz( history->feed[ 0 ], data, MAX_SAY_TEXT );
+			if ( history->feedCount < WIRED_HUD_FEED_RING_MAX ) history->feedCount++;
 
-			for ( i = 0; i < feed_count; i++ ) {
+			for ( i = 0; i < history->feedCount; i++ ) {
 				char key[ 64 ];
 				Com_sprintf( key, sizeof( key ), "hud.feed.%d.text", i );
 				fe = WiredStore_Set( key );
-				if ( fe ) Q_strncpyz( fe->text, feed_ring[ i ], sizeof( fe->text ) );
+				if ( fe ) Q_strncpyz( fe->text, history->feed[ i ], sizeof( fe->text ) );
 			}
 			fe = WiredStore_Set( "hud.feed.count" );
 			if ( fe ) {
-				fe->value = (float) feed_count;
-				Com_sprintf( fe->text, sizeof( fe->text ), "%d", feed_count );
+				fe->value = (float) history->feedCount;
+				Com_sprintf( fe->text, sizeof( fe->text ), "%d", history->feedCount );
 			}
 			break;
 		}
@@ -349,9 +358,8 @@ void WiredHud_ReceiveEvent( int type, const char *data ) {
 
 void WiredHud_ReceiveState( wiredHudState_t *state ) {
 	if ( !state ) return;
-	memcpy( &wired_hudStateStorage, state, sizeof( wiredHudState_t ) );
-	wired_hudStateStorage.valid = qtrue;
-	wiredHud_state_valid        = qtrue;  /* mirror */
+	memcpy( wiredHud, state, sizeof( wiredHudState_t ) );
+	wiredHud->valid = qtrue;
 }
 
 // ── HUD draw-enable predicate ─────────────────────────────────────────
@@ -378,7 +386,7 @@ void WiredHud_Init( void ) {
 	static const cvarDesc_t d = CVAR_BOOL( "cl_drawHud", "1", CVAR_ARCHIVE | CVAR_NODEFAULT,
 		"Draw the Wired HUD. 0: off. 1: on (default)." );
 	cl_drawHud = Cvar_Register( &d );
-	memset( &wired_hudStateStorage, 0, sizeof( wired_hudStateStorage ) );
+	memset( wiredHud, 0, sizeof( *wiredHud ) );
 	wiredHud_elementsLoaded = qfalse;
 
 	/* Point cg.snap at the embedded zero-init _snapData so the HUD element
@@ -403,8 +411,7 @@ void WiredHud_Shutdown( void ) {
 	 * sufficient for correctness; explicit destroy here keeps /meminfo
 	 * accurate if this shutdown ever wires up. */
 	WiredHud_ShutdownArena();
-	memset( &wired_hudStateStorage, 0, sizeof( wired_hudStateStorage ) );
-	wiredHud_state_valid    = qfalse;  /* mirror */
+	memset( wiredHud, 0, sizeof( *wiredHud ) );
 	wiredHud_elementsLoaded = qfalse;
 }
 

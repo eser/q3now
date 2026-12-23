@@ -260,22 +260,48 @@ void Field_BigDraw( field_t *edit, int x, int y, int width, qboolean showCursor,
 Field_Paste
 ================
 */
+// Stage the complete edit before changing the field. Clipboard bytes
+// are data, never synthetic key events (in particular Enter and Ctrl-V).
+void wired_console_paste( const char *text ) {
+	field_t *edit = &g_consoleField;
+	char insert[MAX_EDIT_LINE];
+	int n = 0, start = edit->cursor, end = start;
+	Field_GetSelRange( edit, &start, &end );
+	while ( *text ) {
+		unsigned char ch = *text++;
+		if ( ch == '\r' ) {
+			if ( *text == '\n' ) ++text;
+			ch = '\n';
+		}
+		if ( (ch < 32 && ch != '\n' && ch != '\t') || ch == 127 ) continue;
+		if ( n == MAX_EDIT_LINE - 2 ) goto overflow;
+		insert[n++] = ch;
+	}
+	if ( !n ) return;
+	int len = strlen( edit->buffer );
+	if ( key_overstrikeMode && start == end && !memchr( insert, '\n', n ) )
+		end = MIN( start + n, len );
+	if ( len - (end - start) + n > MAX_EDIT_LINE - 2 ) goto overflow;
+	memmove( edit->buffer + start + n, edit->buffer + end, len - end + 1 );
+	memcpy( edit->buffer + start, insert, n );
+	edit->cursor = start + n;
+	edit->selActive = qfalse;
+	edit->scroll = MAX( 0, edit->cursor - edit->widthInChars + 1 );
+	Field_ResetCompletionCycle( edit );
+	return;
+overflow:
+	Com_Log( SEV_WARN, LOG_CH(ch_client), "Console input exceeds %d bytes\n", MAX_EDIT_LINE - 2 );
+}
+
 static void Field_Paste( field_t *edit ) {
-	if ( edit->selActive )
-		Field_DeleteSel( edit );
-
-	char *cbd = Sys_GetClipboardData();
-
-	if ( !cbd ) {
-		return;
+	char *cbd = wired_clipboard_text( edit == &g_consoleField );
+	if ( !cbd ) return;
+	if ( edit == &g_consoleField ) {
+		wired_console_paste( cbd );
+	} else {
+		if ( edit->selActive ) Field_DeleteSel( edit );
+		for ( const char *c = cbd; *c; ++c ) Field_CharEvent( edit, *c );
 	}
-
-	// send as if typed, so insert / overstrike works properly
-	int pasteLen = strlen( cbd );
-	for ( int i = 0 ; i < pasteLen ; i++ ) {
-		Field_CharEvent( edit, cbd[i] );
-	}
-
 	Z_Free( cbd );
 }
 
@@ -506,13 +532,13 @@ static void Field_CharEvent( field_t *edit, int ch ) {
 
 	if ( key_overstrikeMode ) {
 		// - 2 to leave room for the leading slash and trailing \0
-		if ( edit->cursor == MAX_EDIT_LINE - 2 )
+		if ( edit->cursor >= MAX_EDIT_LINE - 2 )
 			return;
 		edit->buffer[edit->cursor] = ch;
 		edit->cursor++;
 	} else {	// insert mode
 		// - 2 to leave room for the leading slash and trailing \0
-		if ( len == MAX_EDIT_LINE - 2 ) {
+		if ( len >= MAX_EDIT_LINE - 2 ) {
 			return; // all full
 		}
 		memmove( edit->buffer + edit->cursor + 1,
@@ -698,34 +724,41 @@ static void Console_Key( int key ) {
 	}
 #endif
 
-	// enter finishes the line
-	if ( key == K_ENTER || key == K_KP_ENTER ) {
-		Com_Log( SEV_INFO, LOG_CH(ch_client), "]%s\n", g_consoleField.buffer );
+	if ( keys[K_CTRL].down && key == 'c' && !g_consoleField.selActive ) {
+		Field_Clear( &g_consoleField );
+		return;
+	}
 
-		// empty lines just scroll the console without adding to history
-		if ( !g_consoleField.buffer[0] ) {
+	if ( key == K_ENTER || key == K_KP_ENTER ) {
+		const char *text = g_consoleField.buffer;
+		if ( keys[K_SHIFT].down ) {
+			wired_console_paste( "\n" );
 			return;
 		}
-
-		// A leading '\' is the opt-in escape to the legacy command/cvar
-		// path (Cbuf). Everything else — '/'-prefixed input included — is
-		// handed to the Lua console; neither '\' nor '/' is otherwise
-		// special, and the eval result is intentionally ignored (no
-		// command fallback, no chat-from-console).
-		if ( g_consoleField.buffer[0] == '\\' ) {
-			Cbuf_AddText( g_consoleField.buffer + 1 );
-			Cbuf_AddText( "\n" );
-		} else {
-			WiredScript_TryEval( g_consoleField.buffer );
+		if ( !*text ) {
+			Com_Log( SEV_INFO, LOG_CH(ch_client), "]\n" );
+			return;
 		}
-
-		// copy line to history buffer
+		if ( *text == '\\' ) {
+			if ( strchr( text, '\n' ) ) {
+				Com_Log( SEV_WARN, LOG_CH(ch_client), "Legacy commands require a single line\n" );
+				return;
+			}
+			Com_Log( SEV_INFO, LOG_CH(ch_client), "]%s\n", text );
+			Cbuf_AddText( text + 1 );
+			Cbuf_AddText( "\n" );
+		} else if ( !wired_console_eval( text ) ) {
+			g_consoleField.cursor = strlen( text );
+			g_consoleField.selActive = qfalse;
+			wired_console_paste( "\n" );
+			return;
+		}
 		Con_SaveField( &g_consoleField );
 
 		Field_Clear( &g_consoleField );
 		g_consoleField.widthInChars = g_console_field_width;
 
-		if ( clientActiveApp->state == CA_DISCONNECTED ) {
+		if ( wired_input_app()->state == CA_DISCONNECTED ) {
 			SCR_UpdateScreen ();	// force an update, because the command
 		}							// may take some time
 		return;
@@ -734,7 +767,7 @@ static void Console_Key( int key ) {
 	// command completion
 
 	if (key == K_TAB) {
-		Field_AutoComplete(&g_consoleField);
+		wired_console_complete( &g_consoleField );
 		return;
 	}
 
@@ -817,7 +850,7 @@ static void Message_Key( int key ) {
 
 	if ( key == K_ENTER || key == K_KP_ENTER )
 	{
-		if ( chatField.buffer[0] && clientActiveApp->state == CA_ACTIVE ) {
+		if ( chatField.buffer[0] && wired_input_app()->state == CA_ACTIVE ) {
 			if (chat_playerNum != -1 )
 
 				Com_sprintf( buffer, sizeof( buffer ), "tell %i \"%s\"\n", chat_playerNum, chatField.buffer );
@@ -828,7 +861,7 @@ static void Message_Key( int key ) {
 			else
 				Com_sprintf( buffer, sizeof( buffer ), "say \"%s\"\n", chatField.buffer );
 
-			CL_AddReliableCommand( clientActiveApp, buffer, qfalse );
+			CL_AddReliableCommand( wired_input_app(), buffer, qfalse );
 		}
 		Key_SetCatcher( Key_GetCatcher( ) & ~KEYCATCH_MESSAGE );
 		Field_Clear( &chatField );
@@ -871,7 +904,7 @@ static void CL_KeyDownEvent( int key, unsigned time )
 	if ( key == K_CONSOLE || ( keys[K_SHIFT].down && key == K_ESCAPE ) ) {
 		qboolean consoleOpen = ( Key_GetCatcher() & KEYCATCH_CONSOLE ) != 0;
 		qboolean atAttract =
-			clientActiveApp->state == CA_DISCONNECTED
+			wired_input_app()->state == CA_DISCONNECTED
 			&& !( Key_GetCatcher() & KEYCATCH_UI )
 			&& WiredUI_GetMenuStackDepth() == 0;
 
@@ -942,7 +975,7 @@ static void CL_KeyDownEvent( int key, unsigned time )
 	 * running" also meant "you loaded a map once, no menu for you". What the
 	 * test is really guarding is not stealing a keypress from a live session,
 	 * and CA_DISCONNECTED above already establishes that. */
-	if ( clientActiveApp->state == CA_DISCONNECTED
+	if ( wired_input_app()->state == CA_DISCONNECTED
 	  && !( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME | KEYCATCH_MESSAGE ) )
 	  && Con_GetDisplayFrac() <= 0.0f
 	  && WiredUI_IsHealthy() ) {
@@ -958,7 +991,7 @@ static void CL_KeyDownEvent( int key, unsigned time )
 		// console (no KEYCATCH_UI/CGAME, no intentional ~ console open), try to
 		// bring WiredUI back. Mirrors the Con_DrawConsole fullscreen-fallback gate
 		// at cl_console.c:1386 — triggers only when the user is looking at that screen.
-		if ( clientActiveApp->state == CA_DISCONNECTED
+		if ( wired_input_app()->state == CA_DISCONNECTED
 		     && !( Key_GetCatcher() & KEYCATCH_CONSOLE )
 		     && !( Key_GetCatcher() & ( KEYCATCH_UI | KEYCATCH_CGAME ) )
 		     && !WiredUI_IsHealthy() ) {
@@ -977,7 +1010,7 @@ static void CL_KeyDownEvent( int key, unsigned time )
 			 * The user closes the console with the ~ key, which
 			 * resets attract as a side effect (see K_CONSOLE branch
 			 * earlier in this function). */
-			if ( clientActiveApp->state == CA_DISCONNECTED
+			if ( wired_input_app()->state == CA_DISCONNECTED
 			  && !( Key_GetCatcher() & KEYCATCH_UI )
 			  && WiredUI_GetMenuStackDepth() == 0 ) {
 				return;
@@ -1001,10 +1034,10 @@ static void CL_KeyDownEvent( int key, unsigned time )
 		}
 
 		if ( !( Key_GetCatcher( ) & KEYCATCH_UI ) ) {
-			if ( clientActiveApp->state == CA_ACTIVE && !clientActiveApp->clc.demoplaying ) {
+			if ( wired_input_app()->state == CA_ACTIVE && !wired_input_app()->clc.demoplaying ) {
 				UI_CALL_SET_ACTIVE( UIMENU_INGAME );
 			}
-			else if ( clientActiveApp->state != CA_DISCONNECTED ) {
+			else if ( wired_input_app()->state != CA_DISCONNECTED ) {
 				Cmd_Clear();
 				Com_ClearLastError();
 				if ( clientActiveApp->state == CA_CINEMATIC ) {
@@ -1034,7 +1067,7 @@ static void CL_KeyDownEvent( int key, unsigned time )
 		}
 	} else if ( Key_GetCatcher( ) & KEYCATCH_MESSAGE ) {
 		Message_Key( key );
-	} else if ( clientActiveApp->state == CA_DISCONNECTED ) {
+	} else if ( wired_input_app()->state == CA_DISCONNECTED ) {
 		/* The loading screen is a passive backdrop (no KEYCATCH_UI). While it is
 		 * up, keys belong to the loading screen, not the hidden console — swallow
 		 * them rather than feed Console_Key. Without a loading bar (the bare
@@ -1084,7 +1117,7 @@ static void CL_KeyUpEvent( int key, unsigned time )
 	// console mode and menu mode, to keep the character from continuing
 	// an action started before a mode switch.
 	//
-	if ( clientActiveApp->state != CA_DISCONNECTED ) {
+	if ( wired_input_app()->state != CA_DISCONNECTED ) {
 		if ( bound || ( Key_GetCatcher() & KEYCATCH_CGAME ) ) {
 			Key_ParseBinding( key, qfalse, time );
 		}
@@ -1112,7 +1145,7 @@ Called by the system for both key up and key down events
 void CL_KeyEvent( int key, qboolean down, unsigned time )
 {
 #if FEAT_WIRED_UI
-	if ( key == K_MOUSE1 && wired_window_pointer( 0, 0, down ) ) return;
+	if ( wired_surface_key( key, down, time ) ) return;
 #endif
 	if ( down )
 		CL_KeyDownEvent( key, time );
@@ -1130,6 +1163,9 @@ Normal keyboard characters, already shifted / capslocked / etc
 */
 void CL_CharEvent( int key )
 {
+#if FEAT_WIRED_UI
+	if ( (wired_canvas_active() || wired_shell_active()) && !(Key_GetCatcher() & KEYCATCH_CONSOLE) ) return;
+#endif
 	// distribute the key down event to the appropriate handler
 	if ( Key_GetCatcher( ) & KEYCATCH_CONSOLE )
 	{
@@ -1152,7 +1188,7 @@ void CL_CharEvent( int key )
 	{
 		Field_CharEvent( &chatField, key );
 	}
-	else if ( clientActiveApp->state == CA_DISCONNECTED )
+	else if ( wired_input_app()->state == CA_DISCONNECTED )
 	{
 		if ( Con_IsSearchActive() ) {
 			if ( key < 32 || key == 127 )

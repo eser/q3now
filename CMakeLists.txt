@@ -8242,6 +8242,7 @@ IF(NOT TARGET SDL3::SDL3)
 	find_package(SDL3 REQUIRED)
 ENDIF()
 TARGET_LINK_LIBRARIES(windowSystem SDL3::SDL3)
+TARGET_LINK_LIBRARIES(client PRIVATE SDL3::SDL3)
 
 IF(APPLE AND USE_RENDERER_DLOPEN)
 	IF(NOT TARGET ral_metal)
@@ -8519,6 +8520,10 @@ ENDIF()
 ADD_EXECUTABLE(${CNAME}${BINEXT} ${_CLIENT_EXE_TYPE} ${Q3_SRCS})
 TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE $<TARGET_OBJECTS:qcommon_engine_shared>)
 TARGET_LINK_LIBRARIES(${CNAME}${BINEXT} qcommon botlib client windowSystem opusfile)
+IF(APPLE)
+    TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE code/macosx/wired_surface.mm)
+    TARGET_LINK_LIBRARIES(${CNAME}${BINEXT} "-framework Cocoa" "-framework GameController" "-framework QuartzCore" "-framework Metal" "-framework CoreText" "-framework CoreGraphics")
+ENDIF()
 IF(WIN32)
 	# Client adds the AttachConsole shim (phase 2 of Windows-console
 	# modernization, 2026-05-05) — reattaches stdio to parent console when

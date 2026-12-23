@@ -612,6 +612,7 @@ char *Sys_ConsoleInput( void )
 							switch (key)
 							{
 							case 'A':
+								history = tty_con;
 								if ( Con_HistoryGetPrev( &history ) )
 								{
 									tty_Hide();
@@ -1388,10 +1389,18 @@ int main( int argc, const char* argv[] )
 		// run the game
 		Com_Frame( qfalse );
 #else
+#ifdef __APPLE__
+		extern void *wired_frame_pool_begin( void );
+		extern void wired_frame_pool_end( void * );
+		void *pool = wired_frame_pool_begin();
+#endif
 		// check for other input devices
 		IN_Frame();
 		// run the game
 		Com_Frame( CL_NoDelay() );
+#ifdef __APPLE__
+		wired_frame_pool_end( pool );
+#endif
 #endif
 	}
 	// never gets here

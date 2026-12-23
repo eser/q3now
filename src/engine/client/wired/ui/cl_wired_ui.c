@@ -677,21 +677,9 @@ static wiredItemDef_t *wui_bindItem;
 static qboolean       wui_editingField;
 static wiredItemDef_t *wui_editItem;
 static int            wui_editCursorPos;
-/* legacy focus index — single definition (was previously a tentative
- * def here + an initialized def lower in the file; C merges those into one
- * object, but the duplicate read as two variables and invited a "two
- * highlights" misdiagnosis, so it is consolidated to this one initialized
- * definition). -1 = no top-level item focused (focus may be a nested child,
- * tracked by wui_focusedItemPtr). */
-static int             wui_focusItem = -1;
-/* authoritative focused item ptr — supports nested children
- * (top-level wui_focusItem index can only address menu->items[N] directly). */
-static wiredItemDef_t *wui_focusedItemPtr;
-/* authoritative mouse-hovered item ptr (real definition sits lower, with the
- * other pointer-state statics). Forward-declared here so WiredUI_GetHoveredItem
- * — defined next to WiredUI_GetFocusedItem — can read it. Tentative-def merge
- * folds this into the single initialized definition below. */
-static wiredItemDef_t *wui_hoveredItemPtr;
+#define wui_focusItem      (wired_native_ui()->focusItem)
+#define wui_focusedItemPtr (wired_native_ui()->focused)
+#define wui_hoveredItemPtr (wired_native_ui()->hovered)
 
 typedef struct {
 	qboolean valid;
@@ -1769,15 +1757,15 @@ void WiredUI_FeederSelection( int feederID, int index ) {
 // ── state ─────────────────────────────────────────────────────────────
 
 static qboolean  wui_initialized = qfalse;
-static int       wui_activeMenu = UIMENU_NONE;
+#define wui_activeMenu (wired_native_ui()->activeMenu)
 
 // ── menu stack ────────────────────────────────────────────────────────
 // Supports open/close navigation between screens (e.g., Main → Options → Video).
 // Each entry is a menu name. ESC or "close" pops the stack.
 // The bottom of the stack is always the root menu (main or ingame).
 
-static char      wui_menuStack[WIRED_MENU_STACK_DEPTH][64];
-static int       wui_menuStackDepth = 0;
+#define wui_menuStack (wired_native_ui()->stack)
+#define wui_menuStackDepth (wired_native_ui()->depth)
 
 /* Backdrop preset of the last menu actually SHOWN, so the scene nudge can ask
  * "did the backdrop change on screen?" rather than "does this menu differ from
@@ -1793,7 +1781,7 @@ static qboolean      wui_lastShownPresetValid = qfalse;
  * Indexed by the NEW top's depth-1 slot (i.e. wui_returnFocus[d] is the item to
  * restore when the menu at stack index d is popped). NULL = no saved focus (open
  * with default/first-focus as before). Cleared on CloseAllMenus. */
-static wiredItemDef_t *wui_returnFocus[WIRED_MENU_STACK_DEPTH];
+#define wui_returnFocus (wired_native_ui()->returnFocus)
 
 
 // Pool/compositor health flag — set qtrue at the end of WiredUI_Init and
@@ -1841,13 +1829,8 @@ static wiredItemDef_t *wui_editItem = NULL;
 static int            wui_editCursorPos = 0;
 static int            wui_editPaintOffset = 0;
 
-static float     wui_cursorX = 320.0f;
-static float     wui_cursorY = 240.0f;
-/* wui_focusItem is defined once near the top of the file (see the
- * consolidation note there); the duplicate definition that used to sit here
- * was removed. */
-static wiredItemDef_t *wui_focusedItemPtr = NULL; // authoritative focused item ptr (supports nested children)
-static wiredItemDef_t *wui_hoveredItemPtr = NULL; // authoritative mouse-hovered item ptr (supports nested children)
+#define wui_cursorX (wired_native_ui()->cursorX)
+#define wui_cursorY (wired_native_ui()->cursorY)
 static qboolean        wui_focusFromMouse = qfalse;  // qtrue if focus came from mouse hover
 
 // ── tooltip delay ─────────────────────────────────────────────────────
@@ -1911,6 +1894,16 @@ static void WiredUI_ReleaseCompositorPointer( const char *reason ) {
 		"WiredUI: pointer phase=release reason=%s was_down=%d pointer_down=%d\n",
 		reason && reason[0] ? reason : "unspecified", wasDown ? 1 : 0,
 		wui_compositorPointerDown ? 1 : 0 );
+}
+
+void wired_ui_release_input( void ) {
+	wired_reset_menu_motion();
+	if ( !wui_initialized ) return;
+	WiredUI_ReleaseCompositorPointer( "app focus" );
+	wui_ix.pressTarget = NULL;
+	wui_sliderDragging = qfalse;
+	wui_sliderDragItem = NULL;
+	wired_menu_mix( qtrue );
 }
 
 /* ── overlay custom-draws ────────────────────────────────────────────
@@ -2503,6 +2496,10 @@ essentially free outside of hunk-clear-level transitions.
 =================
 */
 static void WiredUI_RegisterAssets( void ) {
+	if ( wired_system_only() ) {
+		wui_cursorShader = wui_gradientBarShader = 0;
+		return;
+	}
 	// cursor shader — try cvar override, then assetGlobals, then legacy fallback
 	wui_cursorShader = 0;
 	{
@@ -2544,7 +2541,7 @@ static void WiredUI_RegisterAssets( void ) {
 static void WiredUI_LoadHudFromCvar( void ) {
 	const char *hudName;
 
-	if ( !wired_hud || !wired_hud->string[0] ) return;
+	if ( wired_system_only() || !wired_hud || !wired_hud->string[0] ) return;
 	hudName = wired_hud->string;
 	if ( !Q_stricmp( hudName, "default" ) || !Q_stricmp( hudName, "hud_default" ) ) {
 		hudName = "classic";
@@ -3003,6 +3000,7 @@ static void WiredUI_IngameTrace_f( void ) {
  * by name + delegates to WiredUI_PushMenu, which already validates).
  * Modders: can bind to a key for quick navigation during testing. */
 static void WiredUI_PushMenu_f( void ) {
+	if ( wired_canvas_active() || wired_shell_active() ) return;
 	wuiBgIntent_t intent = WUI_BG_INTENT_INHERIT;
 	if ( Cmd_Argc() < 2 ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_ui),
@@ -3034,6 +3032,7 @@ static void WiredUI_PushMenu_f( void ) {
  * second presentation path, allowing the widescreen screenshot matrix to
  * exercise every authored popup through its production compositor route. */
 static void WiredUI_PushPopup_f( void ) {
+	if ( wired_canvas_active() || wired_shell_active() ) return;
 	wiredMenuDef_t *menu;
 	if ( Cmd_Argc() < 2 ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_ui), "usage: wui_popup <menu_name|dismiss>\n" );
@@ -3323,6 +3322,7 @@ static int wui_find_item_index_in_menu( wiredMenuDef_t *menu, wiredItemDef_t *ta
 }
 
 static void WiredUI_MenuNav_f( void ) {
+	if ( wired_canvas_active() || wired_shell_active() ) return;
 	const char *sub;
 
 	if ( Cmd_Argc() < 2 ) {
@@ -3646,6 +3646,37 @@ static void WiredUI_PointerListbox_f( void ) {
 		WiredUI_ListboxIdentityGeneration( item ), cx, cy );
 }
 
+static void wired_test_console_f( void ) {
+	if ( !com_automated || !com_automated->integer || Cmd_Argc() < 2 || Cmd_Argc() > 3 ) return;
+	const char *action = Cmd_Argv(2);
+	const qboolean append = !strcmp( action, "line" );
+	const qboolean paste = !strcmp( action, "paste" );
+	const int key = append || !strcmp( action, "submit" ) ? K_ENTER :
+		!strcmp( action, "prev" ) ? K_UPARROW : !strcmp( action, "next" ) ? K_DOWNARROW :
+		!strcmp( action, "tab" ) ? K_TAB : 0;
+	if ( !( Key_GetCatcher() & KEYCATCH_CONSOLE ) ) {
+		CL_KeyEvent( K_CONSOLE, qtrue, cls.realtime );
+		CL_KeyEvent( K_CONSOLE, qfalse, cls.realtime );
+	}
+	if ( !append && !paste && key != K_UPARROW && key != K_DOWNARROW ) Field_Clear( &g_consoleField );
+	if ( paste ) {
+		void *data = NULL;
+		if ( FS_ReadFile( "console-paste.txt", &data ) > 0 ) wired_console_paste( data );
+		if ( data ) FS_FreeFile( data );
+	} else {
+		for ( const char *c = Cmd_Argv(1); *c; ++c ) CL_CharEvent( (unsigned char)*c );
+	}
+	if ( key ) {
+		CL_KeyEvent( key, qtrue, cls.realtime );
+		CL_KeyEvent( key, qfalse, cls.realtime );
+	}
+	Com_Log( SEV_INFO, LOG_CH(ch_ui), "Console field: %s height=%d\n", g_consoleField.buffer, smallchar_height );
+	char token[128], hint[MAX_STRING_CHARS];
+	wired_help_token( g_consoleField.buffer, g_consoleField.cursor, token, sizeof(token) );
+	if ( wired_help_line( g_consoleField.buffer, token, hint, sizeof(hint) ) )
+		Com_Log( SEV_INFO, LOG_CH(ch_ui), "Console hint: %s\n", hint );
+}
+
 static void WiredUI_PointerClick_f( void ) {
 	if ( !com_automated || !com_automated->integer ) {
 		COM_WARN( LOG_CH(ch_ui), "wui_pointer_click requires com_automated 1\n" );
@@ -3927,11 +3958,14 @@ WiredUI_FindMenuByPath matches it Q_stricmp-exact.
 */
 qboolean WiredUI_LoadExplicitMenus( void ) {
 	qboolean ok = qtrue;
+	// Older game packages may predate the shell panel.
+	if ( wired_system_only() || FS_ReadFile( "ui/shell.wui", NULL ) > 0 )
+		ok = WiredUI_LoadMenuFile( "ui/shell.wui" );
 	// load the system loading screen menu. menus.lua may
 	// or may not include it depending on theme; load explicitly here so
 	// the compositor's LOADING layer finds it by path-identity. Idempotent
 	// if menus.lua already loaded it (parser appends, latest wins).
-	ok = WiredUI_LoadMenuFile( "ui/loading_screen.wui" ) && ok;
+	if ( !wired_system_only() ) ok = WiredUI_LoadMenuFile( "ui/loading_screen.wui" ) && ok;
 
 	/* load the cursor + tooltip overlay menu explicitly so it
 	 * exists in the registry on the WUI_LAYER_OVERLAY layer regardless of
@@ -4126,7 +4160,7 @@ qboolean WiredUI_Init( qboolean inGameUI ) {
 	// dev: cycle through all menus for visual verification
 	Cmd_AddCommand( "ui_testall", WiredUI_TestAll_f );
 
-	/* load a .wmenu file from loose-files (homepath or modfiles),
+	/* load a .wmenu file from loose-files (homepath or apps/q3now/content),
 	 * bypassing the pak-first FS layer. Used for fixture development +
 	 * ad-hoc menu testing without rebuilding the pak. Kept in the tree as
 	 * a dev workflow utility (it may later be gated behind a developer
@@ -4230,6 +4264,7 @@ qboolean WiredUI_Init( qboolean inGameUI ) {
 	Cmd_AddCommand( "wui_server_fixture", WiredUI_ServerFixture_f );
 	Cmd_AddCommand( "wui_bot_trace",      WiredUI_BotTrace_f );
 	Cmd_AddCommand( "wui_demo_trace",     WiredUI_DemoTrace_f );
+	Cmd_AddCommand( "wui_test_console", wired_test_console_f );
 	Cmd_AddCommand( "wui_test_keydown",   WiredUI_TestKeyDown_f );
 	Cmd_AddCommand( "wui_password_trace", WiredUI_PasswordTrace_f );
 #ifdef _DEBUG
@@ -4429,6 +4464,7 @@ void WiredUI_Shutdown( void ) {
 	Cmd_RemoveCommand( "wui_campaign_capture" );
 	Cmd_RemoveCommand( "wui_server_ping_tick" );
 	Cmd_RemoveCommand( "wui_ingame_trace" );
+	Cmd_RemoveCommand( "wui_test_console" );
 	Cmd_RemoveCommand( "wui_test_keydown" );
 	testall_active = qfalse;
 
@@ -4532,6 +4568,7 @@ void WiredUI_TickFrame( int realtime ) {
 	 * wui_initialized which stays qfalse server-side). */
 	WUI_AnimTick( realtime );
 
+	if ( wired_shell_active() || wired_canvas_active() ) return;
 	if ( wired_attract_idle( wui_menuStackDepth == 1 && !Q_stricmp( wui_menuStack[0], "main" ) &&
 		!WiredUI_HasActivePopup() && !(Key_GetCatcher() & KEYCATCH_MESSAGE) ) )
 		wired_pop_menu( qtrue );

@@ -15,6 +15,8 @@ headless binary.
 
 #include "thread.h"
 #include "../../../qcommon.h"   /* Z_Malloc / Z_Free */
+#include "../logging/log.h"
+#include "../logging/log_buffer.h"
 
 #ifdef _WIN32
 #  define WIN32_LEAN_AND_MEAN
@@ -41,12 +43,14 @@ struct sysThread_s {
 static DWORD WINAPI Sys_ThreadTrampoline( LPVOID p ) {
 	sysThread_t *t = (sysThread_t *)p;
 	t->fn( t->arg );
+	wired_log_release_thread();
 	return 0;
 }
 #else
 static void *Sys_ThreadTrampoline( void *p ) {
 	sysThread_t *t = (sysThread_t *)p;
 	t->fn( t->arg );
+	wired_log_release_thread();
 	return NULL;
 }
 #endif

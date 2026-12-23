@@ -860,9 +860,9 @@ void NORETURN FORMAT_PRINTF(2, 3) QDECL Com_Terminate( terminationReason_t reaso
 #endif
 
 #ifndef HEADLESS
-	// A local peer owns neither the integrated server nor the host command
-	// buffer. Only unwind a peer while its recovery point is armed.
-	if ( CL_FrameAbortArmed() && CL_FrameApp() != CL_ActiveApp()
+	// A protected app callback owns its teardown. Preserve unrelated
+	// applications, the integrated server and pending console commands.
+	if ( wired_local_recovery()
 			&& ( reason == TERM_CLIENT_DROP || reason == TERM_SERVER_KICK || reason == TERM_CLIENT_LEAVE ) ) {
 		// The recovery point owns teardown. A compositor callback must
 		// retain world memory until EndFrame has consumed its commands.

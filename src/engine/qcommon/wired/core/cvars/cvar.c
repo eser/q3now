@@ -496,6 +496,7 @@ static cvar_t *Cvar_GetInternal( cvarScopeId_t ownerScopeId,
 		return NULL;
 	}
 
+	if ( wired_cmd_binding( var_name ) ) Cmd_RemoveCommand( var_name );
 	var = &cvar_indexes[index];
 
 	if(index >= cvar_numIndexes)

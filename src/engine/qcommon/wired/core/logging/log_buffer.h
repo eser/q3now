@@ -66,6 +66,9 @@ typedef struct {
 // command. Call after Log_InitChannels() in Com_Init.
 void LogBuffer_Init( void );
 
+// Release the calling worker's history before returning from its entry point.
+void wired_log_release_thread( void );
+
 // LogBuffer_Shutdown: free all thread rings and destroy the registry.
 // Call before WiredCore_Shutdown() in Com_Shutdown.
 void LogBuffer_Shutdown( void );

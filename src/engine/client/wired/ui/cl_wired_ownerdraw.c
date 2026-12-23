@@ -566,7 +566,7 @@ static void WiredOD_PlayerModel( float x, float y, float w, float h, vec4_t item
 			wired_preview_tint( legs.shader.rgba );
 		}
 		re.AddRefEntityToScene( &legs, qfalse );
-		re.RenderScene( &refdef, 0 );
+		re.RenderScene( &refdef, CL_ActiveCgameInstance() );
 		return;
 	}
 #endif
@@ -608,8 +608,8 @@ static void WiredOD_PlayerModel( float x, float y, float w, float h, vec4_t item
 	if ( wui_previewUpper ) re.AddRefEntityToScene( &torso, qfalse );
 	if ( wui_previewHead )  re.AddRefEntityToScene( &head,  qfalse );
 
-	// UI ownerdraw model preview: a worldless scene on the host app (slot 0).
-	re.RenderScene( &refdef, 0 );
+	// UI ownerdraw model preview: a worldless scene on the game app.
+	re.RenderScene( &refdef, CL_ActiveCgameInstance() );
 }
 
 // ── player setup ownerdraws ───────────────────────────────────────────

@@ -21,13 +21,8 @@
 // Local cgame-VM capacity: how many client app-instances can coexist in this
 // process, each owning one cgame VM. This is the LOCAL app-instance count, NOT
 // the protocol MAX_CLIENTS (server player limit) — deliberately a separate,
-// small bound. API capacity, not a forced count; single-app uses slot 0.
+// small capacity independent of the number of running applications.
 #define MAX_LOCAL_CGAME_VMS 4
-
-// The single-app primary cgame slot. Today every VM_Create(VM_CGAME) routes
-// here; the per-app spawn path will pass a real instance index instead. Named
-// so that flip happens at the call site without re-touching VM_Create.
-#define VM_APP_SLOT_PRIMARY 0
 
 typedef struct vmSymbol_s {
 	struct vmSymbol_s	*next;

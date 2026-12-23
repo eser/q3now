@@ -1436,8 +1436,7 @@ typedef struct {
 
 /* Per-app fragment reassembly (in-process-queue L2): one pending-snapshot buffer
  * per local client so two apps' fragment streams never interleave. Indexed by
- * app slot (app - clientApps). At N=1 only slot 0 is touched, byte-identical to
- * the former single static. Kept file-static (type is cl_parse-local) rather
+ * app slot (app - clientApps), independent of transport lane. Kept file-static
  * than a clientApp_t field to avoid moving the typedef into client.h. */
 static snapshot_reassembly_t s_snap_reassembly_arr[MAX_LOCAL_CGAME_VMS];
 #define CL_SNAP_REASSEMBLY( app ) ( s_snap_reassembly_arr[ (int)( (app) - clientApps ) ] )
@@ -1461,10 +1460,9 @@ void CL_CheckReliableStreams( void )
 	 * wtcl_array[slot].rel_queue / bootstrap (srv->cli), never the server-side
 	 * game_conns[].rel_queue, keeping the two directions separate.
 	 *
-	 * Only slot 0 is connected today; the loop visits it alone and drains it in
-	 * the same order as a single-client build. */
+	 * Map each transport lane to its owning application before dispatch. */
 	for ( slot = 0; slot < MAX_LOCAL_CGAME_VMS; slot++ ) {
-	clientApp_t  *app = &clientApps[slot];
+	clientApp_t  *app = &clientApps[wired_transport_slot( slot )];
 	/* Process any slot with a connection in progress. The gamestate
 	 * (CHAN_BOOTSTRAP) arrives while the client is still CA_CONNECTING — gating
 	 * any higher would starve it and the client would never get its gamestate.
@@ -1562,10 +1560,7 @@ void CL_CheckSnapshotDatagrams( void )
 
 	dglen = (int)sizeof( dgbuf );
 	while ( transport->recv_unreliable( &dgconn, dgbuf, &dglen ) ) {
-		/* Route this datagram to its owning app by decoding the conn handle.
-		 * At N=1 the only client handle is CONN_CLIENT_QUIC -> slot 0 ->
-		 * clientApps[0] (== clientActiveApp), byte-identical to the old path. */
-		clientApp_t *app = &clientApps[ WN_AppSlotForConn( dgconn ) ];
+		clientApp_t *app = &clientApps[wired_transport_slot( WN_AppSlotForConn( dgconn ) )];
 		if ( dglen >= 9 ) {
 			uint32_t srv_tick  = (uint32_t)dgbuf[0]
 			                   | ( (uint32_t)dgbuf[1] <<  8 )

@@ -457,7 +457,7 @@ void WiredAttract_Init( void ) {
 
 	/* Binding was already registered in WiredAttract_LuaInit (called from
 	   CL_Init before WiredScript_PostInit).  Just exec the playlist now. */
-	WiredScript_ExecFile( "scripts/attract.lua" );
+	if ( !wired_system_only() ) WiredScript_ExecFile( "scripts/attract.lua" );
 
 	wui_attract.initialized = qtrue;
 	Com_Log( SEV_INFO, LOG_CH(ch_ui), "WiredAttract: initialized (%d items in playlist)\n",

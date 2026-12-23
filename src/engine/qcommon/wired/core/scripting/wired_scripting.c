@@ -72,71 +72,127 @@ static const char *WiredScript_ToString( lua_State *L, int idx ) {
 	}
 }
 
-/* ---- Cvar metatable bridge ------------------------------------------- */
-/* _G metatable: variable reads -> Cvar_Get, writes -> Cvar_Set */
+#include "wired_commands.inc"
 
-static int WiredScript_CvarIndex( lua_State *L ) {
-	const char *name;
-	char buf[1024];
+/* Command functions keep the name, never a pointer into a reloadable VM. */
+static int wired_command_call( lua_State *L ) {
+	const char *name = lua_tostring( L, lua_upvalueindex(1) );
+	char line[MAX_CMD_LINE + 1];
+	size_t n = strlen( name );
+	if ( !Cmd_Exists( name ) || wired_cmd_binding( name ) ) return luaL_error( L, "Command unavailable: %s", name );
+	if ( n >= MAX_CMD_LINE || lua_gettop( L ) >= MAX_STRING_TOKENS )
+		return luaL_error( L, "Command too long" );
+	memcpy( line, name, n );
+	// Cbuf splits on unquoted semicolons. Q3 has no escaped double quote.
+	// Validate the entire call before appending even the first byte.
+	for ( int i = 1; i <= lua_gettop( L ); ++i ) {
+		size_t len;
+		const char *arg = luaL_checklstring( L, i, &len );
+		if ( len != strcspn( arg, "\"\r\n" ) )
+			return luaL_error( L, "Unrepresentable argument %d for %s", i, name );
+		if ( n + len + 3 >= MAX_CMD_LINE ) return luaL_error( L, "Command too long" );
+		line[n++] = ' ';
+		line[n++] = '"';
+		memcpy( line + n, arg, len );
+		n += len;
+		line[n++] = '"';
+	}
+	line[n++] = '\n';
+	line[n] = 0;
+	Cbuf_AddText( line );
+	return 0;
+}
 
+static const char *wired_lookup_key( lua_State *L ) {
+	if ( lua_type( L, 2 ) != LUA_TSTRING ) return NULL;
+	size_t len;
+	const char *name = lua_tolstring( L, 2, &len );
+	return len && strlen( name ) == len ? name : NULL;
+}
+
+static int wired_command_index( lua_State *L ) {
+	const char *name = wired_lookup_key( L );
+	if ( !name || strpbrk( name, " \t\r\n\";/" ) || !Cmd_Exists( name ) ) return 0;
 	lua_pushvalue( L, 2 );
-	lua_rawget( L, 1 );
-	if ( !lua_isnil( L, -1 ) ) {
-		return 1;
-	}
-	lua_pop( L, 1 );
+	wired_lua_cmd_t *cmd = wired_find_lua_cmd( name );
+	if ( cmd ) {
+		lua_pushnumber( L, cmd->generation );
+		lua_pushcclosure( L, wired_lua_call, 2 );
+	} else lua_pushcclosure( L, wired_command_call, 1 );
+	return 1;
+}
 
-	name = lua_tostring( L, 2 );
-	if ( !name ) {
-		lua_pushnil( L );
-		return 1;
-	}
-
-	Cvar_VariableStringBuffer( name, buf, sizeof( buf ) );
-	if ( buf[0] == '\0' ) {
-		lua_pushnil( L );
-		return 1;
-	}
-
-	{
-		char *endptr;
-		double val = strtod( buf, &endptr );
-		if ( endptr != buf && *endptr == '\0' ) {
-			lua_pushnumber( L, val );
-		} else {
-			lua_pushstring( L, buf );
+// On success leave the focused function at the top of the caller's stack.
+static qboolean wired_push_focused_export( lua_State *L, const char *name ) {
+	int base = lua_gettop( L );
+	lua_getfield( L, LUA_REGISTRYINDEX, "wired.focus" );
+	if ( lua_istable( L, -1 ) ) {
+		lua_pushstring( L, name );
+		lua_rawget( L, -2 );
+		if ( lua_isfunction( L, -1 ) ) {
+			lua_remove( L, -2 );
+			return qtrue;
 		}
 	}
+	lua_settop( L, base );
+	return qfalse;
+}
+
+qboolean wired_focused_export( const char *name ) {
+	lua_State *L = WiredScript_GetState();
+	if ( !L || !wired_push_focused_export( L, name ) ) return qfalse;
+	lua_pushstring( L, name );
+	lua_rawget( L, LUA_GLOBALSINDEX );
+	qboolean visible = lua_isnil( L, -1 );
+	lua_pop( L, 2 );
+	return visible;
+}
+
+static int WiredScript_CvarIndex( lua_State *L ) {
+	const char *name = wired_lookup_key( L );
+	if ( !name ) return 0;
+	qboolean global = lua_rawequal( L, 1, LUA_GLOBALSINDEX );
+	if ( global && wired_push_focused_export( L, name ) ) return 1;
+	cvar_t *var = Cvar_FindVarPublic( name );
+	if ( !var ) return global ? wired_command_index( L ) : 0;
+	char *end;
+	double val = strtod( var->string, &end );
+	if ( end != var->string && !*end ) lua_pushnumber( L, val );
+	else lua_pushstring( L, var->string );
 	return 1;
 }
 
 static int WiredScript_CvarNewIndex( lua_State *L ) {
-	const char *name = lua_tostring( L, 2 );
-	if ( !name ) return 0;
-
-	if ( lua_type( L, 3 ) == LUA_TFUNCTION || lua_type( L, 3 ) == LUA_TTABLE ) {
+	const char *name = wired_lookup_key( L );
+	cvar_t *var = name ? Cvar_FindVarPublic( name ) : NULL;
+	if ( lua_rawequal( L, 1, LUA_GLOBALSINDEX ) &&
+		 ( !var || lua_isfunction( L, 3 ) || lua_istable( L, 3 ) ) ) {
 		lua_rawset( L, 1 );
 		return 0;
 	}
-
-	// Only write to cvars that are already registered in the engine.
-	// Scripts assigning to an unknown global get a plain Lua rawset instead,
-	// preventing accidental side-effects on engine cvars with matching names.
-	if ( !Cvar_FindVarPublic( name ) ) {
-		lua_rawset( L, 1 );
-		return 0;
-	}
-
-	if ( lua_type( L, 3 ) == LUA_TNUMBER ) {
-		char buf[64];
-		Com_sprintf( buf, sizeof( buf ), "%g", lua_tonumber( L, 3 ) );
-		Cvar_Set( name, buf );
-	} else if ( lua_type( L, 3 ) == LUA_TSTRING ) {
-		Cvar_Set( name, lua_tostring( L, 3 ) );
-	} else if ( lua_type( L, 3 ) == LUA_TBOOLEAN ) {
-		Cvar_Set( name, lua_toboolean( L, 3 ) ? "1" : "0" );
+	if ( !var ) return luaL_error( L, "Unknown cvar" );
+	if ( lua_isboolean( L, 3 ) ) {
+		Cvar_SetLatched( name, lua_toboolean( L, 3 ) ? "1" : "0" );
+	} else {
+		size_t len;
+		const char *value = luaL_checklstring( L, 3, &len );
+		if ( strlen( value ) != len ) return luaL_error( L, "NUL in cvar value" );
+		Cvar_SetLatched( name, value );
 	}
 	return 0;
+}
+
+static void wired_proxy( lua_State *L, const char *name, lua_CFunction index, lua_CFunction write ) {
+	lua_newtable( L );
+	lua_newtable( L );
+	lua_pushcfunction( L, index );
+	lua_setfield( L, -2, "__index" );
+	if ( write ) {
+		lua_pushcfunction( L, write );
+		lua_setfield( L, -2, "__newindex" );
+	}
+	lua_setmetatable( L, -2 );
+	lua_setfield( L, -2, name );
 }
 
 /* ---- print -> Com_Log ------------------------------------------------ */
@@ -283,6 +339,21 @@ void WiredScript_Init( void ) {
 	lua_pushcfunction( L, WiredScript_Lightstyle );
 	lua_setglobal( L, "lightstyle" );
 
+	lua_newtable( L );
+	lua_newtable( L );
+	lua_pushvalue( L, -1 );
+	lua_setfield( L, LUA_REGISTRYINDEX, "wired.instances" );
+	lua_setfield( L, -2, "instances" );
+	wired_proxy( L, "cmd", wired_command_index, NULL );
+	wired_proxy( L, "cvar", WiredScript_CvarIndex, WiredScript_CvarNewIndex );
+	lua_pushcfunction( L, wired_register_cmd );
+	lua_setfield( L, -2, "register" );
+	lua_pushcfunction( L, wired_unregister_cmd );
+	lua_setfield( L, -2, "unregister" );
+	lua_pushcfunction( L, wired_unload_commands );
+	lua_setfield( L, -2, "unloadCommands" );
+	lua_setglobal( L, "wired" );
+
 	/* Cvar metatable on _G (Lua 5.1 API: LUA_GLOBALSINDEX) */
 	lua_pushvalue( L, LUA_GLOBALSINDEX );
 	lua_newtable( L );
@@ -311,8 +382,10 @@ void WiredScript_Shutdown( void ) {
 	if ( s_ws && s_ws->lua ) {
 		Cmd_RemoveCommand( "lua_exec" );
 		Cmd_RemoveCommand( "lua_eval" );
-		lua_close( s_ws->lua );
+		wired_remove_owner( NULL );
+		lua_State *L = s_ws->lua;
 		s_ws->lua = NULL;
+		lua_close( L );
 		Com_Log( SEV_INFO, LOG_CH(ch_scripting), "WiredCore/Scripting: shutdown\n" );
 	}
 	/* Reset chunk-array static state so a VM reload starts clean. The held
@@ -325,61 +398,7 @@ void WiredScript_Shutdown( void ) {
 
 /* ---- Console eval ----------------------------------------------------- */
 
-qboolean WiredScript_TryEval( const char *text ) {
-	int status;
-
-	if ( !s_ws || !s_ws->lua || !text || !text[0] ) {
-		return qfalse;
-	}
-
-	if ( text[0] == '/' || text[0] == '\\' ) {
-		return qfalse;
-	}
-
-	/* Try as expression first (prepend "return ") for REPL convenience */
-	{
-		char expr[2048];
-		Com_sprintf( expr, sizeof( expr ), "return %s", text );
-		status = luaL_loadstring( s_ws->lua, expr );
-		if ( status == 0 ) {
-			status = lua_pcall( s_ws->lua, 0, LUA_MULTRET, 0 );
-			if ( status == 0 ) {
-				int nresults = lua_gettop( s_ws->lua );
-				if ( nresults > 0 ) {
-					int i;
-					for ( i = 1; i <= nresults; i++ ) {
-						const char *s = WiredScript_ToString( s_ws->lua, i );
-						if ( i > 1 ) Com_Log( SEV_INFO, LOG_CH(ch_scripting), "\t" );
-						Com_Log( SEV_INFO, LOG_CH(ch_scripting), "%s", s ? s : "nil" );
-						lua_pop( s_ws->lua, 1 );
-					}
-					Com_Log( SEV_INFO, LOG_CH(ch_scripting), "\n" );
-				}
-				lua_settop( s_ws->lua, 0 );
-				return qtrue;
-			}
-			lua_pop( s_ws->lua, 1 );
-		} else {
-			lua_pop( s_ws->lua, 1 );
-		}
-	}
-
-	/* Try as statement */
-	status = luaL_loadstring( s_ws->lua, text );
-	if ( status != 0 ) {
-		lua_pop( s_ws->lua, 1 );
-		return qfalse;
-	}
-
-	status = lua_pcall( s_ws->lua, 0, 0, 0 );
-	if ( status != 0 ) {
-		const char *err = lua_tostring( s_ws->lua, -1 );
-		COM_ERROR( LOG_CH(ch_scripting), "Lua error: %s\n", err ? err : "unknown" );
-		lua_pop( s_ws->lua, 1 );
-	}
-	lua_settop( s_ws->lua, 0 );
-	return qtrue;
-}
+#include "wired_console.inc"
 
 /* ---- Global enumeration (console tab-completion) ---------------------- */
 
@@ -398,6 +417,41 @@ void WiredScript_EnumerateGlobalsAndMembers(
 	   reported.  The callback must not touch this lua_State -- doing so
 	   would desync the lua_next walk. */
 	lua_pushvalue( L, LUA_GLOBALSINDEX );
+	lua_getfield( L, LUA_REGISTRYINDEX, "wired.focus" );
+	if ( lua_istable( L, -1 ) ) {
+		lua_pushnil( L );
+		while ( lua_next( L, -2 ) ) {
+			if ( lua_type( L, -2 ) == LUA_TSTRING && lua_isfunction( L, -1 ) ) {
+				lua_pushvalue( L, -2 );
+				lua_rawget( L, LUA_GLOBALSINDEX );
+				if ( lua_isnil( L, -1 ) ) callback( lua_tostring( L, -3 ), LUA_TFUNCTION, ctx );
+				lua_pop( L, 1 );
+			}
+			lua_pop( L, 1 );
+		}
+	}
+	lua_pop( L, 1 );
+	// Enumerate the manager's published snapshot without entering an app VM.
+	lua_getfield( L, LUA_REGISTRYINDEX, "wired.instances" );
+	lua_pushnil( L );
+	while ( lua_next( L, -2 ) ) {
+		if ( lua_type( L, -2 ) == LUA_TNUMBER && lua_istable( L, -1 ) ) {
+			double id = lua_tonumber( L, -2 );
+			char name[160];
+			Com_sprintf( name, sizeof(name), "wired.instances[%.0f]", id );
+			callback( name, LUA_TTABLE, ctx );
+			lua_pushnil( L );
+			while ( lua_next( L, -2 ) ) {
+				if ( lua_type( L, -2 ) == LUA_TSTRING ) {
+					Com_sprintf( name, sizeof(name), "wired.instances[%.0f].%s", id, lua_tostring( L, -2 ) );
+					callback( name, lua_type( L, -1 ), ctx );
+				}
+				lua_pop( L, 1 );
+			}
+		}
+		lua_pop( L, 1 );
+	}
+	lua_pop( L, 1 );
 	gtbl = lua_gettop( L );
 	lua_pushnil( L );
 	while ( lua_next( L, gtbl ) != 0 ) {
@@ -450,7 +504,7 @@ qboolean WiredScript_TryExecFile( const char *filename ) {
 	}
 
 	len = FS_FOpenFileRead( filename, &f, qfalse );
-	if ( len <= 0 || f == 0 ) {
+	if ( len < 0 || f == 0 ) {
 		if ( Q_stricmp( filename, "autoexec.lua" ) != 0 ) {
 			COM_WARN( LOG_CH(ch_scripting), "WiredCore/Scripting: file not found '%s'\n", filename );
 		}
@@ -476,7 +530,7 @@ qboolean WiredScript_TryExecFile( const char *filename ) {
 		return qfalse;
 	}
 
-	status = lua_pcall( s_ws->lua, 0, 0, 0 );
+	status = wired_run_command_file( s_ws->lua, filename );
 	if ( status != 0 ) {
 		const char *err = lua_tostring( s_ws->lua, -1 );
 		COM_ERROR( LOG_CH(ch_scripting), "Lua exec error (%s): %s\n", filename, err ? err : "unknown" );

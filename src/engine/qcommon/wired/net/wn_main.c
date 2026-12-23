@@ -794,6 +794,13 @@ static qboolean WN_DemuxPacket( const netadr_t *from, const byte *data, int len 
 			wn.dropped_packets++;
 			return qtrue;  // consumed (dropped)
 		}
+#if !defined(HEADLESS)
+		// A reply owned by a local client must not also reach the listener.
+		if ( WN_ClientCheckPacket( from, data, len ) ) {
+			cl_prof.chkpkt += (int)(Sys_Microseconds() - current_time);
+			return qtrue;
+		}
+#endif
 		memcpy( wn.recv_buf, data, len );
 
 		// Convert netadr_t to sockaddr for picoquic
@@ -831,11 +838,6 @@ static qboolean WN_DemuxPacket( const netadr_t *from, const byte *data, int len 
 		// exceeding QUIC's 25ms max_ack_delay and causing unnecessary retransmits.
 		Com_Log( SEV_TRACE, LOG_CH(ch_network_common), "WiredNet: dual-flush after incoming packet\n" );
 		WN_FlushOutbound();
-
-		// Also feed the client QUIC context (when running as non-dedicated client)
-#if !defined(HEADLESS)
-		WN_ClientCheckPacket( from, (byte *)data, len ); /* safe: WN_ClientCheckPacket memcpy-copies immediately, never writes through */
-#endif
 
 		cl_prof.chkpkt += (int)(Sys_Microseconds() - current_time);
 		return qtrue;

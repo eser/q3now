@@ -78,6 +78,7 @@ static qboolean         s_engineTestCmdAdded = qfalse;
  * applied decision. */
 static qboolean         s_autoMuteApplied = qfalse;   /* a decision has been applied */
 static qboolean         s_autoMuteLast    = qfalse;   /* last applied mute state */
+static float            s_masterLast;
 
 /*
  * Underrun counter. Incremented by the audio thread each time the
@@ -267,10 +268,11 @@ static void S_EngineProcess( float *pFramesOut, ma_uint64 frameCount )
 			ma_uint32 sr = ma_engine_get_sample_rate( &s_maEngine );
 			const float twopi_over_sr = 6.2831853071795864f / (float)( sr ? sr : 48000 );
 			const float freq = 1000.0f; /* 1 kHz */
+			const float amplitude = 0.25f * ma_engine_get_volume( &s_maEngine );
 			ma_uint32 i, c;
 			for ( i = 0; i < framesToWrite; i++ )
 			{
-				float sample = 0.25f * sinf( (float)( phase + i ) * freq * twopi_over_sr );
+				float sample = amplitude * sinf( (float)( phase + i ) * freq * twopi_over_sr );
 				for ( c = 0; c < channels; c++ )
 					pFramesOut[ i * channels + c ] = sample;
 			}
@@ -941,9 +943,9 @@ static void S_ResetAutoMuteTracker( void )
 S_UpdateAutoMute
 
 Apply the window focus/minimize auto-mute decision to the engine by driving the
-master output volume to 0 (muted) or 1 (audible). The decision itself lives in
+master output volume to zero or the user-selected gain. The decision lives in
 S_ComputeAutoMute (main thread; reads the focus state + cvars). Sets the volume
-only on a state transition, not every frame — ma_engine_set_volume is a lock-free
+only when mute or gain changes — ma_engine_set_volume is a lock-free
 atomic exchange the audio thread reads, so a main-thread set is safe with no
 per-frame work. No-op until the engine is up.
 
@@ -962,11 +964,14 @@ void S_UpdateAutoMute( void )
 		return;   /* engine not up — nothing to apply to yet */
 
 	wantMute = S_ComputeAutoMute();
-	if ( s_autoMuteApplied && wantMute == s_autoMuteLast )
+	// The UI bus is mixed after the engine graph and has its own master gain.
+	const float master = wantMute ? 0.0f : ( s_volume ? s_volume->value : 1.0f );
+	if ( s_autoMuteApplied && wantMute == s_autoMuteLast && master == s_masterLast )
 		return;   /* no change — leave the master volume as is */
 
 	ma_atomic_uint32_set( &wired_muted, wantMute );
-	ma_engine_set_volume( &s_maEngine, wantMute ? 0.0f : 1.0f );
+	ma_engine_set_volume( &s_maEngine, master );
+	s_masterLast = master;
 	s_autoMuteLast    = wantMute;
 	s_autoMuteApplied = qtrue;
 }
@@ -1978,7 +1983,7 @@ static qboolean S_EngineInit( qboolean offline )
 	s_engineOwned   = qtrue;
 	s_engineOffline = offline;
 	wired_buses_open( sampleRate );
-	wired_load_clips( sampleRate );
+	if ( !wired_system_only() ) wired_load_clips( sampleRate );
 	s_maInitialized = qtrue;
 
 	/* The fresh engine's master volume is 1.0. Re-apply the current auto-mute

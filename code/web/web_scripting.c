@@ -30,7 +30,9 @@ static void WiredWeb_Clear( char *out, size_t size ) {
 void WiredScript_Init( void ) {}
 void WiredScript_PostInit( void ) {}
 void WiredScript_Shutdown( void ) {}
+qboolean wired_console_eval( const char *text ) { (void)text; return qtrue; }
 qboolean WiredScript_TryEval( const char *text ) { (void)text; return qfalse; }
+qboolean wired_focused_export( const char *name ) { (void)name; return qfalse; }
 void WiredScript_EnumerateGlobalsAndMembers(
 		void (*callback)( const char *, int, void * ), void *context ) {
 	(void)callback; (void)context;

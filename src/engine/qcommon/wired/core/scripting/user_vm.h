@@ -32,6 +32,8 @@ void UserVM_Shutdown ( void );
 qboolean wired_app_lua_run( lua_State **state, const char *command,
         const char *text, char *out, size_t size );
 void wired_app_lua_close( lua_State **state );
+/* Protected call with one result. The caller owns the private state exclusively. */
+int wired_app_lua_pcall( lua_State *L, int nargs, size_t limitBytes );
 
 /* ---- VM access ------------------------------------------------------- */
 

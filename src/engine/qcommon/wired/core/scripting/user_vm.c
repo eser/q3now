@@ -6,12 +6,14 @@
 user_vm.c — Untrusted Lua User VM
 
 Bot AI and RCON use the core state. Client applications own lazy states.
-The memory cap (user_vm_memory_mb, default 50 MB) is enforced from the
+The shared VM cap (user_vm_memory_mb, default 50 MB) is enforced from the
 instruction hook rather than a custom allocator — LuaJIT's own allocator is
 used, because a custom one must return addresses below 47 bits and malloc
 does not promise that on every platform (see UserVM_Init).  Rcon invocations
 run in per-call coroutines isolated via lua_newthread; admin-context flag
 prevents bot scripts from invoking rcon-privileged bindings.
+Private app calls also check individual allocations via wired_app_lua_pcall.
+The wrapper forwards accepted requests to LuaJIT's original allocator.
 ===========================================================================
 */
 
@@ -602,6 +604,50 @@ static lua_State *wired_app_new_lua( void ) {
     return L;
 }
 
+// A single library call such as string.rep can allocate the entire budget
+// between instruction hooks. Delegate to the original LuaJIT allocator so
+// its address constraints and ownership of existing blocks stay intact.
+typedef struct {
+    lua_Alloc allocate;
+    void *context;
+    size_t used, limit;
+} wired_lua_budget_t;
+
+static void *wired_lua_allocate( void *context, void *ptr, size_t oldSize, size_t size ) {
+    wired_lua_budget_t *budget = context;
+    if ( !ptr ) oldSize = 0;
+    if ( size > oldSize && ( budget->used >= budget->limit ||
+            size-oldSize > budget->limit-budget->used ) ) return NULL;
+    void *block = budget->allocate( budget->context, ptr, oldSize, size );
+    if ( block || !size ) {
+        if ( size >= oldSize ) budget->used += size-oldSize;
+        else budget->used -= oldSize-size;
+    }
+    return block;
+}
+
+int wired_app_lua_pcall( lua_State *L, int nargs, size_t limitBytes ) {
+    wired_lua_budget_t budget;
+    budget.limit = limitBytes;
+    size_t kb = (size_t)lua_gc( L, LUA_GCCOUNT, 0 );
+    if ( kb*1024 >= limitBytes ) {
+        lua_gc( L, LUA_GCCOLLECT, 0 );
+        kb = (size_t)lua_gc( L, LUA_GCCOUNT, 0 );
+    }
+    budget.used = kb*1024 + (size_t)lua_gc( L, LUA_GCCOUNTB, 0 );
+    if ( budget.used >= limitBytes ) {
+        lua_pop( L, nargs+1 );
+        lua_pushliteral( L, "not enough memory" );
+        return LUA_ERRMEM;
+    }
+    budget.allocate = lua_getallocf( L, &budget.context );
+    lua_setallocf( L, wired_lua_allocate, &budget );
+    int status = lua_pcall( L, nargs, 1, 0 );
+    // Also restore on LUA_ERRMEM before reporting errors or closing the VM.
+    lua_setallocf( L, budget.allocate, budget.context );
+    return status;
+}
+
 void wired_app_lua_close( lua_State **state ) {
     lua_State *L = *state;
     *state = NULL;
@@ -629,7 +675,9 @@ qboolean wired_app_lua_run( lua_State **state, const char *command,
     }
     if ( !status ) {
         lua_sethook( L, uvm_hook, LUA_MASKCOUNT, limit > 0 ? limit : DEFAULT_INSN_LIMIT );
-        status = lua_pcall( L, command ? 1 : 0, 1, 0 );
+        const int mb = s_memoryMbCvar ? s_memoryMbCvar->integer : DEFAULT_MEMORY_MB;
+        status = wired_app_lua_pcall( L, command ? 1 : 0,
+            (size_t)(mb > 0 ? mb : DEFAULT_MEMORY_MB) * 1024 * 1024 );
         lua_sethook( L, NULL, 0, 0 );
     }
     const char *value = lua_tostring( L, -1 );

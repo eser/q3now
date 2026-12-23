@@ -7,6 +7,8 @@
 #include "../qcommon/wired/core/scripting/user_vm.h"
 #if defined(__APPLE__)
 #include <time.h>
+#include <mach/mach.h>
+#include <malloc/malloc.h>
 #endif
 #include "cl_motion_pacing.h"
 #include "../../../code/render/ral/core/ral_hitch.h"
@@ -17,6 +19,7 @@
 #include "cl_display_catalog.h"
 #include "cl_wired_fx.h"
 #include "wired/ui/cl_wired_ui.h"
+#include "wired/ui/cl_wired_ui_hud_state.h"
 #include "wired/ui/cl_wired_viewport.h"
 #include "wired/ui/cl_wired_compositor.h"
 #include "wired/ui/cl_wired_attract.h"
@@ -114,9 +117,9 @@ cvar_t *cl_depthbits;
 cvar_t *cl_drawBuffer;
 
 // Per-app-instance client-state container (server-client decoupling).
-// The primary app remains at slot zero when input moves to another view.
+// The game adapter always has a disconnected cursor, even before publication.
 clientApp_t			clientApps[MAX_LOCAL_CGAME_VMS];
-clientApp_t			*clientActiveApp = &clientApps[0];
+clientApp_t			*clientActiveApp = clientApps;
 static uint64_t		cl_connectionGenerationIssuer;
 
 static uint64_t CL_NextConnectionGeneration( void ) {
@@ -130,8 +133,8 @@ static uint64_t CL_NextConnectionGeneration( void ) {
 // service must disconnect + longjmp THAT app, not the input-focused one. Default
 // is the primary app (re-armed at the CL_Frame call boundary in common.c each
 // frame); the secondary view loop points it at the iterated app per service,
-// then restores it. At N=1 it is always clientApps[0] == clientActiveApp.
-clientApp_t			*cl_frameApp = &clientApps[0];
+// then restores it. The cursor follows game publication.
+clientApp_t			*cl_frameApp = clientApps;
 
 // Is the faulting-app cursor's per-frame recovery point (cl_frameApp->appAbortFrame)
 // currently armed? The per-app jmp_buf is only valid between the Q_setjmp at the
@@ -141,7 +144,7 @@ clientApp_t			*cl_frameApp = &clientApps[0];
 // is a zero-initialized buffer and longjmp'ing through it is undefined behaviour.
 // Com_Terminate consults this so a recoverable drop raised outside the armed window
 // falls back to the process-global abortframe (always armed during a frame / init)
-// instead of crashing. Single-app: clientApps[0] only; engine sets/clears it around
+// instead of crashing. The engine sets/clears it around
 // the per-app setjmp section in common.c and in the non-focused per-app service loop.
 static qboolean cl_frameAbortArmed = qfalse;
 
@@ -150,7 +153,17 @@ static qboolean cl_frameAbortArmed = qfalse;
 clientApp_t *CL_FrameApp( void ) {
 	return cl_frameApp;
 }
+// A mixed viewport can fault inside the outer client frame. Keep its
+// recovery point separate so returning from the callback never leaves
+// the outer frame pointing into a dead stack.
+static jmp_buf *wired_view_abort;
+
+qboolean wired_local_recovery( void ) {
+	return wired_view_abort || (cl_frameAbortArmed && cl_frameApp != clientActiveApp);
+}
+
 jmp_buf *CL_FrameAppAbort( void ) {
+	if ( wired_view_abort ) return wired_view_abort;
 	return &cl_frameApp->appAbortFrame;
 }
 qboolean CL_FrameAbortArmed( void ) {
@@ -168,7 +181,7 @@ clientApp_t *wired_sound_app( void ) {
 	if ( soundSource && soundSource->string[0] >= '0' &&
 			soundSource->string[0] <= '9' && !soundSource->string[1] ) {
 		int slot = soundSource->string[0] - '0';
-		if ( slot < MAX_LOCAL_CGAME_VMS && ( !slot ||
+		if ( slot < MAX_LOCAL_CGAME_VMS && ( &clientApps[slot] == clientActiveApp ||
 				( clientApps[slot].viewClient && clientApps[slot].lifecycle == WIRED_APP_RUNNING && clientApps[slot].state == CA_ACTIVE ) ) )
 			return &clientApps[slot];
 	}
@@ -190,7 +203,7 @@ clientApp_t *wired_input_app( void ) {
 void wired_focus( int slot ) {
 	if ( slot == inputSlot ) return;
 	if ( slot < 0 || slot >= MAX_LOCAL_CGAME_VMS ) return;
-	if ( slot && ( clientApps[slot].lifecycle != WIRED_APP_RUNNING || !clientApps[slot].viewClient || clientApps[slot].state != CA_ACTIVE ) ) return;
+	if ( &clientApps[slot] != clientActiveApp && ( clientApps[slot].lifecycle != WIRED_APP_RUNNING || !clientApps[slot].viewClient || clientApps[slot].state != CA_ACTIVE ) ) return;
 	Key_ClearStates();
 	wired_reset_game_input( &clientApps[inputSlot] );
 	Key_SetCatcher( Key_GetCatcher() & ~KEYCATCH_CGAME );
@@ -207,10 +220,10 @@ static void wired_focus_f( void ) {
 }
 
 static void wired_close_views( qboolean includeDemos );
+static qboolean wired_ensure_game( void );
 
 // Active-app accessor — pull-model source for the WUI activation predicates.
-// Single-app: the pinned slot 0. clientActiveApp is initialised to &clientApps[0]
-// and never cleared, so this is never NULL.
+// A disconnected adapter cursor remains valid while no game is running.
 clientApp_t *CL_ActiveApp( void ) {
 	return clientActiveApp;
 }
@@ -218,8 +231,7 @@ clientApp_t *CL_ActiveApp( void ) {
 // The active app's cgame slot index (its clientApps[] index == its cgameInstance,
 // per the slot↔app mapping in cl_cgame.c). Stable regardless of whether the cgame
 // VM is currently loaded, so the engine's level-transition teardown can scope its
-// VM clear to this app without reaching into clientApp_t internals. Single-app:
-// clientActiveApp == &clientApps[0], so this is 0.
+// VM clear to this app without reaching into clientApp_t internals.
 int CL_ActiveCgameInstance( void ) {
 	return (int)( clientActiveApp - clientApps );
 }
@@ -338,6 +350,11 @@ static cvar_t *cl_frameAdmission;
 #else
 #define WIRED_FRAME_ADMISSION_DEFAULT "0"
 #endif
+#ifdef __APPLE__
+#define WIRED_QUEUE_ADMISSION_DEFAULT "1"
+#else
+#define WIRED_QUEUE_ADMISSION_DEFAULT WIRED_FRAME_ADMISSION_DEFAULT
+#endif
 static wired_ral_frame_timeline_t frameTimeline;
 static wired_ral_frame_t *activeFrame;
 #if defined(_WIN32) || defined(__APPLE__)
@@ -367,7 +384,7 @@ static unsigned wired_input_count, wired_input_lost;
 
 #endif
 #ifdef __APPLE__
-static int wired_slot_budget;
+static int wired_slot_budget, wired_rate_period;
 static uint32_t wired_pending_delay, wired_pending_cadence;
 #endif
 
@@ -378,7 +395,7 @@ void wired_client_reset_pacing( void ) {
 	inputWoke = inputRecheckSlot = qfalse;
 	frameTimeline.deadline.periodUs = 0;
 #ifdef __APPLE__
-	wired_slot_budget = 0;
+	wired_rate_period = wired_slot_budget = 0;
 	wired_pending_delay = wired_pending_cadence = 0;
 #endif
 }
@@ -422,8 +439,10 @@ int wired_client_motion_grace( void ) {
 
 static uint64_t wired_client_frame_stage( uint64_t id, wiredFrameStage_t stage ) {
 	wired_ral_frame_t *f = id ? wired_ral_find_frame( &frameTimeline, id ) : activeFrame;
+	if ( stage == WIRED_FRAME_KEEP ) return !f || !f->commandNs || !f->replaceable;
 	if ( !f ) return 0;
 	if ( stage == WIRED_FRAME_SLOT_BEGIN ) f->slotBeginNs = Sys_NanoTime();
+	if ( stage == WIRED_FRAME_SLOT_READY ) f->slotReadyNs = Sys_NanoTime();
 	if ( stage == WIRED_FRAME_SLOT_END ) f->slotEndNs = Sys_NanoTime();
 	if ( stage == WIRED_FRAME_ACQUIRE_BEGIN ) f->acquireBeginNs = Sys_NanoTime();
 	if ( stage == WIRED_FRAME_ACQUIRE_END ) f->acquireEndNs = Sys_NanoTime();
@@ -434,13 +453,17 @@ static uint64_t wired_client_frame_stage( uint64_t id, wiredFrameStage_t stage )
 
 #if defined(__APPLE__)
 
+int wired_client_rate_period( void ) {
+	return wired_rate_period;
+}
+
 int wired_client_slot_budget( void ) {
 	return wired_slot_budget;
 }
 
 qboolean wired_client_slot_busy( void ) {
 	uint32_t delay = 0, cadence = 0;
-	if ( !gw_active || gw_minimized || !cls.rendererStarted || !re.FrameBacklog ||
+	if ( gw_minimized || !cls.rendererStarted || !re.FrameBacklog ||
 			!clientActiveApp || clientActiveApp->state != CA_ACTIVE || Key_GetCatcher() ) return qfalse;
 	const int busy = re.FrameBacklog( &delay, &cadence );
 	// Preserve feedback consumed by a poll until the next timeline update.
@@ -456,9 +479,26 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	int backlog = -1;
 	uint32_t displayDelayUs = 0, cadenceUs = 0;
 	const uint64_t now = Sys_NanoTime();
-	if ( cls.rendererStarted && re.FrameBacklog && gw_active && !gw_minimized )
+	const int playing = cl_frameAdmission && cl_frameAdmission->integer && !gw_minimized &&
+		clientActiveApp && clientActiveApp->state == CA_ACTIVE &&
+		!clientActiveApp->clc.demoplaying && !Key_GetCatcher();
+	const int interactive = playing && gw_active;
+	// A visible game can own the presentation queue without owning input.
+	// Do not enable input wakeups or the late SDL pump on focus loss.
+#if defined(__APPLE__) && defined(USE_RENDERER_DLOPEN)
+	const int pollSlots = playing && periodUs >= 1000 && periodUs <= 16000 &&
+		s_cl_renderer_mod == cl_renderer->modificationCount &&
+		( wired_motion_renderer == WIRED_MOTION_METAL || wired_motion_renderer == WIRED_MOTION_VULKAN );
+#else
+	const int pollSlots = 0;
+#endif
+	if ( cls.rendererStarted && re.FrameBacklog && (gw_active || pollSlots) && !gw_minimized )
 		backlog = re.FrameBacklog( &displayDelayUs, &cadenceUs );
 #if defined(__APPLE__)
+	const int newerBusy = backlog == WIRED_FRAME_NEWER_BUSY;
+	const int tripleBusy = backlog == WIRED_FRAME_TRIPLE_BUSY;
+	if ( tripleBusy ) backlog = 1;
+	if ( newerBusy ) backlog = 0;
 	if ( !displayDelayUs && backlog >= 0 ) {
 		displayDelayUs = wired_pending_delay;
 		cadenceUs = wired_pending_cadence;
@@ -468,9 +508,6 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	const wired_ral_frame_t *prev = wired_ral_find_frame( &frameTimeline, frameTimeline.serial );
 	activeFrame = wired_ral_open_frame( &frameTimeline, now, backlog );
 	activeFrame->displayDelayUs = displayDelayUs;
-	const int interactive = cl_frameAdmission && cl_frameAdmission->integer && gw_active &&
-		!gw_minimized && clientActiveApp && clientActiveApp->state == CA_ACTIVE &&
-		!clientActiveApp->clc.demoplaying && !Key_GetCatcher();
 #if defined(_WIN32) || defined(__APPLE__)
 	/* Repay an earlier release before the GPU admission decision. A busy
 	 * slot prevents new borrowing but must not concentrate all outstanding
@@ -491,22 +528,38 @@ int wired_client_frame_start( int intervalUs, int periodUs ) {
 	inputWoke = qfalse;
 	inputPeriodUs = periodUs;
 #endif
-	const int base = wired_ral_plan_interval( &frameTimeline.deadline, prev, activeFrame, intervalUs, periodUs );
+	int base = wired_ral_plan_interval( &frameTimeline.deadline, prev, activeFrame, intervalUs, periodUs );
 	int usePrediction = interactive;
 #if defined(__APPLE__)
-	// Metal exposes nonblocking slot readiness. Avoid stacking a predicted
-	// delay on top of the measured one.
-#ifdef USE_RENDERER_DLOPEN
-	const int pollSlots = interactive && s_cl_renderer_mod == cl_renderer->modificationCount &&
-		!Q_stricmp( cl_renderer->string, "metal" );
-#else
-	const int pollSlots = 0;
-#endif
+	// The newest Vulkan command does not own the slot we are about to
+	// reuse. Preserve catch-up credit while it runs. The normal fence
+	// wait at slot reuse remains authoritative.
+	// Metal can start encoding offscreen work while nextDrawable runs.
+	// Bound recovery to a quarter period even after a long handoff.
+	const int metal = wired_motion_renderer == WIRED_MOTION_METAL;
+	const int lowLatency = pollSlots && metal && cl_frameAdmission->integer == 2;
+	if ( pollSlots && !lowLatency && ( metal || backlog == 0 ) )
+		base = MAX( intervalUs, periodUs - periodUs / 4 );
 #ifdef WIRED_METAL_RECOVERY_PROBE
 	wired_slot_budget = wired_ral_recovery_budget_us( periodUs, backlog, pollSlots, &frameTimeline.deadline );
 #else
-	wired_slot_budget = wired_ral_slot_budget_us( periodUs, backlog, pollSlots );
+	// An older busy Vulkan slot already suppresses catch-up in the limiter.
+	// Let the CPU prepare that frame while the GPU completes the old one.
+	wired_slot_budget = wired_ral_window_budget_us( periodUs, metal ? backlog : newerBusy,
+		pollSlots, metal, intervalUs, lowLatency );
 #endif
+	wired_rate_period = pollSlots && cl_frameAdmission->integer == 3 ? periodUs : 0;
+	if ( wired_rate_period ) {
+		// With three images the GPU can be two frames behind. Poll the
+		// reuse slot before sampling input, while the event pump is live.
+		// Two images still benefit from overlapping acquisition and encoding.
+		base = intervalUs;
+		if ( metal && backlog > 0 )
+			wired_slot_budget = tripleBusy
+				? wired_ral_triple_budget_us( periodUs, backlog, pollSlots, prev, now )
+				: periodUs / 4;
+		activeFrame->replaceable = 1;
+	}
 	if ( pollSlots ) usePrediction = 0;
 #endif
 	const int paced = wired_ral_admit_interval( &frameTimeline.deadline, activeFrame, base,
@@ -606,6 +659,23 @@ void wired_client_command_ready( void ) {
 	if ( !activeFrame ) return;
 	activeFrame->commandNs = Sys_NanoTime();
 #ifdef __APPLE__
+	if ( activeFrame->replaceable ) {
+		// Snapshot the decision here. Renderers never follow the active
+		// app cursor, inspect a command ring or compare server timestamps.
+		clientApp_t *app = wired_input_app();
+		if ( !app || app != clientActiveApp || app->cl.cmdNumber < 2 || Key_GetCatcher() ) {
+			activeFrame->replaceable = 0;
+		} else {
+			const int n = app->cl.cmdNumber;
+			const usercmd_t *a = &app->cl.cmds[n & CMD_MASK];
+			const usercmd_t *b = &app->cl.cmds[(n - 1) & CMD_MASK];
+			activeFrame->replaceable = a->buttons == b->buttons && a->weapon == b->weapon &&
+				a->forwardmove == b->forwardmove && a->rightmove == b->rightmove &&
+				a->upmove == b->upmove && !memcmp( a->angles, b->angles, sizeof(a->angles) ) &&
+				a->aimMode == b->aimMode && ( !a->aimMode ||
+					!memcmp( a->aimAngles, b->aimAngles, sizeof(a->aimAngles) ) );
+		}
+	}
 	if ( wired_perf_tracing() )
 		activeFrame->commandCpuNs = clock_gettime_nsec_np( CLOCK_THREAD_CPUTIME_ID );
 #endif
@@ -712,13 +782,16 @@ static void wired_frame_timeline_f( void ) {
 		const wired_ral_frame_t *f = &frameTimeline.frames[i % WIRED_FRAME_HISTORY];
 		if ( !f->endNs ) continue;
 		Com_Log( SEV_INFO, LOG_CH(ch_client),
-			"frame=%llu limiter_ns=%llu input_ns=%llu cmd_ns=%llu render_ns=%llu submit_ns=%llu present_request_ns=%llu end_ns=%llu backlog=%d deferred_us=%d admission_us=%d predicted_request_ns=%llu display_delay_us=%u predicted_display_ns=%llu\n",
+			"frame=%llu limiter_ns=%llu input_ns=%llu cmd_ns=%llu render_ns=%llu submit_ns=%llu present_request_ns=%llu end_ns=%llu backlog=%d deferred_us=%d admission_us=%d predicted_request_ns=%llu display_delay_us=%u predicted_display_ns=%llu slot_ns=%llu acquire_ns=%llu slot_wait_ns=%llu\n",
 			(unsigned long long)f->id, (unsigned long long)f->limiterNs,
 			(unsigned long long)f->inputNs, (unsigned long long)f->commandNs,
 			(unsigned long long)f->renderNs, (unsigned long long)f->submitNs, (unsigned long long)f->presentNs,
 			(unsigned long long)f->endNs, f->backlog, f->deferredUs, f->admissionUs,
 			(unsigned long long)f->predictedRequestNs, f->displayDelayUs,
-			(unsigned long long)f->predictedDisplayNs );
+			(unsigned long long)f->predictedDisplayNs,
+			(unsigned long long)(f->slotEndNs > f->slotBeginNs ? f->slotEndNs - f->slotBeginNs : 0),
+			(unsigned long long)(f->acquireEndNs > f->acquireBeginNs ? f->acquireEndNs - f->acquireBeginNs : 0),
+			(unsigned long long)(f->slotReadyNs > f->slotBeginNs ? f->slotReadyNs - f->slotBeginNs : 0) );
 	}
 }
 
@@ -1805,6 +1878,7 @@ static void CL_PlayDemoCommand( qboolean uiOwned ) {
 		return;
 	}
 
+	if ( !wired_ensure_game() ) return;
 	// open the demo file
 	const char *arg = Cmd_Argv( 1 );
 
@@ -2089,8 +2163,9 @@ void CL_FlushMemory( void ) {
 
 	// shutdown all the client stuff
 	qboolean independent = qfalse;
-	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
-		if ( clientApps[i].viewClient && clientApps[i].clc.demoplaying ) independent = qtrue;
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		if ( clientApps[i].viewClient && (clientApps[i].clc.demoplaying ||
+			 (clientApps[i].runtime == WIRED_RUNTIME_GAME && clientApps[i].cgvm)) ) independent = qtrue;
 	}
 	if ( independent && !CL_GameSwitch( clientActiveApp ) )
 		CL_ShutdownLevel();
@@ -2120,6 +2195,8 @@ void CL_MapLoading( const char *mapname ) {
 	if ( !com_cl_running->integer ) {
 		return;
 	}
+
+	if ( !wired_ensure_game() ) Com_Terminate( TERM_CLIENT_DROP, "No game application available" );
 
 	// Soft-close: collapse console visually but preserve KEYCATCH_CONSOLE so
 	// the user sees the log wall throughout the async spawn phases.
@@ -2153,7 +2230,7 @@ void CL_MapLoading( const char *mapname ) {
 		 * reliable datagrams. Drain them so the new map starts clean. Gated on
 		 * WN_HasInmemClient → no-op for a QUIC host (byte-identical). */
 		if ( WN_HasInmemClient() )
-			WN_ResetInmemClientRings( 0 );   /* the integrated host is app slot 0 */
+			WN_ResetInmemClientRings( 0 );   /* integrated transport lane */
 	} else {
 		// clear nextmap so the cinematic shutdown doesn't execute it
 		Cvar_Set( "nextmap", "" );
@@ -2234,29 +2311,22 @@ clientApp_t *wired_app_resolve( wired_app_token_t token ) {
 	return app;
 }
 
+#if FEAT_WIRED_UI
+static void wired_canvas_stop( clientApp_t *app );
+static qboolean wired_canvas_command( clientApp_t *app, const char *name, const char *args, char *result, size_t size );
+#endif
+
 qboolean wired_app_call( wired_app_token_t token, const char *name,
 		const char *args, char *result, size_t size ) {
 	clientApp_t *app = wired_app_resolve( token );
 	if ( !result || !size ) return qfalse;
 	result[0] = 0;
 	if ( !app || !name || !*name ) return qfalse;
+#if FEAT_WIRED_UI
+	if ( app->runtime == WIRED_RUNTIME_CANVAS )
+		return wired_canvas_command( app, name, args ? args : "", result, size );
+#endif
 	return wired_app_lua_run( &app->script, name, args ? args : "", result, size );
-}
-
-// Explicit namespace keeps mod commands out of the engine command table.
-static void wired_app_script_f( void ) {
-	clientApp_t *app = wired_input_app();
-	char result[MAX_STRING_CHARS] = {0};
-	qboolean ok;
-	if ( Cmd_Argc() < 2 || !app->generation ) return;
-	if ( !Q_stricmp( Cmd_Argv(0), "app_eval" ) )
-		ok = wired_app_lua_run( &app->script, NULL, Cmd_ArgsFrom(1), result, sizeof(result) );
-	else
-		ok = wired_app_call( wired_app_token( app, qfalse ), Cmd_Argv(1),
-				Cmd_ArgsFrom(2), result, sizeof(result) );
-	if ( !ok || result[0] )
-		Com_Log( ok ? SEV_INFO : SEV_WARN, LOG_CH(ch_client), "app[%d] %s\n",
-				(int)(app-clientApps), result[0] ? result : "unknown command" );
 }
 
 static void wired_init_identity( clientApp_t *app ) {
@@ -2271,6 +2341,10 @@ static void wired_init_identity( clientApp_t *app ) {
 // Suspension keeps the connection alive with neutral input and retains the VM.
 typedef enum { WIRED_CREATE, WIRED_SUSPEND, WIRED_RESUME, WIRED_RETIRE } wired_app_event_t;
 
+#if FEAT_WIRED_UI && !defined(__EMSCRIPTEN__)
+static void wired_export_publish( clientApp_t *app, qboolean publish );
+#endif
+
 static qboolean wired_manage_app( int slot, wired_app_event_t event ) {
 	if ( (unsigned)slot >= MAX_LOCAL_CGAME_VMS ) return qfalse;
 	clientApp_t *app = &clientApps[slot];
@@ -2279,20 +2353,27 @@ static qboolean wired_manage_app( int slot, wired_app_event_t event ) {
 		char name[32];
 		if ( app->lifecycle != WIRED_APP_EMPTY ) return app->lifecycle == WIRED_APP_RUNNING;
 		wired_init_identity( app );
+#if FEAT_WIRED_UI
+		app->ui.focusItem = -1;
+		app->ui.cursorX = 320;
+		app->ui.cursorY = 240;
+#endif
 		Com_sprintf( name, sizeof(name), "client%d", slot );
 		AppMemory_Init( &app->memory, name, 16u * 1024u * 1024u, 128u * 1024u * 1024u );
-		app->commands = App_AllocType( &app->memory, clientCommandBuffers_t );
-		memset( app->commands, 0, sizeof(*app->commands) );
+		if ( app->runtime != WIRED_RUNTIME_CANVAS ) {
+			app->commands = App_AllocType( &app->memory, clientCommandBuffers_t );
+			memset( app->commands, 0, sizeof(*app->commands) );
+		}
 		app->serviceGeneration = 1;
 		app->lifecycle = WIRED_APP_RUNNING;
 		return qtrue;
 	}
 	case WIRED_SUSPEND:
 	case WIRED_RESUME:
-		if ( !slot || !app->viewClient || app->disconnecting || app->state != CA_ACTIVE ||
+		if ( !app->viewClient || app->disconnecting || app->state != CA_ACTIVE ||
 				app->lifecycle != (event == WIRED_SUSPEND ? WIRED_APP_RUNNING : WIRED_APP_SUSPENDED) )
 			return qfalse;
-		if ( slot == inputSlot ) wired_focus( 0 );
+		if ( slot == inputSlot ) wired_focus( CL_ActiveCgameInstance() );
 #if FEAT_WIRED_UI
 		// Release the modal capture before the peer stops drawing.
 		if ( event == WIRED_SUSPEND ) wired_window_reset();
@@ -2303,13 +2384,27 @@ static qboolean wired_manage_app( int slot, wired_app_event_t event ) {
 		return qtrue;
 	case WIRED_RETIRE:
 		if ( app->lifecycle == WIRED_APP_EMPTY || app->lifecycle == WIRED_APP_CLOSING ) return qfalse;
+#if FEAT_WIRED_UI && !defined(__EMSCRIPTEN__)
+		wired_export_publish( app, qfalse );
+#endif
 		app->lifecycle = WIRED_APP_CLOSING;
 		app->generation = 0;
+#if FEAT_WIRED_UI
+		if ( app->runtime == WIRED_RUNTIME_CANVAS ) wired_canvas_stop( app );
+#endif
 		wired_app_lua_close( &app->script );
 		Cvar_UnsetScope( app->preferenceScope );
 		app->preferenceScope = CVAR_SCOPE_GLOBAL;
 		app->commands = NULL;
 		AppMemory_Destroy( &app->memory );
+#if FEAT_WIRED_UI
+		memset( &app->ui, 0, sizeof(app->ui) );
+		wired_store_retire( slot );
+		wired_hud_retire( slot );
+#endif
+		app->appId[0] = 0;
+		app->runtime = WIRED_RUNTIME_SESSION;
+		app->viewClient = qfalse;
 		app->lifecycle = WIRED_APP_EMPTY;
 		return qtrue;
 	}
@@ -2318,7 +2413,7 @@ static qboolean wired_manage_app( int slot, wired_app_event_t event ) {
 
 static void wired_view_lifecycle_f( void ) {
 	const char *slot = Cmd_Argv(1);
-	if ( Cmd_Argc() != 2 || !slot[0] || slot[1] || slot[0] < '1' || slot[0] > '9' ||
+	if ( Cmd_Argc() != 2 || !slot[0] || slot[1] || slot[0] < '0' || slot[0] > '9' ||
 			!wired_manage_app( slot[0] - '0', !Q_stricmp( Cmd_Argv(0), "app_suspend" )
 				? WIRED_SUSPEND : WIRED_RESUME ) )
 		Com_Log( SEV_WARN, LOG_CH(ch_client), "%s requires an eligible secondary view slot\n", Cmd_Argv(0) );
@@ -2328,6 +2423,47 @@ static void CL_InitAppMemory( clientApp_t *app, int slot ) {
 	if ( (unsigned)slot >= MAX_LOCAL_CGAME_VMS || app != &clientApps[slot] ||
 			!wired_manage_app( slot, WIRED_CREATE ) )
 		Com_Terminate( TERM_CLIENT_DROP, "Invalid app creation for slot %d", slot );
+}
+
+#if FEAT_WIRED_UI
+#include "wired/cl_canvas.inc"
+#ifndef __EMSCRIPTEN__
+#include "wired/cl_app_exports.inc"
+#endif
+#include "wired/cl_app_manager.inc"
+#else
+static qboolean wired_ensure_game( void ) { return qtrue; }
+#endif
+
+// Resolve @id before reading the command. An unknown target must never
+// fall through to another application's Lua state.
+static void wired_app_script_f( void ) {
+	clientApp_t *app = wired_input_app();
+	int first = 1;
+#if FEAT_WIRED_UI
+	if ( Cmd_Argv(1)[0] == '@' ) {
+		app = wired_instance_find( Cmd_Argv(1) + 1 );
+		++first;
+	} else if ( wired_canvas_active() || wired_shell_active() ) {
+		app = wired_canvas_owner();
+	}
+#endif
+	char result[MAX_STRING_CHARS] = {0};
+	qboolean ok;
+	if ( Cmd_Argc() <= first || !app || app->lifecycle != WIRED_APP_RUNNING ) return;
+	if ( !Q_stricmp( Cmd_Argv(0), "app_eval" ) ) {
+#if FEAT_WIRED_UI
+		if ( app->runtime == WIRED_RUNTIME_CANVAS )
+			ok = wired_canvas_command( app, NULL, Cmd_ArgsFrom(first), result, sizeof(result) );
+		else
+#endif
+			ok = wired_app_lua_run( &app->script, NULL, Cmd_ArgsFrom(first), result, sizeof(result) );
+	} else
+		ok = wired_app_call( wired_app_token( app, qfalse ), Cmd_Argv(first),
+				Cmd_ArgsFrom(first + 1), result, sizeof(result) );
+	if ( !ok || result[0] )
+		Com_Log( ok ? SEV_INFO : SEV_WARN, LOG_CH(ch_client), "app[%d] %s\n",
+				(int)(app-clientApps), result[0] ? result : "unknown command" );
 }
 
 static void CL_ClearConnection( clientApp_t *app ) {
@@ -2404,7 +2540,7 @@ static qboolean CL_MountContentLayers( clientApp_t *app, int slot ) {
 	if ( !app->contentGameDir[0] ) return qtrue;
 	installRoot = FS_GetInstallResourcePath();
 	homeRoot = FS_GetHomePath();
-	result = app->localMod || app != &clientApps[0]
+	result = app->localMod || app != clientActiveApp
 		? wired_fs_mount_private( installRoot, app->contentGameDir, app->contentScopeId )
 		: FS_MountLayer( installRoot, app->contentGameDir, app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
 	if ( result != FS_MOUNT_OK ) {
@@ -2415,7 +2551,7 @@ static qboolean CL_MountContentLayers( clientApp_t *app, int slot ) {
 	}
 	app->contentScopeMounted = qtrue;
 	if ( Q_stricmp( installRoot, homeRoot ) ) {
-		result = app->localMod || app != &clientApps[0]
+		result = app->localMod || app != clientActiveApp
 			? wired_fs_mount_private( homeRoot, app->contentGameDir, app->contentScopeId )
 			: FS_MountLayer( homeRoot, app->contentGameDir, app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
 		if ( result != FS_MOUNT_OK ) {
@@ -2677,7 +2813,7 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 	}
 
 	if ( app == clientActiveApp ) wired_close_views( qfalse );
-	if ( app == &clientApps[inputSlot] ) wired_focus( 0 );
+	if ( app == &clientApps[inputSlot] ) wired_focus( CL_ActiveCgameInstance() );
 	if ( app->residentCgame ) {
 		// do that right after we rendered last video frame
 		CL_ShutdownCGame( app );
@@ -2722,17 +2858,12 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "*** CL_Disconnect: state=%d showMainMenu=%d initialized=%d ***\n",
 		(int)app->state, (int)showMainMenu,
 		(int)( transport && transport->is_connecting && transport->is_connecting() ) );
-	/* Route the disconnect through the backend that owns this client's handle.
-	 * In-process-queue: the integrated host stores an in-mem client handle
-	 * (100+slot) in clc.quic_conn; a QUIC client stores CONN_CLIENT_QUIC (9).
-	 * transport_for_handle picks the matching backend. Fall back to the QUIC
-	 * client handle when none is stored yet (never-connected teardown).
-	 * Per-app: keys on this app's own handle, so it never disturbs another
-	 * app's connection. */
+	// A secondary instance without a handle must never disconnect the integrated client.
 	{
 		conn_handle_t disc = app->clc.quic_conn != CONN_INVALID
 			? app->clc.quic_conn : CONN_CLIENT_QUIC;
-		if ( !app->clc.demoplaying && transport_for_handle( disc )->disconnect )
+		if ( (app == clientActiveApp || app->clc.quic_conn != CONN_INVALID) &&
+			 !app->clc.demoplaying && transport_for_handle( disc )->disconnect )
 			transport_for_handle( disc )->disconnect( disc, "client disconnect" );
 	}
 
@@ -2760,7 +2891,7 @@ qboolean CL_Disconnect( clientApp_t *app, qboolean showMainMenu ) {
 	CL_ClearContentManifestReceipt( app );
 	(void)CL_ReleaseContentScope( app );
 
-	if ( app->viewClient ) {
+	if ( app->viewClient && app->runtime != WIRED_RUNTIME_GAME ) {
 #if FEAT_WIRED_UI
 		wired_window_reset();
 #endif
@@ -2803,7 +2934,17 @@ things like godmode, noclip, etc, are commands directed to the server,
 so when they are typed in at the console, they will need to be forwarded.
 ===================
 */
+// The selected game can receive console requests before its cgame VM exists.
+static clientApp_t *wired_console_game( void ) {
+#if FEAT_WIRED_UI
+	clientApp_t *app = wired_app_resolve( wired_foreground );
+	if ( app && app->runtime == WIRED_RUNTIME_GAME ) return app;
+#endif
+	return clientActiveApp;
+}
+
 void CL_ForwardCommandToServer( const char *string ) {
+	clientApp_t *app = wired_console_game();
 	const char *cmd = Cmd_Argv( 0 );
 
 	// ignore key up commands
@@ -2816,7 +2957,7 @@ void CL_ForwardCommandToServer( const char *string ) {
 		return;
 	}
 
-	if ( clientActiveApp->clc.demoplaying || clientActiveApp->state < CA_CONNECTED || cmd[0] == '+' ) {
+	if ( app->clc.demoplaying || app->state < CA_CONNECTED || cmd[0] == '+' ) {
 #if FEAT_WIRED_UI
 		/* source-attribution: when a wmenu/whud parse is
 		 * underway, the unknown command almost certainly came from a
@@ -2847,9 +2988,9 @@ void CL_ForwardCommandToServer( const char *string ) {
 	}
 
 	if ( Cmd_Argc() > 1 ) {
-		CL_AddReliableCommand( clientActiveApp, string, qfalse );
+		CL_AddReliableCommand( app, string, qfalse );
 	} else {
-		CL_AddReliableCommand( clientActiveApp, cmd, qfalse );
+		CL_AddReliableCommand( app, cmd, qfalse );
 	}
 }
 
@@ -2868,7 +3009,8 @@ CL_ForwardToServer_f
 ==================
 */
 static void CL_ForwardToServer_f( void ) {
-	if ( clientActiveApp->state != CA_ACTIVE || clientActiveApp->clc.demoplaying ) {
+	clientApp_t *app = wired_console_game();
+	if ( app->state != CA_ACTIVE || app->clc.demoplaying ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_client), "Not connected to a server.\n");
 		return;
 	}
@@ -2877,7 +3019,7 @@ static void CL_ForwardToServer_f( void ) {
 		return;
 
 	// don't forward the first argument
-	CL_AddReliableCommand( clientActiveApp, Cmd_ArgsFrom( 1 ), qfalse );
+	CL_AddReliableCommand( app, Cmd_ArgsFrom( 1 ), qfalse );
 }
 
 static void CL_RconLogin_f( void ) {
@@ -2966,12 +3108,21 @@ static void CL_Pause_f( void ) {
 }
 
 
+#ifndef __EMSCRIPTEN__
+static void wired_connect_game( clientApp_t *app, const char *host, const netadr_t *addr );
+#endif
+
 /*
 ==================
 CL_Disconnect_f
 ==================
 */
 void CL_Disconnect_f( void ) {
+	clientApp_t *app = wired_console_game();
+	if ( app != clientActiveApp ) {
+		if ( !app->cgvm || !app->cgvm->callLevel ) CL_Disconnect( app, qfalse );
+		return;
+	}
 	SCR_StopCinematic();
 	if ( clientActiveApp->state != CA_DISCONNECTED && clientActiveApp->state != CA_CINEMATIC ) {
 		if ( clientActiveApp->cgvm && clientActiveApp->cgvm->callLevel ) {
@@ -3000,10 +3151,20 @@ CL_Reconnect_f
 ================
 */
 static void CL_Reconnect_f( void ) {
-	const char *target = CL_ReconnectTarget();
+	clientApp_t *app = wired_console_game();
+	const char *target = app->servername;
 	if ( target[0] == '\0' || Q_stricmp( target, "localhost" ) == 0 )
 		return;
+#ifndef __EMSCRIPTEN__
+	// Resolve while the caller still owns focus. A queued connect could
+	// otherwise run after app_focus or after this instance has been closed.
+	char normalized[sizeof(app->servername)];
+	netadr_t addr;
+	if ( CL_NormalizeServerAddress( target, NA_UNSPEC, normalized, sizeof(normalized), &addr ) )
+		wired_connect_game( app, normalized, &addr );
+#else
 	Cbuf_AddText( va( "connect %s\n", target ) );
+#endif
 }
 
 const char *CL_ReconnectTarget( void ) {
@@ -3035,12 +3196,30 @@ static void wired_peer_failed( clientApp_t *app, const char *message ) {
 	VM_Forced_Unload_Start();
 	CL_Disconnect( app, qfalse );
 	VM_Forced_Unload_Done();
-	if ( re.SelectWorld ) re.SelectWorld( (int)( clientActiveApp - clientApps ) );
+	if ( app != clientActiveApp && re.SelectWorld ) re.SelectWorld( (int)( clientActiveApp - clientApps ) );
 #if FEAT_WIRED_UI
-	wired_window_error( message );
+	if ( app == clientActiveApp ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_client), "Application %s disconnected: %s\n", app->appId, message );
+		if ( wired_app_resolve( wired_foreground ) == app ) wired_select_ui( wired_first_canvas( NULL ) );
+	} else wired_window_error( message );
 #endif
 	Com_ClearLastError();
 }
+
+// Time advancement can also enter the VM, before a renderer frame exists.
+#if FEAT_WIRED_UI
+static void wired_advance_game( clientApp_t *app ) {
+	jmp_buf recovery;
+	if ( Q_setjmp( recovery ) ) {
+		wired_view_abort = NULL;
+		wired_peer_failed( app, com_errorMessage );
+		return;
+	}
+	wired_view_abort = &recovery;
+	CL_SetCGameTime( app );
+	wired_view_abort = NULL;
+}
+#endif
 
 void wired_finish_view_frame( void ) {
 	if ( failedView.generation ) {
@@ -3055,23 +3234,27 @@ void wired_finish_view_frame( void ) {
 void wired_render_peer( clientApp_t *app, int key, int x, int y, int w, int h ) {
 	if ( failedView.generation || app->lifecycle != WIRED_APP_RUNNING ) return;
 	wired_app_token_t owner = wired_level_token( app );
+	jmp_buf recovery;
 	cl_frameApp = app;
-	if ( Q_setjmp( app->appAbortFrame ) ) {
+	if ( Q_setjmp( recovery ) ) {
+		wired_view_abort = NULL;
 		wired_clear_view_clip();
 		cl_frameApp = clientActiveApp;
 		failedView = owner;
 		Q_strncpyz( failedViewMessage, com_errorMessage, sizeof( failedViewMessage ) );
 		return;
 	}
+	wired_view_abort = &recovery;
 	CL_RenderCGameViewport( app->cgvm, key, x, y, w, h );
+	wired_view_abort = NULL;
 	cl_frameApp = clientActiveApp;
 }
 
 // Local network viewers follow the listen server. Recordings own their timeline.
 static void wired_close_views( qboolean includeDemos ) {
-	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i ) {
 		clientApp_t *app = &clientApps[i];
-		if ( app->viewClient && ( includeDemos || !app->clc.demoplaying ) )
+		if ( app->viewClient && app->runtime != WIRED_RUNTIME_GAME && ( includeDemos || !app->clc.demoplaying ) )
 			CL_Disconnect( app, qfalse );
 	}
 }
@@ -3082,10 +3265,10 @@ static void wired_close_view_f( void ) {
 		return;
 	}
 	const char *arg = Cmd_Argv(1);
-	if ( Cmd_Argc() != 2 || !arg[0] || arg[1] || arg[0] < '1' ||
+	if ( Cmd_Argc() != 2 || !arg[0] || arg[1] || arg[0] < '0' ||
 			arg[0] - '0' >= MAX_LOCAL_CGAME_VMS ) return;
 	clientApp_t *app = &clientApps[arg[0] - '0'];
-	if ( app->viewClient ) CL_Disconnect( app, qfalse );
+	if ( app->viewClient && app->runtime != WIRED_RUNTIME_GAME ) CL_Disconnect( app, qfalse );
 }
 
 static void CL_SpawnHeadlessApp_f( void ) {
@@ -3108,9 +3291,9 @@ static void CL_SpawnHeadlessApp_f( void ) {
 		return;
 	}
 
-	/* Find a free additional slot (slot 0 is the integrated host). */
-	for ( slot = 1; slot < MAX_LOCAL_CGAME_VMS; slot++ ) {
-		if ( clientApps[slot].state <= CA_DISCONNECTED )
+	for ( slot = 0; slot < MAX_LOCAL_CGAME_VMS; slot++ ) {
+		if ( &clientApps[slot] != clientActiveApp && clientApps[slot].state <= CA_DISCONNECTED &&
+				clientApps[slot].runtime == WIRED_RUNTIME_SESSION )
 			break;
 	}
 	if ( slot >= MAX_LOCAL_CGAME_VMS ) {
@@ -3155,7 +3338,7 @@ static void CL_SpawnHeadlessApp_f( void ) {
 	/* Connect over the in-memory backend (no picoquic, no UDP). Returns the
 	 * client-end handle; the server admits this as a normal kickable client in a
 	 * slot>0 (it is not the un-kickable host). */
-	handle = WN_ConnectApp( slot, info );
+	handle = WN_ConnectApp( wired_transport_slot( slot ), info );
 	if ( handle == CONN_INVALID ) {
 		wired_manage_app( slot, WIRED_RETIRE );
 		Com_Log( SEV_WARN, LOG_CH(ch_client),
@@ -3278,6 +3461,7 @@ static qboolean CL_BeginResolvedConnect( const char *server, const netadr_t *res
 	if ( !server || !server[0] || !resolved || resolved->type == NA_BAD ) {
 		return qfalse;
 	}
+	if ( !wired_ensure_game() ) return qfalse;
 	addr = *resolved;
 
 	// if running a local server, kill it
@@ -3420,7 +3604,11 @@ static void CL_Connect_f( void ) {
 		COM_WARN( LOG_CH(ch_client), "Bad server address\n" );
 		return;
 	}
+#ifndef __EMSCRIPTEN__
+	wired_connect_game( wired_console_game(), normalized, &addr );
+#else
 	CL_BeginResolvedConnect( normalized, &addr, qfalse, NULL, 0 );
+#endif
 }
 
 
@@ -3796,7 +3984,7 @@ void CL_DownloadsComplete_Tick( void ) {
 
 		// set pure checksums
 		CL_SendPureChecksums();
-		WN_ClientSendReady( (int)( clientActiveApp - clientApps ) );
+		WN_ClientSendReady( wired_transport_slot( CL_ActiveCgameInstance() ) );
 
 		CL_WritePacket( clientActiveApp, 2 );
 
@@ -3924,13 +4112,74 @@ NA_QUIC6 are transport-internal types; use (clientActiveApp->clc.quic_conn != CO
 test whether we are on a QUIC connection.
 =================
 */
-static void CL_SetupQuicNetchan( void )
+static void CL_SetupQuicNetchan( clientApp_t *app )
 {
-	clientActiveApp->clc.netchan.remoteAddress = clientActiveApp->clc.serverAddress;
-	clientActiveApp->clc.netchan.incomingSequence = 0;
-	clientActiveApp->clc.netchan.outgoingSequence = 1;
-	clientActiveApp->clc.netchan.isLANAddress = Sys_IsLANAddress( &clientActiveApp->clc.netchan.remoteAddress );
+	app->clc.netchan.remoteAddress = app->clc.serverAddress;
+	app->clc.netchan.incomingSequence = 0;
+	app->clc.netchan.outgoingSequence = 1;
+	app->clc.netchan.isLANAddress = Sys_IsLANAddress( &app->clc.netchan.remoteAddress );
 }
+
+static qboolean wired_connect_info( clientApp_t *app, char *info, int qport, qboolean *truncated ) {
+	qboolean infoValid;
+	Q_strncpyz( info, Cvar_InfoString( CVAR_USERINFO, truncated ), MAX_INFO_STRING * 2 );
+	infoValid = !*truncated && strlen( info ) < MAX_USERINFO_LENGTH;
+
+	/* Browser authentication is target-scoped.  Never inherit the
+	 * process-global legacy password into a browser attempt; inject the
+	 * one-shot credential under its distinct wire key instead. */
+	if ( app->clc.joinAttempt.browserOrigin ) {
+		Info_RemoveKey( info, "password" );
+		Info_RemoveKey( info, "join_password" );
+		Info_RemoveKey( info, "join_auth" );
+		if ( infoValid && app->clc.joinAttempt.credentialPending ) {
+			infoValid = Info_SetValueForKey_s( info, MAX_USERINFO_LENGTH,
+				"join_password", app->clc.joinAttempt.joinPassword );
+		}
+	}
+
+	// Embed client challenge so server echoes it back in connectResponse.
+	if ( infoValid )
+		infoValid = Info_SetValueForKey_s( info, MAX_USERINFO_LENGTH,
+			"challenge", va( "%i", app->clc.challenge ) );
+	if ( infoValid )
+		infoValid = Info_SetValueForKey_s( info, MAX_USERINFO_LENGTH,
+			"protocol", com_protocol->string );
+	if ( infoValid )
+		infoValid = Info_SetValueForKey_s( info, MAX_USERINFO_LENGTH,
+			"qport", va( "%i", qport ) );
+	return infoValid;
+}
+
+#ifndef __EMSCRIPTEN__
+static void wired_connect_game( clientApp_t *app, const char *host, const netadr_t *addr ) {
+	int slot = wired_transport_slot( (int)(app - clientApps) );
+	if ( app == clientActiveApp ) {
+		CL_BeginResolvedConnect( host, addr, qfalse, NULL, 0 );
+		return;
+	}
+	CL_Disconnect( app, qfalse );
+	Q_strncpyz( app->servername, host, sizeof(app->servername) );
+	app->clc.serverAddress = *addr;
+	if ( !app->clc.serverAddress.port ) app->clc.serverAddress.port = BigShort( PORT_SERVER );
+	Com_RandomBytes( (byte *)&app->clc.challenge, sizeof(app->clc.challenge) );
+	CL_SetupQuicNetchan( app );
+	char info[MAX_INFO_STRING * 2];
+	qboolean truncated = qfalse;
+	int qport = (Cvar_VariableIntegerValue( "net_qport" ) + slot) & 65535;
+	if ( wired_connect_info( app, info, qport, &truncated ) )
+		app->clc.quic_conn = wired_quic_connect( slot, &app->clc.serverAddress, info, qport );
+	Q_SecureZeroMemory( info, sizeof(info) );
+	if ( app->clc.quic_conn == CONN_INVALID ) {
+		COM_WARN( LOG_CH(ch_client), "Instance %llu could not connect to %s\n", (unsigned long long)app->generation, host );
+		return;
+	}
+	app->connectionGeneration = CL_NextConnectionGeneration();
+	app->clc.connectTime = app->clc.lastPacketTime = cls.realtime;
+	CL_SetState( app, CA_CONNECTING );
+}
+#endif
+
 
 
 /*
@@ -4030,32 +4279,7 @@ static void CL_CheckForResend( void ) {
 			qboolean infoValid;
 			qboolean handedOff = qfalse;
 			int qport = Cvar_VariableIntegerValue( "net_qport" );
-			Q_strncpyz( info, Cvar_InfoString( CVAR_USERINFO, &truncated ), sizeof( info ) );
-			infoValid = !truncated && strlen( info ) < MAX_USERINFO_LENGTH;
-
-			/* Browser authentication is target-scoped.  Never inherit the
-			 * process-global legacy password into a browser attempt; inject the
-			 * one-shot credential under its distinct wire key instead. */
-			if ( clientActiveApp->clc.joinAttempt.browserOrigin ) {
-				Info_RemoveKey( info, "password" );
-				Info_RemoveKey( info, "join_password" );
-				Info_RemoveKey( info, "join_auth" );
-				if ( infoValid && clientActiveApp->clc.joinAttempt.credentialPending ) {
-					infoValid = Info_SetValueForKey_s( info, MAX_USERINFO_LENGTH,
-						"join_password", clientActiveApp->clc.joinAttempt.joinPassword );
-				}
-			}
-
-			// Embed client challenge so server echoes it back in connectResponse.
-			if ( infoValid )
-				infoValid = Info_SetValueForKey_s( info, MAX_USERINFO_LENGTH,
-					"challenge", va( "%i", clientActiveApp->clc.challenge ) );
-			if ( infoValid )
-				infoValid = Info_SetValueForKey_s( info, MAX_USERINFO_LENGTH,
-					"protocol", com_protocol->string );
-			if ( infoValid )
-				infoValid = Info_SetValueForKey_s( info, MAX_USERINFO_LENGTH,
-					"qport", va( "%i", qport ) );
+			infoValid = wired_connect_info( clientActiveApp, info, qport, &truncated );
 			if ( !infoValid ) {
 				static const char productError[] =
 					"Unable to connect because the client settings are too large.";
@@ -4080,7 +4304,7 @@ static void CL_CheckForResend( void ) {
 				return;
 			}
 
-			CL_SetupQuicNetchan();
+			CL_SetupQuicNetchan( clientActiveApp );
 			/* In-process-queue (B2+B3): the integrated host (this client + the
 			 * same-process listen server, servername "localhost") connects over
 			 * the in-memory backend — a buffer-pass over per-app rings, no
@@ -4952,8 +5176,8 @@ static void CL_SyncPresentationResolution( qboolean force ) {
 }
 
 qboolean wired_has_client_peers( void ) {
-	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i )
-		if ( clientApps[i].generation ) return qtrue;
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i )
+		if ( &clientApps[i] != clientActiveApp && clientApps[i].generation ) return qtrue;
 	return qfalse;
 }
 
@@ -5009,6 +5233,9 @@ static void wired_switch_mod( void ) {
 	CM_BindWorld( previous );
 	wired_finish_mod( app, stage, publish );
 	if ( publish ) {
+#if FEAT_WIRED_UI && !defined(__EMSCRIPTEN__)
+		wired_export_publish( app, qfalse );
+#endif
 		wired_app_lua_close( &app->script );
 		Cvar_UnsetScope( app->preferenceScope );
 		CL_ReleaseContentScope( app );
@@ -5042,6 +5269,24 @@ void CL_Frame( int msec, int realMsec ) {
 	CL_SyncPresentationResolution( qfalse );
 
 #if FEAT_WIRED_UI
+#ifndef __EMSCRIPTEN__
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		wired_connect_request_t *pending = &wired_pending_connect[i];
+		if ( !pending->token.generation ) continue;
+		clientApp_t *target = wired_app_resolve( pending->token );
+		pending->token.generation = 0;
+		if ( !target || SDL_GetTicksNS() >= pending->expires ) continue;
+		char normalized[sizeof(target->servername)];
+		netadr_t addr;
+		if ( CL_NormalizeServerAddress( pending->host, NA_UNSPEC, normalized, sizeof(normalized), &addr ) )
+			wired_connect_game( target, normalized, &addr );
+		else COM_WARN( LOG_CH(ch_client), "Bad server address\n" );
+	}
+#endif
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		clientApp_t *canvas = wired_canvas_at( i );
+		if ( canvas ) wired_canvas_service( canvas );
+	}
 	CL_PROF(store, WiredStore_BeginFrame());
 	/* Keep Clay layout state coherent.
 	 * Does NOT yet drive rendering — SCR_DrawScreenField still dispatches
@@ -5143,6 +5388,13 @@ void CL_Frame( int msec, int realMsec ) {
 		if ( other == clientActiveApp )
 			continue;
 		if ( other->lifecycle == WIRED_APP_SUSPENDED ) continue;
+		if ( other->runtime == WIRED_RUNTIME_GAME && other->state >= CA_CONNECTING &&
+			 (!wired_quic_live( wired_transport_slot( ai ) ) ||
+			  (other->state == CA_CONNECTING && cls.realtime - other->clc.connectTime > cl_timeout->integer * 1000)) ) {
+			COM_WARN( LOG_CH(ch_client), "Connection lost to %s\n", other->servername );
+			CL_Disconnect( other, qfalse );
+			continue;
+		}
 		if ( other->state >= CA_CONNECTED ) {
 			/* Point the faulting-app cursor at the app being serviced so a
 			 * recoverable error here drops THIS app (not the focused one), and
@@ -5183,7 +5435,7 @@ void CL_Frame( int msec, int realMsec ) {
 					} else {
 						CL_PrimeHeadlessApp( other );
 					}
-					if ( !other->clc.demoplaying ) WN_ClientSendReady( (int)( other - clientApps ) );
+					if ( !other->clc.demoplaying ) WN_ClientSendReady( wired_transport_slot( (int)(other - clientApps) ) );
 				}
 				if ( !other->cgvm ) CL_DriveHeadlessApp( other );
 			} else {
@@ -5193,6 +5445,10 @@ void CL_Frame( int msec, int realMsec ) {
 				 * is pulled by the compositor through this client's registered
 				 * viewport provider; here we only advance time/state. */
 				CL_SetCGameTime( other );
+#if FEAT_WIRED_UI
+				if ( other->runtime == WIRED_RUNTIME_GAME && wired_app_resolve( wired_foreground ) == other )
+					wired_focus( ai );
+#endif
 			}
 		}
 	}
@@ -5201,7 +5457,14 @@ void CL_Frame( int msec, int realMsec ) {
 	 * also re-arms it to clientActiveApp next frame. */
 	cl_frameApp = clientActiveApp;
 	CL_PROF(resend,  CL_CheckForResend());
-	CL_PROF(cgtime,  CL_SetCGameTime( clientActiveApp ));
+#if FEAT_WIRED_UI
+	if ( clientActiveApp->state == CA_ACTIVE && wired_first_canvas( NULL ) ) {
+		CL_PROF(cgtime, wired_advance_game( clientActiveApp ));
+	} else
+#endif
+	{
+		CL_PROF(cgtime, CL_SetCGameTime( clientActiveApp ));
+	}
 	wired_sync_listener();
 	if ( activeFrame && wired_perf_tracing() ) activeFrame->gameTimeEndNs = Sys_NanoTime();
 	CL_PROF(misc,    CL_CheckMatchAlerts());
@@ -5233,6 +5496,12 @@ CL_ShutdownRef
 ============
 */
 static void CL_ShutdownRef( refShutdownCode_t code ) {
+#if defined(__APPLE__) && FEAT_WIRED_UI
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		clientApp_t *canvas = wired_canvas_at( i );
+		if ( canvas ) wired_canvas_detach( canvas->ui.canvas.worker );
+	}
+#endif
 	frameTimeline.deadline.periodUs = 0;
 	activeFrame = NULL;
 
@@ -5370,7 +5639,7 @@ static void CL_InitRenderer( void ) {
 
 	// load character sets
 	cls.whiteShader = re.RegisterShader( "*white" );
-	cls.consoleShader = re.RegisterShader( "console" );
+	cls.consoleShader = wired_system_only() ? cls.whiteShader : re.RegisterShader( "console" );
 	// Phase 7.15.4-a class-B pin: the console background is a persistent, client-
 	// cached handle bound every console frame without re-resolving residency, so
 	// the texture-LRU must never evict it. (*white is already class-A pinned by
@@ -6323,8 +6592,13 @@ static const cvarDesc_t clInitDescs[] = {
 	/* 22 */ CVAR_BOOL(   "cl_guidServerUniq",        "1",   CVAR_ARCHIVE | CVAR_NODEFAULT,               "Makes cl_guid unique for each server." ),
 	/* 23 */ CVAR_STRING( "cl_dlURL",                 "http://ws.q3df.org/maps/download/%1", CVAR_ARCHIVE | CVAR_NODEFAULT, "Cvar must point to download location." ),
 	/* 25 */ CVAR_STRING( "cl_wiredRconPassword",     "",    CVAR_TEMP,                     "Wired RCON password used for challenge-response authentication." ),
-	/* 26 */ CVAR_BOOL( "cl_frameAdmission", WIRED_FRAME_ADMISSION_DEFAULT, CVAR_TEMP,
+#ifdef __APPLE__
+	/* 26 */ CVAR_INT( "cl_frameAdmission", WIRED_QUEUE_ADMISSION_DEFAULT, CVAR_TEMP,
+		"GPU queue pacing: 0 off, 1 balanced, 2 lower Metal latency, 3 prioritize client rate and input changes.", 0, 3 ),
+#else
+	/* 26 */ CVAR_BOOL( "cl_frameAdmission", WIRED_QUEUE_ADMISSION_DEFAULT, CVAR_TEMP,
 		"Regulate GPU queue depth using display feedback and allow sparse mouse pacing on Windows." ),
+#endif
 };
 
 enum {
@@ -6593,7 +6867,9 @@ void CL_Init( void ) {
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "----- Client Initialization -----\n" );
 	CL_Crowd_Init();
 	CL_ClearServerQueryTransactions();
-	CL_InitAppMemory( &clientApps[0], 0 );
+#if !FEAT_WIRED_UI
+	CL_InitAppMemory( clientActiveApp, CL_ActiveCgameInstance() );
+#endif
 
 	Con_Init();
 	Con_InitProjection();   /* UI presentation half (colors, fields, commands, close hook) */
@@ -6635,7 +6911,7 @@ void CL_Init( void ) {
 	/* Wired Crosshair: procedural per-weapon reticle. Registers
 	 * the q3.* Lua table + queues the crosshair script load; both run at
 	 * WiredScript_PostInit alongside the store/anim/menu registrars above. */
-	WiredCrosshair_Init();
+	if ( !wired_system_only() ) WiredCrosshair_Init();
 
 	/* Cinematic scene: registers the scene.play/stop/skip Lua table (System VM,
 	 * same PostInit registrar window). The triggers bridge to the cgame
@@ -6645,7 +6921,7 @@ void CL_Init( void ) {
 	/* Localization table: registers cl_language + l10n_reload and queues the
 	 * scripts/l10n/<lang>.lua key->text load at PostInit (same registrar window).
 	 * The caption consumer (cgame) bridges its keys through WiredL10n_Get. */
-	WiredL10n_Init();
+	if ( !wired_system_only() ) WiredL10n_Init();
 #endif
 
 	//
@@ -6767,6 +7043,21 @@ void CL_Init( void ) {
 	 * The handler is currently an inert stub (spawns nothing); the transport
 	 * scaffold to drive an additional in-process client already exists. */
 	Cmd_AddCommand ("spawn_headless_client", CL_SpawnHeadlessApp_f);
+#if FEAT_WIRED_UI
+	Cmd_AddCommand( "app_open", wired_app_open_f );
+	Cmd_AddCommand( "app_close", wired_instance_close_f );
+	Cmd_AddCommand( "wui_test_surface", wired_test_surface_f );
+	Cmd_AddCommand( "app_timing", wired_timing_f );
+#ifdef __APPLE__
+	if ( com_automated->integer ) Cmd_AddCommand( "app_input_probe", wired_input_probe_f );
+#endif
+	Cmd_AddCommand( "app_ui", wired_instance_ui_f );
+	Cmd_AddCommand( "app_focus", wired_instance_focus_f );
+	Cmd_SetCommandCompletionFunc( "app_open", wired_complete_app_target );
+	Cmd_SetCommandCompletionFunc( "app_focus", wired_complete_app_target );
+	Cmd_SetCommandCompletionFunc( "app_close", wired_complete_app_target );
+	Cmd_AddCommand( "app_list", wired_app_list_f );
+#endif
 	Cmd_AddCommand ("app_eval", wired_app_script_f);
 	Cmd_AddCommand ("app_call", wired_app_script_f);
 	Cmd_AddCommand ("view_demo", CL_SpawnHeadlessApp_f);
@@ -6824,6 +7115,9 @@ void CL_Init( void ) {
 	Cvar_Get( "cl_guid", "", CVAR_USERINFO | CVAR_ROM | CVAR_PROTECTED );
 	CL_UpdateGUID( NULL, 0 );
 
+#if FEAT_WIRED_UI
+	wired_instances_boot();
+#endif
 	Com_Log( SEV_INFO, LOG_CH(ch_client), "----- Client Initialization Complete -----\n" );
 }
 
@@ -6849,6 +7143,9 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 		return;
 	}
 	recursive = qtrue;
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i )
+		if ( clientApps[i].viewClient && clientApps[i].runtime == WIRED_RUNTIME_GAME )
+			CL_Disconnect( &clientApps[i], qfalse );
 	wired_close_views( qtrue );
 
 	CL_Disconnect( clientActiveApp, qfalse );
@@ -6871,6 +7168,22 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	Cmd_RemoveCommand ("snd_restart");
 	Cmd_RemoveCommand ("vid_restart");
 	Cmd_RemoveCommand ("disconnect");
+#if FEAT_WIRED_UI
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+		clientApp_t *canvas = wired_canvas_at( i );
+		if ( canvas ) wired_instance_close( canvas );
+	}
+	Cmd_RemoveCommand( "wui_test_surface" );
+	Cmd_RemoveCommand( "app_timing" );
+#ifdef __APPLE__
+	Cmd_RemoveCommand( "app_input_probe" );
+#endif
+	Cmd_RemoveCommand( "app_ui" );
+	Cmd_RemoveCommand( "app_focus" );
+	Cmd_RemoveCommand( "app_list" );
+	Cmd_RemoveCommand( "app_open" );
+	Cmd_RemoveCommand( "app_close" );
+#endif
 	Cmd_RemoveCommand( "app_eval" );
 	Cmd_RemoveCommand( "app_call" );
 	Cmd_RemoveCommand( "app_suspend" );
@@ -6930,7 +7243,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 	CL_ClearServerQueryTransactions();
 	memset( &cls, 0, sizeof( cls ) );
 	// The per-connection tail (state, servername, cgameBsp, …) moved out of cls
-	// into clientApps[0]; the cls memset above no longer reaches it.
+	// into the game adapter; the cls memset above no longer reaches it.
 	// Zero exactly those fields here to preserve the former wholesale-wipe
 	// semantics (clientActiveApp->cl/clientActiveApp->clc are intentionally left untouched, as before).
 	CL_SetState( clientActiveApp, CA_UNINITIALIZED );

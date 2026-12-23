@@ -405,7 +405,7 @@ void     WN_ClientConnect( const netadr_t *serverAddr, const char *userinfo, int
 void     WN_ClientFrame( void );     // pump picoquic client timers + flush outbound
 void     WN_ClientDisconnect( void );
 qboolean WN_ClientIsConnecting( void );
-qboolean WN_ClientCheckPacket( const netadr_t *from, byte *buf, int len );
+qboolean WN_ClientCheckPacket( const netadr_t *from, const byte *buf, int len );
 void     WN_ClientSendPacket( const netadr_t *to, const void *data, int length );
 
 /* Snapshot of recv_queue overflow drops since process start (client only). */

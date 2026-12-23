@@ -147,6 +147,7 @@ static void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 	re.BeginFrame( stereoFrame );
 
 #if FEAT_WIRED_UI
+	wired_surfaces_begin();
 	/* V-15..V-19 (2026-05-25): single dispatch authority. The compositor
 	 * owns the per-layer walk; the WORLD_VIEWPORT layer drives 3D scene
 	 * rendering (V-19) and cinematic blit, the HUD layer drives the
@@ -165,7 +166,7 @@ static void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 	 * Packets) that used to fire here are now WUI_LAYER_DEBUG_OVERLAY
 	 * custom-draw handlers (src/engine/client/wired/ui/elements/debug_overlay.c),
 	 * dispatched under the compositor walk via the declarative panels
-	 * modfiles/ui/debug_graph.wui + debug_netstats.wui. This body is now just
+	 * resources/ui/debug_graph.wui + debug_netstats.wui. This body is now just
 	 * re.BeginFrame + WiredUI_RenderFrame + the profiling bookkeeping. */
 	CL_PROF(wui, WiredUI_RenderFrame());
 #else

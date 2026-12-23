@@ -90,6 +90,7 @@ qboolean Sys_RandomBytes( byte *string, int len ) {
 }
 
 qboolean Sys_LowPhysicalMemory( void ) { return qfalse; }
+char *wired_clipboard_text( qboolean multiline ) { (void)multiline; return NULL; }
 char *Sys_GetClipboardData( void ) { return NULL; }
 void Sys_SetClipboardData( const char *text ) { (void)text; }
 void Sys_SetClipboardBitmap( const byte *bitmap, int length ) {

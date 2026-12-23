@@ -359,6 +359,7 @@ CL_MouseEvent
 */
 void CL_MouseEvent( float dx, float dy /*, int time*/ ) {
 #if FEAT_WIRED_UI
+	if ( wired_shell_active() || (Key_GetCatcher() & KEYCATCH_CONSOLE) ) return;
 	if ( wired_window_pointer( dx, dy, -1 ) ) return;
 	if ( Key_GetCatcher() & KEYCATCH_UI ) {
 		UI_CALL_MOUSE_EVENT( dx, dy );
@@ -673,6 +674,12 @@ static void CL_CreateNewCommands( void ) {
 	old_com_frameTime = com_frameTime;
 
 
+#if FEAT_WIRED_UI
+	if ( wired_shell_active() || wired_canvas_active() ) {
+		wired_idle_command( wired_input_app() );
+		return;
+	}
+#endif
 	wired_client_sample_input( in_buttons[0].wasPressed );
 	// generate a command for this frame
 	wired_input_app()->cl.cmdNumber++;
@@ -929,10 +936,6 @@ Called every frame to builds and sends a command packet to the server.
 =================
 */
 void CL_SendCmd( void ) {
-	// don't send any message if not connected
-	if ( clientActiveApp->state < CA_CONNECTED ) {
-		return;
-	}
 
 	// don't send commands if paused
 	if ( com_sv_running->integer && sv_paused->integer && cl_paused->integer ) {
@@ -941,12 +944,15 @@ void CL_SendCmd( void ) {
 
 	// we create commands even if a demo is playing,
 	CL_CreateNewCommands();
-	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i ) {
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i ) {
 		clientApp_t *peer = &clientApps[i];
 		if ( !peer->viewClient || peer->state != CA_ACTIVE ) continue;
-		wired_idle_command( wired_input_app() == peer ? clientActiveApp : peer );
+		if ( wired_input_app() != peer ) wired_idle_command( peer );
 		if ( !peer->clc.demoplaying ) CL_WritePacket( peer, 0 );
 	}
+
+	if ( clientActiveApp->state < CA_CONNECTED ) return;
+	if ( wired_input_app() != clientActiveApp && clientActiveApp->state == CA_ACTIVE ) wired_idle_command( clientActiveApp );
 
 	// don't send a packet if the last packet was sent too recently
 	if ( !CL_ReadyToSendPacket() ) {

@@ -76,9 +76,9 @@ static clWiredFxState_t *wired_fx_owner( void ) {
 	vm_t *vm = VM_ActiveNativeVM();
 	if ( vm ) return &wired_fx_apps[VM_CgameInstance( vm )];
 	clientApp_t *app = CL_FrameApp();
-	for ( int i = 1; i < MAX_LOCAL_CGAME_VMS; ++i )
+	for ( int i = 0; i < MAX_LOCAL_CGAME_VMS; ++i )
 		if ( app == &clientApps[i] ) return &wired_fx_apps[i];
-	return &wired_fx_apps[0];
+	return &wired_fx_apps[CL_ActiveCgameInstance()];
 }
 #define s_fx (*wired_fx_owner())
 

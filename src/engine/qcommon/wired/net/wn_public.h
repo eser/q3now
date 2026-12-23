@@ -131,17 +131,15 @@ void        WN_EmitBotEvent( int bot_id, const char *event_type,
 // Called from Sys_SendPacket when to->type is NA_QUIC or NA_QUIC6.
 void        WN_SendGamePacketToAddr( const netadr_t *to, const void *data, int length );
 
-// Look up a conn_handle_t for an address.  Returns CONN_INVALID when no
-// active game connection exists for that address.  Type-agnostic (NA_QUIC
-// and NA_IP both match the underlying IP bytes).
+// Address-only callers need an unambiguous IP and port. Return CONN_INVALID
+// when no connection matches or several clients share the endpoint.
 // Vtable-internal (Batch 3). App layer uses transport->lookup_by_addr.
 conn_handle_t WN_GetConnHandleByAddr( const netadr_t *addr );
 
 // Fill *out with the network address for a conn_handle. Returns qfalse for CONN_INVALID.
 qboolean      WN_GetAddrByConnHandle( conn_handle_t conn, netadr_t *out );
 
-/* Sentinel conn_handle for the single outgoing client connection.
- * Ordering: CONN_INVALID(0) < server slots(1..128) < CONN_CLIENT_QUIC(129).
+/* Outgoing QUIC handles are CONN_CLIENT_QUIC + transport slot (129..132).
  * Value must equal WN_MAX_CLIENTS+1 from wn_local.h. */
 #define CONN_CLIENT_QUIC  ((conn_handle_t)129)
 
@@ -191,11 +189,7 @@ static ID_INLINE transport_t *transport_for_handle( conn_handle_t conn ) {
 	return &quic_transport;
 }
 
-/* Map a client conn_handle to its per-app local-client slot index (in-process-
- * queue). CONN_CLIENT_QUIC and the WN_APP_CONN_BASE range both decode here; any
- * other handle returns 0 (primary). Lets the client recv/parse tier route a
- * datagram to its owning clientApps[i] without knowing the transport's handle
- * scheme. At N=1 the only client handle in flight is CONN_CLIENT_QUIC -> 0. */
+/* Decode the transport slot from either client handle range. */
 int           WN_AppSlotForConn( conn_handle_t conn );
 
 // In-memory transport (in-process-queue): connect an in-process app. Wires both
@@ -302,12 +296,14 @@ qboolean    WN_ClientHasError( char *out, int outSize,
 // Vtable-internal (Batch 3). App layer uses transport->clear_error.
 void        WN_ClientClearError( void );
 
-// True if a QUIC client connection is active (handshaking or established).
-// Vtable-internal (Batch 3). App layer uses transport->is_connecting.
+// Native game instances own separate QUIC connections on the shared UDP socket.
+conn_handle_t wired_quic_connect( int slot, const netadr_t *addr, const char *userinfo, int qport );
+qboolean wired_quic_live( int slot );
+// Legacy vtable query for the integrated client.
 qboolean    WN_ClientIsConnecting( void );
 
 // Feed a raw UDP packet to the client picoquic context (called from WN_DemuxPacket).
-qboolean    WN_ClientCheckPacket( const netadr_t *from, byte *buf, int len );
+qboolean    WN_ClientCheckPacket( const netadr_t *from, const byte *buf, int len );
 
 // Send a datagram via the client QUIC connection (called from WN_SendGamePacketToAddr).
 void        WN_ClientSendPacket( const netadr_t *to, const void *data, int length );

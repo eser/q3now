@@ -627,6 +627,7 @@ typedef struct cmd_function_s
 	char					*name;
 	xcommand_t				function;
 	completionFunc_t	complete;
+	wired_cmd_binding_t *binding;
 	qboolean				cgame;	// registered by cgame via CG_ADDCOMMAND?
 	const void				*owner;	// for cgame cmds: the owning cgame VM handle,
 									// so a single app's teardown removes only its
@@ -946,10 +947,22 @@ static cmd_function_t *Cmd_FindCommand( const char *cmd_name )
 Cmd_AddCommand
 ============
 */
-static void Cmd_AddCommandInternal( const char *cmd_name, xcommand_t function, qboolean cgame, const void *owner ) {
+static unsigned wired_cmd_revision, wired_binding_count;
+
+static void Cmd_AddCommandInternal( const char *cmd_name, xcommand_t function, qboolean cgame,
+		const void *owner, completionFunc_t complete, wired_cmd_binding_t *binding ) {
 	// Cgame completion entries may have the same spelling in different
 	// VMs. Never shadow an engine command or duplicate an owner's entry.
 	const cmd_function_t *existing = Cmd_FindCommand( cmd_name );
+	if ( existing && binding ) {
+		binding->release( binding );
+		return;
+	}
+	// Late native registrations take precedence over autoexec.lua.
+	if ( existing && existing->binding ) {
+		Cmd_RemoveCommand( cmd_name );
+		existing = NULL;
+	}
 	if ( existing && cgame && owner && existing->cgame ) {
 		for ( const cmd_function_t *it = existing; it; it = it->next )
 			if ( it->owner == owner && !Q_stricmp( it->name, cmd_name ) ) return;
@@ -967,7 +980,10 @@ static void Cmd_AddCommandInternal( const char *cmd_name, xcommand_t function, q
 	cmd_function_t *cmd = S_Malloc( sizeof( *cmd ) );
 	cmd->name = CopyString( cmd_name );
 	cmd->function = function;
-	cmd->complete = NULL;
+	cmd->complete = complete;
+	cmd->binding = binding;
+	if ( binding ) ++wired_binding_count;
+	++wired_cmd_revision;
 	cmd->cgame = cgame;
 	cmd->owner = owner;
 	cmd->next = cmd_functions;
@@ -975,11 +991,30 @@ static void Cmd_AddCommandInternal( const char *cmd_name, xcommand_t function, q
 }
 
 void Cmd_AddCommand( const char *cmd_name, xcommand_t function ) {
-	Cmd_AddCommandInternal( cmd_name, function, qfalse, NULL );
+	Cmd_AddCommandInternal( cmd_name, function, qfalse, NULL, NULL, NULL );
+}
+
+
+void wired_commands_changed( void ) {
+	++wired_cmd_revision;
+}
+
+unsigned wired_command_revision( void ) {
+	return wired_cmd_revision;
+}
+
+wired_cmd_binding_t *wired_cmd_binding( const char *name ) {
+	if ( !wired_binding_count ) return NULL;
+	cmd_function_t *cmd = Cmd_FindCommand( name );
+	return cmd ? cmd->binding : NULL;
+}
+
+void wired_cmd_publish( const char *name, xcommand_t fn, completionFunc_t complete, wired_cmd_binding_t *binding ) {
+	Cmd_AddCommandInternal( name, fn, qfalse, NULL, complete, binding );
 }
 
 void Cmd_AddCgameCommand( const char *cmd_name, const void *owner ) {
-	Cmd_AddCommandInternal( cmd_name, NULL, qtrue, owner );
+	Cmd_AddCommandInternal( cmd_name, NULL, qtrue, owner, NULL, NULL );
 }
 
 
@@ -1033,6 +1068,11 @@ void Cmd_RemoveCommand( const char *cmd_name ) {
 		}
 		if ( !Q_stricmp( cmd_name, cmd->name ) ) {
 			*back = cmd->next;
+			++wired_cmd_revision;
+			if ( cmd->binding ) {
+				--wired_binding_count;
+				cmd->binding->release( cmd->binding );
+			}
 			if (cmd->name) {
 				Z_Free(cmd->name);
 			}
@@ -1092,6 +1132,7 @@ static void wired_remove_owned_commands( const void *owner, const char *name )
 			continue;
 		}
 		*back = cmd->next;
+		++wired_cmd_revision;
 		if ( cmd->name ) {
 			Z_Free( cmd->name );
 		}

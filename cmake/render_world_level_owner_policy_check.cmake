@@ -108,8 +108,8 @@ require_before_after("${image_source}" "void R_DeleteTextures" "memset( vk.tess[
 # Client map backing storage may be freed only after the renderer relinquishes
 # every borrowed pointer. Shared global renderer teardown is reserved for the
 # final resident world so an app cannot destroy a sibling's GPU state.
-require_before_after("${cgame_source}" "void CL_ShutdownCGame( clientApp_t *app )" "(void)re.UnloadWorld( (int)( app - clientApps ) );" "Map_Free( app->cgameBsp );" "renderer unload before BSP free")
-require_before_after("${cgame_source}" "static void CL_UnloadDistantWorld( clientApp_t *app )" "(void)re.UnloadWorld( CL_DistantWorldIndex( app ) );" "Map_Free( app->distantWorldBsp );" "distant renderer unload before BSP free")
+require_before_after("${cgame_source}" "void CL_ShutdownCGame( clientApp_t *app )" "re.UnloadWorld && !re.UnloadWorld( (int)( app - clientApps ) )" "Map_Free( app->cgameBsp );" "renderer unload before BSP free")
+require_before_after("${cgame_source}" "static void CL_UnloadDistantWorld( clientApp_t *app )" "re.UnloadWorld && !re.UnloadWorld( CL_DistantWorldIndex( app ) )" "Map_Free( app->distantWorldBsp );" "distant renderer unload before BSP free")
 require_before_after("${cgame_source}" "void CL_ShutdownCGame( clientApp_t *app )" "CL_UnloadDistantWorld( app );" "Map_Free( app->cgameBsp );" "distant world retired before gameplay backing free")
 require_in("${client_source}" "residentWorlds = re.ResidentWorldCount ? re.ResidentWorldCount() : 0;" "resident-world query")
 require_in("${client_source}" "rendererWasStarted && residentWorlds == 0 && re.Shutdown" "final-world global shutdown gate")

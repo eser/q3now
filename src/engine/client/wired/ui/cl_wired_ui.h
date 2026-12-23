@@ -17,6 +17,7 @@ cl_wired_ui.h — Wired UI: unified menu/HUD system (client-side)
 #include "cl_wired_layout.h"
 #include "cl_wired_motion.h"
 #include "cl_wired_fonts.h"
+#include "cl_wired_context.h"
 #include "cl_wired_bg.h"        /* background layer flags + draw entrypoints */
 
 // ── public API (called from cl_ui.c, cl_keys.c, cl_scrn.c, etc.) ─────
@@ -1030,7 +1031,6 @@ void     WiredFeeder_BotTrace( void );
 
 // ── menu stack ────────────────────────────────────────────────────────
 
-#define WIRED_MENU_STACK_DEPTH  8
 
 /* bgIntent decides how the pushed menu's background is emitted
  * (WUI_BG_INTENT_INHERIT reproduces today's authored-flags behavior). */

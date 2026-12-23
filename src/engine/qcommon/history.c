@@ -13,6 +13,7 @@ static      qboolean historyLoaded = qfalse;
 #define     COMMAND_HISTORY 32
 
 static field_t historyEditLines[COMMAND_HISTORY];
+static field_t historyDraft;
 
 static int nextHistoryLine; // the last line in the history buffer, not masked
 static int historyLine;     // the line being displayed from history buffer
@@ -32,6 +33,7 @@ Con_ResetHistory
 void Con_ResetHistory( void )
 {
 	historyLoaded = qfalse;
+	Field_Clear( &historyDraft );
 	nextHistoryLine = 0;
 	historyLine = 0;
 }
@@ -83,6 +85,7 @@ qboolean Con_HistoryGetPrev( field_t *field )
 		Con_LoadHistory();
 	}
 
+	if ( historyLine == nextHistoryLine ) historyDraft = *field;
 	qboolean bresult;
 	if ( nextHistoryLine - historyLine < COMMAND_HISTORY && historyLine > 0 ) {
 		bresult = qtrue;
@@ -91,7 +94,7 @@ qboolean Con_HistoryGetPrev( field_t *field )
 		bresult = qfalse;
 	}
 
-	*field = historyEditLines[ historyLine % COMMAND_HISTORY ];
+	if ( bresult ) *field = historyEditLines[ historyLine % COMMAND_HISTORY ];
 
 	return bresult;
 }
@@ -120,7 +123,7 @@ qboolean Con_HistoryGetNext( field_t *field )
 		else
 			bresult = qfalse;
 		historyLine = nextHistoryLine;
-		Field_Clear( field );
+		if ( bresult ) *field = historyDraft;
 		return bresult;
 	}
 

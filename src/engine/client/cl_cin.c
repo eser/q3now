@@ -1136,7 +1136,7 @@ redump:
 				if ( inBytes > sizeof(sbuf) / sizeof(sbuf[0]) / 2 )
 					inBytes = sizeof(sbuf) / sizeof(sbuf[0]) / 2;
 				ssize = RllDecodeMonoToStereo( framedata, sbuf, inBytes, 0, (unsigned short)cinTable[currentHandle].roq_flags);
-				S_EngineCinematicFeed( sbuf, ssize, 2, 22050, s_volume->value );
+				S_EngineCinematicFeed( sbuf, ssize, 2, 22050, 1.0f );
 			}
 			break;
 		case	ZA_SOUND_STEREO:
@@ -1148,7 +1148,7 @@ redump:
 				if ( inBytes > sizeof(sbuf) / sizeof(sbuf[0]) )
 					inBytes = sizeof(sbuf) / sizeof(sbuf[0]);
 				ssize = RllDecodeStereoToStereo( framedata, sbuf, inBytes, 0, (unsigned short)cinTable[currentHandle].roq_flags);
-				S_EngineCinematicFeed( sbuf, ssize, 2, 22050, s_volume->value );
+				S_EngineCinematicFeed( sbuf, ssize, 2, 22050, 1.0f );
 			}
 			break;
 		case	ROQ_QUAD_INFO:
