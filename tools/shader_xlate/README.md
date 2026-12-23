@@ -1,13 +1,7 @@
 # shader_xlate — offline SPIR-V → MSL / GLSL 4.60 / WGSL translator
 
-The real Phase 7.3b shader-translation tool. Reads a `.spv` produced by
-`glslangValidator` (the same pipeline `compile.mjs` already uses to emit
-`shader_data.c`) and emits the three backend forms next to it.
-
-The Phase 7 pre-flight version lived at `tools/experiments/shader_xlate_spike/`; that
-spike validated the *toolchain shape*. This one is the integrated
-implementation used by `compile_xlate.mjs` (Phase 7.3c) to build the per-
-backend translated-shader corpus.
+The offline translator reads SPIR-V emitted by `glslangValidator`.
+`compile_xlate.mjs` uses it to generate the translated shader corpus.
 
 ## What it produces
 
@@ -106,7 +100,5 @@ Exit codes: `0` = all SPIRV-Cross targets succeeded, `1` = input unreadable,
 - `main.cpp` — the translator (C++ 17, links `spirv-cross-{msl,glsl,core}`).
 - `build_pinned_naga.sh` + `patches/` — reproducible pinned WGSL translator.
 - `extract_spv.mjs` — node helper that splits the C-array form (`shader_data.c`)
-  into individual `.spv` files. Mirrors the spike's helper byte-for-byte;
-  python3 isn't on the dev image, the project already uses node for
-  `compile.mjs`.
+  into individual `.spv` files.
 - `README.md` — this file.

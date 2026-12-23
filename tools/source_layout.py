@@ -14,8 +14,7 @@ def inventory(build):
     paths = subprocess.check_output([
         "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
         "--", "src/engine", "apps", "resources", "tools/profile_imgui",
-        "tools/shader_xlate", "tools/experiments/shader_xlate_spike",
-        "tools/legacy/stringify.c",
+        "tools/shader_xlate",
     ], cwd=ROOT).decode().split("\0")
     for path in paths:
         if path and (ROOT / path).is_file():
