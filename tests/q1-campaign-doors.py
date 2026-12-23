@@ -173,6 +173,14 @@ def main():
                 assert "PASS concealed ambush" in result.stdout, result.stdout[-2400:]
                 assert "watch=200.0,1520.0" in result.stdout
                 print("PASS concealed ambush")
+                probe = args + ["+log", "game.behavior.goals", "debug", "+map", name,
+                                "+wait", "340", "+monsterprobe", "goals", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=90, check=True)
+                assert "PASS utility goals" in result.stdout, result.stdout[-2400:]
+                for goal in ("survive.cover", "survive.escape", "combat.attack", "combat.engage", "investigate.search"):
+                    assert f"goal={goal} " in result.stdout, result.stdout[-2400:]
+                print("PASS utility goals")
                 # Let the background Recast bake finish before comparing filters.
                 probe = args + ["+log", "game.behavior.tactics", "debug", "+map", name,
                                 "+wait", "340", "+monsterprobe", "stress", "+quit"]
