@@ -340,6 +340,15 @@ only the additional Campaign parts. Judge the arrangement in both states.
 
 ## Commits and pull requests
 
+- Follow Conventional Commits for every commit, including amendments and reverts.
+  Before committing, check that the subject matches `type(scope): description`.
+  The scope is optional. Use a short, imperative description in English.
+- Choose the type that describes the change from `feat`, `fix`, `refactor`, `perf`,
+  `docs`, `test`, `build`, `ci`, `style`, `chore` or `revert`. For example,
+  `fix(launcher): refresh dependencies when the lockfile changes`.
+  Put task IDs at the end of the subject or in the body.
+- Mark breaking changes with `!` before the colon, as in
+  `build(make)!: rename distribution targets`, and explain the migration in the body.
 - Commits are authored by the repository owner alone. Commit messages, PR descriptions and tags carry no AI attribution or session metadata: no `Claude-Session:` trailer, no `Co-Authored-By: Claude`, no "Generated with …" line, no session URLs.
 - Keep history linear (no merge commits) and keep generated build output, local tool state and large binaries out of git (see `.gitignore`).
 
