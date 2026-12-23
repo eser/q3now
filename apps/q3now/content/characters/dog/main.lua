@@ -32,8 +32,9 @@ return {
         attack = "sound/dog/dattack1.opus",
     },
     attacks = {
-        { kind = "bite", chain = "bite", range = 100 },
-        { kind = "leap", chain = "leap", forward = 300, up = 200 },
+        { kind = "bite", chain = "bite", range = 100, damage = 8, rolls = 3 },
+        { kind = "leap", chain = "leap", forward = 300, up = 200,
+          min_range = 80, range = 150, damage = 10, bonus = 10, impact_speed = 300 },
     },
     chains = {
         bite = { first = 0, count = 8, ai = "charge", next = "run",

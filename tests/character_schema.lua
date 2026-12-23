@@ -29,6 +29,8 @@ assert(soldier.combat_style == "ranged" and soldier.allow_pathfind == "1")
 assert(soldier["chains.shoot.5.event"] == "fire" and soldier["chains.shoot.7.event"] == "check_refire")
 assert(soldier["chains.run.1.distance"] == "11" and soldier["chains.painb.2.ai"] == "painforward")
 assert(soldier["attacks.1.kind"] == "shotgun" and soldier["attacks.1.pellets"] == "4")
+assert(soldier["attacks.1.damage"] == "4" and dog["attacks.1.rolls"] == "3")
+assert(dog["attacks.2.range"] == "150" and dog["attacks.2.impact_speed"] == "300")
 assert(soldier["sounds.pain.2"] == "sound/soldier/pain2.opus")
 assert(dog["stats.health"] == "25" and dog["attacks.count"] == "2")
 assert(dog["chains.leap.2.event"] == "launch" and dog["chains.bite.4.event"] == "bite")
@@ -58,6 +60,9 @@ for _, mutate in ipairs({
     function(t) t.chains.run.ai = "typo" end,
     function(t) t.chains.bite.next = "missing" end,
     function(t) t.attacks[1].chain = "missing" end,
+    function(t) t.attacks[1].rolls = 0 end,
+    function(t) t.attacks[2].min_range = 200 end,
+    function(t) t.chains.leap.events[2] = "fire" end,
     function(t) t.sounds.pain = "../outside.opus" end,
     function(t) t.bot_eligble = true end,
 }) do

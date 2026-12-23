@@ -47,7 +47,8 @@ local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 
     falling1 gasp1 drown1 fall1 taunt1 sight idle pain death attack]])
 local stats = keys("health speed")
 local chainKeys = keys("first count ai distances overrides events next")
-local attackKeys = keys("kind chain pellets spread range forward up")
+local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed")
+local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch" }
 local ai = keys("none stand walk run charge face pain painforward back")
 local styles = keys("ranged melee mixed")
 
@@ -173,11 +174,33 @@ local function validate(spec, name, warn)
 
     if spec.attacks ~= nil then
         out["attacks.count"] = tostring(array(spec.attacks, 32, "attacks"))
+        local used = {}
         for i, attack in ipairs(spec.attacks) do
             local prefix = "attacks." .. i .. "."
             known(attack, attackKeys, prefix)
             check(identifier(attack.kind), prefix .. "kind")
             check(chains[attack.chain], prefix .. "chain")
+            local event = attackEvents[attack.kind]
+            if event then
+                check(not used[attack.kind], prefix .. "duplicate kind")
+                used[attack.kind] = true
+                local chain = chains[attack.chain]
+                local found = false
+                for _, e in pairs(chain.events or {}) do
+                    check(e == event or (attack.kind == "shotgun" and e == "check_refire"), prefix .. "event")
+                    if e == event then found = true end
+                end
+                check(found, prefix .. "missing " .. event)
+                check(integer(attack.damage, 1, 65535), prefix .. "damage")
+                if attack.kind == "shotgun" then
+                    check(integer(attack.pellets, 1, 64) and type(attack.spread) == "number", prefix .. "shotgun")
+                elseif attack.kind == "bite" then
+                    check(integer(attack.rolls, 1, 32) and attack.range, prefix .. "bite")
+                else
+                    check(attack.forward and attack.up and attack.bonus and attack.impact_speed and
+                        attack.range and attack.min_range and attack.min_range <= attack.range, prefix .. "leap")
+                end
+            end
             for k in pairs(attackKeys) do
                 local v = attack[k]
                 if v ~= nil then

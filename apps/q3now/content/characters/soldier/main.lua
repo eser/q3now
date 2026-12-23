@@ -33,7 +33,7 @@ return {
         death = "sound/soldier/death1.opus", attack = "sound/soldier/sattck1.opus",
     },
     attacks = {
-        { kind = "shotgun", chain = "shoot", pellets = 4, spread = 0.1 },
+        { kind = "shotgun", chain = "shoot", pellets = 4, damage = 4, spread = 0.1 },
     },
     chains = {
         stand = { first = 0, count = 8, ai = "stand", next = "stand" },
