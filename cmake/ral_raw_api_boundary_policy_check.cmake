@@ -770,8 +770,8 @@ foreach(path IN LISTS production_sources)
 		OR rel STREQUAL "src/engine/sdl/sdl_ral_presentation.mm"
 		# Browser main is the Web platform adapter: it may adopt the abstract
 		# WebGPU backend module but owns no shared/frontend graphics ABI.
-		OR rel STREQUAL "code/web/web_main.c"
-		OR rel STREQUAL "code/web/web_presentation.c"
+		OR rel STREQUAL "src/engine/web/web_main.c"
+		OR rel STREQUAL "src/engine/web/web_presentation.c"
 		OR rel MATCHES "^code/tools/")
 		continue()
 	endif()

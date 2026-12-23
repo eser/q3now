@@ -2,9 +2,9 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "web_sys.h"
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../../src/engine/qcommon/qcommon.h"
-#include "../../src/engine/client/keycodes.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/qcommon.h"
+#include "../client/keycodes.h"
 
 #include <stdarg.h>
 #include <dirent.h>
@@ -56,7 +56,7 @@ EM_JS( intptr_t, WiredWeb_CallVmMainSymbol,
 	}
 } );
 #else
-#error "code/web/web_sys.c is an Emscripten-only platform adapter"
+#error "src/engine/web/web_sys.c is an Emscripten-only platform adapter"
 #endif
 
 void Sys_Init( void ) {}

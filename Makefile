@@ -261,7 +261,7 @@ CONTENT_TOOL_OUT := $(BUILD_DIR)/tool-packages/$(CONTENT_TOOL_ID)-$(CONTENT_TOOL
 CONTENT_TOOL_MANIFEST := $(CONTENT_TOOL_OUT).manifest.json
 WEB_CONTENT_OUT := $(BUILD_DIR)/browser-content
 WEB_BASE_CONTENT ?= $(HOME)/wired/$(APP_NAME)/base/pax01.sw3z
-WEB_VISOR_ANIMATION := code/web/content/characters/visor/models/animation.cfg
+WEB_VISOR_ANIMATION := apps/q3now/web/content/characters/visor/models/animation.cfg
 WEB_AUTHORED_CONTENT := $(WEB_CONTENT_OUT)/authored-content.wac
 
 # Out-of-process crash handler (USE_SENTRY_CRASH=ON only). Path is the same on

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "../code/web/web_authored_content.h"
+#include "../src/engine/web/web_authored_content.h"
 
 #include <stdio.h>
 #include <string.h>

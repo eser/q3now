@@ -6,8 +6,8 @@
 
 #include "web_ui_compat.h"
 #include "web_authored_content.h"
-#include "../../src/engine/client/wired/hud/cl_wired_crosshair.h"
-#include "../../src/engine/client/wired/store/cl_wired_store.h"
+#include "../client/wired/hud/cl_wired_crosshair.h"
+#include "../client/wired/store/cl_wired_store.h"
 
 #include <string.h>
 

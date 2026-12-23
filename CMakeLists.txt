@@ -4322,10 +4322,10 @@ SET_TESTS_PROPERTIES(ral_webgpu_browser_wasm_module_contract PROPERTIES
 	SKIP_REGULAR_EXPRESSION "SKIP: emcc unavailable" TIMEOUT 60)
 ADD_EXECUTABLE(wired_web_client_lifecycle_test
 	tests/wired_web_client_lifecycle_test.c
-	code/web/web_main.c)
+	src/engine/web/web_main.c)
 TARGET_INCLUDE_DIRECTORIES(wired_web_client_lifecycle_test PRIVATE
 	src/engine/qcommon src/engine/render/frontend src/engine/render/ral/core
-	src/engine/render/ral/backends/webgpu code/web)
+	src/engine/render/ral/backends/webgpu src/engine/web)
 TARGET_COMPILE_OPTIONS(wired_web_client_lifecycle_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME wired_web_client_lifecycle_contract
 	COMMAND wired_web_client_lifecycle_test)
@@ -4336,11 +4336,11 @@ WIRED_CONFIGURE_HOST_TEST(wired_web_client_lifecycle_test
 	wired_web_client_lifecycle_contract)
 ADD_EXECUTABLE(wired_web_authored_content_test
 	tests/wired_web_authored_content_test.c
-	code/web/web_authored_content.c
+	src/engine/web/web_authored_content.c
 	src/engine/qcommon/wired/math/wired_curve.c)
 TARGET_COMPILE_DEFINITIONS(wired_web_authored_content_test PRIVATE
 	WIRED_WEB_AUTHORED_STANDALONE)
-TARGET_INCLUDE_DIRECTORIES(wired_web_authored_content_test PRIVATE src/engine/qcommon code/web)
+TARGET_INCLUDE_DIRECTORIES(wired_web_authored_content_test PRIVATE src/engine/qcommon src/engine/web)
 TARGET_COMPILE_OPTIONS(wired_web_authored_content_test PRIVATE -Wall -Wextra -Werror)
 TARGET_LINK_LIBRARIES(wired_web_authored_content_test m)
 ADD_TEST(NAME wired_web_authored_content_contract
@@ -4387,14 +4387,14 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/frontend
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/backends/webgpu
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
-			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_main.c
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web
+			-c ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_main.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_main.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
-			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_sys.c
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web
+			-c ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_sys.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_sys.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE
@@ -4402,8 +4402,8 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/frontend
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/backends/webgpu
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
-			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_presentation.c
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web
+			-c ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_presentation.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_presentation.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE
@@ -4411,21 +4411,21 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/wired/net
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/picoquic/picoquic
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/picotls/include
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
-			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_transport.c
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web
+			-c ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_transport.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_transport.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE -DFEAT_WIRED_UI=0
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/libs/luajit/src
-			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_scripting.c
+			-c ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_scripting.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_scripting.o
 		COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
 			${WIRED_EMCC_EXECUTABLE} -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE -DWASM_MODULE -DFEAT_WIRED_UI=0
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
-			-c ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_ui.c
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web
+			-c ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_ui.c
 			-o ${CMAKE_BINARY_DIR}/wired_web_ui.o
 		VERBATIM)
 ELSE()
@@ -8733,13 +8733,13 @@ IF(WIRED_EMCC_EXECUTABLE)
 		${OPUS_ALL_SRCS}
 		${OPUSFILE_SRCS}
 		${WIRED_WEB_RAL_SOURCES}
-		code/web/web_main.c
-		code/web/web_sys.c
-		code/web/web_presentation.c
-		code/web/web_transport.c
-		code/web/web_scripting.c
-		code/web/web_ui_native.c
-		code/web/web_authored_content.c
+		src/engine/web/web_main.c
+		src/engine/web/web_sys.c
+		src/engine/web/web_presentation.c
+		src/engine/web/web_transport.c
+		src/engine/web/web_scripting.c
+		src/engine/web/web_ui_native.c
+		src/engine/web/web_authored_content.c
 		src/engine/render/ral/core/ral_presentation_host.c
 		src/engine/render/ral/backends/webgpu/ral_webgpu_browser_emscripten.c
 		src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.c
@@ -8844,7 +8844,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-DFEAT_AO=1 -DFEAT_WIRED_UI=1 -DWIRED_WEB_UI_NATIVE=1 -DBOTLIB
 			-DOPUS_BUILD -DUSE_ALLOCA -DFLOATING_POINT -DHAVE_LRINTF
 			-DPRODUCT_NAME=\"q3now\" -DCHANNEL_SUFFIX=\"-preview\"
-			-include ${CMAKE_CURRENT_SOURCE_DIR}/code/web/web_ui_compat.h
+			-include ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_ui_compat.h
 			-I${WIRED_ENGINE_SRC}
 			-I${CMAKE_CURRENT_SOURCE_DIR}/code
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
@@ -8853,7 +8853,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/backends/webgpu
 			-I${RAL_WEBGPU_SKY_SHADER_DIR}
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code/web
+			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/ui
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/hud
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/client/wired/store

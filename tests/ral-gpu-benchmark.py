@@ -216,7 +216,7 @@ def browser(args, api, out, settings, actions):
     allowed = {"/build/browser-content/" + a["url"].removeprefix("./") for a in assets}
     allowed.update(["/build/browser-content/manifest.json", "/build/wired_web_client.mjs",
                     "/build/wired_web_client.wasm", "/tests/ral_gpu_benchmark.mjs"])
-    for source in (ROOT / "code", ROOT / "src/engine/render"):
+    for source in (ROOT / "src/engine/web", ROOT / "src/engine/render"):
         allowed.update("/" + str(p.relative_to(ROOT)) for p in source.rglob("*.mjs"))
 
     class Handler(SimpleHTTPRequestHandler):

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import createEmscriptenModule from "../build/wired_web_client.mjs";
-import { createWiredWebClient } from "../code/web/wired_web_client_module.mjs";
-import { createWiredWebContentModule } from "../code/web/wired_web_content.mjs";
+import { createWiredWebClient } from "../src/engine/web/wired_web_client_module.mjs";
+import { createWiredWebContentModule } from "../src/engine/web/wired_web_content.mjs";
 
 const result = document.querySelector("#result");
 const canvas = document.querySelector("#wired-canvas");

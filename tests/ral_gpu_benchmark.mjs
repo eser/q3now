@@ -2,8 +2,8 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 import factory from "../build/wired_web_client.mjs";
-import { createWiredWebClient } from "../code/web/wired_web_client_module.mjs";
-import { createWiredWebContentModule } from "../code/web/wired_web_content.mjs";
+import { createWiredWebClient } from "../src/engine/web/wired_web_client_module.mjs";
+import { createWiredWebContentModule } from "../src/engine/web/wired_web_content.mjs";
 
 // Profile the actual canvas command buffer, excluding presentation and readback.
 // Reserve distinct indices per pass. WebGPU cannot overwrite a written query.

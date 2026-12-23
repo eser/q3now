@@ -4,21 +4,21 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 set(FILES
-	"${ROOT}/code/web/web_main.c"
-	"${ROOT}/code/web/web_sys.c"
-	"${ROOT}/code/web/web_presentation.c"
-	"${ROOT}/code/web/web_transport.c"
-	"${ROOT}/code/web/web_scripting.c"
-	"${ROOT}/code/web/web_ui_native.c"
-	"${ROOT}/code/web/web_ui_compat.h"
+	"${ROOT}/src/engine/web/web_main.c"
+	"${ROOT}/src/engine/web/web_sys.c"
+	"${ROOT}/src/engine/web/web_presentation.c"
+	"${ROOT}/src/engine/web/web_transport.c"
+	"${ROOT}/src/engine/web/web_scripting.c"
+	"${ROOT}/src/engine/web/web_ui_native.c"
+	"${ROOT}/src/engine/web/web_ui_compat.h"
 	"${ROOT}/src/engine/client/wired/ui/cl_wired_parse.c"
 	"${ROOT}/src/engine/client/wired/ui/cl_wired_clay.c"
-	"${ROOT}/code/web/web_authored_content.c"
-	"${ROOT}/code/web/web_authored_content.h"
+	"${ROOT}/src/engine/web/web_authored_content.c"
+	"${ROOT}/src/engine/web/web_authored_content.h"
 	"${ROOT}/tools/web-authored-compiler.mjs"
-	"${ROOT}/code/web/wired_web_content.mjs"
+	"${ROOT}/src/engine/web/wired_web_content.mjs"
 	"${ROOT}/cmake/wired_web_content_manifest.cmake"
-	"${ROOT}/code/web/wired_web_client_module.mjs"
+	"${ROOT}/src/engine/web/wired_web_client_module.mjs"
 	"${ROOT}/tests/wired_web_client_lifecycle_test.c"
 	"${ROOT}/tests/wired_web_client_module_test.mjs"
 	"${ROOT}/tests/wired_web_content_test.mjs"
@@ -36,7 +36,7 @@ foreach(FILE IN LISTS FILES)
 		endif()
 	endforeach()
 endforeach()
-file(READ "${ROOT}/code/web/wired_web_content.mjs" CONTENT)
+file(READ "${ROOT}/src/engine/web/wired_web_content.mjs" CONTENT)
 foreach(NEEDLE IN ITEMS "manifest-download" "manifest-verified" "asset-download"
 		"asset-verified" "asset-cache-invalid" "mounting" "wiredWebContentReceipt"
 		"/base/gameclwasm32.wasm" "/base/gamesvwasm32.wasm")
@@ -51,7 +51,7 @@ foreach(FORBIDDEN IN ITEMS "file://" "/Users/" "fs_homepath")
 		message(FATAL_ERROR "browser content bootstrap exposes native filesystem ownership: ${FORBIDDEN}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/web/web_ui_native.c" UI)
+file(READ "${ROOT}/src/engine/web/web_ui_native.c" UI)
 string(FIND "${UI}" "lua_" LUA_POSITION)
 if(NOT LUA_POSITION EQUAL -1)
 	message(FATAL_ERROR "browser UI boundary must not emulate raw Lua ABI")
@@ -81,7 +81,7 @@ foreach(NEEDLE IN ITEMS "CLAY_IMPLEMENTATION" "Clay_BeginLayout"
 		message(FATAL_ERROR "browser native Clay UI misses canonical semantic: ${NEEDLE}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/web/web_scripting.c" SCRIPTING)
+file(READ "${ROOT}/src/engine/web/web_scripting.c" SCRIPTING)
 foreach(NEEDLE IN ITEMS "WiredWebAuthored_Localize" "WiredCrosshair_Eval"
 		"catalog->crosshairs" "WiredStore_Get")
 	string(FIND "${SCRIPTING}" "${NEEDLE}" POSITION)
@@ -90,7 +90,7 @@ foreach(NEEDLE IN ITEMS "WiredWebAuthored_Localize" "WiredCrosshair_Eval"
 	endif()
 endforeach()
 file(READ "${ROOT}/CMakeLists.txt" BUILD)
-foreach(NEEDLE IN ITEMS "code/web/web_ui_native.c" "-DFEAT_WIRED_UI=1"
+foreach(NEEDLE IN ITEMS "src/engine/web/web_ui_native.c" "-DFEAT_WIRED_UI=1"
 		"-DWIRED_WEB_UI_NATIVE=1" "_WiredWeb_UiRootCount"
 		"_WiredWeb_UiActivateRoot" "_WiredWeb_UiRootReceiptProbe"
 		"_WiredWeb_UiServerRowCenterProbe")
@@ -117,7 +117,7 @@ string(FIND "${MAKEFILE}" "-DUI_DIR=" UI_DIR_POSITION)
 if(UI_DIR_POSITION EQUAL -1)
 	message(FATAL_ERROR "browser content build misses authored UI directory input")
 endif()
-file(READ "${ROOT}/code/web/web_authored_content.c" AUTHORED)
+file(READ "${ROOT}/src/engine/web/web_authored_content.c" AUTHORED)
 foreach(NEEDLE IN ITEMS "WiredWebAuthored_Decode" "web/authored-content.wac"
 		"WiredWebAuthored_LoadScene" "WiredWebAuthored_MarkMenuRendered"
 		"WIRED_WEB_AUTHORED_MAX_ROOTS" "out->rootCount"
@@ -136,7 +136,7 @@ foreach(NEEDLE IN ITEMS "--ui-dir" "--menu-manifest" "invalid authored source co
 		message(FATAL_ERROR "browser authored compiler misses bounded root inventory: ${NEEDLE}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/web/web_main.c" MAIN)
+file(READ "${ROOT}/src/engine/web/web_main.c" MAIN)
 foreach(NEEDLE IN ITEMS "Com_Init( commandLine )" "wired_client_frame_limit()" "Com_Frame( qtrue )" "Com_Shutdown()"
 		"RalWebGpu_BrowserModuleBorrow" "WiredWeb_PublishPresentationResolution"
 		"WiredDisplay_PublishResolutionReceipt" "WiredWeb_ClientPresentationChanged"
@@ -147,7 +147,7 @@ foreach(NEEDLE IN ITEMS "Com_Init( commandLine )" "wired_client_frame_limit()" "
 		message(FATAL_ERROR "browser client main misses real orchestration: ${NEEDLE}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/web/wired_web_client_module.mjs" MODULE)
+file(READ "${ROOT}/src/engine/web/wired_web_client_module.mjs" MODULE)
 foreach(NEEDLE IN ITEMS "_WiredWeb_InputBrowserKey" "_WiredWeb_InputPointer" "_WiredWeb_InputWheel"
 		"getBoundingClientRect" "pointerdown" "wheel")
 	string(FIND "${MODULE}" "${NEEDLE}" POSITION)

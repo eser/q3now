@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { webcrypto } from "node:crypto";
-import { createWiredWebContentModule } from "../code/web/wired_web_content.mjs";
+import { createWiredWebContentModule } from "../src/engine/web/wired_web_content.mjs";
 
 const encoder = new TextEncoder();
 const fontFiles = [

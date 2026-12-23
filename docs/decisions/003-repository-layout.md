@@ -11,6 +11,8 @@ describes how it is loaded. Changing one does not require changing the other.
 | Source | Owner and purpose |
 |---|---|
 | `src/engine/` | `qcommon/`, `client/`, `server/`, `botlib/`, build rules, guest SDK and shell defaults in `system/` |
+| `src/engine/web/` | Browser platform adapter and JavaScript client modules |
+| `apps/q3now/web/content/` | Browser-only q3now content for the web package |
 | `src/engine/sdl/` | Shared window, input and surface backends |
 | `src/engine/{unix,macosx,win32}/` | Platform entry points and OS services |
 | `src/engine/render/` | Shared frontend, render abstraction layer (RAL) and backend implementations |
@@ -59,7 +61,7 @@ in `qcommon_engine_shared`. Separating that integration is follow-up work.
 The first engine move put `qcommon`, `client` and `server` together under
 `src/engine/`. Keep their sibling includes relative. Use `WIRED_ENGINE_SRC`
 in CMake for the engine include root. The temporary `SOURCE_DIR` still points
-to `code/` for browser and tool sources. The build stamp is generated
+to `code/` for tool sources. The build stamp is generated
 under `src/engine/qcommon/wired/` and remains ignored.
 
 The shared frontend and RAL live in `src/engine/render/`. Use
@@ -107,7 +109,7 @@ configurations and browser builds need their own checks.
 
 | Current source | Destination or review |
 |---|---|
-| `code/web`, `code/tools` | Separate browser runtime, app content and host tools by ownership before moving. |
+| `code/tools` | Separate runtime dependencies and developer tools by ownership. |
 
 Review explicit lists and discovery in `CMakeLists.txt`, `cmake/basegame.cmake`
 and `cmake/utils/wasm_tools.cmake`. Check relative includes, ABI headers,

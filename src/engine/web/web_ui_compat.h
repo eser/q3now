@@ -10,22 +10,22 @@
  * FEAT_WIRED_UI is restored to zero before the translation unit body, so this
  * header does not accidentally enable any implementation block.
  */
-#include "../../src/engine/qcommon/q_feats.h"
+#include "../qcommon/q_feats.h"
 #ifndef WIRED_WEB_UI_NATIVE
 #undef FEAT_WIRED_UI
 #define FEAT_WIRED_UI 1
 #endif
-#include "../../src/engine/client/client.h"
-#include "../../src/engine/client/wired/ui/cl_wired_ui.h"
-#include "../../src/engine/client/wired/ui/cl_wired_compositor.h"
-#include "../../src/engine/client/wired/ui/cl_wired_customdraw.h"
-#include "../../src/engine/client/wired/ui/cl_wired_attract.h"
-#include "../../src/engine/client/wired/ui/cl_wired_text.h"
-#include "../../src/engine/client/wired/ui/cl_wired_msdf.h"
-#include "../../src/engine/client/wired/ui/cl_wired_fonts.h"
-#include "../../src/engine/client/wired/ui/cl_wired_viewport.h"
-#include "../../src/engine/client/wired/l10n/cl_wired_l10n.h"
-#include "../../src/engine/client/wired/store/cl_wired_store.h"
+#include "../client/client.h"
+#include "../client/wired/ui/cl_wired_ui.h"
+#include "../client/wired/ui/cl_wired_compositor.h"
+#include "../client/wired/ui/cl_wired_customdraw.h"
+#include "../client/wired/ui/cl_wired_attract.h"
+#include "../client/wired/ui/cl_wired_text.h"
+#include "../client/wired/ui/cl_wired_msdf.h"
+#include "../client/wired/ui/cl_wired_fonts.h"
+#include "../client/wired/ui/cl_wired_viewport.h"
+#include "../client/wired/l10n/cl_wired_l10n.h"
+#include "../client/wired/store/cl_wired_store.h"
 #ifndef WIRED_WEB_UI_NATIVE
 #undef FEAT_WIRED_UI
 #define FEAT_WIRED_UI 0

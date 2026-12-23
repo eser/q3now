@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import assert from "node:assert/strict";
-import { createWiredWebClient } from "../code/web/wired_web_client_module.mjs";
+import { createWiredWebClient } from "../src/engine/web/wired_web_client_module.mjs";
 import { RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION } from
   "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
 

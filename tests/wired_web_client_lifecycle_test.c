@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "../code/web/web_main.h"
+#include "../src/engine/web/web_main.h"
 #include "../src/engine/qcommon/q_shared.h"
 #include "../src/engine/qcommon/qcommon.h"
 #include "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_emscripten.h"

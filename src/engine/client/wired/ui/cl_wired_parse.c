@@ -3609,7 +3609,7 @@ qboolean WiredUI_SafeReload( void ) {
 
 #ifdef WIRED_WEB_UI_NATIVE
 
-#include "../../../../../code/web/web_authored_content.h"
+#include "../../../web/web_authored_content.h"
 
 void WiredUI_MenuLuaInit( void ) {}
 

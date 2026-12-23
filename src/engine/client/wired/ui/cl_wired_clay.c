@@ -29,7 +29,7 @@ together with the modality + loading-screen migration.
 #include "../../client.h"
 #include "cl_wired_compositor.h"
 #ifdef WIRED_WEB_UI_NATIVE
-#include "../../../../../code/web/web_authored_content.h"
+#include "../../../web/web_authored_content.h"
 #endif
 #include "cl_wired_ui.h"
 #include "policy/wui_bg_preset.h"

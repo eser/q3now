@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../../src/engine/render/ral/core/ral_frame_timeline.h"
+#include "../render/ral/core/ral_frame_timeline.h"
 #include "web_main.h"
 
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../../src/engine/qcommon/qcommon.h"
-#include "../../src/engine/client/client.h"
-#include "../../src/engine/client/cl_display_catalog.h"
-#include "../../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_emscripten.h"
-#include "../../src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/qcommon.h"
+#include "../client/client.h"
+#include "../client/cl_display_catalog.h"
+#include "../render/ral/backends/webgpu/ral_webgpu_browser_emscripten.h"
+#include "../render/ral/backends/webgpu/ral_webgpu_renderer_module.h"
 #include "web_authored_content.h"
 
 #include <math.h>

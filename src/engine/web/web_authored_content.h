@@ -3,8 +3,8 @@
 #ifndef WIRED_WEB_AUTHORED_CONTENT_H
 #define WIRED_WEB_AUTHORED_CONTENT_H
 
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../../src/engine/qcommon/wired/scene/wired_scene.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/wired/scene/wired_scene.h"
 
 #define WIRED_WEB_AUTHORED_SCHEMA_VERSION 10u
 #define WIRED_WEB_AUTHORED_MAX_ITEMS 16
