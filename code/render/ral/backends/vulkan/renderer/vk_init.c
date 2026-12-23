@@ -2592,14 +2592,24 @@ static void R_Register( void )
 	r_asyncPresent = ri.Cvar_Get( "r_asyncPresent", "0", CVAR_TEMP );
 	ri.Cvar_CheckRange( r_asyncPresent, "0", "1", CV_INTEGER );
 	ri.Cvar_SetDescription( r_asyncPresent, "Experimental latest-frame presentation on a Vulkan IMMEDIATE swapchain." );
+#ifdef __APPLE__
+	r_presentHz = ri.Cvar_Get( "r_presentHz", "-1", CVAR_TEMP );
+	ri.Cvar_CheckRange( r_presentHz, "-1", "1000", CV_INTEGER );
+	ri.Cvar_SetDescription( r_presentHz, "IMMEDIATE presentation rate. -1 adapts to coalesced macOS presentations, 0 presents every frame, positive values cap requests in Hz." );
+#else
 	r_presentHz = ri.Cvar_Get( "r_presentHz", "0", CVAR_TEMP );
 	ri.Cvar_CheckRange( r_presentHz, "0", "1000", CV_INTEGER );
 	ri.Cvar_SetDescription( r_presentHz, "Experimental Vulkan IMMEDIATE presentation rate for offscreen rendering. 0 presents every frame." );
-	// Vulkan split-present: submit the offscreen scene before waiting on the swapchain acquire (TASK-86 pacing).
+#endif
+#ifdef __APPLE__
+	// Both submissions share the same slot fence. On MoltenVK the extra
+	// submission increases the tail of slot reuse at high frame rates.
+	r_vkSplitPresent = ri.Cvar_Get( "r_vkSplitPresent", "0", CVAR_ARCHIVE );
+#else
 	r_vkSplitPresent = ri.Cvar_Get( "r_vkSplitPresent", "1", CVAR_ARCHIVE );
+#endif
 	ri.Cvar_CheckRange( r_vkSplitPresent, "0", "2", CV_INTEGER );
-	ri.Cvar_SetDescription( r_vkSplitPresent, "Vulkan split-present: 0 off, 1 scene submitted before the swapchain acquire with the shared slot fence (default), 2 reserved for the separate present fence (currently behaves as 1)." );
-	ri.Cvar_SetDescription( r_vkSplitPresent, "1: submit the offscreen scene without waiting on the swapchain image; only the present blit waits (Vulkan)." );
+	ri.Cvar_SetDescription( r_vkSplitPresent, "0: submit scene and presentation together. 1: only the separate present blit waits on the acquired image. 2 currently behaves as 1." );
 	ri.Cvar_CheckRange( r_aoRadius, "1", "512", CV_FLOAT );
 	ri.Cvar_SetDescription( r_aoRadius, "XeGTAO world-space sample radius (units)." );
 	r_aoQuality = ri.Cvar_Get( "r_aoQuality", "2", CVAR_ARCHIVE );
@@ -3412,6 +3422,9 @@ static void RE_EndRegistration( void )
 {
 #ifdef USE_VULKAN
 	vk_wait_idle();
+#if defined(__APPLE__) && defined(USE_PMLIGHT)
+	wired_vk_prepare_linear_light();
+#endif
 	// command buffer is not in recording state at this stage
 	// so we can't issue RB_ShowImages() there
 #else

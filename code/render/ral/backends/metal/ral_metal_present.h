@@ -205,6 +205,7 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 	ralMetalPresentLayerReceipt_t *outReceipt );
 typedef void (*wired_metal_acquire_trace_t)( qboolean begin );
 void wired_metal_set_acquire_trace( ralMetalPresent_t *present, wired_metal_acquire_trace_t trace );
+void wired_metal_allow_replacement( ralMetalPresent_t *present, qboolean allow );
 /* Launch policy for borrowed immediate layers. */
 typedef enum {
 	WIRED_METAL_DRAWABLE_DIRECT,

@@ -1165,6 +1165,8 @@ constant bool wired_solid = is_function_constant_defined(wired_solid_defined) &&
 // Plain BSP lighting without directional maps, cascades or participating media.
 constant bool wired_clear_defined [[function_constant(22)]];
 constant bool wired_clear = wired_solid && is_function_constant_defined(wired_clear_defined) && wired_clear_defined;
+constant bool wired_point_only_defined [[function_constant(23)]];
+constant bool wired_point_only = wired_clear && is_function_constant_defined(wired_point_only_defined) && wired_point_only_defined;
 constant bool wired_trust_out_defined [[function_constant(20)]];
 constant bool wired_trust_out = is_function_constant_defined(wired_trust_out_defined) && wired_trust_out_defined;
 static inline float4 wired_world_out(float4 c) {
@@ -1430,8 +1432,8 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
                 ? staticVisibility.sample(staticRadianceSampler,
                     in.lightmapCoord, material.staticLightingLayer).r : 1.0;
             lighting = radiance * response * visibility;
-        } else if (material.staticLightingMode == 1u
-                && (material.hasLightmap & 1u) != 0u) {
+        } else if (wired_clear || (material.staticLightingMode == 1u
+                && (material.hasLightmap & 1u) != 0u)) {
             lighting = wired_boost_legacy_lightmap(
                 lightmapImage.sample(lightmapSampler, in.lightmapCoord).rgb,
                 material.lightmapBoost);
@@ -1447,7 +1449,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         }
         if ((localFlags & 6u) == 2u)
             lighting = max(lighting, float3(0.25));
-        if ((material.hasLightmap & 2u) != 0u)
+        if (!wired_clear && (material.hasLightmap & 2u) != 0u)
             vertexColor = (material.hasLightmap & 64u) != 0u ? wired_srgb_to_linear(in.color.rgb) : in.color.rgb;
     }
 	float3 directLighting = float3(0.0);
@@ -1472,11 +1474,13 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 	const float3 viewDirection = normalize(atmosphere.eyeDensity.xyz
 		- in.worldPosition);
 	for (uint lightIndex = 0u;
-			!wired_clear && lightIndex < min(material.directLightMeta.x, 4u); ++lightIndex) {
+			lightIndex < min(material.directLightMeta.x, 4u); ++lightIndex) {
 		const float4 positionRadius =
 			material.directLightPositionRadius[lightIndex];
 		const float4 colorFalloff = material.directLightColorFalloff[lightIndex];
-		const float4 endLinear = material.directLightEndLinear[lightIndex];
+		float4 endLinear = material.directLightEndLinear[lightIndex];
+		// Specialize the light type only. The shadow slot in x remains per light.
+		if (wired_point_only) endLinear.w = 0.0f;
 		float transmission = 1.0f;
 		if (endLinear.w == 0 && endLinear.x > 0) {
 			// Match wired_surface_light's point cutoff before either depth read.
@@ -1560,7 +1564,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		// diffuse bounce from sky irradiance; environment is specular-only.
 		lit += specularIbl * occlusion;
 	}
-    if ((material.hasLightmap & 64u) != 0u && wired_csm_receiver(int(material.staticLightingMode)) && shadows.config.z > 0) {
+    if (!wired_clear && (material.hasLightmap & 64u) != 0u && wired_csm_receiver(int(material.staticLightingMode)) && shadows.config.z > 0) {
         for (uint c=0; c<3; ++c) {
             float3 p = (shadows.cascade[c]*float4(in.worldPosition,1)).xyz;
             if (max(abs(p.x),abs(p.y)) >= 0.99 || p.z <= 0 || p.z >= 1) continue;
@@ -1589,6 +1593,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         }
     }
     lit += directLighting;
+    if (wired_clear) return wired_world_out(float4(lit, base.a * in.color.a));
     // Without participating media the transfer is exactly (0,0,0,1).
     if (sky) {
         return wired_world_out(float4(lit, base.a));
@@ -1606,8 +1611,8 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
             atmosphere.fog[i], atmosphere.fog[i + 1], tint.w, lamp, atmosphere.fog[14], atmosphere.fog[15]);
         lit = lit * transfer.x + (additiveMedia ? float3(0.0) : tint.xyz * transfer.y + atmosphere.fog[13].xyz * transfer.z);
     }
-    if (wired_clear || (wired_solid && atmosphere.froxelGrid.z == 0u && atmosphere.eyeDensity.w <= 0.0
-            && atmosphere.colorVisibility.w <= 0.0)) {
+    if (wired_solid && atmosphere.froxelGrid.z == 0u && atmosphere.eyeDensity.w <= 0.0
+            && atmosphere.colorVisibility.w <= 0.0) {
         return wired_world_out(float4(lit, base.a * in.color.a));
     }
 	/* Translucent entity batches (sprites, lens-flare quads: no depth write)

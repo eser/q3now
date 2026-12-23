@@ -3752,8 +3752,8 @@ static int wired_lens_registration_epoch( qboolean checkAcquireRetirement = qfal
 	return 0;
 }
 
-/* Hold the second drawable until the renderer discards a superseded scene.
- * A capture must then recover using that drawable, without replaying it. */
+/* Delay the second drawable. The default policy keeps the scene while
+ * experimental policies may supersede it and recover on capture. */
 @interface WiredDelayedLayer : CAMetalLayer
 @property(nonatomic, assign) dispatch_semaphore_t gate;
 @property(nonatomic) unsigned requests;
@@ -3765,7 +3765,7 @@ static int wired_lens_registration_epoch( qboolean checkAcquireRetirement = qfal
 }
 @end
 
-static int wired_async_drawable_test() {
+static int wired_async_drawable_test( bool keep = false, bool replace = false ) {
 	@autoreleasepool {
 		ralMetalCoreCreateInfo_t info = { 1u };
 		ralMetalCore_t *core = nullptr;
@@ -3818,9 +3818,18 @@ static int wired_async_drawable_test() {
 			CHECK( RenderSubmission_BeginFrame( &frontend, generation ) );
 			CHECK( RenderSubmission_RenderScene( &frontend, &view, 0 ) );
 			if ( generation == 8 ) CHECK( RalMetal_PresentRequestCapture( present ) );
+			wired_metal_allow_replacement( present, replace && generation == 6 ? qtrue : qfalse );
+			if ( keep && generation == 6 ) {
+				uint32_t delay = 0, cadence = 0;
+				CHECK( wired_metal_frame_backlog( present, &delay, &cadence ) == 1 );
+				dispatch_after( dispatch_time( DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC ),
+					dispatch_get_global_queue( QOS_CLASS_DEFAULT, 0 ), ^{
+						dispatch_semaphore_signal( probe.gate );
+					} );
+			}
 			auto result = RalMetal_PresentRenderAndSubmit( present, &coreReceipt,
 				&layer, &frontend, black, generation - 1, generation, &drawable, &receipt, NULL );
-			if ( generation == 6 ) {
+			if ( !keep && generation == 6 ) {
 				uint32_t delay = 0, cadence = 0;
 				const int backlog = wired_metal_frame_backlog( present, &delay, &cadence );
 				dispatch_semaphore_signal( probe.gate );
@@ -3834,7 +3843,7 @@ static int wired_async_drawable_test() {
 			}
 		}
 		RalMetal_PresentDestroy( present );
-		CHECK( probe.requests == 3 );
+		CHECK( probe.requests == ( keep ? 4u : 3u ) );
 		dispatch_release( probe.gate );
 		[probe release];
 		RenderSubmission_Reset( &frontend );
@@ -3845,6 +3854,9 @@ static int wired_async_drawable_test() {
 
 int main( int argc, const char **argv ) {
 	if ( argc == 2 && !strcmp( argv[1], "--async-drawable" ) ) {
+		CHECK( unsetenv( "WIRED_METAL_ASYNC_DRAWABLE" ) == 0 );
+		CHECK( wired_async_drawable_test( true ) == 0 );
+		CHECK( wired_async_drawable_test( false, true ) == 0 );
 		CHECK( setenv( "WIRED_METAL_ASYNC_DRAWABLE", "1", 1 ) == 0 );
 		CHECK( wired_metal_drawable_mode() == WIRED_METAL_DRAWABLE_PREFETCH );
 		CHECK( wired_async_drawable_test() == 0 );

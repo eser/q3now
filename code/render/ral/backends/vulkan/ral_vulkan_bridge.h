@@ -18,6 +18,9 @@
 extern "C" {
 #endif
 
+#ifdef __APPLE__
+qboolean wired_vk_defer_drawable( ralSwapchain_t *sc, uint32_t periodUs, uint64_t waitUs );
+#endif
 uint32_t wired_vk_display_delay( ralSwapchain_t *swapchain, uint32_t *cadenceUs );
 wired_ral_present_worker_t *wired_vk_present_worker( ralBackend_t *, qboolean create );
 void    *Ral_GetInstanceHandle( const ralBackend_t *b );

@@ -29497,6 +29497,20 @@ static uint32_t vk_alloc_pipeline( const Vk_Pipeline_Def *def ) {
 }
 
 
+#if defined(__APPLE__) && defined(USE_PMLIGHT)
+void wired_vk_prepare_linear_light( void ) {
+	// The first linear light often arrives in an input-sensitive frame.
+	// Prepare its ordinary opaque-surface variant after map registration,
+	// when the main pass has its final attachment formats.
+	const uint32_t slot = vk.dlight1_pipelines_x[CT_FRONT_SIDED][0][0][0];
+	if ( slot >= vk.pipelines_count ) return;
+	VK_Pipeline_t *pipeline = &vk.pipelines[slot];
+	if ( pipeline->def.shader_type == TYPE_SINGLE_TEXTURE_LIGHTING_LINEAR &&
+			!pipeline->ral_handle[RENDER_PASS_MAIN] )
+		create_pipeline( &pipeline->def, RENDER_PASS_MAIN, slot );
+}
+#endif
+
 static ralPipeline_t *vk_gen_pipeline( uint32_t index ) {
 	if ( index < vk.pipelines_count ) {
 		VK_Pipeline_t *pipeline = vk.pipelines + index;
@@ -34055,6 +34069,15 @@ int wired_vk_frame_backlog( uint32_t *displayDelayUs, uint32_t *cadenceUs )
 	}
 #endif
 	const ralResult_t status = Ral_WaitFenceExact( vk.cmd->ral_rendering_finished_fence, 0 );
+#ifdef __APPLE__
+	// A free reuse slot need not mean an idle queue. Signal the newer
+	// command separately so the client can still recover a missed deadline.
+	if ( status == ralSuccess && r_presentHz && r_presentHz->integer < 0 &&
+			vk_diag_swapchain_identity.present_mode == VK_PRESENT_MODE_IMMEDIATE_KHR &&
+			vk.tess[vk.cmd_index ^ 1].waitForFence &&
+			Ral_WaitFenceExact( vk.tess[vk.cmd_index ^ 1].ral_rendering_finished_fence, 0 ) == ralTimeout )
+		return WIRED_FRAME_NEWER_BUSY;
+#endif
 	return status == ralSuccess ? 0 : status == ralTimeout ? 1 : -1;
 }
 
@@ -34837,6 +34860,9 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 	qboolean temporalCapacityRequested = qfalse;
 	qboolean slotFenceRequired = qfalse;
 	qboolean slotFenceCompleted = qfalse;
+#ifdef __APPLE__
+	uint64_t fenceWaitUs = 0;
+#endif
 
 	if ( vk_temporal_generic_recipe_table.armed )
 		VK_TemporalGenericRecipeTableDisarm( &vk_temporal_generic_recipe_table );
@@ -34850,8 +34876,7 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 	vk_frame_t_start = ri.Microseconds();
 	vk_frame_present_done = qfalse;
 	vk_diag_attempt_begin();
-	const qboolean traceStages = ri.FrameStage && (vk_diag_attempt_active ||
-		(r_gpuSpeeds && r_gpuSpeeds->integer));
+	const qboolean traceStages = ri.FrameStage != NULL;
 	// Start a new interval only after any epoch reset. The first 200 attempts
 	// cover 199 intervals, subsequent buckets retain the boundary interval.
 	if ( vk_diag_attempt_active )
@@ -34886,6 +34911,10 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 					"Vulkan slot fence wait/reset failed: wait=%s reset=%s",
 					ral_result_string( wait_result ), ral_result_string( reset_result ) );
 			}
+#ifdef __APPLE__
+			fenceWaitUs = (uint64_t)( ri.Microseconds() - slot_wait_start_us );
+#endif
+			if ( traceStages ) ri.FrameStage( 0, WIRED_FRAME_SLOT_READY );
 			slotFenceCompleted = qtrue;
 			if ( slotFenceCompleted ) {
 				vk_ral_recycle_completed_command( vk.cmd->ral_cmd,
@@ -35420,7 +35449,18 @@ void vk_begin_frame( const temporalBatchRequest_t *temporalRequest )
 	}
 	vk.cmd->offscreen_only = !available || !wired_ral_present_due( &vk_present_cadence,
 		vk_diag_swapchain_identity.generation, vk_frame_t_start,
-		eligible && r_presentHz ? r_presentHz->integer : 0 );
+		eligible && r_presentHz && r_presentHz->integer > 0 ? r_presentHz->integer : 0 );
+#ifdef __APPLE__
+	if ( eligible && !async && available && !vk_swapchain_receipt_pending_generation
+			&& r_presentHz && r_presentHz->integer < 0 && slotFenceCompleted ) {
+		const int limit = ri.Cvar_VariableIntegerValue( "com_maxfps" );
+		const qboolean protect = ri.Cvar_VariableIntegerValue( "cl_frameAdmission" ) == 3 &&
+			( !ri.FrameStage || ri.FrameStage( 0, WIRED_FRAME_KEEP ) );
+		if ( limit > 0 && !protect && wired_vk_defer_drawable( vk.ral_swapchain,
+				1000000u / limit, fenceWaitUs ) )
+			vk.cmd->offscreen_only = qtrue;
+	}
+#endif
 	if ( !vk.cmd->offscreen_only && !ri.CL_IsMinimized() && !vk.cmd->swapchain_image_acquired ) {
 		int t_acquire = ri.Milliseconds();
 		int64_t t_acquire_us = ri.Microseconds();

@@ -5,6 +5,7 @@
 #define WIRED_RAL_FRAME_TIMELINE_H
 
 #include <stdint.h>
+#include <string.h>
 
 /* Main-thread timestamps in one monotonic clock domain. Zero means that
  * stage was skipped. EndFrame can return before asynchronous presentation. */
@@ -12,9 +13,10 @@ typedef struct {
 	uint64_t id, limiterNs, inputNs, commandNs, renderNs, submitNs, presentNs, endNs;
 	int backlog; /* -1 unavailable, 0 free, 1 older GPU work outstanding */
 	int deferredUs, admissionUs;
+	int replaceable; /* only an unchanged gameplay command may yield its image */
 	uint64_t predictedRequestNs, predictedDisplayNs;
 	uint32_t displayDelayUs; /* completed older request, zero if absent */
-	uint64_t slotBeginNs, slotEndNs, acquireBeginNs, acquireEndNs;
+	uint64_t slotBeginNs, slotReadyNs, slotEndNs, acquireBeginNs, acquireEndNs;
 	/* Optional hitch diagnostics. Thread CPU is a duration, not a wall timestamp. */
 	uint64_t sendEndNs, gameTimeEndNs, screenNs, commandCpuNs, preRenderCpuNs;
 } wired_ral_frame_t;
@@ -34,10 +36,10 @@ static inline wired_ral_frame_t *wired_ral_open_frame( wired_ral_frame_timeline_
 		uint64_t now, int backlog ) {
 	uint64_t id = ++t->serial;
 	wired_ral_frame_t *f = &t->frames[id % WIRED_FRAME_HISTORY];
-	const wired_ral_frame_t initial = {
-		id, now, 0, 0, 0, 0, 0, 0, backlog, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-	};
-	*f = initial;
+	memset( f, 0, sizeof(*f) );
+	f->id = id;
+	f->limiterNs = now;
+	f->backlog = backlog;
 	return f;
 }
 
@@ -59,6 +61,36 @@ static inline int wired_ral_frame_interval_us( int requested, int period, int ba
 static inline int wired_ral_slot_budget_us( int period, int backlog, int interactive ) {
 	if ( !interactive || backlog <= 0 || period < 1000 || period > 16000 ) return 0;
 	return period < 4000 ? 2 * period : 8000;
+}
+
+/* A three-image surface can accept another scene even when both tracked
+ * submissions are still running. If the previous busy frame lasted at least
+ * the normal poll budget, allow up to one more measured interval before input.
+ * Slot readiness still ends the poll immediately. */
+static inline int wired_ral_triple_budget_us( int period, int busy, int enabled,
+		const wired_ral_frame_t *previous, uint64_t nowNs ) {
+	const int normal = wired_ral_slot_budget_us( period, busy, enabled );
+	if ( !normal || !previous || previous->backlog <= 0 || nowNs <= previous->limiterNs )
+		return normal;
+	const uint64_t elapsed = ( nowNs - previous->limiterNs ) / 1000;
+	if ( elapsed < (uint64_t)normal || elapsed >= 50000 ) return normal;
+	return elapsed >= (uint64_t)(20000 - normal) ? 20000 : normal + (int)elapsed;
+}
+
+/* A borrowed Metal drawable can cover most of a period. Vulkan only
+ * needs a short lead on the previous submission. Both deadlines include
+ * time already spent rendering and never exceed the existing poll cap. */
+static inline int wired_ral_window_budget_us( int period, int busy, int enabled,
+		int metal, int requested, int lowLatency ) {
+	const int cap = wired_ral_slot_budget_us( period, busy, enabled );
+	if ( !cap ) return 0;
+	/* The limiter carries overshoot into the next request. Spend it
+	 * against the Metal poll before extending another frame. */
+	const int debt = requested < period ? period - requested : 0;
+	int lead = period / 8;
+	if ( metal ) lead = lowLatency ? 3 * period / 4 : period / 2 - debt;
+	if ( lead <= 0 ) return 0;
+	return lead < cap ? lead : cap;
 }
 
 /* A transient late slot should not consume another full period before

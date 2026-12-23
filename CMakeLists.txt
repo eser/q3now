@@ -3236,6 +3236,7 @@ IF(APPLE)
 				-DSYMBOL=ral_metal_${TAA_SHADER}_metallib
 				-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake
 			DEPENDS ${TAA_SOURCE} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/metal_taa_depth.cmake
+				${CMAKE_CURRENT_SOURCE_DIR}/code/render/ral/core/ral_taa_resolve.h
 				${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake VERBATIM)
 		LIST(APPEND RAL_METAL_TAA_HEADERS ${TAA_HEADER})
 	ENDFOREACH()

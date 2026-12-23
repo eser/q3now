@@ -309,6 +309,13 @@ void RalOpenGl_CoreDestroy( ralOpenGlCore_t *core ) {
 	free( core );
 }
 
+// This barrier runs only when retiring a resident world.
+qboolean wired_gl_finish_world( ralOpenGlCore_t *core, const ralOpenGlCoreReceipt_t *receipt ) {
+	if ( !RalOpenGl_CoreMatchesReceipt( core, receipt ) ) return qfalse;
+	core->gl.Finish();
+	return core->gl.GetError() == GL_NO_ERROR_VALUE;
+}
+
 qboolean RalOpenGl_CoreReceiptExact( const ralOpenGlCoreReceipt_t *a,
 		const ralOpenGlCoreReceipt_t *b ) {
 	return ReceiptValid( a ) && ReceiptValid( b )

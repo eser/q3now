@@ -42,7 +42,7 @@ int main(int argc,const char **argv) { @autoreleasepool {
     id<MTLBuffer> tb=[device newBufferWithLength:textures.encodedLength options:MTLResourceStorageModeShared];
     id<MTLBuffer> ub=[device newBufferWithLength:buffers.encodedLength options:MTLResourceStorageModeShared];
     [textures setArgumentBuffer:tb offset:0];[buffers setArgumentBuffer:ub offset:0];
-    float factors[24]={};for(unsigned c=0;c<4;++c)factors[c]=1;factors[4]=-1;
+    float factors[24+12*4]={};for(unsigned c=0;c<4;++c)factors[c]=1;factors[4]=-1;
     id<MTLBuffer> material=[device newBufferWithBytes:factors length:sizeof(factors) options:MTLResourceStorageModeShared];
     float froxels[64][4]={};for(unsigned z=0;z<64;++z)for(unsigned c=0;c<3;++c)froxels[z][c]=float(z)/64;
     id<MTLBuffer> media=[device newBufferWithBytes:froxels length:sizeof(froxels) options:MTLResourceStorageModeShared];
@@ -59,8 +59,9 @@ int main(int argc,const char **argv) { @autoreleasepool {
     [black replaceRegion:MTLRegionMake2D(0,0,1,1) mipmapLevel:0 withBytes:blackPixel bytesPerRow:16];
     td.textureType=MTLTextureType2DArray;td.arrayLength=6;
     id<MTLTexture> array=[device newTextureWithDescriptor:td];CHECK(black&&array);
+    // MSL texture IDs 0, 4 and 14 are 2D. IDs 2 and 6 are sky arrays.
     for(unsigned i=0;i<8;++i){
-        [textures setTexture:(i==0||i==3||i==7)?black:array atIndex:i*2];
+        [textures setTexture:(i==0||i==2||i==7)?black:array atIndex:i*2];
         [textures setSamplerState:sampler atIndex:i*2+1];
     }
     td=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float width:16 height:16 mipmapped:NO];

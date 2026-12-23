@@ -26,6 +26,15 @@ uint32_t wired_vk_display_delay( ralSwapchain_t *sc, uint32_t *cadenceUs ) {
 }
 
 #if defined(__APPLE__)
+/* Called only after draining any asynchronous present worker. */
+qboolean wired_vk_defer_drawable( ralSwapchain_t *sc, uint32_t periodUs, uint64_t waitUs ) {
+	if ( !sc || !wired_ral_defer_drawable( clock_gettime_nsec_np( CLOCK_UPTIME_RAW ),
+			sc->lastRequestNs, sc->coalescedNs, periodUs, waitUs, &sc->lastStallNs ) ) return qfalse;
+	// Consume once. Only another presentation can supply new evidence.
+	sc->lastRequestNs = 0;
+	return qtrue;
+}
+
 /* Owned by the queue submission thread. Poll only completed records,
  * correlating by presentID rather than swapchain image or arrival order. */
 static void wired_vk_record_display( ralSwapchain_t *sc, VkPresentTimeGOOGLE *request ) {
@@ -37,6 +46,12 @@ static void wired_vk_record_display( ralSwapchain_t *sc, VkPresentTimeGOOGLE *re
 			const uint32_t id = history[i].presentID;
 			const uint32_t slot = id % 32;
 			if ( !id || sc->requests[slot].id != id ) continue;
+			const uint64_t shown = history[i].actualPresentTime;
+			if ( wired_ral_display_sample( sc->requests[slot].ns, shown ) ) {
+				if ( sc->lastShownNs && shown - sc->lastShownNs < 1000000 )
+					sc->coalescedNs = shown;
+				if ( shown > sc->lastShownNs ) sc->lastShownNs = shown;
+			}
 			wired_ral_publish_display( &sc->displaySample, id, sc->requests[slot].ns,
 				history[i].actualPresentTime );
 			sc->requests[slot].id = 0;
@@ -46,7 +61,8 @@ static void wired_vk_record_display( ralSwapchain_t *sc, VkPresentTimeGOOGLE *re
 	request->presentID = sc->requestId;
 	request->desiredPresentTime = 0;
 	sc->requests[sc->requestId % 32].id = sc->requestId;
-	sc->requests[sc->requestId % 32].ns = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+	sc->lastRequestNs = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
+	sc->requests[sc->requestId % 32].ns = sc->lastRequestNs;
 }
 #endif
 

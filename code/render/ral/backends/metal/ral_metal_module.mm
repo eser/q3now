@@ -1874,10 +1874,13 @@ static void EndFrame( int *frontEndMsec, int *backEndMsec ) {
     }
 	wired_metal_set_acquire_trace( s_module.presentation,
 		timing && ri.FrameStage ? wired_metal_trace_acquire : NULL );
+	wired_metal_allow_replacement( s_module.presentation,
+		ri.FrameStage && !ri.FrameStage( 0, WIRED_FRAME_KEEP ) ? qtrue : qfalse );
 	const ralMetalSubmitResult_t submitResult = RalMetal_PresentRenderAndSubmit(
 		s_module.presentation, &s_module.coreReceipt, &s_module.presentationReceipt,
 		&s_module.frontend, clearColor, acquireGeneration, presentGeneration,
 		&published.drawable, &published.presentation, timing ? &submitTiming : NULL );
+	wired_metal_allow_replacement( s_module.presentation, qfalse );
 	if ( submitResult != RAL_METAL_SUBMIT_PRESENTED ) {
 		if ( Ral_FrameShellCancel( &s_module.frameShell, &s_module.frameReceipt,
 				&canceled ) ) s_module.frameReceipt = canceled;
@@ -2267,7 +2270,11 @@ static void NoLightstyle( int style, const char *pattern ) {
 	(void)style; (void)pattern;
 }
 static int wired_metal_backlog( uint32_t *displayDelayUs, uint32_t *cadenceUs ) {
-	return wired_metal_frame_backlog( s_module.presentation, displayDelayUs, cadenceUs );
+	const int busy = wired_metal_frame_backlog( s_module.presentation, displayDelayUs, cadenceUs );
+	const ralMetalPresentLayerReceipt_t *layer = &s_module.presentationReceipt;
+	if ( busy == 1 && !layer->displaySyncEnabled && layer->selected.imageCount == 3 )
+		return WIRED_FRAME_TRIPLE_BUSY;
+	return busy;
 }
 
 static qboolean NoGpuProfile( refGpuProfileSample_t *sample ) {

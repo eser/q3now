@@ -84,6 +84,20 @@ static int test_present_worker( void ) {
 static int test_cadence( void ) {
 	ralPresentCadence_t clock = {0};
 	unsigned presented = 0;
+	uint64_t stall = 0;
+	const uint64_t now = 50000000, request = now - 4000000, shown = now - 8000000;
+	CHECK( wired_ral_defer_drawable( now, request, shown, 4000, 400, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now, request, shown, 4000, 124, &stall ) );
+	CHECK( wired_ral_defer_drawable( now, request, shown, 4000, 125, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now, request, shown, 0, 500, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now, request, 0, 4000, 500, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now, request, now+1, 4000, 500, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now, request, now-24000000, 4000, 500, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now, now-6000000, shown, 4000, 500, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now, now-9000000, shown, 4000, 8000, &stall ) );
+	CHECK( wired_ral_defer_drawable( now+2000000, now, shown, 4000, 30, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now+3000000, 0, shown, 4000, 30, &stall ) );
+	CHECK( !wired_ral_defer_drawable( now+18000000, now+16000000, now, 4000, 30, &stall ) );
 	/* 250 renders in one second. Keep the fractional part between
 	 * presentation deadlines instead of rounding to a frame divisor. */
 	for ( unsigned i = 0; i < 250; ++i ) {
@@ -438,10 +452,33 @@ int main( void ) {
 	recovery.pressure = 3;
 	CHECK( wired_ral_recovery_budget_us( 4000, 1, 1, &recovery ) == 8000 );
 	CHECK( wired_ral_slot_budget_us( 4000, 1, 1 ) == 8000 );
+	wired_ral_frame_t slow = { 0 };
+	slow.limiterNs = 1000000;
+	slow.backlog = 1;
+	CHECK( wired_ral_triple_budget_us( 4000, 1, 1, &slow, 8999999 ) == 8000 );
+	CHECK( wired_ral_triple_budget_us( 4000, 1, 1, &slow, 11000000 ) == 18000 );
+	CHECK( wired_ral_triple_budget_us( 4000, 1, 1, &slow, 21000000 ) == 20000 );
+	CHECK( wired_ral_triple_budget_us( 4000, 1, 1, &slow, 51000000 ) == 8000 );
+	CHECK( wired_ral_triple_budget_us( 4000, 1, 1, &slow, 42 ) == 8000 );
+	CHECK( !wired_ral_triple_budget_us( 4000, 0, 1, &slow, 11000000 ) );
+	CHECK( !wired_ral_triple_budget_us( 4000, 1, 0, &slow, 11000000 ) );
+	slow.backlog = 0;
+	CHECK( wired_ral_triple_budget_us( 4000, 1, 1, &slow, 11000000 ) == 8000 );
 	CHECK( wired_ral_slot_budget_us( 2000, 1, 1 ) == 4000 );
 	CHECK( !wired_ral_slot_budget_us( 0, 1, 1 ) );
 	CHECK( !wired_ral_slot_budget_us( 4000, 0, 1 ) );
 	CHECK( !wired_ral_slot_budget_us( 4000, -1, 1 ) );
+	CHECK( wired_ral_window_budget_us( 4000, 1, 1, 1, 1500, 1 ) == 3000 );
+	CHECK( wired_ral_window_budget_us( 16000, 1, 1, 1, 1500, 1 ) == 8000 );
+	CHECK( wired_ral_window_budget_us( 4000, 1, 1, 1, 4000, 0 ) == 2000 );
+	CHECK( wired_ral_window_budget_us( 4000, 1, 1, 1, 3000, 0 ) == 1000 );
+	CHECK( !wired_ral_window_budget_us( 4000, 1, 1, 1, 1500, 0 ) );
+	CHECK( wired_ral_window_budget_us( 4000, 1, 1, 0, 4000, 0 ) == 500 );
+	CHECK( wired_ral_window_budget_us( 16000, 1, 1, 1, 16000, 0 ) == 8000 );
+	CHECK( !wired_ral_window_budget_us( 4000, 0, 1, 1, 4000, 0 ) );
+	CHECK( !wired_ral_window_budget_us( 4000, 1, 0, 0, 4000, 0 ) );
+	CHECK( !wired_ral_window_budget_us( 0, 1, 1, 1, 0, 0 ) );
+	CHECK( !wired_ral_window_budget_us( 16667, 1, 1, 0, 16667, 0 ) );
 	CHECK( !wired_ral_slot_budget_us( 4000, 1, 0 ) );
 	static wired_hitch_trace_t trace;
 	wired_hitch_row_t row = {0};

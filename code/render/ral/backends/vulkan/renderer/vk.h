@@ -784,6 +784,9 @@ qboolean vk_temporal_build_preserve_pipeline(
 
 void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_t height );
 void vk_create_pipelines( void );
+#if defined(__APPLE__) && defined(USE_PMLIGHT)
+void wired_vk_prepare_linear_light( void );
+#endif
 
 //
 // Rendering setup.

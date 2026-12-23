@@ -882,6 +882,8 @@ static qboolean SelectWorld( int worldIndex )
 static qboolean UnloadWorld( int worldIndex )
 {
 	if ( worldIndex < 0 || worldIndex >= MAX_RENDER_WORLDS ) return qfalse;
+	if ( s_module.loadedWorlds[worldIndex]
+			&& !wired_gl_finish_world( s_module.core, &s_module.coreReceipt ) ) return qfalse;
 	if ( s_module.activeWorldIndex == worldIndex ) {
 		s_module.publishedMaterialGeneration = 0;
 		RalOpenGl_ProductResetLensVisibility( s_module.product );

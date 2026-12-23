@@ -3,6 +3,21 @@
 #ifndef WIRED_FRAME_LIMITER_H
 #define WIRED_FRAME_LIMITER_H
 
+/* Recover isolated late frames without asking for a burst of immediate
+ * renders. Keep at most three periods of credit and retire at most a quarter
+ * per frame. A pause or clock discontinuity starts a new schedule. */
+static inline int wired_frame_recover_us( int period, long long elapsed, int bias, int *credit ) {
+	if ( period < 1000 || period > 16000 || elapsed < 0 || elapsed >= 4 * period ) {
+		*credit = 0;
+		return 0;
+	}
+	int late = *credit + bias + (int)elapsed - period;
+	if ( late > 3 * period ) late = 3 * period;
+	const int correction = late > period / 4 ? period / 4 : late;
+	*credit = late - correction;
+	return correction;
+}
+
 /* SV_SendQueuedPackets returns INT_MAX when no packet is scheduled.
  * Compare in milliseconds before multiplying to keep that sentinel safe. */
 static inline int wired_frame_packet_wait_us( int remaining, int packetMs ) {

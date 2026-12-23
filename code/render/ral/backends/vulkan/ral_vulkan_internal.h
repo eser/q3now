@@ -569,6 +569,7 @@ struct ralSwapchain_s {
 #if defined(__APPLE__)
 	PFN_vkGetPastPresentationTimingGOOGLE pastTiming;
 	uint64_t displaySample, previousDisplay;
+	uint64_t lastShownNs, coalescedNs, lastRequestNs, lastStallNs;
 	uint32_t requestId;
 	struct { uint32_t id; uint64_t ns; } requests[32];
 #endif

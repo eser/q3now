@@ -38,9 +38,17 @@ typedef struct {
 	wiredStaticLight_t lights[WIRED_LIGHT_LIMIT];
 } wiredLightSnapshot_t;
 
+// FrameBacklog may also report newer work when the reuse slot is free.
+#define WIRED_FRAME_NEWER_BUSY 2
+// Reuse is blocked on an unsynced three-image surface.
+#define WIRED_FRAME_TRIPLE_BUSY 3
+
 typedef enum {
 	WIRED_FRAME_CURRENT, WIRED_FRAME_SUBMITTED, WIRED_FRAME_PRESENT_REQUESTED,
-	WIRED_FRAME_SLOT_BEGIN, WIRED_FRAME_SLOT_END, WIRED_FRAME_ACQUIRE_BEGIN, WIRED_FRAME_ACQUIRE_END
+	WIRED_FRAME_SLOT_BEGIN, WIRED_FRAME_SLOT_END, WIRED_FRAME_ACQUIRE_BEGIN, WIRED_FRAME_ACQUIRE_END,
+	WIRED_FRAME_SLOT_READY,
+	// Main-thread query. Nonzero preserves this frame under drawable pressure.
+	WIRED_FRAME_KEEP
 } wiredFrameStage_t;
 
 #define	REF_API_VERSION		40	/* owner-aware GPU memory reporting */
@@ -371,7 +379,8 @@ typedef struct {
 	qboolean (*LightEditor)( wiredLightSnapshot_t *out, int argc, const char *const *argv );
 
 	/* Poll the oldest in-flight slot without consuming its completion.
-	 * -1 unknown, 0 ready, 1 GPU work still outstanding. */
+	 * -1 unknown, 0 ready, 1 or WIRED_FRAME_TRIPLE_BUSY reuse blocked,
+	 * WIRED_FRAME_NEWER_BUSY newer work only. */
 	/* Nonblocking. Return presentation delay and cadence in microseconds, zero if unavailable. */
 	int (*FrameBacklog)( uint32_t *displayDelayUs, uint32_t *cadenceUs );
 	qboolean (*GpuMemoryByOwner)( refGpuMemory_t *out );

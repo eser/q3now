@@ -210,12 +210,13 @@ struct ralMetalPresent_s {
 	id<MTLRenderPipelineState> uiMsdfPipeline;
 	id<MTLRenderPipelineState> uiBackdropPipeline;
 	id<MTLRenderPipelineState> toneMapPipeline, bloomToneMapPipeline;
+	bool toneMapFusionDefault;
 	/* r_aa 2: SMAA runs on the tone-mapped scene (render_antialiasing.h): the tone map renders into smaaColor (RGBA16F, the values the
 	 * output pass would write), SMAA resolves it in place and the output pass copies it to the drawable before the UI. */
 	id<MTLRenderPipelineState> smaaToneMapPipeline, outputCopyPipeline;
 	id<MTLTexture> smaaColor;
 	uint32_t smaaColorWidth, smaaColorHeight;
-	id<MTLRenderPipelineState> worldPipeline, solidWorldPipeline, clearWorldPipeline;
+	id<MTLRenderPipelineState> worldPipeline, solidWorldPipeline, clearWorldPipeline, pointWorldPipeline;
 	id<MTLRenderPipelineState> worldBlendPipeline;
 	id<MTLRenderPipelineState> worldAlphaAdditivePipeline;
 	id<MTLRenderPipelineState> worldAdditivePipeline;
@@ -392,7 +393,7 @@ qboolean effectParity;
 	id<MTLSharedEvent> progress;
 	NSMutableData *displaySample;
 	dispatch_group_t drawableGroup;
-	bool paceDrawable, adaptiveDrawable;
+	bool paceDrawable, adaptiveDrawable, keepDrawable, allowReplacement;
 	id<CAMetalDrawable> readyDrawable;
 	bool drawablePending;
 	wired_metal_acquire_trace_t traceAcquire;
@@ -1246,7 +1247,12 @@ static qboolean EnsureToneMapPipeline( ralMetalPresent_t *present ) {
 	MTLPixelFormat outputFormat;
 	if ( !present || !present->layer || !EnsureUiSampling( present ) ) return qfalse;
 	outputFormat = present->layer.pixelFormat;
+	// Keep the separate composite on two-image windows and adaptive queues.
+	// Recheck when a layer changes policy without changing pixel format.
+	const bool fusionDefault = !present->ownsLayer && !present->adaptiveDrawable
+		&& !present->receipt.displaySyncEnabled && present->receipt.selected.imageCount == 3;
 	if ( present->toneMapPipeline
+			&& present->toneMapFusionDefault == fusionDefault
 			&& present->toneMapPixelFormat == outputFormat ) return qtrue;
 	[present->bloomToneMapPipeline release]; present->bloomToneMapPipeline = nil;
 	[present->toneMapPipeline release]; present->toneMapPipeline = nil;
@@ -1269,9 +1275,8 @@ static qboolean EnsureToneMapPipeline( ralMetalPresent_t *present ) {
 		pipeline.colorAttachments[0].pixelFormat = outputFormat;
 		present->toneMapPipeline = [device
 			newRenderPipelineStateWithDescriptor:pipeline error:&error];
-		// Experimental until windowed tail latency is consistently competitive.
 		const char *fusion = getenv( "WIRED_METAL_FUSED_BLOOM" );
-		id<MTLFunction> fused = fusion && !strcmp( fusion, "1" )
+		id<MTLFunction> fused = ( fusion ? !strcmp( fusion, "1" ) : fusionDefault )
 			? [present->uiLibrary newFunctionWithName:@"wired_bloom_tonemap_fragment"] : nil;
 		if ( fused ) {
 			pipeline.fragmentFunction = fused;
@@ -1285,6 +1290,7 @@ static qboolean EnsureToneMapPipeline( ralMetalPresent_t *present ) {
 		return qfalse;
 	}
 	present->toneMapPixelFormat = outputFormat;
+	present->toneMapFusionDefault = fusionDefault;
 	return qtrue;
 }
 
@@ -2944,11 +2950,12 @@ static id<MTLRenderPipelineState> MaterialBlendPipeline( ralMetalPresent_t *pres
 
 /* wired_world_fragment carries function constant 20 (TAA trust output, see ui_solid.msl), so Metal only builds pipelines from a
  * specialized function: the scene pipelines specialize it off, the TAA trust pipelines on. */
-static id<MTLFunction> WorldFragmentFunction( id<MTLLibrary> library, bool trustOutput, NSError **error, bool solid = false, bool clearWorld = false ) {
+static id<MTLFunction> WorldFragmentFunction( id<MTLLibrary> library, bool trustOutput, NSError **error, bool solid = false, bool clearWorld = false, bool pointOnly = false ) {
 	MTLFunctionConstantValues *constants = [[[MTLFunctionConstantValues alloc] init] autorelease];
 	[constants setConstantValue:&trustOutput type:MTLDataTypeBool atIndex:20];
 	[constants setConstantValue:&solid type:MTLDataTypeBool atIndex:21];
 	[constants setConstantValue:&clearWorld type:MTLDataTypeBool atIndex:22];
+	[constants setConstantValue:&pointOnly type:MTLDataTypeBool atIndex:23];
 	return [library newFunctionWithName:@"wired_world_fragment" constantValues:constants error:error];
 }
 
@@ -3430,6 +3437,7 @@ static qboolean EnsureWorldPipeline( ralMetalPresent_t *present,
 			&& present->worldDepthEqualState && present->worldDepthEqualReadState
 			&& present->worldPixelFormat == colorFormat ) return qtrue;
 	[present->clearWorldPipeline release]; present->clearWorldPipeline = nil;
+	[present->pointWorldPipeline release]; present->pointWorldPipeline = nil;
 	[present->solidWorldPipeline release]; present->solidWorldPipeline = nil;
 	[present->worldPipeline release]; present->worldPipeline = nil;
 	[present->worldBlendPipeline release]; present->worldBlendPipeline = nil;
@@ -3463,13 +3471,15 @@ static qboolean EnsureWorldPipeline( ralMetalPresent_t *present,
 		present->worldPipeline = [device newRenderPipelineStateWithDescriptor:pipeline error:&error];
 		if ( present->worldPipeline && !error ) {
 			// Optional specializations share all bindings and the same draw order.
-			for ( unsigned variant = 0; variant < 2; ++variant ) {
+			for ( unsigned variant = 0; variant < 3; ++variant ) {
 				const bool clearWorld = variant != 0;
-				id<MTLFunction> solid = WorldFragmentFunction( present->uiLibrary, false, nullptr, true, clearWorld );
+				const bool pointOnly = variant == 2;
+				id<MTLFunction> solid = WorldFragmentFunction( present->uiLibrary, false, nullptr, true, clearWorld, pointOnly );
 				if ( !solid ) continue;
 				pipeline.fragmentFunction = solid;
 				auto state = [device newRenderPipelineStateWithDescriptor:pipeline error:nullptr];
-				if ( clearWorld ) present->clearWorldPipeline = state;
+				if ( pointOnly ) present->pointWorldPipeline = state;
+				else if ( clearWorld ) present->clearWorldPipeline = state;
 				else present->solidWorldPipeline = state;
 				[solid release];
 			}
@@ -3529,6 +3539,7 @@ static qboolean EnsureWorldPipeline( ralMetalPresent_t *present,
 fail:
 	[vertexFunction release]; [fragmentFunction release];
 	[present->clearWorldPipeline release]; present->clearWorldPipeline = nil;
+	[present->pointWorldPipeline release]; present->pointWorldPipeline = nil;
 	[present->solidWorldPipeline release]; present->solidWorldPipeline = nil;
 	[present->worldPipeline release]; present->worldPipeline = nil;
 	[present->worldBlendPipeline release]; present->worldBlendPipeline = nil;
@@ -5655,6 +5666,24 @@ wired_metal_drawable_mode_t wired_metal_drawable_mode( void ) {
 	return WIRED_METAL_DRAWABLE_DIRECT;
 }
 
+// Called only for a borrowed layer, with any preceding request joined.
+// Two unsynced images leave no spare when the compositor holds the last
+// one. Request the next image in parallel, but preserve the rendered frame
+// if the request has not completed by the end of the bounded client poll.
+static void wired_metal_configure_drawable_queue( ralMetalPresent_t *p ) {
+	const wired_metal_drawable_mode_t mode = wired_metal_drawable_mode();
+	p->keepDrawable = !getenv( "WIRED_METAL_ASYNC_DRAWABLE" ) &&
+		!p->receipt.displaySyncEnabled && p->receipt.selected.imageCount == 2;
+	p->adaptiveDrawable = mode == WIRED_METAL_DRAWABLE_ADAPTIVE;
+	p->paceDrawable = p->keepDrawable || p->adaptiveDrawable || mode == WIRED_METAL_DRAWABLE_PACED;
+	if ( p->keepDrawable || mode != WIRED_METAL_DRAWABLE_DIRECT ) {
+		if ( !p->drawableGroup ) p->drawableGroup = dispatch_group_create();
+	} else if ( p->drawableGroup ) {
+		dispatch_release( p->drawableGroup );
+		p->drawableGroup = NULL;
+	}
+}
+
 qboolean RalMetal_PresentAdoptBorrowedLayer( ralMetalCore_t *core,
 		const ralMetalCoreReceipt_t *coreReceipt,
 		const ralSwapchainCreateInfo_t *createInfo, uint64_t generation,
@@ -5681,12 +5710,7 @@ qboolean RalMetal_PresentAdoptBorrowedLayer( ralMetalCore_t *core,
 	ResetPersistentEffects( candidate );
 	if ( !Ral_DisplayVisibilityPlanBuild( RAL_DISPLAY_BRIGHTNESS_AUTHORED,
 			&candidate->displayVisibility ) ) { free( candidate ); return qfalse; }
-	/* Experimental, opt in at launch. Keep explicit/offscreen test layers synchronous. */
-	const wired_metal_drawable_mode_t mode = wired_metal_drawable_mode();
-	candidate->adaptiveDrawable = mode == WIRED_METAL_DRAWABLE_ADAPTIVE;
-	candidate->paceDrawable = candidate->adaptiveDrawable || mode == WIRED_METAL_DRAWABLE_PACED;
-	if ( mode != WIRED_METAL_DRAWABLE_DIRECT )
-		candidate->drawableGroup = dispatch_group_create();
+	wired_metal_configure_drawable_queue( candidate );
 	*outPresent = candidate; *outReceipt = receipt;
 	return qtrue;
 }
@@ -5741,6 +5765,7 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 		if ( !ConfigureLayer( present->core, coreReceipt, createInfo, generation,
 				(uintptr_t)present, present->layer, qfalse, &receipt ) ) return qfalse;
 		present->receipt = receipt;
+		wired_metal_configure_drawable_queue( present );
 	}
 	wired_clear_present_upload_caches( present );
 	present->lastReadbackGeneration = 0u;
@@ -5764,6 +5789,10 @@ qboolean RalMetal_PresentReconfigure( ralMetalPresent_t *present,
 			(size_t)RAL_PARTICLE_POOL_CAPACITY * RAL_PARTICLE_GPU_BYTES );
 	*outReceipt = receipt;
 	return qtrue;
+}
+
+void wired_metal_allow_replacement( ralMetalPresent_t *present, qboolean allow ) {
+	if ( present ) present->allowReplacement = allow != qfalse;
 }
 
 void wired_metal_set_acquire_trace( ralMetalPresent_t *present, wired_metal_acquire_trace_t trace ) {
@@ -5862,6 +5891,7 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	RalMetal_SmaaDestroy( present->smaa );
 	RalMetal_TaaDestroy( present->taa );
 	[present->clearWorldPipeline release]; present->clearWorldPipeline = nil;
+	[present->pointWorldPipeline release]; present->pointWorldPipeline = nil;
 	[present->solidWorldPipeline release];
 	[present->worldPipeline release];
 	[present->skyCapturePipeline release];
@@ -6003,6 +6033,9 @@ qboolean RalMetal_PresentUnloadWorld( ralMetalPresent_t *present,
 	ralMetalWorldCacheSlot_t *cache;
 	if ( !present || worldIndex < 0 || worldIndex >= MAX_RENDER_WORLDS )
 		return qfalse;
+	// Unload is a level boundary. Both scene and output can still reference
+	// this slot when the CPU starts the next frame.
+	if ( !ReapReadbackRing( present, qtrue ) ) return qfalse;
 	wired_clear_present_upload_caches( present );
 	cache = &present->worldCaches[worldIndex];
 	[present->weatherHeightgrids[worldIndex] release];
@@ -6577,7 +6610,8 @@ static qboolean AcquireForOutput( ralMetalPresent_t *present,
 	/* Don't enqueue more abandoned scenes if both GPU slots are occupied.
 	 * Capture and saturated queues consume the pending drawable normally. */
 	id<MTLCommandBuffer> oldest = present->frameCommands[present->nextFrameCommand];
-	const bool busy = present->drawablePending && !present->capturePending
+	const bool busy = ( !present->keepDrawable || present->allowReplacement )
+		&& present->drawablePending && !present->capturePending
 		&& ( !oldest || oldest.status == MTLCommandBufferStatusCompleted )
 		&& dispatch_group_wait( present->drawableGroup, DISPATCH_TIME_NOW ) != 0;
 	const qboolean acquired = busy ? qfalse : RalMetal_PresentAcquire( present, coreReceipt,
@@ -7845,9 +7879,21 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					if ( params.stageProgram[0] == 0u && !params.hasLocalIrradiance
 							&& !( params.hasLightmap & ~( 1u | 2u | 64u ) )
 							&& params.materialFactors[0] < 0.0f ) {
-						const bool clearWorld = !distantCohort && !hasMedia && params.staticLightingMode <= 1u
-							&& !params.directLightMeta[0] && present->clearWorldPipeline;
+						// Lightmapped BSP can still receive dynamic lights and point
+						// shadows. Exclude local fog as well as the global medium.
+						const bool clearWorld = !distantCohort && !hasMedia
+							&& worldAtmosphereParams.fog.boxes[0].data[2][3] == 0.0f
+							&& !present->shadowParams.config[2] && params.staticLightingMode == 1u
+							&& ( params.hasLightmap & 3u ) == 1u && present->clearWorldPipeline;
 						pipeline = clearWorld ? present->clearWorldPipeline : present->solidWorldPipeline;
+						if ( clearWorld && present->pointWorldPipeline ) {
+							// Check the packed lights for this draw. A single tube or cone
+							// needs the general light evaluation for the entire batch.
+							bool pointOnly = true;
+							for ( unsigned i = 0; i < params.directLightMeta[0]; ++i )
+								pointOnly &= params.directLightEndLinear[i][3] == 0.0f;
+							if ( pointOnly ) pipeline = present->pointWorldPipeline;
+						}
 					}
 				}
 				id<MTLDepthStencilState> depth = MaterialDepthState( present, &materialSnapshot,

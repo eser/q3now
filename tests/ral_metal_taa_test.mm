@@ -39,8 +39,10 @@ int main() {
         frame.currentView[16] = frame.currentView[17] = frame.currentView[18] = 1;
         memcpy(frame.previousView, frame.currentView, sizeof(frame.currentView));
         id<MTLTexture> masks[2] = {};
-        // Cross the compact/full boundary twice without rebuilding history.
-        for (unsigned i = 0; i < 4; ++i) {
+        // Cross the compact/full boundary with both SDR and HDR values.
+        // Exercise partial edge tiles, history rejection and the flash mask.
+        for (unsigned i = 0; i < 8; ++i) {
+            const bool hdr = i >= 4;
             const bool wide = i % 2;
             auto mask = RalMetal_TaaEffectMask(taa, scene, depth, wide);
             CHECK(mask && mask.pixelFormat == (wide ? MTLPixelFormatRGBA16Float : MTLPixelFormatR16Float));
@@ -50,7 +52,8 @@ int main() {
             auto pass = [MTLRenderPassDescriptor renderPassDescriptor];
             pass.colorAttachments[0].texture = scene;
             pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-            pass.colorAttachments[0].clearColor = MTLClearColorMake(0.5, 0.25, 0.125, 1);
+            pass.colorAttachments[0].clearColor = hdr ? MTLClearColorMake(4, 2, 1.0 / 256, 1)
+                                                       : MTLClearColorMake(0.5, 0.25, 0.125, 1);
             pass.colorAttachments[0].storeAction = MTLStoreActionStore;
             pass.depthAttachment.texture = depth;
             pass.depthAttachment.loadAction = MTLLoadActionClear;
@@ -59,9 +62,10 @@ int main() {
             [[cmd renderCommandEncoderWithDescriptor:pass] endEncoding];
             pass.depthAttachment.texture = nil;
             pass.colorAttachments[0].texture = mask;
-            pass.colorAttachments[0].clearColor = MTLClearColorMake(1, 0, 0, wide ? 0 : 1);
+            pass.colorAttachments[0].clearColor = MTLClearColorMake(i == 6 ? 0 : 1, 0, 0, wide ? 0 : 1);
             [[cmd renderCommandEncoderWithDescriptor:pass] endEncoding];
-            frame.historyValid = i != 0;
+            frame.historyValid = i % 4 != 0;
+            frame.flashMask = i == 7 ? 0x80808000u : 0u;
             frame.readIndex = i % 2;
             frame.writeIndex = 1 - frame.readIndex;
             // An identical descriptor cannot substitute for the resource in the argument buffer.
@@ -78,7 +82,11 @@ int main() {
             CHECK(cmd.status == MTLCommandBufferStatusCompleted);
             for (unsigned y = 0; y < 9; ++y) for (unsigned x = 0; x < 17; ++x) {
                 const auto rgb = (const uint16_t *)pixels.contents + 128*y + 4*x;
-                CHECK(rgb[0] == 0x3800 && rgb[1] == 0x3400 && rgb[2] == 0x3000);
+                if (hdr) {
+                    CHECK(rgb[0] == 0x4400 && rgb[1] == 0x4000 && rgb[2] == 0x1c00);
+                } else {
+                    CHECK(rgb[0] == 0x3800 && rgb[1] == 0x3400 && rgb[2] == 0x3000);
+                }
             }
         }
         CHECK(RalMetal_TaaEffectMask(taa, scene, otherDepth, false));

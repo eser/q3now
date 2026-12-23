@@ -9,6 +9,20 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "%d: %s\n", __LINE__, #x); return 1; } } while (0)
 
 int main(void) {
+    int credit = 0;
+    int bias = wired_frame_recover_us(4000, 11000, 0, &credit);
+    CHECK(bias == 1000 && credit == 6000);
+    for (int remaining = 5000; remaining >= 0; remaining -= 1000) {
+        bias = wired_frame_recover_us(4000, 3000, bias, &credit);
+        CHECK(bias == 1000 && credit == remaining);
+    }
+    CHECK(wired_frame_recover_us(4000, 3000, bias, &credit) == 0);
+    CHECK(wired_frame_recover_us(4000, 15000, 0, &credit) == 1000 && credit == 10000);
+    CHECK(wired_frame_recover_us(4000, 8000, 1000, &credit) == 1000 && credit == 11000);
+    CHECK(!wired_frame_recover_us(4000, 16000, 0, &credit) && !credit);
+    CHECK(wired_frame_recover_us(4000, 3750, 0, &credit) == -250);
+    CHECK(!wired_frame_recover_us(4000, -1, 0, &credit) && !credit);
+
     CHECK(wired_frame_packet_wait_us(4000, INT_MAX) == 4000);
     CHECK(wired_frame_packet_wait_us(4000, 2) == 2000);
     CHECK(wired_frame_packet_wait_us(999, 1) == 999);

@@ -47,6 +47,7 @@ typedef struct {
 
 qboolean RalOpenGl_CoreCreate( const ralOpenGlCoreCreateInfo_t *createInfo,
 	ralOpenGlCore_t **outCore, ralOpenGlCoreReceipt_t *outReceipt );
+qboolean wired_gl_finish_world( ralOpenGlCore_t *core, const ralOpenGlCoreReceipt_t *receipt );
 void RalOpenGl_CoreDestroy( ralOpenGlCore_t *core );
 qboolean RalOpenGl_CoreReceiptExact( const ralOpenGlCoreReceipt_t *a,
 	const ralOpenGlCoreReceipt_t *b );
