@@ -128,6 +128,9 @@ static void wired_test_monster_steps(void) {
 		trap_LinkEntity(block);
 		level.time += 50;
 		G_RunBehavior(m);
+		vec3_t snapshot;
+		BG_EvaluateTrajectory(&m->s.pos, level.time + 100, snapshot);
+		CHECK(VectorCompare(snapshot, m->r.currentOrigin));
 		CHECK(m->s.pos.trType == TR_STATIONARY && m->r.currentOrigin[0] == origin[0] &&
 		      m->r.currentOrigin[1] == origin[1] && fabs(m->r.currentOrigin[2] - origin[2]) < 0.25f);
 		G_FreeEntity(block);
@@ -165,9 +168,14 @@ static void wired_test_monster_stairs(void) {
 			CHECK(Nav_StartFollower(m, goal, NAV_AGENT_PLAYER));
 			m->behaviorState->state = BSTATE_BATTLE;
 			m->behaviorState->nextThink = start + 5000;
+			vec3_t before, mins, maxs;
+			VectorCopy(m->r.currentOrigin, before);
+			VectorCopy(m->r.mins, mins);
+			VectorCopy(m->r.maxs, maxs);
 			G_RunBehavior(m);
 			if (high) {
 				CHECK(m->s.pos.trType == TR_STATIONARY);
+				CHECK(VectorCompare(before, m->r.currentOrigin));
 			} else {
 				CHECK(m->s.pos.trType == TR_LINEAR_STOP);
 				level.time += 100;
@@ -181,6 +189,7 @@ static void wired_test_monster_stairs(void) {
 					CHECK(m->s.groundEntityNum == ENTITYNUM_WORLD);
 				}
 			}
+			CHECK(VectorCompare(mins, m->r.mins) && VectorCompare(maxs, m->r.maxs));
 			G_FreeEntity(m);
 			G_FreeEntity(step);
 			level.time = start;

@@ -46,15 +46,20 @@ int trap_R_GetIQMAnimations(qhandle_t model, iqmAnimInfo_t *out, int limit) {
 #include "cg_iqm_parts.inc"
 vmCvar_t cg_debugCharacterSkin;
 static int draws, missingNeck;
-static cgTemporalRole_t roles[3];
+static cgTemporalRole_t roles[9];
+static refEntity_t submitted[9];
 
 void CG_AddRefEntityWithPowerups(centity_t *cent, refEntity_t *part, entityState_t *s,
                                 qboolean player, int team, cgTemporalRole_t role) {
-	if (draws >= 3 || part->skinNum != draws || !(part->renderfx & WIRED_RF_IQM_SURFACE)) abort();
+	if (draws >= 9 || part->skinNum != draws || !(part->renderfx & WIRED_RF_IQM_SURFACE)) abort();
+	submitted[draws] = *part;
 	roles[draws++] = role;
 }
 
+#include "monster_foot_test.inc"
+
 int trap_R_LerpTag(orientation_t *tag, clipHandle_t model, int old, int frame, float fraction, const char *name) {
+	if (!strncmp(name, "ik_", 3)) return joint_fixture(tag, name);
 	int neck = !strcmp(name, "tag_head");
 	if (neck && missingNeck) return 0;
 	AxisClear(tag->axis);
@@ -121,6 +126,7 @@ int main(void) {
 	const int rates[] = { 30, 60, 144, 250 };
 	cg_animSpeed.integer = 1;
 	CHECK(!layers());
+	CHECK(!foot_test());
 	for (variant = 0; variant <= 4; ++variant) {
 		clientInfo_t ci = {0};
 		ci.bodyModel = 7;
