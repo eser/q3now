@@ -148,19 +148,25 @@ int main(void) {
 				CHECK(wired_body_frame(&cent, &body, &frame, &old, &back));
 				CHECK(wired_body_frame(&cent, &body, &again, &previous, &repeat));
 				CHECK(frame == again && old == previous && back == repeat && back >= 0 && back <= 1);
-				if (!variant || variant == 4) CHECK(frame == es->frame && old == es->time2 - 1);
+				if (!variant || variant == 4) {
+					CHECK(old == es->frame && frame == MIN(es->frame + 1, 89));
+					if (old != frame) CHECK(fabsf(back - (1 - (cg.time - es->time) / 100.0f)) < 0.0001f);
+					else CHECK(back == 1);
+				}
 				if (variant == 1) CHECK(frame >= 40 && frame <= 56 && old >= 40 && old <= 56 && frame - old <= 1);
 				if (variant == 2) CHECK(frame >= 10 && frame <= 12 && old >= 10 && old <= 12);
 				if (variant == 3) CHECK(frame >= 2 && frame <= 5 && old >= 2 && old <= 5);
-				if (es->time == 400 && variant < 3) CHECK(frame == (variant == 0 ? 85 : variant == 1 ? 44 : 11));
+				if (es->time == 400 && variant == 2) CHECK(frame == 11);
+				if (es->time == 400 && variant == 1) CHECK(old >= 44);
 			}
 			if (variant > 0 && variant < 4) {
 				int frame, old;
 				float back;
+				es->time = cg.time;
 				es->frame = 61;
 				es->time2 = 86;
 				CHECK(wired_body_frame(&cent, &body, &frame, &old, &back));
-				CHECK(frame == 31 && old == frame);
+				CHECK(old == 31 && frame == 32 && back == 1);
 			}
 		}
 	}

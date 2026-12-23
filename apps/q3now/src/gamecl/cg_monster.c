@@ -350,6 +350,9 @@ void wired_bind_body( wired_body_anims_t *body, const char *name, const clientIn
 				clip.marker = src->marker;
 				clip.pose = src->pose;
 			}
+		} else if ( src->marker > 0 && src->marker <= src->count ) {
+			// MDL already uses the authored chain's frame indices.
+			clip.marker = clip.pose = src->marker;
 		}
 		a->initialLerp = MIN( 100, a->frameLerp );
 		if ( code == MANIM_STAND || code == MANIM_RUN || code == MANIM_WALK ) a->loopFrames = a->numFrames;
@@ -392,6 +395,18 @@ qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int 
 		if ( clip->code != code ) continue;
 		if ( !timed ) { local = clip; break; }
 		if ( es->frame < clip->first || es->frame >= clip->first + clip->count ) continue;
+		// The server dispatches contact at the start of this tick. Sample
+		// forward inside the authored attack, never across a refire boundary.
+		if ( code == MANIM_ATTACK && clip->marker ) {
+			int from = wired_body_pose( clip, es->frame );
+			int to = wired_body_pose( clip, MIN(es->frame + 1, clip->first + clip->count - 1) );
+			float offset = (to - from) * Com_Clamp( 0, 1, (cg.time - es->time) / 100.0f );
+			*old = from + (int)offset;
+			*frame = MIN( to, *old + 1 );
+			*back = 1 - (offset - (int)offset);
+			cent->pe.legs.animation = NULL;
+			return qtrue;
+		}
 		int prev = es->time2 - 1;
 		int start = code == MANIM_ATTACK ? es->time : es->pos.trTime;
 		*frame = wired_body_pose( clip, es->frame );
@@ -451,17 +466,6 @@ static qboolean wired_bound_part( centity_t *cent, const wired_body_anims_t *ani
 		if ( clip->code != code ) continue;
 		if ( code != MANIM_DEATH && (!s->time2 || s->frame < clip->first ||
 		     s->frame >= clip->first + clip->count) ) continue;
-		// The server dispatches contact at the start of this tick. Sample
-		// forward inside the authored attack, never across a refire boundary.
-		if ( code == MANIM_ATTACK && clip->marker ) {
-			int from = wired_body_pose( clip, s->frame );
-			int to = wired_body_pose( clip, MIN(s->frame + 1, clip->first + clip->count - 1) );
-			float offset = (to - from) * Com_Clamp( 0, 1, (cg.time - s->time) / 100.0f );
-			part->oldframe = from + (int)offset;
-			part->frame = MIN( to, part->oldframe + 1 );
-			part->backlerp = 1 - (offset - (int)offset);
-			return qtrue;
-		}
 		return wired_body_frame( cent, anims, &part->frame, &part->oldframe, &part->backlerp );
 	}
 	return qfalse;
