@@ -3,7 +3,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(BACKEND "${ROOT}/code/render/ral/backends/webgpu")
+set(BACKEND "${ROOT}/src/engine/render/ral/backends/webgpu")
 foreach(FILE IN ITEMS ral_webgpu_browser_abi.h ral_webgpu_browser_bridge.h ral_webgpu_browser_bridge.c)
 	file(READ "${BACKEND}/${FILE}" TEXT)
 	foreach(FORBIDDEN IN ITEMS "WebGL2" "webgl2" "SDL_" "navigator.gpu" "GPUDevice" "GPUCanvasContext" "src/engine/renderer" "src/engine/renderer2")

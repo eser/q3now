@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-#include "../code/render/frontend/render_material_stage_gpu.h"
+#include "../src/engine/render/frontend/render_material_stage_gpu.h"
 #include <limits.h>
 #include <stdio.h>
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Wired Engine contributors
-#include "../code/render/ral/backends/vulkan/renderer/vk_sky_material.h"
+#include "../src/engine/render/ral/backends/vulkan/renderer/vk_sky_material.h"
 #include <assert.h>
 #include <stdio.h>
 

@@ -45,16 +45,16 @@ function(forbid_regex body pattern why)
 	endif()
 endfunction()
 
-set(public_abi_path "${SOURCE_ROOT}/code/render/frontend/tr_public.h")
+set(public_abi_path "${SOURCE_ROOT}/src/engine/render/frontend/tr_public.h")
 set(client_path "${SOURCE_ROOT}/src/engine/client/client.h")
 set(sdl_path "${SOURCE_ROOT}/src/engine/sdl/sdl_glimp.c")
-set(vk_boot_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_textures.c")
-set(vk_buffer_shadow_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_buffer_shadow.c")
-set(vk_buffer_shadow_header_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_buffer_shadow.h")
-set(vk_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk.c")
-set(vk_header_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk.h")
-set(vk_caps_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_caps.c")
-set(vk_resource_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_resource.c")
+set(vk_boot_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_ral_textures.c")
+set(vk_buffer_shadow_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_ral_buffer_shadow.c")
+set(vk_buffer_shadow_header_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_ral_buffer_shadow.h")
+set(vk_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c")
+set(vk_header_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.h")
+set(vk_caps_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/ral_vulkan_caps.c")
+set(vk_resource_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/ral_vulkan_resource.c")
 foreach(path IN ITEMS "${public_abi_path}" "${client_path}" "${sdl_path}"
 	"${vk_boot_path}" "${vk_path}" "${vk_header_path}" "${vk_caps_path}"
 	"${vk_resource_path}" "${vk_buffer_shadow_path}"
@@ -747,7 +747,7 @@ foreach(path IN LISTS production_sources)
 	file(READ "${path}" body)
 	strip_c_comments("${body}" code)
 
-	if(rel MATCHES "^code/render/ral/backends/vulkan/renderer/")
+	if(rel MATCHES "^src/engine/render/ral/backends/vulkan/renderer/")
 		string(REGEX MATCHALL "(^|[^A-Za-z0-9_])Vk[A-Z][A-Za-z0-9_]*" matches "${code}")
 		list(LENGTH matches count)
 		math(EXPR vk_type_count "${vk_type_count} + ${count}")
@@ -764,8 +764,8 @@ foreach(path IN LISTS production_sources)
 		continue()
 	endif()
 
-	if(rel MATCHES "^code/render/ral/backends/(vulkan|opengl|metal|webgpu)/"
-		OR rel MATCHES "^code/render/ral/backends/vulkan/include/vulkan/"
+	if(rel MATCHES "^src/engine/render/ral/backends/(vulkan|opengl|metal|webgpu)/"
+		OR rel MATCHES "^src/engine/render/ral/backends/vulkan/include/vulkan/"
 		OR rel MATCHES "^src/engine/renderer2/"
 		OR rel MATCHES "^src/engine/renderer/[^/]+\\.(c|h|cpp|hpp|m|mm)$"
 		OR rel STREQUAL "src/engine/sdl/sdl_glimp.c"

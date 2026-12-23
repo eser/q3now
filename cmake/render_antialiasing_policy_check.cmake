@@ -10,10 +10,10 @@ if(NOT DEFINED ROOT)
 endif()
 
 set(RENDERERS
-	"code/render/ral/backends/vulkan/renderer/vk_init.c"
-	"code/render/ral/backends/metal/ral_metal_module.mm"
-	"code/render/ral/backends/opengl/ral_opengl_module.c"
-	"code/render/ral/backends/webgpu/ral_webgpu_renderer_module.c")
+	"src/engine/render/ral/backends/vulkan/renderer/vk_init.c"
+	"src/engine/render/ral/backends/metal/ral_metal_module.mm"
+	"src/engine/render/ral/backends/opengl/ral_opengl_module.c"
+	"src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.c")
 foreach(path IN LISTS RENDERERS)
 	file(READ "${ROOT}/${path}" TEXT)
 	string(FIND "${TEXT}" "RenderAntialiasing_Resolve(" pos)
@@ -38,12 +38,12 @@ endforeach()
 
 # SMAA runs on the tone-mapped scene, before the UI (render_antialiasing.h). Vulkan: vk_smaa() after vk_tonemap() at the 3D->2D
 # transition. Metal: the tone map renders into smaaColor and SMAA resolves it there, after exposure metering.
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_backend.c" VK_BACKEND)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_backend.c" VK_BACKEND)
 string(FIND "${VK_BACKEND}" "vk_tonemap();\n\tif ( R_AntialiasingSmaaQuality() > 0 )\n\t\tvk_smaa();" vk_order)
 if(vk_order EQUAL -1)
 	message(FATAL_ERROR "Vulkan: SMAA must follow the tone map (vk_tonemap(); then vk_smaa())")
 endif()
-file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_present.mm" METAL_PRESENT)
+file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_present.mm" METAL_PRESENT)
 foreach(needle IN ITEMS
 		"RalMetal_SmaaEncode( present->smaa, command, present->smaaColor, present->smaaQuality )"
 		"[toneMapEncoder setRenderPipelineState:present->smaaToneMapPipeline];")
@@ -58,7 +58,7 @@ if(NOT metal_hdr EQUAL -1)
 endif()
 # WebGPU: meter and tone-map into the RGBA16F linear target, SMAA there, copy into the canvas. OpenGL: tone-map into the RGBA16F
 # target, SMAA resolves it into the output attachment.
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_product.c" WEBGPU_PRODUCT)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_product.c" WEBGPU_PRODUCT)
 foreach(needle IN ITEMS
 		"RalWebGpu_ExposureRecordLinear( product->exposure, command, recording )"
 		"RalWebGpu_SmaaRecord( product->smaa, runtimeReceipt, command, recording, linear,"
@@ -72,7 +72,7 @@ string(FIND "${WEBGPU_PRODUCT}" "RalWebGpu_SmaaRecord( product->smaa, runtimeRec
 if(NOT webgpu_hdr EQUAL -1)
 	message(FATAL_ERROR "WebGPU: SMAA must not run on the HDR scene")
 endif()
-file(READ "${ROOT}/code/render/ral/backends/opengl/ral_opengl_product.c" GL_PRODUCT)
+file(READ "${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_product.c" GL_PRODUCT)
 string(FIND "${GL_PRODUCT}" "RalOpenGl_AaSmaaInto( product->aa, product->smaaToneTexture," gl_tone)
 if(gl_tone EQUAL -1)
 	message(FATAL_ERROR "OpenGL: SMAA must resolve the tone-mapped target into the output attachment")
@@ -107,7 +107,7 @@ foreach(needle IN ITEMS
 	endif()
 endforeach()
 # `help r_aa` says the same on every renderer: the description lives in render_antialiasing.h.
-file(READ "${ROOT}/code/render/frontend/render_antialiasing.h" AA_HEADER)
+file(READ "${ROOT}/src/engine/render/frontend/render_antialiasing.h" AA_HEADER)
 string(FIND "${AA_HEADER}" "2 SMAA (use it only if TAA ghosting bothers you)" pos)
 if(pos EQUAL -1)
 	message(FATAL_ERROR "render_antialiasing.h: RENDER_AA_CVAR_DESCRIPTION must recommend TAA and keep SMAA for ghosting only")

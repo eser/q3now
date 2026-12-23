@@ -1,7 +1,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(_backend "${ROOT}/code/render/ral/backends/opengl")
+set(_backend "${ROOT}/src/engine/render/ral/backends/opengl")
 set(_smoke "${ROOT}/tests/wired_opengl46_smoke.c")
 foreach(_file IN ITEMS ral_opengl_product.h ral_opengl_product.c
 	ral_opengl_product_shader_catalog.inc shaders/generate_product_shader_catalog.mjs)

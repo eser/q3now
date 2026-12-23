@@ -3,8 +3,8 @@
 #include "../code/web/web_main.h"
 #include "../src/engine/qcommon/q_shared.h"
 #include "../src/engine/qcommon/qcommon.h"
-#include "../code/render/ral/backends/webgpu/ral_webgpu_browser_emscripten.h"
-#include "../code/render/ral/backends/webgpu/ral_webgpu_renderer_module.h"
+#include "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_emscripten.h"
+#include "../src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.h"
 #include "../src/engine/client/client.h"
 #include "../src/engine/client/cl_display_catalog.h"
 

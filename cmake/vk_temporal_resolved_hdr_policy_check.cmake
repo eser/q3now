@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Wired Engine contributors
 
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_resolved_hdr.h" HDR_H)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_resolved_hdr.c" HDR)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VKC)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_textures.c" RAL_TEX)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_backend.c" BACKEND)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_init.c" TR_INIT)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_resolved_hdr.h" HDR_H)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_resolved_hdr.c" HDR)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VKC)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_ral_textures.c" RAL_TEX)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_backend.c" BACKEND)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_init.c" TR_INIT)
 file(READ "${ROOT}/tests/vk_temporal_resolved_hdr_test.c" TEST)
 file(READ "${ROOT}/CMakeLists.txt" BUILD)
 
@@ -329,7 +329,7 @@ foreach(member IN ITEMS target targetView postprocessGroup histogramGroup)
 		"direct owner-member consumer ${member}")
 endforeach()
 
-file(GLOB PRODUCT_C "${ROOT}/code/render/ral/backends/vulkan/renderer/*.c")
+file(GLOB PRODUCT_C "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c")
 foreach(path IN LISTS PRODUCT_C)
 	get_filename_component(name "${path}" NAME)
 	file(READ "${path}" SRC)
@@ -394,6 +394,6 @@ require_text(TEST "VK_TemporalResolvedHdrResolveContentSubmit("
 	"submit promotion/cancel contract")
 require_text(BUILD "ADD_EXECUTABLE(vk_temporal_resolved_hdr_test"
 	"host test registration")
-require_text(BUILD "AUX_SOURCE_DIRECTORY(code/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)"
+require_text(BUILD "AUX_SOURCE_DIRECTORY(src/engine/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)"
 	"product source ownership")
 message(STATUS "H2 resolved-HDR target/copy/router policy: PASS")

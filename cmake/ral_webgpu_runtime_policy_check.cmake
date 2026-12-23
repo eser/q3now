@@ -3,7 +3,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(BACKEND "${ROOT}/code/render/ral/backends/webgpu")
+set(BACKEND "${ROOT}/src/engine/render/ral/backends/webgpu")
 file(READ "${BACKEND}/ral_webgpu_runtime.c" SOURCE)
 foreach(NEEDLE IN ITEMS
 	"while ( runtime->pipelineCount )"

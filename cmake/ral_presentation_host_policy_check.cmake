@@ -4,14 +4,14 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(H "${ROOT}/code/render/ral/core/ral_presentation_host.h")
-set(S "${ROOT}/code/render/ral/core/ral_presentation_host.c")
+set(H "${ROOT}/src/engine/render/ral/core/ral_presentation_host.h")
+set(S "${ROOT}/src/engine/render/ral/core/ral_presentation_host.c")
 set(T "${ROOT}/tests/ral_presentation_host_test.c")
-set(P "${ROOT}/code/render/frontend/tr_public.h")
+set(P "${ROOT}/src/engine/render/frontend/tr_public.h")
 set(E "${ROOT}/src/engine/client/cl_main.c")
 set(SDL "${ROOT}/src/engine/sdl/sdl_glimp.c")
-set(M "${ROOT}/code/render/ral/backends/metal/ral_metal_module.mm")
-set(VK_INIT "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_init.c")
+set(M "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_module.mm")
+set(VK_INIT "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_init.c")
 set(C "${ROOT}/CMakeLists.txt")
 foreach(path IN ITEMS "${H}" "${S}" "${T}" "${P}" "${E}" "${SDL}" "${M}" "${VK_INIT}" "${C}")
 	if(NOT EXISTS "${path}")
@@ -119,7 +119,7 @@ foreach(forbidden IN ITEMS "WiredMetalSdl_Create" "SDL_CreateWindow" "SDL_Metal_
 	endif()
 endforeach()
 foreach(needle IN ITEMS "ADD_EXECUTABLE(ral_presentation_host_test"
-	"code/render/ral/core/ral_presentation_host.c"
+	"src/engine/render/ral/core/ral_presentation_host.c"
 	"LIST(FILTER WINDOW_SYSTEM_SRCS EXCLUDE REGEX"
 	"TARGET_LINK_LIBRARIES(\${RENDERER_PREFIX}_metal\${RENDEXT} PRIVATE ral_metal")
 	string(FIND "${CMAKE_SOURCE}" "${needle}" pos)

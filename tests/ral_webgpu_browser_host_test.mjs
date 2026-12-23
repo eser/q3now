@@ -2,13 +2,13 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 import assert from "node:assert/strict";
-import { createCanvasBackpressure } from "../code/render/ral/backends/webgpu/ral_webgpu_canvas_pacing.mjs";
+import { createCanvasBackpressure } from "../src/engine/render/ral/backends/webgpu/ral_webgpu_canvas_pacing.mjs";
 import {
   RAL_WEBGPU_BROWSER_HOST_SCHEMA_VERSION,
   RalWebGpuBrowserHostError,
   createCanvasPacing,
   createRalWebGpuBrowserHost
-} from "../code/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
+} from "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
 
 {
   const pace = createCanvasPacing();

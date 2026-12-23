@@ -11,8 +11,8 @@ event ABI.
 #include "client.h"
 #include "cl_wired_fx.h"
 
-#include "../../../code/render/frontend/render_effect_runtime.h"
-#include "../../../code/render/frontend/render_effect_flash.h"
+#include "../render/frontend/render_effect_runtime.h"
+#include "../render/frontend/render_effect_flash.h"
 
 #include "../qcommon/wired/core/scripting/wired_fx_authoring.h"
 #ifdef WIRED_FX_LUA_AUTHORING

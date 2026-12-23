@@ -4,7 +4,7 @@
 #import <Metal/Metal.h>
 #include <cmath>
 #include <cstdio>
-#include "../code/render/frontend/render_material_stage_gpu.h"
+#include "../src/engine/render/frontend/render_material_stage_gpu.h"
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
 struct StageCase {

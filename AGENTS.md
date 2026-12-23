@@ -2,7 +2,7 @@
 
 ## Engine vs. game boundary
 
-- The **engine is "Wired"**. Engine code lives in `src/engine/qcommon`, `src/engine/client`, `src/engine/server`, `code/render`, deprecated `src/engine/renderer*`, `src/engine/sdl`, `src/engine/unix`, `src/engine/macosx`, `src/engine/win32`, `src/engine/botlib`. Built into `wired` (client) and `wired-headless` (headless server) binaries; renderer DLLs ship as `wired_<api>.{dll,so,dylib}`. Display name is `Wired`; version macro is `WIRED_ENGINE_VERSION`.
+- The **engine is "Wired"**. Engine code lives in `src/engine/qcommon`, `src/engine/client`, `src/engine/server`, `src/engine/render`, legacy OpenGL paths `src/engine/renderer` and `src/engine/renderer2`, `src/engine/sdl`, `src/engine/unix`, `src/engine/macosx`, `src/engine/win32`, `src/engine/botlib`. Built into `wired` (client) and `wired-headless` (headless server) binaries; renderer DLLs ship as `wired_<api>.{dll,so,dylib}`. Display name is `Wired`; version macro is `WIRED_ENGINE_VERSION`.
 - **q3now is the game** that runs on Wired. Game code lives in `apps/q3now/src/game`, `apps/q3now/src/cgame`. Game content lives under `apps/q3now/content/`. `base/` is an installation path.
 
 - **Canvas Probe** owns `apps/canvasprobe/content/`. Keep app descriptors and packaging rules in `apps/<id>/`. Shared runtime resources belong in `resources/` and shell defaults in `src/engine/system/`. See [ADR 003](docs/decisions/003-repository-layout.md) before relocating native sources.
@@ -122,7 +122,7 @@ describe the shape of the armour.
   eligibility in the shared render frontend. Use `render_iqm_preview.h` for
   preview lighting. OpenGL and WebGPU share the normal/ORM atlas and the
   portable shader functions. After rebuilding the OpenGL shader catalog,
-  run `node code/render/ral/backends/webgpu/generate_surface_light.mjs`
+  run `node src/engine/render/ral/backends/webgpu/generate_surface_light.mjs`
   to refresh the WGSL generated from the same shader source.
 - The web client uses `wired_character_cook` to evaluate character Lua at
   build time. Rebuild the WASM client after changing the manifests. Keep

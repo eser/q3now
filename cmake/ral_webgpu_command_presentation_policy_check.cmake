@@ -4,7 +4,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(BACKEND "${ROOT}/code/render/ral/backends/webgpu")
+set(BACKEND "${ROOT}/src/engine/render/ral/backends/webgpu")
 foreach(FILE IN ITEMS ral_webgpu_command.h ral_webgpu_command.c ral_webgpu_presentation.h ral_webgpu_presentation.c)
 	if(NOT EXISTS "${BACKEND}/${FILE}")
 		message(FATAL_ERROR "missing canonical WebGPU command/presentation file: ${FILE}")

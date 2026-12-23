@@ -4,8 +4,8 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/compile_portable_manifest.mjs" GENERATOR)
-file(READ "${ROOT}/code/render/ral/core/ral_webgpu_shader_catalog.mjs" CONSUMER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/compile_portable_manifest.mjs" GENERATOR)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_webgpu_shader_catalog.mjs" CONSUMER)
 file(READ "${ROOT}/tests/ral_shader_portable_manifest_test.mjs" MANIFEST_HOST)
 file(READ "${ROOT}/tests/ral_webgpu_shader_catalog_test.mjs" WEBGPU_HOST)
 

@@ -49,7 +49,7 @@ if(INPUT MATCHES "temporal_resolve_comp_spv[.]msl$")
     float d00 = depths.w, d10 = depths.z, d01 = depths.x, d11 = depths.y;]] 1)
     # Metal uses the shared quality preset. Only the upper flash-mask
     # bytes change per frame. Import the preset rather than copying values.
-    file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../code/render/ral/core/ral_taa_resolve.h"
+    file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../src/engine/render/ral/core/ral_taa_resolve.h"
         preset REGEX "^#define WIRED_TAA_(QUALITY_FLAGS|HISTORY_WEIGHT) ")
     list(LENGTH preset count)
     if(NOT count EQUAL 2)

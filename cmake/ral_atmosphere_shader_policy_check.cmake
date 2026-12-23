@@ -5,7 +5,7 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-set(SHADER_ROOT "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders")
+set(SHADER_ROOT "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders")
 # Backend allocations and the planner must share one production mip profile.
 foreach(ENTRY
 		"vulkan/renderer/vk.h|VK_PROBE_RADIANCE_MIPS   WIRED_SKY_SPECULAR_MIP_COUNT"
@@ -16,7 +16,7 @@ foreach(ENTRY
 	string(REPLACE "|" ";" FIELDS "${ENTRY}")
 	list(GET FIELDS 0 FILE)
 	list(GET FIELDS 1 REQUIRED)
-	file(READ "${ROOT}/code/render/ral/backends/${FILE}" TEXT)
+	file(READ "${ROOT}/src/engine/render/ral/backends/${FILE}" TEXT)
 	string(FIND "${TEXT}" "${REQUIRED}" POS)
 	if(POS EQUAL -1)
 		message(FATAL_ERROR "sky production mip profile drift: ${FILE}")
@@ -31,7 +31,7 @@ foreach(ENTRY
 	string(REPLACE "|" ";" FIELDS "${ENTRY}")
 	list(GET FIELDS 0 FILE)
 	list(GET FIELDS 1 REQUIRED)
-	file(READ "${ROOT}/code/render/ral/backends/${FILE}" TEXT)
+	file(READ "${ROOT}/src/engine/render/ral/backends/${FILE}" TEXT)
 	string(FIND "${TEXT}" "${REQUIRED}" POS)
 	if(POS EQUAL -1)
 		message(FATAL_ERROR "sky sampling must derive LOD from the actual view: ${FILE}")
@@ -92,7 +92,7 @@ endforeach()
 file(READ "${SHADER_ROOT}/atmospheric_integrate.comp" WEATHER_COMPUTE)
 file(READ "${SHADER_ROOT}/atmospheric.frag" WEATHER_FRAGMENT)
 file(READ "${SHADER_ROOT}/source_sky.comp" SKY_SOURCE)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" NATIVE_EXECUTOR)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" NATIVE_EXECUTOR)
 foreach(REQUIREMENT
 		"authoredRadiance"
 		"sunDirectionIntensity"
@@ -145,7 +145,7 @@ endforeach()
 # worldLightParams channels. It must remain arithmetic-only and slope-gate snow
 # with the existing IBL normal; local tile lookup is a separate bounded leaf.
 file(READ "${SHADER_ROOT}/gen_frag.tmpl" MATERIAL_FRAGMENT)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_shade.c" MATERIAL_HOST)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_shade.c" MATERIAL_HOST)
 foreach(REQUIREMENT
 		".yzw = wetness/frost/snow"
 		"surfaceTargets[0] + 0.5f * vk.atm.surfaceTargets[3]"

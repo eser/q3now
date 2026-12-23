@@ -61,7 +61,7 @@ build/shader_xlate --reflect-only path/to/shader.spv path/to/reflection.json
 
 # All shaders in shader_data.c (the way compile.mjs emits the corpus):
 node code/tools/shader_xlate/extract_spv.mjs \
-     code/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c \
+     src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c \
      build/spv_extracted/
 mkdir -p build/translated_shaders/
 for f in build/spv_extracted/*.spv; do
@@ -69,23 +69,23 @@ for f in build/spv_extracted/*.spv; do
 done
 
 # Deterministic manifest-driven corpus orchestration (one symbol shown):
-node code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs \
+node src/engine/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs \
   --translator build/shader_xlate \
   --output-dir build/translated_shaders \
   --symbol color_vert_spv
 
 # Reflect the canonical 304-artifact corpus into the native-free ABI catalog:
-node code/render/ral/backends/vulkan/renderer/shaders/compile_reflect.mjs \
+node src/engine/render/ral/backends/vulkan/renderer/shaders/compile_reflect.mjs \
   --translator build/shader_xlate \
-  --output code/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_reflection_catalog.json \
+  --output src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_reflection_catalog.json \
   --check
 
 # Resolve every explicit portability decision and verify the committed corpus:
-node code/render/ral/backends/vulkan/renderer/shaders/compile_portable_manifest.mjs \
-  --translation-dir code/render/ral/backends/vulkan/renderer/shaders/portable --check
-node code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs \
+node src/engine/render/ral/backends/vulkan/renderer/shaders/compile_portable_manifest.mjs \
+  --translation-dir src/engine/render/ral/backends/vulkan/renderer/shaders/portable --check
+node src/engine/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs \
   --translator build/shader_xlate \
-  --output-dir code/render/ral/backends/vulkan/renderer/shaders/portable \
+  --output-dir src/engine/render/ral/backends/vulkan/renderer/shaders/portable \
   --targets msl,wgsl --require-wgsl --check
 ```
 

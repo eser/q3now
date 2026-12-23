@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-#include "../code/render/renderer/tr_temporal_entity_cache.h"
+#include "../src/engine/render/renderer/tr_temporal_entity_cache.h"
 
 #include <math.h>
 #include <stdio.h>

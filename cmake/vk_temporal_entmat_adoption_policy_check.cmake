@@ -1,7 +1,7 @@
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_entmat_adoption.h" OWNER_H)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_entmat_adoption.c" OWNER_C)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.h" VKH)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VKC)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_entmat_adoption.h" OWNER_H)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_entmat_adoption.c" OWNER_C)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.h" VKH)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VKC)
 file(READ "${ROOT}/CMakeLists.txt" BUILD)
 
 function(require_text haystack needle why)
@@ -75,7 +75,7 @@ endforeach()
 
 # Product ownership is source-glob based. Only the A2a runtime seam may call or
 # store this owner; draw/bind/pass code remains outside its authority.
-file(GLOB PRODUCT_C "${ROOT}/code/render/ral/backends/vulkan/renderer/*.c")
+file(GLOB PRODUCT_C "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c")
 foreach(path IN LISTS PRODUCT_C)
 	get_filename_component(name "${path}" NAME)
 	file(READ "${path}" PRODUCT_SOURCE)
@@ -91,7 +91,7 @@ foreach(path IN LISTS PRODUCT_C)
 		forbid_text(PRODUCT_SOURCE "vkTemporalEntMatAdoption" "production type/storage authority in ${name}")
 	endif()
 endforeach()
-file(GLOB PRODUCT_H "${ROOT}/code/render/ral/backends/vulkan/renderer/*.h")
+file(GLOB PRODUCT_H "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.h")
 foreach(path IN LISTS PRODUCT_H)
 	get_filename_component(name "${path}" NAME)
 	if(NOT name STREQUAL "vk_temporal_entmat_adoption.h"
@@ -106,7 +106,7 @@ endforeach()
 require_text(VKH "vec4_t advancedFogColorDensity;                   // offset 608, 16 B\n\tvec4_t advancedFogTypeFarEnabled;                 // offset 624, 16 B\n\tvec4_t emissionRadiance;                          // offset 640, 16 B\n\t// Cooked material factors and the exact shared sky-product blend.  These are\n\t// appended so every established UBO offset remains stable across pipelines.\n\tvec4_t materialBaseColor;                         // offset 656, 16 B\n\tvec4_t materialFactors;                           // offset 672: metallic, roughness, occlusion, sky blend\n} vkUniform_t;" "intentional 688-byte ordinary draw UBO material tail")
 require_text(VKC "void vk_entmat_ensure_buffer( uint32_t requiredSlots )" "raw entMat bounded-capacity owner")
 
-require_text(BUILD "AUX_SOURCE_DIRECTORY(code/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)" "renderer product source ownership")
+require_text(BUILD "AUX_SOURCE_DIRECTORY(src/engine/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)" "renderer product source ownership")
 require_text(BUILD "ADD_EXECUTABLE(vk_temporal_entmat_adoption_test" "compiled owner contract")
 require_text(BUILD "vk_temporal_entmat_adoption_source_policy_contract" "source-policy registration")
 

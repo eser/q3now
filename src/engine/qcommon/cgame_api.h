@@ -5,7 +5,7 @@
 #define CG_PUBLIC_H
 
 #include "wired/protocol.h"
-#include "../../../code/render/frontend/tr_types.h"
+#include "../render/frontend/tr_types.h"
 #include "wired/render/effect_profile.h"
 //
 

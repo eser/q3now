@@ -3,7 +3,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/render/frontend/render_material_vfs.c" SOURCE)
+file(READ "${ROOT}/src/engine/render/frontend/render_material_vfs.c" SOURCE)
 foreach(NEEDLE IN ITEMS "RenderMaterialVfs_LoadLuaSourceReceipt"
 	"FS_ResolveResource" "FS_ReadFile" "FS_FreeFile"
 	"sourceId != verifiedSourceId" "generation != verifiedGeneration"

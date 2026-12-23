@@ -38,7 +38,7 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    backends = root / "code/render/ral/backends"
+    backends = root / "src/engine/render/ral/backends"
     output = args.directory.resolve()
     output.mkdir(parents=True, exist_ok=True)
     for name, shader, transform in (

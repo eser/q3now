@@ -20,8 +20,8 @@ SET(_dirs
     src/engine/qcommon
     src/engine/renderer
     src/engine/renderer2
-    code/render/frontend
-    code/render/ral/backends/vulkan/renderer
+    src/engine/render/frontend
+    src/engine/render/ral/backends/vulkan/renderer
     src/engine/sdl
     src/engine/server
     src/engine/unix

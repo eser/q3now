@@ -3,9 +3,9 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/render/frontend/render_material_lua.h" HEADER)
-file(READ "${ROOT}/code/render/frontend/render_material_lua.c" SOURCE)
-file(READ "${ROOT}/code/render/ral/core/ral_material_source.c" CORE)
+file(READ "${ROOT}/src/engine/render/frontend/render_material_lua.h" HEADER)
+file(READ "${ROOT}/src/engine/render/frontend/render_material_lua.c" SOURCE)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_material_source.c" CORE)
 foreach(NEEDLE IN ITEMS "RenderMaterialLua_ReadTable"
 	"RenderMaterialLua_Load" "RenderMaterialLua_LoadSourceReceipt"
 	"Ral_MaterialSourceCompile" "renderMaterialLuaSourceOps_t"

@@ -6,9 +6,9 @@ import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseProvenanceCatalog } from '../code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs';
-import { runReflectionCorpus } from '../code/render/ral/backends/vulkan/renderer/shaders/compile_reflect.mjs';
-import { ralShaderArtifactDigest } from '../code/render/ral/backends/vulkan/renderer/shaders/shader_artifact_catalog.mjs';
+import { parseProvenanceCatalog } from '../src/engine/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs';
+import { runReflectionCorpus } from '../src/engine/render/ral/backends/vulkan/renderer/shaders/compile_reflect.mjs';
+import { ralShaderArtifactDigest } from '../src/engine/render/ral/backends/vulkan/renderer/shaders/shader_artifact_catalog.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'wired-reflection-host-'));
 const shaderData = join(dir, 'shader_data.c');
@@ -21,9 +21,9 @@ const hex = (value) => value.toString(16).padStart(16, '0');
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const committed = JSON.parse(readFileSync(join(root,
-	'code/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_reflection_catalog.json'), 'utf8'));
+	'src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_reflection_catalog.json'), 'utf8'));
 const committedProvenance = parseProvenanceCatalog(readFileSync(join(root,
-	'code/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_artifact_catalog.inc'), 'utf8'));
+	'src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_artifact_catalog.inc'), 'utf8'));
 assert.equal(committed.schemaVersion, 1);
 assert.match(committed.toolchainIdentity, /naga\/30\.0\.0\+wired-portable-v1$/);
 assert.equal(committed.sourceCount, 381);
@@ -57,7 +57,7 @@ const analyticComposite = committed.entries.find(e => e.symbol === 'sky_surface_
 assert.equal(analyticComposite.reflection.bindings.find(b => b.set === 0 && b.binding === 0)
 	.minBufferBindingSize, 160, 'analytic atmosphere uniform includes density, colour and height');
 const analyticCode = readFileSync(join(root,
-	'code/render/ral/backends/vulkan/renderer/shaders/portable/sky_surface_composite_comp_spv.glsl460'), 'utf8');
+	'src/engine/render/ral/backends/vulkan/renderer/shaders/portable/sky_surface_composite_comp_spv.glsl460'), 'utf8');
 assert.match(analyticCode, /exp\(/, 'analytic atmosphere must evaluate transmittance');
 assert.match(analyticCode, /mediaColorDensity/, 'analytic atmosphere consumes weather media');
 
@@ -84,7 +84,7 @@ for (const entry of worldIbl) {
 	assert.ok(!slots.includes(2) && !slots.includes(5), `${entry.symbol}: duplicate diffuse inputs`);
 	for (const binding of [1, 3, 4, 6]) assert.ok(slots.includes(binding), `${entry.symbol}: missing specular/BRDF/AO ${binding}`);
 	const translated = readFileSync(join(root,
-		`code/render/ral/backends/vulkan/renderer/shaders/portable/${entry.symbol}.glsl460`), 'utf8');
+		`src/engine/render/ral/backends/vulkan/renderer/shaders/portable/${entry.symbol}.glsl460`), 'utf8');
 	assert.match(translated, /vec3 F0 = mix\([^;]*materialAlbedo[^;]*materialBaseColor/,
 		`${entry.symbol}: metallic F0 must use unlit albedo, not composed radiance`);
 	const main = translated.slice(translated.indexOf('void main()'));
@@ -100,7 +100,7 @@ const iblVertices = committed.entries.filter(e => /^vert_tx.*_ibl(?:_fog)?$/.tes
 assert.equal(iblVertices.length, worldIbl.length);
 for (const entry of iblVertices) {
 	const translated = readFileSync(join(root,
-		`code/render/ral/backends/vulkan/renderer/shaders/portable/${entry.symbol}.glsl460`), 'utf8');
+		`src/engine/render/ral/backends/vulkan/renderer/shaders/portable/${entry.symbol}.glsl460`), 'utf8');
 	assert.match(translated, /ibl_V\s*=\s*ubo\.eyePos\.xyz\s*-\s*in_position\s*;/,
 		`${entry.symbol}: interpolate the unnormalized view vector`);
 }

@@ -4,11 +4,11 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/render/frontend/render_material_package.h" HEADER)
-file(READ "${ROOT}/code/render/frontend/render_material_package.c" SOURCE)
-file(READ "${ROOT}/code/render/frontend/render_material_runtime_catalog.c" CATALOG_SOURCE)
-file(READ "${ROOT}/code/render/ral/core/ral_material_package.h" CORE_HEADER)
-file(READ "${ROOT}/code/render/ral/core/ral_material_package.c" CORE_SOURCE)
+file(READ "${ROOT}/src/engine/render/frontend/render_material_package.h" HEADER)
+file(READ "${ROOT}/src/engine/render/frontend/render_material_package.c" SOURCE)
+file(READ "${ROOT}/src/engine/render/frontend/render_material_runtime_catalog.c" CATALOG_SOURCE)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_material_package.h" CORE_HEADER)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_material_package.c" CORE_SOURCE)
 set(ALL_TEXT "${HEADER}\n${SOURCE}\n${CATALOG_SOURCE}\n${CORE_HEADER}\n${CORE_SOURCE}")
 foreach(NEEDLE IN ITEMS "RenderMaterialPackage_CookAndPublish"
 	"RenderMaterialPackage_LoadCooked"

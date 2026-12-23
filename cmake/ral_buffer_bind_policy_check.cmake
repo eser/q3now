@@ -5,9 +5,9 @@ IF(NOT DEFINED SOURCE_ROOT OR NOT IS_DIRECTORY "${SOURCE_ROOT}")
 	MESSAGE(FATAL_ERROR "SOURCE_ROOT must name the q3now source tree")
 ENDIF()
 
-FILE(READ "${SOURCE_ROOT}/code/render/ral/core/ral_command.h" RAL_HEADER)
-FILE(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_command.c" RAL_CORE)
-FILE(READ "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VK_SOURCE)
+FILE(READ "${SOURCE_ROOT}/src/engine/render/ral/core/ral_command.h" RAL_HEADER)
+FILE(READ "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/ral_vulkan_command.c" RAL_CORE)
+FILE(READ "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VK_SOURCE)
 FILE(READ "${SOURCE_ROOT}/tests/ral_vulkan_buffer_bind_test.c" HOST)
 
 FUNCTION(REQUIRE_TEXT BODY NEEDLE MESSAGE_TEXT)

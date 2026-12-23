@@ -11,7 +11,7 @@
 #include "../qcommon/net_transport.h"
 #include "../qcommon/maps/map_format_registry.h"
 #include "../qcommon/mod_manifest.h"
-#include "../../../code/render/frontend/tr_public.h"
+#include "../render/frontend/tr_public.h"
 #include "../qcommon/vm_local.h"
 #include "../qcommon/cgame_api.h"
 #include "../qcommon/wired/protocol.h"

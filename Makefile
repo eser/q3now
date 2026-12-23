@@ -465,7 +465,7 @@ clean-launcher:
 
 clean-all: clean clean-launcher
 
-# Regenerate the committed shader SPIR-V (code/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c)
+# Regenerate the committed shader SPIR-V (src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c)
 # from the GLSL sources via compile.mjs. The build COMPILES this file but never
 # regenerates it, so a GLSL/manifest change without a re-run ships stale bytecode.
 # Best-effort: if node/glslang is absent the committed file is kept so SDK-less /
@@ -473,7 +473,7 @@ clean-all: clean clean-launcher
 shaders:
 	@if command -v node >/dev/null 2>&1; then \
 	  echo "==> Regenerating shaders (compile.mjs)..."; \
-	  node code/render/ral/backends/vulkan/renderer/shaders/compile.mjs \
+	  node src/engine/render/ral/backends/vulkan/renderer/shaders/compile.mjs \
 	    || echo "WARNING: shader regen failed — keeping committed shader_data.c"; \
 	else \
 	  echo "WARNING: node not found — skipping shader regen (committed shader_data.c)"; \

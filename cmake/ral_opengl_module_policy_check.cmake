@@ -4,11 +4,11 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(H "${ROOT}/code/render/ral/backends/opengl/ral_opengl_module.h")
-set(S "${ROOT}/code/render/ral/backends/opengl/ral_opengl_module.c")
+set(H "${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_module.h")
+set(S "${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_module.c")
 set(T "${ROOT}/tests/ral_opengl_module_test.c")
 set(C "${ROOT}/CMakeLists.txt")
-set(I "${ROOT}/code/render/ral/backends/opengl/ral_opengl_image_decode.c")
+set(I "${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_image_decode.c")
 foreach(path IN ITEMS "${H}" "${S}" "${T}" "${C}" "${I}")
 	if(NOT EXISTS "${path}")
 		message(FATAL_ERROR "missing OpenGL renderer-module contract file: ${path}")
@@ -80,10 +80,10 @@ foreach(needle IN ITEMS "dlopen( RAL_OPENGL_TEST_MODULE"
 endforeach()
 foreach(needle IN ITEMS
 	"ADD_LIBRARY(\${RENDERER_PREFIX}_opengl\${RENDEXT} SHARED"
-	"code/render/ral/backends/opengl/ral_opengl_module.c"
-	"code/render/ral/backends/opengl/ral_opengl_image_decode.c"
-	"code/render/frontend/render_submission.c"
-	"code/render/frontend/render_material_script.c"
+	"src/engine/render/ral/backends/opengl/ral_opengl_module.c"
+	"src/engine/render/ral/backends/opengl/ral_opengl_image_decode.c"
+	"src/engine/render/frontend/render_submission.c"
+	"src/engine/render/frontend/render_material_script.c"
 	"TARGET_LINK_LIBRARIES(\${RENDERER_PREFIX}_opengl\${RENDEXT} PRIVATE ral_opengl)"
 	"ADD_LIBRARY(\${RENDERER_PREFIX}_opengl_legacy\${RENDEXT} SHARED"
 	"ADD_EXECUTABLE(ral_opengl_module_test tests/ral_opengl_module_test.c)")

@@ -1,11 +1,11 @@
 if(NOT DEFINED ROOT)
   message(FATAL_ERROR "ROOT required")
 endif()
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_history_consume.c" CONSUMER)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_history_consume.h" HEADER)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VKC)
-file(READ "${ROOT}/code/render/renderer/tr_temporal_input.c" INPUT)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/temporal_history_consume.comp" SHADER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_history_consume.c" CONSUMER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_history_consume.h" HEADER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VKC)
+file(READ "${ROOT}/src/engine/render/renderer/tr_temporal_input.c" INPUT)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/temporal_history_consume.comp" SHADER)
 
 foreach(needle
     "!plan->historyValid" "!view->committed.valid"

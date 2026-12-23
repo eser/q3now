@@ -11,10 +11,10 @@
 #include "ral_lighting_product.h"
 #include "ral_atmosphere_conformance.h"
 #include "maps/map_format_registry.h"
-#include "../code/render/frontend/render_material_stage_gpu.h"
-#include "../code/render/frontend/render_atmosphere_gpu.h"
+#include "../src/engine/render/frontend/render_material_stage_gpu.h"
+#include "../src/engine/render/frontend/render_atmosphere_gpu.h"
 
-#include "../code/render/frontend/render_shadow_fixture.h"
+#include "../src/engine/render/frontend/render_shadow_fixture.h"
 
 #include <math.h>
 #include <stdbool.h>
@@ -1072,7 +1072,7 @@ static float ShadowSmoothStep(float lo, float hi, float x) {
 #undef min
 #define min fminf
 #define smoothstep ShadowSmoothStep
-#include "../code/render/ral/core/ral_csm.glsl"
+#include "../src/engine/render/ral/core/ral_csm.glsl"
 #undef smoothstep
 #pragma pop_macro("min")
 

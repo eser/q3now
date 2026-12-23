@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
-#include "../code/render/ral/backends/metal/ral_metal_exposure.h"
+#include "../src/engine/render/ral/backends/metal/ral_metal_exposure.h"
 #include <stdio.h>
 #include <string.h>
 

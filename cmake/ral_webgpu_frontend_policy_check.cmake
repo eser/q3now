@@ -3,7 +3,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(BACKEND "${ROOT}/code/render/ral/backends/webgpu")
+set(BACKEND "${ROOT}/src/engine/render/ral/backends/webgpu")
 foreach(FILE IN ITEMS ral_webgpu_frontend.h ral_webgpu_frontend.c)
 	file(READ "${BACKEND}/${FILE}" TEXT)
 	foreach(FORBIDDEN IN ITEMS "vulkan.h" "VkDevice" "OpenGL" "Metal/" "WebGL2" "WEBGL2" "GLES/" "src/engine/renderer" "src/engine/renderer2")

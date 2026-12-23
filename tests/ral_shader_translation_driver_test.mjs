@@ -11,8 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import {
 	buildShaderArtifactRow, renderShaderArtifactCatalog,
-} from '../code/render/ral/backends/vulkan/renderer/shaders/shader_artifact_catalog.mjs';
-import { lowerGlsl460 } from '../code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs';
+} from '../src/engine/render/ral/backends/vulkan/renderer/shaders/shader_artifact_catalog.mjs';
+import { lowerGlsl460 } from '../src/engine/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs';
 
 // Both compute consumers must lower their explicit texture/sampler pair to
 // desktop GLSL, without changing the shared histogram/visibility algorithm.
@@ -116,7 +116,7 @@ assert.doesNotMatch(productFragment,
 
 const root = mkdtempSync(join(tmpdir(), 'wired-xlate-host-'));
 const output = join(root, 'output'); const wgslOutput = join(root, 'wgsl-output');
-const driver = fileURLToPath(new URL('../code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs', import.meta.url));
+const driver = fileURLToPath(new URL('../src/engine/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs', import.meta.url));
 const source = new TextEncoder().encode('void main() {}\n');
 const spirvA = Uint8Array.of(3, 2, 35, 7, 1, 0, 0, 0);
 const spirvB = Uint8Array.of(3, 2, 35, 7, 2, 0, 0, 0);

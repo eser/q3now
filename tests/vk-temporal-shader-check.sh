@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 root=${1:?source root required}
-shader_dir="$root/code/render/ral/backends/vulkan/renderer/shaders"
+shader_dir="$root/src/engine/render/ral/backends/vulkan/renderer/shaders"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/wired-temporal-shader.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 command -v glslangValidator >/dev/null 2>&1 || exit 77
@@ -16,9 +16,9 @@ command -v spirv-dis >/dev/null 2>&1 || exit 77
 check_shader_dir="$tmp/render/ral/backends/vulkan/renderer/shaders"
 mkdir -p "$(dirname "$check_shader_dir")" "$tmp/render/ral/core" "$tmp/render/frontend"
 cp -R "$shader_dir" "$check_shader_dir"
-cp "$root"/code/render/ral/core/*.glsl "$tmp/render/ral/core/"
-cp "$root/code/render/ral/core/ral_shadow_layout.h" "$tmp/render/ral/core/"
-cp "$root/code/render/frontend/render_material_noise.h" "$tmp/render/frontend/"
+cp "$root"/src/engine/render/ral/core/*.glsl "$tmp/render/ral/core/"
+cp "$root/src/engine/render/ral/core/ral_shadow_layout.h" "$tmp/render/ral/core/"
+cp "$root/src/engine/render/frontend/render_material_noise.h" "$tmp/render/frontend/"
 (cd "$check_shader_dir" && node compile.mjs --check)
 awk 'NR==1 { print; print "#extension GL_GOOGLE_include_directive : require"; next } { print }' \
 	"$shader_dir/gen_frag.tmpl" > "$tmp/gen_frag.glsl"

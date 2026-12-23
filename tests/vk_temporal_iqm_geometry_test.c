@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Wired Engine contributors
 
-#include "../code/render/renderer/vk_temporal_iqm_geometry.h"
+#include "../src/engine/render/renderer/vk_temporal_iqm_geometry.h"
 
 #include <stdio.h>
 #include <stdlib.h>

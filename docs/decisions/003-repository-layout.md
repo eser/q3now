@@ -15,6 +15,7 @@ describes how it is loaded. Changing one does not require changing the other.
 | `src/engine/{unix,macosx,win32}/` | Platform entry points and OS services |
 | `src/engine/renderer2/` | OpenGL 2 compatibility module (wired_opengl2) and GLSL source generator |
 | `src/engine/renderer/` | Legacy OpenGL module (wired_opengl_legacy) |
+| `src/engine/render/` | Shared frontend, render abstraction layer (RAL) and backend implementations |
 | `resources/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
 | `assets/` | Authoring inputs such as original fonts |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
@@ -60,9 +61,20 @@ in `qcommon_engine_shared`. Separating that integration is follow-up work.
 The first engine move put `qcommon`, `client` and `server` together under
 `src/engine/`. Keep their sibling includes relative. Use `WIRED_ENGINE_SRC`
 in CMake for the engine include root. The temporary `SOURCE_DIR` still points
-to `code/` for the remaining renderer dependencies. Both roots
-participate in native, WASI and browser builds. The build stamp is generated
+to `code/` for browser and tool sources. The build stamp is generated
 under `src/engine/qcommon/wired/` and remains ignored.
+
+The shared frontend and RAL live in `src/engine/render/`. Use
+`ral/backends/` there for Vulkan, Metal, OpenGL 4.6 Core and WebGPU.
+The `opengl` module requests a core context through `GLimp_InitOpenGL46`.
+
+Two older OpenGL implementations call `GLimp_Init` outside RAL.
+`src/engine/renderer2/` supplies `wired_opengl2`. The dynamic client
+still tries `opengl2` after a recoverable Vulkan initialization failure,
+then `opengl`. The macOS bundle also includes `opengl2`.
+`src/engine/renderer/` supplies `wired_opengl_legacy`. The startup
+validator rejects the underscore in `opengl_legacy`. Review the fallback
+chain, packaging and static build references before retiring either tree.
 
 Keep tests, CI filters, compiler response files and source-policy scans in
 sync with each move. Compare the configured target inventory before and
@@ -92,7 +104,6 @@ configurations and browser builds need their own checks.
 
 | Current source | Destination or review |
 |---|---|
-| `code/render` | Corresponding modules in `src/engine/` |
 | `code/web`, `code/tools` | Separate browser runtime, app content and host tools by ownership before moving. |
 
 Review explicit lists and discovery in `CMakeLists.txt`, `cmake/basegame.cmake`

@@ -3,7 +3,7 @@
 
 import createEmscriptenModule from "../build/ral_webgpu_browser_module.mjs";
 import { createRalWebGpuBrowserModule } from
-  "../code/render/ral/backends/webgpu/ral_webgpu_browser_module.mjs";
+  "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_module.mjs";
 import { verifyExposureProduct } from "./ral_webgpu_exposure_product_probe.mjs";
 import { verifyBeamCoverage } from "./ral_webgpu_beam_coverage_probe.mjs";
 import { verifyUiLifecycle } from "./ral_webgpu_ui_lifecycle_probe.mjs";

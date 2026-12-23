@@ -4,11 +4,11 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_resolve_readback.h" H)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_resolve_readback.c" C)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VKC)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_textures.c" RALTEX)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_backend.c" BACKEND)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_resolve_readback.h" H)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_resolve_readback.c" C)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VKC)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_ral_textures.c" RALTEX)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_backend.c" BACKEND)
 file(READ "${ROOT}/tests/vk_temporal_resolve_readback_test.c" TEST)
 file(READ "${ROOT}/tests/ral-temporal-projection-check.sh" HARNESS)
 file(READ "${ROOT}/tests/make-temporal-iqm-fixture.py" IQM_FIXTURE)
@@ -121,8 +121,8 @@ foreach(retired IN ITEMS "static float MixExpanded(" "VerifyCurrentFallback" "va
 	forbid_text(C "${retired}" "retired bilinear/3x3/constant-weight oracle")
 endforeach()
 # The oracle duplicates the shader's constants; both sides are pinned together.
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/temporal_resolve.comp" RESOLVE_SHADER)
-file(READ "${ROOT}/code/render/renderer/tr_temporal_resolve_oracle.h" ORACLE_H)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/temporal_resolve.comp" RESOLVE_SHADER)
+file(READ "${ROOT}/src/engine/render/renderer/tr_temporal_resolve_oracle.h" ORACLE_H)
 foreach(pair IN ITEMS
 	"const float historyCountCap = 48.0;|#define TEMPORAL_RESOLVE_ORACLE_COUNT_CAP 48.0f"
 	"const float staticMotionScale = 8.0;|#define TEMPORAL_RESOLVE_ORACLE_STATIC_MOTION_SCALE 8.0f"
@@ -222,7 +222,7 @@ require_text(VKC "temporal resolve readback diagnostic cancel failed" "all-or-fa
 require_count(VKC "VK_TemporalResolveReadbackCompleteAfterFence\\(" 2 "fence/idle collect inventory")
 require_count(VKC "VK_TemporalResolveReadbackHasLive\\(" 2 "lifecycle query inventory")
 require_count(VKC "VK_TemporalResolveReadbackReleaseAfterIdle\\(" 1 "release inventory")
-file(GLOB PRODUCT_C "${ROOT}/code/render/ral/backends/vulkan/renderer/*.c")
+file(GLOB PRODUCT_C "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c")
 foreach(path IN LISTS PRODUCT_C)
 	if(NOT path MATCHES "/vk\\.c$" AND NOT path MATCHES "/vk_temporal_resolve_readback\\.c$")
 		file(READ "${path}" OTHER_PRODUCT)

@@ -3,8 +3,8 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/render/frontend/render_material_product.h" HEADER)
-file(READ "${ROOT}/code/render/frontend/render_material_product.c" SOURCE)
+file(READ "${ROOT}/src/engine/render/frontend/render_material_product.h" HEADER)
+file(READ "${ROOT}/src/engine/render/frontend/render_material_product.c" SOURCE)
 foreach(NEEDLE IN ITEMS "RenderMaterialProduct_CookAndStore"
 	"RenderMaterialProduct_LoadCooked" "Ral_MaterialCookCacheStore"
 	"Ral_MaterialCookCacheLoad" "renderMaterialProductBindDependencyFn"

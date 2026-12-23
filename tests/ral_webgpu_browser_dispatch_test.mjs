@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION as ABI,
   createRalWebGpuBrowserDispatch, RalWebGpuBrowserOpcode as OP }
-  from "../code/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
+  from "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
 
 const memory = new WebAssembly.Memory({ initial: 4 });
 const REQUEST = 0x1000, RESPONSE = 0x3000, DATA = 0x5000;

@@ -4,8 +4,10 @@
 
 Wired is an id Tech 3 engine that hosts q3now and Canvas Probe. The client
 is `wired` and the dedicated server is `wired-headless`. The shared core,
-client, server, bot library and native platform adapters live under
-`src/engine/`. Renderers and browser sources remain under `code/`.
+client, server, bot library, native platform adapters and renderers live
+under `src/engine/`. The four main backends share `src/engine/render/` and
+its Render Abstraction Layer (RAL). They are Vulkan, Metal, OpenGL 4.6 Core
+and WebGPU. Browser and tool sources remain under `code/`.
 q3now server and client modules live in `apps/q3now/src/game/` and `apps/q3now/src/cgame/`.
 
 | Component | Package command | Runtime content |

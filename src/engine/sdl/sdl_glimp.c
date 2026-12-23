@@ -7,7 +7,7 @@
 #	include <SDL3/SDL_metal.h>
 #endif
 #ifdef USE_VULKAN_API
-#	include "../../../code/render/ral/backends/vulkan/include/vulkan/vulkan.h"
+#	include "../render/ral/backends/vulkan/include/vulkan/vulkan.h"
 #	include <SDL3/SDL_vulkan.h>
 #endif
 #ifdef _WIN32
@@ -24,7 +24,7 @@
 #define MINSDL_MICRO 0
 
 #include "../client/client.h"
-#include "../../../code/render/frontend/tr_public.h"
+#include "../render/frontend/tr_public.h"
 #include "../qcommon/wired/stalltrace.h"
 #include "sdl_glw.h"
 #include "sdl_icon.h"

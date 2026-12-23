@@ -56,7 +56,7 @@ if __name__ == "__main__":
     parser.add_argument("--control", choices=("stores", "single", "reads"), default="stores")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    shader = root / "code/render/ral/backends/vulkan/renderer/shaders/portable/temporal_resolve_comp_spv.msl"
+    shader = root / "src/engine/render/ral/backends/vulkan/renderer/shaders/portable/temporal_resolve_comp_spv.msl"
     output = args.output_dir.resolve() / "wired_metal_history_probe.h"
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:

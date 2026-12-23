@@ -4,14 +4,14 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(H "${ROOT}/code/render/ral/backends/metal/ral_metal_module.h")
-set(S "${ROOT}/code/render/ral/backends/metal/ral_metal_module.mm")
+set(H "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_module.h")
+set(S "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_module.mm")
 set(T "${ROOT}/tests/ral_metal_module_test.mm")
 set(C "${ROOT}/CMakeLists.txt")
-set(P "${ROOT}/code/render/frontend/tr_public.h")
-set(I "${ROOT}/code/render/ral/backends/metal/ral_metal_image_decode.mm")
-set(M "${ROOT}/code/render/frontend/render_submission_model.h")
-set(MS "${ROOT}/code/render/frontend/render_submission_model.c")
+set(P "${ROOT}/src/engine/render/frontend/tr_public.h")
+set(I "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_image_decode.mm")
+set(M "${ROOT}/src/engine/render/frontend/render_submission_model.h")
+set(MS "${ROOT}/src/engine/render/frontend/render_submission_model.c")
 foreach(path IN ITEMS "${H}" "${S}" "${T}" "${C}" "${P}" "${I}" "${M}" "${MS}")
 	if(NOT EXISTS "${path}")
 		message(FATAL_ERROR "missing Metal renderer-module contract file: ${path}")
@@ -128,14 +128,14 @@ foreach(needle IN ITEMS
 endforeach()
 foreach(needle IN ITEMS
 	"ADD_LIBRARY(\${RENDERER_PREFIX}_metal\${RENDEXT} SHARED"
-	"code/render/ral/backends/metal/ral_metal_module.mm"
-	"code/render/ral/backends/metal/ral_metal_image_decode.mm"
-	"code/render/frontend/render_submission.c"
-	"code/render/frontend/render_submission_model.c"
-	"code/render/frontend/tr_image_png.c"
-	"code/render/frontend/tr_image_jpg.c"
-	"code/render/frontend/tr_image_tga.c"
-	"code/render/frontend/tr_image_bmp.c"
+	"src/engine/render/ral/backends/metal/ral_metal_module.mm"
+	"src/engine/render/ral/backends/metal/ral_metal_image_decode.mm"
+	"src/engine/render/frontend/render_submission.c"
+	"src/engine/render/frontend/render_submission_model.c"
+	"src/engine/render/frontend/tr_image_png.c"
+	"src/engine/render/frontend/tr_image_jpg.c"
+	"src/engine/render/frontend/tr_image_tga.c"
+	"src/engine/render/frontend/tr_image_bmp.c"
 	"PROPERTIES LANGUAGE C" "PREFIX \"\""
 	"ADD_EXECUTABLE(ral_metal_module_test tests/ral_metal_module_test.mm)"
 	"ral_sdl_presentation_host"

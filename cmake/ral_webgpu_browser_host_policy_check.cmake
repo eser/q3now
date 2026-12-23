@@ -3,7 +3,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(HOST "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs")
+set(HOST "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs")
 set(TEST "${ROOT}/tests/ral_webgpu_browser_host_test.mjs")
 foreach(FILE IN ITEMS "${HOST}" "${TEST}")
 	if(NOT EXISTS "${FILE}")

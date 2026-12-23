@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-#include "../code/render/ral/backends/vulkan/renderer/vk_sky_capture.h"
-#include "../code/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c"
+#include "../src/engine/render/ral/backends/vulkan/renderer/vk_sky_capture.h"
+#include "../src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c"
 #include "vulkan/vulkan.h"
 #include <stdio.h>
 

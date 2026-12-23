@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "../../src/engine/client/client.h"
-#include "../render/ral/backends/webgpu/ral_webgpu_browser_emscripten.h"
+#include "../../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_emscripten.h"
 
 #include <string.h>
 

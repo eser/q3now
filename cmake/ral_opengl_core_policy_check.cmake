@@ -2,7 +2,7 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-set(_backend "${ROOT}/code/render/ral/backends/opengl")
+set(_backend "${ROOT}/src/engine/render/ral/backends/opengl")
 foreach(_file IN ITEMS ral_opengl_core.h ral_opengl_core.c)
 	if(NOT EXISTS "${_backend}/${_file}")
 		message(FATAL_ERROR "missing canonical OpenGL adapter file: ${_file}")
@@ -31,8 +31,8 @@ foreach(_needle IN ITEMS
 endforeach()
 
 file(GLOB_RECURSE _portable_sources
-	"${ROOT}/code/render/frontend/*.[ch]"
-	"${ROOT}/code/render/ral/core/*.[ch]")
+	"${ROOT}/src/engine/render/frontend/*.[ch]"
+	"${ROOT}/src/engine/render/ral/core/*.[ch]")
 foreach(_file IN LISTS _portable_sources)
 	file(READ "${_file}" _portable)
 	if(_portable MATCHES "#[ \t]*include[ \t]*[<\"][^>\"]*(OpenGL/|GL/gl|SDL_opengl)")
@@ -41,8 +41,8 @@ foreach(_file IN LISTS _portable_sources)
 endforeach()
 
 file(GLOB_RECURSE _ral_sources
-	"${ROOT}/code/render/ral/core/*.[ch]"
-	"${ROOT}/code/render/ral/backends/opengl/*.[ch]"
+	"${ROOT}/src/engine/render/ral/core/*.[ch]"
+	"${ROOT}/src/engine/render/ral/backends/opengl/*.[ch]"
 	"${ROOT}/tests/ral_*.[cmh]")
 foreach(_file IN LISTS _ral_sources)
 	file(READ "${_file}" _text)
@@ -53,7 +53,7 @@ endforeach()
 
 message(STATUS "OpenGL 4.6 core ownership policy: PASS")
 
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs" _driver)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs" _driver)
 file(READ "${ROOT}/code/tools/shader_xlate/main.cpp" _translator)
 if(_driver MATCHES "glsl430|glsles300" OR _translator MATCHES "glsl430|glsles300")
 	message(FATAL_ERROR "retired GLSL 4.30/WebGL2 translation target remains")

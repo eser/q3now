@@ -14,7 +14,7 @@ FIELD = re.compile(r'^\s*(FIELD|VOLUME_FIELD|LIGHT_FIELD)\(\s*(\d+)u,\s*"(\w+)",
 
 def metadata():
     fields = {}
-    for path in (GAME / "g_entity_metadata.c", ROOT / "code/render/frontend/render_lighting_metadata.c"):
+    for path in (GAME / "g_entity_metadata.c", ROOT / "src/engine/render/frontend/render_lighting_metadata.c"):
         text = path.read_text()
         rows = FIELD.findall(text)
         if not rows or len(rows) != len(re.findall(r'^\s*(?:FIELD|VOLUME_FIELD|LIGHT_FIELD)\(', text, re.M)):

@@ -33,12 +33,12 @@ function(slice_between out body begin_marker end_marker)
 	set(${out} "${span}" PARENT_SCOPE)
 endfunction()
 
-set(registry_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_textures.c")
-set(header_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_textures.h")
-set(resource_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_resource.c")
-set(bridge_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_bridge.h")
+set(registry_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_ral_textures.c")
+set(header_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_ral_textures.h")
+set(resource_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/ral_vulkan_resource.c")
+set(bridge_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/ral_vulkan_bridge.h")
 set(host_path "${SOURCE_ROOT}/tests/ral_vulkan_dynamic_bind_test.c")
-set(product_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk.c")
+set(product_path "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c")
 foreach(path IN ITEMS "${registry_path}" "${header_path}" "${resource_path}"
 		"${bridge_path}" "${host_path}" "${product_path}")
 	if(NOT EXISTS "${path}")
@@ -60,8 +60,8 @@ slice_between(overlay "${product}"
 # now carry their exact RAL owner next to the native compatibility mirror, and
 # command recording consumes that owner directly.
 file(GLOB product_sources
-	"${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/*.c"
-	"${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/*.h")
+	"${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c"
+	"${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.h")
 set(product_all "")
 foreach(path IN LISTS product_sources)
 	file(READ "${path}" body)
@@ -139,7 +139,7 @@ foreach(needle IN ITEMS
 endforeach()
 
 # Exact adoption remains backend-only; shipping renderervk must have zero calls.
-file(GLOB product_sources "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/*.c")
+file(GLOB product_sources "${SOURCE_ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c")
 set(exact_adopt_calls 0)
 foreach(path IN LISTS product_sources)
 	file(READ "${path}" body)

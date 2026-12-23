@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-core = root / "code/render/ral/core"
+core = root / "src/engine/render/ral/core"
 source = (core / "ral_local_fog.glsl").read_text()
 with tempfile.TemporaryDirectory() as tmp:
     shader = Path(tmp) / "fog.frag"

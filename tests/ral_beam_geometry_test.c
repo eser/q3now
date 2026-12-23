@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "../code/render/ral/core/ral_beam_geometry.h"
+#include "../src/engine/render/ral/core/ral_beam_geometry.h"
 #include <stdio.h>
 #include <string.h>
 

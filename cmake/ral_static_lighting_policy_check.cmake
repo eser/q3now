@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Wired Engine contributors
-file(READ "${ROOT}/code/render/ral/core/ral_static_lighting.h" HEADER)
-file(READ "${ROOT}/code/render/ral/core/ral_static_lighting.c" CORE)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_static_lighting.h" HEADER)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_static_lighting.c" CORE)
 file(READ "${ROOT}/tests/ral_static_lighting_test.c" TEST)
 file(READ "${ROOT}/CMakeLists.txt" BUILD)
 function(req hay needle label)
@@ -21,7 +21,7 @@ req(HEADER "Ral_StaticLightingEncodeRgba16f" "portable HDR fallback encoder")
 req(HEADER "Ral_StaticLightingEncodeOct16" "portable direction fallback encoder")
 req(TEST "r.sampleCount==8u" "trilinear probe selection")
 req(BUILD "ADD_EXECUTABLE(ral_static_lighting_test" "host target")
-req(BUILD "code/render/ral/core/ral_static_lighting.c" "product library ownership")
+req(BUILD "src/engine/render/ral/core/ral_static_lighting.c" "product library ownership")
 if(HEADER MATCHES "Vk[A-Z]|MTL[A-Z]|WGPU[A-Z]|GLuint|GLenum")
 	message(FATAL_ERROR "ral static lighting policy: native backend type leaked")
 endif()

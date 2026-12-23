@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 import assert from "node:assert/strict";
 import { createRalWebGpuLensOracle, LENS_READBACK_SLOTS,
-  LENS_SOURCE_LIMIT } from "../code/render/ral/backends/webgpu/ral_webgpu_lens.mjs";
+  LENS_SOURCE_LIMIT } from "../src/engine/render/ral/backends/webgpu/ral_webgpu_lens.mjs";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function fixture() {

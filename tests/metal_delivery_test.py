@@ -33,7 +33,7 @@ PROBEGPU 6 1000000 7000000""")
         self.assertEqual(spans, [(2, 2)])
 
     def test_controls(self):
-        root = Path(__file__).resolve().parents[1] / "code/render/ral/backends"
+        root = Path(__file__).resolve().parents[1] / "src/engine/render/ral/backends"
         source = (root / "metal/shaders/ui_solid.msl").read_text()
         self.assertIn("!wired_solid && lightIndex", world(source, "lights"))
         self.assertEqual(world(source, "textures").count("wired_solid ? float4(0.5)"), 3)
@@ -47,7 +47,7 @@ PROBEGPU 6 1000000 7000000""")
 
     def test_sampling_candidates(self):
         from metal_sampling_probe import depth_gather, skip_dark
-        root = Path(__file__).resolve().parents[1] / "code/render/ral/backends"
+        root = Path(__file__).resolve().parents[1] / "src/engine/render/ral/backends"
         shader = (root / "vulkan/renderer/shaders/portable/temporal_resolve_comp_spv.msl").read_text()
         candidate = depth_gather(shader)
         self.assertEqual(candidate.count("previousLinearDepth.gather("), 1)

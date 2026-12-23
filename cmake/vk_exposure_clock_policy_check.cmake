@@ -3,7 +3,7 @@
 if(NOT DEFINED ROOT)
   message(FATAL_ERROR "ROOT is required")
 endif()
-set(RENDERER "${ROOT}/code/render/ral/backends/vulkan/renderer")
+set(RENDERER "${ROOT}/src/engine/render/ral/backends/vulkan/renderer")
 file(READ "${RENDERER}/vk_scene.c" SCENE)
 file(READ "${RENDERER}/vk_cmds.c" COMMANDS)
 file(READ "${RENDERER}/vk_backend.c" BACKEND)

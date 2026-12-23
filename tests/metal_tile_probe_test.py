@@ -8,7 +8,7 @@ from metal_tile_probe import interior_tile, packed_tile, wide_tile
 
 class TileProbeTest(unittest.TestCase):
     def test_wide_halo(self):
-        shaders = Path(__file__).resolve().parents[1] / "code/render/ral/backends/vulkan/renderer/shaders/portable"
+        shaders = Path(__file__).resolve().parents[1] / "src/engine/render/ral/backends/vulkan/renderer/shaders/portable"
         wide = wide_tile((shaders / "temporal_resolve_comp_spv.msl").read_text())
         self.assertIn("i < 180u; i += 128u", wide)
         self.assertIn("int2(16, 8)", wide)
@@ -18,7 +18,7 @@ class TileProbeTest(unittest.TestCase):
             wide_tile(wide)
 
     def test_only_colour_storage_changes(self):
-        shaders = Path(__file__).resolve().parents[1] / "code/render/ral/backends/vulkan/renderer/shaders/portable"
+        shaders = Path(__file__).resolve().parents[1] / "src/engine/render/ral/backends/vulkan/renderer/shaders/portable"
         source = (shaders / "temporal_resolve_comp_spv.msl").read_text()
         result = packed_tile(source)
         self.assertEqual(result.count("spvUnsafeArray<half4, 100>"), 3)

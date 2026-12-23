@@ -4,7 +4,7 @@
 # #include. Both copies sit between the same two marker lines and must stay byte-identical.
 set -eu
 root=${1:-.}
-dir="$root/code/render/ral/backends/vulkan/renderer/shaders"
+dir="$root/src/engine/render/ral/backends/vulkan/renderer/shaders"
 extract() {
 	awk '/^\/\/ ---- Spatial fallback/{on=1} on{print} /^\/\/ ---- end spatial fallback ----/{on=0}' "$1"
 }

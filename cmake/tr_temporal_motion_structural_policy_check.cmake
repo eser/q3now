@@ -1,7 +1,7 @@
-file(READ "${ROOT}/code/render/renderer/tr_temporal_motion_targets.c" TARGETS)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_cohort.c" COHORT)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.h" VKH)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VKC)
+file(READ "${ROOT}/src/engine/render/renderer/tr_temporal_motion_targets.c" TARGETS)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_cohort.c" COHORT)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.h" VKH)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VKC)
 file(READ "${ROOT}/CMakeLists.txt" BUILD)
 
 function(require_text haystack needle why)
@@ -86,7 +86,7 @@ require_count(VKC "ral_temporal_handle" 7 "cohort handles occur only in inert li
 
 # Token authority is global: whitespace or function-pointer indirection must not
 # create a hidden allocation, factory call, or bind path in another product TU.
-file(GLOB PRODUCT_C "${ROOT}/code/render/ral/backends/vulkan/renderer/*.c")
+file(GLOB PRODUCT_C "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c")
 foreach(path IN LISTS PRODUCT_C)
 	get_filename_component(name "${path}" NAME)
 	file(READ "${path}" PRODUCT_SOURCE)
@@ -127,7 +127,7 @@ require_text(VKC "VK_TemporalMainRenderingBuildResume" "ordinary LOAD resume rec
 forbid_text(VKC "USE_TEMPORAL_MOTION" "temporal shader product mapping")
 forbid_text(VKC "temporalCurrentMvp" "unconditional temporal uniform payload")
 forbid_text(VKC "temporalPreviousMvp" "unconditional temporal uniform payload")
-require_text(BUILD "AUX_SOURCE_DIRECTORY(code/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)" "renderer product source ownership")
+require_text(BUILD "AUX_SOURCE_DIRECTORY(src/engine/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)" "renderer product source ownership")
 require_text(BUILD "ADD_EXECUTABLE(tr_temporal_motion_targets_test" "target owner host test")
 require_text(BUILD "ADD_EXECUTABLE(vk_temporal_pipeline_cohort_test" "pipeline cohort host test")
 

@@ -5,13 +5,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runPortableManifest } from '../code/render/ral/backends/vulkan/renderer/shaders/compile_portable_manifest.mjs';
+import { runPortableManifest } from '../src/engine/render/ral/backends/vulkan/renderer/shaders/compile_portable_manifest.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const reflection = join(root, 'code/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_reflection_catalog.json');
-const overrides = join(root, 'code/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_portability_overrides.json');
-const manifest = join(root, 'code/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_portable_manifest.json');
-const translationDir = join(root, 'code/render/ral/backends/vulkan/renderer/shaders/portable');
+const reflection = join(root, 'src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_reflection_catalog.json');
+const overrides = join(root, 'src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_portability_overrides.json');
+const manifest = join(root, 'src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_portable_manifest.json');
+const translationDir = join(root, 'src/engine/render/ral/backends/vulkan/renderer/shaders/portable');
 assert.equal(runPortableManifest({ reflection, overrides, manifest, translationDir, check: true }), 381);
 const resolved = JSON.parse(readFileSync(manifest));
 const decisions = JSON.parse(readFileSync(overrides));

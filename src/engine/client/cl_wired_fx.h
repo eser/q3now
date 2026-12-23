@@ -3,7 +3,7 @@
 
 #include "../qcommon/wired/render/effect_profile.h"
 #include "../qcommon/wired/render/particle_class.h"
-#include "../../../code/render/frontend/tr_types.h"
+#include "../render/frontend/tr_types.h"
 
 void wired_fx_release_recipes( void );
 particleClassHandle_t wired_fx_handle( particleClassHandle_t local );

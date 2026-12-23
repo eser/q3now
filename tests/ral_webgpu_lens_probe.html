@@ -5,9 +5,9 @@
 <pre id="result" data-status="RUNNING">RUNNING</pre>
 <canvas id="canvas" width="1280" height="720"></canvas>
 <script type="module">
-import {createRalWebGpuBrowserHost} from "../code/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
+import {createRalWebGpuBrowserHost} from "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
 import {createRalWebGpuBrowserDispatch, RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION as ABI,
-  RalWebGpuBrowserOpcode as OP} from "../code/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
+  RalWebGpuBrowserOpcode as OP} from "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
 const result=document.querySelector("#result"), host=createRalWebGpuBrowserHost({
   gpu:navigator.gpu,canvas:document.querySelector("#canvas"),devicePixelRatio:()=>1});
 const checks=[];

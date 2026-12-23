@@ -17,7 +17,7 @@ SET(_sources
 	"${SOURCE_ROOT}/code/tools/profile_imgui/wired_profile_host_lifecycle.cpp"
 	"${SOURCE_ROOT}/code/tools/profile_imgui/wired_profile_host_main.cpp"
 	"${SOURCE_ROOT}/code/tools/profile_imgui/wired_profile_telemetry_udp.cpp"
-	"${SOURCE_ROOT}/code/render/frontend/r_profile_telemetry.c")
+	"${SOURCE_ROOT}/src/engine/render/frontend/r_profile_telemetry.c")
 SET(_seen_host)
 SET(_host_target_sources)
 SET(_telemetry_sender_owners)
@@ -32,7 +32,7 @@ FOREACH(_entry IN LISTS _commands)
 		LIST(APPEND _telemetry_sender_owners "${_owner}")
 	ELSEIF(_file STREQUAL "${SOURCE_ROOT}/code/tools/profile_imgui/wired_profile_telemetry_udp.cpp")
 		LIST(APPEND _telemetry_receiver_owners "${_owner}")
-	ELSEIF(_file STREQUAL "${SOURCE_ROOT}/code/render/frontend/r_profile_telemetry.c")
+	ELSEIF(_file STREQUAL "${SOURCE_ROOT}/src/engine/render/frontend/r_profile_telemetry.c")
 		LIST(APPEND _telemetry_codec_owners "${_owner}")
 	ENDIF()
 	IF(_output MATCHES "CMakeFiles/wired_profile_host\\.dir/")

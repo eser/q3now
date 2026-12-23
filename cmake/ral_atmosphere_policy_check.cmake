@@ -3,43 +3,43 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/render/ral/core/ral_atmosphere.h" HEADER)
-file(READ "${ROOT}/code/render/ral/core/ral_atmosphere.c" SOURCE)
-file(READ "${ROOT}/code/render/ral/core/ral_sky_radiance.h" SKY_RADIANCE_HEADER)
-file(READ "${ROOT}/code/render/ral/core/ral_sky_radiance.c" SKY_RADIANCE_SOURCE)
-file(READ "${ROOT}/code/render/frontend/render_submission_effects.c" FRONTEND)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_atmosphere.h" HEADER)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_atmosphere.c" SOURCE)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_sky_radiance.h" SKY_RADIANCE_HEADER)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_sky_radiance.c" SKY_RADIANCE_SOURCE)
+file(READ "${ROOT}/src/engine/render/frontend/render_submission_effects.c" FRONTEND)
 file(READ "${ROOT}/src/engine/qcommon/wired/render/primitives.h" PRIMITIVES)
-file(READ "${ROOT}/code/render/ral/core/ral_atmosphere_frame_graph.h" GRAPH_HEADER)
-file(READ "${ROOT}/code/render/ral/core/ral_atmosphere_frame_graph.c" GRAPH_SOURCE)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_atmosphere_frame_graph.h" GRAPH_HEADER)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_atmosphere_frame_graph.c" GRAPH_SOURCE)
 file(READ "${ROOT}/tests/ral_atmosphere_test.c" TEST)
-file(READ "${ROOT}/code/render/ral/backends/opengl/ral_opengl_product.c" OPENGL)
-file(READ "${ROOT}/code/render/ral/backends/opengl/ral_opengl_world.c" OPENGL_WORLD)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/ral_opengl_product.frag" OPENGL_WORLD_SHADER)
-file(READ "${ROOT}/code/render/ral/backends/opengl/ral_opengl_module.c" OPENGL_MODULE)
-file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_module.mm" METAL)
-file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_present.mm" METAL_PRESENT)
-file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_atmosphere.mm" METAL_ATMOSPHERE)
-file(READ "${ROOT}/code/render/frontend/render_atmosphere_gpu.h" ATMOSPHERE_GPU)
-file(READ "${ROOT}/code/render/ral/backends/metal/shaders/ui_solid.msl" METAL_SHADERS)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_renderer_module.c" WEBGPU)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_product.c" WEBGPU_PRODUCT)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_sky.c" WEBGPU_SKY)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_atmosphere.c" WEBGPU_ATMOSPHERE)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_weather.c" WEBGPU_WEATHER)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_command.c" WEBGPU_COMMAND)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_browser_bridge.c" WEBGPU_BRIDGE)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs" WEBGPU_HOST)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs" WEBGPU_DISPATCH)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VULKAN)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_init.c" VULKAN_FRONTEND)
-file(READ "${ROOT}/code/render/renderer/tr_main.c" VULKAN_SCENE)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_cmds.c" VULKAN_COMMANDS)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_backend.c" VULKAN_BACKEND)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_textures.c" VULKAN_RESOURCES)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_shade.c" VULKAN_MATERIAL_HOST)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/gen_frag.tmpl" VULKAN_MATERIAL_SHADER)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/sky_surface_composite.comp" VULKAN_SKY_COMPOSITE)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/lens_occlusion.comp" VULKAN_LENS_SHADER)
+file(READ "${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_product.c" OPENGL)
+file(READ "${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_world.c" OPENGL_WORLD)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/ral_opengl_product.frag" OPENGL_WORLD_SHADER)
+file(READ "${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_module.c" OPENGL_MODULE)
+file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_module.mm" METAL)
+file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_present.mm" METAL_PRESENT)
+file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_atmosphere.mm" METAL_ATMOSPHERE)
+file(READ "${ROOT}/src/engine/render/frontend/render_atmosphere_gpu.h" ATMOSPHERE_GPU)
+file(READ "${ROOT}/src/engine/render/ral/backends/metal/shaders/ui_solid.msl" METAL_SHADERS)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.c" WEBGPU)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_product.c" WEBGPU_PRODUCT)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_sky.c" WEBGPU_SKY)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_atmosphere.c" WEBGPU_ATMOSPHERE)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_weather.c" WEBGPU_WEATHER)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_command.c" WEBGPU_COMMAND)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_browser_bridge.c" WEBGPU_BRIDGE)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs" WEBGPU_HOST)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs" WEBGPU_DISPATCH)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VULKAN)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_init.c" VULKAN_FRONTEND)
+file(READ "${ROOT}/src/engine/render/renderer/tr_main.c" VULKAN_SCENE)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_cmds.c" VULKAN_COMMANDS)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_backend.c" VULKAN_BACKEND)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_ral_textures.c" VULKAN_RESOURCES)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_shade.c" VULKAN_MATERIAL_HOST)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/gen_frag.tmpl" VULKAN_MATERIAL_SHADER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/sky_surface_composite.comp" VULKAN_SKY_COMPOSITE)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/lens_occlusion.comp" VULKAN_LENS_SHADER)
 file(READ "${ROOT}/apps/q3now/src/cgame/cg_atmospheric.c" CG_ATMOSPHERE)
 file(READ "${ROOT}/apps/q3now/src/cgame/cg_servercmds.c" CG_SERVER_COMMANDS)
 file(READ "${ROOT}/apps/q3now/src/cgame/cg_lensflare.c" CG_LENS_FLARE)
@@ -49,7 +49,7 @@ file(READ "${ROOT}/apps/q3now/src/game/g_main.c" GAME_MAIN)
 file(READ "${ROOT}/apps/q3now/src/game/entities/g_spawn.c" GAME_SPAWN)
 file(READ "${ROOT}/src/engine/client/cl_cgame.c" CLIENT_CGAME)
 file(READ "${ROOT}/src/engine/client/cl_main.c" CLIENT_MAIN)
-file(READ "${ROOT}/code/render/frontend/tr_public.h" RENDER_PUBLIC)
+file(READ "${ROOT}/src/engine/render/frontend/tr_public.h" RENDER_PUBLIC)
 foreach(NEEDLE IN ITEMS "RAL_ATMOSPHERE_MAX_VOLUMES"
 		"RAL_ATMOSPHERE_MAX_LIGHTS"
 		"RAL_ATMOSPHERE_MAX_SHADOWED_LIGHTS"
@@ -479,10 +479,10 @@ foreach(FORBIDDEN IN ITEMS "CINEMATIC_LENS_FLARE_FX"
 	endif()
 endforeach()
 foreach(SKY_PATH IN ITEMS
-		"${ROOT}/code/render/ral/backends/opengl/ral_opengl_product.c"
-		"${ROOT}/code/render/ral/backends/metal/ral_metal_present.mm"
-		"${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_renderer_module.c"
-		"${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c")
+		"${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_product.c"
+		"${ROOT}/src/engine/render/ral/backends/metal/ral_metal_present.mm"
+		"${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.c"
+		"${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c")
 	file(READ "${SKY_PATH}" SKY_SOURCE)
 	foreach(NEEDLE IN ITEMS "RenderSubmission_BuildSkyEnvironmentRuntimeRequest"
 			"Ral_SkyEnvironmentRuntimeAdvance" "request.skyEnvironment = skyPlan"
@@ -493,7 +493,7 @@ foreach(SKY_PATH IN ITEMS
 		endif()
 	endforeach()
 endforeach()
-file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_module.mm"
+file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_module.mm"
 	METAL_MODULE_SKY_SOURCE)
 string(FIND "${METAL_MODULE_SKY_SOURCE}"
 	"published.atmosphere = published.presentation.atmosphere"
@@ -511,9 +511,9 @@ foreach(FORBIDDEN IN ITEMS "RenderSubmission_BuildSkyEnvironmentRuntimeRequest"
 	endif()
 endforeach()
 foreach(MAP_LIFECYCLE_PATH IN ITEMS
-		"${ROOT}/code/render/ral/backends/opengl/ral_opengl_product.c"
-		"${ROOT}/code/render/ral/backends/metal/ral_metal_present.mm"
-		"${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_renderer_module.c")
+		"${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_product.c"
+		"${ROOT}/src/engine/render/ral/backends/metal/ral_metal_present.mm"
+		"${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.c")
 	file(READ "${MAP_LIFECYCLE_PATH}" MAP_LIFECYCLE_SOURCE)
 	foreach(NEEDLE IN ITEMS "RenderSubmission_WorldLifecycleGeneration"
 			"RAL_SKY_EVENT_MAP_TRANSITION"
@@ -524,8 +524,8 @@ foreach(MAP_LIFECYCLE_PATH IN ITEMS
 		endif()
 	endforeach()
 endforeach()
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VULKAN_SKY_LIFECYCLE)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_init.c" VULKAN_FRONTEND_LIFECYCLE)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VULKAN_SKY_LIFECYCLE)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_init.c" VULKAN_FRONTEND_LIFECYCLE)
 foreach(NEEDLE IN ITEMS "R_FrontendWorldLifecycleGeneration"
 		"RAL_ATMOSPHERE_EVENT_MAP_TRANSITION"
 		"skyWorldLifecycleGeneration"
@@ -544,7 +544,7 @@ foreach(NEEDLE IN ITEMS "RenderSubmission_WorldLifecycleGeneration"
 		message(FATAL_ERROR "Vulkan frontend sky ownership boundary misses: ${NEEDLE}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_shade.c" VULKAN_SHADE)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_shade.c" VULKAN_SHADE)
 foreach(NEEDLE IN ITEMS "vk.probeCurrentProductValid"
 		"TYPE_MULTI_TEXTURE_MUL2_IBL")
 	string(FIND "${VULKAN_SHADE}" "${NEEDLE}" POSITION)
@@ -563,9 +563,9 @@ foreach(CONSTANT_PATTERN IN ITEMS
 	endif()
 endforeach()
 foreach(ANALYTIC_PATH IN ITEMS
-		"${ROOT}/code/render/ral/backends/opengl/ral_opengl_product.c"
-		"${ROOT}/code/render/ral/backends/metal/ral_metal_present.mm"
-		"${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_renderer_module.c")
+		"${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_product.c"
+		"${ROOT}/src/engine/render/ral/backends/metal/ral_metal_present.mm"
+		"${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.c")
 	file(READ "${ANALYTIC_PATH}" ANALYTIC_SOURCE)
 	foreach(NEEDLE IN ITEMS "RenderSubmission_AtmosphereSnapshot"
 		"RenderSubmission_AtmosphereMediaSnapshot"

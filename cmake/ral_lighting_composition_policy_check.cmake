@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Wired Engine contributors
-file(READ "${ROOT}/code/render/ral/core/ral_lighting_composition.h" HEADER)
-file(READ "${ROOT}/code/render/ral/core/ral_lighting_composition.c" CORE)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_lighting_composition.h" HEADER)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_lighting_composition.c" CORE)
 file(READ "${ROOT}/tests/ral_lighting_composition_test.c" TEST)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/lighting_composition.glsl" SHADER)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/gen_frag.tmpl" GENERIC_FRAGMENT)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/lighting_composition.glsl" SHADER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/gen_frag.tmpl" GENERIC_FRAGMENT)
 file(READ "${ROOT}/CMakeLists.txt" BUILD)
 function(req hay needle label)
 	string(FIND "${${hay}}" "${needle}" at)

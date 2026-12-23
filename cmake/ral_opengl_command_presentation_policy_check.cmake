@@ -2,7 +2,7 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-set(backend "${ROOT}/code/render/ral/backends/opengl")
+set(backend "${ROOT}/src/engine/render/ral/backends/opengl")
 set(platform "${ROOT}/src/engine/sdl/sdl_opengl46_ral.c")
 foreach(required
 	"${backend}/ral_opengl_command.c"

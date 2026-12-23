@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 import { createRalWebGpuBrowserHost } from
-  "../code/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
+  "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
 
 const result = document.querySelector("#result"), canvas = document.querySelector("#wired-canvas");
 const publish = (status, detail) => { result.dataset.status = status; result.textContent = `${status}\n${JSON.stringify(detail,null,2)}`; };

@@ -11,7 +11,7 @@
 #include <malloc/malloc.h>
 #endif
 #include "cl_motion_pacing.h"
-#include "../../../code/render/ral/core/ral_hitch.h"
+#include "../render/ral/core/ral_hitch.h"
 #include "cl_console_close_policy.h"
 #include "cl_demo_frame.h"
 #include "cl_info_challenge.h"

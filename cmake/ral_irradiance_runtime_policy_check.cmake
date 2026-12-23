@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Wired Engine contributors
-file(READ "${ROOT}/code/render/ral/core/ral_irradiance_runtime.h" HEADER)
-file(READ "${ROOT}/code/render/ral/core/ral_irradiance_runtime.c" CORE)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_irradiance_runtime.h" HEADER)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_irradiance_runtime.c" CORE)
 file(READ "${ROOT}/tests/ral_irradiance_runtime_test.c" TEST)
 file(READ "${ROOT}/CMakeLists.txt" BUILD)
 function(req hay needle label)

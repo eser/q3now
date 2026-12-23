@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-#include "../code/render/ral/backends/metal/shaders/ui_solid.msl"
+#include "../src/engine/render/ral/backends/metal/shaders/ui_solid.msl"
 
 struct StageCase {
     MaterialStageParams stage;

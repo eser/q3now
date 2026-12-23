@@ -4,8 +4,8 @@
 #import <Metal/Metal.h>
 #include <cmath>
 #include <cstdio>
-#include "../code/render/frontend/render_material_stage_gpu.h"
-#include "../code/render/frontend/render_sky_atlas.h"
+#include "../src/engine/render/frontend/render_material_stage_gpu.h"
+#include "../src/engine/render/frontend/render_sky_atlas.h"
 #include <cstdlib>
 
 // Original decoded fixture pixels enter the same registration-time atlas

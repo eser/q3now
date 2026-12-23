@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.16)
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_resolve.h" H)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_resolve.c" C)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/temporal_resolve.comp" SHADER)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/shaders.manifest.mjs" MANIFEST)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_resolve.h" H)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_resolve.c" C)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/temporal_resolve.comp" SHADER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/shaders.manifest.mjs" MANIFEST)
 file(READ "${ROOT}/tests/vk_temporal_resolve_test.c" TEST)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_history_store.c" STORE)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_history_store.c" STORE)
 file(READ "${ROOT}/tests/vk_temporal_history_store_test.c" STORE_TEST)
 
 function(require_text haystack needle why)
@@ -202,8 +202,8 @@ require_text(C "historyReadIndex ) == 44u"
 require_text(C "qualityFlags ) == 48u"
 	"host ABI must pin the final reflected push member offset")
 
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VKC)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_backend.c" BACKEND)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VKC)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_backend.c" BACKEND)
 require_count(VKC "VK_TemporalResolveInit\\(" 1 "sole H3 Init")
 require_count(VKC "VK_TemporalResolveNeedsIdle\\(" 1 "sole H3 idle query")
 require_count(VKC "VK_TemporalResolveEnsureAfterFence\\(" 1 "sole H3 Ensure")
@@ -345,15 +345,15 @@ require_order(A2B_REPLACE
 	"VK_TemporalResolvedHdrEnsureAfterFence("
 	"resolve child must release before H2 target replacement")
 
-file(GLOB PRODUCT_C "${ROOT}/code/render/ral/backends/vulkan/renderer/*.c")
+file(GLOB PRODUCT_C "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c")
 foreach(path IN LISTS PRODUCT_C)
-	if(path STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_resolve.c"
-			OR path STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_resolve_authority.c"
-			OR path STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c")
+	if(path STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_resolve.c"
+			OR path STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_resolve_authority.c"
+			OR path STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c")
 		continue()
 	endif()
 	file(READ "${path}" body)
-	if(NOT path STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_backend.c")
+	if(NOT path STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_backend.c")
 		foreach(wrapper IN ITEMS
 			"vk_temporal_resolve_prepare_authority"
 			"vk_temporal_resolve_record_or_copy")
@@ -377,9 +377,9 @@ foreach(path IN LISTS PRODUCT_C)
 	endforeach()
 endforeach()
 
-file(GLOB PRODUCT_H "${ROOT}/code/render/ral/backends/vulkan/renderer/*.h")
+file(GLOB PRODUCT_H "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.h")
 foreach(path IN LISTS PRODUCT_H)
-	if(path STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.h")
+	if(path STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.h")
 		continue()
 	endif()
 	file(READ "${path}" body)

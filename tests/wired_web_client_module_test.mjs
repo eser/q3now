@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { createWiredWebClient } from "../code/web/wired_web_client_module.mjs";
 import { RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION } from
-  "../code/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
+  "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
 
 const memory = new WebAssembly.Memory({ initial: 2 });
 const canvas = { width: 0, height: 0, style: {}, getContext() { return null; } };

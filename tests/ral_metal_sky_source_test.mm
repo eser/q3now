@@ -6,7 +6,7 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "../code/render/ral/core/ral_sky_radiance.h"
+#include "../src/engine/render/ral/core/ral_sky_radiance.h"
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "FAIL %d: %s\n", __LINE__, #x); return 1; } } while (0)
 

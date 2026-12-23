@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-#include "../code/render/ral/backends/metal/ral_metal_atmosphere.h"
-#include "../code/render/ral/backends/metal/ral_metal_present.h"
-#include "../code/render/frontend/render_submission_material.h"
-#include "../code/render/frontend/render_atmosphere_gpu.h"
+#include "../src/engine/render/ral/backends/metal/ral_metal_atmosphere.h"
+#include "../src/engine/render/ral/backends/metal/ral_metal_present.h"
+#include "../src/engine/render/frontend/render_submission_material.h"
+#include "../src/engine/render/frontend/render_atmosphere_gpu.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

@@ -4,7 +4,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs" DRIVER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs" DRIVER)
 file(READ "${ROOT}/code/tools/shader_xlate/main.cpp" TRANSLATOR)
 file(READ "${ROOT}/code/tools/shader_xlate/build_pinned_naga.sh" NAGA_BUILDER)
 file(READ "${ROOT}/code/tools/shader_xlate/patches/naga-30.0.0-wired-portable-v1.patch" NAGA_PATCH)

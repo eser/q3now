@@ -3,7 +3,7 @@
 
 #include <stdio.h>
 
-#include "../code/render/frontend/wired_fog_runtime_policy.h"
+#include "../src/engine/render/frontend/wired_fog_runtime_policy.h"
 
 static int failures;
 

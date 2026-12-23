@@ -2,16 +2,16 @@ if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
 
-set(HEADER "${ROOT}/code/render/frontend/render_submission_lighting.h")
-set(SOURCE "${ROOT}/code/render/frontend/render_submission_lighting.c")
-set(MATERIAL_SCRIPT_HEADER "${ROOT}/code/render/frontend/render_material_script.h")
-set(MATERIAL_SCRIPT_SOURCE "${ROOT}/code/render/frontend/render_material_script.c")
-set(MATERIAL_SCRIPT_LIGHTING "${ROOT}/code/render/frontend/render_material_script_lighting.c")
-set(LIGHTING_SIDECAR_HEADER "${ROOT}/code/render/frontend/render_lighting_sidecar.h")
-set(LIGHTING_SIDECAR_SOURCE "${ROOT}/code/render/frontend/render_lighting_sidecar.c")
-file(READ "${ROOT}/code/render/frontend/render_submission_model.h" MODEL_HEADER_TEXT)
-file(READ "${ROOT}/code/render/frontend/render_submission.c" SUBMISSION_TEXT)
-file(READ "${ROOT}/code/render/frontend/render_submission_material.h" MATERIAL_HEADER_TEXT)
+set(HEADER "${ROOT}/src/engine/render/frontend/render_submission_lighting.h")
+set(SOURCE "${ROOT}/src/engine/render/frontend/render_submission_lighting.c")
+set(MATERIAL_SCRIPT_HEADER "${ROOT}/src/engine/render/frontend/render_material_script.h")
+set(MATERIAL_SCRIPT_SOURCE "${ROOT}/src/engine/render/frontend/render_material_script.c")
+set(MATERIAL_SCRIPT_LIGHTING "${ROOT}/src/engine/render/frontend/render_material_script_lighting.c")
+set(LIGHTING_SIDECAR_HEADER "${ROOT}/src/engine/render/frontend/render_lighting_sidecar.h")
+set(LIGHTING_SIDECAR_SOURCE "${ROOT}/src/engine/render/frontend/render_lighting_sidecar.c")
+file(READ "${ROOT}/src/engine/render/frontend/render_submission_model.h" MODEL_HEADER_TEXT)
+file(READ "${ROOT}/src/engine/render/frontend/render_submission.c" SUBMISSION_TEXT)
+file(READ "${ROOT}/src/engine/render/frontend/render_submission_material.h" MATERIAL_HEADER_TEXT)
 foreach(FILE IN ITEMS "${HEADER}" "${SOURCE}" "${MATERIAL_SCRIPT_HEADER}"
 	"${MATERIAL_SCRIPT_SOURCE}" "${MATERIAL_SCRIPT_LIGHTING}"
 	"${LIGHTING_SIDECAR_HEADER}" "${LIGHTING_SIDECAR_SOURCE}")
@@ -60,10 +60,10 @@ foreach(TOKEN IN ITEMS "RenderMaterialScript_ApplyLighting"
 	endif()
 endforeach()
 foreach(BACKEND IN ITEMS
-	"${ROOT}/code/render/ral/backends/vulkan/renderer/vk_init.c"
-	"${ROOT}/code/render/ral/backends/opengl/ral_opengl_module.c"
-	"${ROOT}/code/render/ral/backends/metal/ral_metal_module.mm"
-	"${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_renderer_module.c")
+	"${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_init.c"
+	"${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_module.c"
+	"${ROOT}/src/engine/render/ral/backends/metal/ral_metal_module.mm"
+	"${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.c")
 	file(READ "${BACKEND}" BACKEND_TEXT)
 	string(FIND "${BACKEND_TEXT}" "RenderMaterialScript_ApplyLighting" FOUND)
 	if(FOUND EQUAL -1)
@@ -78,10 +78,10 @@ foreach(BACKEND IN ITEMS
 		message(FATAL_ERROR "backend world load lost irradiance sidecar ingestion: ${BACKEND}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_init.c" VULKAN_MODULE_TEXT)
-file(READ "${ROOT}/code/render/ral/backends/opengl/ral_opengl_module.c" OPENGL_MODULE_TEXT)
-file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_module.mm" METAL_MODULE_TEXT)
-file(READ "${ROOT}/code/render/ral/backends/webgpu/ral_webgpu_renderer_module.c" WEBGPU_MODULE_TEXT)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_init.c" VULKAN_MODULE_TEXT)
+file(READ "${ROOT}/src/engine/render/ral/backends/opengl/ral_opengl_module.c" OPENGL_MODULE_TEXT)
+file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_module.mm" METAL_MODULE_TEXT)
+file(READ "${ROOT}/src/engine/render/ral/backends/webgpu/ral_webgpu_renderer_module.c" WEBGPU_MODULE_TEXT)
 foreach(TOKEN IN ITEMS "RalVulkan_LightingUpload" "RalVulkan_LightingDestroy")
 	string(FIND "${VULKAN_MODULE_TEXT}" "${TOKEN}" FOUND)
 	if(FOUND EQUAL -1)
@@ -121,8 +121,8 @@ foreach(TOKEN IN ITEMS "localIrradiance" "lightingComposition"
 		message(FATAL_ERROR "lighting entity submission contract missing ${TOKEN}")
 	endif()
 endforeach()
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_scene.c" VULKAN_SCENE_TEXT)
-file(READ "${ROOT}/code/render/renderer/tr_shade_calc.c" VULKAN_SHADE_TEXT)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_scene.c" VULKAN_SCENE_TEXT)
+file(READ "${ROOT}/src/engine/render/renderer/tr_shade_calc.c" VULKAN_SHADE_TEXT)
 foreach(TOKEN IN ITEMS "RE_SetRefEntityLocalIrradiance" "localShQ16"
 	"hasLocalIrradiance" "coefficientHash" "r_showIrradianceProbes"
 	"FrontendDrawIrradianceDebug" "Ral_IrradianceDebugBuild"

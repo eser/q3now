@@ -4,7 +4,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_shader_catalog.mjs" CONSUMER)
+file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_shader_catalog.mjs" CONSUMER)
 file(READ "${ROOT}/tests/ral_metal_shader_catalog_test.mjs" HOST)
 
 function(require_text HAYSTACK NEEDLE LABEL)

@@ -110,7 +110,7 @@
 #define FEAT_COLOR_GRADING                0   // color tint, saturation, contrast
 #define FEAT_SUNRAYS                      1   // screen-space crepuscular rays (depth-based sky detection)
 #define FEAT_ADVANCED_WATER               0   // screen-space refraction + Fresnel + ripple noise for water
-#define FEAT_SHADOW_MAPPING               1   // directional-sun shadow map (single map; CSM cascades land later). Renderer-DLL-only flag — no ABI impact (not referenced outside code/render/ral/backends/vulkan/renderer/).
+#define FEAT_SHADOW_MAPPING               1   // directional-sun shadow map (single map; CSM cascades land later). Renderer-DLL-only flag — no ABI impact (not referenced outside src/engine/render/ral/backends/vulkan/renderer/).
 #define FEAT_PBR                          1   // physically based rendering (GGX/Schlick/Smith BRDF)
 #define FEAT_FORCE_ENTITY_VERTEX_ALPHA    0   // per-entity alpha override + dynamic pipeline swap
 

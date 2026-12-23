@@ -6,7 +6,7 @@
 // filtering), so the expected values are hand-computable.
 
 #include "tr_temporal_resolve_oracle.h"
-#include "../code/render/ral/core/ral_taa_resolve.h"
+#include "../src/engine/render/ral/core/ral_taa_resolve.h"
 #include <stddef.h>
 
 #include <math.h>

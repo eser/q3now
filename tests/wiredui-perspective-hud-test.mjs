@@ -14,11 +14,11 @@ const header = read("src/engine/client/wired/ui/cl_wired_ui.h");
 const parser = read("src/engine/client/wired/ui/cl_wired_parse.c");
 const clay = read("src/engine/client/wired/ui/cl_wired_clay.c");
 const ui = read("src/engine/client/wired/ui/cl_wired_ui.c");
-const publicAbi = read("code/render/frontend/tr_public.h");
-const submission = read("code/render/frontend/render_submission.c");
-const submissionUi = read("code/render/frontend/render_submission_ui.c");
-const metalPresent = read("code/render/ral/backends/metal/ral_metal_present.mm");
-const vulkanBackend = read("code/render/ral/backends/vulkan/renderer/vk_backend.c");
+const publicAbi = read("src/engine/render/frontend/tr_public.h");
+const submission = read("src/engine/render/frontend/render_submission.c");
+const submissionUi = read("src/engine/render/frontend/render_submission_ui.c");
+const metalPresent = read("src/engine/render/ral/backends/metal/ral_metal_present.mm");
+const vulkanBackend = read("src/engine/render/ral/backends/vulkan/renderer/vk_backend.c");
 
 assert.match(header, /float\s+perspective\s*;/, "item contract lacks perspective");
 assert.match(parser, /WP_F\(\s*"perspective"[^\n]*perspective/, "parser lacks perspective keyword");

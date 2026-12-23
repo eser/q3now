@@ -3,9 +3,9 @@
 
 // Compile the actual production consumers, not a test copy of their mapping.
 #if WIRED_SKY_CUBE_PORTABLE
-#include "../code/render/ral/backends/vulkan/renderer/shaders/portable/ral_opengl_product_frag_spv.msl"
+#include "../src/engine/render/ral/backends/vulkan/renderer/shaders/portable/ral_opengl_product_frag_spv.msl"
 #else
-#include "../code/render/ral/backends/metal/shaders/ui_solid.msl"
+#include "../src/engine/render/ral/backends/metal/shaders/ui_solid.msl"
 #endif
 
 kernel void wired_sky_cube_probe(texture2d_array<float> sky [[texture(0)]],

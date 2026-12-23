@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2026 Wired Engine contributors
 
-file(READ "${ROOT}/code/render/ral/core/ral_lighting_artifact.h" HEADER)
-file(READ "${ROOT}/code/render/ral/core/ral_lighting_artifact.c" CORE)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_lighting_artifact.h" HEADER)
+file(READ "${ROOT}/src/engine/render/ral/core/ral_lighting_artifact.c" CORE)
 file(READ "${ROOT}/tests/ral_lighting_artifact_test.c" TEST)
 file(READ "${ROOT}/CMakeLists.txt" BUILD)
 function(req hay needle label)
@@ -20,7 +20,7 @@ req(CORE "ExpectedPayloadBytes" "encoding-specific semantic size")
 req(TEST "!memcmp( a, b" "byte determinism")
 req(TEST "a[size - 1u] ^= 1u" "corruption rejection")
 req(BUILD "ADD_EXECUTABLE(ral_lighting_artifact_test" "host contract target")
-req(BUILD "code/render/ral/core/ral_lighting_artifact.c" "product library ownership")
+req(BUILD "src/engine/render/ral/core/ral_lighting_artifact.c" "product library ownership")
 if(HEADER MATCHES "Vk[A-Z]|MTL[A-Z]|WGPU[A-Z]|GLuint|GLenum")
 	message(FATAL_ERROR "ral lighting artifact policy: native backend type leaked")
 endif()

@@ -2,10 +2,10 @@ cmake_minimum_required(VERSION 3.16)
 if(NOT DEFINED ROOT)
   message(FATAL_ERROR "ROOT required")
 endif()
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" VKC)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.h" VKH)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_factory.c" FACTORY)
-file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_factory.h" HEADER)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" VKC)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.h" VKH)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_factory.c" FACTORY)
+file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_factory.h" HEADER)
 file(READ "${ROOT}/CMakeLists.txt" CMAKE_TEXT)
 foreach(needle
 	"ralPipelineLayout_t *(*create)( ralBackend_t *,"
@@ -119,21 +119,21 @@ foreach(forbidden "Cvar" "Ral_Cmd" "BeginRendering" "vkCmd" "R_TemporalMotionPay
     message(FATAL_ERROR "definition-only factory gained runtime authority: ${forbidden}")
   endif()
 endforeach()
-file(GLOB PRODUCT_TUS "${ROOT}/code/render/ral/backends/vulkan/renderer/*.c")
+file(GLOB PRODUCT_TUS "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/*.c")
 foreach(tu IN LISTS PRODUCT_TUS)
-  if(tu STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_factory.c" OR
-     tu STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c")
+  if(tu STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_pipeline_factory.c" OR
+     tu STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c")
     continue()
   endif()
   file(READ "${tu}" text)
-  if(tu STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_generic_pipeline_table.c")
+  if(tu STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_generic_pipeline_table.c")
     if(NOT text MATCHES "VK_TemporalGenericPipelineFactoryEnsure" OR
        text MATCHES "VK_TemporalPipelineFactoryEnsure|VK_TemporalIqmPipelineFactoryEnsure|vk_ral_create_pipeline_from_gpinfo_exact_spirv")
       message(FATAL_ERROR "A2c2b table may own only the split generic exact3 factory")
     endif()
     continue()
   endif()
-  if(tu STREQUAL "${ROOT}/code/render/ral/backends/vulkan/renderer/vk_temporal_motion_materialization.c")
+  if(tu STREQUAL "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk_temporal_motion_materialization.c")
     if(NOT text MATCHES "VK_TemporalPipelineLayoutEnsure" OR
        text MATCHES "VK_TemporalPipelineFactoryEnsure|VK_TemporalGenericPipelineFactoryEnsure|VK_TemporalIqmPipelineFactoryEnsure|vk_ral_create_pipeline_from_gpinfo_exact_spirv")
       message(FATAL_ERROR "A2b may materialize only the pipeline layout owner")
@@ -156,7 +156,7 @@ foreach(token VK_TemporalPipelineLayoutEnsure VK_TemporalPipelineFactoryEnsure
 endforeach()
 if(NOT CMAKE_TEXT MATCHES "vk_temporal_pipeline_factory_test" OR
    NOT CMAKE_TEXT MATCHES "vk_temporal_pipeline_factory.c" OR
-   NOT CMAKE_TEXT MATCHES "AUX_SOURCE_DIRECTORY\\(code/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS\\)")
+   NOT CMAKE_TEXT MATCHES "AUX_SOURCE_DIRECTORY\\(src/engine/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS\\)")
   message(FATAL_ERROR "factory product/test ownership missing")
 endif()
 message(STATUS "vk temporal pipeline factory source policy: PASS")

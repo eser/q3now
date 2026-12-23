@@ -4,7 +4,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(BACKEND "${ROOT}/code/render/ral/backends/webgpu")
+set(BACKEND "${ROOT}/src/engine/render/ral/backends/webgpu")
 foreach(FILE IN ITEMS ral_webgpu_resource.h ral_webgpu_resource.c)
 	if(NOT EXISTS "${BACKEND}/${FILE}")
 		message(FATAL_ERROR "missing canonical WebGPU resource file: ${FILE}")
@@ -43,8 +43,8 @@ foreach(NEEDLE IN ITEMS "ralWebGpuTextureUsage_t"
 	endif()
 endforeach()
 file(GLOB_RECURSE PORTABLE_SOURCES
-	"${ROOT}/code/render/frontend/*.[ch]"
-	"${ROOT}/code/render/ral/core/*.[ch]")
+	"${ROOT}/src/engine/render/frontend/*.[ch]"
+	"${ROOT}/src/engine/render/ral/core/*.[ch]")
 foreach(FILE IN LISTS PORTABLE_SOURCES)
 	file(READ "${FILE}" TEXT)
 	if(TEXT MATCHES "#[ \t]*include[ \t]*[<\"][^>\"]*(webgpu|wgpu)")

@@ -3,8 +3,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #define WIRED_MATERIAL_GLSL 1
-#include "../code/render/frontend/render_material_noise.h"
-#include "../code/render/ral/core/ral_material_stage.glsl"
+#include "../src/engine/render/frontend/render_material_noise.h"
+#include "../src/engine/render/ral/core/ral_material_stage.glsl"
 
 struct StageCase {
     MaterialStageParams stage;

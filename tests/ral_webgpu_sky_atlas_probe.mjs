@@ -9,7 +9,7 @@ export async function verifySkyAtlas(runtime) {
   const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
   host.configureCanvas(g,{cssWidth:1280,cssHeight:720,dpr:1});
   try {
-    const response=await fetch('../code/render/ral/backends/vulkan/renderer/shaders/portable/ral_sky_material_frag_spv.wgsl');
+    const response=await fetch('../src/engine/render/ral/backends/vulkan/renderer/shaders/portable/ral_sky_material_frag_spv.wgsl');
     check(response.ok,'canonical sky WGSL missing');
     const fragment=keep(host.createShaderModule(g,{code:await response.text()}));
     const vertexShader=keep(host.createShaderModule(g,{code:`

@@ -27,5 +27,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("textures", "lights"))
     args = parser.parse_args()
-    shader = Path(__file__).resolve().parents[1] / "code/render/ral/backends/metal/shaders/ui_solid.msl"
+    shader = Path(__file__).resolve().parents[1] / "src/engine/render/ral/backends/metal/shaders/ui_solid.msl"
     print(control(shader.read_text(), args.mode))

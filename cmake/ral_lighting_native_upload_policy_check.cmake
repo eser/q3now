@@ -17,8 +17,8 @@ foreach(BACKEND IN ITEMS vulkan metal opengl webgpu)
 	if(BACKEND STREQUAL "metal")
 		set(EXT "mm")
 	endif()
-	set(HEADER "${ROOT}/code/render/ral/backends/${BACKEND}/${STEM}.h")
-	set(SOURCE "${ROOT}/code/render/ral/backends/${BACKEND}/${STEM}.${EXT}")
+	set(HEADER "${ROOT}/src/engine/render/ral/backends/${BACKEND}/${STEM}.h")
+	set(SOURCE "${ROOT}/src/engine/render/ral/backends/${BACKEND}/${STEM}.${EXT}")
 	if(NOT EXISTS "${HEADER}" OR NOT EXISTS "${SOURCE}")
 		message(FATAL_ERROR "missing ${BACKEND} lighting uploader")
 	endif()
@@ -31,8 +31,8 @@ foreach(BACKEND IN ITEMS vulkan metal opengl webgpu)
 endforeach()
 
 file(GLOB FRONTEND_CORE
-	"${ROOT}/code/render/frontend/*.c" "${ROOT}/code/render/frontend/*.h"
-	"${ROOT}/code/render/ral/core/*.c" "${ROOT}/code/render/ral/core/*.h")
+	"${ROOT}/src/engine/render/frontend/*.c" "${ROOT}/src/engine/render/frontend/*.h"
+	"${ROOT}/src/engine/render/ral/core/*.c" "${ROOT}/src/engine/render/ral/core/*.h")
 foreach(FILE IN LISTS FRONTEND_CORE)
 	file(READ "${FILE}" TEXT)
 	foreach(NATIVE_HEADER IN ITEMS

@@ -3,9 +3,9 @@
 
 import assert from "node:assert/strict";
 import { createRalWebGpuBrowserModule, recreateRalWebGpuBrowserModule,
-  RAL_WEBGPU_BROWSER_DEFAULT_MODE } from "../code/render/ral/backends/webgpu/ral_webgpu_browser_module.mjs";
+  RAL_WEBGPU_BROWSER_DEFAULT_MODE } from "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_module.mjs";
 import { RAL_WEBGPU_BROWSER_ABI_SCHEMA_VERSION as ABI }
-  from "../code/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
+  from "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_dispatch.mjs";
 
 const memory = new WebAssembly.Memory({ initial: 2 });
 const canvas = { width:0, height:0, style:{}, getContext(){ return null; } };

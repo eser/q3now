@@ -3,12 +3,12 @@
 // Real browser-host GPU prerequisite test. This is not the renderer Product
 // integration: no native GPU device access or alternate exposure shader here.
 import {createRalWebGpuBrowserHost} from
-  "../code/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
+  "../src/engine/render/ral/backends/webgpu/ral_webgpu_browser_host.mjs";
 const canvas=document.querySelector("#wired-canvas"), result=document.querySelector("#result");
 const host=createRalWebGpuBrowserHost({gpu:navigator.gpu,canvas}), gen=1;
 const publish=(status,data)=>{result.dataset.status=status;result.textContent=status+"\n"+JSON.stringify(data,null,2);};
 const check=(condition,message)=>{if(!condition)throw new Error(message);};
-const shaderRoot="../code/render/ral/backends/vulkan/renderer/shaders/portable/";
+const shaderRoot="../src/engine/render/ral/backends/vulkan/renderer/shaders/portable/";
 async function shader(name){
   const response=await fetch(shaderRoot+name+".wgsl");
   check(response.ok,"missing canonical shader: "+name);
