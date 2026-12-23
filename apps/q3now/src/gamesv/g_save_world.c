@@ -19,6 +19,7 @@
 // reached -> gameplay unchanged.
 
 #include "g_local.h"
+#include "g_blackboard.h"
 #include "g_behavior.h"    // behaviorState_t (AI-pool slot type)
 #include "g_save.h"
 #include "g_save_serialize.h"
@@ -415,6 +416,7 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	// re-derived, not saved), then trap_LinkEntity to rebuild the transient r.
 	for ( i = 0; i < numLoadedEnts; i++ ) {
 		gentity_t *ent = &g_entities[loadedEnts[i]];
+		wired_renew_identity( loadedEnts[i] );
 		if ( ent->inuse && ( !campaign || ent->r.linked ) ) {
 			ent->r.linked = qfalse;
 			trap_LinkEntity( ent );
@@ -428,6 +430,13 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 		gentity_t *ent = &g_entities[behav[i].idx];
 		if ( ent->inuse ) {
 			if ( !Behavior_LoadSlot( ent, behav[i].slot, slotSz ) ) return 0;
+			// A full world restore replaces every lifetime. Rebind only samples
+			// validated on save, after all entities have their new identities.
+			behaviorState_t *bs = ent->behaviorState;
+			wired_observation_t *fact = &bs->observation;
+			if ( wired_observation_target( fact ) == bs->enemy )
+				wired_observe( fact, bs->enemy, wired_observation_source( fact ),
+				               fact->origin, fact->observedAt );
 		}
 	}
 #endif

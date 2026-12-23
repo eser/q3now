@@ -131,9 +131,10 @@ static void wired_test_agent_orders(void) {
 	                       "origin", "80 554 24.125");
 	CHECK(dog);
 	gentity_t *target = &g_entities[AUTOPILOT];
-	wired_attack_target(target, 420);
+	wired_attack_target(target, 220);
 	behaviorState_t *state = dog->behaviorState;
 	state->enemy = AUTOPILOT;
+	state->bbInt[BB_Q1_ATTACK_READY] = level.time + 1000;
 	state->state = BSTATE_BATTLE;
 	level.time += 100;
 	G_RunBehavior(dog);
@@ -142,12 +143,12 @@ static void wired_test_agent_orders(void) {
 	level.time += 25;
 	G_RunBehavior(dog);
 	CHECK(!state->action.kind && !dog->navFollower);
-	wired_attack_target(target, 340);
+	wired_attack_target(target, 200);
 	state->scripted = qfalse;
 	level.time += 100;
 	G_RunBehavior(dog);
 	CHECK(state->action.kind == WIRED_ACTION_MOVE && dog->navFollower);
-	CHECK(dog->navGoal[0] == 340);
+	CHECK(dog->navGoal[0] == 200);
 	dog->squad = target->squad = 12;
 	level.time += 25;
 	G_RunBehavior(dog);

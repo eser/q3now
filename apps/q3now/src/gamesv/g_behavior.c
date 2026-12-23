@@ -164,6 +164,8 @@ int Behavior_SaveSlot( gentity_t *ent, void *out, size_t slotBytes )
 		return 0;   // no slot to save (or a size-mismatch guard)
 	}
 	behaviorState_t saved = *ent->behaviorState;
+	if ( !wired_confidence( &saved.observation, saved.enemy, level.time ) )
+		saved.observation = (wired_observation_t){0};
 	if ( saved.action.kind ) saved.action.kind |= WIRED_ACTION_VERSION;
 	memcpy( out, &saved, sizeof(saved) );
 	return 1;
@@ -184,6 +186,9 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 	}
 	memcpy( bs, in, sizeof( behaviorState_t ) );
 	bs->active = qtrue;
+	// Old saves stored a hearing timestamp here, with no verifiable source.
+	if ( !wired_observation_source( &bs->observation ) )
+		bs->observation = (wired_observation_t){0};
 	bs->luaDecide = qfalse;
 	if ( ent->aiThink && ent->s.modelindex2 > 0 && ent->s.modelindex2 < MAX_MODELS ) {
 		char tag[MAX_QPATH];
@@ -236,20 +241,12 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
                                        * (LOWHEALTH < this < HEALTH_FULL)        */
 
 /* ── awareness axis tunables ── */
-#define BEHAVIOR_HEAR_RANGE    700.0f /* sense enemy noise within this, no LOS   */
-#define BEHAVIOR_HEAR_GRACE    3000   /* ms a heard noise stays "recent"         */
 #define BEHAVIOR_QUERY_ARRIVE  64.0f  /* investigate goal reached within this    */
-#define BEHAVIOR_QUERY_GIVEUP  5000   /* ms investigating nothing before relax   */
 #define BEHAVIOR_ALERT_GIVEUP  10000  /* ms searching (alert) before relax       */
 #define BEHAVIOR_WANDER_RADIUS 48.0f  /* patrol wander goal reached within this  */
 #define BEHAVIOR_FLEE_DIST     600.0f /* how far to run in a no-cover flee        */
 
 #define Q1_SPAWNFLAG_NEARSIGHTED 8192
-/* bbInt[2] — level.time the enemy was last actually seen (sight hysteresis). */
-#define BB_LAST_SEEN   2
-/* bbInt[3] — level.time the enemy was last heard (hearing recency). */
-#define BB_LAST_HEARD  3
-
 /* g_skill=3 is exact authored identity.  Easier/harder levels change a small
  * native attribute band, not the number of behavior ticks per server frame:
  * perception, reaction cadence and attack cadence/damage.  The value is
@@ -276,12 +273,6 @@ static int Behavior_MeleeDamage( const behaviorState_t *bs )
 {
 	static const int value[5] = { 10, 12, BEHAVIOR_MELEE_DAMAGE, 18, 20 };
 	return value[Behavior_SkillIndex( bs )];
-}
-
-static float Behavior_HearRange( const behaviorState_t *bs )
-{
-	static const float scale[5] = { 0.75f, 0.875f, 1.0f, 1.125f, 1.25f };
-	return BEHAVIOR_HEAR_RANGE * scale[Behavior_SkillIndex( bs )];
 }
 
 /*
@@ -319,7 +310,8 @@ static qboolean Behavior_CanSeeEnemy( gentity_t *ent, gentity_t *enemy )
 {
 	vec3_t eye;
 
-	if ( !enemy ) return qfalse;
+	if ( !enemy || (enemy->flags & (FL_CLOAK | FL_NOTARGET)) ||
+	     (enemy->client && enemy->client->ps.powerups[PW_INVIS] > level.time) ) return qfalse;
 
 	VectorCopy( ent->r.currentOrigin, eye );
 	eye[2] += ( ent->flags & FL_Q1MONSTER ) ? 25.0f : BEHAVIOR_EYE_HEIGHT;
@@ -388,7 +380,11 @@ void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker )
 {
 	if ( !( ent->flags & FL_Q1MONSTER ) || ( ent->flags & FL_Q1_FIXED ) ||
 	     !ent->aiThink || ent->behaviorState->scripted || Behavior_EnemyEnt( ent->behaviorState ) ) return;
-	if ( Behavior_Q1Player( ent, attacker ) ) Behavior_Q1Wake( ent, attacker );
+	if ( Behavior_Q1Player( ent, attacker ) ) {
+		Behavior_Q1Wake( ent, attacker );
+		wired_observe( &ent->behaviorState->observation, attacker->s.number, WI_OBS_DAMAGE,
+		               ent->r.currentOrigin, level.time );
+	}
 }
 
 static gentity_t *Behavior_Q1FindPlayer( gentity_t *ent )
@@ -400,7 +396,12 @@ static gentity_t *Behavior_Q1FindPlayer( gentity_t *ent )
 		if ( source != ent && source->aiThink && source->behaviorState &&
 		     ( !source->squad || !ent->squad || G_SameSquad( source, ent ) ) ) {
 			gentity_t *player = Behavior_EnemyEnt( source->behaviorState );
-			if ( Behavior_Q1Player( ent, player ) && Behavior_Q1Visible( ent, source ) ) return player;
+			if ( Behavior_Q1Player( ent, player ) && Behavior_Q1Visible( ent, source ) &&
+			     wired_confidence( &source->behaviorState->observation, player->s.number, level.time ) ) {
+				wired_observe( &ent->behaviorState->observation, player->s.number, WI_OBS_ALERT,
+				               source->r.currentOrigin, level.time );
+				return player;
+			}
 		}
 	}
 	for ( int i = 0; i < level.maxclients; i++ ) {
@@ -410,26 +411,6 @@ static gentity_t *Behavior_Q1FindPlayer( gentity_t *ent )
 		if ( Behavior_Q1Visible( ent, player ) ) return player;
 	}
 	return NULL;
-}
-
-/*
-=================
-Behavior_CanHearEnemy — throttled hearing test (the QUERY sense)
-
-A minimal native-C hearing primitive: the monster senses an enemy within
-BEHAVIOR_HEAR_RANGE even without line of sight (footsteps/noise carrying around
-geometry). Distance-only — one cheap length test on the throttled decide tick,
-never per-frame. Parallel to the bot sound-event queue (which is hard
-client-slot-keyed and unusable by a non-client monster), so the bot path is
-untouched. This is what lets a RELAXED monster escalate to QUERY on a noise
-before it ever gets a clean line of sight.
-=================
-*/
-static qboolean Behavior_CanHearEnemy( gentity_t *ent, behaviorState_t *bs,
-		gentity_t *enemy )
-{
-	if ( !enemy ) return qfalse;
-	return Distance( ent->r.currentOrigin, enemy->r.currentOrigin ) <= Behavior_HearRange( bs );
 }
 
 /*
@@ -530,44 +511,6 @@ static void Behavior_FaceEnemy( gentity_t *ent, gentity_t *enemy )
 	VectorCopy( ang, ent->s.apos.trBase );
 	ent->s.angles[YAW] = ang[YAW];
 	if ( ent->flags & FL_Q1MONSTER ) ent->r.currentAngles[YAW] = ang[YAW];
-}
-
-/*
-=================
-Behavior_HuntGoal — the position a Hunt should walk to
-
-The last-known-enemy-pos when we have one, else the enemy's live origin (a
-monster that was assigned an enemy it has not yet cleanly seen still knows
-roughly where it is). Guards against hunting toward an unseeded (0,0,0) goal.
-=================
-*/
-static void Behavior_HuntGoal( behaviorState_t *bs, gentity_t *enemy, vec3_t out )
-{
-	if ( bs->bbInt[BB_LAST_SEEN] != 0 ||
-	     bs->bbFloat[BB_LKP_X] != 0.0f ||
-	     bs->bbFloat[BB_LKP_Y] != 0.0f ||
-	     bs->bbFloat[BB_LKP_Z] != 0.0f ) {
-		out[0] = bs->bbFloat[BB_LKP_X];
-		out[1] = bs->bbFloat[BB_LKP_Y];
-		out[2] = bs->bbFloat[BB_LKP_Z];
-		return;
-	}
-	VectorCopy( enemy->r.currentOrigin, out );
-}
-
-/*
-=================
-Behavior_SensePoint — the last-sensed enemy position (Query/Alert investigate)
-
-The blackboard LKP is seeded on both sight and hearing, so it doubles as the
-"where I last sensed the threat" point that Query walks toward.
-=================
-*/
-static void Behavior_SensePoint( behaviorState_t *bs, vec3_t out )
-{
-	out[0] = bs->bbFloat[BB_LKP_X];
-	out[1] = bs->bbFloat[BB_LKP_Y];
-	out[2] = bs->bbFloat[BB_LKP_Z];
 }
 
 /*
@@ -779,9 +722,9 @@ static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *e
 	case BSTATE_BATTLE:
 		/* close to melee via nav when out of range, else stand (the per-frame
 		 * act path swings). Mirrors the C Battle maintenance. */
-		if ( enemy && Distance( ent->r.currentOrigin, enemy->r.currentOrigin ) > BEHAVIOR_BATTLE_RANGE ) {
+		if ( enemy && Distance( ent->r.currentOrigin, bs->observation.origin ) > BEHAVIOR_BATTLE_RANGE ) {
 			if ( !ent->navFollower ) {
-				Behavior_DriveToGoal( ent, enemy->r.currentOrigin );
+				Behavior_DriveToGoal( ent, bs->observation.origin );
 			}
 		} else {
 			Behavior_StopNav( ent );
@@ -793,7 +736,7 @@ static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *e
 		 * Alert is Hunt's more-aware sibling (same drive; the decision layer
 		 * gives up faster from Alert). */
 		if ( !ent->navFollower ) {
-			Behavior_HuntGoal( bs, enemy, goal );
+			VectorCopy( bs->observation.origin, goal );
 			Behavior_DriveToGoal( ent, goal );
 		}
 		break;
@@ -801,7 +744,7 @@ static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *e
 		/* investigate the last-sensed point: walk toward where the noise/glimpse
 		 * came from. (re)issue the goal if not already moving. */
 		if ( !ent->navFollower ) {
-			Behavior_SensePoint( bs, goal );
+			VectorCopy( bs->observation.origin, goal );
 			Behavior_DriveToGoal( ent, goal );
 		}
 		break;
@@ -819,7 +762,7 @@ static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *e
 		 * actually reaches cover */
 		Behavior_CoverRegen( ent );
 		if ( entering && enemy ) {
-			VectorSubtract( ent->r.currentOrigin, enemy->r.currentOrigin, dir );
+			VectorSubtract( ent->r.currentOrigin, bs->observation.origin, dir );
 			dir[2] = 0.0f;
 			if ( VectorNormalize( dir ) < 0.001f ) { dir[0] = 1.0f; }
 			VectorMA( ent->r.currentOrigin, BEHAVIOR_COVER_DIST, dir, goal );
@@ -830,7 +773,7 @@ static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *e
 		/* no-cover panic: run directly away from the enemy (no regen, no hold —
 		 * TakeCover is the recover-in-place variant; Flee just keeps running) */
 		if ( entering && enemy ) {
-			VectorSubtract( ent->r.currentOrigin, enemy->r.currentOrigin, dir );
+			VectorSubtract( ent->r.currentOrigin, bs->observation.origin, dir );
 			dir[2] = 0.0f;
 			if ( VectorNormalize( dir ) < 0.001f ) { dir[0] = 1.0f; }
 			VectorMA( ent->r.currentOrigin, BEHAVIOR_FLEE_DIST, dir, goal );
@@ -870,7 +813,7 @@ static qboolean Behavior_LuaDecide( gentity_t *ent, behaviorState_t *bs,
 	ctx.armor        = 0;
 	ctx.enemyVisible = canSee ? 1 : 0;
 	ctx.enemyDist    = dist;
-	ctx.enemyHealth  = enemy ? enemy->health : 0;
+	ctx.enemyHealth  = canSee && enemy ? enemy->health : 0;
 	ctx.underFire    = 0;
 	ctx.timeLeft     = 0;
 	/* Awareness inputs — heard/sensed without sight, and the distance. Lets the
@@ -905,8 +848,7 @@ Pure C. Runs at most once per BEHAVIOR_THINK_MS. Two composed axes:
   COMBAT (action): once the enemy is SEEN, the monster enters the combat cluster
     — Battle / Hunt / TakeCover — exactly as before.
 
-The sensory primitives (sight = CanDamage, hearing = a distance check) run here on
-the throttled tick, never per-frame. A Lua decide-fn (opt-in) can override the
+Only sight samples a live position. Noise investigation requires a dated cue. A Lua decide-fn (opt-in) can override the
 state selection; the pure-C FSM below is the default + the FPS floor.
 =================
 */
@@ -916,7 +858,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	qboolean   canSee, canHear;
 	float      dist;
 	vec3_t     lkp, cover, dir;
-	qboolean   sightRecent, heardRecent;
+	qboolean   sightRecent;
 
 	enemy = Behavior_EnemyEnt( bs );
 	if ( !enemy && ( ent->flags & FL_Q1MONSTER ) ) {
@@ -942,30 +884,21 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 		return;
 	}
 
-	canSee  = Behavior_CanSeeEnemy( ent, enemy );
-	canHear = Behavior_CanHearEnemy( ent, bs, enemy );
-	dist    = Distance( ent->r.currentOrigin, enemy->r.currentOrigin );
-
-	/* Seed last-known/sensed pos + stamp the recency timers. Sight seeds a clean
-	 * position; hearing seeds a coarse one (the enemy's rough position) so QUERY
-	 * has somewhere to investigate. */
-	if ( canSee ) {
-		bs->bbFloat[BB_LKP_X] = enemy->r.currentOrigin[0];
-		bs->bbFloat[BB_LKP_Y] = enemy->r.currentOrigin[1];
-		bs->bbFloat[BB_LKP_Z] = enemy->r.currentOrigin[2];
-		bs->bbInt[BB_LAST_SEEN] = level.time;
+	canSee = Behavior_CanSeeEnemy( ent, enemy );
+	if ( canSee )
+		wired_observe( &bs->observation, bs->enemy, WI_OBS_SIGHT, enemy->r.currentOrigin, level.time );
+	if ( !wired_confidence( &bs->observation, bs->enemy, level.time ) ) {
+		Behavior_StopNav( ent );
+		bs->observation = (wired_observation_t){0};
+		bs->enemy = ENTITYNUM_NONE;
+		Behavior_Transition( ent, bs, BSTATE_IDLE, "no current observation" );
+		return;
 	}
-	if ( canHear ) {
-		bs->bbFloat[BB_LKP_X] = enemy->r.currentOrigin[0];
-		bs->bbFloat[BB_LKP_Y] = enemy->r.currentOrigin[1];
-		bs->bbFloat[BB_LKP_Z] = enemy->r.currentOrigin[2];
-		bs->bbInt[BB_LAST_HEARD] = level.time;
-	}
-
-	/* Recency windows: sight hysteresis (tolerate a single noisy trace) + a
-	 * longer hearing window (a noise lingers in memory). */
-	sightRecent = ( level.time - bs->bbInt[BB_LAST_SEEN] )  <= BEHAVIOR_SIGHT_GRACE;
-	heardRecent = ( level.time - bs->bbInt[BB_LAST_HEARD] ) <= BEHAVIOR_HEAR_GRACE;
+	dist = Distance( ent->r.currentOrigin, bs->observation.origin );
+	const int age = level.time - bs->observation.observedAt;
+	canHear = wired_observation_source( &bs->observation ) == WI_OBS_SOUND;
+	sightRecent = wired_observation_source( &bs->observation ) == WI_OBS_SIGHT &&
+	              age <= BEHAVIOR_SIGHT_GRACE;
 
 	/* Lua-decide opt-in: a monster bound to a character with a Lua "decide"
 	 * override lets Lua SELECT the next state (the native C states still act).
@@ -973,22 +906,20 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	 * the pure-C FSM below. Same throttled tick as the C FSM (this whole function
 	 * fires once per BEHAVIOR_THINK_MS), so a Lua monster makes ~6.7 VM-calls/sec.
 	 * A declined/unknown key returns qfalse and falls through to the C FSM. */
-	if ( bs->luaDecide && Behavior_LuaDecide( ent, bs, enemy, sightRecent, canHear, dist ) ) {
+	if ( bs->luaDecide && Behavior_LuaDecide( ent, bs, enemy, canSee, canHear, dist ) ) {
 		return;
 	}
 
-	// quakec_mg3/ai.qc:963-1026. Once alerted, an autonomous walker
-	// pursues its live target even when sight is lost. Do not switch to
-	// the generic noise investigation and random patrol timers.
+	// Pursue the last observation. A hidden target cannot steer the route.
 	if ( ( ent->flags & FL_Q1MONSTER ) && ent->navMovement == NAVMOVE_GROUND ) {
 		Behavior_Transition( ent, bs, canSee ? BSTATE_BATTLE : BSTATE_HUNT,
 		                     canSee ? "enemy visible" : "pursuing enemy" );
 		if ( canSee && dist <= BEHAVIOR_BATTLE_RANGE ) {
 			Behavior_StopNav( ent );
 		} else if ( !ent->navFollower ) {
-			Behavior_DriveToGoal( ent, enemy->r.currentOrigin );
+			Behavior_DriveToGoal( ent, bs->observation.origin );
 		} else {
-			VectorCopy( enemy->r.currentOrigin, ent->navGoal );
+			VectorCopy( bs->observation.origin, ent->navGoal );
 		}
 		return;
 	}
@@ -1007,14 +938,10 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 			Behavior_StopNav( ent );
 			Behavior_Transition( ent, bs, BSTATE_BATTLE, "sighted enemy" );
 			/* fall through into the combat switch below */
-		} else if ( heardRecent ) {
+		} else if ( canHear ) {
 			/* heard but not seen → investigate */
 			if ( bs->state != BSTATE_QUERY ) {
 				Behavior_Transition( ent, bs, BSTATE_QUERY, "heard enemy" );
-			}
-			/* give up querying a cold noise → relax */
-			if ( level.time - bs->bbInt[BB_LAST_HEARD] > BEHAVIOR_QUERY_GIVEUP ) {
-				Behavior_Transition( ent, bs, BSTATE_RELAXED, "noise faded" );
 			}
 			Behavior_ActState( ent, bs, enemy, bs->state );
 			return;
@@ -1033,7 +960,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	// The generic cover threshold exceeds a healthy dog’s entire HP pool.
 	if ( !( ent->flags & FL_Q1MONSTER ) && ent->health <= BEHAVIOR_LOWHEALTH && bs->state != BSTATE_TAKECOVER ) {
 		/* cover point = a spot COVER_DIST away from the enemy, behind us. */
-		VectorSubtract( ent->r.currentOrigin, enemy->r.currentOrigin, dir );
+		VectorSubtract( ent->r.currentOrigin, bs->observation.origin, dir );
 		dir[2] = 0.0f;
 		if ( VectorNormalize( dir ) < 0.001f ) { dir[0] = 1.0f; }
 		VectorMA( ent->r.currentOrigin, BEHAVIOR_COVER_DIST, dir, cover );
@@ -1076,7 +1003,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 				Behavior_Transition( ent, bs, BSTATE_BATTLE, "recovered, enemy in sight" );
 			} else {
 				Behavior_Transition( ent, bs, BSTATE_HUNT, "recovered, enemy unseen" );
-				Behavior_HuntGoal( bs, enemy, lkp );
+				VectorCopy( bs->observation.origin, lkp );
 				Behavior_DriveToGoal( ent, lkp );
 			}
 		} else if ( level.time - bs->stateEntered > BEHAVIOR_COVER_HOLD ) {
@@ -1091,14 +1018,14 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 			/* sustained loss of sight (past the grace window) → hunt the
 			 * last-known position */
 			Behavior_Transition( ent, bs, BSTATE_HUNT, "lost sight" );
-			Behavior_HuntGoal( bs, enemy, lkp );
+			VectorCopy( bs->observation.origin, lkp );
 			Behavior_DriveToGoal( ent, lkp );
 		} else if ( dist > BEHAVIOR_BATTLE_RANGE ) {
 			/* in-sight but out of melee → close in via nav (still "battle"
 			 * intent, drive toward the live enemy pos). Re-issue only when not
 			 * already following, so an in-flight leg is not reset each tick. */
 			if ( !ent->navFollower ) {
-				Behavior_DriveToGoal( ent, enemy->r.currentOrigin );
+				Behavior_DriveToGoal( ent, bs->observation.origin );
 			}
 		} else {
 			/* in range → stand and swing */
@@ -1118,7 +1045,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 			 * enemy for re-acquisition; Alert's own give-up relaxes it fully. */
 			Behavior_StopNav( ent );
 			Behavior_Transition( ent, bs, BSTATE_ALERT, "trail cold, searching" );
-			Behavior_HuntGoal( bs, enemy, lkp );
+			VectorCopy( bs->observation.origin, lkp );
 			Behavior_DriveToGoal( ent, lkp );
 		}
 		/* else keep walking to last-known pos (nav-follower already driving) */
@@ -1131,7 +1058,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 			Behavior_Transition( ent, bs, BSTATE_BATTLE, "enemy sighted" );
 		} else {
 			Behavior_Transition( ent, bs, BSTATE_HUNT, "enemy known, unseen" );
-			Behavior_HuntGoal( bs, enemy, lkp );
+			VectorCopy( bs->observation.origin, lkp );
 			Behavior_DriveToGoal( ent, lkp );
 		}
 		break;
@@ -1277,6 +1204,17 @@ void G_RunBehavior( gentity_t *ent )
 	}
 
 	qboolean decided = qfalse;
+	// Invalidate before an attack can advance, including between AI ticks.
+	if ( !bs->scripted && bs->observation.stamp &&
+	     !wired_confidence( &bs->observation, bs->enemy, level.time ) ) {
+		if ( wired_observation_target( &bs->observation ) == bs->enemy )
+			bs->enemy = ENTITYNUM_NONE;
+		bs->observation = (wired_observation_t){0};
+		if ( ent->navFollower ) Behavior_StopNav( ent );
+		Behavior_Transition( ent, bs, BSTATE_IDLE, "observation expired" );
+		if ( bs->enemy == ENTITYNUM_NONE )
+			bs->nextThink = level.time + ((ent->flags & FL_Q1MONSTER) ? Q1_AI_TICK_MS : Behavior_ThinkInterval( bs ));
+	}
 	const qboolean ground = ( ent->flags & FL_Q1MONSTER ) && !( ent->flags & FL_Q1_FIXED ) &&
 	                         ent->navMovement == NAVMOVE_GROUND;
 	const qboolean walker = ground && !bs->scripted;
@@ -1314,6 +1252,7 @@ void G_RunBehavior( gentity_t *ent )
 		if ( q1 && bs->enemy != ENTITYNUM_NONE &&
 		     !Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ) {
 			bs->enemy = ENTITYNUM_NONE;
+			bs->observation = (wired_observation_t){0};
 			if ( ent->navFollower ) Behavior_StopNav( ent );
 			Behavior_Transition( ent, bs, BSTATE_IDLE, "target no longer hostile" );
 			bs->nextThink = level.time;
@@ -1361,7 +1300,7 @@ void G_RunBehavior( gentity_t *ent )
 		return;   /* G_RunNavFollower already ran the think */
 	}
 
-	if ( bs->state == BSTATE_BATTLE && enemy ) {
+	if ( bs->state == BSTATE_BATTLE && enemy && (bs->scripted || Behavior_CanSeeEnemy( ent, enemy )) ) {
 		/* face the enemy, then attack on the timer. A ranged monster lobs a projectile
 		 * from any distance (it does not need to close); a melee monster only swings once
 		 * it is in reach. The ranged branch is additive — a melee monster (attackMode 0)

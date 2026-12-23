@@ -31,6 +31,15 @@ static void wired_test_monster_stress(void) {
 		agents++;
 	}
 	for (int frame = 0; frame < 1200; frame++) {
+		// This is a forced pursuit benchmark. Broadcast the stationary
+		// waypoint explicitly rather than granting sight through walls.
+		if (frame % 40 == 0) {
+			for (int i = MAX_CLIENTS; i < level.num_entities; ++i) {
+				gentity_t *m = &g_entities[i];
+				if (m->inuse && m->aiThink)
+					wired_observe(&m->behaviorState->observation, 0, WI_OBS_ALERT, target, level.time);
+			}
+		}
 		int t = trap_Milliseconds();
 		G_RunFrame(level.time + 25);
 		elapsed += trap_Milliseconds() - t;

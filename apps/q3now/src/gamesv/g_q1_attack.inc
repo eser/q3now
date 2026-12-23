@@ -102,6 +102,7 @@ static float Q1_Roll( void ) {
 // One eye trace for the attack decision. Refire uses the same clear
 // lane so a squadmate moving in front of the weapon cancels the repeat.
 static qboolean Q1_ClearShot( gentity_t *ent, gentity_t *enemy ) {
+	if ( (enemy->flags & FL_CLOAK) || enemy->client->ps.powerups[PW_INVIS] > level.time ) return qfalse;
 	vec3_t eye, target;
 	VectorCopy( ent->r.currentOrigin, eye );
 	VectorCopy( enemy->r.currentOrigin, target );
@@ -158,7 +159,11 @@ static int Q1_CheckAttack( gentity_t *ent, gentity_t *enemy ) {
 // players and trace each pellet against the world at the actual fire frame.
 static void Q1_FireShotgun( gentity_t *ent, gentity_t *enemy, const q1AttackDef_t *a ) {
 	vec3_t dir, right, up, src;
-	VectorMA( enemy->r.currentOrigin, -0.2f, enemy->client->ps.velocity, dir );
+	const wired_observation_t *fact = &ent->behaviorState->observation;
+	if ( !wired_confidence( fact, ent->behaviorState->enemy, level.time ) ) return;
+	VectorCopy( fact->origin, dir );
+	if ( fact->observedAt == level.time )
+		VectorMA( dir, -0.2f, enemy->client->ps.velocity, dir );
 	VectorSubtract( dir, ent->r.currentOrigin, dir );
 	if ( !VectorNormalize( dir ) ) return;
 	AngleVectors( ent->r.currentAngles, NULL, right, up );
@@ -310,7 +315,10 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	ent->s.frame = a->first + frame;
 	ent->s.time = level.time;
 	ent->s.constantLight = 0;
-	if ( a->face[frame] ) Behavior_FaceEnemy( ent, enemy );
+	if ( Behavior_CanSeeEnemy( ent, enemy ) ) {
+		wired_observe( &bs->observation, bs->enemy, WI_OBS_SIGHT, enemy->r.currentOrigin, level.time );
+		if ( a->face[frame] ) Behavior_FaceEnemy( ent, enemy );
+	}
 	if ( a->charge[frame] > 0 ) {
 		vec3_t dir;
 		AngleVectors( ent->r.currentAngles, dir, NULL, NULL );
