@@ -25,7 +25,6 @@ const payloads = new Map([
   ["https://content.test/gameclwasm32.wasm", encoder.encode("gamecl-browser-module")],
   ["https://content.test/gamesvwasm32.wasm", encoder.encode("gamesv-browser-module")],
   ["https://content.test/default.cfg", encoder.encode("seta r_mode -1")],
-  ["https://content.test/visor-animation.cfg", encoder.encode("0 30 0 25")],
   ["https://content.test/authored-content.wac", encoder.encode("WAC1|compiled-authored-content")]
 ]);
 for (const file of fontFiles)
@@ -33,17 +32,16 @@ for (const file of fontFiles)
 for (const file of uiFiles)
   payloads.set(`https://content.test/ui/${file}`, encoder.encode(`ui:${file}`));
 const digest = async (bytes) => Buffer.from(await webcrypto.subtle.digest("SHA-256", bytes)).toString("hex");
-const ids = ["pax01", "pax21", "gamecl", "gamesv", "config", "visor-animation", "authored-content",
+const ids = ["pax01", "pax21", "gamecl", "gamesv", "config", "authored-content",
   ...fontFiles.map(file => `font-${file}`), ...uiFiles.map(file => `ui-${file}`)];
 const paths = ["/base/pax01.sw3z", "/base/pax21.sw3z", "/base/gameclwasm32.wasm",
   "/base/gamesvwasm32.wasm", "/base/default.cfg",
-  "/base/characters/visor/models/animation.cfg", "/base/web/authored-content.wac",
+  "/base/web/authored-content.wac",
   ...fontFiles.map(file => `/base/fonts/${file}`), ...uiFiles.map(file => `/base/ui/${file}`)];
 const expectedAssetCount = paths.length;
 const makeManifest = async (version) => ({ schemaVersion: 1, version,
   assets: await Promise.all(ids.map(async (id, index) => {
-    const url = id === "visor-animation" ? "https://content.test/visor-animation.cfg"
-      : id.startsWith("font-") ? `https://content.test/fonts/${id.slice(5)}`
+    const url = id.startsWith("font-") ? `https://content.test/fonts/${id.slice(5)}`
       : id.startsWith("ui-") ? `https://content.test/ui/${id.slice(3)}`
       : `https://content.test/${paths[index].split("/").at(-1)}`;
     const bytes = payloads.get(url);

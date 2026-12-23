@@ -10,7 +10,6 @@ const requiredAssets = Object.freeze({
   gamecl: "/base/gameclwasm32.wasm",
   gamesv: "/base/gamesvwasm32.wasm",
   config: "/base/default.cfg",
-  "visor-animation": "/base/characters/visor/models/animation.cfg",
   "authored-content": "/base/web/authored-content.wac"
 });
 const requiredFontFiles = Object.freeze([
