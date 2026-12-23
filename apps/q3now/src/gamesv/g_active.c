@@ -607,22 +607,20 @@ void ClientEvents( gentity_t *ent, int oldEventSequence ) {
 			break;
 
 		case EV_FIRE_WEAPON_PRI:
-			FireWeapon( ent, 0 );
-			trap_WCE_EmitEvent( WCE_PLAYER_ATTACK_PRIMARY,
-			                    ent->s.number, ent->s.number,
-			                    ent->client->ps.origin,
-			                    ent->client->ps.weapon,
-			                    0, 0.0f, NULL );
+		case EV_FIRE_WEAPON_SEC: {
+			int secondary = event == EV_FIRE_WEAPON_SEC;
+#if FEAT_MONSTER_AI
+			wired_shot_begin( ent );
+#endif
+			FireWeapon( ent, secondary );
+			trap_WCE_EmitEvent( secondary ? WCE_PLAYER_ATTACK_SECONDARY : WCE_PLAYER_ATTACK_PRIMARY,
+			                    ent->s.number, ent->s.number, ent->client->ps.origin,
+			                    ent->client->ps.weapon, 0, 0.0f, NULL );
+#if FEAT_MONSTER_AI
+			wired_shot_end();
+#endif
 			break;
-
-		case EV_FIRE_WEAPON_SEC:
-			FireWeapon( ent, 1 );
-			trap_WCE_EmitEvent( WCE_PLAYER_ATTACK_SECONDARY,
-			                    ent->s.number, ent->s.number,
-			                    ent->client->ps.origin,
-			                    ent->client->ps.weapon,
-			                    0, 0.0f, NULL );
-			break;
+		}
 
 		case EV_USE_ITEM1:		// teleporter
 			// drop flags in CTF

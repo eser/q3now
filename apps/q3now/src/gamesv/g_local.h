@@ -1576,6 +1576,8 @@ gentity_t *G_SpawnBehaviorMonster( gentity_t *mob, const vec3_t origin, int enem
                                   int startHealth, const char *characterName );
 qboolean Behavior_BindCharacter( gentity_t *ent, const char *name );
 void Q1_SettleMonsters( void );
+void wired_shot_begin( gentity_t *shooter );
+void wired_shot_end( void );
 void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t dir );
 
 /* Per-monster behavior-state pool (mirrors the nav-state pool). A monster
@@ -1592,7 +1594,7 @@ void          Behavior_ResetPool( void );
  * Behavior_SaveSlot: 1 + writes *out if the entity holds a slot, else 0 (no slot).
  * Behavior_LoadSlot: acquires a slot for the entity and fills it from *in; 1 on
  * success, 0 if the pool is exhausted. `slotBytes` must be sizeof(behaviorState_t)
- * for new records. Load also accepts the legacy prefix without personality. */
+ * for new records. Load also accepts BHAV and BHV2 prefixes. */
 size_t        Behavior_SlotSize( void );
 int           Behavior_SaveSlot( gentity_t *ent, void *out, size_t slotBytes );
 int           Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes );

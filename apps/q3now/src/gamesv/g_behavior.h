@@ -77,6 +77,12 @@ typedef struct {
 	signed char learned[WI_TRAITS];
 } wired_personality_t;
 
+#define WIRED_CALM_DELAY_MS 1500
+typedef struct {
+	int lastUpdate;
+	byte fear, anger, stress, morale;
+} wired_emotions_t;
+
 typedef struct behaviorState_s {
 	int      state;          /* current behaviorStateKey_t (a key, not a fn ptr) */
 	int      enemy;          /* current target entity number, or ENTITYNUM_NONE  */
@@ -118,8 +124,10 @@ typedef struct behaviorState_s {
 	int      difficultySkill;  /* clamped g_skill, 1..5 */
 	// BHAV records end here. Keep the legacy prefix intact.
 	wired_personality_t personality;
+	wired_emotions_t emotions;
 } behaviorState_t;
 
+#define WIRED_PERSONALITY_BEHAVIOR_BYTES offsetof( behaviorState_t, emotions )
 #define WIRED_LEGACY_BEHAVIOR_BYTES offsetof( behaviorState_t, personality )
 
 #endif /* FEAT_MONSTER_AI */

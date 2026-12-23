@@ -45,7 +45,22 @@ static byte sg_worldPayload[SG_WORLD_PAYLOAD_BYTES];
 #define SG_SEC_LEVEL     0x4C564C20u  // 'LVL '
 #define SG_SEC_BEHAVIOR  0x42484156u  // 'BHAV'
 #define SG_SEC_BEHAVIOR_V2 0x42485632u // 'BHV2' adds personality
+#define SG_SEC_BEHAVIOR_V3 0x42485633u // 'BHV3' adds emotions
 #define SG_SEC_END       0x454E4420u  // 'END '
+
+static size_t wired_behavior_bytes( sgStream_t *s ) {
+	uint32_t tag = 0;
+	SG_StreamReadRaw( s, &tag, sizeof(tag) );
+	if ( s->overflow ) return 0;
+#if FEAT_MONSTER_AI
+	if ( tag == SG_SEC_BEHAVIOR ) return WIRED_LEGACY_BEHAVIOR_BYTES;
+	if ( tag == SG_SEC_BEHAVIOR_V2 ) return WIRED_PERSONALITY_BEHAVIOR_BYTES;
+	return tag == SG_SEC_BEHAVIOR_V3 ? Behavior_SlotSize() : 0;
+#else
+	// Only an empty list is accepted without monster AI.
+	return tag == SG_SEC_BEHAVIOR || tag == SG_SEC_BEHAVIOR_V2 || tag == SG_SEC_BEHAVIOR_V3;
+#endif
+}
 
 // Sentinel for the per-entity index marker that terminates the entity list.
 #define SG_ENT_LIST_END  ( -1 )
@@ -124,7 +139,7 @@ static size_t SG_WriteWorld( byte *payload, size_t cap, qboolean campaign ) {
 	// behaviorState is pure data (serialized verbatim); the slot<->entity link is
 	// rebuilt on load by re-acquiring. navState is NOT saved (rebuilt from navGoal
 	// in Phase-6). List ends at -1.
-	SG_PutTag( &s, SG_SEC_BEHAVIOR_V2 );
+	SG_PutTag( &s, SG_SEC_BEHAVIOR_V3 );
 #if FEAT_MONSTER_AI
 	{
 		byte   slot[sizeof( behaviorState_t )];
@@ -224,14 +239,12 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 		scratchClient.ps.clientNum != 0 || !scratchClient.pers.localClient ) ) return 0;
 
 	// ── behavior pools ──
-	uint32_t behaviorTag = 0;
-	SG_StreamReadRaw( &s, &behaviorTag, sizeof(behaviorTag) );
-	if ( s.overflow || (behaviorTag != SG_SEC_BEHAVIOR && behaviorTag != SG_SEC_BEHAVIOR_V2) ) return 0;
+	size_t slotSz = wired_behavior_bytes( &s );
+	if ( !slotSz ) return 0;
 #if FEAT_MONSTER_AI
 	{
 		int count = 0;
 		behaviorState_t slot;
-		size_t slotSz = behaviorTag == SG_SEC_BEHAVIOR ? WIRED_LEGACY_BEHAVIOR_BYTES : Behavior_SlotSize();
 		for ( ;; ) {
 			int idx = SG_StreamReadI32( &s );
 			if ( s.overflow ) {
@@ -245,7 +258,12 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 			}
 			if ( ++count > MAX_MONSTERS ) return 0;
 			SG_StreamReadRaw( &s, &slot, slotSz );
-			if ( !s.overflow && behaviorTag == SG_SEC_BEHAVIOR_V2 ) {
+			if ( !s.overflow && slotSz == sizeof(slot) ) {
+				const wired_emotions_t *e = &slot.emotions;
+				if ( e->fear > 100 || e->anger > 100 || e->stress > 100 || e->morale > 100 ||
+				     e->lastUpdate < 0 || (long long)e->lastUpdate > (long long)scratchLevel.time + WIRED_CALM_DELAY_MS ) return 0;
+			}
+			if ( !s.overflow && slotSz >= WIRED_PERSONALITY_BEHAVIOR_BYTES ) {
 				for ( int j = 0; j < WI_TRAITS; ++j )
 					if ( slot.personality.base[j] > 100 || abs(slot.personality.learned[j]) > WIRED_LEARNING_LIMIT ) return 0;
 			}
@@ -299,7 +317,6 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	// applied after Phase-B (the entity must be fully loaded first).
 	struct { int idx; byte slot[sizeof( behaviorState_t )]; } behav[MAX_MONSTERS];
 	int    numBehav = 0;
-	size_t slotSz = Behavior_SlotSize();
 #endif
 
 	if ( !G_EntityMetadataSaveAdapterValid() ) {
@@ -372,11 +389,9 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 	}
 
 	// ── behavior pools: collect the slots (apply after Phase-B) ──
-	uint32_t behaviorTag = 0;
-	SG_StreamReadRaw( &s, &behaviorTag, sizeof(behaviorTag) );
-	if ( s.overflow || (behaviorTag != SG_SEC_BEHAVIOR && behaviorTag != SG_SEC_BEHAVIOR_V2) ) return 0;
+	size_t slotSz = wired_behavior_bytes( &s );
+	if ( !slotSz ) return 0;
 #if FEAT_MONSTER_AI
-	if ( behaviorTag == SG_SEC_BEHAVIOR ) slotSz = WIRED_LEGACY_BEHAVIOR_BYTES;
 	for ( ;; ) {
 		int idx = SG_StreamReadI32( &s );
 		if ( s.overflow ) {

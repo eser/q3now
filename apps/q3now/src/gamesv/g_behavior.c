@@ -66,6 +66,20 @@ static wired_retreat_t *wired_retreat_for( gentity_t *ent ) {
 #include "g_personality.inc"
 #include "g_tactics.inc"
 
+// FireWeapon resolves hits before ClientEvents emits the sound. Scope the
+// hit mask to that call, so distinct shots in one server frame stay distinct.
+static gentity_t *wired_shooter;
+static byte wired_hit[MAX_MONSTERS];
+
+void wired_shot_begin( gentity_t *shooter ) {
+	wired_shooter = shooter;
+	memset( wired_hit, 0, sizeof(wired_hit) );
+}
+
+void wired_shot_end( void ) {
+	wired_shooter = NULL;
+}
+
 // VM handles belong to this world only. Keep them outside serialized slots.
 // Key by entity so reset also works after a save load wipes g_entities.
 static int monsterCharacters[MAX_GENTITIES];
@@ -122,6 +136,7 @@ Behavior_ResetPool — free every slot (called on map/game init)
 void Behavior_ResetPool( void )
 {
 	for ( int i = 0; i < MAX_GENTITIES; i++ ) Behavior_UnbindCharacter( i );
+	wired_shot_end();
 	memset( behaviorPool, 0, sizeof( behaviorPool ) );
 	memset( behaviorOwners, 0, sizeof( behaviorOwners ) );
 }
@@ -149,7 +164,9 @@ struct behaviorState_s *Behavior_AcquireState( gentity_t *ent )
 			ambushes[i] = (wired_ambush_t){0};
 #endif
 			memset( &behaviorPool[i], 0, sizeof( behaviorPool[i] ) );
+			wired_hit[i] = 0;
 			behaviorPool[i].active = qtrue;
+			behaviorPool[i].emotions.morale = 50;
 			ent->behaviorState = &behaviorPool[i];
 			return ent->behaviorState;
 		}
@@ -217,7 +234,8 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 {
 	behaviorState_t *bs;
 
-	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_LEGACY_BEHAVIOR_BYTES) ) {
+	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_PERSONALITY_BEHAVIOR_BYTES &&
+	               slotBytes != WIRED_LEGACY_BEHAVIOR_BYTES) ) {
 		return 0;
 	}
 	bs = Behavior_AcquireState( ent );   // grabs a free pool slot, links ent->behaviorState
@@ -243,8 +261,12 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 	}
 	// Binding creates a fresh profile for legacy saves only. New records
 	// retain the original individual even if the manifest has changed.
-	if ( slotBytes == sizeof(*bs) )
+	if ( slotBytes >= WIRED_PERSONALITY_BEHAVIOR_BYTES )
 		memcpy( &bs->personality, (const byte *)in + WIRED_LEGACY_BEHAVIOR_BYTES, sizeof(bs->personality) );
+	if ( slotBytes == sizeof(*bs) )
+		memcpy( &bs->emotions, (const byte *)in + WIRED_PERSONALITY_BEHAVIOR_BYTES, sizeof(bs->emotions) );
+	else
+		bs->emotions = (wired_emotions_t){ .morale = 50 };
 	Q1_RestoreAttack( ent );
 #if FEAT_RECAST_NAVMESH
 	// Revalidate transient positions against the restored world before use.
@@ -391,6 +413,8 @@ static qboolean Q1_LineOfSight( gentity_t *ent, const vec3_t eye, const vec3_t t
 	return !tr.startsolid && ( victim ? tr.entityNum == victim->s.number : tr.fraction == 1 );
 }
 
+#include "g_emotions.inc"
+
 // quake-rerelease-qc 634eefa, quakec_mg3/ai.qc:282-365,569-654.
 // An attack relaxes the near facing test only. Even a loud target must
 // have an unobstructed eye-to-eye line, ignoring other actors.
@@ -448,16 +472,21 @@ void wired_hear_event( wce_event_type_t type, int clientNum, const vec3_t origin
 		behaviorState_t *bs = ent->behaviorState;
 		// Do not divert combat or replace a confirmed trail with noise.
 		wired_observation_source_t source = wired_observation_source( &bs->observation );
-		if ( ( source == WI_OBS_SIGHT || source == WI_OBS_DAMAGE ) &&
-		     wired_confidence( &bs->observation, bs->enemy, level.time ) ) continue;
-		// A loyal listener follows a fresh ally alert over a competing sound.
-		if ( source == WI_OBS_ALERT && wired_confidence( &bs->observation, bs->enemy, level.time ) &&
-		     wired_trait( bs, WI_LOYALTY ) > wired_trait( bs, WI_CURIOSITY ) ) continue;
+		qboolean confirmed = ( source == WI_OBS_SIGHT || source == WI_OBS_DAMAGE ) &&
+		                     wired_confidence( &bs->observation, bs->enemy, level.time );
+		qboolean fire = type == WCE_PLAYER_ATTACK_PRIMARY || type == WCE_PLAYER_ATTACK_SECONDARY;
+		qboolean pressure = fire && (wired_shooter != player || !wired_hit[i]);
+		if ( confirmed && !pressure ) continue;
 		float distance = Distance( origin, ent->r.currentOrigin );
 		if ( !wired_sound_level( volume, range, distance, qfalse ) ) continue;
 		trace_t tr;
 		trap_Trace( &tr, origin, NULL, NULL, ent->r.currentOrigin, clientNum, MASK_OPAQUE );
 		if ( !wired_sound_level( volume, range, distance, tr.fraction < 1 ) ) continue;
+		if ( pressure ) wired_feel( ent, WI_PRESSURE );
+		if ( confirmed ) continue;
+		// A loyal listener follows a fresh ally alert over a competing sound.
+		if ( source == WI_OBS_ALERT && wired_confidence( &bs->observation, bs->enemy, level.time ) &&
+		     wired_trait( bs, WI_LOYALTY ) > wired_trait( bs, WI_CURIOSITY ) ) continue;
 		bs->enemy = clientNum;
 		wired_observe( &bs->observation, clientNum, WI_OBS_SOUND, origin, level.time );
 	}
@@ -465,6 +494,12 @@ void wired_hear_event( wce_event_type_t type, int clientNum, const vec3_t origin
 
 void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t dir )
 {
+	if ( ent->behaviorState && ent->health > 0 && ent->aiThink ) {
+		int slot = ent->behaviorState - behaviorPool;
+		if ( !wired_shooter || attacker != wired_shooter || !wired_hit[slot] )
+			wired_feel( ent, WI_HURT );
+		if ( wired_shooter && attacker == wired_shooter ) wired_hit[slot] = 1;
+	}
 	if ( !wired_can_investigate( ent, attacker ) ) return;
 #if FEAT_RECAST_NAVMESH
 	if ( wired_ambushing( ent->behaviorState->state ) )
@@ -766,6 +801,9 @@ static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newSta
 
 static void wired_record_sight( gentity_t *ent, gentity_t *enemy ) {
 	behaviorState_t *bs = ent->behaviorState;
+	if ( wired_observation_source( &bs->observation ) != WI_OBS_SIGHT ||
+	     !wired_confidence( &bs->observation, bs->enemy, level.time ) )
+		wired_witness( ent, WI_SUPPORT );
 #if FEAT_RECAST_NAVMESH
 	// Estimate half a second of travel only from consecutive sightings.
 	wired_ambush_t *a = wired_ambush_for( ent );
@@ -1257,6 +1295,8 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 	Com_Log( SEV_INFO, LOG_CH(ch_behavior),
 		"monster %d: killed\n", (int)( self - g_entities ) );
 
+	wired_witness( self, WI_LOSS );
+
 	// Gameplay telemetry on the shared bot-nav stream: which killer dropped which
 	// monster, plus the running census, so a playthrough harness can count kills.
 	// attacker is NULL for world/environmental damage (lava, crusher) → killer -1.
@@ -1384,6 +1424,7 @@ void G_RunBehavior( gentity_t *ent )
 		return;
 	}
 
+	wired_settle( bs );
 	qboolean decided = qfalse;
 #if FEAT_RECAST_NAVMESH
 	if ( wired_ambushing( bs->state ) ) wired_check_ambush_order( ent );
