@@ -215,18 +215,18 @@ endif
 
 # DMG packaging (macOS only)
 DMG_NAME    := $(APP_NAME)-$(VERSION)-$(UNAME_M)
-DMG_STAGING := $(BUILD_DIR)/dmg-staging
-DMG_OUT     := $(BUILD_DIR)/$(DMG_NAME).dmg
+DMG_STAGING := $(Q3NOW_BUILD)/dmg-staging
+DMG_OUT     := $(Q3NOW_BUILD)/$(DMG_NAME).dmg
 
 # tar.gz packaging (Linux)
 TAR_NAME    := $(APP_NAME)-$(VERSION)-linux-$(UNAME_M)
-TAR_STAGING := $(BUILD_DIR)/tar-staging
-TAR_OUT     := $(BUILD_DIR)/$(TAR_NAME).tar.gz
+TAR_STAGING := $(Q3NOW_BUILD)/tar-staging
+TAR_OUT     := $(Q3NOW_BUILD)/$(TAR_NAME).tar.gz
 
 # zip packaging (Windows)
 ZIP_NAME    := $(APP_NAME)-$(VERSION)-windows-x86_64
-ZIP_STAGING := $(BUILD_DIR)/zip-staging
-ZIP_OUT     := $(BUILD_DIR)/$(ZIP_NAME).zip
+ZIP_STAGING := $(Q3NOW_BUILD)/zip-staging
+ZIP_OUT     := $(Q3NOW_BUILD)/$(ZIP_NAME).zip
 
 # Launcher (Go/Wails)
 LAUNCHER_DIR := apps/q3now/launcher

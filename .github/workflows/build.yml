@@ -304,7 +304,7 @@ jobs:
       if: github.event_name == 'push' || needs.prepare.outputs.is_release == 'true'
       with:
         name: linux-x86_64
-        path: build/*.tar.gz
+        path: apps/q3now/build/*.tar.gz
         if-no-files-found: error
         retention-days: 5
 
@@ -370,7 +370,7 @@ jobs:
       if: github.event_name == 'push' || needs.prepare.outputs.is_release == 'true'
       with:
         name: macos-arm64-dmg
-        path: build/*.dmg
+        path: apps/q3now/build/*.dmg
         if-no-files-found: error
         retention-days: 5
 
@@ -529,7 +529,7 @@ jobs:
       if: github.event_name == 'push' || needs.prepare.outputs.is_release == 'true'
       with:
         name: windows-x86_64-zip
-        path: build/*.zip
+        path: apps/q3now/build/*.zip
         if-no-files-found: error
         retention-days: 5
 

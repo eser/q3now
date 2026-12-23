@@ -73,11 +73,11 @@ run_case() {
 
 run_contract() {
   run_case Darwin x86_64 bundle-dmg \
-    "build/q3now-preview-$PROBE_VERSION-x86_64.dmg" DMG
+    "apps/q3now/build/q3now-preview-$PROBE_VERSION-x86_64.dmg" DMG
   run_case Linux x86_64 bundle-tar \
-    "build/q3now-preview-$PROBE_VERSION-linux-x86_64.tar.gz" TAR
+    "apps/q3now/build/q3now-preview-$PROBE_VERSION-linux-x86_64.tar.gz" TAR
   run_case MINGW64_NT-10.0 x86_64 bundle-zip \
-    "build/q3now-preview-$PROBE_VERSION-windows-x86_64.zip" ZIP
+    "apps/q3now/build/q3now-preview-$PROBE_VERSION-windows-x86_64.zip" ZIP
 }
 
 run_contract
