@@ -1554,6 +1554,7 @@ void          Nav_ResetEntityPool( void );
  * heading to goal (acquires a nav-state, sets physicsObject, seeds the first
  * trajectory leg); G_RunNavFollower advances it each frame from the G_RunFrame
  * dispatch. Movement only, no AI. */
+qboolean      Nav_WalkCorner( gentity_t *ent, vec3_t corner );
 qboolean      Nav_StartFollower( gentity_t *ent, const vec3_t goal, int agentType );
 void          G_RunNavFollower( gentity_t *ent );
 #endif /* FEAT_RECAST_NAVMESH */

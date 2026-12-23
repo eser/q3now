@@ -261,6 +261,17 @@ qboolean CG_MonsterAnimation( centity_t *cent, int *frame, int *oldFrame, float 
 		code = MANIM_STAND;
 	}
 
+	// Q1 walkers publish the exact pair of manifest frames for this step.
+	// time2 is previous frame + 1, so zero keeps legacy/local animation.
+	const entityState_t *es = &cent->currentState;
+	if ( (code == MANIM_RUN || code == MANIM_WALK) && es->time2 > 0 &&
+	     es->pos.trDuration == 100 ) {
+		*frame = es->frame;
+		*oldFrame = es->time2 - 1;
+		*backLerp = 1.0f - Com_Clamp( 0, 1, (cg.time - es->pos.trTime) / 100.0f );
+		return qtrue;
+	}
+
 	// Locomotion fallback: a monster may carry only ONE movement cycle. Q1 soldiers
 	// RUN to approach (they have `run`, no `walk`); some monsters are the reverse.
 	// The server's HUNT/ALERT intent is "locomote" (MANIM_WALK); resolve it to

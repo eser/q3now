@@ -1333,6 +1333,36 @@ static qboolean BotNav_NeedsRepath( botNavState_t *bn, const vec3_t goal )
     return qfalse;
 }
 
+// Walkers share the corridor, mover invalidation and blocked-link memory
+// with bot navigation, but retire turns at stride scale, not bot speed.
+qboolean Nav_WalkCorner( gentity_t *ent, vec3_t corner )
+{
+    botNavState_t *bn = Nav_AcquireState( ent );
+    if ( !bn || !trap_Nav_IsReady() ) return qfalse;
+    if ( BotNav_NeedsRepath( bn, ent->navGoal ) ) {
+        int result = G_Nav_FindPathBlocked( ent->r.currentOrigin, ent->navGoal,
+                                            bn->agentType | NAV_QUERY_WALK_ONLY, &bn->path );
+        bn->pathIdx = 1;
+        // A partial path often ends at a lift or jump. Avoid repeating
+        // the same failed search while both target and world are static.
+        float interval = ( result & NAV_FINDPATH_PARTIAL ) ? 2.0f : BOT_NAV_REPATH_INTERVAL;
+        bn->repathTime = Nav_Now() * 0.001f + interval;
+        VectorCopy( ent->navGoal, bn->lastGoal );
+        bn->worldGen = Nav_WorldGen();
+    }
+    while ( bn->pathIdx < bn->path.count ) {
+        vec3_t delta;
+        VectorSubtract( bn->path.positions[bn->pathIdx], ent->r.currentOrigin, delta );
+        delta[2] = 0;
+        if ( VectorLengthSquared( delta ) >= 8 * 8 ) {
+            VectorCopy( bn->path.positions[bn->pathIdx], corner );
+            return qtrue;
+        }
+        bn->pathIdx++;
+    }
+    return qfalse;
+}
+
 /*
 =================
 Nav_BridgeFloorUnready

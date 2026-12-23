@@ -493,9 +493,9 @@ typedef enum {
 // Q1 monster animation codes. A monster is single-mesh (one animation axis), so
 // this is a small independent enum, NOT the player's torso/legs animNumber_t. The
 // server sets one of these into entityState_t.legsAnim from the behaviorState FSM;
-// the CLIENT (cgame) resolves the code to a frame range (derived from the Q1 .mdl
-// frame names via the MDL-anim query) and ticks + lerps it — mirroring the IQM
-// named-animation path. Keep the order stable (it is the wire value).
+// for authored locomotion, frame and time2 carry the destination frame and
+// previous frame + 1. Otherwise gamecl resolves the code from the model.
+// Keep the order stable (it is the wire value).
 typedef enum {
 	MANIM_STAND = 0,   // idle / at-rest
 	MANIM_WALK,        // slow locomotion (hunt/alert approach)

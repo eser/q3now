@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+// Autonomous Q1 walkers. Character binding rebuilds this derived gait
+// data on load, so it stays outside the serialized behavior slot.
+#define Q1_STEP_HEIGHT 18.0f
+#define Q1_CHAIN_MAX 512 // characters/_archetypes/_base/schema.lua
+
+typedef struct {
+	int first, count;
+	float distance[Q1_CHAIN_MAX];
+} q1Gait_t;
+
+typedef struct {
+	q1Gait_t walk, run;
+	qboolean pathfind;
+	float directRange;
+} q1Walk_t;
+
+static q1Walk_t q1Walkers[MAX_MONSTERS];
+
+static q1Walk_t *Q1_Walker( gentity_t *ent ) {
+	return &q1Walkers[ent->behaviorState - behaviorPool];
+}
+
+static qboolean Q1_WalkField( const char *name, const char *field, char value[32] ) {
+	char key[MAX_QPATH + 64];
+	Com_sprintf( key, sizeof(key), "char:%s:%s", name, field );
+	return trap_GetValue( value, 32, key ) && value[0];
+}
+
+static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
+	char field[64], value[32];
+	Com_sprintf( field, sizeof(field), "chains.%s.count", chain );
+	if ( !Q1_WalkField( name, field, value ) ) return;
+	int count = atoi( value );
+	if ( count <= 0 || count > Q1_CHAIN_MAX ) return;
+	Com_sprintf( field, sizeof(field), "chains.%s.first", chain );
+	if ( !Q1_WalkField( name, field, value ) ) return;
+	gait->first = atoi( value );
+	for ( int i = 0; i < count; ++i ) {
+		Com_sprintf( field, sizeof(field), "chains.%s.%d.distance", chain, i + 1 );
+		if ( !Q1_WalkField( name, field, value ) ) return;
+		gait->distance[i] = atof( value );
+	}
+	gait->count = count;
+}
+
+static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
+	q1Walk_t *w = Q1_Walker( ent );
+	char value[32];
+	memset( w, 0, sizeof(*w) );
+	Q1_LoadGait( &w->walk, name, "walk" );
+	Q1_LoadGait( &w->run, name, "run" );
+	w->pathfind = !Q1_WalkField( name, "allow_pathfind", value ) || atoi( value );
+	w->directRange = 500;
+	if ( Q1_WalkField( name, "combat_style", value ) ) {
+		if ( !strcmp( value, "mixed" ) ) w->directRange = 1000;
+		if ( !strcmp( value, "ranged" ) ) w->directRange = 0; // direct at any visible range
+	}
+}
+
+// quakec_mg3/ai.qc:919-951. Ask Detour for the next turn only when
+// navigation is needed. Never give the mover a jump or platform transit.
+static void Q1_WalkGoal( gentity_t *ent, const q1Walk_t *w, vec3_t goal ) {
+	VectorCopy( ent->navGoal, goal );
+	if ( !w->pathfind ) return;
+	if ( ent->behaviorState->state == BSTATE_BATTLE &&
+	     ( !w->directRange || Distance( ent->r.currentOrigin, goal ) < w->directRange ) ) return;
+	Nav_WalkCorner( ent, goal );
+}
+
+// A temporary box trace reports CONTENTS_BODY even for a solid mover.
+// Check the linked entity to distinguish a floor from another actor.
+static qboolean Q1_Floor( const trace_t *tr ) {
+	return !tr->startsolid && tr->fraction < 1 && tr->plane.normal[2] >= 0.7f &&
+	       ( tr->entityNum == ENTITYNUM_WORLD || !( g_entities[tr->entityNum].r.contents & CONTENTS_BODY ) );
+}
+
+// Q1 checkbottom: require support under the center and each corner,
+// independent of the hull sweep (which can rest on a single lip).
+static qboolean Q1_Supported( gentity_t *ent, const vec3_t pos ) {
+	vec3_t start, end;
+	for ( int i = 0; i < 5; ++i ) {
+		VectorCopy( pos, start );
+		if ( i < 4 ) {
+			start[0] += i & 1 ? ent->r.maxs[0] - 1 : ent->r.mins[0] + 1;
+			start[1] += i & 2 ? ent->r.maxs[1] - 1 : ent->r.mins[1] + 1;
+		}
+		start[2] += ent->r.mins[2] + 1;
+		VectorCopy( start, end );
+		end[2] -= Q1_STEP_HEIGHT + 2;
+		trace_t tr;
+		trap_Trace( &tr, start, NULL, NULL, end, ent->s.number, MASK_PLAYERSOLID );
+		if ( !Q1_Floor( &tr ) ) return qfalse;
+	}
+	return qtrue;
+}
+
+static qboolean Q1_ClearSweep( gentity_t *ent, const vec3_t from, const vec3_t to ) {
+	trace_t tr;
+	trap_Trace( &tr, from, ent->r.mins, ent->r.maxs, to, ent->s.number, MASK_PLAYERSOLID );
+	return !tr.startsolid && !tr.allsolid && tr.fraction == 1;
+}
+
+static qboolean Q1_WalkStep( gentity_t *ent, const vec3_t dir, float distance ) {
+	vec3_t from, across, down;
+	trace_t floor;
+	VectorCopy( ent->r.currentOrigin, from );
+	VectorMA( from, distance, dir, across );
+	if ( !Q1_ClearSweep( ent, from, across ) ) {
+		from[2] += Q1_STEP_HEIGHT;
+		across[2] += Q1_STEP_HEIGHT;
+		if ( !Q1_ClearSweep( ent, ent->r.currentOrigin, from ) ||
+		     !Q1_ClearSweep( ent, from, across ) ) return qfalse;
+	}
+	VectorCopy( across, down );
+	down[2] = ent->r.currentOrigin[2] - Q1_STEP_HEIGHT - 0.25f;
+	trap_Trace( &floor, across, ent->r.mins, ent->r.maxs, down, ent->s.number, MASK_PLAYERSOLID );
+	if ( !Q1_Floor( &floor ) || !Q1_Supported( ent, floor.endpos ) ) return qfalse;
+
+	// Lift before crossing a riser. A diagonal through the stair edge
+	// would put the hull in solid halfway through an otherwise legal step.
+	from[2] = MAX( ent->r.currentOrigin[2], floor.endpos[2] );
+	if ( across[2] != from[2] ) {
+		VectorMA( from, distance, dir, across );
+		if ( !Q1_ClearSweep( ent, from, across ) ) return qfalse;
+	}
+	for ( float d = 16; d < distance; d += 16 ) {
+		vec3_t p;
+		VectorMA( from, d, dir, p );
+		if ( !Q1_Supported( ent, p ) ) return qfalse;
+	}
+	VectorCopy( from, ent->r.currentOrigin );
+	VectorCopy( from, ent->s.pos.trBase );
+	VectorScale( dir, distance * 10, ent->s.pos.trDelta );
+	ent->s.pos.trType = TR_LINEAR_STOP;
+	ent->s.angles[YAW] = ent->r.currentAngles[YAW] = vectoyaw( dir );
+	VectorCopy( ent->s.angles, ent->s.apos.trBase );
+	ent->s.apos.trType = TR_STATIONARY;
+	return qtrue;
+}
+
+// Recheck dynamic occupancy during playback. A client or pusher may
+// have entered an already validated step since the decision tick.
+static void Q1_PlayStep( gentity_t *ent ) {
+	if ( ent->s.pos.trType != TR_LINEAR_STOP ) return;
+	vec3_t next;
+	BG_EvaluateTrajectory( &ent->s.pos, level.time, next );
+	if ( Q1_ClearSweep( ent, ent->r.currentOrigin, next ) ) {
+		VectorCopy( next, ent->r.currentOrigin );
+		if ( level.time < ent->navLegEnd ) {
+			trap_LinkEntity( ent );
+			return;
+		}
+	}
+	vec3_t down;
+	trace_t floor;
+	VectorCopy( ent->r.currentOrigin, down );
+	down[2] -= Q1_STEP_HEIGHT + 0.25f;
+	trap_Trace( &floor, ent->r.currentOrigin, ent->r.mins, ent->r.maxs, down, ent->s.number, MASK_PLAYERSOLID );
+	if ( Q1_Floor( &floor ) ) {
+		VectorCopy( floor.endpos, ent->r.currentOrigin );
+		ent->s.groundEntityNum = floor.entityNum;
+	}
+	VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
+	VectorClear( ent->s.pos.trDelta );
+	ent->s.pos.trType = TR_STATIONARY;
+	trap_LinkEntity( ent );
+}
+
+static void Q1_StartStep( gentity_t *ent ) {
+	q1Walk_t *w = Q1_Walker( ent );
+	vec3_t goal, dir;
+	Q1_WalkGoal( ent, w, goal );
+	VectorSubtract( goal, ent->r.currentOrigin, dir );
+	dir[2] = 0;
+	float remaining = VectorNormalize( dir );
+	int code = ent->s.legsAnim & ~ANIM_TOGGLEBIT;
+	const q1Gait_t *gait = code == MANIM_WALK ? &w->walk : &w->run;
+	float distance = 20; // legacy 200 u/s for characters without authored chains
+	// Keep 100 ms cadence when the server frame does not divide 100 ms.
+	int late = level.time - ent->navLegEnd;
+	ent->s.pos.trTime = late < Q1_AI_TICK_MS ? ent->navLegEnd : level.time;
+	ent->s.pos.trDuration = Q1_AI_TICK_MS;
+	ent->navLegEnd = ent->s.pos.trTime + Q1_AI_TICK_MS;
+	if ( gait->count ) {
+		int index = ent->s.time2 ? ent->s.frame - gait->first + 1 : 0;
+		if ( index < 0 || index >= gait->count ) index = 0;
+		ent->s.time2 = (index ? gait->first + index - 1 : gait->first + gait->count - 1) + 1;
+		ent->s.frame = gait->first + index;
+		distance = gait->distance[index];
+	}
+	if ( remaining <= 1 ) {
+		ent->navFollower = qfalse;
+		return;
+	}
+	if ( distance == 0 ) return;
+	if ( distance < 0 ) {
+		VectorNegate( dir, dir );
+		distance = -distance;
+	}
+	if ( distance > remaining ) distance = remaining;
+	if ( !Q1_WalkStep( ent, dir, distance ) ) {
+		// Try adjacent headings rather than walking through a blocker.
+		vec3_t side;
+		for ( int sign = -1; sign <= 1; sign += 2 ) {
+			VectorSet( side, (dir[0] - sign * dir[1]) * 0.70710678f,
+			                 (dir[1] + sign * dir[0]) * 0.70710678f, 0 );
+			if ( Q1_WalkStep( ent, side, distance ) ) break;
+		}
+	}
+	trap_LinkEntity( ent );
+}

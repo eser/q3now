@@ -32,6 +32,9 @@ LOG_DECLARE_CHANNEL( ch_botai, "botlib.ai" );   /* shared bot-nav telemetry stre
 static behaviorState_t behaviorPool[MAX_MONSTERS];
 static qboolean        behaviorPoolUsed[MAX_MONSTERS];
 
+#define Q1_AI_TICK_MS 100
+#include "g_q1_walk.inc"
+
 // VM handles belong to this world only. Keep them outside serialized slots.
 // Key by entity so reset also works after a save load wipes g_entities.
 static int monsterCharacters[MAX_GENTITIES];
@@ -67,6 +70,7 @@ qboolean Behavior_BindCharacter( gentity_t *ent, const char *name )
 		return qfalse;
 	}
 	monsterCharacters[number] = handle;
+	Q1_LoadWalk( ent, name );
 	bs->luaDecide = ( bound == 2 );
 	return qtrue;
 }
@@ -232,7 +236,6 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 #define BEHAVIOR_WANDER_RADIUS 48.0f  /* patrol wander goal reached within this  */
 #define BEHAVIOR_FLEE_DIST     600.0f /* how far to run in a no-cover flee        */
 
-#define Q1_AI_TICK_MS 100
 #define Q1_SPAWNFLAG_NEARSIGHTED 8192
 /* bbInt[2] — level.time the enemy was last actually seen (sight hysteresis). */
 #define BB_LAST_SEEN   2
@@ -586,6 +589,10 @@ static void Behavior_StopNav( gentity_t *ent )
 {
 	if ( ent->navFollower ) {
 		ent->navFollower  = qfalse;
+		if ( ent->flags & FL_Q1MONSTER ) {
+			VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
+			ent->s.time2 = 0;
+		}
 		VectorClear( ent->s.pos.trDelta );
 		ent->s.pos.trType = TR_STATIONARY;
 		ent->s.pos.trTime = level.time;
@@ -597,10 +604,8 @@ static void Behavior_StopNav( gentity_t *ent )
 Behavior_DriveToGoal — send the monster walking to goal via the nav-follower
 
 The seam where the decision layer hands off to the movement layer: it calls
-Nav_StartFollower (the same follower the nav dev-command drives), which sets
-navFollower + navGoal so G_RunNavFollower walks it there. G_RunBehavior rides
-that follower every frame (see below) so the monster keeps thinking while it
-moves. Returns qfalse if the nav pool is exhausted.
+Nav_StartFollower to acquire a route and set the goal. Q1 walkers consume
+the route one animation step at a time. Other actors use G_RunNavFollower.
 =================
 */
 static qboolean Behavior_DriveToGoal( gentity_t *ent, const vec3_t goal )
@@ -928,6 +933,22 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 		return;
 	}
 
+	// quakec_mg3/ai.qc:963-1026. Once alerted, an autonomous walker
+	// pursues its live target even when sight is lost. Do not switch to
+	// the generic noise investigation and random patrol timers.
+	if ( ( ent->flags & FL_Q1MONSTER ) && ent->navMovement == NAVMOVE_GROUND ) {
+		Behavior_Transition( ent, bs, canSee ? BSTATE_BATTLE : BSTATE_HUNT,
+		                     canSee ? "enemy visible" : "pursuing enemy" );
+		if ( canSee && dist <= BEHAVIOR_BATTLE_RANGE ) {
+			Behavior_StopNav( ent );
+		} else if ( !ent->navFollower ) {
+			Behavior_DriveToGoal( ent, enemy->r.currentOrigin );
+		} else {
+			VectorCopy( enemy->r.currentOrigin, ent->navGoal );
+		}
+		return;
+	}
+
 	/* ── AWARENESS gate (pure-C default) ────────────────────────────────────
 	 * Before the combat cluster: a monster NOT already engaged (i.e. sitting on
 	 * the awareness axis — Idle/Relaxed/Query) that has no recent sight sits on
@@ -1135,24 +1156,6 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 
 /*
 =================
-G_RunBehavior — advance one behaving non-client entity this server frame
-
-The monster's single frame owner (the G_RunFrame dispatch routes a thinking
-monster here, not to the nav-follower runner, even when it is following — see
-the aiThink guard on the nav-follower branch). Two cadences:
-
-  DECIDE (throttled): at most once per BEHAVIOR_THINK_MS, evaluate the FSM and
-    transition / re-seed goals (Behavior_Decide).
-  ACT (every frame): Battle swings on its own attack timer; Hunt/TakeCover ride
-    the nav-follower continuously by delegating to G_RunNavFollower.
-
-So the decision is slow and the action is smooth — a crowd of monsters pays only
-the throttled decide per monster, while movement stays per-frame via the nav
-layer it shares with the follower dev-command.
-=================
-*/
-/*
-=================
 Behavior_UpdateAnim — map the behavior state to a monster animation code
 
 Sets ent->s.legsAnim to a monsterAnim_t the client resolves to a frame range. The
@@ -1175,7 +1178,7 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 	case BSTATE_QUERY:
 	case BSTATE_ALERT:
 	case BSTATE_HUNT:
-		code = MANIM_WALK;
+		code = ( ent->flags & FL_Q1MONSTER ) && bs->state == BSTATE_HUNT ? MANIM_RUN : MANIM_WALK;
 		break;
 	case BSTATE_TAKECOVER:
 	case BSTATE_FLEE:
@@ -1199,6 +1202,10 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 	/* Only re-issue (and flip the toggle) when the code actually changes, so the
 	 * client's per-code restart fires once per transition, not every frame. */
 	if ( ( ent->s.legsAnim & ~ANIM_TOGGLEBIT ) != code ) {
+		if ( ent->flags & FL_Q1MONSTER ) {
+			ent->s.time2 = 0;
+			ent->s.frame = 0;
+		}
 		ent->s.legsAnim = ( ( ent->s.legsAnim & ANIM_TOGGLEBIT ) ^ ANIM_TOGGLEBIT ) | code;
 	}
 }
@@ -1212,6 +1219,10 @@ void G_RunBehavior( gentity_t *ent )
 		G_RunThink( ent );
 		return;
 	}
+
+	const qboolean walker = ( ent->flags & FL_Q1MONSTER ) && !( ent->flags & FL_Q1_FIXED ) &&
+	                         !bs->scripted && ent->navMovement == NAVMOVE_GROUND;
+	if ( walker && ent->navFollower ) Q1_PlayStep( ent );
 
 	/* ── DECIDE (throttled) ─────────────────────────────────────────────── */
 	/* Scripted monsters run their dispatcher every frame. Autonomous Q1
@@ -1242,15 +1253,19 @@ void G_RunBehavior( gentity_t *ent )
 	}
 
 	/* ── ANIMATE ────────────────────────────────────────────────────────── */
-	/* Publish the current behavior state as an animation CODE in s.legsAnim; the
-	 * CLIENT resolves it to a frame range and ticks + lerps it (mirroring the
-	 * player anim path). The server never touches frame indices. */
+	// Publish the intent first. Ground steps with an authored gait also
+	// publish the exact frame pair for the client to interpolate.
 	Behavior_UpdateAnim( ent, bs );
 
 	/* ── ACT (every frame) ──────────────────────────────────────────────── */
 	enemy = Behavior_EnemyEnt( bs );
 
 	if ( ent->navFollower ) {
+		if ( walker ) {
+			if ( level.time >= ent->navLegEnd ) Q1_StartStep( ent );
+			G_RunThink( ent );
+			return;
+		}
 		/* Hunt / TakeCover / closing-Battle: ride the nav-follower this frame
 		 * (continuous movement). It links the entity + evaluates arrival. */
 		/* G_RunNavFollower clears navFollower on arrival; the next decide then
