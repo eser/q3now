@@ -45,10 +45,11 @@
 	X( q1_trigger_teleport_use )       \
 	X( q1_trigger_teleport_touch )
 
-// ── apps/q3now/src/gamesv/entities/g_mover_q1.c (22, all unconditional) ──────────────────
+// ── apps/q3now/src/gamesv/entities/g_mover_q1.c (24, all unconditional) ──────────────────
 #define SG_LOCAL_CB_g_mover_q1( X )  \
 	X( Q1_Blocked_Door )              \
 	X( Q1_Button_Die )                \
+	X( Q1_Button_Return )             \
 	X( Q1_Button_Reached )            \
 	X( Q1_Button_Touch )              \
 	X( Q1_DoorSecret_Die )            \
@@ -58,6 +59,7 @@
 	X( Q1_DoorSecret_StartPhase5 )    \
 	X( Q1_Door_Touch )                \
 	X( Q1_Door_Use )                  \
+	X( Q1_Plat_Blocked )              \
 	X( Q1_Plat_TargetedUse )          \
 	X( Q1_SecretDoor_Blocked )        \
 	X( Q1_SecretDoor_StartClose )     \

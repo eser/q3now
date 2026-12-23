@@ -49,7 +49,7 @@
 #define FL_NO_BOTS				0x00001000	// spawn point not for bot use
 #define FL_NO_HUMANS			0x00002000	// spawn point just for bots
 #define FL_FORCE_GESTURE		0x00004000	// force gesture on client
-#define FL_PLAT_NO_RIDER_HOLD	0x00008000	// plat returns after its wait even with a rider (Q1 PLAT_LOW_TRIGGER)
+#define FL_PLAT_NO_RIDER_HOLD	0x00008000	// Q1 shaft trigger controls the hold instead of body contact
 
 // movers are things like doors, plats, buttons, etc
 typedef enum {
@@ -943,6 +943,7 @@ gentity_t *fire_q1_lavaball(gentity_t *self, vec3_t start, vec3_t dir, float spe
 // g_mover.c
 //
 void G_RunMover( gentity_t *ent );
+void wired_spawn_plat_trigger( gentity_t *ent, qboolean low );
 void Q3_Touch_DoorTrigger( gentity_t *ent, gentity_t *other, trace_t *trace );
 
 //

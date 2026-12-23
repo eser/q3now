@@ -21,12 +21,29 @@ PUSHMOVE
 
 typedef struct {
 	gentity_t	*ent;
-	vec3_t	origin;
-	vec3_t	angles;
-	float	deltayaw;
+	vec3_t	origin, current, clientOrigin;
+	int	ground, deltayaw;
 } pushed_t;
 pushed_t	pushed[MAX_GENTITIES], *pushed_p;
 
+
+// Map monsters are pushable before they acquire a navigation goal.
+// Their trajectory base can be a whole step behind the linked hull.
+static qboolean wired_mover_actor( const gentity_t *ent ) {
+	return (ent->flags & (FL_Q1MONSTER | FL_Q1_FIXED)) == FL_Q1MONSTER &&
+	       (ent->r.contents & CONTENTS_BODY);
+}
+
+static void wired_restore_push( const pushed_t *p ) {
+	gentity_t *ent = p->ent;
+	VectorCopy( p->origin, ent->s.pos.trBase );
+	VectorCopy( p->current, ent->r.currentOrigin );
+	ent->s.groundEntityNum = p->ground;
+	if ( ent->client ) {
+		ent->client->ps.delta_angles[YAW] = p->deltayaw;
+		VectorCopy( p->clientOrigin, ent->client->ps.origin );
+	}
+}
 
 /*
 ============
@@ -46,7 +63,8 @@ gentity_t	*G_TestEntityPosition( gentity_t *ent ) {
 	if ( ent->client ) {
 		trap_Trace( &tr, ent->client->ps.origin, ent->r.mins, ent->r.maxs, ent->client->ps.origin, ent->s.number, mask );
 	} else {
-		trap_Trace( &tr, ent->s.pos.trBase, ent->r.mins, ent->r.maxs, ent->s.pos.trBase, ent->s.number, mask );
+		const float *origin = wired_mover_actor( ent ) ? ent->r.currentOrigin : ent->s.pos.trBase;
+		trap_Trace( &tr, origin, ent->r.mins, ent->r.maxs, origin, ent->s.number, mask );
 	}
 
 	if (tr.startsolid)
@@ -113,15 +131,16 @@ qboolean	G_TryPushingEntity( gentity_t *check, gentity_t *pusher, vec3_t move, v
 	}
 
 	// save off the old position
-	if (pushed_p > &pushed[MAX_GENTITIES]) {
-		Com_Terminate( TERM_CLIENT_DROP, "pushed_p > &pushed[MAX_GENTITIES]" );
+	if (pushed_p >= &pushed[MAX_GENTITIES]) {
+		Com_Terminate( TERM_CLIENT_DROP, "pushed_p >= &pushed[MAX_GENTITIES]" );
 	}
 	pushed_p->ent = check;
 	VectorCopy (check->s.pos.trBase, pushed_p->origin);
-	VectorCopy (check->s.apos.trBase, pushed_p->angles);
+	VectorCopy( check->r.currentOrigin, pushed_p->current );
+	pushed_p->ground = check->s.groundEntityNum;
 	if ( check->client ) {
 		pushed_p->deltayaw = check->client->ps.delta_angles[YAW];
-		VectorCopy (check->client->ps.origin, pushed_p->origin);
+		VectorCopy (check->client->ps.origin, pushed_p->clientOrigin);
 	}
 	pushed_p++;
 
@@ -133,12 +152,17 @@ qboolean	G_TryPushingEntity( gentity_t *check, gentity_t *pusher, vec3_t move, v
 		VectorSubtract (check->client->ps.origin, pusher->r.currentOrigin, org);
 	}
 	else {
-		VectorSubtract (check->s.pos.trBase, pusher->r.currentOrigin, org);
+		const float *origin = wired_mover_actor( check ) ? check->r.currentOrigin : check->s.pos.trBase;
+		VectorSubtract( origin, pusher->r.currentOrigin, org );
 	}
 	VectorCopy( org, org2 );
 	G_RotatePoint( org2, matrix );
 	VectorSubtract (org2, org, move2);
-	// add movement
+	// Translate the live hull and trajectory by the same displacement.
+	if ( wired_mover_actor( check ) ) {
+		VectorAdd( check->r.currentOrigin, move, check->r.currentOrigin );
+		VectorAdd( check->r.currentOrigin, move2, check->r.currentOrigin );
+	}
 	VectorAdd (check->s.pos.trBase, move, check->s.pos.trBase);
 	VectorAdd (check->s.pos.trBase, move2, check->s.pos.trBase);
 	if ( check->client ) {
@@ -156,7 +180,8 @@ qboolean	G_TryPushingEntity( gentity_t *check, gentity_t *pusher, vec3_t move, v
 	block = G_TestEntityPosition( check );
 	if ( block ) {
 		/* Diagnostic: the rider/pushed entity is in solid at the pushed position. */
-		const float *o = check->client ? check->client->ps.origin : check->s.pos.trBase;
+		const float *o = check->client ? check->client->ps.origin :
+		                 wired_mover_actor( check ) ? check->r.currentOrigin : check->s.pos.trBase;
 		Com_Log( SEV_DEBUG, LOG_CH(ch_game_mover),
 			"push-fail pusher=%d (%s) moverState=%d ent=%d blockedBy=%d (%s) move=(%.1f %.1f %.1f)"
 			" pushedOrg=(%.1f %.1f %.1f) feetToPusherTop=%.1f ground=%d pusherAbs=(%.0f %.0f %.0f)-(%.0f %.0f %.0f)\n",
@@ -171,7 +196,7 @@ qboolean	G_TryPushingEntity( gentity_t *check, gentity_t *pusher, vec3_t move, v
 		// pushed ok
 		if ( check->client ) {
 			VectorCopy( check->client->ps.origin, check->r.currentOrigin );
-		} else {
+		} else if ( !wired_mover_actor( check ) ) {
 			VectorCopy( check->s.pos.trBase, check->r.currentOrigin );
 		}
 		trap_LinkEntity (check);
@@ -181,11 +206,7 @@ qboolean	G_TryPushingEntity( gentity_t *check, gentity_t *pusher, vec3_t move, v
 	// if it is ok to leave in the old position, do it
 	// this is only relevant for riding entities, not pushed
 	// Sliding trapdoors can cause this.
-	VectorCopy( (pushed_p-1)->origin, check->s.pos.trBase);
-	if ( check->client ) {
-		VectorCopy( (pushed_p-1)->origin, check->client->ps.origin);
-	}
-	VectorCopy( (pushed_p-1)->angles, check->s.apos.trBase );
+	wired_restore_push( pushed_p - 1 );
 	block = G_TestEntityPosition (check);
 	if ( !block ) {
 		check->s.groundEntityNum = ENTITYNUM_NONE;
@@ -268,9 +289,9 @@ qboolean G_MoverPush( gentity_t *pusher, vec3_t move, vec3_t amove, gentity_t **
 	for ( e = 0 ; e < listedEntities ; e++ ) {
 		check = &g_entities[ entityList[ e ] ];
 
-		// only push items and players
+		// Map actors may still be waiting at their spawn point.
 		if ( check->s.eType != ET_ITEM && check->s.eType != ET_PLAYER
-			&& check->r.contents != CONTENTS_CORPSE && !check->physicsObject ) {
+			&& check->r.contents != CONTENTS_CORPSE && !check->physicsObject && !wired_mover_actor( check ) ) {
 			continue;
 		}
 
@@ -312,13 +333,8 @@ qboolean G_MoverPush( gentity_t *pusher, vec3_t move, vec3_t amove, gentity_t **
 		// move back any entities we already moved
 		// go backwards, so if the same entity was pushed
 		// twice, it goes back to the original position
-		for ( p=pushed_p-1 ; p>=pushed ; p-- ) {
-			VectorCopy (p->origin, p->ent->s.pos.trBase);
-			VectorCopy (p->angles, p->ent->s.apos.trBase);
-			if ( p->ent->client ) {
-				p->ent->client->ps.delta_angles[YAW] = p->deltayaw;
-				VectorCopy (p->origin, p->ent->client->ps.origin);
-			}
+		for ( p = pushed_p; p != pushed; ) {
+			wired_restore_push( --p );
 			trap_LinkEntity (p->ent);
 		}
 		return qfalse;
@@ -1192,22 +1208,27 @@ void Q3_Touch_PlatCenterTrigger(gentity_t *ent, gentity_t *other, trace_t *trace
 		return;
 	}
 
-	if ( ent->parent->moverState == MOVER_POS1 ) {
-		Q3_Use_BinaryMover( ent->parent, ent, other );
+	gentity_t *plat = ent->parent;
+	if ( !plat ) return;
+	if ( plat->flags & FL_PLAT_NO_RIDER_HOLD ) {
+		// Q1 plats.qc: only a living player inside the shaft holds it.
+		if ( other->health <= 0 ) return;
+		if ( plat->moverState == MOVER_POS2 ) plat->nextthink = level.time + 1000;
 	}
+	if ( plat->moverState == MOVER_POS1 ) Q3_Use_BinaryMover( plat, ent, other );
 }
 
 
 /*
 ================
-Q3_SpawnPlatTrigger
+wired_spawn_plat_trigger
 
 Spawn a trigger in the middle of the plat's low position
 Elevator cars require that the trigger extend through the entire low position,
 not just sit on top of it.
 ================
 */
-void Q3_SpawnPlatTrigger( gentity_t *ent ) {
+void wired_spawn_plat_trigger( gentity_t *ent, qboolean low ) {
 	gentity_t	*trigger;
 	vec3_t	tmin, tmax;
 
@@ -1219,21 +1240,22 @@ void Q3_SpawnPlatTrigger( gentity_t *ent ) {
 	trigger->r.contents = CONTENTS_TRIGGER;
 	trigger->parent = ent;
 
-	tmin[0] = ent->pos1[0] + ent->r.mins[0] + 33;
-	tmin[1] = ent->pos1[1] + ent->r.mins[1] + 33;
-	tmin[2] = ent->pos1[2] + ent->r.mins[2];
-
-	tmax[0] = ent->pos1[0] + ent->r.maxs[0] - 33;
-	tmax[1] = ent->pos1[1] + ent->r.maxs[1] - 33;
-	tmax[2] = ent->pos1[2] + ent->r.maxs[2] + 8;
-
-	if ( tmax[0] <= tmin[0] ) {
-		tmin[0] = ent->pos1[0] + (ent->r.mins[0] + ent->r.maxs[0]) *0.5;
-		tmax[0] = tmin[0] + 1;
+	qboolean shaft = (ent->flags & FL_PLAT_NO_RIDER_HOLD) != 0;
+	float inset = shaft ? 25 : 33;
+	for ( int axis = 0; axis < 2; ++axis ) {
+		tmin[axis] = ent->pos1[axis] + ent->r.mins[axis] + inset;
+		tmax[axis] = ent->pos1[axis] + ent->r.maxs[axis] - inset;
+		if ( tmax[axis] <= tmin[axis] ) {
+			tmin[axis] = (tmin[axis] + tmax[axis]) * 0.5f;
+			tmax[axis] = tmin[axis] + 1;
+		}
 	}
-	if ( tmax[1] <= tmin[1] ) {
-		tmin[1] = ent->pos1[1] + (ent->r.mins[1] + ent->r.maxs[1]) *0.5;
-		tmax[1] = tmin[1] + 1;
+	if ( shaft ) {
+		tmin[2] = ent->pos1[2] + ent->r.maxs[2];
+		tmax[2] = (low ? ent->pos1[2] : ent->pos2[2]) + ent->r.maxs[2] + 8;
+	} else {
+		tmin[2] = ent->pos1[2] + ent->r.mins[2];
+		tmax[2] = ent->pos1[2] + ent->r.maxs[2] + 8;
 	}
 
 	VectorCopy (tmin, trigger->r.mins);
@@ -1293,7 +1315,7 @@ void SP_q3_func_plat (gentity_t *ent) {
 
 	// spawn the trigger if one hasn't been custom made
 	if ( !ent->targetname ) {
-		Q3_SpawnPlatTrigger(ent);
+		wired_spawn_plat_trigger( ent, qfalse );
 	}
 }
 

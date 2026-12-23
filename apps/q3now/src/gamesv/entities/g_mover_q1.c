@@ -32,7 +32,7 @@ void Q3_Think_SpawnNewDoorTrigger( gentity_t *ent );
 void Q3_Use_BinaryMover( gentity_t *ent, gentity_t *other, gentity_t *activator );
 void Q3_Touch_Plat( gentity_t *ent, gentity_t *other, trace_t *trace );
 void Q3_Touch_Button( gentity_t *ent, gentity_t *other, trace_t *trace );
-void Q3_SpawnPlatTrigger( gentity_t *ent );
+void Q3_ReturnToPos1( gentity_t *ent );
 void Q3_SetMoverState( gentity_t *ent, moverState_t moverState, int time );
 void SP_q3_func_train( gentity_t *ent );
 void SP_q3_func_rotating( gentity_t *ent );
@@ -689,25 +689,12 @@ void SP_q1_func_door_secret( gentity_t *ent ) {
 =================
 Reached_Q1Plat
 
-Q1 plat_hit_top / plat_hit_bottom both fire targets (SUB_UseTargets in QuakeC).
-Q3_Reached_BinaryMover only fires G_UseTargets at pos2 (bottom). This wrapper
-additionally fires targets when the plat arrives at pos1 (top), matching Q1 behavior.
+Keep the saved callback name. The shared completion already fires targets
+once at the top and schedules the return.
 =================
 */
 static void Reached_Q1Plat( gentity_t *ent ) {
-	/* With Q1 pos1=BOTTOM and pos2=TOP, arriving at TOP means moverState was MOVER_1TO2.
-	   Q1's plat_hit_top fires SUB_UseTargets; we match that by firing targets here. */
-	qboolean arrivedAtTop = ( ent->moverState == MOVER_1TO2 );
 	Q3_Reached_BinaryMover( ent );
-	if ( arrivedAtTop ) {
-		/* DIAG Bug 3 — remove after fix */
-		Com_Log( SEV_TRACE, LOG_CH(ch_game),
-		         "q1_func_plat reached top: id=%i origin=(%.1f %.1f %.1f) time=%i\n",
-		         ent->s.number,
-		         ent->r.currentOrigin[0], ent->r.currentOrigin[1], ent->r.currentOrigin[2],
-		         level.time );
-		G_UseTargets( ent, ent->activator ? ent->activator : ent );
-	}
 }
 
 /*
@@ -719,7 +706,7 @@ when a player steps into the shaft trigger, then descends after `wait` ms.
 
 pos1 = BOTTOM (where the plat starts and the trigger sits).
 pos2 = TOP    (where the plat carries the player, as placed in the editor).
-Q3_InitMover starts the entity at pos1; Q3_SpawnPlatTrigger places the trigger at pos1.
+Q3_InitMover starts the entity at pos1; the shaft trigger starts at its bottom surface.
 =================
 */
 #define PLAT_LOW_TRIGGER  1   /* Q1 spawnflag: trigger sits at bottom (floor level) not at top */
@@ -738,8 +725,9 @@ static void Q1_Plat_TargetedUse( gentity_t *ent, gentity_t *other, gentity_t *ac
 	if ( ent->moverState != MOVER_POS2 ) {
 		return;
 	}
-	Q3_Use_BinaryMover( ent, other, activator );   /* descend pos2 → pos1 */
-	Q3_SpawnPlatTrigger( ent );                    /* shaft trigger handles future cycles */
+	ent->activator = activator;
+	Q3_ReturnToPos1( ent );
+	wired_spawn_plat_trigger( ent, ent->spawnflags & PLAT_LOW_TRIGGER );
 	ent->use = NULL;                               /* one-shot complete */
 }
 
@@ -787,6 +775,9 @@ void SP_q1_func_plat( gentity_t *ent ) {
 	VectorCopy( ent->pos2,     ent->pos1 );
 	ent->pos1[2] -= height;                   /* pos1 = bottom */
 
+	// Keep Q3_Touch_Plat as the bot navigation marker. Only the shaft
+	// trigger controls the Q1 hold, including the eight-unit low variant.
+	ent->flags |= FL_PLAT_NO_RIDER_HOLD;
 	ent->blocked = Q1_Plat_Blocked;
 	ent->touch   = Q3_Touch_Plat;
 	ent->parent  = ent;
@@ -805,33 +796,8 @@ void SP_q1_func_plat( gentity_t *ent ) {
 		ent->use          = Q1_Plat_TargetedUse;
 		trap_LinkEntity( ent );
 	} else {
-		/* Q3_SpawnPlatTrigger uses pos1 — always bottom after the swap above. */
-		Q3_SpawnPlatTrigger( ent );
+		wired_spawn_plat_trigger( ent, ent->spawnflags & PLAT_LOW_TRIGGER );
 	}
-	/* Q1 holds a plat at the top only through its inside trigger (plats.qc
-	   plat_center_touch: "self.nextthink = self.ltime + 1"); the plat body has no
-	   touch.  With PLAT_LOW_TRIGGER that trigger is the bottom 8 units only
-	   (plat_spawn_inside_trigger: tmax_z = tmin_z + 8), so a rider standing on top
-	   never touches it and the plat goes down 3 s after plat_hit_top.  The shared
-	   Q3_Touch_Plat (kept: bots read it as the rideable-plat marker) would hold it
-	   up for as long as someone stands on it.  Measured on e1m1 lift *22: a bot
-	   that reached the top with secret door t8 shut stood there to the end of the
-	   run.  Plats without the flag keep the rider hold, which stands in for Q1's
-	   full-travel inside trigger. */
-	if ( ent->spawnflags & PLAT_LOW_TRIGGER ) {
-		ent->flags |= FL_PLAT_NO_RIDER_HOLD;
-	}
-	/* DIAG Bug 3 — remove after fix */
-	Com_Log( SEV_TRACE, LOG_CH(ch_game),
-	         "q1_func_plat spawn: id=%i origin=(%.1f %.1f %.1f) "
-	         "pos1=(%.1f %.1f %.1f) pos2=(%.1f %.1f %.1f) "
-	         "absmin=(%.1f %.1f %.1f) absmax=(%.1f %.1f %.1f)\n",
-	         ent->s.number,
-	         ent->s.origin[0], ent->s.origin[1], ent->s.origin[2],
-	         ent->pos1[0], ent->pos1[1], ent->pos1[2],
-	         ent->pos2[0], ent->pos2[1], ent->pos2[2],
-	         ent->r.absmin[0], ent->r.absmin[1], ent->r.absmin[2],
-	         ent->r.absmax[0], ent->r.absmax[1], ent->r.absmax[2] );
 }
 
 /*
@@ -936,7 +902,7 @@ drives the binary mover.  Mirrors Q1 buttons.qc button_touch.
 */
 static void Q1_Button_Touch( gentity_t *ent, gentity_t *other, trace_t *trace ) {
 	if ( !other->client ) return;
-	if ( ent->moverState != MOVER_POS1 ) return;
+	if ( ent->moverState != MOVER_POS1 && ent->moverState != MOVER_2TO1 ) return;
 
 	/* Key requirements (mirrors rerelease button_touch in buttons.qc) */
 	if ( ent->spawnflags & DOOR_SILVER_KEY ) {
@@ -974,11 +940,11 @@ Mirrors Q1 buttons.qc button_killed — three canonical steps:
   1. Guard: ignore if already moving (Q1: "if state == STATE_UP || STATE_TOP return")
   2. Reset health to the authored threshold — re-arms for next cycle (Q1: "self.health = self.max_health")
   3. Disable takedamage during travel — prevents concurrent fires (Q1: "self.takedamage = DAMAGE_NO")
-Re-arm (step 4: "if self.health self.takedamage = DAMAGE_YES") is done in Q1_Button_Reached.
+Re-arm (step 4: "if self.health self.takedamage = DAMAGE_YES") is done in Q1_Button_Return.
 =================
 */
 static void Q1_Button_Die( gentity_t *self, gentity_t *inflictor, gentity_t *attacker, int damage, int mod ) {
-	if ( self->moverState != MOVER_POS1 ) {
+	if ( self->moverState != MOVER_POS1 && self->moverState != MOVER_2TO1 ) {
 		return;   /* already activating — ignore concurrent fire */
 	}
 	self->health     = self->triggerHealth;         /* reset so next cycle starts from full health */
@@ -988,21 +954,24 @@ static void Q1_Button_Die( gentity_t *self, gentity_t *inflictor, gentity_t *att
 	Q3_Use_BinaryMover( self, attacker, attacker );
 }
 
-/*
-=================
-Q1_Button_Reached
+// buttons.qc re-arms as soon as the return begins, even if an actor
+// subsequently blocks the brush before it reaches its rest position.
+static void Q1_Button_Return( gentity_t *ent ) {
+	Q3_ReturnToPos1( ent );
+	ent->s.frame = 0;
+	if ( ent->die ) ent->takedamage = qtrue;
+}
 
-Called when the button mover finishes a move leg (wraps Q3_Reached_BinaryMover).
-Re-arms takedamage when the button returns to pos1.
-Mirrors Q1 button_return: "if (self.health) self.takedamage = DAMAGE_YES"
-=================
-*/
 static void Q1_Button_Reached( gentity_t *ent ) {
-	qboolean wasReturning = ( ent->moverState == MOVER_2TO1 );
+	qboolean pressed = ent->moverState == MOVER_1TO2;
 	Q3_Reached_BinaryMover( ent );
-	ent->s.frame = wasReturning ? 0 : 1;   /* Q1 button_return/button_wait: frame=0 rest, frame=1 pressed */
-	if ( wasReturning && ent->die ) {
-		ent->takedamage = qtrue;   /* re-arm: button is back at rest, ready to be shot again */
+	if ( pressed && ent->inuse ) {
+		ent->s.frame = 1;
+		if ( ent->think == Q3_ReturnToPos1 ) ent->think = Q1_Button_Return;
+	} else if ( ent->inuse ) {
+		// Also handle saves made while returning with the old callback.
+		ent->s.frame = 0;
+		if ( ent->die ) ent->takedamage = qtrue;
 	}
 }
 
@@ -1082,14 +1051,12 @@ static void Q1_Train_Blocked( gentity_t *ent, gentity_t *other ) {
 	ent->fly_sound_debounce_time = level.time + 500;
 	Com_Log( SEV_DEBUG, LOG_CH(ch_game), "train %d blocked by %d (%s) at %d\n", ent->s.number, other->s.number,
 		other->classname ? other->classname : "?", level.time );
-	/* Quake 1 (plats.qc train_blocked) damages whatever blocks it and removes nothing: monsters and players take the damage.
-	 * Only something that cannot take damage and is not a player is removed, the nearest equivalent of Quake 1 squashing a
-	 * non-solid blocker's bounds, so the train is never held forever. */
+	/* Never discard a player or monster, even during a non-damageable phase. */
 	if ( other->takedamage ) {
 		if ( ent->damage ) {
 			G_Damage( other, ent, ent, NULL, NULL, ent->damage, 0, MOD_CRUSH );
 		}
-	} else if ( !other->client ) {
+	} else if ( !other->client && !(other->flags & FL_Q1MONSTER) ) {
 		G_FreeEntity( other );
 	}
 }
@@ -1153,6 +1120,7 @@ void SP_q1_func_train( gentity_t *ent ) {
 	/* Clear FUNC_TRAIN_NONSOLID before delegating — Q3 interprets bit 1 as TRAIN_START_ON */
 	ent->spawnflags &= ~FUNC_TRAIN_NONSOLID;
 
+	G_SpawnInt( "dmg", "2", &ent->damage );
 	SP_q3_func_train( ent );
 	if ( !ent->inuse ) {
 		return;	/* no target: the Q3 spawner freed it */
