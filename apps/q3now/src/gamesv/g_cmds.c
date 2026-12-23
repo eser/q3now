@@ -2761,21 +2761,17 @@ void ClientCommand( int clientNum )
 		Cmd_Stats_f( ent );
 #if FEAT_PING_LOCATION
 	else if ( Q_stricmp( cmd, "ping" ) == 0 ) {
-		// ping location (4G): trace from view, broadcast to team
-		if ( g_gametype.integer >= GT_TDM ) {
+		// ping location (4G): trace from view, route to allies
+		if ( ent->squad > 0 || g_gametype.integer >= GT_TDM ) {
 			vec3_t	   forward, right, up, muzzle, end;
 			trace_t	   trace;
-			gentity_t *ping;
 
 			AngleVectors( ent->client->ps.viewangles, forward, right, up );
 			CalcMuzzlePoint( ent, forward, right, up, muzzle );
 			VectorMA( muzzle, 16384, forward, end );
 			trap_Trace( &trace, muzzle, NULL, NULL, end, ent->s.number, MASK_SHOT );
 
-			ping				   = G_TempEntity( trace.endpos, EV_PING_LOCATION );
-			ping->s.otherEntityNum = ent->s.number;
-			// restrict to team only
-			ping->r.svFlags |= SVF_BROADCAST;
+			wired_team_ping( ent, trace.entityNum, trace.endpos );
 		} else {
 			trap_SendServerCommand( clientNum, "print \"Ping is only available in team games.\n\"" );
 		}

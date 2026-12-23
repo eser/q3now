@@ -1096,6 +1096,10 @@ qboolean OnSameTeam( gentity_t *ent1, gentity_t *ent2 );
 // Allegiance for ANY entity pair (clients and non-client monsters). Delegates to
 // OnSameTeam when neither side carries a squad. See g_team.c for precedence.
 qboolean G_SameSquad( gentity_t *ent1, gentity_t *ent2 );
+void wired_team_ping( gentity_t *sender, int target, const vec3_t position );
+#if FEAT_MONSTER_AI
+void wired_ping_monsters( gentity_t *sender, int target, const vec3_t position );
+#endif
 void Team_CheckDroppedItem( gentity_t *dropped );
 qboolean CheckObeliskAttack( gentity_t *obelisk, gentity_t *attacker );
 

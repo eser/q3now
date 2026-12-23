@@ -200,6 +200,30 @@ qboolean G_SameSquad( gentity_t *ent1, gentity_t *ent2 ) {
 	return OnSameTeam( ent1, ent2 );
 }
 
+// Monster sightings stay server-side. Player pings can also carry a
+// server-traced hostile contact. Never broadcast private markers to the PVS.
+void wired_team_ping( gentity_t *sender, int target, const vec3_t position ) {
+	if ( !sender || !sender->inuse || sender->health <= 0 ||
+	     (sender->client && sender->client->sess.sessionTeam == TEAM_SPECTATOR) ) return;
+#if FEAT_MONSTER_AI
+	wired_ping_monsters( sender, target, position );
+#endif
+#if FEAT_PING_LOCATION
+	if ( !sender->client ) return;
+	for ( int i = 0; i < level.maxclients; ++i ) {
+		gentity_t *recipient = &g_entities[i];
+		if ( !recipient->inuse || !recipient->client || recipient->client->pers.connected != CON_CONNECTED ||
+		     recipient->client->sess.sessionTeam == TEAM_SPECTATOR || !G_SameSquad( sender, recipient ) ) continue;
+		vec3_t marker;
+		VectorCopy( position, marker );
+		gentity_t *ping = G_TempEntity( marker, EV_PING_LOCATION );
+		ping->s.otherEntityNum = sender->s.number;
+		ping->r.svFlags |= SVF_SINGLECLIENT;
+		ping->r.singleClient = i;
+	}
+#endif
+}
+
 /*
 ==============
 OnSameTeam

@@ -90,6 +90,7 @@ static wired_rejection_t wired_evaluate_point( gentity_t *actor, const vec3_t th
                                                wired_tactical_point_t *p, wired_tactical_result_t *result ) {
 	wired_rejection_t reject = wired_walk_cost( actor, actor->r.currentOrigin, p, result );
 	if ( reject ) return reject;
+	if ( wired_post_taken( actor, p->origin ) ) return WI_RESERVED;
 	vec3_t eye, target, lateral, approach, flank;
 	VectorCopy( p->origin, eye );
 	eye[2] += MIN( 25, actor->r.maxs[2] - 1 );
@@ -146,7 +147,7 @@ int wired_rank_points( gentity_t *actor, const vec3_t threat, wired_tactic_t tac
                        const vec3_t *seeds, int count, wired_tactical_result_t *result ) {
 	static const char *const reasons[] = {
 		"ok", "unsupported", "clearance", "off-mesh", "unreachable", "bad-snap",
-		"blocked", "detour", "exposed", "no-gain", "no-shot"
+		"blocked", "detour", "exposed", "no-gain", "no-shot", "reserved"
 	};
 	memset( result, 0, sizeof(*result) );
 	if ( actor->navMovement != NAVMOVE_GROUND || !trap_Nav_IsReady() ) return 0;

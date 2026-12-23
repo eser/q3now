@@ -64,6 +64,7 @@ static wired_retreat_t *wired_retreat_for( gentity_t *ent ) {
 #define Q1_AI_TICK_MS 100
 #include "g_q1_walk.inc"
 #include "g_personality.inc"
+#include "g_squad.inc"
 #include "g_tactics.inc"
 
 // FireWeapon resolves hits before ClientEvents emits the sound. Scope the
@@ -135,6 +136,7 @@ void Behavior_ResetPool( void )
 	wired_shot_end();
 	memset( behaviorPool, 0, sizeof( behaviorPool ) );
 	memset( behaviorOwners, 0, sizeof( behaviorOwners ) );
+	memset( squadSlots, 0, sizeof( squadSlots ) );
 }
 
 /*
@@ -191,6 +193,7 @@ void Behavior_ReleaseState( gentity_t *ent )
 	ptrdiff_t idx = ent->behaviorState - behaviorPool;
 	if ( idx >= 0 && idx < MAX_MONSTERS ) {
 		Behavior_UnbindCharacter( ent->s.number );
+		squadSlots[idx] = (wired_squad_slot_t){0};
 		behaviorOwners[idx] = NULL;
 	}
 	ent->behaviorState = NULL;
@@ -569,7 +572,7 @@ static gentity_t *Behavior_Q1FindPlayer( gentity_t *ent )
 	     level.time - q1SightTime <= Q1_AI_TICK_MS ) {
 		gentity_t *source = &g_entities[q1SightEntity];
 		if ( source != ent && source->aiThink && source->behaviorState &&
-		     ( !source->squad || !ent->squad || G_SameSquad( source, ent ) ) ) {
+		     !source->squad && !ent->squad ) {
 			gentity_t *player = Behavior_EnemyEnt( source->behaviorState );
 			if ( Behavior_Q1Player( ent, player ) && Behavior_Q1Visible( ent, source ) &&
 			     wired_confidence( &source->behaviorState->observation, player->s.number, level.time ) ) {
@@ -584,6 +587,15 @@ static gentity_t *Behavior_Q1FindPlayer( gentity_t *ent )
 		if ( !Behavior_Q1Player( ent, player ) || ( player->flags & FL_CLOAK ) ||
 		     player->client->ps.powerups[PW_INVIS] > level.time ) continue;
 		if ( Behavior_Q1Visible( ent, player ) ) return player;
+	}
+	// Direct sight takes priority. A ping is only a dated search cue.
+	if ( ent->squad && !(ent->spawnflags & 3) && wired_ping_valid( ent ) ) {
+		wired_observation_t *cue = &wired_squad_slot( ent )->contact;
+		int target = wired_observation_target( cue );
+		if ( wired_confidence( cue, target, level.time ) && Behavior_Q1Player( ent, &g_entities[target] ) ) {
+			ent->behaviorState->observation = *cue;
+			return &g_entities[target];
+		}
 	}
 	return NULL;
 }
@@ -824,6 +836,8 @@ static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newSta
 		Behavior_StateName( bs->state ), Behavior_StateName( newState ), why );
 
 #if FEAT_RECAST_NAVMESH
+	if ( newState != BSTATE_TAKECOVER && !wired_ambushing( newState ) )
+		wired_squad_slot( ent )->ownerSquad = 0;
 	if ( newState != BSTATE_TAKECOVER && newState != BSTATE_FLEE )
 		wired_retreat_for( ent )->deadline = 0;
 #endif
@@ -850,6 +864,14 @@ static void wired_record_sight( gentity_t *ent, gentity_t *enemy ) {
 	}
 #endif
 	wired_observe( &bs->observation, bs->enemy, WI_OBS_SIGHT, enemy->r.currentOrigin, level.time );
+	if ( ent->squad > 0 ) {
+		wired_squad_slot_t *slot = wired_squad_slot( ent );
+		if ( slot->lastTarget != bs->enemy + 1 || level.time - slot->sentAt >= 500 ) {
+			wired_team_ping( ent, bs->enemy, bs->observation.origin );
+			slot->lastTarget = bs->enemy + 1;
+			slot->sentAt = level.time;
+		}
+	}
 }
 
 #include "g_q1_attack.inc"
@@ -1479,7 +1501,8 @@ void G_RunBehavior( gentity_t *ent )
 #endif
 	// Invalidate before an attack can advance, including between AI ticks.
 	if ( !bs->scripted && bs->observation.stamp &&
-	     !wired_confidence( &bs->observation, bs->enemy, level.time ) ) {
+	     (!wired_confidence( &bs->observation, bs->enemy, level.time ) ||
+	      (wired_observation_source( &bs->observation ) == WI_OBS_PING && !wired_ping_valid( ent ))) ) {
 		if ( wired_observation_target( &bs->observation ) == bs->enemy )
 			bs->enemy = ENTITYNUM_NONE;
 		bs->observation = (wired_observation_t){0};

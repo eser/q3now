@@ -37,6 +37,7 @@ static void wired_end_retreat( gentity_t *ent, const char *reason ) {
 	Com_Log( SEV_DEBUG, LOG_CH(ch_tactics), "retreat actor=%d end=%s plans=%d\n",
 	         ent->s.number, reason, r->plans );
 	r->deadline = 0;
+	wired_squad_slot( ent )->ownerSquad = 0;
 	Behavior_StopNav( ent );
 	Behavior_Transition( ent, bs, bs->observation.observedAt == level.time ? BSTATE_BATTLE : BSTATE_HUNT, reason );
 }
@@ -67,6 +68,10 @@ static void wired_run_retreat( gentity_t *ent, int request, const wired_tactical
 		wired_end_retreat( ent, "retreat deadline" );
 		return;
 	} else if ( r->plans ) {
+		if ( bs->state == BSTATE_TAKECOVER && !wired_claim_post( ent, ent->navGoal ) ) {
+			wired_end_retreat( ent, "cover reassigned" );
+			return;
+		}
 		float remaining = Distance( ent->r.currentOrigin, ent->navGoal );
 		if ( remaining <= 12 ) {
 			if ( ent->navFollower ) Behavior_StopNav( ent );
@@ -100,6 +105,7 @@ static void wired_run_retreat( gentity_t *ent, int request, const wired_tactical
 				// doors and the latest confirmed threat. Do not reroll it.
 				wired_tactic_t mode = bs->state == BSTATE_FLEE ? WI_ESCAPE : WI_HIDE;
 				if ( wired_rank_points( ent, threat, mode, &ent->navGoal, 1, &ranked ) ) return;
+				wired_squad_slot( ent )->ownerSquad = 0;
 				// Reserve the full query budget for the next tick.
 				Behavior_StopNav( ent );
 				return;
@@ -113,6 +119,10 @@ static void wired_run_retreat( gentity_t *ent, int request, const wired_tactical
 		return;
 	}
 	if ( !goal ) goal = &ranked.points[0];
+	if ( !goal->escape && !wired_claim_post( ent, goal->origin ) ) {
+		wired_end_retreat( ent, "cover reserved" );
+		return;
+	}
 	if ( !Behavior_DriveToGoal( ent, goal->origin ) ) {
 		wired_end_retreat( ent, "movement unavailable" );
 		return;

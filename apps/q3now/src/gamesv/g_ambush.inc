@@ -5,6 +5,7 @@
 static void wired_drop_ambush( gentity_t *ent, int state, const char *reason ) {
 	behaviorState_t *bs = ent->behaviorState;
 	Behavior_StopNav( ent );
+	wired_squad_slot( ent )->ownerSquad = 0;
 	wired_ambush_for( ent )->deadline = 0;
 	Behavior_Transition( ent, bs, state, reason );
 }
@@ -85,6 +86,10 @@ static qboolean wired_begin_ambush( gentity_t *ent ) {
 	wired_ambush_t *a = wired_ambush_for( ent );
 	Behavior_StopNav( ent );
 	if ( !Behavior_DriveToGoal( ent, a->hide ) ) return qfalse;
+	if ( !wired_claim_post( ent, a->hide ) ) {
+		Behavior_StopNav( ent );
+		return qfalse;
+	}
 	a->enemy = bs->enemy;
 	a->deadline = level.time + 6000;
 	Behavior_Transition( ent, bs, BSTATE_STALK, "concealed route" );
@@ -113,7 +118,8 @@ static void wired_check_ambush_order( gentity_t *ent ) {
 static void wired_run_ambush( gentity_t *ent, gentity_t *enemy ) {
 	behaviorState_t *bs = ent->behaviorState;
 	wired_ambush_t *a = wired_ambush_for( ent );
-	if ( level.time >= a->deadline || !wired_ground_nav( ent ) || wired_needs_retreat( ent ) ) {
+	if ( level.time >= a->deadline || !wired_ground_nav( ent ) || wired_needs_retreat( ent ) ||
+	     !wired_claim_post( ent, bs->state == BSTATE_EMERGE ? a->exit : a->hide ) ) {
 		wired_drop_ambush( ent, BSTATE_HUNT, "ambush interrupted" );
 		return;
 	}
@@ -142,6 +148,10 @@ static void wired_run_ambush( gentity_t *ent, gentity_t *enemy ) {
 		wired_record_sight( ent, enemy );
 		if ( !Q1_ClearSweep( ent, ent->r.currentOrigin, a->exit ) || !Behavior_DriveToGoal( ent, a->exit ) ) {
 			wired_drop_ambush( ent, BSTATE_BATTLE, "exit blocked" );
+			return;
+		}
+		if ( !wired_claim_post( ent, a->exit ) ) {
+			wired_drop_ambush( ent, BSTATE_HUNT, "exit reserved" );
 			return;
 		}
 		Behavior_Transition( ent, bs, BSTATE_EMERGE, "target crossed" );

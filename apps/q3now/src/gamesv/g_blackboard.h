@@ -11,7 +11,8 @@ typedef enum {
 	WI_OBS_SIGHT,
 	WI_OBS_SOUND,
 	WI_OBS_ALERT,
-	WI_OBS_DAMAGE
+	WI_OBS_DAMAGE,
+	WI_OBS_PING
 } wired_observation_source_t;
 
 typedef struct {

@@ -786,6 +786,8 @@ void SP_q1_monster( gentity_t *ent ) {
 	if ( !G_SpawnBehaviorMonster( ent, ent->s.origin, ENTITYNUM_NONE, ent->health, name ) ) return;
 	VectorCopy( ent->s.angles, ent->r.currentAngles );
 	ent->flags |= FL_Q1MONSTER;
+	G_SpawnInt( "squad", "0", &ent->squad );
+	if ( ent->squad < 0 ) ent->squad = 0;
 	if ( fixed ) ent->flags |= FL_Q1_FIXED;
 }
 

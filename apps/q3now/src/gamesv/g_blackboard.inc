@@ -21,14 +21,14 @@ int wired_observation_target( const wired_observation_t *fact ) {
 
 wired_observation_source_t wired_observation_source( const wired_observation_t *fact ) {
 	unsigned int source = (fact->stamp >> 28) & 7;
-	if ( !(fact->stamp & WI_OBSERVATION_V1) || source > WI_OBS_DAMAGE ) return WI_OBS_NONE;
+	if ( !(fact->stamp & WI_OBSERVATION_V1) || source > WI_OBS_PING ) return WI_OBS_NONE;
 	return (wired_observation_source_t)source;
 }
 
 void wired_observe( wired_observation_t *fact, int number, wired_observation_source_t source,
                     const vec3_t origin, int now ) {
 	if ( number < 0 || number >= ENTITYNUM_WORLD || !g_entities[number].inuse ||
-	     source <= WI_OBS_NONE || source > WI_OBS_DAMAGE ) return;
+	     source <= WI_OBS_NONE || source > WI_OBS_PING ) return;
 	if ( !wi_lifetimes[number] ) wired_renew_identity( number );
 	fact->stamp = WI_OBSERVATION_V1 | ((unsigned int)source << 28) | wi_lifetimes[number];
 	fact->observedAt = now;
