@@ -73,11 +73,11 @@ run_case() {
 
 run_contract() {
   run_case Darwin x86_64 bundle-dmg \
-    "apps/q3now/build/q3now-preview-$PROBE_VERSION-x86_64.dmg" DMG
+    "distros/q3now/build/q3now-preview-$PROBE_VERSION-x86_64.dmg" DMG
   run_case Linux x86_64 bundle-tar \
-    "apps/q3now/build/q3now-preview-$PROBE_VERSION-linux-x86_64.tar.gz" TAR
+    "distros/q3now/build/q3now-preview-$PROBE_VERSION-linux-x86_64.tar.gz" TAR
   run_case MINGW64_NT-10.0 x86_64 bundle-zip \
-    "apps/q3now/build/q3now-preview-$PROBE_VERSION-windows-x86_64.zip" ZIP
+    "distros/q3now/build/q3now-preview-$PROBE_VERSION-windows-x86_64.zip" ZIP
 }
 
 run_contract
@@ -90,8 +90,9 @@ if [[ $SELF_TEST == 1 ]]; then
     local label=$1 expression=$2 mutated
     mutated=$mutation_root/$label.mk
     # Mutate the app recipe as well as the root and use the same file in submakes.
-    awk -v app="$ROOT/apps/q3now/Makefile" '
+    awk -v app="$ROOT/apps/q3now/Makefile" -v distro="$ROOT/distros/q3now/release.mk" '
       $0 == "include apps/q3now/Makefile" { while ((getline line < app) > 0) print line; next }
+      $0 == "include distros/q3now/release.mk" { while ((getline line < distro) > 0) print line; next }
       { print }
     ' "$ROOT/Makefile" | sed "$expression" >"$mutated"
     if (MAKEFILE_PATH=$mutated run_contract) >/dev/null 2>&1; then

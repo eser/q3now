@@ -123,9 +123,10 @@ else
 endif
 # GAME_ARCH mirrors ARCH_STRING from q_platform.h, without the separator.
 GAME_ARCH := $(patsubst _%,%,$(RENDEXT))
+Q3_RELEASE_DIR := $(abspath distros/q3now/build)/release/$(APP_NAME)$(if $(filter Darwin,$(UNAME_S)),.app)
 # A release should never inherit files from a developer's installed app.
-ifneq ($(filter release release-q3now,$(MAKECMDGOALS)),)
-  Q3DIR ?= $(abspath apps/q3now/build)/release/$(APP_NAME)$(if $(filter Darwin,$(UNAME_S)),.app)
+ifneq ($(filter release release-q3now stage-q3now,$(MAKECMDGOALS)),)
+  Q3DIR ?= $(Q3_RELEASE_DIR)
   export Q3DIR
 endif
 ifeq ($(UNAME_S),Darwin)
@@ -287,8 +288,15 @@ WIRED_ROOT_BUILD := 1
 include tools/msdf/fonts.mk
 WIRED_RESOURCES := $(shell find assets/runtime ! -name .DS_Store) $(FONT_STAMPS) $(FONT_FILES)
 include src/engine/Makefile
+APP_PACKAGES := $(BUILD_DIR)/apps
 include apps/q3now/Makefile
 include apps/canvasprobe/Makefile
+include distros/q3now/Makefile
+include distros/canvasprobe/Makefile
+include distros/scratch/Makefile
+include distros/common/distro.mk
+include distros/q3now/release.mk
+include distros/common/runtime.mk
 
 # ══════════════════════════════════════════════════════════════════════════════
 # FOUNDATION — configure, build, clean
@@ -417,7 +425,7 @@ _build-stamp:
 clean:
 	rm -rf $(BUILD_DIR)
 
-clean-all: clean clean-launcher clean-q3now clean-canvasprobe
+clean-all: clean clean-launcher clean-distros
 
 # Regenerate the committed shader SPIR-V (src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c)
 # from the GLSL sources via compile.mjs. The build COMPILES this file but never
@@ -1760,7 +1768,7 @@ help:
 	@echo "  make                 configure + build Release"
 	@echo "  make clean           remove build/"
 	@echo "  make clean-launcher  remove distros/q3now/launcher/build/bin/ (Wails output)"
-	@echo "  make clean-all       remove shared and app build outputs"
+	@echo "  make clean-all       remove shared, launcher and distribution outputs"
 	@echo "  make rebuild         clean + build"
 	@echo ""
 	@echo "  Generation:"
@@ -1794,8 +1802,9 @@ help:
 	@echo "    make run-headless                 run headless (no-GUI) server"
 	@echo "    make run-headless DEV=1 MAP=arena7  headless + debug + map"
 	@echo "    make release            alias for release-q3now"
-	@echo "    make -C apps/q3now release    package Wired, q3now and the Wails launcher in apps/q3now/build/"
-	@echo "    make -C apps/canvasprobe release package Wired and Canvas Probe in apps/canvasprobe/build/"
+	@echo "    make -C distros/scratch release  package the empty Wired shell in distros/scratch/build/"
+	@echo "    make -C distros/q3now release    package Wired, q3now and the Wails launcher in distros/q3now/build/"
+	@echo "    make -C distros/canvasprobe release package Wired and Canvas Probe in distros/canvasprobe/build/"
 	@echo ""
 	@echo "  Testing:"
 	@echo "    make check              verify all outputs present"

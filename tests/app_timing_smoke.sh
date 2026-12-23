@@ -10,9 +10,9 @@ content="${WIRED_CONTENT_ROOT:-$HOME/wired/q3now-preview}/base"
 resources="$root/fixture.app/Contents/Resources"
 mkdir -p "$home/base" "$resources/apps" "$resources/base" "$root/src/vm"
 ln -s "$PWD/build" "$root/fixture.app/Contents/MacOS"
-ln -s "$content/pax01.sw3z" "$PWD"/apps/q3now/build/q3now/{pax21,pax21-server}.sw3z "$home/base/"
+ln -s "$content/pax01.sw3z" "$PWD"/build/apps/q3now/{pax21,pax21-server}.sw3z "$home/base/"
 ln -s "$content/materials" "$home/base/materials"
-cp -R apps/canvasprobe/build/canvasprobe "$resources/apps/"
+cp -R build/apps/canvasprobe "$resources/apps/"
 (cd build && python3 ../tests/client-view-trap.py "$root/module")
 cp "$root/module/trap.wasm" "$root/src/vm/gamecl.wasm"
 # Both packages contain the same two virtual paths. Force Canvas Probe to

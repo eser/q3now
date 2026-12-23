@@ -9,7 +9,7 @@ home="$root/home"
 content="${WIRED_CONTENT_ROOT:-$HOME/wired/q3now-preview}/base"
 mkdir -p "$home/base" "$root/fixture.app/Contents/Resources/base"
 ln -s "$PWD/build" "$root/fixture.app/Contents/MacOS"
-ln -s "$content/pax01.sw3z" "$content/materials" "$PWD"/apps/q3now/build/q3now/*.sw3z "$home/base/"
+ln -s "$content/pax01.sw3z" "$content/materials" "$PWD"/build/apps/q3now/*.sw3z "$home/base/"
 printf "do\r\n\tlocal x = 40 -- keep newline\r\n\tprint('PASTE_'..(x+2))\r\nend" > "$home/base/console-paste.txt"
 cat > "$home/base/probe.lua" <<'LUA'
 local stage = probe_stage

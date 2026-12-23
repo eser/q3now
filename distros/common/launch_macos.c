@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
     args[0] = path;
     args[1] = "+set";
     args[2] = "cl_startApp";
-    args[3] = "canvasprobe";
+    args[3] = START_APP;
     for (int i = 1; i < argc; ++i) args[i + 3] = argv[i];
     execv(path, args);
     perror(path);

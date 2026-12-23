@@ -298,13 +298,13 @@ jobs:
         RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       # Single-toolchain policy (2026-08-14): shipping builds are clang; the
       # Docker/trixie job stays gcc as the diversity guardian.
-      run: CC=clang-22 CXX=clang++-22 make -C apps/q3now release FONT_PYTHON=/usr/bin/python3 CHANNEL=public Q3DIR=${{ runner.temp }}/q3now WAILS_TAGS="-tags webkit2_41" ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
+      run: CC=clang-22 CXX=clang++-22 make -C distros/q3now release FONT_PYTHON=/usr/bin/python3 CHANNEL=public Q3DIR=${{ runner.temp }}/q3now WAILS_TAGS="-tags webkit2_41" ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
 
     - uses: actions/upload-artifact@v7
       if: github.event_name == 'push' || needs.prepare.outputs.is_release == 'true'
       with:
         name: linux-x86_64
-        path: apps/q3now/build/*.tar.gz
+        path: distros/q3now/build/*.tar.gz
         if-no-files-found: error
         retention-days: 5
 
@@ -364,13 +364,13 @@ jobs:
     - name: Build and package
       env:
         RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
-      run: make -C apps/q3now release CHANNEL=public Q3DIR=${{ runner.temp }}/q3now.app ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
+      run: make -C distros/q3now release CHANNEL=public Q3DIR=${{ runner.temp }}/q3now.app ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
 
     - uses: actions/upload-artifact@v7
       if: github.event_name == 'push' || needs.prepare.outputs.is_release == 'true'
       with:
         name: macos-arm64-dmg
-        path: apps/q3now/build/*.dmg
+        path: distros/q3now/build/*.dmg
         if-no-files-found: error
         retention-days: 5
 
@@ -523,13 +523,13 @@ jobs:
         cp "$MSYS_ROOT/clang64/bin/clang.exe" "$MSYS_ROOT/clang64/bin/gcc.exe"
         WASI_HOME="${USERPROFILE//\\//}/wasi-sdk"
         RELEASE_VERSION="${{ needs.prepare.outputs.version }}"
-        make -C apps/q3now release FONT_PREBUILT=1 WIRED_PREBUILT=1 SKIP_HOST_TESTS=1 CHANNEL=public Q3DIR=dist/q3now ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
+        make -C distros/q3now release FONT_PREBUILT=1 WIRED_PREBUILT=1 SKIP_HOST_TESTS=1 CHANNEL=public Q3DIR=dist/q3now ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
 
     - uses: actions/upload-artifact@v7
       if: github.event_name == 'push' || needs.prepare.outputs.is_release == 'true'
       with:
         name: windows-x86_64-zip
-        path: apps/q3now/build/*.zip
+        path: distros/q3now/build/*.zip
         if-no-files-found: error
         retention-days: 5
 
