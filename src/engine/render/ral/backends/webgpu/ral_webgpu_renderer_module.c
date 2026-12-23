@@ -2219,6 +2219,7 @@ static qhandle_t RegisterModel( const char *name )
 	ri.FS_FreeFile( bytes );
 	if ( !handle || !RenderSubmission_ModelSnapshot( &s_module.frontend, handle, &model ) )
 		return 0;
+	if ( model.format == RENDER_MODEL_MDL ) return handle; // Embedded skins are already resident.
 	for ( uint32_t i = 0u; i < model.batchCount; ++i ) {
 		qhandle_t material = RegisterMaterial( RENDER_ASSET_MATERIAL, model.batches[i].materialName, qfalse );
 		if ( !material || !wired_register_iqm_atlas( &s_module.frontend, &model, handle, i, material, ri.Free ) )
@@ -3642,12 +3643,8 @@ static qboolean GetMemory( uint64_t *a, uint64_t *b, uint64_t *c, uint64_t *d, i
 		*p = 0;
 	return qfalse;
 }
-static int NoMdl( qhandle_t m, mdlAnimRange_t *a, int c )
-{
-	(void)m;
-	(void)a;
-	(void)c;
-	return 0;
+static int wired_backend_mdl_animations( qhandle_t model, mdlAnimRange_t *animations, int count ) {
+	return wired_mdl_animations( &s_module.frontend, model, animations, count );
 }
 static void NoLightstyle( int s, const char *p )
 {
@@ -3772,7 +3769,7 @@ static void FillExports( refexport_t *e )
 	e->GetMemoryBudget				   = GetMemory;
 	e->VertexLighting				   = NoBool;
 	e->SyncRender					   = NoVoid;
-	e->GetMDLAnimations				   = NoMdl;
+	e->GetMDLAnimations				   = wired_backend_mdl_animations;
 	e->SetLightstylePattern			   = NoLightstyle;
 	e->FrameBacklog = wired_webgpu_backlog;
 	e->GetGpuProfileSample			   = NoGpu;

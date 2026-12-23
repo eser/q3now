@@ -73,6 +73,9 @@ void wired_model_free_snapshot( renderModelSnapshot_t *snapshot ) {
 	free( (void *)snapshot->texCoords );
 	free( (void *)snapshot->colors );
 	free( (void *)snapshot->indices );
+	if ( snapshot->format == RENDER_MODEL_MDL && snapshot->batches )
+		free( snapshot->batches[0].mdlSkins );
+	free( snapshot->mdlAnimations );
 	free( (void *)snapshot->batches );
 	free( (void *)snapshot->tags );
 	free( snapshot->animations );
@@ -93,6 +96,8 @@ static uint64_t SnapshotBytes( const renderModelSnapshot_t *snapshot ) {
 		+ (uint64_t)snapshot->batchCount * sizeof( renderModelBatch_t )
 		+ (uint64_t)snapshot->frameCount * snapshot->tagCount
 			* sizeof( renderModelTag_t )
+		+ (snapshot->mdlAnimations ? snapshot->frameCount * sizeof(mdlAnimRange_t)
+			+ snapshot->batches[0].mdlSkinCount * sizeof(qhandle_t) : 0u)
 		+ snapshot->animCount * sizeof( iqmAnimInfo_t );
 }
 
@@ -103,6 +108,8 @@ static uint64_t SnapshotDigest( const char *name,
 		snapshot->vertexCount, snapshot->indexCount, snapshot->batchCount,
 		snapshot->tagCount };
 	digest = ModelHash( digest, facts, sizeof( facts ) );
+	if ( snapshot->mdlCount ) digest = ModelHash( digest, snapshot->mdlAnimations,
+		snapshot->mdlCount * sizeof(mdlAnimRange_t) );
 	if ( snapshot->animCount ) digest = ModelHash( digest, snapshot->animations,
 		snapshot->animCount * sizeof( iqmAnimInfo_t ) );
 	digest = ModelHash( digest, snapshot->positions, wired_model_stream_bytes(snapshot) );
@@ -126,6 +133,8 @@ static uint64_t SnapshotDigest( const char *name,
 		const renderModelBatch_t *batch = &snapshot->batches[i];
 		digest = ModelHash( digest, batch, offsetof( renderModelBatch_t, material ) );
 		digest = ModelHash( digest, &batch->material, offsetof(renderModelBatch_t,surfaceName)-offsetof(renderModelBatch_t,material) );
+		if ( batch->mdlSkinCount ) digest = ModelHash( digest, batch->mdlSkins,
+			batch->mdlSkinCount * sizeof(*batch->mdlSkins) );
 		digest = ModelHash( digest, batch->surfaceName,
 			strlen( batch->surfaceName ) + 1u );
 		digest = ModelHash( digest, batch->materialName,
@@ -543,6 +552,8 @@ static qboolean DecodeIqm( const void *fileBytes, uint32_t byteCount,
 		&& ModelFinite( out->texCoords, (size_t)out->vertexCount * 2u );
 }
 
+#include "render_mdl_pose.inc"
+
 qhandle_t RenderSubmission_RegisterModelData( renderSubmissionState_t *state,
 		const char *name, const void *bytes, uint32_t byteCount ) {
 	renderModelSnapshot_t candidate;
@@ -556,7 +567,13 @@ qhandle_t RenderSubmission_RegisterModelData( renderSubmissionState_t *state,
 			return state->models[i].snapshot.handle;
 	if ( state->modelCount >= RENDER_SUBMISSION_MAX_MODELS ) return 0;
 	memset( &candidate, 0, sizeof( candidate ) );
-	if ( !DecodeMd3( bytes, byteCount, &candidate )
+	if ( byteCount >= 4 && wired_mdl_int(bytes) == MDL_IDENT ) {
+		wired_mdl_t *mdl = malloc( sizeof(*mdl) );
+		qboolean ok = mdl && wired_mdl_parse( mdl, bytes, byteCount, name )
+			&& wired_mdl_snapshot( state, mdl, &candidate );
+		free( mdl );
+		if ( !ok ) { wired_model_free_snapshot( &candidate ); return 0; }
+	} else if ( !DecodeMd3( bytes, byteCount, &candidate )
 			&& ( wired_model_free_snapshot( &candidate ),
 				memset( &candidate, 0, sizeof( candidate ) ),
 				!DecodeIqm( bytes, byteCount, &candidate ) ) ) {
@@ -930,6 +947,8 @@ qhandle_t RenderSubmission_EntityBatchMaterial(
 		const renderModelBatch_t *batch ) {
 	if ( !command || !batch ) return 0;
 	if ( command->entity.customShader > 0 ) return command->entity.customShader;
+	if ( batch->mdlSkinCount && !command->entity.characterSkin && command->entity.skinNum >= 0 )
+		return batch->mdlSkins[command->entity.skinNum % batch->mdlSkinCount];
 	if ( state && batch->brushFrameCount ) {
 		if ( command->brushAlternate && batch->brushAlternate ) return batch->brushAlternate;
 		const unsigned step = batch->brushAlternate ? 200u : 100u;

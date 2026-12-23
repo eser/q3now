@@ -655,6 +655,7 @@ static qhandle_t RegisterModel( const char *name ) {
 	if ( !RenderSubmission_ModelSnapshot( &s_module.frontend, handle, &model ) ) {
 		LogModelReject( name, "snapshot" ); return 0;
 	}
+	if ( model.format == RENDER_MODEL_MDL ) return handle; // Embedded skins are already resident.
 	for ( uint32_t batch = 0u; batch < model.batchCount; ++batch ) {
 		qhandle_t material = RegisterMaterialImage( RENDER_ASSET_MATERIAL,
 			model.batches[batch].materialName, qfalse );
@@ -2267,8 +2268,8 @@ static int wired_metal_iqm_animations( qhandle_t model, iqmAnimInfo_t *animation
 	return wired_iqm_animations( &s_module.frontend, model, animations, count );
 }
 #endif
-static int NoMdlAnimations( qhandle_t model, mdlAnimRange_t *animations, int count ) {
-	(void)model; (void)animations; (void)count; return 0;
+static int wired_backend_mdl_animations( qhandle_t model, mdlAnimRange_t *animations, int count ) {
+	return wired_mdl_animations( &s_module.frontend, model, animations, count );
 }
 static void NoLightstyle( int style, const char *pattern ) {
 	(void)style; (void)pattern;
@@ -2338,7 +2339,7 @@ static void FillExports( refexport_t *exports ) {
 #if FEAT_IQM
 	exports->GetIQMAnimations = wired_metal_iqm_animations;
 #endif
-	exports->GetMDLAnimations = NoMdlAnimations;
+	exports->GetMDLAnimations = wired_backend_mdl_animations;
 	exports->SetLightstylePattern = NoLightstyle;
 	exports->AddRailRibbonToScene = NoopRailRibbon;
 	exports->FrameBacklog = wired_metal_backlog;

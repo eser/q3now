@@ -28,7 +28,8 @@ extern "C" {
 typedef enum {
 	RENDER_MODEL_MD3 = 1,
 	RENDER_MODEL_IQM = 2,
-	RENDER_MODEL_INLINE_BSP = 3
+	RENDER_MODEL_INLINE_BSP = 3,
+	RENDER_MODEL_MDL = 4
 } renderModelFormat_t;
 
 typedef struct {
@@ -42,6 +43,8 @@ typedef struct {
 	uint32_t brushFrameCount;
 	char surfaceName[CM_SURFACE_NAME_LEN];
 	char materialName[MAX_QPATH];
+	uint32_t mdlSkinCount;
+	qhandle_t *mdlSkins;
 } renderModelBatch_t;
 
 typedef struct {
@@ -74,6 +77,8 @@ typedef struct {
 	const color4ub_t *colors;
 	const uint32_t *indices;
 	const renderModelBatch_t *batches;
+	uint32_t mdlCount;
+	mdlAnimRange_t *mdlAnimations;
 	uint32_t animCount;
 	iqmAnimInfo_t *animations;
 	/* Frame-major MD3 tags or IQM joints: frame * tagCount + tag index. */
@@ -198,6 +203,8 @@ qboolean RenderSubmission_SetModelBatchMaterial( renderSubmissionState_t *state,
 	qhandle_t model, uint32_t batchIndex, qhandle_t material );
 qboolean RenderSubmission_ModelSnapshot( const renderSubmissionState_t *state,
 	qhandle_t handle, renderModelSnapshot_t *outSnapshot );
+int wired_mdl_animations( const renderSubmissionState_t *state, qhandle_t model,
+	mdlAnimRange_t *animations, int count );
 #if FEAT_IQM
 int wired_iqm_animations( const renderSubmissionState_t *state, qhandle_t model,
 	iqmAnimInfo_t *animations, int count );

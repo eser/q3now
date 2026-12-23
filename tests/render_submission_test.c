@@ -11,6 +11,7 @@
 #include "render_material_script.h"
 #include "maps/map_format_registry.h"
 #include "qfiles.h"
+#include "render_mdl.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1093,6 +1094,83 @@ typedef struct {
 typedef struct {
 	uint32_t type, flags, format, size, offset;
 } testIqmArray_t;
+
+static int TestMdlPayload( void )
+{
+	static renderSubmissionState_t state;
+	struct {
+		dmdl_t header;
+		int32_t skinType;
+		byte skin[4];
+		mdl_stvert_t st[3];
+		mdl_triangle_t triangles[2];
+		int32_t frameType;
+		mdl_aliasgroup_t group;
+		float intervals[2];
+		struct {
+			mdl_aliasframe_t header;
+			mdl_trivertx_t vertices[3];
+		} poses[2];
+	} file = {0};
+	file.header.ident = MDL_IDENT;
+	file.header.version = MDL_VERSION;
+	file.header.numskins = file.header.numframes = 1;
+	file.header.skinwidth = file.header.skinheight = 2;
+	file.header.numverts = 3;
+	file.header.numtris = 2;
+	file.header.scale[0] = 1;
+	file.skin[0] = 1;
+	file.st[0].onseam = MDL_ONSEAM;
+	file.triangles[0].facesfront = 1;
+	for ( int i = 0; i < 3; i++ )
+		file.triangles[0].vertindex[i] = file.triangles[1].vertindex[i] = i;
+	file.frameType = ALIAS_FRAME_GROUP;
+	file.group.numframes = 2;
+	file.intervals[0] = 0.1f;
+	file.intervals[1] = 0.2f;
+	strcpy( file.poses[0].header.name, "shoot1" );
+	strcpy( file.poses[1].header.name, "shoot2" );
+	file.poses[1].vertices[0].v[0] = 6;
+
+	CHECK( RenderSubmission_Init( &state, 419u ) );
+	const char *path = "a/body.mdl";
+	for ( size_t n = 0; n < sizeof(file); n++ )
+		CHECK( !RenderSubmission_RegisterModelData( &state, path, &file, n ) );
+	file.triangles[0].vertindex[0] = 3;
+	CHECK( !RenderSubmission_RegisterModelData( &state, path, &file, sizeof(file) ) );
+	file.triangles[0].vertindex[0] = 0;
+	file.poses[1].vertices[0].lightnormalindex = 255;
+	CHECK( !RenderSubmission_RegisterModelData( &state, path, &file, sizeof(file) ) );
+	file.poses[1].vertices[0].lightnormalindex = 0;
+	file.header.skinwidth = INT32_MAX;
+	CHECK( !RenderSubmission_RegisterModelData( &state, path, &file, sizeof(file) ) );
+	file.header.skinwidth = 2;
+	CHECK( !state.modelCount && !state.materialCount );
+
+	qhandle_t h = RenderSubmission_RegisterModelData( &state, path, &file, sizeof(file) );
+	CHECK( h && h == RenderSubmission_RegisterModelData( &state, path, &file, sizeof(file) ) );
+	file.skin[0] = 2;
+	qhandle_t other = RenderSubmission_RegisterModelData( &state, "b/body.mdl", &file, sizeof(file) );
+	memset( &file, 0, sizeof(file) );
+	renderModelSnapshot_t model, second;
+	CHECK( RenderSubmission_ModelSnapshot( &state, h, &model ) );
+	CHECK( RenderSubmission_ModelSnapshot( &state, other, &second ) );
+	CHECK( model.format == RENDER_MODEL_MDL && model.frameCount == 2 && model.vertexCount == 4 );
+	CHECK( model.indices[3] == 3 && model.texCoords[0] == 0.25f && model.texCoords[6] == 0.75f );
+	vec3_t point;
+	wired_model_lerp( &model, 1, 0, 0.5f, 3, point, NULL );
+	CHECK( point[0] == 3 );
+	mdlAnimRange_t range;
+	CHECK( wired_mdl_animations( &state, h, &range, 1 ) == 1 );
+	CHECK( !strcmp( range.label, "shoot" ) && range.first_frame == 0 && range.num_frames == 2 );
+	renderMaterialSnapshot_t skin;
+	CHECK( RenderSubmission_MaterialSnapshot( &state, model.batches[0].material, &skin ) );
+	CHECK( skin.ready && skin.rgba8[0] == 15 && skin.rgba8[3] == 255 );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, second.batches[0].material, &skin ) );
+	CHECK( skin.ready && skin.rgba8[0] == 31 );
+	RenderSubmission_Reset( &state );
+	return 0;
+}
 
 static int TestModelPayloads( void )
 {
@@ -2742,6 +2820,7 @@ int main( int argc, char **argv )
 	CHECK( TestLegacyLightGridIrradiance() == 0 );
 	CHECK( TestInlineSubmodelRegisters() == 0 );
 	CHECK( TestIrradianceVolumeOwner() == 0 );
+	CHECK( TestMdlPayload() == 0 );
 	CHECK( TestModelPayloads() == 0 );
 	CHECK( TestLightPageCache() == 0 );
 	CHECK( TestDistantWorldDrawPlanBridge() == 0 );
