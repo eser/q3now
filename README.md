@@ -187,7 +187,7 @@ git submodule update --init --recursive
 |----------------------------|----------------------------------------------------------------|
 | `make`                     | Configure + build Release (native + VM modules)                |
 | `make build DEV=1`         | Reconfigure the shared build tree + build Debug                    |
-| `make -C apps/q3now launcher`     | Build the Go/Wails launcher                                    |
+| `make -C distros/q3now launcher`     | Build the Go/Wails launcher                                    |
 | `make create-packs`        | Package apps/q3now/content/ + VM modules into q3now pack                   |
 | `make run-launcher`        | Build + assemble + codesign + open launcher                    |
 | `make run-game`            | Build + assemble + run engine (main menu)                      |
@@ -195,8 +195,9 @@ git submodule update --init --recursive
 | `make run-game DEV=1`      | Debug build, native dylibs, developer mode                     |
 | `make run-game VM=1`       | VM game modules (sv_pure 1)                                    |
 | `make check`               | Verify VM modules, dylibs, q3now pack, codesign, JIT entitlement |
-| `make -C apps/q3now release` | Build q3now with its [Wails launcher](apps/q3now/launcher/), check, sign and package (root alias `make release`) |
-| `make -C apps/canvasprobe release` | Build a standalone Canvas Probe distribution with Wired |
+| `make -C distros/scratch release` | Package Wired with no applications |
+| `make -C distros/q3now release` | Build q3now with its [Wails launcher](distros/q3now/launcher/), check, sign and package (root alias `make release`) |
+| `make -C distros/canvasprobe release` | Build a standalone Canvas Probe distribution with Wired |
 | `make bundle-dmg`          | Package signed `q3now-<version>-<arch>.dmg` (macOS)            |
 | `make bundle-tar`          | Package `q3now-<version>-<arch>.tar.gz` (Linux)                |
 | `make bundle-docker`       | Build Docker image for headless server                         |

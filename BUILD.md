@@ -25,23 +25,42 @@ The native and WASM builds also require the following tools.
 
 ### Application packages and releases
 
-Run these commands from the repository root. A package is content for
-an existing Wired install. A release also supplies the executable,
-renderer libraries, startup entry point and license files.
+An app owns its code, content and package recipe in `apps/<id>/`.
+A distribution selects zero or more apps and owns the startup policy,
+launcher, installer and release files in `distros/<id>/`. The reusable
+packages live under `build/apps/<id>/`. The system package lives at
+`build/system/pax01.sw3z`.
 
-| Command | Result |
+| Command from the repository root | Result |
 |---|---|
-| `make -C src/engine package` | Shared `build/system/pax01.sw3z` |
-| `make -C apps/q3now package` | Three archives and their manifests in `apps/q3now/build/q3now/` |
-| `make -C apps/canvasprobe package` | One archive and its manifest in `apps/canvasprobe/build/canvasprobe/` |
-| `make -C apps/q3now launcher` | Wails developer install under `distros/q3now/launcher/build/bin/` |
-| `make -C apps/q3now release` | DMG on macOS, tar.gz on Linux or ZIP on Windows under `apps/q3now/build/` |
-| `make -C apps/canvasprobe release` | ZIP on macOS and Windows or tar.gz on Linux under `apps/canvasprobe/build/` |
+| `make -C src/engine package` | Shared Wired system package |
+| `make -C apps/q3now package` | Shared, client and server packages with manifests |
+| `make -C apps/canvasprobe package` | Canvas Probe package with manifest |
+| `make -C distros/scratch release` | Empty Wired shell |
+| `make -C distros/q3now release` | Wired, q3now and its Wails launcher |
+| `make -C distros/canvasprobe release` | Wired and Canvas Probe, starting Canvas Probe |
+| `make -C distros/q3now launcher` | Wails developer install in `distros/q3now/launcher/build/bin/` |
 
-Root aliases are `make release-q3now` and `make release-canvasprobe`.
+Each distribution Makefile declares its app list and startup app.
+Use `make -C distros/<id> package` to assemble just the selected VFS
+tree under `distros/<id>/build/content/`. The `build` target assembles
+a runnable tree under `build/release/` inside that distribution.
+The `release` target also writes a versioned archive to the distribution's
+`build/` directory. Linux uses tar.gz and Windows uses ZIP. macOS uses
+DMG for q3now and ZIP for the two shell distributions.
+
+To package both apps, run
+`make -C distros/q3now release DISTRO_APPS="q3now canvasprobe"`.
+The launcher starts q3now. Use `app_open canvasprobe` in the engine command
+interface to open the second app. The game-v1 adapter requires the q3now
+distribution and its `base/` mount, which already includes shared resources.
+The shell distributions use `system/` and can select a bundled canvas app
+with `DISTRO_START=canvasprobe` or leave `DISTRO_START=` empty.
+
+Root aliases are `make release-scratch`, `make release-q3now` and `make release-canvasprobe`.
 `make release` keeps the q3now default. Use `DEV=0` (the default).
 The default channel is preview. Pass `CHANNEL=public` to omit the channel
-suffix and `VERSION=...` to pin the artifact version. Neither command
+suffix and `VERSION=...` to pin the artifact version. No release target
 publishes the result. macOS uses ad-hoc signing unless you supply
 `CODESIGN_IDENTITY`. Distributing outside local development also requires
 the appropriate platform signing and notarization steps.
@@ -52,12 +71,12 @@ the native dependencies below. The launcher module lives in
 Run `(cd distros/q3now/launcher && go test ./...)` and
 `bash tests/smoke-launcher.sh` after building the launcher.
 The release runs the host checks and assembles the game under
-`apps/q3now/build/release/` by default. Use a fresh dedicated directory
+`distros/q3now/build/release/` by default. Use a fresh dedicated directory
 if overriding `Q3DIR`. Relative overrides resolve from the repository root.
 Keep imported data in the user's profile. See [GAME-DATA.md](GAME-DATA.md).
 GitHub Actions invokes the q3now release target and uploads its archives.
 
-**Canvas Probe.** The release builds Wired in `apps/canvasprobe/build/runtime/`
+**Canvas Probe.** The release builds Wired in `distros/canvasprobe/build/runtime/`
 with its own product name and profile. It requires the native Wired
 toolchain, Go for SW3Z and the font tools. The release uses the
 `wired_runtime` target and ships the client with `system/pax01.sw3z`
@@ -66,17 +85,21 @@ and `apps/canvasprobe/pax01.sw3z`. The startup entry point passes
 `canvasprobe.cmd` on Windows or `./canvasprobe` on Linux. Linux requires the
 runtime shared libraries from the target distribution.
 For a macOS smoke test, pass the exact ZIP path to
-`bash tests/canvasprobe-release-smoke.sh <zip>`. It verifies the signature,
+`bash tests/distro-release-smoke.sh <zip>`. It verifies the signature,
 starts Metal with an empty profile and checks that one Canvas Probe instance
-reaches the home screen. Canvas Probe has no automatic publication job.
+reaches the home screen. Pass the scratch ZIP to the same test to check
+that the shell starts with zero instances. Scratch uses a separate build
+in `distros/scratch/build/runtime/`. Canvas Probe has no automatic publication job.
 
 **Validation and cleanup.** After building the q3now VMs, run
 `make check-app-packages` to verify package isolation. Run
 `bash tests/release-provenance-check.sh --self-test` for the q3now
-platform recipes. Use `make -C apps/q3now clean` or
-`make -C apps/canvasprobe clean` for a single app. q3now clean also clears
-Wails binary output. Root `make clean` removes all of `build/`, including
-local experiments. `make clean-all` also clears both application outputs.
+platform recipes and `bash tests/distro-packages.sh` for all four app
+combinations and invalid selections. Use `make -C apps/<id> clean` to clear
+an app's package outputs or `make -C distros/<id> clean` for one distribution.
+Cleaning the q3now distribution also clears the Wails binary output.
+Root `make clean` removes all of `build/`, including local experiments.
+`make clean-all` also clears all three distribution outputs and launcher binaries.
 Keep any irreplaceable data outside these trees.
 
 ---
