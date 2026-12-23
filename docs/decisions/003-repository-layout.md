@@ -86,7 +86,7 @@ after replacing the expected path prefix. For assertions that embed an
 absolute path, a separate build with a diagnostic prefix map can distinguish
 a changed file name from a code change. Keep real paths in the normal build.
 
-## Source inventory and next phase
+## Source inventory
 
 Use the same checkout configuration, generator, build path and platform for
 both snapshots. Generate the compilation database with CMake and build both
@@ -102,9 +102,17 @@ diff -u build/before.tsv build/after.tsv
 The inventory lists working files under the engine, application, resource and migrated tool trees, every native
 target/input pair in the compilation database and each WASM response-file
 input. Check each removed row against the planned rename for the same
-target. A source present on disk can still disappear from a glob. The first
-macOS snapshot contained 2,759 native rows and 133 WASM rows. Other platform
-configurations and browser builds need their own checks.
+target. A source present on disk can still disappear from a glob. Compare the VM
+response files in link order as well. Both modules must still compile the
+same six shared game sources (misc, weapons, gametypes, pmove, slidemove
+and tracemap).
+
+For TASK-13 the macOS baseline had 2,759 native target/input pairs.
+Retiring the two legacy OpenGL modules and their build helper removed
+165 renderer pairs and one helper pair. All 2,593 remaining pairs matched
+after path substitution. Both VM lists kept their original order (82 server
+inputs and 51 client inputs). These counts describe that configuration.
+Other platforms and browser builds need their own checks.
 
 ### Tool ownership
 
