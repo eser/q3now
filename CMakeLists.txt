@@ -845,9 +845,10 @@ ADD_TEST(NAME ao_feature_policy_contract
 		-DEXPECTED_AO=${WIRED_AO_COMPILE_VALUE}
 		-P ${CMAKE_SOURCE_DIR}/cmake/ao_feature_policy_check.cmake
 )
+# Like qcommon_shared_graph_contract, this walks every compile_commands entry.
 SET_TESTS_PROPERTIES(ao_feature_policy_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.ral;failure.contract;feature.ao"
-	TIMEOUT 30
+	TIMEOUT 90
 )
 
 ADD_TEST(NAME ral_retired_feature_rejected

@@ -84,9 +84,12 @@ SET(_client_platform_count 0)
 SET(_ded_platform_count 0)
 MATH(EXPR _last "${_command_count} - 1")
 FOREACH(_index RANGE 0 ${_last})
-	STRING(JSON _file GET "${_commands}" ${_index} file)
-	STRING(JSON _output GET "${_commands}" ${_index} output)
-	STRING(JSON _command GET "${_commands}" ${_index} command)
+	# Parse the full compilation database only once per entry. Subsequent
+	# lookups operate on the small object for this translation unit.
+	STRING(JSON _entry GET "${_commands}" ${_index})
+	STRING(JSON _file GET "${_entry}" file)
+	STRING(JSON _output GET "${_entry}" output)
+	STRING(JSON _command GET "${_entry}" command)
 	LIST(FIND _shared_sources "${_file}" _shared_index)
 	LIST(FIND _variant_sources "${_file}" _variant_index)
 
