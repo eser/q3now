@@ -2608,7 +2608,6 @@ AINode_Battle_Fight
 ==================
 */
 int AINode_Battle_Fight(bot_state_t *bs) {
-	int areanum;
 	vec3_t target;
 	aas_entityinfo_t entinfo;
 	bot_moveresult_t moveresult;
@@ -2685,14 +2684,6 @@ int AINode_Battle_Fight(bot_state_t *bs) {
 		}
 #endif
 	}
-	//update the reachability area and origin if possible
-	areanum = BotPointAreaNum(target);
-	/* BotPointAreaNum returns 0 under Recast; always record last-seen position.
-	 * Sentinel 1 satisfies Battle_Chase's non-zero check. */
-	VectorCopy(target, bs->lastenemyorigin);
-	bs->lastenemyareanum = 1;
-	//mirror the last-seen threat into the belief store (threats producer)
-	Belief_RecordThreat(bs, bs->enemy, target, bs->lastenemyareanum, FloatTime());
 	//update the attack inventory values
 	BotUpdateBattleInventory(bs, bs->enemy);
 	//if the bot's health decreased
@@ -2715,6 +2706,8 @@ int AINode_Battle_Fight(bot_state_t *bs) {
 	{
 		float visNow = BotEntityVisible(bs->entitynum, bs->eye, bs->viewangles, 360, bs->enemy);
 		if (visNow > 0) {
+			// Recast uses area 1 as the valid-goal sentinel.
+			Belief_RecordThreat(bs, bs->enemy, target, 1);
 			// keep enemyvisible_time current: other nodes (Chase/Retreat) and the
 			// Seek_LTG exit below still read it, and the composite's Chase precondition
 			// keys on the same live-visibility test.
@@ -2833,7 +2826,8 @@ int AINode_Battle_Chase(bot_state_t *bs)
 		return qfalse;
 	}
 	//there is no last enemy area
-	if (!bs->lastenemyareanum) {
+	const beliefThreat_t *threat = Belief_LastThreat(bs);
+	if (!threat) {
 		AIEnter_Seek_LTG(bs, "battle chase: no enemy area");
 		return qfalse;
 	}
@@ -2850,8 +2844,8 @@ int AINode_Battle_Chase(bot_state_t *bs)
 	BotMapScripts(bs);
 	//create the chase goal
 	goal.entitynum = bs->enemy;
-	goal.areanum = bs->lastenemyareanum;
-	VectorCopy(bs->lastenemyorigin, goal.origin);
+	goal.areanum = threat->areanum;
+	VectorCopy(threat->observation.origin, goal.origin);
 	VectorSet(goal.mins, -8, -8, -8);
 	VectorSet(goal.maxs, 8, 8, 8);
 	//if the last seen enemy spot is reached the enemy could not be found
@@ -2907,7 +2901,7 @@ int AINode_Battle_Chase(bot_state_t *bs)
 	//if the weapon is used for the bot movement
 	if (moveresult.flags & MOVERESULT_MOVEMENTWEAPON) bs->weaponnum = moveresult.weapon;
 	//if the bot is in the area the enemy was last seen in
-	if (bs->areanum == bs->lastenemyareanum) bs->chase_time = 0;
+	if (bs->areanum == threat->areanum) bs->chase_time = 0;
 	//if the bot wants to retreat (the bot could have been damage during the chase)
 	if (BotWantsToRetreat(bs)) {
 		AIEnter_Battle_Retreat(bs, "battle chase: wants to retreat");
@@ -2937,7 +2931,6 @@ int AINode_Battle_Retreat(bot_state_t *bs) {
 	bot_moveresult_t moveresult;
 	vec3_t target, dir;
 	float attack_skill, range;
-	int areanum;
 
 	// observer/intermission/dead cluster-exit guards are arbitrated once at the
 	// root composite (AI_BuildRootComposite) before this node is dispatched.
@@ -2989,12 +2982,7 @@ int AINode_Battle_Retreat(bot_state_t *bs) {
 			}
 #endif
 		}
-		//update the reachability area and origin if possible
-		areanum = BotPointAreaNum(target);
-		VectorCopy(target, bs->lastenemyorigin);
-		bs->lastenemyareanum = 1;
-		//mirror the last-seen threat into the belief store (threats producer)
-		Belief_RecordThreat(bs, bs->enemy, target, bs->lastenemyareanum, FloatTime());
+		Belief_RecordThreat(bs, bs->enemy, target, 1);
 	}
 	//if the enemy is NOT visible for 4 seconds
 	if (bs->enemyvisible_time < FloatTime() - 4) {
@@ -3106,7 +3094,6 @@ AINode_Battle_NBG
 ==================
 */
 int AINode_Battle_NBG(bot_state_t *bs) {
-	int areanum;
 	bot_goal_t goal;
 	aas_entityinfo_t entinfo;
 	bot_moveresult_t moveresult;
@@ -3151,12 +3138,7 @@ int AINode_Battle_NBG(bot_state_t *bs) {
 			}
 #endif
 		}
-		//update the reachability area and origin if possible
-		areanum = BotPointAreaNum(target);
-		VectorCopy(target, bs->lastenemyorigin);
-		bs->lastenemyareanum = 1;
-		//mirror the last-seen threat into the belief store (threats producer)
-		Belief_RecordThreat(bs, bs->enemy, target, bs->lastenemyareanum, FloatTime());
+		Belief_RecordThreat(bs, bs->enemy, target, 1);
 	}
 	//if the bot has no goal or touches the current goal
 	if (!trap_BotGetTopGoal(bs->gs, &goal)) {

@@ -15,9 +15,8 @@ fields — into a single addressable home queried through a small belief API:
   - interactables : discovered buttons/gates {origin, entitynum, associatedDoor}.
                     Backs the directive activation queue (the queue cursor lives
                     in botDirectiveState_t and addresses these records).
-  - threats       : last-seen enemy positions {entitynum, origin, areanum,
-                    lastSeenTime}. Recorded where the battle nodes already track
-                    the enemy.
+  - threats       : a time-limited sighting and navigation area, validated
+                    against the current target identity before use.
   - explored      : a bounded visited-area ring, recorded as the bot transitions
                     areas. A genuinely new producer; nothing consumes it yet.
   - items         : the item entities the bot knows about. NOT stored here — the
@@ -37,6 +36,7 @@ Requires: callers include g_local.h (q_shared, bg_public, bot_goal_t) before
 */
 
 #include "qcommon/q_shared.h"
+#include "g_blackboard.h"
 
 /* forward-declare opaque types so this header compiles standalone; the item-
    belief view out-copies a bot_goal_t, but callers/implementers include
@@ -74,15 +74,10 @@ typedef struct {
                                 record keeps its historical meaning            */
 } beliefInteractable_t;
 
-/* ── threats: last-seen enemy positions ──────────────────────────────────
-   The bot's belief about where a threat was last observed. Recorded at the
-   same battle-node sites that already update the enemy-tracking fields, so
-   the store mirrors the live last-seen enemy without changing tracking. */
+/* A single validated last sighting drives both chase and blind prediction. */
 typedef struct {
-    int     entitynum;       /* enemy entity number (-1 = none)               */
-    vec3_t  origin;          /* last-seen enemy origin                        */
-    int     areanum;         /* last-seen nav area (1 = valid sentinel)       */
-    float   lastSeenTime;    /* FloatTime() the threat was last observed      */
+    wired_observation_t observation;
+    int areanum;
 } beliefThreat_t;
 
 /* ── explored: bounded visited-area ring ─────────────────────────────────
@@ -137,7 +132,7 @@ qboolean Belief_KnownInteractableNear( struct bot_state_s *bs, const vec3_t orig
 
 /* ── threats (last-seen enemy) ───────────────────────────────────────────*/
 void Belief_RecordThreat( struct bot_state_s *bs, int entitynum,
-                          const vec3_t origin, int areanum, float seenTime );
+                          const vec3_t origin, int areanum );
 const beliefThreat_t *Belief_LastThreat( struct bot_state_s *bs );
 
 /* ── explored areas (bounded visited-set) — the new producer ─────────────*/

@@ -35,7 +35,6 @@ this makes the sentinels explicit and keeps init a single call.
 void Belief_Init( beliefStore_t *b ) {
     if ( !b ) return;
     memset( b, 0, sizeof( *b ) );
-    b->lastThreat.entitynum   = -1;
     b->explored.lastRecorded  = -1;
 }
 
@@ -123,24 +122,19 @@ qboolean Belief_KnownInteractableNear( bot_state_t *bs, const vec3_t origin,
     return qfalse;
 }
 
-/* =========================================================================
-   THREATS — last-seen enemy position.
-   Recorded where the battle nodes already update bs->enemy / lastenemyorigin /
-   lastenemyareanum / enemyvisible_time, so the store mirrors the live last-seen
-   enemy without altering tracking.
-   ========================================================================= */
-
-void Belief_RecordThreat( bot_state_t *bs, int entitynum,
-                          const vec3_t origin, int areanum, float seenTime ) {
+void Belief_RecordThreat( bot_state_t *bs, int entitynum, const vec3_t origin, int areanum ) {
     if ( !bs ) return;
-    bs->beliefStore.lastThreat.entitynum    = entitynum;
-    VectorCopy( origin, bs->beliefStore.lastThreat.origin );
-    bs->beliefStore.lastThreat.areanum      = areanum;
-    bs->beliefStore.lastThreat.lastSeenTime = seenTime;
+    beliefThreat_t *threat = &bs->beliefStore.lastThreat;
+    wired_observe( &threat->observation, entitynum, WI_OBS_SIGHT, origin, level.time );
+    threat->areanum = areanum;
 }
 
 const beliefThreat_t *Belief_LastThreat( bot_state_t *bs ) {
-    return bs ? &bs->beliefStore.lastThreat : NULL;
+    if ( !bs ) return NULL;
+    beliefThreat_t *threat = &bs->beliefStore.lastThreat;
+    if ( wired_confidence( &threat->observation, bs->enemy, level.time ) ) return threat;
+    *threat = (beliefThreat_t){0};
+    return NULL;
 }
 
 /* =========================================================================

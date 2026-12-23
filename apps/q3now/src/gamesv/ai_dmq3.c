@@ -2658,17 +2658,21 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 	float attack_skill, jumper, croucher, dist, strafechange_time;
 	float attack_dist, attack_range;
 	vec3_t forward, backward, sideward, hordir, up = {0, 0, 1};
-	aas_entityinfo_t entinfo;
 	bot_moveresult_t moveresult;
 	bot_goal_t goal;
 
 	attackentity = bs->enemy;
 	//
+	const beliefThreat_t *threat = Belief_LastThreat(bs);
+	if (!threat) {
+		memset(&moveresult, 0, sizeof(moveresult));
+		return moveresult;
+	}
 	if (bs->attackchase_time > FloatTime()) {
 		//create the chase goal
 		goal.entitynum = attackentity;
-		goal.areanum = bs->lastenemyareanum;
-		VectorCopy(bs->lastenemyorigin, goal.origin);
+		goal.areanum = threat->areanum;
+		VectorCopy(threat->observation.origin, goal.origin);
 		VectorSet(goal.mins, -8, -8, -8);
 		VectorSet(goal.maxs, 8, 8, 8);
 		//initialize the movement state
@@ -2694,10 +2698,8 @@ bot_moveresult_t BotAttackMove(bot_state_t *bs, int tfl) {
 	if (attack_skill < 0.2) return moveresult;
 	//initialize the movement state
 	BotSetupForMovement(bs);
-	//get the enemy entity info
-	BotEntityInfo(attackentity, &entinfo);
-	//direction towards the enemy
-	VectorSubtract(entinfo.origin, bs->origin, forward);
+	// Fight refreshes this sample only after passing the visibility test.
+	VectorSubtract(threat->observation.origin, bs->origin, forward);
 	//the distance towards the enemy
 	dist = VectorNormalize(forward);
 	VectorNegate(forward, backward);
@@ -3857,7 +3859,9 @@ void BotAimAtEnemy(bot_state_t *bs) {
 	}
 	else {
 		//
-		VectorCopy(bs->lastenemyorigin, bestorigin);
+		const beliefThreat_t *threat = Belief_LastThreat(bs);
+		if (!threat) return;
+		VectorCopy(threat->observation.origin, bestorigin);
 		bestorigin[2] += aimHeight; // per-attack aim height
 		//if the bot is skilled enough
 		if (aim_skill > 0.5) {

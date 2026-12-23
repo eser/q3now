@@ -310,8 +310,6 @@ typedef struct bot_state_s
 	int ws;											//weapon state of the bot
 	//
 	int enemy;										//enemy entity number
-	int lastenemyareanum;							//last reachability area the enemy was in
-	vec3_t lastenemyorigin;							//last origin of the enemy in the reachability area
 	int weaponnum;									//current weapon number
 	vec3_t viewangles;								//current view angles
 	vec3_t ideal_viewangles;						//ideal view angles
