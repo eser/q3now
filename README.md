@@ -175,7 +175,7 @@ SDL3. Use Metal or Vulkan on macOS. The browser client uses WebGPU.
 
 ## Build & Release
 
-See [BUILD.md](BUILD.md) for full setup instructions. Key targets:
+See [application packages and releases](BUILD.md#application-packages-and-releases) for setup, output paths and validation.
 
 **First-time setup** — after cloning, initialize submodules before building:
 ```
@@ -196,6 +196,7 @@ git submodule update --init --recursive
 | `make run-game VM=1`       | VM game modules (sv_pure 1)                                    |
 | `make check`               | Verify VM modules, dylibs, q3now pack, codesign, JIT entitlement |
 | `make -C apps/q3now release` | Build q3now with its [Wails launcher](apps/q3now/launcher/), check, sign and package (root alias `make release`) |
+| `make -C apps/canvasprobe release` | Build a standalone Canvas Probe distribution with Wired |
 | `make bundle-dmg`          | Package signed `q3now-<version>-<arch>.dmg` (macOS)            |
 | `make bundle-tar`          | Package `q3now-<version>-<arch>.tar.gz` (Linux)                |
 | `make bundle-docker`       | Build Docker image for headless server                         |

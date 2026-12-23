@@ -18,11 +18,66 @@ Some of those submodules carry Wired-specific changes that are **not** upstream.
 The native and WASM builds also require the following tools.
 
 * **CMake ≥ 3.25 and Ninja** — `make` is a thin wrapper around them, not a standalone build.
-* **wasi-sdk** — the deployable mod pack (`pax21.sw3z`) always ships the WASM game modules: `Makefile`'s `PAK_VM_MODULES` lists `gamesv.wasm` / `gamecl.wasm` as unconditional prerequisites. Without wasi-sdk every `make` target fails with `No rule to make target .../gamesv.wasm`.
+* **wasi-sdk** for q3now. The client and server role archives contain
+  `vm/gamecl.wasm` and `vm/gamesv.wasm`. See [WASM.md](WASM.md) for the
+  pinned version and install locations. Canvas Probe uses Lua and builds
+  its runtime with WASM disabled.
 
-  Turning WASM off is not a way around this. `USE_WASM` gates *both* the WAMR runtime backend and the compilation of the `.wasm` modules themselves (`cmake/utils/wasm_tools.cmake` returns early when it is off), while the pack's requirement for those files stays unconditional — so `USE_WASM=0` does not drop the requirement, it makes it unsatisfiable. Note also that the CMake option defaults to `OFF` (`CMakeLists.txt`) but the Makefile defaults it to `1`, so the normal `make` path always has it on.
+### Application packages and releases
 
-  See [WASM.md](WASM.md) for the pinned version and install locations.
+Run these commands from the repository root. A package is content for
+an existing Wired install. A release also supplies the executable,
+renderer libraries, startup entry point and license files.
+
+| Command | Result |
+|---|---|
+| `make -C src/engine package` | Shared `build/system/pax01.sw3z` |
+| `make -C apps/q3now package` | Three archives and their manifests in `apps/q3now/build/q3now/` |
+| `make -C apps/canvasprobe package` | One archive and its manifest in `apps/canvasprobe/build/canvasprobe/` |
+| `make -C apps/q3now launcher` | Wails developer install under `apps/q3now/launcher/build/bin/` |
+| `make -C apps/q3now release` | DMG on macOS, tar.gz on Linux or ZIP on Windows under `apps/q3now/build/` |
+| `make -C apps/canvasprobe release` | ZIP on macOS and Windows or tar.gz on Linux under `apps/canvasprobe/build/` |
+
+Root aliases are `make release-q3now` and `make release-canvasprobe`.
+`make release` keeps the q3now default. Use `DEV=0` (the default).
+The default channel is preview. Pass `CHANNEL=public` to omit the channel
+suffix and `VERSION=...` to pin the artifact version. Neither command
+publishes the result. macOS uses ad-hoc signing unless you supply
+`CODESIGN_IDENTITY`. Distributing outside local development also requires
+the appropriate platform signing and notarization steps.
+
+**q3now.** Install Go, Node.js with npm and the Wails v2 CLI along with
+the native dependencies below. The launcher module lives in
+`apps/q3now/launcher/` and uses the repository's SW3Z Go module.
+Run `(cd apps/q3now/launcher && go test ./...)` and
+`bash tests/smoke-launcher.sh` after building the launcher.
+The release runs the host checks and assembles the game under
+`apps/q3now/build/release/` by default. Use a fresh dedicated directory
+if overriding `Q3DIR`. Relative overrides resolve from the repository root.
+Keep imported data in the user's profile. See [GAME-DATA.md](GAME-DATA.md).
+GitHub Actions invokes the q3now release target and uploads its archives.
+
+**Canvas Probe.** The release builds Wired in `apps/canvasprobe/build/runtime/`
+with its own product name and profile. It requires the native Wired
+toolchain, Go for SW3Z and the font tools. The release uses the
+`wired_runtime` target and ships the client with `system/pax01.sw3z`
+and `apps/canvasprobe/pax01.sw3z`. The startup entry point passes
+`+set cl_startApp canvasprobe`. Open the extracted app on macOS,
+`canvasprobe.cmd` on Windows or `./canvasprobe` on Linux. Linux requires the
+runtime shared libraries from the target distribution.
+For a macOS smoke test, pass the exact ZIP path to
+`bash tests/canvasprobe-release-smoke.sh <zip>`. It verifies the signature,
+starts Metal with an empty profile and checks that one Canvas Probe instance
+reaches the home screen. Canvas Probe has no automatic publication job.
+
+**Validation and cleanup.** After building the q3now VMs, run
+`make check-app-packages` to verify package isolation. Run
+`bash tests/release-provenance-check.sh --self-test` for the q3now
+platform recipes. Use `make -C apps/q3now clean` or
+`make -C apps/canvasprobe clean` for a single app. q3now clean also clears
+Wails binary output. Root `make clean` removes all of `build/`, including
+local experiments. `make clean-all` also clears both application outputs.
+Keep any irreplaceable data outside these trees.
 
 ---
 

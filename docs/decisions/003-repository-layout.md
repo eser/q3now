@@ -25,7 +25,8 @@ describes how it is loaded. Changing one does not require changing the other.
 | `apps/q3now/src/{gamesv,gamecl}/` | q3now server, client and shared game sources for native, WASI and browser modules |
 | `src/libs/` | Vendored dependencies |
 | `cmake/`, `tools/`, `tests/` | Shared build logic, developer tools and tests |
-| `build/` | Generated modules, staging trees, packages and inventories |
+| `build/` | Shared engine and tool builds, fonts, system archive, engine-adjacent `base/` for native and VM workflows |
+| `apps/<id>/build/` | Ignored app package directory `<id>/`, staging trees, release artifacts and app-specific runtime builds |
 
 Keep application menus, music, characters, maps, game settings and scripts
 with the application. A shared file has one source owner even when two
@@ -46,6 +47,19 @@ Run from the repository root with `make -C <component> package`.
   the descriptor, content and a copy of shared resources for legacy
   `base/` installs. The client and server modules ship in `pax21-client.sw3z`
   and `pax21-server.sw3z`. The app package set also includes sidecar manifests.
+
+Each app owns its release recipe. The root aliases dispatch to the app
+Makefiles. The engine owns shared renderer and dependency installation.
+q3now keeps its Wails sources, launcher install and platform bundling
+together. Its CMake outputs and adjacent `build/base/` packages remain
+available to the native tests and headless server. Canvas Probe uses a
+separate CMake cache to select its own product profile without changing
+the default Wired build. Never package a developer's existing standalone
+tree, which can contain other apps or local saves.
+
+Each application ignores its own `/build/`. Wails stores source icons
+and Windows installer assets in `apps/q3now/launcher/build/`, so only
+`bin/` is ignored there. See [release commands](../../BUILD.md#application-packages-and-releases).
 
 Run `make check-app-packages` after the VM build. Preserve archive names,
 mount points and save paths when moving source files.
