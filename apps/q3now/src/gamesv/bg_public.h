@@ -490,8 +490,7 @@ typedef enum {
 	GTS_KAMIKAZE
 } global_team_sound_t;
 
-// Q1 monster animation codes. A monster is single-mesh (one animation axis), so
-// this is a small independent enum, NOT the player's torso/legs animNumber_t. The
+// Q1 monster animation codes are independent of player animNumber_t. The
 // server sets one of these into entityState_t.legsAnim from the behaviorState FSM;
 // for authored locomotion, frame and time2 carry the destination frame and
 // previous frame + 1. Otherwise gamecl resolves the code from the model.
@@ -505,6 +504,12 @@ typedef enum {
 	MANIM_DEATH,       // death (plays once, no loop)
 	MANIM_COUNT
 } monsterAnim_t;
+
+// Tagged creatures only. generic1 selects optional presentation layers,
+// angles2 is the observed world look direction. origin2 carries server
+// timestamps (ms, zero = inactive) independent of the authored frame clock.
+enum { WIRED_CROUCH = 1, WIRED_LOOK = 2 };
+enum { WIRED_SHOT_AT, WIRED_HURT_AT, WIRED_LEAP_AT };
 
 
 // team_t lives in wired/protocol.h.

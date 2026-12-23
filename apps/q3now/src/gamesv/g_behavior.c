@@ -516,6 +516,8 @@ void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t d
 {
 	if ( ent->behaviorState && ent->health > 0 && ent->aiThink ) {
 		int slot = ent->behaviorState - behaviorPool;
+		if ( ent->s.modelindex2 && !ent->s.origin2[WIRED_LEAP_AT] )
+			ent->s.origin2[WIRED_HURT_AT] = level.time;
 		if ( !wired_shooter || attacker != wired_shooter || !wired_hit[slot] )
 			wired_feel( ent, WI_HURT );
 		if ( wired_shooter && attacker == wired_shooter ) wired_hit[slot] = 1;
@@ -1415,6 +1417,9 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 	 * range (which plays ONCE — loopFrames 0 — and holds the last frame). The
 	 * generic think dispatcher still runs after aiThink clears, so a deferred
 	 * G_FreeEntity think reaps the corpse (mirrors the BodySink corpse pattern). */
+	self->s.generic1 = 0;
+	VectorClear( self->s.origin2 );
+	VectorClear( self->s.angles2 );
 	self->s.legsAnim = ( ( self->s.legsAnim & ANIM_TOGGLEBIT ) ^ ANIM_TOGGLEBIT ) | MANIM_DEATH;
 	self->think     = G_FreeEntity;
 	self->nextthink = level.time + 2000;
@@ -1485,7 +1490,7 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 	}
 }
 
-void G_RunBehavior( gentity_t *ent )
+static void wired_run_behavior( gentity_t *ent )
 {
 	behaviorState_t *bs = ent->behaviorState;
 	gentity_t       *enemy;
@@ -1642,6 +1647,33 @@ void G_RunBehavior( gentity_t *ent )
 	}
 
 	G_RunThink( ent );
+}
+
+// Sample after the decision, including early returns during authored attacks.
+// Never acquire a target for rendering or track an unseen player's live origin.
+void G_RunBehavior( gentity_t *ent ) {
+	wired_run_behavior( ent );
+	const behaviorState_t *bs = ent->behaviorState;
+	if ( !ent->inuse || !ent->aiThink || !bs || !ent->s.modelindex2 || ent->health <= 0 ) return;
+	entityState_t *s = &ent->s;
+	s->generic1 = 0;
+	VectorClear( s->angles2 );
+	if ( bs->action.kind == Q1_LEAP || s->pos.trType == TR_GRAVITY ) {
+		if ( !s->origin2[WIRED_LEAP_AT] ) s->origin2[WIRED_LEAP_AT] = level.time;
+		s->origin2[WIRED_SHOT_AT] = s->origin2[WIRED_HURT_AT] = 0;
+		return;
+	}
+	s->origin2[WIRED_LEAP_AT] = 0;
+	if ( bs->state == BSTATE_STALK || bs->state == BSTATE_AMBUSH ) s->generic1 |= WIRED_CROUCH;
+	if ( wired_confidence( &bs->observation, bs->enemy, level.time ) &&
+	     wired_observation_source( &bs->observation ) == WI_OBS_SIGHT ) {
+		vec3_t dir;
+		VectorSubtract( bs->observation.origin, ent->r.currentOrigin, dir );
+		if ( VectorLengthSquared( dir ) > 1 ) {
+			vectoangles( dir, s->angles2 );
+			s->generic1 |= WIRED_LOOK;
+		}
+	}
 }
 
 #endif /* FEAT_MONSTER_AI */

@@ -113,7 +113,7 @@ static clientInfo_t *CG_CreatureInfo( const char *charName ) {
 	if ( CG_LoadCharacter( ci, charName ) ) {
 		wired_bind_body( &cgs.creatureAnims[slot], charName, ci );
 		// Never pass MDL frame numbers to an unmapped skeleton.
-		if ( ci->iqmModel && !cgs.creatureAnims[slot].count ) return NULL;
+		if ( ci->iqmModel && !ci->iqmSegmented && !cgs.creatureAnims[slot].count ) return NULL;
 		ci->infoValid = qtrue;
 		return ci;
 	}
@@ -166,7 +166,15 @@ void CG_Creature( centity_t *cent ) {
 	}
 
 	const wired_body_anims_t *anims = &cgs.creatureAnims[ci - cgs.creatureInfo];
-	if ( !wired_body_frame( cent, anims, &frame, &oldframe, &backlerp ) &&
+	if ( ci->iqmSegmented ) {
+		refEntity_t legs = {0}, torso = {0}, head = {0};
+		if ( wired_creature_layers( cent, ci, anims, &legs, &torso, &head ) &&
+		     wired_iqm_parts( cent, ci, &legs, &torso, &head, 0, 0, qtrue ) ) return;
+		// Full-body priority or a missing socket. Never submit a partial rig.
+		frame = legs.frame;
+		oldframe = legs.oldframe;
+		backlerp = legs.backlerp;
+	} else if ( !wired_body_frame( cent, anims, &frame, &oldframe, &backlerp ) &&
 	     !CG_MonsterAnimation( cent, &frame, &oldframe, &backlerp ) ) {
 		frame = oldframe = 0;
 		backlerp = 0.0f;

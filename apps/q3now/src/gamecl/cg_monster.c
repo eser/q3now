@@ -306,18 +306,26 @@ void wired_bind_body( wired_body_anims_t *body, const char *name, const clientIn
 	wired_clip_map_t map;
 	char key[MAX_QPATH + 16];
 	iqmAnimInfo_t list[MAX_IQM_ANIMS];
-	body->count = 0;
+	*body = (wired_body_anims_t){0};
+	int count = ci->iqmModel ? trap_R_GetIQMAnimations( ci->bodyModel, list, MAX_IQM_ANIMS ) : 0;
+	if ( count > MAX_IQM_ANIMS ) return;
+	if ( ci->iqmSegmented ) {
+		const iqmAnimInfo_t *reload = wired_find_clip( list, count, "TORSO_RELOAD" );
+		if ( reload && reload->framerate >= 1 && reload->framerate <= 1000 ) {
+			body->reload.firstFrame = reload->first_frame;
+			body->reload.numFrames = reload->num_frames;
+			body->reload.frameLerp = (int)(1000.0f / reload->framerate);
+		}
+	}
 	Com_sprintf( key, sizeof(key), "char:%s:clips", name );
 	if ( !trap_GetValue( (char *)&map, sizeof(map), key ) || map.count < 1 ||
 	     map.count > WIRED_MAX_CLIP_BINDINGS ) return;
-	int count = ci->iqmModel ? trap_R_GetIQMAnimations( ci->bodyModel, list, MAX_IQM_ANIMS ) : 0;
 	// Some renderers try other extensions when body.iqm is absent.
 	// Use the returned handle's metadata, not the requested suffix.
 	if ( ci->iqmModel && count <= 0 ) {
 		mdlAnimRange_t range;
 		if ( !trap_R_GetMDLAnimations( ci->bodyModel, &range, 1 ) ) return;
 	}
-	if ( count > MAX_IQM_ANIMS ) return;
 	for ( int i = 0; i < map.count; ++i ) {
 		const wired_clip_binding_t *src = &map.entries[i];
 		int code;
@@ -413,6 +421,117 @@ qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int 
 	*frame = lf->frame;
 	*old = lf->oldFrame;
 	*back = lf->backlerp;
+	return qtrue;
+}
+
+// Segmented rigs bake three disjoint joint masks into their weighted meshes.
+// The lower clip owns tag_torso, the upper clip owns tag_head. Only socket
+// rotations are additive, so aiming and flinching cannot move the root.
+static void wired_sample_part( refEntity_t *part, const animation_t *a, int elapsed, qboolean loop ) {
+	if ( !a->numFrames ) return;
+	int step = MAX( a->frameLerp, 1 );
+	int tick = elapsed / step;
+	part->oldframe = a->firstFrame + (loop ? tick % a->numFrames : MIN( tick, a->numFrames - 1 ));
+	part->frame = a->firstFrame + (loop ? (tick + 1) % a->numFrames : MIN( tick + 1, a->numFrames - 1 ));
+	part->backlerp = 1.0f - (float)(elapsed % step) / step;
+}
+
+static int wired_layer_age( float stamp ) {
+	float age = (float)cg.time - stamp;
+	return stamp > 0 && age >= 0 && age < 60000 ? (int)age : -1;
+}
+
+// Only select an exact action here. The generic idle fallback would hide
+// the rig's built-in attack, leap or death when a Lua binding is missing.
+static qboolean wired_bound_part( centity_t *cent, const wired_body_anims_t *anims, refEntity_t *part ) {
+	const entityState_t *s = &cent->currentState;
+	int code = s->legsAnim & ~ANIM_TOGGLEBIT;
+	for ( int i = 0; i < anims->count; ++i ) {
+		const wired_body_clip_t *clip = &anims->clips[i];
+		if ( clip->code != code ) continue;
+		if ( code != MANIM_DEATH && (!s->time2 || s->frame < clip->first ||
+		     s->frame >= clip->first + clip->count) ) continue;
+		return wired_body_frame( cent, anims, &part->frame, &part->oldframe, &part->backlerp );
+	}
+	return qfalse;
+}
+
+qboolean wired_creature_layers( centity_t *cent, const clientInfo_t *ci, const wired_body_anims_t *anims,
+		refEntity_t *legs, refEntity_t *torso, refEntity_t *head ) {
+	const entityState_t *s = &cent->currentState;
+	const animation_t *a = ci->animations;
+	const int code = s->legsAnim & ~ANIM_TOGGLEBIT;
+	const int leap = wired_layer_age( s->origin2[WIRED_LEAP_AT] );
+	const int shot = wired_layer_age( s->origin2[WIRED_SHOT_AT] );
+	const int hurt = wired_layer_age( s->origin2[WIRED_HURT_AT] );
+	const qboolean dead = code == MANIM_DEATH || (s->eFlags & EF_DEAD);
+	AnglesToAxis( cent->lerpAngles, legs->axis );
+	if ( dead || leap >= 0 ) {
+		// The full rig takes over, even when a reaction or reload is pending.
+		if ( code == (dead ? MANIM_DEATH : MANIM_ATTACK) && wired_bound_part( cent, anims, legs ) )
+			return qfalse;
+		if ( dead ) {
+			lerpFrame_t *lf = &cent->pe.legs;
+			if ( lf->animation != &a[BOTH_DEATH1] ) lf->animation = NULL;
+			CG_RunMonsterLerpFrame( lf, &a[BOTH_DEATH1], BOTH_DEATH1 | (s->legsAnim & ANIM_TOGGLEBIT) );
+			legs->frame = lf->frame;
+			legs->oldframe = lf->oldFrame;
+			legs->backlerp = lf->backlerp;
+		} else {
+			wired_sample_part( legs, &a[a[LEGS_JUMP].numFrames ? LEGS_JUMP : LEGS_IDLE], leap, qfalse );
+		}
+		return qfalse;
+	}
+	cent->pe.legs.animation = NULL;
+	const qboolean moving = code == MANIM_WALK || code == MANIM_RUN;
+	int gait = code == MANIM_RUN ? LEGS_RUN : moving ? LEGS_WALK : LEGS_IDLE;
+	int crouch = moving ? LEGS_WALKCR : LEGS_IDLECR;
+	if ( (s->generic1 & WIRED_CROUCH) && a[crouch].numFrames ) gait = crouch;
+	if ( !a[gait].numFrames ) gait = moving ? LEGS_RUN : LEGS_IDLE;
+	if ( !moving || gait == crouch || s->pos.trDuration != 100 || !wired_bound_part( cent, anims, legs ) )
+		wired_sample_part( legs, &a[gait], MAX( 0, cg.time ), qtrue );
+
+	// A shot starts a short recovery, followed by lower / raise on rigs
+	// without a dedicated reload. Sample both phases from one server clock.
+	int upper = TORSO_STAND, elapsed = MAX( 0, cg.time );
+	if ( code == MANIM_ATTACK && (shot < 0 || shot < 200) ) {
+		upper = TORSO_ATTACK;
+		elapsed = shot < 0 ? 0 : shot;
+	} else if ( shot >= 200 && anims->reload.numFrames ) {
+		if ( shot - 200 < anims->reload.numFrames * anims->reload.frameLerp ) {
+			wired_sample_part( torso, &anims->reload, shot - 200, qfalse );
+			upper = -1;
+		}
+	} else if ( shot >= 200 && a[TORSO_DROP].numFrames && a[TORSO_RAISE].numFrames ) {
+		int down = a[TORSO_DROP].numFrames * a[TORSO_DROP].frameLerp;
+		int up = a[TORSO_RAISE].numFrames * a[TORSO_RAISE].frameLerp;
+		if ( shot < 200 + down + up ) {
+			upper = shot < 200 + down ? TORSO_DROP : TORSO_RAISE;
+			elapsed = shot - 200 - (upper == TORSO_RAISE ? down : 0);
+		}
+	}
+	if ( upper >= 0 && !(upper == TORSO_ATTACK && wired_bound_part( cent, anims, torso )) ) {
+		if ( !a[upper].numFrames ) upper = TORSO_STAND;
+		if ( !a[upper].numFrames ) return qfalse;
+		wired_sample_part( torso, &a[upper], elapsed, upper == TORSO_STAND );
+	}
+
+	vec3_t aim = {0}, look = {0};
+	if ( s->generic1 & WIRED_LOOK ) {
+		for ( int i = 0; i < 2; ++i ) {
+			float limit = i == YAW ? 70 : 45;
+			float delta = Com_Clamp( -limit, limit, AngleNormalize180( s->angles2[i] - cent->lerpAngles[i] ) );
+			aim[i] = delta * 0.4f;
+			look[i] = delta - aim[i];
+		}
+	}
+	if ( hurt >= 0 && hurt < 240 ) {
+		float weight = hurt < 40 ? hurt / 40.0f : (240 - hurt) / 200.0f;
+		aim[PITCH] -= 12 * weight;
+		aim[ROLL] += 6 * weight;
+	}
+	AnglesToAxis( aim, torso->axis );
+	AnglesToAxis( look, head->axis );
 	return qtrue;
 }
 #endif

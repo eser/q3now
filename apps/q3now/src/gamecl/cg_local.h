@@ -193,6 +193,7 @@ typedef struct {
 typedef struct {
 	int count;
 	wired_body_clip_t clips[WIRED_MAX_CLIP_BINDINGS];
+	animation_t reload;
 } wired_body_anims_t;
 #endif
 
@@ -1679,6 +1680,10 @@ void CG_AddRefEntityWithPowerups( centity_t *cent, refEntity_t *ent, entityState
 								  int team, cgTemporalRole_t baseRole );
 void CG_NewClientInfo( int clientNum );
 #if FEAT_IQM
+qboolean wired_iqm_parts( centity_t *cent, clientInfo_t *ci, refEntity_t *legs, refEntity_t *torso,
+		refEntity_t *head, int renderfx, int alpha, qboolean creature );
+qboolean wired_creature_layers( centity_t *cent, const clientInfo_t *ci, const wired_body_anims_t *anims,
+		refEntity_t *legs, refEntity_t *torso, refEntity_t *head );
 // Shared single-mesh render core: builds a body refEntity (model/skin/origin/frame/
 // axis/renderfx) and adds it with powerups. Fills the caller-owned refEntity_t so the
 // caller can read the post-add body (the engine may null hModel). Model/skin/team come

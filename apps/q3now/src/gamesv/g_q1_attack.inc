@@ -297,6 +297,7 @@ static void Q1_BeginAttack( void *actor ) {
 	gentity_t *ent = actor;
 	Behavior_StopNav( ent );
 	Behavior_Transition( ent, ent->behaviorState, BSTATE_BATTLE, "attack" );
+	ent->s.origin2[WIRED_SHOT_AT] = 0;
 	ent->s.legsAnim = ((ent->s.legsAnim & ANIM_TOGGLEBIT) ^ ANIM_TOGGLEBIT) | MANIM_ATTACK;
 	ent->s.time2 = 0;
 }
@@ -348,6 +349,7 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		if ( (ent->squad || bs->reaction.mode == WI_RAGE) && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
 		if ( combat->sound ) G_Sound( ent, CHAN_WEAPON, combat->sound );
+		ent->s.origin2[WIRED_SHOT_AT] = level.time;
 		ent->s.constantLight = 255 | (180 << 8) | (80 << 16) | (32 << 24);
 		Q1_FireShotgun( ent, enemy, a );
 		break;
