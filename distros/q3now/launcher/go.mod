@@ -46,6 +46,4 @@ require (
 	golang.org/x/text v0.37.0 // indirect
 )
 
-// replace github.com/wailsapp/wails/v2 v2.11.0 => /Users/eser/go/pkg/mod
-
 replace github.com/eser/q3now/tools/sw3z-archiver => ../../../tools/sw3z-archiver

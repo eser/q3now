@@ -37,8 +37,9 @@ const VISUAL = path.resolve(HERE, '..');          // tests/visual
 const REPO = path.resolve(VISUAL, '../..');       // repo root
 const VENDOR = path.join(VISUAL, 'vendor');
 
-const DEFAULT_DESIGN_SRC =
-  '/Users/eser/projects/eser/wiki/raw/articles/quakewired-handoff-v2/quakewired/project';
+const DEFAULT_DESIGN_SRC = path.resolve(
+  REPO, '../wiki/raw/articles/quakewired-handoff-v2/quakewired/project',
+);
 
 const argv = process.argv.slice(2);
 const flagIdx = argv.indexOf('--design-src');
