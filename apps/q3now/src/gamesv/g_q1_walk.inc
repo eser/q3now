@@ -79,7 +79,7 @@ static qboolean Q1_Floor( const trace_t *tr ) {
 
 // Q1 checkbottom: require support under the center and each corner,
 // independent of the hull sweep (which can rest on a single lip).
-static qboolean Q1_Supported( gentity_t *ent, const vec3_t pos ) {
+static qboolean Q1_Supported( gentity_t *ent, const vec3_t pos, int *traces ) {
 	vec3_t start, end;
 	for ( int i = 0; i < 5; ++i ) {
 		VectorCopy( pos, start );
@@ -91,6 +91,7 @@ static qboolean Q1_Supported( gentity_t *ent, const vec3_t pos ) {
 		VectorCopy( start, end );
 		end[2] -= Q1_STEP_HEIGHT + 2;
 		trace_t tr;
+		if ( traces ) (*traces)++;
 		trap_Trace( &tr, start, NULL, NULL, end, ent->s.number, MASK_PLAYERSOLID );
 		if ( !Q1_Floor( &tr ) ) return qfalse;
 	}
@@ -117,7 +118,7 @@ static qboolean Q1_WalkStep( gentity_t *ent, const vec3_t dir, float distance ) 
 	VectorCopy( across, down );
 	down[2] = ent->r.currentOrigin[2] - Q1_STEP_HEIGHT - 0.25f;
 	trap_Trace( &floor, across, ent->r.mins, ent->r.maxs, down, ent->s.number, MASK_PLAYERSOLID );
-	if ( !Q1_Floor( &floor ) || !Q1_Supported( ent, floor.endpos ) ) return qfalse;
+	if ( !Q1_Floor( &floor ) || !Q1_Supported( ent, floor.endpos, NULL ) ) return qfalse;
 
 	// Lift before crossing a riser. A diagonal through the stair edge
 	// would put the hull in solid halfway through an otherwise legal step.
@@ -129,7 +130,7 @@ static qboolean Q1_WalkStep( gentity_t *ent, const vec3_t dir, float distance ) 
 	for ( float d = 16; d < distance; d += 16 ) {
 		vec3_t p;
 		VectorMA( from, d, dir, p );
-		if ( !Q1_Supported( ent, p ) ) return qfalse;
+		if ( !Q1_Supported( ent, p, NULL ) ) return qfalse;
 	}
 	VectorCopy( from, ent->r.currentOrigin );
 	VectorCopy( from, ent->s.pos.trBase );

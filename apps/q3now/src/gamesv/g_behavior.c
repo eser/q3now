@@ -35,6 +35,7 @@ static gentity_t      *behaviorOwners[MAX_MONSTERS];
 
 #define Q1_AI_TICK_MS 100
 #include "g_q1_walk.inc"
+#include "g_tactics.inc"
 
 // VM handles belong to this world only. Keep them outside serialized slots.
 // Key by entity so reset also works after a save load wipes g_entities.
