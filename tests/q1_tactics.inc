@@ -14,8 +14,6 @@ static void wired_test_tactics(void) {
 		{320, 554, 24.125}, {-112, 554, 24.125}, {40, 530, 24.125}
 	};
 	wired_tactical_result_t result;
-	int debug = g_debugMove.integer;
-	g_debugMove.integer = 1;
 	// The approach and both tied points share the door polygon. Only the
 	// farther goal requires crossing the closed q1_func_door.
 	CHECK(wired_rank_points(m, threat, WI_HIDE, seeds, ARRAY_LEN(seeds), &result) == 3);
@@ -32,7 +30,6 @@ static void wired_test_tactics(void) {
 	CHECK(result.points[0].reason == WI_NO_SHOT);
 	CHECK(!wired_rank_points(m, near, WI_ESCAPE, reversed, 2, &result));
 	CHECK(result.points[0].reason == WI_NO_GAIN);
-	g_debugMove.integer = debug;
 
 	// The hull can land on this thin shelf, but its corners have no support.
 	gentity_t *lip = G_Spawn();

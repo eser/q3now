@@ -157,7 +157,8 @@ def main():
                 assert "PASS agent orders" in result.stdout, result.stdout[-2400:]
                 print("PASS agent orders")
                 # Let the background Recast bake finish before comparing filters.
-                probe = args + ["+map", name, "+wait", "340", "+monsterprobe", "stress", "+quit"]
+                probe = args + ["+log", "game.behavior.tactics", "debug", "+map", name,
+                                "+wait", "340", "+monsterprobe", "stress", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, errors="replace", timeout=90, check=True)
                 for label in ("tactical points", "walker routes", "monster steps", "monster stairs", "monster stress"):

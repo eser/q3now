@@ -4,6 +4,8 @@
 #if FEAT_RECAST_NAVMESH
 #include "g_tactics.h"
 
+LOG_DECLARE_CHANNEL( ch_tactics, "game.behavior.tactics" );
+
 // Local walking queries only. A long detour is not a nearby refuge.
 // Per seed: floor, five supports, four sweeps, four sight rays and two
 // shoulder clearances. Reserve the whole cost before starting a seed.
@@ -164,14 +166,12 @@ int wired_rank_points( gentity_t *actor, const vec3_t threat, wired_tactic_t tac
 		}
 		result->points[slot] = point;
 	}
-	if ( g_debugMove.integer ) {
-		for ( int i = 0; i < result->count; ++i ) {
-			const wired_tactical_point_t *p = &result->points[i];
-			Com_Log( SEV_INFO, LOG_CH(ch_behavior),
-			         "tactics actor=%d rank=%d at=%.1f,%.1f,%.1f flags=%d result=%s score=%d cost=%.1f exposure=%.2f angle=%.1f\n",
-			         actor->s.number, i, p->origin[0], p->origin[1], p->origin[2], p->flags, reasons[p->reason],
-			         p->score, p->cost, p->exposure, p->angle );
-		}
+	for ( int i = 0; i < result->count; ++i ) {
+		const wired_tactical_point_t *p = &result->points[i];
+		Com_Log( SEV_DEBUG, LOG_CH(ch_tactics),
+		         "tactics actor=%d rank=%d at=%.1f,%.1f,%.1f flags=%d result=%s score=%d cost=%.1f exposure=%.2f angle=%.1f\n",
+		         actor->s.number, i, p->origin[0], p->origin[1], p->origin[2], p->flags, reasons[p->reason],
+		         p->score, p->cost, p->exposure, p->angle );
 	}
 	return result->accepted;
 }
