@@ -38,6 +38,11 @@ assert(dog["chains.leap.2.event"] == "launch" and dog["chains.bite.4.event"] == 
 assert(dog["sounds.sight"] == "sound/dog/dsight.opus")
 assert(fields.ogre.combat_style == "mixed" and fields.wizard.allow_pathfind == "0")
 
+local knight = fields.knight
+assert(knight.gib_below == "-40" and knight.pain_chance == "85" and knight.pain_cooldown_ms == "1000")
+assert(knight["chains.swing.6.event"] == "strike" and knight["chains.flyby.9.event"] == "strike")
+assert(knight["chains.flyby.2.ai"] == "charge_side" and knight["attacks.2.side"] == "30")
+assert(knight["sounds.attack.2"] == "sound/knight/sword2.opus")
 local schema = wired.load("characters/_archetypes/_base/schema")
 local base = wired.load("characters/_archetypes/_base/main")
 local arch = {stats = {speed = 123}, model = {parts = {"head", "upper"}}}
@@ -88,6 +93,9 @@ for _, mutate in ipairs({
     function(t) t.attacks[2].min_range = 200 end,
     function(t) t.chains.leap.events[2] = "fire" end,
     function(t) t.drop_shells = -1 end,
+    function(t) t.gib_below = 1 end,
+    function(t) t.pain_chance = 101 end,
+    function(t) t.pain_cooldown_ms = -1 end,
     function(t) t.sounds.pain = "../outside.opus" end,
     function(t) t.bot_eligble = true end,
 }) do

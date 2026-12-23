@@ -4,7 +4,8 @@
 // Q1 attack chains. Resolve the Lua snapshot once when binding the actor.
 // The saved action binds the target and tracks frame progress across refire.
 // Stable save IDs. The low cursor bits point at the next authored frame.
-enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3, Q1_ATTACK_COUNT };
+enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3,
+       Q1_SWING = 6, Q1_FLYBY = 7, Q1_ATTACK_COUNT };
 #define Q1_REFIRE_PASS 0x8000
 #define Q1_LEAP_LAUNCHED 0x4000
 #define Q1_LEAP_SPENT 0x2000
@@ -13,22 +14,25 @@ enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3, Q1_ATTACK_COU
 #if MAX_CLIENTS + Q1_TARGET_BASE > 256 || Q1_CHAIN_MAX > Q1_FRAME_MASK
 #error Q1 action cursor overflow
 #endif
-enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH };
+enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH, Q1_SWING_SOUND, Q1_RANDOM_SWING, Q1_STRIKE };
 
 typedef struct {
-	int first, count;
-	byte event[Q1_CHAIN_MAX];
-	byte face[Q1_CHAIN_MAX];
-	float charge[Q1_CHAIN_MAX];
+	int first, count, offset;
 	int damage, pellets, rolls;
-	float spread, range, minRange, forward, up, bonus, impactSpeed;
+	float spread, range, minRange, forward, up, bonus, impactSpeed, side;
 } q1AttackDef_t;
 
 typedef struct {
-	q1AttackDef_t attacks[Q1_ATTACK_COUNT - 1];
-	int sound;
+	// Share the existing frame budget across this character's authored chains.
+	// Adding a new action ID should not allocate 512 frames for every actor.
+	q1AttackDef_t attacks[Q1_ATTACK_COUNT];
+	byte event[3 * Q1_CHAIN_MAX], face[3 * Q1_CHAIN_MAX];
+	float charge[3 * Q1_CHAIN_MAX];
+	int sound, alternateSound;
 	qboolean authored;
 } q1Combat_t;
+
+enum { Q1_FACE_TARGET = 1, Q1_CHARGE_SIDE = 2 };
 
 static q1Combat_t q1Combat[MAX_MONSTERS];
 
@@ -46,12 +50,14 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 	char value[32], chain[MAX_QPATH], key[2*MAX_QPATH + 32];
 	memset( combat, 0, sizeof(*combat) );
 	if ( !Q1_WalkField( name, "attacks.count", value ) ) return;
-	int count = atoi( value );
+	int count = atoi( value ), used = 0;
 	for ( int i = 1; i <= count; ++i ) {
 		if ( !Q1_WalkField( name, va( "attacks.%d.kind", i ), value ) ) continue;
 		int kind = !strcmp( value, "shotgun" ) ? Q1_SHOTGUN :
 		           !strcmp( value, "bite" ) ? Q1_BITE :
-		           !strcmp( value, "leap" ) ? Q1_LEAP : Q1_NO_ATTACK;
+		           !strcmp( value, "leap" ) ? Q1_LEAP :
+		           !strcmp( value, "swing" ) ? Q1_SWING :
+		           !strcmp( value, "flyby" ) ? Q1_FLYBY : Q1_NO_ATTACK;
 		if ( !kind ) continue;
 		Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.chain", name, i );
 		if ( !trap_GetValue( chain, sizeof(chain), key ) ) continue;
@@ -59,7 +65,12 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		int frames = atoi( value );
 		if ( frames < 1 || frames > Q1_CHAIN_MAX ) continue;
 		if ( !Q1_WalkField( name, va( "chains.%s.first", chain ), value ) ) continue;
-		q1AttackDef_t *a = &combat->attacks[kind - 1];
+		q1AttackDef_t *a = &combat->attacks[kind];
+		if ( used + frames > ARRAY_LEN(combat->event) ) {
+			Com_Terminate( TERM_CLIENT_DROP, "Character %s exceeds attack frame budget", name );
+			return;
+		}
+		a->offset = used;
 		a->first = atoi( value );
 		a->damage = Q1_AttackNumber( name, i, "damage" );
 		a->pellets = Q1_AttackNumber( name, i, "pellets" );
@@ -70,21 +81,27 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		a->forward = Q1_AttackNumber( name, i, "forward" );
 		a->up = Q1_AttackNumber( name, i, "up" );
 		a->bonus = Q1_AttackNumber( name, i, "bonus" );
+		a->side = Q1_AttackNumber( name, i, "side" );
 		a->impactSpeed = Q1_AttackNumber( name, i, "impact_speed" );
 		if ( !a->damage || a->pellets > 64 || a->rolls > 32 ) continue;
 		for ( int j = 0; j < frames; ++j ) {
 			if ( Q1_WalkField( name, va( "chains.%s.%d.ai", chain, j+1 ), value ) ) {
-				qboolean charge = !strcmp( value, "charge" );
-				a->face[j] = charge || !strcmp( value, "face" );
+				qboolean side = !strcmp( value, "charge_side" );
+				qboolean charge = side || !strcmp( value, "charge" );
+				combat->face[used + j] = side ? Q1_CHARGE_SIDE : (charge || !strcmp( value, "face" )) ? Q1_FACE_TARGET : 0;
 				if ( charge && Q1_WalkField( name, va( "chains.%s.%d.distance", chain, j+1 ), value ) )
-					a->charge[j] = atof( value );
+					combat->charge[used + j] = atof( value );
 			}
 			if ( !Q1_WalkField( name, va( "chains.%s.%d.event", chain, j+1 ), value ) ) continue;
-			if ( !strcmp( value, "fire" ) ) a->event[j] = Q1_FIRE;
-			else if ( !strcmp( value, "check_refire" ) ) a->event[j] = Q1_CHECK_REFIRE;
-			else if ( !strcmp( value, "bite" ) ) a->event[j] = Q1_BITE_HIT;
-			else if ( !strcmp( value, "launch" ) ) a->event[j] = Q1_LAUNCH;
+			if ( !strcmp( value, "fire" ) ) combat->event[used + j] = Q1_FIRE;
+			else if ( !strcmp( value, "check_refire" ) ) combat->event[used + j] = Q1_CHECK_REFIRE;
+			else if ( !strcmp( value, "bite" ) ) combat->event[used + j] = Q1_BITE_HIT;
+			else if ( !strcmp( value, "swing" ) ) combat->event[used + j] = Q1_SWING_SOUND;
+			else if ( !strcmp( value, "swing_random" ) ) combat->event[used + j] = Q1_RANDOM_SWING;
+			else if ( !strcmp( value, "strike" ) ) combat->event[used + j] = Q1_STRIKE;
+			else if ( !strcmp( value, "launch" ) ) combat->event[used + j] = Q1_LAUNCH;
 		}
+		used += frames;
 		a->count = frames;
 		combat->authored = qtrue;
 	}
@@ -92,6 +109,9 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 	Com_sprintf( key, sizeof(key), "char:%s:sounds.attack", name );
 	if ( combat->authored && trap_GetValue( sound, sizeof(sound), key ) && sound[0] )
 		combat->sound = G_SoundIndex( sound );
+	Com_sprintf( key, sizeof(key), "char:%s:sounds.attack.2", name );
+	if ( combat->authored && trap_GetValue( sound, sizeof(sound), key ) && sound[0] )
+		combat->alternateSound = G_SoundIndex( sound );
 }
 
 // Ironwail 0.6 sv_gameplayfix_random: never return exactly zero.
@@ -138,8 +158,13 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 		*chance = melee ? 0.9f : nearTarget ? 0.4f : 0.1f;
 		return Q1_NATIVE_MISSILE;
 	}
-	if ( melee && combat->attacks[Q1_BITE - 1].count ) return Q1_BITE;
-	const q1AttackDef_t *leap = &combat->attacks[Q1_LEAP - 1];
+	if ( melee ) {
+		const q1AttackDef_t *flyby = &combat->attacks[Q1_FLYBY];
+		if ( flyby->count && d >= flyby->minRange ) return Q1_FLYBY;
+		if ( combat->attacks[Q1_SWING].count ) return Q1_SWING;
+	}
+	if ( melee && combat->attacks[Q1_BITE].count ) return Q1_BITE;
+	const q1AttackDef_t *leap = &combat->attacks[Q1_LEAP];
 	if ( leap->count && ent->s.groundEntityNum != ENTITYNUM_NONE ) {
 		float bottom = enemy->r.currentOrigin[2] + enemy->r.mins[2];
 		float height = enemy->r.maxs[2] - enemy->r.mins[2];
@@ -149,7 +174,7 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 		     ent->r.currentOrigin[2] + ent->r.maxs[2] >= bottom + height * 0.25f &&
 		     horizontal >= leap->minRange && horizontal <= leap->range ) return Q1_LEAP;
 	}
-	if ( combat->attacks[Q1_SHOTGUN - 1].count ) {
+	if ( combat->attacks[Q1_SHOTGUN].count ) {
 		*chance = melee ? 0.9f : nearTarget ? 0.4f : 0.05f;
 		return Q1_SHOTGUN;
 	}
@@ -224,7 +249,7 @@ static const wired_action_ops_t q1AttackOps;
 
 static void Q1_FlyLeap( gentity_t *ent ) {
 	behaviorState_t *bs = ent->behaviorState;
-	const q1AttackDef_t *a = &Q1_Combat( ent )->attacks[Q1_LEAP - 1];
+	const q1AttackDef_t *a = &Q1_Combat( ent )->attacks[Q1_LEAP];
 	vec3_t next, velocity;
 	trace_t tr;
 	BG_EvaluateTrajectory( &ent->s.pos, level.time, next );
@@ -263,6 +288,10 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	}
 }
 
+static qboolean Q1_IsAttack( int kind ) {
+	return (kind >= Q1_SHOTGUN && kind <= Q1_LEAP) || (kind >= Q1_SWING && kind < Q1_ATTACK_COUNT);
+}
+
 static void Q1_RestoreAttack( gentity_t *ent ) {
 	behaviorState_t *bs = ent->behaviorState;
 	wired_action_t *action = &bs->action;
@@ -288,8 +317,9 @@ static void Q1_RestoreAttack( gentity_t *ent ) {
 	const qboolean airborne = ent->s.pos.trType == TR_GRAVITY;
 	const qboolean launched = (action->cursor & Q1_LEAP_LAUNCHED) != 0;
 	if ( (version && version != WIRED_ACTION_VERSION) || !action->kind ||
-	     action->kind >= Q1_ATTACK_COUNT || !monsterCharacters[ent->s.number] ||
-	     (action->cursor & Q1_FRAME_MASK) > Q1_Combat( ent )->attacks[action->kind - 1].count ||
+	     !Q1_IsAttack( action->kind ) || !monsterCharacters[ent->s.number] ||
+	     !Q1_Combat( ent )->attacks[action->kind].count ||
+	     (action->cursor & Q1_FRAME_MASK) > Q1_Combat( ent )->attacks[action->kind].count ||
 	     launched != airborne || (launched && action->kind != Q1_LEAP) ||
 	     (!launched && (action->cursor & Q1_LEAP_SPENT)) ) {
 		*action = (wired_action_t){0};
@@ -299,8 +329,8 @@ static void Q1_RestoreAttack( gentity_t *ent ) {
 
 static qboolean Q1_SupportsAttack( void *actor, byte kind ) {
 	gentity_t *ent = actor;
-	return kind > Q1_NO_ATTACK && kind < Q1_ATTACK_COUNT &&
-	       Q1_Combat( ent )->attacks[kind - 1].count > 0;
+	return Q1_IsAttack( kind ) &&
+	       Q1_Combat( ent )->attacks[kind].count > 0;
 }
 
 static void Q1_BeginAttack( void *actor ) {
@@ -332,10 +362,11 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	behaviorState_t *bs = ent->behaviorState;
 	wired_action_t *action = &bs->action;
 	const q1Combat_t *combat = Q1_Combat( ent );
-	const q1AttackDef_t *a = &combat->attacks[action->kind - 1];
+	const q1AttackDef_t *a = &combat->attacks[action->kind];
 	int frame = action->cursor & Q1_FRAME_MASK;
 	if ( frame >= a->count )
 		return ent->s.pos.trType == TR_GRAVITY ? ACTION_RUNNING : ACTION_SUCCEEDED;
+	int step = a->offset + frame;
 	// Consume before dispatch. Damage may synchronously run death scripts.
 	action->cursor++;
 	ent->s.time2 = (ent->s.time2 ? ent->s.frame : a->first) + 1;
@@ -344,17 +375,29 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	ent->s.constantLight = 0;
 	if ( Behavior_CanSeeEnemy( ent, enemy ) ) {
 		wired_record_sight( ent, enemy );
-		if ( a->face[frame] ) Behavior_FaceEnemy( ent, enemy );
+		if ( combat->face[step] ) Behavior_FaceEnemy( ent, enemy );
 	}
-	if ( a->charge[frame] > 0 ) {
-		vec3_t dir;
-		AngleVectors( ent->r.currentAngles, dir, NULL, NULL );
+	if ( combat->charge[step] > 0 ) {
+		vec3_t dir, right;
+		float yaw = ent->r.currentAngles[YAW];
+		AngleVectors( ent->r.currentAngles, dir, right, NULL );
+		if ( combat->face[step] == Q1_CHARGE_SIDE ) {
+			// fight.qc ai_charge_side aims left of the opponent, keeping the blade facing them.
+			VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, dir );
+			VectorMA( dir, -a->side, right, dir );
+			dir[2] = 0;
+			VectorNormalize( dir );
+		}
 		ent->s.pos.trTime = level.time;
 		ent->s.pos.trDuration = Q1_AI_TICK_MS;
 		ent->navLegEnd = level.time + Q1_AI_TICK_MS;
-		if ( Q1_WalkStep( ent, dir, a->charge[frame] ) ) trap_LinkEntity( ent );
+		if ( Q1_WalkStep( ent, dir, combat->charge[step] ) ) {
+			if ( combat->face[step] == Q1_CHARGE_SIDE )
+				ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
+			trap_LinkEntity( ent );
+		}
 	}
-	switch ( a->event[frame] ) {
+	switch ( combat->event[step] ) {
 	case Q1_FIRE:
 		if ( (ent->squad || bs->reaction.mode == WI_RAGE) && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
@@ -369,9 +412,18 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 			action->cursor = Q1_REFIRE_PASS;
 		}
 		break;
+	case Q1_SWING_SOUND:
+	case Q1_RANDOM_SWING: {
+		int sound = combat->sound;
+		if ( combat->event[step] == Q1_RANDOM_SWING && combat->alternateSound && Q1_Roll() > 0.5f )
+			sound = combat->alternateSound;
+		if ( sound ) G_Sound( ent, CHAN_WEAPON, sound );
+		break;
+	}
+	case Q1_STRIKE:
 	case Q1_BITE_HIT:
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
-		if ( combat->sound ) G_Sound( ent, CHAN_VOICE, combat->sound );
+		if ( combat->event[step] == Q1_BITE_HIT && combat->sound ) G_Sound( ent, CHAN_VOICE, combat->sound );
 		if ( Distance( ent->r.currentOrigin, enemy->r.currentOrigin ) <= a->range &&
 		     CanDamage( enemy, ent->r.currentOrigin ) ) {
 			float damage = 0;
@@ -397,8 +449,8 @@ static void Q1_ValidateAttack( gentity_t *ent, qboolean walker ) {
 	behaviorState_t *bs = ent->behaviorState;
 	wired_action_t *action = &bs->action;
 	if ( !action->kind ) return;
-	if ( !walker || ent->health <= 0 || action->kind >= Q1_ATTACK_COUNT ||
-	     !Q1_Combat( ent )->authored || !Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ||
+	if ( !walker || ent->health <= 0 || !Q1_IsAttack( action->kind ) ||
+	     !Q1_Combat( ent )->attacks[action->kind].count || !Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ||
 	     action->target != bs->enemy + Q1_TARGET_BASE )
 		wired_action_finish( action, &q1AttackOps, ent, ACTION_CANCELLED );
 }

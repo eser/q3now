@@ -28,7 +28,7 @@ static qboolean wired_participant( gentity_t *actor, gentity_t *member ) {
 
 static qboolean wired_gunner( gentity_t *m ) {
 	const q1Combat_t *c = Q1_Combat( m );
-	return c->authored ? c->attacks[Q1_SHOTGUN - 1].count > 0 : m->attackMode == ATTACK_RANGED;
+	return c->authored ? c->attacks[Q1_SHOTGUN].count > 0 : m->attackMode == ATTACK_RANGED;
 }
 
 // Fill the scarce ranged and mobile slots first. Pool order breaks ties.

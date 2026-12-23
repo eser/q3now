@@ -41,16 +41,17 @@ local function keys(names)
 end
 
 local top = keys([[bot name display_name nicknames bio role archetype model sounds stats personality selectable
-    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells]])
+    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells
+    gib_below pain_chance pain_cooldown_ms]])
 local model = keys("root parts icon headoffset skins bbox extension")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
     falling1 gasp1 drown1 fall1 taunt1 sight idle pain death attack]])
 local personality = keys("courage aggression discipline loyalty curiosity stability variation")
 local stats = keys("health speed")
 local chainKeys = keys("first count ai distances overrides events next")
-local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed")
-local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch" }
-local ai = keys("none stand walk run charge face pain painforward back")
+local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side")
+local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike" }
+local ai = keys("none stand walk run charge charge_side face pain painforward back")
 local styles = keys("ranged melee mixed")
 
 local function integer(n, lo, hi)
@@ -96,6 +97,12 @@ local function validate(spec, name, warn)
     check(spec.name == nil or (type(spec.name) == "string" and spec.name ~= ""), "name")
 
     local out = {}
+    for key, bounds in pairs({gib_below = {-65535, 0}, pain_chance = {0, 100}, pain_cooldown_ms = {0, 60000}}) do
+        if spec[key] ~= nil then
+            check(integer(spec[key], bounds[1], bounds[2]), key)
+            out[key] = tostring(spec[key])
+        end
+    end
     if spec.drop_shells ~= nil then
         check(integer(spec.drop_shells, 1, 255), "drop_shells")
         out.drop_shells = tostring(spec.drop_shells)
@@ -185,7 +192,7 @@ local function validate(spec, name, warn)
 
     if spec.attacks ~= nil then
         out["attacks.count"] = tostring(array(spec.attacks, 32, "attacks"))
-        local used = {}
+        local used, frames = {}, 0
         for i, attack in ipairs(spec.attacks) do
             local prefix = "attacks." .. i .. "."
             known(attack, attackKeys, prefix)
@@ -196,15 +203,24 @@ local function validate(spec, name, warn)
                 check(not used[attack.kind], prefix .. "duplicate kind")
                 used[attack.kind] = true
                 local chain = chains[attack.chain]
+                frames = frames + chain.count
+                check(frames <= 3 * 512, "attack frame budget")
                 local found = false
                 for _, e in pairs(chain.events or {}) do
-                    check(e == event or (attack.kind == "shotgun" and e == "check_refire"), prefix .. "event")
+                    check(e == event or (attack.kind == "shotgun" and e == "check_refire")
+                        or (attack.kind == "swing" and e == "swing")
+                        or (attack.kind == "flyby" and e == "swing_random"), prefix .. "event")
                     if e == event then found = true end
                 end
                 check(found, prefix .. "missing " .. event)
                 check(integer(attack.damage, 1, 65535), prefix .. "damage")
                 if attack.kind == "shotgun" then
                     check(integer(attack.pellets, 1, 64) and type(attack.spread) == "number", prefix .. "shotgun")
+                elseif event == "strike" then
+                    check(integer(attack.rolls, 1, 32) and attack.range, prefix .. "strike")
+                    if attack.kind == "flyby" then
+                        check(attack.min_range and attack.side, prefix .. "flyby")
+                    end
                 elseif attack.kind == "bite" then
                     check(integer(attack.rolls, 1, 32) and attack.range, prefix .. "bite")
                 else

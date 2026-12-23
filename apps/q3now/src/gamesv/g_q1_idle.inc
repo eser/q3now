@@ -88,6 +88,8 @@ void Behavior_Q1Pain( gentity_t *ent, int damage ) {
 	if ( !w->pain.count || (w->soldier && bs->difficultySkill == 5 && Q1_Roll()*100 > damage) ) return;
 	float roll = Q1_Roll();
 	int variant = w->soldier ? (roll < 0.2f ? 0 : roll < 0.6f ? 1 : 2) : (roll > 0.5f ? 0 : 1);
+	if ( w->painChance >= 0 ) variant = roll * 100 < w->painChance ? 0 : 1;
+	if ( w->painCooldown ) ent->pain_debounce_time = level.time + w->painCooldown;
 	if ( !Q1_PainGait( w, variant + 1 )->count ) {
 		variant = 0;
 		Q1_PainGait( w, 1 );

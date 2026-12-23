@@ -81,7 +81,7 @@ static qboolean Q1_StartDeath( gentity_t *ent ) {
 	const char *name = Q1_Walker( ent )->character;
 	char value[32];
 	if ( !Q1_WalkField( name, "chains.death.first", value ) ) return qfalse;
-	if ( ent->health < -35 ) {
+	if ( ent->health < Q1_Walker( ent )->gibBelow ) {
 		GibEntity( ent, ENTITYNUM_WORLD );
 		trap_LinkEntity( ent );
 		return qtrue;
