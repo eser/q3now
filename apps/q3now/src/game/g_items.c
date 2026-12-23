@@ -667,7 +667,15 @@ void FinishSpawningItem( gentity_t *ent ) {
 	// eser - spawn delays
 	switch ( ent->item->giType ) {
 	case IT_ARMOR: spawnDelay = SPAWN_DELAY_ARMOR; break;
-	case IT_HOLDABLE: spawnDelay = SPAWN_DELAY_HOLDABLE; break;
+	case IT_HOLDABLE:
+		// Q1 progression keys must be collectible on the first visit.
+		if ( ent->item->giTag == HI_KEY_GOLD || ent->item->giTag == HI_KEY_SILVER ) {
+			spawnDelay = 0;
+			ent->wait = -1;
+		} else {
+			spawnDelay = SPAWN_DELAY_HOLDABLE;
+		}
+		break;
 	case IT_POWERUP: spawnDelay = SPAWN_DELAY_POWERUP; break;
 	default: spawnDelay = 0; break;
 	}

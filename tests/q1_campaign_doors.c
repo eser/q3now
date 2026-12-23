@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+// Private native test module. The shipping console has no probe command.
+#define ConsoleCommand GameConsoleCommand
+#include "g_svcmds.c"
+#undef ConsoleCommand
+
+static int wired_test_hit_door(gentity_t *e) {
+	for (int axis = 0; axis < 3; axis++)
+		for (int side = 0; side < 2; side++)
+			for (int a = 1; a < 6; a++)
+				for (int b = 1; b < 6; b++) {
+					vec3_t from, to;
+					trace_t tr;
+					for (int j = 0; j < 3; j++) {
+						float f = (j == (axis + 1) % 3 ? a : b) / 6.f;
+						from[j] = to[j] = e->r.absmin[j] + f * (e->r.absmax[j] - e->r.absmin[j]);
+					}
+					from[axis] = side ? e->r.absmax[axis] + 2 : e->r.absmin[axis] - 2;
+					to[axis] = side ? e->r.absmin[axis] : e->r.absmax[axis];
+					trap_Trace(&tr, from, NULL, NULL, to, ENTITYNUM_NONE, MASK_SHOT);
+					if (!tr.startsolid && tr.entityNum == e->s.number)
+						return 1;
+				}
+	return 0;
+}
+
+void G_TouchTriggers(gentity_t *ent);
+
+qboolean ConsoleCommand(void) {
+	char cmd[64];
+	trap_Argv(0, cmd, sizeof(cmd));
+	if (strcmp(cmd, "doorprobe"))
+		return GameConsoleCommand();
+	gentity_t *player = &g_entities[0];
+	player->client = &level.clients[0];
+	player->health = player->client->ps.stats[STAT_HEALTH] = 100;
+	VectorSet(player->r.mins, -15, -15, -24);
+	VectorSet(player->r.maxs, 15, 15, 32);
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || !e->classname || strncmp(e->classname, "q1_func_door", 12))
+			continue;
+		gentity_t *m = e->teammaster ? e->teammaster : e;
+		int hit = wired_test_hit_door(e);
+		int before = m->moverState || m->count;
+		G_Damage(e, player, player, NULL, NULL, 8, 0, MOD_MACHINEGUN);
+		int after = m->moverState || m->count;
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "PROBE %s %s %d %s %s %d %d %d %d\n", e->classname, e->model,
+				e->spawnflags, e->targetname ? e->targetname : "-", m->model, hit, e->takedamage, before,
+				after);
+	}
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || !e->classname || strcmp(e->classname, "q1_trigger_secret"))
+			continue;
+		int before = level.q1_found_secrets;
+		vec3_t center;
+		VectorAdd(e->r.absmin, e->r.absmax, center);
+		VectorScale(center, 0.5f, player->client->ps.origin);
+		int contact = e->r.linked && (e->r.contents & CONTENTS_TRIGGER);
+		G_TouchTriggers(player);
+		G_TouchTriggers(player);
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "AREA %s %d %d %d %d\n", e->model, contact,
+				level.q1_found_secrets - before, !!e->touch, level.q1_total_secrets);
+	}
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || !e->classname || strcmp(e->classname, "q1_func_door") || !(e->spawnflags & 24))
+			continue;
+		player->client->ps.stats[STAT_HOLDABLE_BITS] = 0;
+		if (e->touch)
+			e->touch(e, player, NULL);
+		int empty = e->moverState;
+		player->client->ps.stats[STAT_HOLDABLE_BITS] =
+			BG_HOLDABLE_BIT((e->spawnflags & 8) ? HI_KEY_SILVER : HI_KEY_GOLD);
+		if (e->touch)
+			e->touch(e, player, NULL);
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "LOCK %s %d %d\n", e->model, empty, e->moverState);
+	}
+	player->client->ps.stats[STAT_HOLDABLE_BITS] = 0;
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || !e->item || (e->item->giTag != HI_KEY_GOLD && e->item->giTag != HI_KEY_SILVER) ||
+			e->item->giType != IT_HOLDABLE)
+			continue;
+		int tag = e->item->giTag;
+		// A delayed holdable still has a touch callback but cannot be collected.
+		VectorCopy(e->r.currentOrigin, player->client->ps.origin);
+		G_TouchTriggers(player);
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "PICK %d %d\n", tag,
+				!!(player->client->ps.stats[STAT_HOLDABLE_BITS] & BG_HOLDABLE_BIT(tag)));
+	}
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || !e->classname || strcmp(e->classname, "q1_func_door") || !(e->spawnflags & 24))
+			continue;
+		if (e->touch)
+			e->touch(e, player, NULL);
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "UNLOCK %s %d\n", e->model, e->moverState);
+	}
+	// Dispatch each target name once. A named slave must activate its master.
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || !e->classname || strncmp(e->classname, "q1_func_door", 12) || !e->targetname)
+			continue;
+		gentity_t *m = e->teammaster ? e->teammaster : e;
+		if (!m->moverState && !m->count) {
+			gentity_t source = {0};
+			source.inuse = qtrue;
+			source.target = e->targetname;
+			G_UseTargets(&source, player);
+		}
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "TARGET %s %d\n", e->model, m->moverState || m->count);
+	}
+	return qtrue;
+}

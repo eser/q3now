@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+"""Exercise the stock Q1 shareware campaign on macOS arm64 (Release Ninja build).
+Run after make package-q3now. The only external content is the local import.
+"""
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build"
+CONTENT = Path(os.getenv("WIRED_CONTENT_ROOT", Path.home() / "wired/q3now-preview"))
+# Door leaves, distinct masters, key pairs, shootable masters (including secrets), secret areas.
+EXPECTED = {
+    "start": (5, 3, 0, 0, 0),
+    "e1m1": (21, 19, 0, 6, 6),
+    "e1m2": (27, 22, 1, 2, 3),
+    "e1m3": (46, 40, 1, 5, 3),
+    "e1m4": (26, 20, 1, 2, 3),
+    "e1m5": (23, 20, 2, 2, 5),
+    "e1m6": (47, 37, 2, 1, 4),
+    "e1m7": (5, 5, 0, 0, 0),
+    "e1m8": (11, 10, 1, 2, 2),
+}
+
+
+def build_probe(root, base):
+    # Reuse the game's exact compile flags and objects. Only the console
+    # translation unit differs, and no production output is overwritten.
+    commands = subprocess.check_output(
+        ["ninja", "-t", "commands", "gamesv_base"], cwd=BUILD, text=True
+    ).splitlines()
+    compile_args = shlex.split(next(c for c in commands if c.endswith("/g_svcmds.c")))
+    old = compile_args[compile_args.index("-o") + 1]
+    obj = str(root / "probe.o")
+    source = str(Path(__file__).with_name("q1_campaign_doors.c").resolve())
+    subprocess.run(compile_args[:compile_args.index("-MD")] + ["-o", obj, "-c", source],
+                   cwd=BUILD, check=True)
+    lib = "base/gamesvarm64.dylib"
+    link = shlex.split(next(c for c in commands if "-o " + lib in c).split("&&")[1])
+    link[link.index(old)] = obj
+    link[link.index(lib)] = str(base / Path(lib).name)
+    subprocess.run(link, cwd=BUILD, check=True)
+
+
+def verify(name, log):
+    def rows(tag):
+        return [line.split() for line in re.findall(r"\[INFO *\] " + tag + r" (.*)", log)]
+
+    doors = rows("PROBE")
+    targets = {master for _, _, _, target, master, *_ in doors if target != "-"}
+    keys = {master for kind, _, flags, _, master, *_ in doors
+            if kind == "q1_func_door" and int(flags) & 24}
+    masters = {d[4] for d in doors}
+    free = masters - targets - keys
+    areas = rows("AREA")
+    counts = len(doors), len(masters), len(keys), len(free), len(areas)
+    assert counts == EXPECTED[name], (name, counts)
+    for kind, model, flags, target, master, hit, damage, before, after in doors:
+        expected = "1" if master in free else "0"
+        assert damage == after == expected, (name, model, "shot", damage, after)
+        if master == model:
+            assert before == "0", (name, model, "already moving")
+        # Some START_OPEN brushes are initially inside the world. They still
+        # receive a direct damage test, independent of line of sight.
+        assert hit == "1" or (master in targets and int(flags) & 1), (name, model, "trace")
+    assert sorted(rows("TARGET")) == sorted([d[1], "1"] for d in doors if d[3] != "-"), name
+    locked = [d[1] for d in doors if d[4] in keys]
+    assert rows("LOCK") == [[m, "0", "0"] for m in locked], (name, "wrong key")
+    assert len(rows("PICK")) == len(keys) and all(ok == "1" for _, ok in rows("PICK")), name
+    assert rows("UNLOCK") == [[m, "2"] for m in locked], (name, "correct key")
+    for model, contact, delta, armed, total in areas:
+        assert (contact, delta, armed, int(total)) == ("1", "1", "0", len(areas)), (name, model)
+    print(f"PASS {name}   shots {len(free)}   keyed {len(keys)}   targets {len(targets)}   areas {len(areas)}")
+
+
+def main():
+    if not __debug__:
+        raise RuntimeError("Run with Python assertions enabled")
+    subprocess.run(["ninja", "gamesv_base", "wired-headless.arm64"], cwd=BUILD, check=True)
+    with tempfile.TemporaryDirectory(prefix="q1-doors-", dir=BUILD) as tmp:
+        root = Path(tmp)
+        base = root / "Contents/Resources/base"
+        base.mkdir(parents=True)
+        (root / "Contents/MacOS").mkdir()
+        (root / "system").symlink_to(BUILD / "system")
+        (base / "pax01.sw3z").symlink_to((CONTENT / "base/pax01.sw3z").resolve(strict=True))
+        for package in (BUILD / "base").glob("pax21*.sw3z"):
+            (base / package.name).symlink_to(package)
+        engine = root / "Contents/MacOS/wired-headless.arm64"
+        shutil.copy2(BUILD / engine.name, engine)
+        build_probe(root, base)
+        for name in EXPECTED:
+            home = root / name
+            home.mkdir()
+            args = [engine, "+set", "fs_basepath", root, "+set", "fs_homepath", home,
+                    "+set", "fs_installpath", root]
+            args += shlex.split("+set net_ip 127.0.0.1 +set net_port 0 +set vm_game 0 +set sv_pure 0 "
+                                "+set g_gameflags 1 +set g_skill 3 +set com_automated 1 "
+                                "+set com_noHardReboot 1 +set g_autoBots 0 +set s_initsound 0 +set s_volume 0")
+            result = subprocess.run(args + ["+map", name, "+wait", "20", "+doorprobe", "+quit"],
+                                    cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, errors="replace", timeout=60)
+            if result.returncode or " PROBE " not in result.stdout:
+                raise RuntimeError(result.stdout[-1800:])
+            verify(name, result.stdout)
+
+
+if __name__ == "__main__":
+    main()
