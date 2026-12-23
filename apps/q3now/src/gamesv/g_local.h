@@ -505,6 +505,7 @@ struct gclient_s {
 
 	int			lastKillTime;		// for multiple kill rewards
 
+	int			q1HostileUntil;		// transient wake cue, cleared by ClientSpawn
 	qboolean	fireHeld;			// used for hook
 	gentity_t	*hook;				// grapple hook if out
 

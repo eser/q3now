@@ -59,6 +59,7 @@ typedef enum {
  *   bbFloat[0..2] — last-known/last-sensed enemy position (world xyz): seeded on
  *                   sight (Battle) or hearing (Query), consumed by Hunt/Query/
  *                   Alert as their nav goal.
+ *   bbInt[0]      — Q1 HuntTarget deadline for the first attack.
  *   bbInt[1]      — level.time of the last melee swing (Battle attack timer).
  *   bbInt[2]      — level.time the enemy was last cleanly SEEN (sight hysteresis).
  *   bbInt[3]      — level.time the enemy was last HEARD (hearing recency).
@@ -72,6 +73,8 @@ typedef enum {
 #define SCRIPT_ACCUM_SLOTS 8
 
 /* Named blackboard slots (see the comment above). */
+#define BB_Q1_ATTACK_READY 0
+#define BB_LAST_ATTACK 1
 #define BB_LKP_X      0   /* bbFloat: last-known/sensed-enemy-pos x */
 #define BB_LKP_Y      1   /* bbFloat: last-known/sensed-enemy-pos y */
 #define BB_LKP_Z      2   /* bbFloat: last-known/sensed-enemy-pos z */

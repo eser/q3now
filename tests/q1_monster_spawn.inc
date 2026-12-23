@@ -98,5 +98,68 @@ static void wired_test_monster_lifecycle(void) {
 	CHECK(!guard->aiThink && !wired_monster_bound(number));
 	G_FreeEntity(guard);
 	CHECK(!wired_monster_bound(number));
+
+	// E1M1 corridor. The player is behind an ambush guard, outside melee
+	// range. Only a recent shot with a clear sight line should wake it.
+	guard = SPAWN("targetname", "listener", "classname", "q1_monster_army",
+	              "spawnflags", "1", "origin", "35 566 24.125", "angle", "165");
+	CHECK(guard);
+	vec3_t end = {185, 526, 24.125};
+	player->client->ps.viewheight = 25;
+	G_SetOrigin(player, end);
+	VectorCopy(end, player->client->oldOrigin);
+	VectorCopy(end, player->client->ps.origin);
+	trap_LinkEntity(player);
+	behaviorState_t *bs = guard->behaviorState;
+	G_RunBehavior(guard);
+	CHECK(bs->enemy == ENTITYNUM_NONE && bs->nextThink == level.time + 100);
+	player->s.weapon = WP_MACHINEGUN;
+	VectorSet(player->client->ps.viewangles, 0, 345, 0);
+	FireWeapon(player, 0);
+	CHECK(player->client->q1HostileUntil == level.time + 1000);
+	player->client->q1HostileUntil = level.time - 1;
+	bs->nextThink = level.time;
+	G_RunBehavior(guard);
+	CHECK(bs->enemy == ENTITYNUM_NONE);
+	player->client->q1HostileUntil = level.time + 1000;
+	vec3_t belowFloor = {185, 526, -96};
+	G_SetOrigin(player, belowFloor);
+	trap_LinkEntity(player);
+	bs->nextThink = level.time;
+	G_RunBehavior(guard);
+	CHECK(bs->enemy == ENTITYNUM_NONE);
+	G_SetOrigin(player, end);
+	trap_LinkEntity(player);
+	player->flags |= FL_CLOAK;
+	bs->nextThink = level.time;
+	G_RunBehavior(guard);
+	CHECK(bs->enemy == ENTITYNUM_NONE);
+	player->flags &= ~FL_CLOAK;
+	guard->squad = player->squad = 1;
+	bs->nextThink = level.time;
+	G_RunBehavior(guard);
+	CHECK(bs->enemy == ENTITYNUM_NONE);
+	player->squad = 2;
+	bs->nextThink = level.time;
+	G_RunBehavior(guard);
+	CHECK(bs->enemy == 0 && bs->state == BSTATE_BATTLE);
+	CHECK(bs->bbInt[BB_Q1_ATTACK_READY] == level.time + 1000 && bs->bbInt[BB_LAST_ATTACK] == 0);
+	CHECK(guard->r.currentAngles[YAW] == guard->s.angles[YAW]);
+	vec3_t close = {79, 554, 24.125};
+	G_SetOrigin(player, close);
+	trap_LinkEntity(player);
+	int start = level.time;
+	level.time = start + 999;
+	G_RunBehavior(guard);
+	CHECK(bs->bbInt[BB_LAST_ATTACK] == 0 && bs->nextThink == start + 1000);
+	level.time++;
+	G_RunBehavior(guard);
+	CHECK(bs->bbInt[BB_LAST_ATTACK] == level.time);
+	player->squad = 1;
+	G_RunBehavior(guard);
+	CHECK(bs->enemy == ENTITYNUM_NONE && !guard->navFollower);
+	level.time = start;
+	G_FreeEntity(guard);
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS monster perception and allegiance\n");
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS monster lifecycle and ambush\n");
 }

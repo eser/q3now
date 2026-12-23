@@ -260,6 +260,8 @@ FireWeapon
 ===============
 */
 void FireWeapon( gentity_t *ent, int attackIndex ) {
+	// quakec_mg3/weapons.qc:1048. Both weapon events count, not held input.
+	ent->client->q1HostileUntil = level.time + 1000;
 	if (ent->client->ps.powerups[PW_QUAD] ) {
         s_quadFactor = QUAD_FACTOR;
 	} else {

@@ -232,8 +232,8 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 #define BEHAVIOR_WANDER_RADIUS 48.0f  /* patrol wander goal reached within this  */
 #define BEHAVIOR_FLEE_DIST     600.0f /* how far to run in a no-cover flee        */
 
-/* bbInt[1] — level.time of this monster's last melee swing (Battle timer). */
-#define BB_LAST_ATTACK 1
+#define Q1_AI_TICK_MS 100
+#define Q1_SPAWNFLAG_NEARSIGHTED 8192
 /* bbInt[2] — level.time the enemy was last actually seen (sight hysteresis). */
 #define BB_LAST_SEEN   2
 /* bbInt[3] — level.time the enemy was last heard (hearing recency). */
@@ -325,22 +325,45 @@ static qboolean Behavior_Q1Player( gentity_t *ent, gentity_t *player )
 	       !( player->flags & FL_NOTARGET ) && !G_SameSquad( ent, player );
 }
 
+// quake-rerelease-qc 634eefa, quakec_mg3/ai.qc:282-365,569-654.
+// An attack relaxes the near facing test only. Even a loud target must
+// have an unobstructed eye-to-eye line, ignoring other actors.
 static qboolean Behavior_Q1Visible( gentity_t *ent, gentity_t *other )
 {
-	vec3_t dir, forward;
-	VectorSubtract( other->r.currentOrigin, ent->r.currentOrigin, dir );
-	float distance = VectorNormalize( dir );
-	if ( distance >= 1000 ) return qfalse;
-	if ( distance >= 120 ) {
+	const qboolean nearsighted = ( ent->spawnflags & Q1_SPAWNFLAG_NEARSIGHTED ) != 0;
+	const qboolean hostile = !other->client || ( other->client->q1HostileUntil &&
+	                          other->client->q1HostileUntil >= level.time );
+	vec3_t eye, target, dir, forward;
+	trace_t tr;
+	VectorCopy( ent->r.currentOrigin, eye );
+	VectorCopy( other->r.currentOrigin, target );
+	eye[2] += 25;
+	target[2] += other->client ? other->client->ps.viewheight : 25;
+	float distance = Distance( eye, target );
+	if ( distance >= ( nearsighted ? 340 : 1000 ) ) return qfalse;
+	if ( distance >= 120 && ( !hostile || distance >= ( nearsighted ? 300 : 500 ) ) ) {
+		VectorSubtract( other->r.currentOrigin, ent->r.currentOrigin, dir );
+		VectorNormalize( dir );
 		AngleVectors( ent->r.currentAngles, forward, NULL, NULL );
-		if ( DotProduct( forward, dir ) <= 0.3f ) return qfalse;
+		if ( DotProduct( forward, dir ) <= ( nearsighted ? 0.866f : 0.3f ) ) return qfalse;
 	}
-	return Behavior_CanSeeEnemy( ent, other );
+	// From air, trace liquid brushes too, even when both eyes are dry.
+	// Underwater the same mask would start solid inside the liquid.
+	int mask = MASK_SOLID;
+	if ( trap_PointContents( eye, ent->s.number ) & MASK_WATER ) {
+		if ( !( trap_PointContents( target, other->s.number ) & MASK_WATER ) ) return qfalse;
+	} else {
+		mask |= MASK_WATER;
+	}
+	trap_Trace( &tr, eye, NULL, NULL, target, ent->s.number, mask );
+	return !tr.startsolid && tr.fraction == 1;
 }
 
 static void Behavior_Q1Wake( gentity_t *ent, gentity_t *player )
 {
 	ent->behaviorState->enemy = player->s.number;
+	// ai.qc:380-386 HuntTarget, subs.qc:435-440 SUB_AttackFinished.
+	ent->behaviorState->bbInt[BB_Q1_ATTACK_READY] = level.time + 1000;
 	q1SightEntity = ent->s.number;
 	q1SightTime = level.time;
 }
@@ -356,7 +379,7 @@ static gentity_t *Behavior_Q1FindPlayer( gentity_t *ent )
 {
 	// Bit 2 is the alternate ambush flag for zombies (bit 1 is crucified).
 	if ( !( ent->spawnflags & 3 ) && q1SightEntity != ENTITYNUM_NONE &&
-	     level.time - q1SightTime <= 100 ) {
+	     level.time - q1SightTime <= Q1_AI_TICK_MS ) {
 		gentity_t *source = &g_entities[q1SightEntity];
 		if ( source != ent && source->aiThink && source->behaviorState &&
 		     ( !source->squad || !ent->squad || G_SameSquad( source, ent ) ) ) {
@@ -490,6 +513,7 @@ static void Behavior_FaceEnemy( gentity_t *ent, gentity_t *enemy )
 	ent->s.apos.trType = TR_STATIONARY;
 	VectorCopy( ang, ent->s.apos.trBase );
 	ent->s.angles[YAW] = ang[YAW];
+	if ( ent->flags & FL_Q1MONSTER ) ent->r.currentAngles[YAW] = ang[YAW];
 }
 
 /*
@@ -1190,16 +1214,31 @@ void G_RunBehavior( gentity_t *ent )
 	}
 
 	/* ── DECIDE (throttled) ─────────────────────────────────────────────── */
-	/* A scripted monster's state comes from the verb-dispatcher, not the FSM:
-	 * run the script each frame (its blocking verbs suspend/resume via the int
-	 * cursor) and skip Behavior_Decide entirely. An autonomous monster
-	 * (scripted == qfalse, the default) takes the exact Fork-2 path below — the
-	 * guard is a single branch that never fires on the autonomous hot side. */
+	/* Scripted monsters run their dispatcher every frame. Autonomous Q1
+	 * monsters validate their target every frame and decide at 10 Hz. */
 	if ( bs->scripted ) {
 		G_RunScriptDispatcher( ent );
-	} else if ( level.time >= bs->nextThink ) {
-		bs->nextThink = level.time + Behavior_ThinkInterval( bs );
-		Behavior_Decide( ent, bs );
+	} else {
+		const qboolean q1 = ( ent->flags & FL_Q1MONSTER ) != 0;
+		// Allegiance and spectator status can change between decision ticks.
+		if ( q1 && bs->enemy != ENTITYNUM_NONE &&
+		     !Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ) {
+			bs->enemy = ENTITYNUM_NONE;
+			if ( ent->navFollower ) Behavior_StopNav( ent );
+			Behavior_Transition( ent, bs, BSTATE_IDLE, "target no longer hostile" );
+			bs->nextThink = level.time;
+		}
+		if ( level.time >= bs->nextThink ) {
+			if ( q1 ) {
+				// Keep the 10 Hz phase across fractional server frames. After a
+				// stall skip missed decisions instead of replaying stale attacks.
+				int late = level.time - bs->nextThink;
+				bs->nextThink = level.time + Q1_AI_TICK_MS - late % Q1_AI_TICK_MS;
+			} else {
+				bs->nextThink = level.time + Behavior_ThinkInterval( bs );
+			}
+			Behavior_Decide( ent, bs );
+		}
 	}
 
 	/* ── ANIMATE ────────────────────────────────────────────────────────── */
@@ -1226,6 +1265,11 @@ void G_RunBehavior( gentity_t *ent )
 		 * it is in reach. The ranged branch is additive — a melee monster (attackMode 0)
 		 * takes the exact unchanged range-gated melee path. */
 		Behavior_FaceEnemy( ent, enemy );
+		if ( ( ent->flags & FL_Q1MONSTER ) && !bs->scripted &&
+		     level.time < bs->bbInt[BB_Q1_ATTACK_READY] ) {
+			G_RunThink( ent );
+			return;
+		}
 		if ( ent->attackMode == ATTACK_RANGED ) {
 			Behavior_RangedAttack( ent, bs, enemy );
 		} else if ( Distance( ent->r.currentOrigin, enemy->r.currentOrigin ) <= BEHAVIOR_BATTLE_RANGE ) {
