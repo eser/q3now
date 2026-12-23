@@ -14,6 +14,7 @@ is set.
 
 #include "g_local.h"
 #include "g_behavior.h"
+#include "wired/core/events/hearing.h"
 
 #if FEAT_MONSTER_AI
 
@@ -30,7 +31,7 @@ LOG_DECLARE_CHANNEL( ch_botai, "botlib.ai" );   /* shared bot-nav telemetry stre
  * without the caps diverging. Acquire/release are balanced; the pool resets
  * each map. */
 static behaviorState_t behaviorPool[MAX_MONSTERS];
-static qboolean        behaviorPoolUsed[MAX_MONSTERS];
+static gentity_t      *behaviorOwners[MAX_MONSTERS];
 
 #define Q1_AI_TICK_MS 100
 #include "g_q1_walk.inc"
@@ -87,7 +88,7 @@ void Behavior_ResetPool( void )
 {
 	for ( int i = 0; i < MAX_GENTITIES; i++ ) Behavior_UnbindCharacter( i );
 	memset( behaviorPool, 0, sizeof( behaviorPool ) );
-	memset( behaviorPoolUsed, 0, sizeof( behaviorPoolUsed ) );
+	memset( behaviorOwners, 0, sizeof( behaviorOwners ) );
 }
 
 /*
@@ -106,8 +107,8 @@ struct behaviorState_s *Behavior_AcquireState( gentity_t *ent )
 	if ( ent->behaviorState ) return ent->behaviorState;   /* already holds one */
 
 	for ( i = 0; i < MAX_MONSTERS; i++ ) {
-		if ( !behaviorPoolUsed[i] ) {
-			behaviorPoolUsed[i] = qtrue;
+		if ( !behaviorOwners[i] ) {
+			behaviorOwners[i] = ent;
 			memset( &behaviorPool[i], 0, sizeof( behaviorPool[i] ) );
 			behaviorPool[i].active = qtrue;
 			ent->behaviorState = &behaviorPool[i];
@@ -136,7 +137,7 @@ void Behavior_ReleaseState( gentity_t *ent )
 	ptrdiff_t idx = ent->behaviorState - behaviorPool;
 	if ( idx >= 0 && idx < MAX_MONSTERS ) {
 		Behavior_UnbindCharacter( ent->s.number );
-		behaviorPoolUsed[idx] = qfalse;
+		behaviorOwners[idx] = NULL;
 	}
 	ent->behaviorState = NULL;
 }
@@ -145,11 +146,11 @@ void Behavior_ReleaseState( gentity_t *ent )
 =================
 Behavior_SlotSize / Behavior_SaveSlot / Behavior_LoadSlot — savegame accessors
 
-The pool (behaviorPool / behaviorPoolUsed) is file-static, so the Phase-4
+The pool (behaviorPool / behaviorOwners) is file-static, so the Phase-4
 serializer reaches a slot only through these. behaviorState_t is pure data (all
 int/float/qboolean; entity refs are ENTITYNUM values, not pointers), so a slot
 serializes as a verbatim blob. Slot<->entity association is recovered on load by
-re-acquiring a slot for the entity, so the pool's internal used[] map is NOT
+re-acquiring a slot for the entity, so the pool's internal owner map is NOT
 serialized — it is rebuilt by the load re-acquiring exactly the saved entities.
 =================
 */
@@ -376,15 +377,67 @@ static void Behavior_Q1Wake( gentity_t *ent, gentity_t *player )
 	q1SightTime = level.time;
 }
 
-void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker )
+static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newState, const char *why );
+
+static qboolean wired_can_investigate( gentity_t *ent, gentity_t *player )
 {
-	if ( !( ent->flags & FL_Q1MONSTER ) || ( ent->flags & FL_Q1_FIXED ) ||
-	     !ent->aiThink || ent->behaviorState->scripted || Behavior_EnemyEnt( ent->behaviorState ) ) return;
-	if ( Behavior_Q1Player( ent, attacker ) ) {
-		Behavior_Q1Wake( ent, attacker );
-		wired_observe( &ent->behaviorState->observation, attacker->s.number, WI_OBS_DAMAGE,
-		               ent->r.currentOrigin, level.time );
+	return ent->inuse && ent->health > 0 && ( ent->flags & FL_Q1MONSTER ) &&
+	       !( ent->flags & FL_Q1_FIXED ) && ent->aiThink && ent->behaviorState &&
+	       !ent->behaviorState->scripted && Behavior_Q1Player( ent, player );
+}
+
+// Listen at emission time. Unlike client bots, map actors have no client
+// slot from which to drain a sound ring. Never sample the sender later.
+void wired_hear_event( wce_event_type_t type, int clientNum, const vec3_t origin, int param1 )
+{
+	float volume, range;
+	if ( !origin || clientNum < 0 || clientNum >= level.maxclients ||
+	     type == WCE_WORLD_SOUND || type == WCE_PLAYER_DEATH ||
+	     !wired_sound_profile( type, param1, &volume, &range ) ) return;
+	gentity_t *player = &g_entities[clientNum];
+	for ( int i = 0; i < MAX_MONSTERS; ++i ) {
+		gentity_t *ent = behaviorOwners[i];
+		if ( !ent || ( ent->spawnflags & 3 ) || !wired_can_investigate( ent, player ) ) continue;
+		behaviorState_t *bs = ent->behaviorState;
+		// Do not divert combat or replace a confirmed trail with noise.
+		wired_observation_source_t source = wired_observation_source( &bs->observation );
+		if ( ( source == WI_OBS_SIGHT || source == WI_OBS_DAMAGE ) &&
+		     wired_confidence( &bs->observation, bs->enemy, level.time ) ) continue;
+		float distance = Distance( origin, ent->r.currentOrigin );
+		if ( !wired_sound_level( volume, range, distance, qfalse ) ) continue;
+		trace_t tr;
+		trap_Trace( &tr, origin, NULL, NULL, ent->r.currentOrigin, clientNum, MASK_OPAQUE );
+		if ( !wired_sound_level( volume, range, distance, tr.fraction < 1 ) ) continue;
+		bs->enemy = clientNum;
+		wired_observe( &bs->observation, clientNum, WI_OBS_SOUND, origin, level.time );
 	}
+}
+
+void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t dir )
+{
+	if ( !wired_can_investigate( ent, attacker ) ) return;
+	behaviorState_t *bs = ent->behaviorState;
+	// Keep an ongoing fight intact. A hit during a stale pursuit can
+	// redirect the search even before the last sighting expires.
+	if ( bs->state != BSTATE_HUNT && wired_observation_source( &bs->observation ) == WI_OBS_SIGHT &&
+	     wired_confidence( &bs->observation, bs->enemy, level.time ) ) return;
+	// A hit gives a bearing, not the shooter's position. Probe a short
+	// horizontal segment and stop at cover. No bearing means search here.
+	vec3_t point;
+	VectorCopy( ent->r.currentOrigin, point );
+	if ( dir ) {
+		vec3_t bearing = { dir[0], dir[1], 0 };
+		if ( VectorNormalize( bearing ) > 0 ) {
+			trace_t tr;
+			VectorMA( ent->r.currentOrigin, -128, bearing, point );
+			trap_Trace( &tr, ent->r.currentOrigin, NULL, NULL, point, ent->s.number, MASK_PLAYERSOLID );
+			VectorCopy( tr.endpos, point );
+		}
+	}
+	Behavior_Q1Wake( ent, attacker );
+	wired_observe( &bs->observation, bs->enemy, WI_OBS_DAMAGE, point, level.time );
+	Behavior_Transition( ent, bs, BSTATE_QUERY, "hit" );
+	bs->nextThink = level.time;
 }
 
 static gentity_t *Behavior_Q1FindPlayer( gentity_t *ent )
@@ -861,6 +914,8 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	qboolean   sightRecent;
 
 	enemy = Behavior_EnemyEnt( bs );
+	// Explicit targets without an observation retain the caller's attack timer.
+	const qboolean assigned = enemy && !bs->observation.stamp;
 	if ( !enemy && ( ent->flags & FL_Q1MONSTER ) ) {
 		bs->enemy = ENTITYNUM_NONE;
 		if ( !( ent->flags & FL_Q1_FIXED ) ) enemy = Behavior_Q1FindPlayer( ent );
@@ -870,7 +925,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 			Behavior_Transition( ent, bs, BSTATE_IDLE, "waiting" );
 			return;
 		}
-		Behavior_Q1Wake( ent, enemy );
+		bs->enemy = enemy->s.number;
 	}
 
 	/* No valid enemy at all → relax and patrol (the top of the awareness axis).
@@ -884,7 +939,11 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 		return;
 	}
 
-	canSee = Behavior_CanSeeEnemy( ent, enemy );
+	const qboolean acquiring = !assigned && ( ent->flags & FL_Q1MONSTER ) &&
+	                            wired_observation_source( &bs->observation ) != WI_OBS_SIGHT;
+	canSee = ( !acquiring || Behavior_Q1Visible( ent, enemy ) ) && Behavior_CanSeeEnemy( ent, enemy );
+	if ( canSee && acquiring && wired_observation_source( &bs->observation ) != WI_OBS_DAMAGE )
+		Behavior_Q1Wake( ent, enemy );
 	if ( canSee )
 		wired_observe( &bs->observation, bs->enemy, WI_OBS_SIGHT, enemy->r.currentOrigin, level.time );
 	if ( !wired_confidence( &bs->observation, bs->enemy, level.time ) ) {
@@ -907,6 +966,18 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	 * fires once per BEHAVIOR_THINK_MS), so a Lua monster makes ~6.7 VM-calls/sec.
 	 * A declined/unknown key returns qfalse and falls through to the C FSM. */
 	if ( bs->luaDecide && Behavior_LuaDecide( ent, bs, enemy, canSee, canHear, dist ) ) {
+		return;
+	}
+
+	// An indirect cue alone cannot start combat or relay an alarm.
+	if ( acquiring && !canSee ) {
+		Behavior_Transition( ent, bs, BSTATE_QUERY, "investigate cue" );
+		if ( dist <= BEHAVIOR_QUERY_ARRIVE ) {
+			if ( ent->navFollower ) Behavior_StopNav( ent );
+		} else if ( !ent->navFollower || !VectorCompare( ent->navGoal, bs->observation.origin ) ) {
+			if ( ent->navFollower ) Behavior_StopNav( ent );
+			Behavior_DriveToGoal( ent, bs->observation.origin );
+		}
 		return;
 	}
 

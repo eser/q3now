@@ -1016,6 +1016,9 @@ void trap_WCE_EmitEvent( wce_event_type_t type,
                           const vec3_t origin,
                           int param1, int param2, float fparam,
                           const char *text ) {
+#if FEAT_MONSTER_AI
+    wired_hear_event( type, clientNum, origin, param1 );
+#endif
     syscall( G_WCE_EMIT_EVENT, type, clientNum, entityNum,
              origin, param1, param2, PASSFLOAT(fparam), text );
 }

@@ -1576,7 +1576,7 @@ gentity_t *G_SpawnBehaviorMonster( gentity_t *mob, const vec3_t origin, int enem
                                   int startHealth, const char *characterName );
 qboolean Behavior_BindCharacter( gentity_t *ent, const char *name );
 void Q1_SettleMonsters( void );
-void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker );
+void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t dir );
 
 /* Per-monster behavior-state pool (mirrors the nav-state pool). A monster
  * acquires a slot (ent->behaviorState) when it starts thinking; it is returned
@@ -1680,6 +1680,10 @@ void trap_WiredNet_EmitBotEvent( int bot_id, const char *event_type, int param1,
 // WiredCoreEvents — game-VM emit interface
 // wce_event_type_t and WCE_* constants come from this include.
 #include "wired/core/events/event.h"
+
+#if FEAT_MONSTER_AI
+void wired_hear_event( wce_event_type_t type, int clientNum, const vec3_t origin, int param1 );
+#endif
 
 // Single generic trap — one ABI entry point for all event types.
 void trap_WCE_EmitEvent( wce_event_type_t type,

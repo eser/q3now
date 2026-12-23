@@ -118,6 +118,10 @@ enum { Q1_NATIVE_MELEE = -1, Q1_NATIVE_MISSILE = -2 };
 static int Q1_CheckAttack( gentity_t *ent, gentity_t *enemy ) {
 	behaviorState_t *bs = ent->behaviorState;
 	const q1Combat_t *combat = Q1_Combat( ent );
+	// The attack tick precedes perception. An unconfirmed cue cannot
+	// bypass the acquisition cone or start an attack on its own.
+	if ( bs->observation.stamp && wired_observation_source( &bs->observation ) != WI_OBS_SIGHT )
+		return Q1_NO_ATTACK;
 	if ( level.time < bs->bbInt[BB_Q1_ATTACK_READY] ) return Q1_NO_ATTACK;
 	vec3_t offset;
 	VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, offset );
