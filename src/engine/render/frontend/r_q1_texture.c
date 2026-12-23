@@ -105,12 +105,14 @@ static qboolean IsValidExtent( uint32_t v ) {
     return ( v >= 8 ) && ( v <= 2048 ) && ( v % 8 ) == 0;
 }
 
+enum q1Layer { Q1_DIFFUSE, Q1_GLOW, Q1_SKIN };
+
 /* Expand width×height indexed pixels into an RGBA8 buffer already allocated
    by the caller.
    mode 0 = diffuse  (fullbright → transparent black; optional index-255 alpha)
    mode 1 = glow     (only fullbright pixels, rest transparent) */
 static void ExpandIndexed( const byte *src, int npixels, byte *dst,
-                            int mode, qboolean alphaIdx255 )
+                            enum q1Layer mode, qboolean alphaIdx255 )
 {
     int i;
     for ( i = 0; i < npixels; i++ ) {
@@ -119,7 +121,7 @@ static void ExpandIndexed( const byte *src, int npixels, byte *dst,
         const byte    *rgb   = &q1_palette[idx * 3];
         byte          *out   = dst + i * 4;
 
-        if ( mode == 1 ) {
+        if ( mode == Q1_GLOW ) {
             out[0] = isFB ? rgb[0] : 0;
             out[1] = isFB ? rgb[1] : 0;
             out[2] = isFB ? rgb[2] : 0;
@@ -137,14 +139,20 @@ static void ExpandIndexed( const byte *src, int npixels, byte *dst,
 /* Allocate a temp RGBA8 buffer, expand, upload, free. */
 static struct image_s *ExpandAndUpload( const char *imgName,
                                          const byte *src, int w, int h,
-                                         int mode, qboolean alphaIdx255,
+                                         enum q1Layer mode, qboolean alphaIdx255,
                                          unsigned int flags )
 {
     struct image_s *img;
     byte *buf;
     if ( !s_createImage ) return NULL;
     buf = (byte *)ri.Malloc( w * h * 4 );
-    ExpandIndexed( src, w * h, buf, mode, alphaIdx255 );
+    if ( !buf ) return NULL;
+    if ( mode == Q1_SKIN ) {
+        // MDL skins have no second glow pass. Keep the full palette opaque.
+        RenderQ1Miptex_ExpandRgba8( NULL, src, w * h, buf );
+    } else {
+        ExpandIndexed( src, w * h, buf, mode, alphaIdx255 );
+    }
     img = s_createImage( imgName, buf, w, h, flags );
     ri.Free( buf );
     return img;
@@ -157,7 +165,7 @@ struct image_s *R_Q1_ExpandAndUploadSkin( const char *imgName,
                                            const byte *src, int w, int h,
                                            unsigned int flags )
 {
-    return ExpandAndUpload( imgName, src, w, h, 0 /* diffuse mode */,
+    return ExpandAndUpload( imgName, src, w, h, Q1_SKIN,
                             qfalse /* no alpha idx255 */, flags );
 }
 
@@ -301,7 +309,7 @@ void R_Q1_PrepareTextures( const mapFile_t *bsp ) {
             /* Also keep a flat diffuse for fallback */
             Com_sprintf( iName, sizeof(iName), "*q1_%s", entry->name );
             entry->diffuse = ExpandAndUpload( iName, pixdata, w, h,
-                                              0, qfalse, flags );
+                                              Q1_DIFFUSE, qfalse, flags );
             scratch[s_cacheCount].pixdata = pixdata;
             scratch[s_cacheCount].w       = w;
             scratch[s_cacheCount].h       = h;
@@ -315,11 +323,11 @@ void R_Q1_PrepareTextures( const mapFile_t *bsp ) {
             qboolean isAlpha = ( entry->cls == Q1TC_ALPHA );
             Com_sprintf( iName, sizeof(iName), "*q1_%s", entry->name );
             entry->diffuse = ExpandAndUpload( iName, pixdata, w, h,
-                                              0, isAlpha, flags );
+                                              Q1_DIFFUSE, isAlpha, flags );
             if ( hasFB ) {
                 Com_sprintf( gName, sizeof(gName), "*q1_glow_%s", entry->name );
                 entry->glow = ExpandAndUpload( gName, pixdata, w, h,
-                                               1, qfalse, flags );
+                                               Q1_GLOW, qfalse, flags );
                 withGlow++;
             }
         }
