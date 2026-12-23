@@ -25,6 +25,7 @@ added when that lib lands; this header establishes the carrier.
 
 #if FEAT_MONSTER_AI
 #include "g_action.h"
+#include "g_autonomous_brain.h"
 #include "g_blackboard.h"
 
 /* Behavior FSM state, stored as a key (not a function pointer) so it is
@@ -83,7 +84,7 @@ typedef struct {
 	byte fear, anger, stress, morale;
 } wired_emotions_t;
 
-enum { WI_COMPOSED, WI_PANIC, WI_RAGE };
+enum { WI_COMPOSED, WI_PANIC, WI_RAGE, WI_EVADE };
 typedef struct {
 	int deadline, target;
 	byte mode, latched, resume, replaced;
@@ -134,8 +135,10 @@ typedef struct behaviorState_s {
 	wired_personality_t personality;
 	wired_emotions_t emotions;
 	wired_reaction_t reaction;
+	wired_commitment_t commitment;
 } behaviorState_t;
 
+#define WIRED_REACTION_BEHAVIOR_BYTES offsetof( behaviorState_t, commitment )
 #define WIRED_EMOTION_BEHAVIOR_BYTES offsetof( behaviorState_t, reaction )
 #define WIRED_PERSONALITY_BEHAVIOR_BYTES offsetof( behaviorState_t, emotions )
 #define WIRED_LEGACY_BEHAVIOR_BYTES offsetof( behaviorState_t, personality )

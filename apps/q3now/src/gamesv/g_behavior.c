@@ -14,7 +14,6 @@ is set.
 
 #include "g_local.h"
 #include "g_behavior.h"
-#include "g_autonomous_brain.h"
 #include "wired/core/events/hearing.h"
 
 #if FEAT_MONSTER_AI
@@ -37,7 +36,7 @@ static gentity_t      *behaviorOwners[MAX_MONSTERS];
 // Transient path validation, rebuilt on load. The FSM and goal remain
 // authoritative in the campaign save.
 typedef struct {
-	int health, spentHealth, deadline, nextCheck, plans, holdUntil, lastProgress;
+	int spentHealth, deadline, nextCheck, plans, holdUntil, lastProgress;
 	float remaining;
 } wired_retreat_t;
 static wired_retreat_t retreats[MAX_MONSTERS];
@@ -118,10 +117,6 @@ qboolean Behavior_BindCharacter( gentity_t *ent, const char *name )
 		return qfalse;
 	}
 	monsterCharacters[number] = handle;
-#if FEAT_RECAST_NAVMESH
-	char value[32];
-	wired_retreat_for( ent )->health = Q1_WalkField( name, "stats.health", value ) ? atoi( value ) : 0;
-#endif
 	wired_init_personality( ent, name );
 	Q1_LoadWalk( ent, name );
 	Q1_LoadAttacks( ent, name );
@@ -167,7 +162,9 @@ struct behaviorState_s *Behavior_AcquireState( gentity_t *ent )
 			memset( &behaviorPool[i], 0, sizeof( behaviorPool[i] ) );
 			wired_hit[i] = 0;
 			behaviorPool[i].active = qtrue;
+			behaviorPool[i].scriptTarget = ENTITYNUM_NONE;
 			behaviorPool[i].emotions.morale = 50;
+			behaviorPool[i].commitment = wired_new_order( WI_BALANCED );
 			ent->behaviorState = &behaviorPool[i];
 			return ent->behaviorState;
 		}
@@ -235,7 +232,8 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 {
 	behaviorState_t *bs;
 
-	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_EMOTION_BEHAVIOR_BYTES &&
+	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_REACTION_BEHAVIOR_BYTES &&
+	               slotBytes != WIRED_EMOTION_BEHAVIOR_BYTES &&
 	               slotBytes != WIRED_PERSONALITY_BEHAVIOR_BYTES &&
 	               slotBytes != WIRED_LEGACY_BEHAVIOR_BYTES) ) {
 		return 0;
@@ -270,8 +268,11 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 	else
 		bs->emotions = (wired_emotions_t){ .morale = 50 };
 	bs->reaction = (wired_reaction_t){0};
-	if ( slotBytes == sizeof(*bs) )
+	if ( slotBytes >= WIRED_REACTION_BEHAVIOR_BYTES )
 		memcpy( &bs->reaction, (const byte *)in + WIRED_EMOTION_BEHAVIOR_BYTES, sizeof(bs->reaction) );
+	bs->commitment = wired_new_order( WI_BALANCED );
+	if ( slotBytes == sizeof(*bs) )
+		memcpy( &bs->commitment, (const byte *)in + WIRED_REACTION_BEHAVIOR_BYTES, sizeof(bs->commitment) );
 	Q1_RestoreAttack( ent );
 #if FEAT_RECAST_NAVMESH
 	// Revalidate transient positions against the restored world before use.
@@ -518,6 +519,12 @@ void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t d
 	}
 	if ( !wired_can_investigate( ent, attacker ) ) return;
 	if ( ent->behaviorState->reaction.mode ) return;
+	// Defer the interrupt until the next behavior frame. Never cancel
+	// an attack reentrantly inside damage resolution.
+	if ( 4LL * ent->health <= Q1_Walker( ent )->maxHealth &&
+	     (!ent->behaviorState->scripted || ent->behaviorState->enemy == ENTITYNUM_NONE ||
+	      ent->behaviorState->enemy == attacker->s.number) )
+		ent->behaviorState->commitment.criticalHit = 1;
 #if FEAT_RECAST_NAVMESH
 	if ( wired_ambushing( ent->behaviorState->state ) )
 		wired_drop_ambush( ent, BSTATE_HUNT, "hit" );
@@ -808,6 +815,7 @@ static const char *Behavior_StateName( int state )
 
 static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newState, const char *why )
 {
+	if ( newState == BSTATE_IDLE ) bs->commitment.goal = WI_GOAL_COUNT;
 	if ( bs->state == newState ) return;
 
 	Com_Log( SEV_INFO, LOG_CH(ch_behavior),
@@ -1533,7 +1541,7 @@ void G_RunBehavior( gentity_t *ent )
 			// Continue committed frames before arbitration. Fresh attacks
 			// compete with the other goals unless rage owns this tick.
 			qboolean attacking = bs->action.kind && bs->action.kind != WIRED_ACTION_MOVE;
-			if ( bs->reaction.mode == WI_PANIC ) {
+			if ( bs->reaction.mode == WI_PANIC || bs->reaction.mode == WI_EVADE ) {
 				wired_panic_move( ent );
 			} else {
 				if ( walker && (attacking || bs->reaction.mode == WI_RAGE) ) {

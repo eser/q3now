@@ -23,6 +23,8 @@ static qboolean wired_monster_goal( gentity_t *ent, gentity_t *enemy, qboolean v
 	in.aggression = wired_trait( bs, WI_AGGRESSION );
 	in.discipline = wired_trait( bs, WI_DISCIPLINE );
 	in.curiosity = wired_trait( bs, WI_CURIOSITY );
+	int maximum = Q1_Walker( ent )->maxHealth;
+	in.health = maximum > 0 ? (int)(100LL * MIN(ent->health, maximum) / maximum) : 100;
 	in.morale = bs->emotions.morale;
 	in.fear = bs->emotions.fear;
 	in.stress = bs->emotions.stress;
@@ -46,7 +48,6 @@ static qboolean wired_monster_goal( gentity_t *ent, gentity_t *enemy, qboolean v
 	// directly instead of tracing the room again on commitment.
 	wired_tactical_result_t ranked;
 	const wired_tactical_point_t *cover = NULL, *escape = NULL;
-	in.health = r->health > 0 ? (int)(100LL * MIN(ent->health, r->health) / r->health) : 100;
 	// Only wounded actors consider retreat. Low morale widens that window.
 	// Avoid polling Recast for healthy combatants.
 	if ( sight && in.health <= 50 && (in.health <= 40 || in.morale < 30) &&
@@ -63,19 +64,20 @@ static qboolean wired_monster_goal( gentity_t *ent, gentity_t *enemy, qboolean v
 	} else if ( !visible && sight ) {
 		in.available[WI_GOAL_AMBUSH] = wired_prepare_ambush( ent );
 	}
-#else
-	in.health = 100;
 #endif
 	wired_decision_t decision = wired_choose_goal( &in );
+	qboolean urgent = in.health <= 25 && (decision.selected == WI_GOAL_COVER || decision.selected == WI_GOAL_ESCAPE);
+	const char *reason = wired_arbitrate( &decision, &bs->commitment, level.time, bs->enemy, visible, urgent );
 	static const char *const names[] = {
 		"survive.cover", "survive.escape", "combat.attack", "combat.ambush",
 		"combat.engage", "investigate.search", "none"
 	};
 	const int *s = decision.scores;
 	Com_Log( SEV_DEBUG, LOG_CH(ch_goals),
-	         "actor=%d goal=%s health=%d morale=%d cover=%d escape=%d attack=%d ambush=%d engage=%d search=%d\n",
+	         "actor=%d goal=%s health=%d morale=%d cover=%d escape=%d attack=%d ambush=%d engage=%d search=%d determination=%d reason=%s\n",
 	         ent->s.number, names[decision.selected], in.health, in.morale, s[WI_GOAL_COVER],
-	         s[WI_GOAL_ESCAPE], s[WI_GOAL_ATTACK], s[WI_GOAL_AMBUSH], s[WI_GOAL_ENGAGE], s[WI_GOAL_SEARCH] );
+	         s[WI_GOAL_ESCAPE], s[WI_GOAL_ATTACK], s[WI_GOAL_AMBUSH], s[WI_GOAL_ENGAGE], s[WI_GOAL_SEARCH],
+	         bs->commitment.determination, reason );
 	switch ( decision.selected ) {
 #if FEAT_RECAST_NAVMESH
 	case WI_GOAL_COVER:

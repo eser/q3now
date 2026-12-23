@@ -9,7 +9,7 @@ static qboolean wired_ground_nav( gentity_t *ent ) {
 static int wired_retreat_health( gentity_t *ent ) {
 	// Generic console spawns keep their absolute threshold. Q1 Soldier
 	// and Dog would otherwise retreat even at full health.
-	return (ent->flags & FL_Q1MONSTER) ? wired_retreat_for( ent )->health : BEHAVIOR_HEALTH_FULL;
+	return (ent->flags & FL_Q1MONSTER) ? Q1_Walker( ent )->maxHealth : BEHAVIOR_HEALTH_FULL;
 }
 
 static int wired_retreat_threshold( gentity_t *ent ) {

@@ -4,6 +4,15 @@
 #ifndef G_AUTONOMOUS_BRAIN_H
 #define G_AUTONOMOUS_BRAIN_H
 
+// TASK-5.2: determination belongs to the order, not the character.
+// Locked directives never divert while the order remains valid.
+typedef unsigned char wired_determination_t;
+enum { WI_BALANCED = 50, WI_LOCKED = 100 };
+
+static inline int wired_can_divert( wired_determination_t determination, int urgency ) {
+	return determination < WI_LOCKED && urgency > determination;
+}
+
 // Providers supply feasible actions only. Declaration order breaks ties
 // (protect the actor first), independently of path enumeration or RNG.
 typedef enum {
@@ -61,4 +70,56 @@ static inline wired_decision_t wired_choose_goal( const wired_brain_input_t *in 
 	}
 	return out;
 }
+
+typedef struct {
+	int since, enemy;
+	wired_determination_t determination;
+	unsigned char goal, visible, criticalHit;
+} wired_commitment_t;
+
+static inline wired_commitment_t wired_new_order( wired_determination_t determination ) {
+	wired_commitment_t order = {0};
+	order.determination = determination;
+	order.goal = WI_GOAL_COUNT;
+	return order;
+}
+
+// Attack and approach are steps of one combat objective. A cooldown must
+// neither restart commitment nor keep an eligible shot from being taken.
+static inline const char *wired_arbitrate( wired_decision_t *d, wired_commitment_t *order,
+                                          int now, int enemy, int visible, int urgent ) {
+	int previous = order->goal;
+	int next = d->selected;
+	int valid = previous < WI_GOAL_COUNT && order->enemy == enemy && order->visible == visible;
+	if ( valid && previous == WI_GOAL_ATTACK && d->scores[previous] < 0 ) previous = WI_GOAL_ENGAGE;
+	valid = valid && d->scores[previous] >= 0;
+	const char *reason = "selected";
+	if ( valid && (previous == next || (previous == WI_GOAL_ENGAGE && next == WI_GOAL_ATTACK)) ) {
+		order->goal = next;
+		return "continue";
+	}
+	if ( !valid ) {
+		if ( order->goal != WI_GOAL_COUNT ) reason = "invalidated";
+	} else if ( urgent && previous != WI_GOAL_COVER && previous != WI_GOAL_ESCAPE &&
+	            wired_can_divert( order->determination, 100 ) ) {
+		// A small change between two safe routes isn't a new emergency.
+		reason = "critical-health";
+	} else {
+		int minimum = 100 + 4 * order->determination;
+		int margin = 2 + order->determination / 10;
+		int holding = now - order->since < minimum;
+		if ( holding || order->determination == WI_LOCKED || d->scores[next] - d->scores[previous] < margin ) {
+			d->selected = (wired_goal_t)previous;
+			order->goal = previous;
+			return holding ? "minimum-duration" : "switch-margin";
+		}
+		reason = "higher-utility";
+	}
+	order->goal = next;
+	order->since = now;
+	order->enemy = enemy;
+	order->visible = visible;
+	return reason;
+}
+
 #endif

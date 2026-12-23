@@ -364,6 +364,7 @@ void Script_FireEvent( gentity_t *ent, const char *eventName, const char *param 
 
 		// A new script block supersedes any suspended marker order.
 		if ( bs->reaction.mode ) bs->reaction.replaced = 1;
+		bs->commitment.criticalHit = 0;
 		sc->activeBlock      = i;
 		bs->scriptCursor     = 0;
 		bs->scriptChangeTime = level.time;
@@ -839,11 +840,58 @@ static qboolean Verb_Wait( gentity_t *ent, behaviorState_t *bs, scriptItem_t *it
  * cutscene approach. gotomarker uses the default (0 = run). */
 #define SCRIPT_WALK_SPEED 100.0f
 
+// Optional percentage after the marker name. A malformed value must
+// not silently turn an authored lock into a freely interruptible order.
+static qboolean wired_marker_commitment( behaviorState_t *bs, scriptItem_t *it, vec3_t goal ) {
+	if ( it->argc < 1 || it->argc > 2 ) return qfalse;
+	gentity_t *marker = G_Find( NULL, FOFS(targetname), it->arg[0] );
+	if ( !marker ) return qfalse;
+	int value = WI_BALANCED;
+	if ( it->argc > 1 ) {
+		const char *s = it->arg[1];
+		value = 0;
+		if ( !*s ) return qfalse;
+		while ( *s ) {
+			if ( *s < '0' || *s > '9' ) return qfalse;
+			value = value * 10 + (*s++ - '0');
+			if ( value > WI_LOCKED ) return qfalse;
+		}
+	}
+	bs->commitment = wired_new_order( value );
+	bs->scriptTarget = marker->s.number;
+	VectorCopy( marker->r.currentOrigin, goal );
+	return qtrue;
+}
+
+// A marker can move or disappear while the actor is evading. If it
+// vanished, abandon the suspended block rather than signalling arrival.
+qboolean wired_resume_marker( gentity_t *ent, vec3_t goal ) {
+	behaviorState_t *bs = ent->behaviorState;
+	if ( bs->scriptTarget < MAX_CLIENTS || bs->scriptTarget == ENTITYNUM_NONE )
+		return qtrue; // Direct coordinate orders and older saves.
+	scriptState_t *sc = Script_FindFor( ent->s.number );
+	if ( !sc || sc->activeBlock < 0 || sc->activeBlock >= sc->blockCount ) return qfalse;
+	scriptEventBlock_t *block = &sc->blocks[sc->activeBlock];
+	for ( int i = bs->scriptCursor; i > 0 && i < block->itemCount; --i ) {
+		scriptItem_t *move = &block->items[i - 1];
+		scriptVerbFn verb = s_scriptVerbs[move->verb].fn;
+		if ( verb != Verb_WalkToMarker && verb != Verb_GotoMarker ) continue;
+		gentity_t *marker = G_Find( NULL, FOFS(targetname), move->arg[0] );
+		if ( marker && marker->s.number == bs->scriptTarget ) {
+			VectorCopy( marker->r.currentOrigin, goal );
+			return qtrue;
+		}
+		break;
+	}
+	sc->activeBlock = -1;
+	return qfalse;
+}
+
 static qboolean Verb_GotoMarker( gentity_t *ent, behaviorState_t *bs, scriptItem_t *it )
 {
 	vec3_t goal;
-	if ( it->argc < 1 || !Script_MarkerOrigin( it->arg[0], goal ) ) {
-		Com_Log( SEV_WARN, LOG_CH(ch_script), "gotomarker: unknown marker '%s'\n",
+	if ( !wired_marker_commitment( bs, it, goal ) ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_script), "gotomarker: invalid marker or determination for '%s'\n",
 			it->argc ? it->arg[0] : "" );
 		return qtrue;
 	}
@@ -856,8 +904,8 @@ static qboolean Verb_GotoMarker( gentity_t *ent, behaviorState_t *bs, scriptItem
 static qboolean Verb_WalkToMarker( gentity_t *ent, behaviorState_t *bs, scriptItem_t *it )
 {
 	vec3_t goal;
-	if ( it->argc < 1 || !Script_MarkerOrigin( it->arg[0], goal ) ) {
-		Com_Log( SEV_WARN, LOG_CH(ch_script), "walktomarker: unknown marker '%s'\n",
+	if ( !wired_marker_commitment( bs, it, goal ) ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_script), "walktomarker: invalid marker or determination for '%s'\n",
 			it->argc ? it->arg[0] : "" );
 		return qtrue;
 	}

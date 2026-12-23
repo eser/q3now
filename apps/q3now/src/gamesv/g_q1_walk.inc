@@ -15,6 +15,7 @@ typedef struct {
 	q1Gait_t walk, run;
 	qboolean pathfind;
 	float directRange;
+	int maxHealth;
 } q1Walk_t;
 
 static q1Walk_t q1Walkers[MAX_MONSTERS];
@@ -52,6 +53,7 @@ static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
 	memset( w, 0, sizeof(*w) );
 	Q1_LoadGait( &w->walk, name, "walk" );
 	Q1_LoadGait( &w->run, name, "run" );
+	w->maxHealth = Q1_WalkField( name, "stats.health", value ) ? atoi( value ) : 0;
 	w->pathfind = !Q1_WalkField( name, "allow_pathfind", value ) || atoi( value );
 	w->directRange = 500;
 	if ( Q1_WalkField( name, "combat_style", value ) ) {

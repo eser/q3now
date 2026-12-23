@@ -22,6 +22,7 @@ Requires: Callers must include g_local.h (for q_shared, bg_public) before
 #include "qcommon/q_feats.h"
 #include "qcommon/q_shared.h"
 #include "g_action.h"
+#include "g_autonomous_brain.h"
 
 /* forward-declare opaque types so this header compiles standalone */
 struct bot_state_s;
@@ -86,6 +87,7 @@ typedef struct {
     vec3_t          area_origin;            /* for DEFEND/CAMP                    */
     float           area_radius;            /* influence radius (0 = point)       */
     char            item_classname[64];     /* for SEEK_ITEM; "flag" is special   */
+    wired_determination_t determination;
 } botDirective_t;
 
 /* ── per-bot directive state (embedded in bot_state_t) ──────────────── */

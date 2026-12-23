@@ -1609,6 +1609,7 @@ int           Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotByte
 void          G_RunScriptDispatcher( gentity_t *ent );
 void          Script_ResetPool( void );
 void          Script_ReleaseForEntity( gentity_t *ent );
+qboolean      wired_resume_marker( gentity_t *ent, vec3_t goal );
 
 /* Load a set-piece script file (a verb list) and spawn+drive one scripted
  * monster from it. characterName (may be NULL) binds a character archetype.

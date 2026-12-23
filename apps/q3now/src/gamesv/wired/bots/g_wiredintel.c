@@ -5223,6 +5223,7 @@ void BotReceiveDirective( bot_state_t *bs, int issuer_client, const char *order 
 
     /* ── tactical directives ──────────────────────────────────────── */
     memset( d, 0, sizeof( *d ) );
+    d->determination = WI_LOCKED;
     d->source_client = issuer_client;
     d->issue_time    = now;
     d->expire_time   = 0;
@@ -5430,6 +5431,7 @@ void BotDirective_IssueToDirect( bot_state_t *bs,
     WiredIntel_EndDirective( bs, ACTION_CANCELLED );
     if ( type == DIR_ROAM ) bs->directives.directiveLocked = WiredIntel_SequencedGoalHasMovementGoal( bs );
     memset( d, 0, sizeof( *d ) );
+    d->determination = WI_LOCKED;
     d->type          = type;
     d->source_client = issuer_client;
     d->issue_time    = now;
