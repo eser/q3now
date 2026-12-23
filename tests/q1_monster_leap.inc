@@ -44,6 +44,11 @@ static void wired_test_leap_save(void) {
 		// route even when the next load happens before the actor can land.
 		struct botNavState_s *route = Nav_AcquireState(dog);
 		CHECK(route);
+		// Patrols can occupy earlier pool slots before the first save.
+		// After a reset the first allocation must reuse the lowest slot.
+		for (int i = MAX_CLIENTS; i < level.num_entities; ++i)
+			if (g_entities[i].navState && g_entities[i].navState < route)
+				route = g_entities[i].navState;
 		int saved = level.time;
 		trajectory_t flight = dog->s.pos;
 		wired_action_t action = dog->behaviorState->action;

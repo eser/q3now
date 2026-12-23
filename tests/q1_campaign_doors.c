@@ -31,6 +31,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 
 #include "q1_trigger_chains.inc"
 #include "q1_monster_spawn.inc"
+#include "q1_monster_idle.inc"
 #include "q1_monster_motion.inc"
 #include "q1_monster_attack.inc"
 #include "q1_monster_leap.inc"
@@ -76,8 +77,19 @@ qboolean ConsoleCommand(void) {
 	char cmd[64];
 	trap_Argv(0, cmd, sizeof(cmd));
 	if (!strcmp(cmd, "monsterprobe")) {
-		wired_test_monster_census();
 		trap_Argv(1, cmd, sizeof(cmd));
+		if (!strcmp(cmd, "patrol")) { wired_test_patrol(); return qtrue; }
+		if (!strcmp(cmd, "forget")) {
+			gentity_t *m = G_Find(NULL, FOFS(targetname), "patroller");
+			if (m) {
+				G_FreeEntity(m);
+				if (!G_Find(NULL, FOFS(targetname), "patroller"))
+					Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS removed patroller before load\n");
+			}
+			return qtrue;
+		}
+		if (!strcmp(cmd, "resume")) { wired_test_patrol_resume(); return qtrue; }
+		wired_test_monster_census();
 		if (!strcmp(cmd, "attacks")) {
 			wired_test_monster_attacks();
 			wired_test_clip_events();

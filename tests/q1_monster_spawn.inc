@@ -21,16 +21,35 @@ static void wired_test_monster_census(void) {
 		CHECK(m->behaviorState && m->behaviorState->enemy == ENTITYNUM_NONE);
 		CHECK(m->behaviorState->difficultySkill == trap_Cvar_VariableIntegerValue("g_skill"));
 		CHECK(m->health > 0);
-		CHECK(VectorCompare(m->s.origin, m->r.currentOrigin));
-		CHECK(VectorCompare(m->s.pos.trBase, m->r.currentOrigin));
+		// A path_corner guard may already have left its spawn point.
+		int moved = !VectorCompare(m->s.origin, m->r.currentOrigin);
+		if (moved) {
+			CHECK(m->target && m->behaviorState->patrolCorner);
+			vec3_t expected;
+			BG_EvaluateTrajectory(&m->s.pos, level.time, expected);
+			CHECK(Distance(expected, m->r.currentOrigin) < 1.0f);
+		} else {
+			CHECK(VectorCompare(m->s.pos.trBase, m->r.currentOrigin));
+		}
 		trace_t tr;
-		vec3_t below;
-		VectorCopy(m->r.currentOrigin, below);
-		below[2] -= 2;
-		trap_Trace(&tr, m->r.currentOrigin, m->r.mins, m->r.maxs, below, i, MASK_SOLID | CONTENTS_BODY);
-		// The crucified zombies in start intentionally intersect their walls.
-		if (!(m->flags & FL_Q1_FIXED)) CHECK(!tr.startsolid && !tr.allsolid);
+		// DropToFloor uses hull 0. Once a patrol moves, match Q1_WalkStep
+		// which includes PLAYERCLIP and uses hull 1 on Q1 buttons.
+		int mask = moved ? MASK_PLAYERSOLID : (MASK_SOLID | CONTENTS_BODY);
+		// Test occupancy separately, then approach the support from above.
+		// Crucified zombies in start intentionally intersect their walls.
+		if (!(m->flags & FL_Q1_FIXED)) {
+			trap_Trace(&tr, m->r.currentOrigin, m->r.mins, m->r.maxs,
+			           m->r.currentOrigin, i, mask);
+			CHECK(!tr.startsolid && !tr.allsolid);
+		}
 		if (m->navMovement == NAVMOVE_GROUND && !(m->flags & FL_Q1_FIXED)) {
+			vec3_t above, below;
+			VectorCopy(m->r.currentOrigin, above);
+			VectorCopy(m->r.currentOrigin, below);
+			above[2] += 0.25f;
+			below[2] -= 2;
+			trap_Trace(&tr, above, m->r.mins, m->r.maxs, below, i, mask);
+			CHECK(!tr.startsolid && !tr.allsolid);
 			CHECK(tr.fraction < 1 && m->s.groundEntityNum == tr.entityNum);
 			if (tr.entityNum != ENTITYNUM_WORLD) riders++;
 		} else {

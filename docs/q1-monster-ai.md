@@ -1,0 +1,91 @@
+# Shared Q1 walker behaviour (TASK-41.2)
+
+The server drives ground monsters at 10 Hz. Character manifests own the frame
+ranges, movement distances and attack events. The renderer samples the frame
+pair and clock sent by the server. One failed movement sweep loses that step.
+A late frame never replays a burst of damage. Wired Intel arbitration, scripted
+orders, urgent retreat and airborne leap ownership still take precedence.
+
+## Reference map
+
+Line numbers refer to quake-rerelease-qc at `634eefa`, under `quakec_mg3`.
+
+| Source | q3now implementation |
+| --- | --- |
+| monsters.qc 191–228, ai.qc 98–165 and 706–747 | `g_q1_idle.inc` resolves named path corners after spawn, waits on arrival, resumes after combat and stands at a terminal corner. Monsters with no path stay at their posts. |
+| ai.qc 282–365, 380–386, 478–549 and 569–654 | `g_behavior.c` checks sight and hostility. Sounds and hits supply observations to investigate. Ambush limits indirect acquisition. Submerged sight uses endpoint contents and can miss an intervening air gap. |
+| ai.qc 666–702, monsters/soldier.qc 164–199, monsters/dog.qc dog_pain | `g_q1_idle.inc` selects a pain chain. Signed steps follow the forward or backward manifest override and retain facing. Critical retreat can cancel a stagger. |
+| ai.qc 919–951 and 962–1026 | `g_q1_walk.inc` uses walk-only Detour corners on the player mesh, then sweeps the actual hull and checks floor support. |
+| fight.qc 76–147, 153–179 and 254–304, subs.qc 435–454 | `g_q1_attack.inc` owns CheckAttack, charge, face and refire. Refire also checks friendly obstruction. |
+
+BHV6 saves the patrol and pain cursors. Earlier behaviour records start with
+empty cursors. ENT2 keeps collision state, squad and attack and movement modes
+in console and campaign saves. Legacy ENTS console saves did not record the
+collision fields. Loading them cannot recover the missing data.
+
+## Compatibility decisions
+
+The version references below identify the compatibility cases in TASK-41.2.
+These decisions apply to map walkers. Species-specific mechanics and platform
+behaviour have separate acceptance tests.
+
+| Reference and case | Decision |
+| --- | --- |
+| Ironwail 0.6.0 random | Use the existing nonzero Q1_Roll for attack and pain selection. Do not change the global RNG. |
+| QuakeSpasm 0.97.0 and Ironwail 0.7.0 nomonsters | Use the latched cheat `g_suppressMonsters 1` before map load. Keep campaign geometry and exclude Q1 map monsters. |
+| QuakeSpasm 0.97.0 SV_PushMove | Keep G_MoverPush and its linked solid pusher. Recheck occupancy during playback. |
+| QuakeSpasm 0.93.1 button crushing and Ironwail 0.6.0 elevator stutter | Decline a second pusher implementation in the walker. Retain shared mover rollback and floor entity tracking. TASK-41.6 owns platform and button ride tests. |
+| QuakeSpasm 0.93.0 and 0.85.4 SV_TouchLinks | Do not run a recursive touch dispatcher for patrols. Test one corner box per decision, including cycles. |
+| QuakeSpasm 0.96.2 large entities | Keep SV_LinkEntity's lastCluster overflow path. Boss-specific hull verification belongs to TASK-41.7. |
+| QuakeSpasm 0.93.0 empty vector keys | Keep WiredMetadata_Parse, which rejects partial or nonfinite origin and angle vectors before assignment. |
+| FTEQW server/sv_phys.c multiplethinks | Decline catch-up loops. Consume at most one attack event per decision. |
+| FTEQW server/sv_phys.c droptofloorstartsolid | Prefer Q1_ClearSpawnHull seam offsets and a bounded hull retry. A point trace could accept a location too small for the actor. |
+| FTEQW server/sv_phys.c stepdown and trappedwithin | Require a supported step down within step height. Reject movement from solid and check again during playback. |
+| FTEQW common/pr_bgcmd.c setmodelrealbox | Keep manifest hulls instead of deriving collision bounds from visual poses. |
+| FTEQW server/sv_phys.c noairborncorpse and common/pr_bgcmd.c blowupfallenzombies | Decline global corpse rules. Leave death variants and zombie revival to the individual monster tasks. |
+| FTEQW common/pr_bgcmd.c findradiusdistancetobox and honest_tracelines | Keep existing radius semantics. Use actual eye and shot traces for target visibility and obstruction. |
+
+## Verification
+
+Build the Release game modules and packs. Run `python3 tests/q1-campaign-doors.py`
+with a local Q1 import. The E1M1 stress probe times 1,200 server frames of
+25 ms each. Overlap checks run outside the timer. The save test removes the
+guard after writing the file and requires its collision hull and the next
+recoil step after loading.
+
+For both builds run `tests/nav-trace-gate.sh` in `NAV_MODE=playthrough` with
+`NAV_MAP=e1m1`, `NAV_SEED=1337`, `NAV_PLAY_WAIT=6000` and each of
+`NAV_PLAY_ORDER=0` (autonomous) and `1` (exit command). Use isolated
+install roots containing the system pack and the corresponding gamesv module.
+Keep stdout as before-0.log, before-1.log, after-0.log and after-1.log.
+Run `python3 tests/q1-monster-routes.py before after` from the repo root,
+using the paths to those prefixes. The original scratch route.py was not
+available. Both baselines reached the last step of TASK-5.9, so the test
+requires an actual exit in all four logs. Straight-line distance alone can
+mistake a dead end above the exit for progress.
+
+On macOS put the following executable script named `server` beside `Contents/`
+and `system/` in each private test root. Set `Q3CONTENT` to the directory
+containing the imported `base/pax01.sw3z`. Keep the installed bundle intact.
+
+```sh
+#!/bin/sh
+exec "$Q3DIR/Contents/MacOS/wired-headless" \
+  +set fs_basepath "$Q3DIR" +set fs_installpath "$Q3DIR" \
+  +set com_automated 1 +set com_noHardReboot 1 +set net_ip 127.0.0.1 \
+  +set s_volume 0 +set vm_game 0 "$@"
+```
+
+With `before` and `after` staged under `build/routes/`, run from the repo root.
+
+```sh
+export NAV_MODE=playthrough NAV_MAP=e1m1 NAV_SEED=1337 NAV_G_SKILL=3 NAV_PLAY_WAIT=6000
+for version in before after; do
+  export Q3DIR="$PWD/build/routes/$version"
+  for order in 0 1; do
+    NAV_PLAY_ORDER=$order bash tests/nav-trace-gate.sh "$Q3DIR/server" \
+      >"$Q3DIR-$order.log" 2>&1 || exit 1
+  done
+done
+python3 tests/q1-monster-routes.py build/routes/before build/routes/after
+```

@@ -136,6 +136,22 @@ def main():
                     if expected == 23:
                         assert "PASS monster lifecycle and ambush" in log, log[-1600:]
                     print(f"PASS {name} skill {skill} campaign {campaign} monsters {expected}")
+                cheat = args + ["+set", "sv_cheats", "1"]
+                probe = cheat + ["+set", "g_suppressMonsters", "1", "+map", name, "+wait", "20",
+                                 "+monsterprobe", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                assert "PASS monster census 0 " in result.stdout, result.stdout[-1600:]
+                probe = cheat + ["+set", "g_suppressMonsters", "0", "+map", name, "+wait", "20",
+                                 "+monsterprobe", "patrol", "+savegame", "recoil", "+monsterprobe", "forget",
+                                 "+loadgame", "recoil", "+monsterprobe", "resume", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                for label in ("PASS timed monster patrol", "PASS monster pain and forward", "savegame: wrote",
+                              "PASS removed patroller before load", "loadgame: save/recoil.svg RESUMED",
+                              "PASS monster world resume"):
+                    assert label in result.stdout, result.stdout[-2000:]
+                print("PASS monster suppression, patrol, pain and savegame resume")
                 probe = args + ["+map", name, "+wait", "20", "+monsterprobe", "attacks", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, errors="replace", timeout=60, check=True)

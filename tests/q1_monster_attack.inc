@@ -87,7 +87,9 @@ static void wired_test_monster_attacks(void) {
 				}
 				level.time += 25;
 				G_RunBehavior(m);
-				CHECK(!bs->action.kind && !m->s.constantLight && !m->s.time2);
+				CHECK(!bs->action.kind && !m->s.constantLight);
+				CHECK(!m->s.time2 || ((m->s.legsAnim & ~ANIM_TOGGLEBIT) == MANIM_STAND &&
+				                      m->s.frame < 8 && m->s.time2 <= 8));
 				CHECK(player->health == initial && !bs->bbInt[BB_LAST_ATTACK]);
 				break;
 			}
@@ -141,7 +143,9 @@ static void wired_test_monster_attacks(void) {
 				level.time += 100;
 				G_RunBehavior(m);
 			}
-			CHECK(!bs->action.kind && !bs->action.cursor && !m->s.constantLight && !m->s.time2);
+			CHECK(!bs->action.kind && !bs->action.cursor && !m->s.constantLight);
+			CHECK((m->s.legsAnim & ~ANIM_TOGGLEBIT) == MANIM_STAND && m->s.frame < 8 &&
+			      m->s.time2 > 0 && m->s.time2 <= 8);
 			CHECK(player->health == initial - (scenario == BLOCKED ? 0 : scenario == NIGHTMARE ? 32 : 16));
 		}
 		player->squad = 0;
