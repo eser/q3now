@@ -26,7 +26,7 @@ SET(_dirs
     src/engine/server
     src/engine/unix
     src/engine/macosx
-    code/win32
+    src/engine/win32
 )
 
 SET(_files)

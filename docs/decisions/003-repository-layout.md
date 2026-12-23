@@ -12,7 +12,7 @@ describes how it is loaded. Changing one does not require changing the other.
 |---|---|
 | `src/engine/` | `qcommon/`, `client/`, `server/`, `botlib/`, build rules, guest SDK and shell defaults in `system/` |
 | `src/engine/sdl/` | Shared window, input and surface backends |
-| `src/engine/{unix,macosx}/` | Platform entry points and OS services |
+| `src/engine/{unix,macosx,win32}/` | Platform entry points and OS services |
 | `resources/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
 | `assets/` | Authoring inputs such as original fonts |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
@@ -91,7 +91,6 @@ configurations and browser builds need their own checks.
 | Current source | Destination or review |
 |---|---|
 | `code/{render,renderer,renderer2}` | Corresponding modules in `src/engine/` |
-| `code/win32` | Platform modules in `src/engine/` |
 | `code/web`, `code/tools` | Separate browser runtime, app content and host tools by ownership before moving. |
 
 Review explicit lists and discovery in `CMakeLists.txt`, `cmake/basegame.cmake`

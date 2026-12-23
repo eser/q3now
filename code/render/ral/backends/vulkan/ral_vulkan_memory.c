@@ -30,7 +30,7 @@
 // These intentionally do NOT reuse the engine's Sys_Mutex* abstraction: the RAL
 // Vulkan backend is deliberately engine-independent (see ral_vulkan_internal.h
 // header note — it depends only on the refimport_t `ri`, which does not expose a
-// mutex primitive; Sys_Mutex* lives in code/win32 + src/engine/unix, outside that
+// mutex primitive; Sys_Mutex* lives in src/engine/win32 + src/engine/unix, outside that
 // import surface). Pulling Sys_Mutex* in would create a new dependency on engine
 // OS internals that the `ri` indirection exists to avoid, so the small
 // hand-rolled CRITICAL_SECTION / pthread_mutex_t wrappers stay local by design.

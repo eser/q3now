@@ -18,7 +18,7 @@ func ChannelSuffix() string {
 
 // engineRootName is the centralized engine directory shared across every game
 // built on the wired engine. Must match the literal "wired" used in
-// src/engine/unix/unix_shared.c and code/win32/win_shared.c (Sys_DefaultHomePath).
+// src/engine/unix/unix_shared.c and src/engine/win32/win_shared.c (Sys_DefaultHomePath).
 const engineRootName = "wired"
 
 // Paths holds all resolved filesystem paths the launcher needs.

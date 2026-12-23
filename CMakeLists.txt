@@ -8213,10 +8213,10 @@ ELSEIF(WIN32)
 	# split needed for it. Client adds win_console_attach.c on top
 	# (AttachConsole shim for the GUI-subsystem binary).
 	SET(Q3_SRCS
-		code/win32/win_main.c
-		code/win32/win_shared.c
-		code/win32/win_syscon.c
-		code/win32/win_resource.rc)
+		src/engine/win32/win_main.c
+		src/engine/win32/win_shared.c
+		src/engine/win32/win_syscon.c
+		src/engine/win32/win_resource.rc)
 
 	# Note: audio is handled by src/engine/client/snd_miniaudio.c (vendored
 	# miniaudio.h), not by a per-platform SNDDMA backend.
@@ -8531,7 +8531,7 @@ IF(WIN32)
 	# this GUI-subsystem binary is launched from a terminal. Headless
 	# doesn't need it (console subsystem auto-attaches at process start).
 	# The shared win_syscon.c is in Q3_SRCS, linked into both targets.
-	TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE code/win32/win_console_attach.c)
+	TARGET_SOURCES(${CNAME}${BINEXT} PRIVATE src/engine/win32/win_console_attach.c)
 ENDIF()
 #TARGET_LINK_OPTIONS(${CNAME} PRIVATE -fno-pie) # v3.13+
 

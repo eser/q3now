@@ -5,7 +5,7 @@
 //
 // Turn 1 (V-01) scope: thin / placeholder. The existing TTY paths
 // (Sys_Printf, stdin read loop, Windows console attach) live in
-// code/sys/sys_win32.c + code/sys/sys_unix.c + code/win32/win_syscon.c.
+// code/sys/sys_win32.c + code/sys/sys_unix.c + src/engine/win32/win_syscon.c.
 // Those are already presentation-agnostic and continue to be used
 // directly by the engine (Com_Printf → Sys_Print → platform TTY).
 //

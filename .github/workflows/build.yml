@@ -172,7 +172,7 @@ jobs:
         base="${{ github.base_ref }}"
         git fetch origin "$base" --depth=1
         all=$(git diff --name-only --diff-filter=ACMR "origin/$base"...HEAD \
-          | grep -E '^(apps/q3now/src/(cgame|game)|src/engine/(qcommon|server|client|botlib|sdl|unix|macosx)|code/(render|renderer|renderer2|win32))/.*\.(c|h)$' || true)
+          | grep -E '^(apps/q3now/src/(cgame|game)|src/engine/(qcommon|server|client|botlib|sdl|unix|macosx|win32)|code/(render|renderer|renderer2))/.*\.(c|h)$' || true)
         c_only=$(echo "$all" | grep -E '\.c$' || true)
         # Use $'\n' delimiter so multiline outputs survive GHA's parser.
         {

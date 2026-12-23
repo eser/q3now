@@ -76,7 +76,7 @@ CRASH_RE='Server crashed|Server fatal crashed'
 # through a DIFFERENT string — `Signal caught (N)`, at INFO severity, via
 # `----- Server Shutdown (Signal caught (10)) -----`:
 #   src/engine/unix/linux_signals.c:72,88,92   (=== CRASH BACKTRACE / Received signal / Signal caught)
-#   code/win32/win_main.c:855            (Exception Code: <NAME>)
+#   src/engine/win32/win_main.c:855            (Exception Code: <NAME>)
 # None of that is a FATAL record, none of it says "Server crashed", and every
 # map in the chain can already have logged its `Server:` line before the fault
 # lands. A SIGBUS in CM_TraceThroughTree on the first frame of the third map

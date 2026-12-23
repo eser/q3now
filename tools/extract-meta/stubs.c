@@ -48,7 +48,7 @@ This file is part of the Wired engine source code. GPLv2.
 #ifdef _WIN32
 #  include <windows.h>
 #  include <io.h>
-#  include "../../code/win32/win_local.h"   // WinVars_t for g_wv
+#  include "../../src/engine/win32/win_local.h"   // WinVars_t for g_wv
 #endif
 
 // =====================================================================

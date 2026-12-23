@@ -23,7 +23,7 @@
 #else
 #include <winsock.h>
 #if defined(_DEBUG)
-#include "../../../code/win32/win_local.h"
+#include "../win32/win_local.h"
 #endif
 #endif
 

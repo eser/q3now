@@ -14,7 +14,7 @@
 #     -DLLVM_MINGW_ROOT=$HOME/.local/opt/llvm-mingw \
 #     -DWIRED_CROSS_PREFIX=$HOME/.local/opt/wired-win64 \
 #     -DCMAKE_INSTALL_PREFIX=$PWD/build/cross-windows/stage \
-#     -DCMAKE_BUILD_TYPE=Release -DUSE_WASM=ON -DBUILD_TESTING=OFF
+#     -DCMAKE_BUILD_TYPE=Release -DUSE_WASM=ON -DBUILD_TESTING=ON
 #
 # Proven 2026-08-13/14 (probe + hands-free rerun, macOS arm64 host): full
 # artifact set — wired.x64.exe (WAMR embedded), wired-headless.x64.exe,
@@ -89,7 +89,7 @@ set(CMAKE_C_COMPILER_TARGET   ${_wired_triple})
 set(CMAKE_CXX_COMPILER_TARGET ${_wired_triple})
 set(CMAKE_ASM_COMPILER_TARGET ${_wired_triple})
 
-# ── 4. Resource compiler (code/win32/win_resource.rc) ────────────────────────
+# ── 4. Resource compiler (src/engine/win32/win_resource.rc) ────────────────────────
 # Prefer a plain `windres` entry point when the install provides one: CMake
 # sets CMAKE_RC_OUTPUT_EXTENSION to .obj only when NAME_WE == "windres"
 # (Modules/CMakeDetermineRCCompiler.cmake), otherwise .res. Either links

@@ -9,7 +9,7 @@
 // wrapper (ownsImage=qfalse).
 //
 // The planned Windows DXGI rewrite happens in the platform layer
-// (code/win32/), producing a VkSurfaceKHR (or surface-equivalent) that
+// (src/engine/win32/), producing a VkSurfaceKHR (or surface-equivalent) that
 // this backend consumes unchanged.
 
 #include "ral_vulkan_internal.h"

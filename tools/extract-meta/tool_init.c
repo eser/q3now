@@ -177,7 +177,7 @@ qboolean Sys_SetAffinityMask( const uint64_t mask ) {
 // Engine's sys_mutex_t is opaque; on Windows it's typically a CRITICAL_SECTION.
 // We emulate with the same shape so qcommon code that allocates one as
 // `sys_mutex_t m;` on the stack works correctly. The actual layout is
-// defined in code/win32/win_main.c — to avoid coupling, allocate a real
+// defined in src/engine/win32/win_main.c — to avoid coupling, allocate a real
 // CRITICAL_SECTION on the heap and store its pointer in the first
 // pointer-sized slot of the caller's struct. Engine assumes the struct
 // is at least pointer-sized.

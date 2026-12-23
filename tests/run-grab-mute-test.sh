@@ -45,7 +45,7 @@ else
 fi
 
 # The native Win32 input backend has been retired; SDL is the sole grab gate.
-if [ -e code/win32/win_input.c ]; then
+if [ -e src/engine/win32/win_input.c ]; then
 	echo "  FAIL  win_input.c still present (Win32 input backend should be retired)"
 	fail=1
 else

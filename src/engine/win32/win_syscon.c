@@ -34,8 +34,8 @@ config files. See docs/launcher.md / health.md viewlog entry.
 ===========================================================================
 */
 
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../../src/engine/qcommon/qcommon.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/qcommon.h"
 #include "win_local.h"
 
 #include <windows.h>
