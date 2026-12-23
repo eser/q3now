@@ -436,7 +436,7 @@ CFG
 esac
 WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 "$here/run-with-timeout.py" \
     --timeout "$timeout" --kill-after 5 --cwd "$pack" --stdout "$root/stdout" -- "$client" \
-    +set fs_homepath "$home" +set fs_installpath "$install" +set com_automated 1 \
+    +set fs_homepath "$home" +set fs_installpath "$install" +set fs_basegame base +set com_automated 1 \
     +set com_noHardReboot 1 +set com_maxfpsUnfocused 0 +set s_initsound 0 \
     +set cl_renderer "${WIRED_RENDERER:-metal}" +set r_fullscreen 0 +set r_mode -1 \
     +set r_customwidth 1280 +set r_customheight 720 +set net_ip 127.0.0.1 +set net_port "$port" \

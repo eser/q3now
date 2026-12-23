@@ -78,6 +78,13 @@ static void wired_instance_probe( void ) {
 	if ( phase == 10 ) {
 		static wired_app_token_t owners[4];
 		static int times[4];
+		int damage[4], expected = 0;
+		int visible = wired_surface_frame( damage );
+		for ( int i = 0; i < 4; ++i ) expected += strcmp( Cmd_Argv(2+i), "-" ) != 0;
+		Com_Log(SEV_INFO, LOG_CH(ch_client), "surfaces %d expected %d damage %d %d %d %d\n",
+			visible, expected, damage[0], damage[1], damage[2], damage[3] );
+		if ( visible != expected || damage[2] <= 0 || damage[3] <= 0 ) return;
+		int panel = 0;
 		for ( int i = 0; i < 4; ++i ) {
 			clientApp_t *app = &clientApps[i];
 			const char *map = Cmd_Argv(2+i);
@@ -87,6 +94,12 @@ static void wired_instance_probe( void ) {
 				if ( app->cgvm || app->state > CA_DISCONNECTED ) return;
 				continue;
 			}
+			int rows = (expected+1)/2, row = panel/2;
+			int cols = MIN( 2, expected-2*row );
+			int x = damage[0] + (2*(panel%2)+1)*damage[2]/(2*cols);
+			int y = damage[1] + (2*row+1)*damage[3]/(2*rows);
+			if ( wired_surface_hit(x, y) != i ) return;
+			++panel;
 			char id[64];
 			Com_sprintf(id, sizeof(id), "main_scene_full#%d", i);
 			if ( app->state != CA_ACTIVE || !app->cgvm || !app->collision ||
@@ -163,7 +176,8 @@ static void wired_instance_probe( void ) {
 		return;
 	}
 	case 1:
-		if ( a->script || b->script || !a->cgvm || !b->cgvm ) return;
+		// The host may already have loaded its packaged console exports.
+		if ( b->script || !a->cgvm || !b->cgvm ) return;
 		if ( wired_app_call( wired_app_token(b,qfalse), "missing", "", out, sizeof(out) ) || b->script ) return;
 		host = wired_app_token( a, qfalse );
 		connection = wired_app_token( a, qtrue );
