@@ -259,6 +259,14 @@ static shader_t *R_Q1_BuildSyntheticShader( const char *name, int lightmapIndex 
 #ifdef USE_VULKAN
     shader.q1NumAnimFrames = ( qi->numAnimFrames > 0 ) ? qi->numAnimFrames : 1;
     shader.q1AnimArray     = qi->animArray;
+    if ( qi->cls == Q1TC_ANIM && qi->numAnimFrames > 1 ) {
+        char alt[MAX_QPATH];
+        Q_strncpyz( alt, name, sizeof( alt ) );
+        alt[1] = 'a';
+        shader.q1Switch = R_Q1_GetTexForName( alt ) != NULL;
+    }
+    if ( qi->cls != Q1TC_ALPHA && qi->cls != Q1TC_SKY && lightmapIndex != LIGHTMAP_WHITEIMAGE )
+        shader.q1Glow = qi->glow;
 #endif
 
     {

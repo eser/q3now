@@ -197,8 +197,17 @@ void main()
     t3.z = _400.z;
     vec4 lm = (((t0 * _211.q1StyleIntensities.x) + (t1 * _211.q1StyleIntensities.y)) + (t2 * _211.q1StyleIntensities.z)) + (t3 * _211.q1StyleIntensities.w);
     out_color = diffuse * lm;
-    float param_6 = 1.0;
-    vec4 param_7 = out_color;
-    wiredTemporalWriteAux(param_6, param_7);
+    if (_211._animPad.z > 0.0)
+    {
+        uint _442 = _211.packed_indices[2].x & 4095u;
+        uint _449 = (_211.packed_indices[2].x >> uint(12)) & 255u;
+        vec4 glow = texture(sampler2D(wired_bindless_images[_442], wired_bindless_samplers[_449]), frag_tex_coord0);
+        vec3 param_6 = glow.xyz;
+        vec3 _458 = sRGBToLinear(param_6);
+        out_color += vec4(_458, glow.w);
+    }
+    float param_7 = 1.0;
+    vec4 param_8 = out_color;
+    wiredTemporalWriteAux(param_7, param_8);
 }
 

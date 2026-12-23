@@ -77,7 +77,7 @@ typedef struct {
     int              numAnimFrames;
     struct image_s  *animDiffuse[Q1_MAX_ANIM_FRAMES];
     struct image_s  *animGlow[Q1_MAX_ANIM_FRAMES];  /* NULL per-slot if none */
-    struct image_s  *animArray;   /* VK_IMAGE_VIEW_TYPE_2D_ARRAY, N layers; NULL if single-frame or no array support */
+    struct image_s  *animArray;   /* N diffuse layers, optionally followed by N glow layers; NULL if single-frame or no array support */
 
     /* Synthetic shader built by R_Q1_BuildSyntheticShader; NULL until first use. */
     struct shader_s *cachedShader;

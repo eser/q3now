@@ -397,9 +397,9 @@ void R_Q1_PrepareTextures( const mapFile_t *bsp ) {
         for ( i = 0; i < s_cacheCount; i++ ) {
             q1TexInfo_t *entry = &s_cache[i];
             char         arrName[72];
-            byte        *frames[Q1_MAX_ANIM_FRAMES];
+            byte        *frames[2 * Q1_MAX_ANIM_FRAMES] = { NULL };
+            int          layers;
             int          N, k, si;
-            char         base[64];
 
             if ( entry->cls != Q1TC_ANIM || entry->numAnimFrames <= 1 )
                 continue;
@@ -407,53 +407,42 @@ void R_Q1_PrepareTextures( const mapFile_t *bsp ) {
                 continue;
 
             N = entry->numAnimFrames;
-            for ( k = 0; k < Q1_MAX_ANIM_FRAMES; k++ ) frames[k] = NULL;
+            /* Keep each fullbright mask at the same frame index in a second
+               bank. A frame with no emission must contribute zero, never the
+               previous frame's mask. Ordinary animations need only N layers. */
+            layers = N;
+            for ( k = 0; k < N; k++ )
+                if ( entry->animGlow[k] ) layers = 2 * N;
 
-            /* Frame 0 — this entry */
-            frames[0] = (byte *)ri.Malloc( scratch[i].w * scratch[i].h * 4 );
-            ExpandIndexed( scratch[i].pixdata, (int)( scratch[i].w * scratch[i].h ),
-                           frames[0], 0, scratch[i].isAlpha );
-
-            /* Frames 1..N-1 — siblings located by name */
-            Q_strncpyz( base, entry->name + 2, sizeof( base ) );
-            for ( k = 1; k < N; k++ ) {
-                char sibName[20];
-                Com_sprintf( sibName, sizeof( sibName ), "+%d%s", k, base );
-                for ( si = 0; si < s_cacheCount; si++ ) {
-                    if ( Q_stricmp( s_cache[si].name, sibName ) == 0 && scratch[si].pixdata ) {
-                        if ( scratch[si].w != scratch[i].w || scratch[si].h != scratch[i].h ) {
-                            R_LOG( rch_assets_q1, SEV_WARN,
-                                "'%s' frame %d dim mismatch (%ux%u vs %ux%u), skipping array\n",
-                                entry->name, k,
-                                scratch[si].w, scratch[si].h,
-                                scratch[i].w,  scratch[i].h );
-                            goto cleanup;
-                        }
-                        frames[k] = (byte *)ri.Malloc( scratch[si].w * scratch[si].h * 4 );
-                        ExpandIndexed( scratch[si].pixdata,
-                                       (int)( scratch[si].w * scratch[si].h ),
-                                       frames[k], 0, scratch[si].isAlpha );
-                        break;
-                    }
-                }
-                if ( !frames[k] ) {
-                    R_LOG( rch_assets_q1, SEV_WARN, "'%s' frame %d missing, skipping array\n",
-                            entry->name, k );
+            for ( k = 0; k < N; k++ ) {
+                const q1FrameScratch_t *src;
+                for ( si = 0; si < s_cacheCount; si++ )
+                    if ( entry->animDiffuse[k] && s_cache[si].diffuse == entry->animDiffuse[k] ) break;
+                if ( si == s_cacheCount || !scratch[si].pixdata ||
+                     scratch[si].w != scratch[i].w || scratch[si].h != scratch[i].h ) {
+                    R_LOG( rch_assets_q1, SEV_WARN, "'%s' missing or mismatched frame %d, skipping array\n",
+                           entry->name, k );
                     goto cleanup;
+                }
+                src = &scratch[si];
+                for ( int layer = k; layer < layers; layer += N ) {
+                    frames[layer] = (byte *)ri.Malloc( src->w * src->h * 4 );
+                    ExpandIndexed( src->pixdata, (int)( src->w * src->h ),
+                                   frames[layer], layer >= N, src->isAlpha );
                 }
             }
 
             Com_sprintf( arrName, sizeof( arrName ), "*q1_arr_%s", entry->name );
-            entry->animArray = s_createImageArray( arrName, frames, N,
+            entry->animArray = s_createImageArray( arrName, frames, layers,
                                                    (int)scratch[i].w, (int)scratch[i].h,
                                                    Q1_IMGF_MIPMAP | Q1_IMGF_PICMIP );
             arrBuilt++;
             R_LOG( rch_assets_q1, SEV_DEBUG, "'%s' numFrames=%d animArray=%s layerCount=%d\n",
                     entry->name, N,
-                    entry->animArray ? "non-null" : "null", N );
+                    entry->animArray ? "non-null" : "null", layers );
 
         cleanup:
-            for ( k = 0; k < N; k++ ) {
+            for ( k = 0; k < layers; k++ ) {
                 if ( frames[k] ) ri.Free( frames[k] );
             }
         }

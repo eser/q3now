@@ -44,7 +44,7 @@ struct UBO
 
 struct spvDescriptorSetBuffer0
 {
-    constant UBO* m_211 [[id(0)]];
+    constant UBO* m_212 [[id(0)]];
 };
 
 struct spvDescriptorSetBuffer1
@@ -197,68 +197,100 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     spvDescriptorArray<texture2d<float>> wired_bindless_images {reinterpret_cast<const device spvDescriptor<texture2d<float>>*>(&spvDescriptorSet1.wired_bindless_image_arrays)};
 
     main0_out out = {};
-    float t = (*spvDescriptorSet0.m_211)._animPad.x * 0.00999999977648258209228515625;
-    float nf = fast::max(1.0, (*spvDescriptorSet0.m_211)._animPad.y);
+    bool switched = (*spvDescriptorSet0.m_212)._animPad.w > 0.0;
+    float t = (*spvDescriptorSet0.m_212)._animPad.x / (switched ? 200.0 : 100.0);
+    float nf = fast::max(1.0, (*spvDescriptorSet0.m_212)._animPad.y);
     float animPos = mod(t, nf);
     int frame = int(animPos);
     int nextFr = int(mod(float(frame) + 1.0, nf));
-    float blend = fract(animPos);
-    uint _254 = (*spvDescriptorSet0.m_211).packed_indices[0].x & 4095u;
-    uint _268 = ((*spvDescriptorSet0.m_211).packed_indices[0].x >> uint(12)) & 255u;
-    float3 _281 = float3(in.frag_tex_coord0, float(frame));
-    float4 diffuseA = wired_bindless_image_arrays[_254].sample(wired_bindless_samplers[_268], _281.xy, uint(rint(_281.z)));
-    uint _287 = (*spvDescriptorSet0.m_211).packed_indices[0].x & 4095u;
-    uint _294 = ((*spvDescriptorSet0.m_211).packed_indices[0].x >> uint(12)) & 255u;
-    float3 _303 = float3(in.frag_tex_coord0, float(nextFr));
-    float4 diffuseB = wired_bindless_image_arrays[_287].sample(wired_bindless_samplers[_294], _303.xy, uint(rint(_303.z)));
+    float _249;
+    if (switched)
+    {
+        _249 = 0.0;
+    }
+    else
+    {
+        _249 = fract(animPos);
+    }
+    float blend = _249;
+    uint _268 = (*spvDescriptorSet0.m_212).packed_indices[0].x & 4095u;
+    uint _282 = ((*spvDescriptorSet0.m_212).packed_indices[0].x >> uint(12)) & 255u;
+    float3 _295 = float3(in.frag_tex_coord0, float(frame));
+    float4 diffuseA = wired_bindless_image_arrays[_268].sample(wired_bindless_samplers[_282], _295.xy, uint(rint(_295.z)));
+    uint _301 = (*spvDescriptorSet0.m_212).packed_indices[0].x & 4095u;
+    uint _308 = ((*spvDescriptorSet0.m_212).packed_indices[0].x >> uint(12)) & 255u;
+    float3 _317 = float3(in.frag_tex_coord0, float(nextFr));
+    float4 diffuseB = wired_bindless_image_arrays[_301].sample(wired_bindless_samplers[_308], _317.xy, uint(rint(_317.z)));
     float3 param = diffuseA.xyz;
-    float3 _308 = sRGBToLinear(param);
-    diffuseA.x = _308.x;
-    diffuseA.y = _308.y;
-    diffuseA.z = _308.z;
+    float3 _322 = sRGBToLinear(param);
+    diffuseA.x = _322.x;
+    diffuseA.y = _322.y;
+    diffuseA.z = _322.z;
     float3 param_1 = diffuseB.xyz;
-    float3 _319 = sRGBToLinear(param_1);
-    diffuseB.x = _319.x;
-    diffuseB.y = _319.y;
-    diffuseB.z = _319.z;
+    float3 _333 = sRGBToLinear(param_1);
+    diffuseB.x = _333.x;
+    diffuseB.y = _333.y;
+    diffuseB.z = _333.z;
     float4 diffuse = mix(diffuseA, diffuseB, float4(blend));
-    uint _340 = (*spvDescriptorSet0.m_211).packed_indices[0].z & 4095u;
-    uint _348 = ((*spvDescriptorSet0.m_211).packed_indices[0].z >> uint(12)) & 255u;
-    float4 t0 = wired_bindless_images[_340].sample(wired_bindless_samplers[_348], in.frag_tex_coord1);
+    uint _354 = (*spvDescriptorSet0.m_212).packed_indices[0].z & 4095u;
+    uint _362 = ((*spvDescriptorSet0.m_212).packed_indices[0].z >> uint(12)) & 255u;
+    float4 t0 = wired_bindless_images[_354].sample(wired_bindless_samplers[_362], in.frag_tex_coord1);
     float3 param_2 = t0.xyz;
-    float3 _359 = sRGBToLinear(param_2);
-    t0.x = _359.x;
-    t0.y = _359.y;
-    t0.z = _359.z;
-    uint _370 = (*spvDescriptorSet0.m_211).packed_indices[0].w & 4095u;
-    uint _377 = ((*spvDescriptorSet0.m_211).packed_indices[0].w >> uint(12)) & 255u;
-    float4 t1 = wired_bindless_images[_370].sample(wired_bindless_samplers[_377], in.frag_tex_coord1);
+    float3 _373 = sRGBToLinear(param_2);
+    t0.x = _373.x;
+    t0.y = _373.y;
+    t0.z = _373.z;
+    uint _384 = (*spvDescriptorSet0.m_212).packed_indices[0].w & 4095u;
+    uint _391 = ((*spvDescriptorSet0.m_212).packed_indices[0].w >> uint(12)) & 255u;
+    float4 t1 = wired_bindless_images[_384].sample(wired_bindless_samplers[_391], in.frag_tex_coord1);
     float3 param_3 = t1.xyz;
-    float3 _386 = sRGBToLinear(param_3);
-    t1.x = _386.x;
-    t1.y = _386.y;
-    t1.z = _386.z;
-    uint _397 = (*spvDescriptorSet0.m_211).packed_indices[1].x & 4095u;
-    uint _404 = ((*spvDescriptorSet0.m_211).packed_indices[1].x >> uint(12)) & 255u;
-    float4 t2 = wired_bindless_images[_397].sample(wired_bindless_samplers[_404], in.frag_tex_coord1);
+    float3 _400 = sRGBToLinear(param_3);
+    t1.x = _400.x;
+    t1.y = _400.y;
+    t1.z = _400.z;
+    uint _411 = (*spvDescriptorSet0.m_212).packed_indices[1].x & 4095u;
+    uint _418 = ((*spvDescriptorSet0.m_212).packed_indices[1].x >> uint(12)) & 255u;
+    float4 t2 = wired_bindless_images[_411].sample(wired_bindless_samplers[_418], in.frag_tex_coord1);
     float3 param_4 = t2.xyz;
-    float3 _413 = sRGBToLinear(param_4);
-    t2.x = _413.x;
-    t2.y = _413.y;
-    t2.z = _413.z;
-    uint _424 = (*spvDescriptorSet0.m_211).packed_indices[1].y & 4095u;
-    uint _431 = ((*spvDescriptorSet0.m_211).packed_indices[1].y >> uint(12)) & 255u;
-    float4 t3 = wired_bindless_images[_424].sample(wired_bindless_samplers[_431], in.frag_tex_coord1);
+    float3 _427 = sRGBToLinear(param_4);
+    t2.x = _427.x;
+    t2.y = _427.y;
+    t2.z = _427.z;
+    uint _438 = (*spvDescriptorSet0.m_212).packed_indices[1].y & 4095u;
+    uint _445 = ((*spvDescriptorSet0.m_212).packed_indices[1].y >> uint(12)) & 255u;
+    float4 t3 = wired_bindless_images[_438].sample(wired_bindless_samplers[_445], in.frag_tex_coord1);
     float3 param_5 = t3.xyz;
-    float3 _440 = sRGBToLinear(param_5);
-    t3.x = _440.x;
-    t3.y = _440.y;
-    t3.z = _440.z;
-    float4 lm = (((t0 * (*spvDescriptorSet0.m_211).q1StyleIntensities.x) + (t1 * (*spvDescriptorSet0.m_211).q1StyleIntensities.y)) + (t2 * (*spvDescriptorSet0.m_211).q1StyleIntensities.z)) + (t3 * (*spvDescriptorSet0.m_211).q1StyleIntensities.w);
+    float3 _454 = sRGBToLinear(param_5);
+    t3.x = _454.x;
+    t3.y = _454.y;
+    t3.z = _454.z;
+    float4 lm = (((t0 * (*spvDescriptorSet0.m_212).q1StyleIntensities.x) + (t1 * (*spvDescriptorSet0.m_212).q1StyleIntensities.y)) + (t2 * (*spvDescriptorSet0.m_212).q1StyleIntensities.z)) + (t3 * (*spvDescriptorSet0.m_212).q1StyleIntensities.w);
     out.out_color = diffuse * lm;
-    float param_6 = 1.0;
-    float4 param_7 = out.out_color;
-    wiredTemporalWriteAux(param_6, param_7, out.out_temporal_velocity, out.out_temporal_validity, in.temporalOutcome, in.temporalCurrentClip, in.temporalPreviousClip);
+    if ((*spvDescriptorSet0.m_212)._animPad.z > 0.0)
+    {
+        uint _495 = (*spvDescriptorSet0.m_212).packed_indices[0].x & 4095u;
+        uint _502 = ((*spvDescriptorSet0.m_212).packed_indices[0].x >> uint(12)) & 255u;
+        float3 _513 = float3(in.frag_tex_coord0, nf + float(frame));
+        float4 glowA = wired_bindless_image_arrays[_495].sample(wired_bindless_samplers[_502], _513.xy, uint(rint(_513.z)));
+        uint _519 = (*spvDescriptorSet0.m_212).packed_indices[0].x & 4095u;
+        uint _526 = ((*spvDescriptorSet0.m_212).packed_indices[0].x >> uint(12)) & 255u;
+        float3 _537 = float3(in.frag_tex_coord0, nf + float(nextFr));
+        float4 glowB = wired_bindless_image_arrays[_519].sample(wired_bindless_samplers[_526], _537.xy, uint(rint(_537.z)));
+        float3 param_6 = glowA.xyz;
+        float3 _542 = sRGBToLinear(param_6);
+        glowA.x = _542.x;
+        glowA.y = _542.y;
+        glowA.z = _542.z;
+        float3 param_7 = glowB.xyz;
+        float3 _552 = sRGBToLinear(param_7);
+        glowB.x = _552.x;
+        glowB.y = _552.y;
+        glowB.z = _552.z;
+        out.out_color += mix(glowA, glowB, float4(blend));
+    }
+    float param_8 = 1.0;
+    float4 param_9 = out.out_color;
+    wiredTemporalWriteAux(param_8, param_9, out.out_temporal_velocity, out.out_temporal_validity, in.temporalOutcome, in.temporalCurrentClip, in.temporalPreviousClip);
     return out;
 }
 

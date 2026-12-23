@@ -135,9 +135,18 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     t3.z = _277.z;
     float4 lm = (((t0 * (*spvDescriptorSet0.m_90).q1StyleIntensities.x) + (t1 * (*spvDescriptorSet0.m_90).q1StyleIntensities.y)) + (t2 * (*spvDescriptorSet0.m_90).q1StyleIntensities.z)) + (t3 * (*spvDescriptorSet0.m_90).q1StyleIntensities.w);
     out.out_color = diffuse * lm;
-    float param_6 = 1.0;
-    float4 param_7 = out.out_color;
-    wiredTemporalWriteAux(param_6, param_7, out.out_temporal_velocity, out.out_temporal_validity);
+    if ((*spvDescriptorSet0.m_90)._animPad.z > 0.0)
+    {
+        uint _319 = (*spvDescriptorSet0.m_90).packed_indices[2].x & 4095u;
+        uint _326 = ((*spvDescriptorSet0.m_90).packed_indices[2].x >> uint(12)) & 255u;
+        float4 glow = wired_bindless_images[_319].sample(wired_bindless_samplers[_326], in.frag_tex_coord0);
+        float3 param_6 = glow.xyz;
+        float3 _335 = sRGBToLinear(param_6);
+        out.out_color += float4(_335, glow.w);
+    }
+    float param_7 = 1.0;
+    float4 param_8 = out.out_color;
+    wiredTemporalWriteAux(param_7, param_8, out.out_temporal_velocity, out.out_temporal_validity);
     return out;
 }
 

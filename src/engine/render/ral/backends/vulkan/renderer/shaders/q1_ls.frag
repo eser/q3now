@@ -20,7 +20,7 @@
 
 layout(set = 0, binding = 0) uniform UBO {
 	vec4 _eyePos;
-	vec4 _animPad;          // x = animBlend (0..1 within a 100ms frame); y/z/w unused
+	vec4 _animPad;          // x = animBlend (0..1 within a 100ms frame); z = fullbright mask present
 	vec4 _pad1;
 	vec4 _pad2;
 	vec4 _fogDist;
@@ -74,6 +74,7 @@ layout(set = 1, binding = 1) uniform sampler   wired_bindless_samplers[];
 #define WIRED_BINDLESS_LM1_ROLE           3u
 #define WIRED_BINDLESS_LM2_ROLE           4u
 #define WIRED_BINDLESS_LM3_ROLE           5u
+#define WIRED_BINDLESS_GLOW_ROLE          8u
 #define WIRED_BINDLESS_TEX(role) sampler2D( \
 	wired_bindless_images  [ nonuniformEXT(   WIRED_BINDLESS_PACKED( role )         & 0xFFFu ) ], \
 	wired_bindless_samplers[ nonuniformEXT( ( WIRED_BINDLESS_PACKED( role ) >> 12 ) & 0xFFu  ) ] )
@@ -141,6 +142,12 @@ void main() {
 	        + t3 * q1StyleIntensities.w;
 
 	out_color = diffuse * lm;
+	// Q1 palette emission is independent of the lightmap. Resolve it at the
+	// same depth and sample locations as the base, including temporal jitter.
+	if ( _animPad.z > 0.0 ) {
+		vec4 glow = texture( WIRED_BINDLESS_TEX( WIRED_BINDLESS_GLOW_ROLE ), frag_tex_coord0 );
+		out_color += vec4( sRGBToLinear( glow.rgb ), glow.a );
+	}
 #ifdef USE_TEMPORAL_MOTION
 	wiredTemporalWriteAux( 1.0, out_color );   // opaque world surface: full coverage
 #endif

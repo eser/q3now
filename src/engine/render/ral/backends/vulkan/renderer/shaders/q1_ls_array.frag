@@ -117,12 +117,14 @@ void main() {
 	// boost in the lightmap loader → no LIGHTMAP_BOOST. The pre-existing
 	// multi-style oscillation on batched bmodels (docs/health.md) is a
 	// separate draw-order concern, not addressed here.
-	float t        = _animPad.x * (1.0 / 100.0);   // convert ms → frame units (100 ms / frame)
+	// Switches alternate in discrete 200 ms steps until the entity selects +A.
+	bool switched = _animPad.w > 0.0;
+	float t        = _animPad.x / (switched ? 200.0 : 100.0);
 	float nf       = max(1.0, _animPad.y);
 	float animPos  = mod(t, nf);
 	int   frame    = int(animPos);
 	int   nextFr   = int(mod(float(frame) + 1.0, nf));
-	float blend    = fract(animPos);
+	float blend    = switched ? 0.0 : fract(animPos);
 
 	vec4 diffuseA = texture( WIRED_BINDLESS_TEX_ARRAY( WIRED_BINDLESS_ANIMARRAY_ROLE ), vec3( frag_tex_coord0, float( frame  ) ) );
 	vec4 diffuseB = texture( WIRED_BINDLESS_TEX_ARRAY( WIRED_BINDLESS_ANIMARRAY_ROLE ), vec3( frag_tex_coord0, float( nextFr ) ) );
@@ -141,6 +143,14 @@ void main() {
 	        + t3 * q1StyleIntensities.w;
 
 	out_color = diffuse * lm;
+	// The optional second bank uses the same frame pair and blend as albedo.
+	if ( _animPad.z > 0.0 ) {
+		vec4 glowA = texture( WIRED_BINDLESS_TEX_ARRAY( WIRED_BINDLESS_ANIMARRAY_ROLE ), vec3( frag_tex_coord0, nf + float(frame) ) );
+		vec4 glowB = texture( WIRED_BINDLESS_TEX_ARRAY( WIRED_BINDLESS_ANIMARRAY_ROLE ), vec3( frag_tex_coord0, nf + float(nextFr) ) );
+		glowA.rgb = sRGBToLinear( glowA.rgb );
+		glowB.rgb = sRGBToLinear( glowB.rgb );
+		out_color += mix( glowA, glowB, blend );
+	}
 #ifdef USE_TEMPORAL_MOTION
 	wiredTemporalWriteAux( 1.0, out_color );   // opaque world surface: full coverage
 #endif

@@ -833,6 +833,7 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 	}
 #endif // USE_VULKAN
 
+	qboolean q1GlowResolved = qfalse;
 	for ( stage = 0; stage < MAX_SHADER_STAGES; stage++ )
 	{
 		pStage = tess.xstages[ stage ];
@@ -840,6 +841,9 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 			break;
 		}
 
+		// Only skip the fallback pass when the Q1 lightstyle draw consumed it.
+		if ( q1GlowResolved && pStage->bundle[0].image[0] == tess.shader->q1Glow )
+			continue;
 #ifdef USE_VBO
 		tess.vboStage = stage;
 #endif
@@ -1037,6 +1041,7 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 				}
 			}
 
+			q1GlowResolved = tess.shader->q1Glow != NULL;
 			if ( tess.shader->q1AnimArray && vk.q1ls_array_pipeline != 0 ) {
 				/* GPU texture array path — shader computes frame from tr.refdef.time */
 				{
@@ -1050,6 +1055,8 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 				}
 				uniform.light.pos[0] = (float)tr.refdef.time;
 				uniform.light.pos[1] = (float)tess.shader->q1NumAnimFrames;
+				uniform.light.pos[2] = tess.shader->q1AnimArray->layerCount == 2u * (uint32_t)tess.shader->q1NumAnimFrames;
+				uniform.light.pos[3] = tess.shader->q1Switch;
 				VK_PushUniform( &uniform );
 				// publish the four style lightmaps at
 				// roles 2..5 AND the animArray 2DArray at role 0 for
@@ -1077,6 +1084,8 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 				/* Non-animated single-frame Q1 surface — or a per-frame anim chain
 				 * driven by tess.shaderTime (R_BindAnimatedImage semantics). */
 				uniform.light.pos[0] = 0.0f;
+				uniform.light.pos[2] = q1GlowResolved;
+				if ( q1GlowResolved ) vk_bindless_track( 8, tess.shader->q1Glow );
 				VK_PushUniform( &uniform );
 
 				// resolve current + next anim frame from

@@ -575,7 +575,9 @@ typedef struct shader_s {
 	int			msdfAtlasWidth;		// atlas texture width
 	int			msdfAtlasHeight;	// atlas texture height
 
-	int              q1NumAnimFrames;  /* layers in q1AnimArray; 1 for single-frame or non-Q1 */
+	int              q1NumAnimFrames;  /* diffuse frame count, excluding optional glow bank */
+	qboolean         q1Switch;         /* +0 sequence with a separate +A state */
+	struct image_s  *q1Glow;           /* unlit layer for the static Q1 lightstyle pass */
 	struct image_s  *q1AnimArray;      /* VK_IMAGE_VIEW_TYPE_2D_ARRAY; NULL if unavailable */
 
 	struct	shader_s	*next;

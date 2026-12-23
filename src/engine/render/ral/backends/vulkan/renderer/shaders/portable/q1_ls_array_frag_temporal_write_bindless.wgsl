@@ -40,31 +40,31 @@ var<private> out_color: vec4<f32>;
 fn wiredTemporalFinite2_u0028_vf2_u003b(value: ptr<function, vec2<f32>>) -> bool {
     var phi_60_: bool;
 
-    let _e46 = (*value);
     let _e47 = (*value);
-    let _e49 = all((_e46 == _e47));
-    phi_60_ = _e49;
-    if _e49 {
-        let _e50 = (*value);
-        phi_60_ = all((abs(_e50) <= vec2<f32>(0x1.fffffep+127f, 0x1.fffffep+127f)));
+    let _e48 = (*value);
+    let _e50 = all((_e47 == _e48));
+    phi_60_ = _e50;
+    if _e50 {
+        let _e51 = (*value);
+        phi_60_ = all((abs(_e51) <= vec2<f32>(0x1.fffffep+127f, 0x1.fffffep+127f)));
     }
-    let _e55 = phi_60_;
-    return _e55;
+    let _e56 = phi_60_;
+    return _e56;
 }
 
 fn wiredTemporalFinite4_u0028_vf4_u003b(value_1: ptr<function, vec4<f32>>) -> bool {
     var phi_45_: bool;
 
-    let _e46 = (*value_1);
     let _e47 = (*value_1);
-    let _e49 = all((_e46 == _e47));
-    phi_45_ = _e49;
-    if _e49 {
-        let _e50 = (*value_1);
-        phi_45_ = all((abs(_e50) <= vec4<f32>(0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f)));
+    let _e48 = (*value_1);
+    let _e50 = all((_e47 == _e48));
+    phi_45_ = _e50;
+    if _e50 {
+        let _e51 = (*value_1);
+        phi_45_ = all((abs(_e51) <= vec4<f32>(0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f, 0x1.fffffep+127f)));
     }
-    let _e55 = phi_45_;
-    return _e55;
+    let _e56 = phi_45_;
+    return _e56;
 }
 
 fn wiredTemporalWriteAux_u0028_f1_u003b_vf4_u003b(coverageConfidence: ptr<function, f32>, sceneColor: ptr<function, vec4<f32>>) {
@@ -86,77 +86,77 @@ fn wiredTemporalWriteAux_u0028_f1_u003b_vf4_u003b(coverageConfidence: ptr<functi
 
     out_temporal_velocity = vec2<f32>(0f, 0f);
     out_temporal_validity = vec4<f32>(0f, 0f, 0f, 0f);
-    let _e57 = temporalOutcome_1;
-    let _e58 = (_e57 != 1u);
-    phi_85_ = _e58;
-    if !(_e58) {
-        let _e60 = temporalCurrentClip_1;
-        param = _e60;
-        let _e61 = wiredTemporalFinite4_u0028_vf4_u003b((&param));
-        phi_85_ = !(_e61);
+    let _e58 = temporalOutcome_1;
+    let _e59 = (_e58 != 1u);
+    phi_85_ = _e59;
+    if !(_e59) {
+        let _e61 = temporalCurrentClip_1;
+        param = _e61;
+        let _e62 = wiredTemporalFinite4_u0028_vf4_u003b((&param));
+        phi_85_ = !(_e62);
     }
-    let _e64 = phi_85_;
-    phi_94_ = _e64;
-    if !(_e64) {
-        let _e66 = temporalPreviousClip_1;
-        param_1 = _e66;
-        let _e67 = wiredTemporalFinite4_u0028_vf4_u003b((&param_1));
-        phi_94_ = !(_e67);
+    let _e65 = phi_85_;
+    phi_94_ = _e65;
+    if !(_e65) {
+        let _e67 = temporalPreviousClip_1;
+        param_1 = _e67;
+        let _e68 = wiredTemporalFinite4_u0028_vf4_u003b((&param_1));
+        phi_94_ = !(_e68);
     }
-    let _e70 = phi_94_;
-    phi_104_ = _e70;
-    if !(_e70) {
-        let _e73 = temporalCurrentClip_1[3u];
-        phi_104_ = (_e73 <= 0.000001f);
+    let _e71 = phi_94_;
+    phi_104_ = _e71;
+    if !(_e71) {
+        let _e74 = temporalCurrentClip_1[3u];
+        phi_104_ = (_e74 <= 0.000001f);
     }
-    let _e76 = phi_104_;
-    phi_111_ = _e76;
-    if !(_e76) {
-        let _e79 = temporalPreviousClip_1[3u];
-        phi_111_ = (_e79 <= 0.000001f);
+    let _e77 = phi_104_;
+    phi_111_ = _e77;
+    if !(_e77) {
+        let _e80 = temporalPreviousClip_1[3u];
+        phi_111_ = (_e80 <= 0.000001f);
     }
-    let _e82 = phi_111_;
-    if _e82 {
+    let _e83 = phi_111_;
+    if _e83 {
         return;
     }
-    let _e83 = temporalCurrentClip_1;
-    let _e86 = temporalCurrentClip_1[3u];
-    currentNdc = (_e83.xy / vec2(_e86));
-    let _e89 = temporalPreviousClip_1;
-    let _e92 = temporalPreviousClip_1[3u];
-    previousNdc = (_e89.xy / vec2(_e92));
-    let _e95 = currentNdc;
-    param_2 = _e95;
-    let _e96 = wiredTemporalFinite2_u0028_vf2_u003b((&param_2));
-    let _e97 = !(_e96);
-    phi_140_ = _e97;
-    if !(_e97) {
-        let _e99 = previousNdc;
-        param_3 = _e99;
-        let _e100 = wiredTemporalFinite2_u0028_vf2_u003b((&param_3));
-        phi_140_ = !(_e100);
+    let _e84 = temporalCurrentClip_1;
+    let _e87 = temporalCurrentClip_1[3u];
+    currentNdc = (_e84.xy / vec2(_e87));
+    let _e90 = temporalPreviousClip_1;
+    let _e93 = temporalPreviousClip_1[3u];
+    previousNdc = (_e90.xy / vec2(_e93));
+    let _e96 = currentNdc;
+    param_2 = _e96;
+    let _e97 = wiredTemporalFinite2_u0028_vf2_u003b((&param_2));
+    let _e98 = !(_e97);
+    phi_140_ = _e98;
+    if !(_e98) {
+        let _e100 = previousNdc;
+        param_3 = _e100;
+        let _e101 = wiredTemporalFinite2_u0028_vf2_u003b((&param_3));
+        phi_140_ = !(_e101);
     }
-    let _e103 = phi_140_;
-    if _e103 {
+    let _e104 = phi_140_;
+    if _e104 {
         return;
     }
-    let _e104 = currentNdc;
-    currentUv = ((_e104 * 0.5f) + vec2<f32>(0.5f, 0.5f));
-    let _e107 = previousNdc;
-    previousUv = ((_e107 * 0.5f) + vec2<f32>(0.5f, 0.5f));
-    let _e110 = currentUv;
-    let _e111 = previousUv;
-    velocity = (_e110 - _e111);
-    let _e113 = velocity;
-    param_4 = _e113;
-    let _e114 = wiredTemporalFinite2_u0028_vf2_u003b((&param_4));
-    if !(_e114) {
+    let _e105 = currentNdc;
+    currentUv = ((_e105 * 0.5f) + vec2<f32>(0.5f, 0.5f));
+    let _e108 = previousNdc;
+    previousUv = ((_e108 * 0.5f) + vec2<f32>(0.5f, 0.5f));
+    let _e111 = currentUv;
+    let _e112 = previousUv;
+    velocity = (_e111 - _e112);
+    let _e114 = velocity;
+    param_4 = _e114;
+    let _e115 = wiredTemporalFinite2_u0028_vf2_u003b((&param_4));
+    if !(_e115) {
         return;
     }
-    let _e116 = velocity;
-    out_temporal_velocity = _e116;
-    let _e117 = (*coverageConfidence);
-    out_temporal_validity = vec4<f32>(clamp(_e117, 0f, 1f), 0f, 0f, 1f);
+    let _e117 = velocity;
+    out_temporal_velocity = _e117;
+    let _e118 = (*coverageConfidence);
+    out_temporal_validity = vec4<f32>(clamp(_e118, 0f, 1f), 0f, 0f, 1f);
     return;
 }
 
@@ -165,27 +165,29 @@ fn sRGBToLinear_u0028_vf3_u003b(c: ptr<function, vec3<f32>>) -> vec3<f32> {
     var lo: vec3<f32>;
     var hi: vec3<f32>;
 
-    let _e49 = (*c);
-    (*c) = max(_e49, vec3<f32>(0f, 0f, 0f));
-    let _e51 = (*c);
-    cutoff = (_e51 <= vec3<f32>(0.04045f, 0.04045f, 0.04045f));
-    let _e53 = (*c);
-    lo = (_e53 / vec3(12.92f));
-    let _e56 = (*c);
-    hi = pow(((_e56 + vec3<f32>(0.055f, 0.055f, 0.055f)) / vec3(1.055f)), vec3<f32>(2.4f, 2.4f, 2.4f));
-    let _e61 = hi;
-    let _e62 = lo;
-    let _e63 = cutoff;
-    return mix(_e61, _e62, select(vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f), _e63));
+    let _e50 = (*c);
+    (*c) = max(_e50, vec3<f32>(0f, 0f, 0f));
+    let _e52 = (*c);
+    cutoff = (_e52 <= vec3<f32>(0.04045f, 0.04045f, 0.04045f));
+    let _e54 = (*c);
+    lo = (_e54 / vec3(12.92f));
+    let _e57 = (*c);
+    hi = pow(((_e57 + vec3<f32>(0.055f, 0.055f, 0.055f)) / vec3(1.055f)), vec3<f32>(2.4f, 2.4f, 2.4f));
+    let _e62 = hi;
+    let _e63 = lo;
+    let _e64 = cutoff;
+    return mix(_e62, _e63, select(vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f), _e64));
 }
 
 fn main_1() {
+    var switched: bool;
     var t: f32;
     var nf: f32;
     var animPos: f32;
     var frame: i32;
     var nextFr: i32;
     var blend: f32;
+    var local: f32;
     var diffuseA: vec4<f32>;
     var diffuseB: vec4<f32>;
     var param_5: vec3<f32>;
@@ -200,114 +202,164 @@ fn main_1() {
     var t3_: vec4<f32>;
     var param_10: vec3<f32>;
     var lm: vec4<f32>;
-    var param_11: f32;
-    var param_12: vec4<f32>;
+    var glowA: vec4<f32>;
+    var glowB: vec4<f32>;
+    var param_11: vec3<f32>;
+    var param_12: vec3<f32>;
+    var param_13: f32;
+    var param_14: vec4<f32>;
 
-    let _e69 = unnamed._animPad[0u];
-    t = (_e69 * 0.01f);
-    let _e73 = unnamed._animPad[1u];
-    nf = max(1f, _e73);
-    let _e75 = t;
-    let _e76 = nf;
-    animPos = (_e75 - (floor((_e75 / _e76)) * _e76));
-    let _e81 = animPos;
-    frame = i32(_e81);
-    let _e83 = frame;
-    let _e85 = (f32(_e83) + 1f);
-    let _e86 = nf;
-    nextFr = i32((_e85 - (floor((_e85 / _e86)) * _e86)));
-    let _e92 = animPos;
-    blend = fract(_e92);
-    let _e97 = unnamed.packed_indices[0i][0u];
-    let _e103 = unnamed.packed_indices[0i][0u];
-    let _e108 = frag_tex_coord0_1;
-    let _e109 = frame;
-    let _e113 = vec3<f32>(_e108.x, _e108.y, f32(_e109));
-    let _e119 = textureSample(wired_bindless_image_arrays[(_e97 & 4095u)], wired_bindless_samplers[((_e103 >> bitcast<u32>(12i)) & 255u)], vec2<f32>(_e113.x, _e113.y), i32(_e113.z));
-    diffuseA = _e119;
-    let _e123 = unnamed.packed_indices[0i][0u];
-    let _e129 = unnamed.packed_indices[0i][0u];
-    let _e134 = frag_tex_coord0_1;
-    let _e135 = nextFr;
-    let _e139 = vec3<f32>(_e134.x, _e134.y, f32(_e135));
-    let _e145 = textureSample(wired_bindless_image_arrays[(_e123 & 4095u)], wired_bindless_samplers[((_e129 >> bitcast<u32>(12i)) & 255u)], vec2<f32>(_e139.x, _e139.y), i32(_e139.z));
-    diffuseB = _e145;
-    let _e146 = diffuseA;
-    param_5 = _e146.xyz;
-    let _e148 = sRGBToLinear_u0028_vf3_u003b((&param_5));
-    diffuseA[0u] = _e148.x;
-    diffuseA[1u] = _e148.y;
-    diffuseA[2u] = _e148.z;
-    let _e155 = diffuseB;
-    param_6 = _e155.xyz;
-    let _e157 = sRGBToLinear_u0028_vf3_u003b((&param_6));
-    diffuseB[0u] = _e157.x;
-    diffuseB[1u] = _e157.y;
-    diffuseB[2u] = _e157.z;
-    let _e164 = diffuseA;
-    let _e165 = diffuseB;
-    let _e166 = blend;
-    diffuse = mix(_e164, _e165, vec4(_e166));
-    let _e172 = unnamed.packed_indices[0i][2u];
-    let _e178 = unnamed.packed_indices[0i][2u];
-    let _e183 = frag_tex_coord1_1;
-    let _e184 = textureSample(wired_bindless_images[(_e172 & 4095u)], wired_bindless_samplers[((_e178 >> bitcast<u32>(12i)) & 255u)], _e183);
-    t0_ = _e184;
-    let _e185 = t0_;
-    param_7 = _e185.xyz;
-    let _e187 = sRGBToLinear_u0028_vf3_u003b((&param_7));
-    t0_[0u] = _e187.x;
-    t0_[1u] = _e187.y;
-    t0_[2u] = _e187.z;
-    let _e197 = unnamed.packed_indices[0i][3u];
-    let _e203 = unnamed.packed_indices[0i][3u];
-    let _e208 = frag_tex_coord1_1;
-    let _e209 = textureSample(wired_bindless_images[(_e197 & 4095u)], wired_bindless_samplers[((_e203 >> bitcast<u32>(12i)) & 255u)], _e208);
-    t1_ = _e209;
-    let _e210 = t1_;
-    param_8 = _e210.xyz;
-    let _e212 = sRGBToLinear_u0028_vf3_u003b((&param_8));
-    t1_[0u] = _e212.x;
-    t1_[1u] = _e212.y;
-    t1_[2u] = _e212.z;
-    let _e222 = unnamed.packed_indices[1i][0u];
-    let _e228 = unnamed.packed_indices[1i][0u];
-    let _e233 = frag_tex_coord1_1;
-    let _e234 = textureSample(wired_bindless_images[(_e222 & 4095u)], wired_bindless_samplers[((_e228 >> bitcast<u32>(12i)) & 255u)], _e233);
-    t2_ = _e234;
-    let _e235 = t2_;
-    param_9 = _e235.xyz;
-    let _e237 = sRGBToLinear_u0028_vf3_u003b((&param_9));
-    t2_[0u] = _e237.x;
-    t2_[1u] = _e237.y;
-    t2_[2u] = _e237.z;
-    let _e247 = unnamed.packed_indices[1i][1u];
-    let _e253 = unnamed.packed_indices[1i][1u];
-    let _e258 = frag_tex_coord1_1;
-    let _e259 = textureSample(wired_bindless_images[(_e247 & 4095u)], wired_bindless_samplers[((_e253 >> bitcast<u32>(12i)) & 255u)], _e258);
-    t3_ = _e259;
-    let _e260 = t3_;
-    param_10 = _e260.xyz;
-    let _e262 = sRGBToLinear_u0028_vf3_u003b((&param_10));
-    t3_[0u] = _e262.x;
-    t3_[1u] = _e262.y;
-    t3_[2u] = _e262.z;
-    let _e269 = t0_;
-    let _e272 = unnamed.q1StyleIntensities[0u];
-    let _e274 = t1_;
-    let _e277 = unnamed.q1StyleIntensities[1u];
-    let _e280 = t2_;
-    let _e283 = unnamed.q1StyleIntensities[2u];
-    let _e286 = t3_;
-    let _e289 = unnamed.q1StyleIntensities[3u];
-    lm = ((((_e269 * _e272) + (_e274 * _e277)) + (_e280 * _e283)) + (_e286 * _e289));
-    let _e292 = diffuse;
-    let _e293 = lm;
-    out_color = (_e292 * _e293);
-    param_11 = 1f;
-    let _e295 = out_color;
-    param_12 = _e295;
-    wiredTemporalWriteAux_u0028_f1_u003b_vf4_u003b((&param_11), (&param_12));
+    let _e76 = unnamed._animPad[3u];
+    switched = (_e76 > 0f);
+    let _e80 = unnamed._animPad[0u];
+    let _e81 = switched;
+    t = (_e80 / select(100f, 200f, _e81));
+    let _e86 = unnamed._animPad[1u];
+    nf = max(1f, _e86);
+    let _e88 = t;
+    let _e89 = nf;
+    animPos = (_e88 - (floor((_e88 / _e89)) * _e89));
+    let _e94 = animPos;
+    frame = i32(_e94);
+    let _e96 = frame;
+    let _e98 = (f32(_e96) + 1f);
+    let _e99 = nf;
+    nextFr = i32((_e98 - (floor((_e98 / _e99)) * _e99)));
+    let _e105 = switched;
+    if _e105 {
+        local = 0f;
+    } else {
+        let _e106 = animPos;
+        local = fract(_e106);
+    }
+    let _e108 = local;
+    blend = _e108;
+    let _e112 = unnamed.packed_indices[0i][0u];
+    let _e118 = unnamed.packed_indices[0i][0u];
+    let _e123 = frag_tex_coord0_1;
+    let _e124 = frame;
+    let _e128 = vec3<f32>(_e123.x, _e123.y, f32(_e124));
+    let _e134 = textureSample(wired_bindless_image_arrays[(_e112 & 4095u)], wired_bindless_samplers[((_e118 >> bitcast<u32>(12i)) & 255u)], vec2<f32>(_e128.x, _e128.y), i32(_e128.z));
+    diffuseA = _e134;
+    let _e138 = unnamed.packed_indices[0i][0u];
+    let _e144 = unnamed.packed_indices[0i][0u];
+    let _e149 = frag_tex_coord0_1;
+    let _e150 = nextFr;
+    let _e154 = vec3<f32>(_e149.x, _e149.y, f32(_e150));
+    let _e160 = textureSample(wired_bindless_image_arrays[(_e138 & 4095u)], wired_bindless_samplers[((_e144 >> bitcast<u32>(12i)) & 255u)], vec2<f32>(_e154.x, _e154.y), i32(_e154.z));
+    diffuseB = _e160;
+    let _e161 = diffuseA;
+    param_5 = _e161.xyz;
+    let _e163 = sRGBToLinear_u0028_vf3_u003b((&param_5));
+    diffuseA[0u] = _e163.x;
+    diffuseA[1u] = _e163.y;
+    diffuseA[2u] = _e163.z;
+    let _e170 = diffuseB;
+    param_6 = _e170.xyz;
+    let _e172 = sRGBToLinear_u0028_vf3_u003b((&param_6));
+    diffuseB[0u] = _e172.x;
+    diffuseB[1u] = _e172.y;
+    diffuseB[2u] = _e172.z;
+    let _e179 = diffuseA;
+    let _e180 = diffuseB;
+    let _e181 = blend;
+    diffuse = mix(_e179, _e180, vec4(_e181));
+    let _e187 = unnamed.packed_indices[0i][2u];
+    let _e193 = unnamed.packed_indices[0i][2u];
+    let _e198 = frag_tex_coord1_1;
+    let _e199 = textureSample(wired_bindless_images[(_e187 & 4095u)], wired_bindless_samplers[((_e193 >> bitcast<u32>(12i)) & 255u)], _e198);
+    t0_ = _e199;
+    let _e200 = t0_;
+    param_7 = _e200.xyz;
+    let _e202 = sRGBToLinear_u0028_vf3_u003b((&param_7));
+    t0_[0u] = _e202.x;
+    t0_[1u] = _e202.y;
+    t0_[2u] = _e202.z;
+    let _e212 = unnamed.packed_indices[0i][3u];
+    let _e218 = unnamed.packed_indices[0i][3u];
+    let _e223 = frag_tex_coord1_1;
+    let _e224 = textureSample(wired_bindless_images[(_e212 & 4095u)], wired_bindless_samplers[((_e218 >> bitcast<u32>(12i)) & 255u)], _e223);
+    t1_ = _e224;
+    let _e225 = t1_;
+    param_8 = _e225.xyz;
+    let _e227 = sRGBToLinear_u0028_vf3_u003b((&param_8));
+    t1_[0u] = _e227.x;
+    t1_[1u] = _e227.y;
+    t1_[2u] = _e227.z;
+    let _e237 = unnamed.packed_indices[1i][0u];
+    let _e243 = unnamed.packed_indices[1i][0u];
+    let _e248 = frag_tex_coord1_1;
+    let _e249 = textureSample(wired_bindless_images[(_e237 & 4095u)], wired_bindless_samplers[((_e243 >> bitcast<u32>(12i)) & 255u)], _e248);
+    t2_ = _e249;
+    let _e250 = t2_;
+    param_9 = _e250.xyz;
+    let _e252 = sRGBToLinear_u0028_vf3_u003b((&param_9));
+    t2_[0u] = _e252.x;
+    t2_[1u] = _e252.y;
+    t2_[2u] = _e252.z;
+    let _e262 = unnamed.packed_indices[1i][1u];
+    let _e268 = unnamed.packed_indices[1i][1u];
+    let _e273 = frag_tex_coord1_1;
+    let _e274 = textureSample(wired_bindless_images[(_e262 & 4095u)], wired_bindless_samplers[((_e268 >> bitcast<u32>(12i)) & 255u)], _e273);
+    t3_ = _e274;
+    let _e275 = t3_;
+    param_10 = _e275.xyz;
+    let _e277 = sRGBToLinear_u0028_vf3_u003b((&param_10));
+    t3_[0u] = _e277.x;
+    t3_[1u] = _e277.y;
+    t3_[2u] = _e277.z;
+    let _e284 = t0_;
+    let _e287 = unnamed.q1StyleIntensities[0u];
+    let _e289 = t1_;
+    let _e292 = unnamed.q1StyleIntensities[1u];
+    let _e295 = t2_;
+    let _e298 = unnamed.q1StyleIntensities[2u];
+    let _e301 = t3_;
+    let _e304 = unnamed.q1StyleIntensities[3u];
+    lm = ((((_e284 * _e287) + (_e289 * _e292)) + (_e295 * _e298)) + (_e301 * _e304));
+    let _e307 = diffuse;
+    let _e308 = lm;
+    out_color = (_e307 * _e308);
+    let _e312 = unnamed._animPad[2u];
+    if (_e312 > 0f) {
+        let _e317 = unnamed.packed_indices[0i][0u];
+        let _e323 = unnamed.packed_indices[0i][0u];
+        let _e328 = frag_tex_coord0_1;
+        let _e329 = nf;
+        let _e330 = frame;
+        let _e335 = vec3<f32>(_e328.x, _e328.y, (_e329 + f32(_e330)));
+        let _e341 = textureSample(wired_bindless_image_arrays[(_e317 & 4095u)], wired_bindless_samplers[((_e323 >> bitcast<u32>(12i)) & 255u)], vec2<f32>(_e335.x, _e335.y), i32(_e335.z));
+        glowA = _e341;
+        let _e345 = unnamed.packed_indices[0i][0u];
+        let _e351 = unnamed.packed_indices[0i][0u];
+        let _e356 = frag_tex_coord0_1;
+        let _e357 = nf;
+        let _e358 = nextFr;
+        let _e363 = vec3<f32>(_e356.x, _e356.y, (_e357 + f32(_e358)));
+        let _e369 = textureSample(wired_bindless_image_arrays[(_e345 & 4095u)], wired_bindless_samplers[((_e351 >> bitcast<u32>(12i)) & 255u)], vec2<f32>(_e363.x, _e363.y), i32(_e363.z));
+        glowB = _e369;
+        let _e370 = glowA;
+        param_11 = _e370.xyz;
+        let _e372 = sRGBToLinear_u0028_vf3_u003b((&param_11));
+        glowA[0u] = _e372.x;
+        glowA[1u] = _e372.y;
+        glowA[2u] = _e372.z;
+        let _e379 = glowB;
+        param_12 = _e379.xyz;
+        let _e381 = sRGBToLinear_u0028_vf3_u003b((&param_12));
+        glowB[0u] = _e381.x;
+        glowB[1u] = _e381.y;
+        glowB[2u] = _e381.z;
+        let _e388 = glowA;
+        let _e389 = glowB;
+        let _e390 = blend;
+        let _e393 = out_color;
+        out_color = (_e393 + mix(_e388, _e389, vec4(_e390)));
+    }
+    param_13 = 1f;
+    let _e395 = out_color;
+    param_14 = _e395;
+    wiredTemporalWriteAux_u0028_f1_u003b_vf4_u003b((&param_13), (&param_14));
     return;
 }
 
