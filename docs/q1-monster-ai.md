@@ -147,3 +147,33 @@ an idle Soldier and a Soldier taking a step. Each must complete 152 units up
 and 152 units down without drift, obstruction or damage. The
 probe then adds a ceiling to force a reversal and reuses the inline brush
 for controlled button, targeted lift, door and train cases.
+
+## Knight (TASK-41.7)
+
+The Knight uses the common walker, attack executor and corpse logic.
+Its Lua manifest owns the frame numbers, step distances, sounds, damage
+rolls, pain selection, cooldown and gib threshold. The local model and six
+sounds come from the player's imported Q1 data.
+
+| Chain | MDL frames | Server events |
+| --- | --- | --- |
+| Swing | 42–51 | Sword 1 at start, strike on steps 6–8 |
+| Running slash | 17–27 | One of two sword sounds at start, strike on steps 5–9 |
+| Pain | 28–30 or 31–41 | 85% short, one second before another pain reaction |
+| Death | 76–85 or 86–96 | Release the hull on step 3. Gib only below −40 HP. |
+
+In melee range, the Knight selects the running slash at an eye distance
+of 80 units or more. The sideways steps aim 30 units to the left of the
+target while keeping the body facing it. Each contact checks a 60-unit
+radius and rolls damage separately. q3now also applies its damage visibility
+check to the stationary attack, so a wall can stop a committed swing.
+The last MDL pose of `attackb` is unused in the source sequence.
+See `fight.qc` (knight_attack, ai_charge_side, ai_melee and ai_melee_side)
+and `monsters/knight.qc` (knight_runatk1 and knight_atk1).
+
+The server keeps saved action IDs 1–5 stable and uses 6 and 7 for the two
+sword chains. Each character shares 1,536 frame slots across its attacks,
+with a maximum of 512 per chain. The server rebuilds the offsets after load.
+The campaign test saves and restores the behaviour slot just after the
+first hit and checks the remaining contacts. Run `python3 tests/monster-poses.py`
+to compare the 21 rendered poses and server events on Metal and Vulkan.

@@ -5,11 +5,11 @@
 void G_SpawnGEntityFromSpawnVars(void);
 
 static gentity_t *gunner;
-static int probeStart, attackStart, previousFrame = -1, dog;
+static int probeStart, attackStart, previousFrame = -1, dog, knight;
 
 static void wired_probe_start(void) {
 	if (gunner) {
-		if (level.time - probeStart > 7000 || (attackStart && level.time - attackStart > (dog ? 780 : 960)))
+		if (level.time - probeStart > 7000 || (attackStart && level.time - attackStart > (dog ? 780 : knight == 2 ? 1080 : knight ? 980 : 960)))
 			trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
 		return;
 	}
@@ -19,6 +19,8 @@ static void wired_probe_start(void) {
 	dog = trap_Cvar_VariableIntegerValue("pose_dog");
 	vec3_t at = {144,554,24.125f}, angles = {15,180,0};
 	if (dog) angles[0] = 29;
+	knight = trap_Cvar_VariableIntegerValue("pose_knight");
+	if (knight == 2) at[0] = 180;
 	G_SetOrigin(player, at);
 	VectorCopy(at, player->client->ps.origin);
 	VectorClear(player->client->ps.velocity);
@@ -30,7 +32,7 @@ static void wired_probe_start(void) {
 	level.spawning = qtrue;
 	level.numSpawnVars = 3;
 	level.spawnVars[0][0] = "targetname"; level.spawnVars[0][1] = "comparison";
-	level.spawnVars[1][0] = "classname"; level.spawnVars[1][1] = dog ? "q1_monster_dog" : "q1_monster_army";
+	level.spawnVars[1][0] = "classname"; level.spawnVars[1][1] = dog ? "q1_monster_dog" : knight ? "q1_monster_knight" : "q1_monster_army";
 	level.spawnVars[2][0] = "origin"; level.spawnVars[2][1] = "80 554 24.125";
 	G_SpawnGEntityFromSpawnVars();
 	level.spawning = qfalse;
@@ -55,8 +57,8 @@ static void wired_probe_behavior(gentity_t *ent) {
 	if (ent != gunner) { trap_UnlinkEntity(ent); return; }
 	if (level.time - probeStart < 600) return;
 	int hp = g_entities[0].health, sounds = wired_probe_sounds(), light = ent->s.constantLight;
-	// Keep bite damage reproducible even if the renderer consumes libc random draws.
-	if (dog) wired_rng_seed_libc(419u + level.time - probeStart);
+	// Keep melee damage reproducible even if the renderer consumes libc random draws.
+	if (dog || knight) wired_rng_seed_libc(419u + level.time - probeStart);
 	G_RunBehavior(ent);
 	if ((ent->s.legsAnim & ~ANIM_TOGGLEBIT) != MANIM_ATTACK || !ent->s.time2) return;
 	if (!attackStart) attackStart = level.time;

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-"""Compare Soldier and Dog attack frames on Metal and Vulkan (macOS arm64).
+"""Compare Soldier, Dog and Knight attack frames on Metal and Vulkan (macOS arm64).
 
 Run python3 tests/monster-poses.py from a configured Ninja checkout. Set
 WIRED_CONTENT_ROOT to a local profile containing base/pax01.sw3z and cooked
@@ -123,10 +123,11 @@ def check_soldier_light(home):
 
 
 def run(root, exe, renderer, mode):
+    knight = {"swing": 1, "flyby": 2}.get(mode, 0)
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -150,13 +151,24 @@ def run(root, exe, renderer, mode):
     assert "model rejected" not in log and "present failure" not in log
     dog = mode == "dog"
     first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
-    if mode != "iqm":
-        label = "attack" if dog else "shoot"
-        assert f"POSE range {label} {first} {count}\n" in log
-    damage = server[contact][2] if dog else 16
-    assert 1 <= damage <= 24
-    expected = [[i*100, first+i, damage if i == contact else 0,
-                 int(i == contact), int(i == contact and not dog)] for i in range(count)]
+    if knight:
+        first, count, label, strikes = ((42, 10, "attackb", range(5, 8)) if knight == 1
+                                         else (17, 11, "runattack", range(4, 9)))
+        # The MDL contains an unused attackb11 after knight_atk10.
+        assert f"POSE range {label} {first} 11\n" in log
+        assert len(server) == count and any(server[i][2] for i in strikes), server
+        expected = [[i*100, first+i, server[i][2] if i in strikes else 0, int(i == 0), 0]
+                    for i in range(count)]
+        assert all(0 <= row[2] <= 9 for row in server)
+        contact = strikes.start
+    else:
+        if mode != "iqm":
+            label = "attack" if dog else "shoot"
+            assert f"POSE range {label} {first} {count}\n" in log
+        damage = server[contact][2] if dog else 16
+        assert 1 <= damage <= 24
+        expected = [[i*100, first+i, damage if i == contact else 0,
+                     int(i == contact), int(i == contact and not dog)] for i in range(count)]
     assert server == expected, (mode, server)
     assert [row[1] for row in client] == list(range(first, first+count)), (mode, client)
     for i, (number, frame, segmented, old, new, back, age) in enumerate(client):
@@ -182,9 +194,10 @@ if __name__ == "__main__":
     root = Path(tempfile.mkdtemp(prefix="poses-", dir=BUILD))
     print(root, flush=True)
     exe = prepare(root)
-    traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in ("dog", "mdl", "iqm")}
+    traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in ("swing", "flyby", "dog", "mdl", "iqm")}
               for renderer in ("metal", "vulkan")}
-    assert traces["metal"]["dog"]["server"] == traces["vulkan"]["dog"]["server"]
+    for mode in ("dog", "swing", "flyby"):
+        assert traces["metal"][mode]["server"] == traces["vulkan"][mode]["server"]
     for runs in traces.values():
         assert runs["mdl"]["server"] == runs["iqm"]["server"] == traces["metal"]["mdl"]["server"]
     check_lighting_parity(root)

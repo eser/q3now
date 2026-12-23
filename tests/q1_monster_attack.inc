@@ -9,6 +9,80 @@ static void wired_attack_target(gentity_t *player, float x) {
 	trap_LinkEntity(player);
 }
 
+static void wired_test_knight(gentity_t *player) {
+	const char *sword1 = "sound/knight/sword1.opus", *sword2 = "sound/knight/sword2.opus";
+	for (int scenario = 0; scenario < 3; ++scenario) {
+		int side = scenario == 1;
+		wired_attack_target(player, side ? 160 : 135);
+		gentity_t *m = SPAWN("targetname", "blade", "classname", "q1_monster_knight", "origin", "80 554 24.125");
+		CHECK(m && m->health == 75 && m->behaviorState);
+		m->s.groundEntityNum = ENTITYNUM_WORLD;
+		behaviorState_t *bs = m->behaviorState;
+		bs->enemy = 0;
+		int sounds = wired_voice_events(sword1) + wired_voice_events(sword2);
+		int hits = 0;
+		for (int frame = 1; frame <= (side ? 11 : 10); ++frame) {
+			if (scenario == 2 && frame == 5) wired_attack_target(player, 280);
+			int hp = player->health;
+			level.time += 100;
+			G_RunBehavior(m);
+			Com_Log(SEV_INFO, LOG_CH(ch_game), "Knight side=%d frame=%d mdl=%d pos=%s damage=%d\n",
+			        side, frame, m->s.frame, vtos(m->r.currentOrigin), hp - player->health);
+			CHECK(bs->action.kind && m->s.frame == (side ? 17 : 42) + frame - 1);
+			CHECK(wired_voice_events(sword1) + wired_voice_events(sword2) == sounds + 1);
+			if (side && frame == 3) CHECK(m->r.currentOrigin[1] > 554);
+			int strike = side ? frame >= 5 && frame <= 9 : frame >= 6 && frame <= 8;
+			CHECK((bs->bbInt[BB_LAST_ATTACK] == level.time) == strike);
+			if (!strike || scenario == 2) CHECK(hp == player->health);
+			if (hp != player->health) {
+				CHECK(hp - player->health >= 1 && hp - player->health <= 9);
+				hits++;
+			}
+			if (strike && hits == 1) {
+				behaviorState_t saved;
+				int after = player->health;
+				CHECK(Behavior_SaveSlot(m, &saved, sizeof(saved)));
+				Behavior_ReleaseState(m);
+				CHECK(Behavior_LoadSlot(m, &saved, sizeof(saved)));
+				bs = m->behaviorState;
+				G_RunBehavior(m);
+				CHECK(bs->action.cursor == frame && player->health == after);
+			}
+		}
+		CHECK(hits == (scenario == 2 ? 0 : side ? 5 : 3));
+		G_FreeEntity(m);
+	}
+	trap_UnlinkEntity(player);
+	int deaths = 0;
+	for (int trial = 0; trial < 32 && deaths != 3; ++trial) {
+		int gib = trial == 0;
+		gentity_t *m = SPAWN("targetname", "wounded", "classname", "q1_monster_knight", "origin", "80 554 24.125");
+		CHECK(m);
+		int voices = wired_voice_events("sound/knight/khurt.opus");
+		Behavior_Q1Pain(m, 5);
+		CHECK(m->behaviorState->painChain && m->pain_debounce_time == level.time + 1000);
+		Behavior_Q1Pain(m, 5);
+		CHECK(wired_voice_events("sound/knight/khurt.opus") == voices + 1);
+		int calls = wired_voice_events("sound/knight/kdeath.opus");
+		G_Damage(m, NULL, NULL, NULL, NULL, m->health + 40 + gib, DAMAGE_NO_PROTECTION, MOD_SHOTGUN);
+		CHECK(wired_voice_events("sound/knight/kdeath.opus") == calls + !gib);
+		if (gib) {
+			CHECK(m->s.eType == ET_INVISIBLE && !m->r.contents);
+		} else {
+			CHECK(m->s.frame == 76 || m->s.frame == 86);
+			deaths |= m->s.frame == 76 ? 1 : 2;
+			for (int tick = 1; tick <= 2; ++tick) {
+				level.time += 100;
+				G_RunThink(m);
+				CHECK(m->r.contents == (tick == 1 ? CONTENTS_BODY : 0));
+			}
+		}
+		G_FreeEntity(m);
+	}
+	CHECK(deaths == 3);
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS Knight swings, flyby, pain and death\n");
+}
+
 static void wired_test_monster_attacks(void) {
 	gentity_t *player = &g_entities[0];
 	player->inuse = player->takedamage = qtrue;
@@ -226,6 +300,7 @@ static void wired_test_monster_attacks(void) {
 		G_FreeEntity(m);
 	}
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS monster bite and leap\n");
+	wired_test_knight(player);
 }
 
 static int wired_count_packs(gentity_t **pack) {
