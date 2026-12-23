@@ -254,6 +254,9 @@ mount a real cert via `WIRED_WIREDNET_CERT` / `WIRED_WIREDNET_KEY`.
 |---|---|
 | [BUILD.md](BUILD.md) | Per-platform build setup and toolchain prerequisites |
 | [WIRED-ASSETS.md](WIRED-ASSETS.md) | Browser sandbox architecture, shared model and map assets, and runtime formats |
+| [Wired UI layout](docs/wired/ui/wired-layout.md) | Coordinates, layout, transitions and Lua bindings |
+| [Wired UI design system](docs/wired/ui/wired-ui-v2.md) | Tokens, themes, glyphs and animation curves |
+| [Wired map metadata](docs/wired/maps/meta-format.txt) | Map catalog and loading screen formats |
 | [Model compiler guide](tools/wired-assets/README.md) | Compile GLB to IQM in Node or a browser worker and package the results |
 | [GAME-DATA.md](GAME-DATA.md) | Getting game data from zero — what you need to own, and where files land |
 | [SUBMODULE-PATCHES.md](SUBMODULE-PATCHES.md) | How `src/libs/` submodule changes are carried — **read this before editing anything under `src/libs/`** |

@@ -1,22 +1,42 @@
-.meta Sidecar File Format
-=========================
+Wired map metadata
+==================
 
-What are .meta files?
----------------------
-Each map can have a companion .meta file that provides metadata for the
-loading screen. The file sits next to the .bsp in apps/q3now/content/maps/ and
-shares the map's base name:
+Wired reads map metadata from the VFS path maps/<mapname>.meta.
+An application can provide this file in its own content/maps/ directory.
+The map and its metadata share a base name and may live in separate packages.
 
-    apps/q3now/content/maps/q3dm17.bsp   ->   apps/q3now/content/maps/q3dm17.meta
+Map catalog
+-----------
+The shared parser in src/engine/qcommon/maps/meta_parse.c and the
+extract-meta tool use a brace-delimited format. For example:
 
-Format
-------
+    {
+        map         "arena1"
+        longname    "Arena Gate"
+        players_min "2"
+        players_max "8"
+        weapon      "RL"
+    }
+
+The catalog also accepts a remap block for asset substitutions. See
+src/engine/qcommon/maps/meta.h for the fields and legacy .arena fallback.
+
+Loading screen
+--------------
+CL_MapInfo_ParseMeta in src/engine/client/cl_mapinfo.c uses a separate
+key=value syntax at the same path. The examples below apply only to that
+reader. It does not parse the catalog block shown above.
+
 Plain text, one key=value pair per line. No sections, no nesting,
 no quoting required. Blank lines and unknown keys are ignored.
 
 Keys
 ----
 All keys are optional. Missing keys use fallback values.
+
+  long_name     Display name of the map.
+
+  sky           Sky identifier.
 
   series        Map series name.
                 Example: series=Q3A Arena

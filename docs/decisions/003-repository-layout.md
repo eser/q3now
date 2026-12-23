@@ -16,6 +16,7 @@ describes how it is loaded. Changing one does not require changing the other.
 | `src/engine/sdl/` | Shared window, input and surface backends |
 | `src/engine/{unix,macosx,win32}/` | Platform entry points and OS services |
 | `src/engine/render/` | Shared frontend, render abstraction layer (RAL) and backend implementations |
+| `docs/wired/` | Wired developer references, kept outside runtime packages |
 | `resources/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
 | `assets/` | Authoring inputs such as original fonts |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |

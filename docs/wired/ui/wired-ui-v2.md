@@ -1,13 +1,8 @@
 # Wired UI v2 Design System Reference
 
-The v2 design system (Claude-Design QuakeWired handoff) layers three
-modder-facing additions on top of the layout engine documented in
-`wired-layout.md`: a **design-token table**, a **theme overlay chain**
-(mode x accent), and a **primitive glyph library**. This file documents
-those three, plus the built-in **animation registry**.
-
-Scope note: the `repeat`, `if` and `bind="lua:"` keywords are documented
-separately and are not repeated here.
+This guide covers design tokens, theme overlays, primitive glyphs and the
+built-in animation registry. The [layout reference](wired-layout.md)
+covers positioning, `repeat`, `if` and Lua bindings.
 
 ---
 

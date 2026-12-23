@@ -2,12 +2,11 @@
 
 The Wired UI layout system provides resolution-independent coordinates,
 flexbox-based layout, aspect ratio constraints, transitions, responsive
-breakpoints, and developer tools. All layout files use the `.wmenu` extension
-and are parsed by the Wired UI parser (`cl_wired_parse.c`).
+breakpoints, and developer tools. Wired UI layouts use the `.wui` extension. The
+[parser](../../../src/engine/client/wired/ui/cl_wired_parse.c) reads them.
 
-For the v2 design system layered on top of this -- design tokens, the
-mode x accent theme overlays, the primitive glyph library and the
-built-in animation registry -- see `wired-ui-v2.md`.
+[Wired UI v2](wired-ui-v2.md) covers design tokens, theme overlays, primitive
+glyphs and the built-in animation registry.
 
 ---
 
@@ -386,7 +385,7 @@ menuDef {
 }
 ```
 
-### 8.2 Settings Menu with Sidebar (Flexbox)
+### 11.2 Settings Menu with Sidebar (Flexbox)
 
 A two-panel settings layout using flex containers. The sidebar has a fixed
 width; the content area grows to fill remaining space.
@@ -474,7 +473,7 @@ menuDef {
 }
 ```
 
-### 8.3 Responsive Panel with Transitions
+### 11.3 Responsive Panel with Transitions
 
 A panel that adapts its size to narrow and wide viewports, animating
 smoothly between breakpoints.

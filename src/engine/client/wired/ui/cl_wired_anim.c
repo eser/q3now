@@ -100,7 +100,7 @@ static const wuiAnimBuiltin_t s_builtins[] = {
 	 * `duration` and clamping the strip inside that panel. LOOP because
 	 * the beam never settles. The three sibling v2 keyframes (qwgscan /
 	 * qwglitch / qwdash) have NO engine analogue and are deliberately not
-	 * modelled — see apps/q3now/content/docs/wired-ui-v2.md §"Animation curves". */
+	 * modelled. See docs/wired/ui/wired-ui-v2.md for the unsupported curves. */
 	{ "scan-y",      -1.0f,  1.0f,  3500, WUI_ANIM_CURVE_LOOP_LINEAR, WUI_ANIM_FLAG_LOOP },
 	{ NULL, 0, 0, 0, 0, 0 }
 };
