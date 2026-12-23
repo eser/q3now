@@ -13,11 +13,12 @@ static void Q1_DeathStep( gentity_t *ent, const char *name, int index ) {
 	if ( Q1_WalkField( name, field, value ) && !strcmp( value, "nonsolid" ) ) {
 		ent->r.contents = 0;
 		trap_LinkEntity( ent );
-		if ( Q1_WalkField( name, "drop_shells", value ) ) {
-			gitem_t *shells = BG_FindItem( "Shells" );
-			if ( shells ) {
-				// Use the ammo pickup path. A weapon backpack grants a shotgun.
-				gentity_t *pack = Drop_Item( ent, shells, 0 );
+		qboolean rockets = Q1_WalkField( name, "drop_rockets", value );
+		if ( rockets || Q1_WalkField( name, "drop_shells", value ) ) {
+			gitem_t *ammo = BG_FindItem( rockets ? "Rockets" : "Shells" );
+			if ( ammo ) {
+				// Use ammo pickups so a backpack never grants a weapon.
+				gentity_t *pack = Drop_Item( ent, ammo, 0 );
 				pack->s.eFlags |= EF_BACKPACK;
 				pack->count = atoi( value );
 				pack->nextthink = level.time + 120000;

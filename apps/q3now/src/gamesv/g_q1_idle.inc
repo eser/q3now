@@ -29,6 +29,7 @@ static void Q1_Patrol( gentity_t *ent, behaviorState_t *bs ) {
 			while ( axis < 3 && delta[axis] >= ent->r.mins[axis] - 8 &&
 			        delta[axis] <= ent->r.maxs[axis] + 8 ) ++axis;
 			if ( axis == 3 ) {
+				if ( Q1_Walker( ent )->walk.dragFrame ) Q1_Voice( ent, "drag" );
 				Behavior_StopNav( ent );
 				bs->patrolCorner = Q1_PatrolCorner( corner->target );
 				if ( corner->wait > 0 )
@@ -57,16 +58,16 @@ static void Q1_StandFrame( gentity_t *ent ) {
 	if ( index < 0 ) index = 0;
 	ent->s.time2 = w->standFirst + (index ? index : w->standCount);
 	ent->s.frame = w->standFirst + index;
+	if ( w->standIdleFrame == index + 1 && Q1_Roll() < 0.2f ) Q1_Voice( ent, "idle" );
 	ent->s.time = level.time - elapsed % Q1_AI_TICK_MS;
 }
 
 // Keep just the current variant in the server's fixed WASM memory.
 // Reload on a variant change or after character rebind, never per frame.
 static const q1Gait_t *Q1_PainGait( q1Walk_t *w, int chain ) {
-	static const char *const names[] = { "pain", "painb", "painc" };
 	if ( w->cachedPain != chain ) {
 		w->pain.count = 0;
-		Q1_LoadGait( &w->pain, w->character, names[chain - 1] );
+		Q1_LoadGait( &w->pain, w->character, q1PainNames[chain - 1] );
 		w->cachedPain = chain;
 	}
 	return &w->pain;
@@ -94,7 +95,15 @@ void Behavior_Q1Pain( gentity_t *ent, int damage ) {
 	float roll = Q1_Roll();
 	int variant = w->soldier ? (roll < 0.2f ? 0 : roll < 0.6f ? 1 : 2) : (roll > 0.5f ? 0 : 1);
 	if ( w->painChance >= 0 ) variant = roll * 100 < w->painChance ? 0 : 1;
-	if ( w->painCooldown ) ent->pain_debounce_time = level.time + w->painCooldown;
+	if ( w->painWeight[0] ) {
+		int threshold = 0;
+		for ( int i = 0; i < ARRAY_LEN(q1PainNames); i++ ) {
+			threshold += w->painWeight[i];
+			if ( roll * 100 < threshold || threshold == 100 ) { variant = i; break; }
+		}
+	}
+	int cooldown = w->cooldown[variant] ? w->cooldown[variant] : w->painCooldown;
+	if ( cooldown ) ent->pain_debounce_time = level.time + cooldown;
 	if ( !Q1_PainGait( w, variant + 1 )->count ) {
 		variant = 0;
 		Q1_PainGait( w, 1 );
@@ -108,7 +117,7 @@ void Behavior_Q1Pain( gentity_t *ent, int damage ) {
 // ai.qc:666-702. Reuse the walk sweep, but recoil never turns the actor.
 static qboolean Q1_PainFrame( gentity_t *ent, behaviorState_t *bs ) {
 	if ( !bs->painChain ) return qfalse;
-	if ( bs->painChain < 1 || bs->painChain > 3 || bs->scripted || bs->reaction.mode ||
+	if ( bs->painChain < 1 || bs->painChain > ARRAY_LEN(q1PainNames) || bs->scripted || bs->reaction.mode ||
 	     bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE || ent->s.pos.trType == TR_GRAVITY ) {
 		if ( bs->painFrame && ent->s.pos.trType == TR_LINEAR_STOP && !ent->navFollower )
 			G_SetOrigin( ent, ent->r.currentOrigin );

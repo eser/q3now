@@ -38,6 +38,12 @@ assert(dog["chains.leap.2.event"] == "launch" and dog["chains.bite.4.event"] == 
 assert(dog["sounds.sight"] == "sound/dog/dsight.opus")
 assert(fields.ogre.combat_style == "mixed" and fields.wizard.allow_pathfind == "0")
 
+local ogre = fields.ogre
+assert(ogre["stats.health"] == "200" and ogre.gib_below == "-80" and ogre.drop_rockets == "2")
+assert(ogre["chains.shoot.2.event"] == "hold" and ogre["chains.shoot.3.event"] == "grenade")
+assert(ogre["attacks.3.fuse_ms"] == "2500" and ogre["attacks.3.damage"] == "40")
+assert(ogre["chains.smash.11.event"] == "saw_pause" and ogre["chains.paind.weight"] == "13")
+assert(ogre["sounds.drag"] == "sound/ogre/ogdrag.opus" and ogre["sounds.run"] == "sound/ogre/ogidle2.opus")
 local hell = fields.hknight
 assert(hell["stats.health"] == "250" and hell.gib_below == "-40")
 assert(hell["chains.magic.6.event"] == "spike" and hell["chains.magic.11.event"] == "spike")
@@ -53,6 +59,22 @@ local base = wired.load("characters/_archetypes/_base/main")
 local arch = {stats = {speed = 123}, model = {parts = {"head", "upper"}}}
 local function resolve(spec)
     return schema.resolve(base, arch, spec, "dog", wired.print)
+end
+local function resolveOgre(spec)
+    return schema.resolve(base, arch, spec, "ogre", wired.print)
+end
+assert(resolveOgre(wired.load("characters/ogre/main")))
+for _, mutate in ipairs({
+    function(t) table.remove(t.attacks, 2) end,
+    function(t) t.chains.paine.weight = 13 end,
+    function(t) t.chains.painb.cooldown_ms = nil end,
+    function(t) t.attacks[3].fuse_ms = 0 end,
+    function(t) t.drop_shells = 1 end,
+    function(t) t.chains.shoot.events[3] = "hold" end,
+}) do
+    local bad = wired.load("characters/ogre/main")
+    mutate(bad)
+    assert(not pcall(resolveOgre, bad))
 end
 local function resolveHell(spec)
     return schema.resolve(base, arch, spec, "hknight", wired.print)

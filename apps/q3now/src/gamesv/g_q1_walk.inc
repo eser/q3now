@@ -7,11 +7,15 @@
 #define Q1_CHAIN_MAX 512 // characters/_archetypes/_base/schema.lua
 
 typedef struct {
-	int first, count, idleFrame;
+	int first, count, idleFrame, dragFrame, runFrame;
 	float distance[Q1_CHAIN_MAX];
 } q1Gait_t;
 
+static const char *const q1PainNames[] = { "pain", "painb", "painc", "paind", "paine" };
+
 typedef struct {
+	int painWeight[ARRAY_LEN(q1PainNames)], cooldown[ARRAY_LEN(q1PainNames)];
+	int standIdleFrame;
 	q1Gait_t walk, run, pain;
 	char character[MAX_QPATH];
 	int standFirst, standCount, cachedPain;
@@ -66,9 +70,13 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 	}
 	gait->count = count;
 	if ( !strcmp( chain, "walk" ) || !strcmp( chain, "run" ) ) {
-		Com_sprintf( field, sizeof(field), "chains.%s.1.event", chain );
-		if ( Q1_WalkField( name, field, value ) && !strcmp( value, "idle_chance" ) )
-			gait->idleFrame = 1;
+		for ( int i = 1; i <= count; i++ ) {
+			Com_sprintf( field, sizeof(field), "chains.%s.%d.event", chain, i );
+			if ( !Q1_WalkField( name, field, value ) ) continue;
+			if ( !strcmp( value, "idle_chance" ) ) gait->idleFrame = i;
+			if ( !strcmp( value, "drag_chance" ) ) gait->dragFrame = i;
+			if ( !strcmp( value, "run_chance" ) ) gait->runFrame = i;
+		}
 	}
 }
 
@@ -83,6 +91,13 @@ static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
 	Q_strncpyz( w->character, name, sizeof(w->character) );
 	Q1_LoadGait( &w->pain, name, "pain" );
 	w->cachedPain = 1;
+	for ( int i = 1; i <= MIN(w->standCount, Q1_CHAIN_MAX); i++ )
+		if ( Q1_WalkField( name, va("chains.stand.%d.event", i), value ) && !strcmp( value, "idle_chance" ) )
+			w->standIdleFrame = i;
+	for ( int i = 0; i < ARRAY_LEN(q1PainNames); i++ ) {
+		if ( Q1_WalkField( name, va("chains.%s.weight", q1PainNames[i]), value ) ) w->painWeight[i] = atoi(value);
+		if ( Q1_WalkField( name, va("chains.%s.cooldown_ms", q1PainNames[i]), value ) ) w->cooldown[i] = atoi(value);
+	}
 	w->painChance = Q1_WalkField( name, "pain_chance", value ) ? atoi( value ) : -1;
 	w->painCooldown = Q1_WalkField( name, "pain_cooldown_ms", value ) ? atoi( value ) : 0;
 	w->painDamage = Q1_WalkField( name, "pain_damage", value ) ? atoi( value ) : 0;
@@ -246,6 +261,8 @@ static void Q1_StartStep( gentity_t *ent ) {
 		ent->s.time2 = (index ? gait->first + index - 1 : gait->first + gait->count - 1) + 1;
 		ent->s.frame = gait->first + index;
 		distance = gait->distance[index];
+		if ( gait->dragFrame == index + 1 && Q1_Roll() < 0.1f ) Q1_Voice( ent, "drag" );
+		if ( gait->runFrame == index + 1 && Q1_Roll() < 0.2f ) Q1_Voice( ent, "run" );
 		if ( gait->idleFrame == index + 1 && Q1_Roll() < 0.2f ) Q1_Voice( ent, "idle" );
 	}
 	if ( remaining <= 1 ) {

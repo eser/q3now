@@ -5,7 +5,9 @@
 // The saved action binds the target and tracks frame progress across refire.
 // Stable save IDs. The low cursor bits point at the next authored frame.
 enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3,
-       Q1_SWING = 6, Q1_FLYBY = 7, Q1_SLICE, Q1_SMASH, Q1_COMBO, Q1_RUSH, Q1_VOLLEY, Q1_ATTACK_COUNT };
+       Q1_SWING = 6, Q1_FLYBY = 7, Q1_SLICE, Q1_SMASH, Q1_COMBO, Q1_RUSH, Q1_VOLLEY,
+       Q1_SAW, Q1_CHOP, Q1_GRENADE, Q1_ATTACK_COUNT };
+_Static_assert( Q1_ATTACK_COUNT - 1 <= WIRED_ACTION_ID_MASK, "Q1 save ID overflow" );
 #define Q1_REFIRE_PASS 0x8000
 #define Q1_LEAP_LAUNCHED 0x4000
 #define Q1_LEAP_SPENT 0x2000
@@ -14,7 +16,8 @@ enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3,
 #if MAX_CLIENTS + Q1_TARGET_BASE > 256 || Q1_CHAIN_MAX > Q1_FRAME_MASK
 #error Q1 action cursor overflow
 #endif
-enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH, Q1_SWING_SOUND, Q1_RANDOM_SWING, Q1_STRIKE, Q1_SPIKE };
+enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH, Q1_SWING_SOUND, Q1_RANDOM_SWING, Q1_STRIKE, Q1_SPIKE,
+       Q1_SAW_HIT, Q1_SAW_PAUSE, Q1_HOLD, Q1_THROW };
 
 typedef struct {
 	int first, count, offset;
@@ -31,6 +34,8 @@ typedef struct {
 	int sound, alternateSound, gibHead;
 	int missileSound, impactSound, missileModel, firstSpike;
 	int rushCooldown, volleyCooldown;
+	int grenadeCooldown, grenadeJitter, grenadeFuse, sawPause;
+	float sawYaw;
 	float maxRise, nearChance, midChance, yawStep, minOffset;
 	qboolean authored;
 } q1Combat_t;
@@ -67,7 +72,10 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		           !strcmp( value, "smash" ) ? Q1_SMASH :
 		           !strcmp( value, "combo" ) ? Q1_COMBO :
 		           !strcmp( value, "rush" ) ? Q1_RUSH :
-		           !strcmp( value, "volley" ) ? Q1_VOLLEY : Q1_NO_ATTACK;
+		           !strcmp( value, "volley" ) ? Q1_VOLLEY :
+		           !strcmp( value, "saw" ) ? Q1_SAW :
+		           !strcmp( value, "chop" ) ? Q1_CHOP :
+		           !strcmp( value, "grenade" ) ? Q1_GRENADE : Q1_NO_ATTACK;
 		if ( !kind ) continue;
 		Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.chain", name, i );
 		if ( !trap_GetValue( chain, sizeof(chain), key ) ) continue;
@@ -98,15 +106,27 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			combat->maxRise = Q1_AttackNumber( name, i, "height" );
 			combat->rushCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
 		}
+		if ( kind == Q1_SAW ) combat->sawYaw = Q1_AttackNumber( name, i, "yaw_step" );
+		if ( kind == Q1_CHOP ) combat->sawPause = Q1_AttackNumber( name, i, "pause_ms" );
+		if ( kind == Q1_GRENADE ) {
+			combat->grenadeFuse = Q1_AttackNumber( name, i, "fuse_ms" );
+			combat->grenadeCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
+			combat->grenadeJitter = Q1_AttackNumber( name, i, "jitter_ms" );
+		}
 		if ( kind == Q1_VOLLEY ) {
 			char path[MAX_QPATH];
 			Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.projectile", name, i );
 			if ( !trap_GetValue( path, sizeof(path), key ) || !path[0] ) continue;
 			combat->missileModel = G_ModelIndex( path );
+		}
+		if ( kind == Q1_VOLLEY || kind == Q1_GRENADE ) {
+			char path[MAX_QPATH];
 			Com_sprintf( key, sizeof(key), "char:%s:sounds.missile", name );
 			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->missileSound = G_SoundIndex( path );
 			Com_sprintf( key, sizeof(key), "char:%s:sounds.impact", name );
 			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->impactSound = G_SoundIndex( path );
+		}
+		if ( kind == Q1_VOLLEY ) {
 			combat->nearChance = Q1_AttackNumber( name, i, "near_chance" ) * 0.01f;
 			combat->midChance = Q1_AttackNumber( name, i, "mid_chance" ) * 0.01f;
 			combat->volleyCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
@@ -128,6 +148,10 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			else if ( !strcmp( value, "bite" ) ) combat->event[used + j] = Q1_BITE_HIT;
 			else if ( !strcmp( value, "swing" ) ) combat->event[used + j] = Q1_SWING_SOUND;
 			else if ( !strcmp( value, "swing_random" ) ) combat->event[used + j] = Q1_RANDOM_SWING;
+			else if ( !strcmp( value, "saw" ) ) combat->event[used + j] = Q1_SAW_HIT;
+			else if ( !strcmp( value, "saw_pause" ) ) combat->event[used + j] = Q1_SAW_PAUSE;
+			else if ( !strcmp( value, "hold" ) ) combat->event[used + j] = Q1_HOLD;
+			else if ( !strcmp( value, "grenade" ) ) combat->event[used + j] = Q1_THROW;
 			else if ( !strcmp( value, "strike" ) ) combat->event[used + j] = Q1_STRIKE;
 			else if ( !strcmp( value, "spike" ) ) {
 				combat->event[used + j] = Q1_SPIKE;
@@ -191,14 +215,19 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	if ( bs->observation.stamp && wired_observation_source( &bs->observation ) != WI_OBS_SIGHT )
 		return Q1_NO_ATTACK;
 	qboolean cooling = level.time < bs->bbInt[BB_Q1_ATTACK_READY];
-	if ( cooling && !combat->attacks[Q1_SLICE].count ) return Q1_NO_ATTACK;
+	if ( cooling && !combat->attacks[Q1_SLICE].count && !combat->attacks[Q1_SAW].count ) return Q1_NO_ATTACK;
 	vec3_t offset;
 	VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, offset );
 	offset[2] += enemy->client->ps.viewheight - 25;
 	float d = VectorLength( offset );
 	float scale = ( ent->spawnflags & Q1_SPAWNFLAG_NEARSIGHTED ) ? 0.8f : 1;
-	if ( d >= 1000 * scale || !Q1_ClearShot( ent, enemy ) ) return Q1_NO_ATTACK;
 	qboolean melee = d < 120 * scale;
+	// OgreCheckAttack tests reach before missile cooldown. The source
+	// computes a near/mid chance but never rolls it for a clear throw.
+	if ( melee && combat->attacks[Q1_SAW].count && CanDamage( enemy, ent->r.currentOrigin ) )
+		return Q1_SAW;
+	if ( d >= 1000 * scale || !Q1_ClearShot( ent, enemy ) ) return Q1_NO_ATTACK;
+	if ( combat->attacks[Q1_GRENADE].count && !cooling && !melee ) return Q1_GRENADE;
 	qboolean nearTarget = d < 500 * scale;
 	// fight.qc checks melee before the projectile cooldown.
 	if ( melee && combat->attacks[Q1_SLICE].count ) {
@@ -239,6 +268,11 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 }
 
 static int Q1_CommitAttack( behaviorState_t *bs, int kind, float chance ) {
+	if ( kind == Q1_SAW ) return Q1_Roll() > 0.5f ? Q1_CHOP : Q1_SAW;
+	if ( kind == Q1_GRENADE ) {
+		const q1Combat_t *c = &q1Combat[bs - behaviorPool];
+		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + c->grenadeCooldown + (int)(c->grenadeJitter * Q1_Roll());
+	}
 	if ( kind == Q1_SHOTGUN || kind == Q1_NATIVE_MISSILE || kind == Q1_VOLLEY ) {
 		if ( bs->reaction.mode != WI_RAGE && chance < 1 && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
 		int limit = kind == Q1_VOLLEY ? q1Combat[bs - behaviorPool].volleyCooldown : 2000;
@@ -459,7 +493,11 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		wired_record_sight( ent, enemy );
 		if ( combat->face[step] ) Behavior_FaceEnemy( ent, enemy );
 	}
-	if ( combat->charge[step] > 0 ) {
+	int event = combat->event[step];
+	qboolean sawing = event == Q1_SAW_HIT || event == Q1_SAW_PAUSE;
+	qboolean canSaw = sawing && CanDamage( enemy, ent->r.currentOrigin );
+	float distance = combat->charge[step] + (canSaw ? a->forward : 0);
+	if ( distance > 0 ) {
 		vec3_t dir, right;
 		float yaw = ent->r.currentAngles[YAW];
 		AngleVectors( ent->r.currentAngles, dir, right, NULL );
@@ -473,13 +511,39 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		ent->s.pos.trTime = level.time;
 		ent->s.pos.trDuration = Q1_AI_TICK_MS;
 		ent->navLegEnd = level.time + Q1_AI_TICK_MS;
-		if ( Q1_WalkStep( ent, dir, combat->charge[step] ) ) {
+		if ( Q1_WalkStep( ent, dir, distance ) ||
+		     (canSaw && combat->charge[step] > 0 && Q1_WalkStep( ent, dir, combat->charge[step] )) ) {
 			if ( combat->face[step] == Q1_CHARGE_SIDE )
 				ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
 			trap_LinkEntity( ent );
 		}
 	}
-	switch ( combat->event[step] ) {
+	switch ( event ) {
+	case Q1_HOLD:
+		// Keep the same pose until interpolation resumes on the next tick.
+		ent->s.time += Q1_AI_TICK_MS;
+		bs->nextThink += Q1_AI_TICK_MS;
+		break;
+	case Q1_THROW: {
+		if ( ent->squad && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
+		vec3_t dir;
+		VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, dir );
+		gentity_t *bolt = fire_grenade( ent, ent->r.currentOrigin, dir, combat->grenadeFuse, qtrue );
+		bolt->classname = "q1_ogre_grenade";
+		bolt->damage = 0; // GrenadeTouch applies radius damage exactly once.
+		bolt->splashDamage = a->damage;
+		bolt->splashRadius = 2 * a->damage;
+		bolt->noise_index = combat->impactSound;
+		bolt->s.pos.trTime = level.time;
+		VectorScale( dir, a->forward, bolt->s.pos.trDelta );
+		bolt->s.pos.trDelta[2] = a->up;
+		VectorSet( bolt->s.apos.trDelta, 300, 300, 300 );
+		bs->bbInt[BB_LAST_ATTACK] = level.time;
+		ent->s.origin2[WIRED_SHOT_AT] = level.time;
+		ent->s.constantLight = 255 | (180 << 8) | (80 << 16) | (32 << 24);
+		if ( combat->missileSound ) G_Sound( ent, CHAN_WEAPON, combat->missileSound );
+		break;
+	}
 	case Q1_FIRE:
 		if ( (ent->squad || bs->reaction.mode == WI_RAGE) && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
@@ -506,12 +570,27 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		if ( sound ) G_Sound( ent, CHAN_WEAPON, sound );
 		break;
 	}
+	case Q1_SAW_HIT:
+	case Q1_SAW_PAUSE:
+		if ( action->kind == Q1_SAW ) {
+			float yaw = ent->r.currentAngles[YAW] + Q1_Roll() * combat->sawYaw;
+			ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
+		}
+		if ( event == Q1_SAW_PAUSE ) bs->nextThink += (int)(Q1_Roll() * combat->sawPause);
+		if ( !canSaw ) break;
+		// fall through
 	case Q1_STRIKE:
 	case Q1_BITE_HIT:
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
 		if ( combat->event[step] == Q1_BITE_HIT && combat->sound ) G_Sound( ent, CHAN_VOICE, combat->sound );
-		if ( Distance( ent->r.currentOrigin, enemy->r.currentOrigin ) <= a->range &&
-		     CanDamage( enemy, ent->r.currentOrigin ) ) {
+		// Quake measures reach after the chainsaw lunge. Our hull sweep
+		// commits its endpoint now and interpolates there over the tick.
+		vec3_t contact;
+		VectorCopy( ent->r.currentOrigin, contact );
+		if ( canSaw && ent->s.pos.trType == TR_LINEAR_STOP )
+			BG_EvaluateTrajectory( &ent->s.pos, ent->navLegEnd, contact );
+		if ( Distance( contact, enemy->r.currentOrigin ) <= a->range &&
+		     (canSaw || CanDamage( enemy, contact )) ) {
 			float damage = 0;
 			for ( int i = 0; i < a->rolls; ++i ) damage += a->damage * Q1_Roll();
 			G_Damage( enemy, ent, ent, NULL, NULL, MAX(1, (int)damage), 0, MOD_GAUNTLET );

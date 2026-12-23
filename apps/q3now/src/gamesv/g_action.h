@@ -16,7 +16,7 @@ typedef struct {
 // the original untagged Q1 chain. Keep zeroed idle slots byte-identical.
 enum { WIRED_ACTION_VERSION = 0x10, WIRED_ACTION_ID_MASK = 0x0f };
 
-// IDs 1..3 and 6..12 are serialized Q1 attacks. Movement is shared by client
+// IDs 1..3 and 6..15 are serialized Q1 attacks. Movement is shared by client
 // brains and non-client followers. Order types are provider-local tags.
 enum { WIRED_ACTION_MOVE = 4, WIRED_ACTION_COMMAND = 5 };
 

@@ -301,7 +301,7 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 			SG_StreamReadRaw( &s, &slot, slotSz );
 			if ( !s.overflow && slotSz == sizeof(slot) ) {
 				if ( slot.patrolCorner < -1 || slot.patrolCorner >= MAX_GENTITIES ||
-				     slot.painChain < 0 || slot.painChain > 3 ||
+				     slot.painChain < 0 || slot.painChain > 5 ||
 				     slot.painFrame < 0 || slot.painFrame > 512 ) return 0;
 			}
 			if ( !s.overflow && slotSz >= WIRED_COMMITMENT_BEHAVIOR_BYTES ) {

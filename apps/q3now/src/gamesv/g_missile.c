@@ -209,13 +209,23 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, vec3_t impactDir ) {
     // PM: copy velocity for special radius damage
     BG_EvaluateTrajectoryDelta(&ent->s.pos, level.time, vec2);
 
+	// Quake GrenadeTouch detonates on actors and bounces off brushwork.
+	// Use the fuse path for contact too, including the actor in the blast.
+	qboolean ogreGrenade = ent->s.pType == PROJ_GRENADE && G_ClassnameIs( ent, "ogre_grenade" );
+	if ( ogreGrenade && other->takedamage && (other->client || other->aiThink) ) {
+		G_SetOrigin( ent, trace->endpos );
+		G_ExplodeMissile( ent );
+		return;
+	}
+
 	// check for bounce
-	if ( !other->takedamage &&
+	if ( (!other->takedamage || ogreGrenade) &&
 		( ent->s.eFlags & ( EF_BOUNCE | EF_BOUNCE_HALF | EF_GRENADE_BOUNCE ) ) ) {
 		G_BounceMissile( ent, trace );
 
 		if ( level.time - ent->pain_debounce_time > 100 ) {  // max 10 bounces/sec
-			G_AddEvent( ent, EV_GRENADE_BOUNCE, 0 );
+			if ( ogreGrenade && ent->noise_index ) G_Sound( ent, CHAN_WEAPON, ent->noise_index );
+			else G_AddEvent( ent, EV_GRENADE_BOUNCE, 0 );
 			ent->pain_debounce_time = level.time;
 		}
 

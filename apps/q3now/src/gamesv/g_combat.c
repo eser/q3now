@@ -1319,10 +1319,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		}
 	}
 
-	// always give quarter damage if hurting self
-	// calculated after knockback, so rocket jumping works
+	// Scale self damage after knockback. Quake grenade splash deals half.
 	if (targ == attacker) {
-		damage *= 0.25f;
+		damage *= (mod == MOD_GRENADE_SPLASH && G_ClassnameIs( inflictor, "ogre_grenade" )) ? 0.5f : 0.25f;
 	}
 
 	if ( damage < 1 ) {
@@ -1586,6 +1585,7 @@ qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, floa
 	vec3_t		dir;
 	int			i, e;
 	qboolean	hitClient = qfalse;
+	qboolean ogreGrenade = mod == MOD_GRENADE_SPLASH && G_ClassnameIs( ignore, "ogre_grenade" );
 
 // eser - lightning discharge
     // if we're not underwater, forget it!
@@ -1613,8 +1613,11 @@ qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, floa
 		if (!ent->takedamage)
 			continue;
 
-		// find the distance from the edge of the bounding box
-		for ( i = 0 ; i < 3 ; i++ ) {
+		// Q1 T_RadiusDamage measures to the centre, losing one point per two units.
+		if ( ogreGrenade ) {
+			VectorAdd( ent->r.absmin, ent->r.absmax, v );
+			VectorMA( origin, -0.5f, v, v );
+		} else for ( i = 0 ; i < 3 ; i++ ) {
 			if ( origin[i] < ent->r.absmin[i] ) {
 				v[i] = ent->r.absmin[i] - origin[i];
 			} else if ( origin[i] > ent->r.absmax[i] ) {
@@ -1652,7 +1655,7 @@ qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, floa
 				dir[2] += 40;
 			}
 
-			G_Damage (ent, NULL, attacker, dir, origin, (int)points, DAMAGE_RADIUS, mod);
+			G_Damage (ent, ogreGrenade ? ignore : NULL, attacker, dir, origin, (int)points, DAMAGE_RADIUS, mod);
 		}
 	}
 

@@ -41,17 +41,17 @@ local function keys(names)
 end
 
 local top = keys([[bot name display_name nicknames bio role archetype model sounds stats personality selectable
-    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells
+    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells drop_rockets
     gib_below gib_head pain_chance pain_cooldown_ms pain_damage pain_reset_ms]])
 local model = keys("root parts icon headoffset skins bbox extension")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
-    falling1 gasp1 drown1 fall1 taunt1 sight idle pain death attack missile impact]])
+    falling1 gasp1 drown1 fall1 taunt1 sight idle run drag pain death attack missile impact]])
 local personality = keys("courage aggression discipline loyalty curiosity stability variation")
 local stats = keys("health speed")
-local chainKeys = keys("first count ai distances overrides events next")
-local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance")
+local chainKeys = keys("first count ai distances overrides events next weight cooldown_ms")
+local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance fuse_ms jitter_ms pause_ms")
 local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike",
-    slice = "strike", smash = "strike", combo = "strike", rush = "strike", volley = "spike" }
+    slice = "strike", smash = "strike", combo = "strike", rush = "strike", volley = "spike", saw = "saw", chop = "saw", grenade = "grenade" }
 local ai = keys("none stand walk run charge charge_side face pain painforward back forward")
 local styles = keys("ranged melee mixed")
 
@@ -110,6 +110,10 @@ local function validate(spec, name, warn)
             and spec.gib_head:match("^progs/h_[%w_]+%.mdl$"), "gib_head")
         out.gib_head = spec.gib_head
     end
+    if spec.drop_rockets ~= nil then
+        check(integer(spec.drop_rockets, 1, 255) and not spec.drop_shells, "drop_rockets")
+        out.drop_rockets = tostring(spec.drop_rockets)
+    end
     if spec.drop_shells ~= nil then
         check(integer(spec.drop_shells, 1, 255), "drop_shells")
         out.drop_shells = tostring(spec.drop_shells)
@@ -146,7 +150,7 @@ local function validate(spec, name, warn)
         out["stats." .. k] = tostring(v)
     end
 
-    for _, slot in ipairs({"sight", "idle", "pain", "death", "attack", "missile", "impact"}) do
+    for _, slot in ipairs({"sight", "idle", "drag", "run", "pain", "death", "attack", "missile", "impact"}) do
         local paths = spec.sounds[slot]
         if paths ~= nil then
             local prefix = "sounds." .. slot
@@ -163,12 +167,20 @@ local function validate(spec, name, warn)
 
     local chains = spec.chains or {}
     check(spec.chains == nil or type(spec.chains) == "table", "chains")
+    local painWeight = 0
     for id, chain in pairs(chains) do
         check(identifier(id), "chain name")
         local prefix = "chains." .. id .. "."
         known(chain, chainKeys, prefix)
         check(integer(chain.first, 0, 65535), prefix .. "first")
         check(integer(chain.count, 1, 512), prefix .. "count")
+        if chain.weight or chain.cooldown_ms then
+            check(id:match("^pain[b-e]?$") and integer(chain.weight, 1, 100)
+                and integer(chain.cooldown_ms, 1, 60000), prefix .. "pain weights")
+            painWeight = painWeight + chain.weight
+            out[prefix .. "weight"] = tostring(chain.weight)
+            out[prefix .. "cooldown_ms"] = tostring(chain.cooldown_ms)
+        end
         check(ai[chain.ai], prefix .. "ai")
         check(chain.next == "hold" or chains[chain.next], prefix .. "next")
         out[prefix .. "first"] = tostring(chain.first)
@@ -197,6 +209,7 @@ local function validate(spec, name, warn)
         end
     end
 
+    check(painWeight == 0 or (painWeight == 100 and chains.pain and chains.pain.weight), "pain weights")
     if spec.attacks ~= nil then
         out["attacks.count"] = tostring(array(spec.attacks, 32, "attacks"))
         local used, frames = {}, 0
@@ -215,7 +228,9 @@ local function validate(spec, name, warn)
                 local found = false
                 for _, e in pairs(chain.events or {}) do
                     check(e == event or (attack.kind == "shotgun" and e == "check_refire")
-                        or (event == "strike" and e == "swing")
+                        or ((event == "strike" or event == "saw") and e == "swing")
+                        or (attack.kind == "chop" and e == "saw_pause")
+                        or (event == "grenade" and e == "hold")
                         or (attack.kind == "flyby" and e == "swing_random"), prefix .. "event")
                     if e == event then found = true end
                 end
@@ -223,6 +238,12 @@ local function validate(spec, name, warn)
                 check(integer(attack.damage, 1, 65535), prefix .. "damage")
                 if attack.kind == "shotgun" then
                     check(integer(attack.pellets, 1, 64) and type(attack.spread) == "number", prefix .. "shotgun")
+                elseif event == "saw" then
+                    check(integer(attack.rolls, 1, 32) and attack.range and attack.forward, prefix .. "saw")
+                    if attack.kind == "chop" then check(attack.pause_ms, prefix .. "pause_ms") end
+                elseif event == "grenade" then
+                    check(integer(attack.fuse_ms, 1, 60000) and attack.forward and attack.up
+                        and attack.cooldown_ms and attack.jitter_ms, prefix .. "grenade")
                 elseif event == "spike" then
                     check(attack.forward and attack.spread and attack.yaw_step and attack.cooldown_ms
                         and integer(attack.near_chance, 0, 100) and integer(attack.mid_chance, 0, 100)
@@ -253,6 +274,7 @@ local function validate(spec, name, warn)
                 end
             end
         end
+        check(used.saw == used.chop, "incomplete saw pair")
         if used.slice or used.smash or used.combo then
             check(used.slice and used.smash and used.combo, "incomplete melee rotation")
         end

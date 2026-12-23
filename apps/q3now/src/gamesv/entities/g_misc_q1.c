@@ -745,6 +745,7 @@ Keep the original entity so mover targets, ambush flags and facing survive.
 // listed is used verbatim (dog/knight/ogre/shambler/zombie/wizard/boss all match).
 static const char *Q1MonsterCharacter( const char *suffix ) {
 	static const struct { const char *q1; const char *character; } map[] = {
+		{ "ogre_marksman", "ogre" },
 		{ "hell_knight", "hknight" },
 		{ "army",   "soldier" },   // Q1 grunt
 		{ "demon1", "demon"   },   // Q1 fiend
