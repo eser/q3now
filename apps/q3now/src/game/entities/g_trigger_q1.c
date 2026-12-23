@@ -104,6 +104,18 @@ static void q1_trigger_once_pain( gentity_t *self, gentity_t *attacker, int dama
 	self->think      = G_FreeEntity;
 }
 
+// Q1 shootable triggers use a solid bounding box. Leaving bmodel set
+// makes the narrow phase test the authored trigger brushes, which MASK_SHOT
+// excludes even after the entity passes the CONTENTS_CORPSE broad phase.
+static void wired_link_q1_trigger( gentity_t *ent ) {
+	Q3_InitTrigger( ent );
+	if ( ent->pain ) {
+		ent->r.bmodel = qfalse;
+		ent->r.contents = CONTENTS_CORPSE;
+	}
+	trap_LinkEntity( ent );
+}
+
 void SP_q1_trigger_once( gentity_t *ent ) {
 	int sounds;
 
@@ -125,14 +137,7 @@ void SP_q1_trigger_once( gentity_t *ent ) {
 		ent->touch = q1_trigger_once_touch;
 	}
 
-	Q3_InitTrigger( ent );
-	if ( ent->pain ) {
-		/* Shootable: override CONTENTS_TRIGGER (set by Q3_InitTrigger) to CONTENTS_CORPSE.
-		 * CONTENTS_CORPSE is in MASK_SHOT but not MASK_PLAYERSOLID — bullets hit it,
-		 * player walks through. Q1 ref: triggers.qc:138 — SOLID_BBOX, not a trigger vol. */
-		ent->r.contents = CONTENTS_CORPSE;
-	}
-	trap_LinkEntity( ent );
+	wired_link_q1_trigger( ent );
 }
 
 
@@ -556,14 +561,7 @@ void SP_q1_trigger_multiple( gentity_t *ent ) {
 		}
 	}
 
-	Q3_InitTrigger( ent );
-	if ( ent->pain ) {
-		/* Shootable: override CONTENTS_TRIGGER to CONTENTS_CORPSE.
-		 * CONTENTS_CORPSE is in MASK_SHOT but not MASK_PLAYERSOLID — bullets hit it,
-		 * player walks through. Q1 ref: triggers.qc:138 — SOLID_BBOX, not a trigger vol. */
-		ent->r.contents = CONTENTS_CORPSE;
-	}
-	trap_LinkEntity( ent );
+	wired_link_q1_trigger( ent );
 }
 
 
