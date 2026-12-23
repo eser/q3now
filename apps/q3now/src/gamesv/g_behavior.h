@@ -59,15 +59,15 @@ typedef enum {
  *   bbFloat[0..2] — last-known/last-sensed enemy position (world xyz): seeded on
  *                   sight (Battle) or hearing (Query), consumed by Hunt/Query/
  *                   Alert as their nav goal.
- *   bbInt[0]      — Q1 HuntTarget deadline for the first attack.
- *   bbInt[1]      — level.time of the last melee swing (Battle attack timer).
+ *   bbInt[0]      — Q1 earliest attack time after wake, shot or leap impact.
+ *   bbInt[1]      — level.time of the last attack event or native swing.
  *   bbInt[2]      — level.time the enemy was last cleanly SEEN (sight hysteresis).
  *   bbInt[3]      — level.time the enemy was last HEARD (hearing recency).
  * (ent->navFollower is the source of truth for whether a nav goal is live, so
  *  the blackboard does not duplicate it.)
  */
 #define BEHAVIOR_BLACKBOARD_INTS   4
-#define BEHAVIOR_BLACKBOARD_FLOATS 4
+#define BEHAVIOR_BLACKBOARD_FLOATS 3
 
 /* Accumulator slots the scripted `accum` verb uses for per-monster branching. */
 #define SCRIPT_ACCUM_SLOTS 8
@@ -92,6 +92,11 @@ typedef struct behaviorState_s {
 	/* Blackboard reserve — scratch for the behavior-lib (Faz-3 fills it). */
 	int      bbInt[BEHAVIOR_BLACKBOARD_INTS];
 	float    bbFloat[BEHAVIOR_BLACKBOARD_FLOATS];
+	// The unused fourth float was always zero. Keep its four bytes in
+	// the same place in the savegame, now as a resumable attack cursor.
+	byte q1Attack;
+	byte q1Refired;
+	unsigned short q1NextFrame;
 	qboolean active;         /* qtrue while this pool slot is in use              */
 
 	/* ── Scripted-drive carrier ───────────────────────────────────────────

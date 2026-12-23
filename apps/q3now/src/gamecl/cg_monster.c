@@ -261,14 +261,15 @@ qboolean CG_MonsterAnimation( centity_t *cent, int *frame, int *oldFrame, float 
 		code = MANIM_STAND;
 	}
 
-	// Q1 walkers publish the exact pair of manifest frames for this step.
+	// Q1 attack frames have their own clock, independent of charge and leap trajectories.
 	// time2 is previous frame + 1, so zero keeps legacy/local animation.
 	const entityState_t *es = &cent->currentState;
-	if ( (code == MANIM_RUN || code == MANIM_WALK) && es->time2 > 0 &&
-	     es->pos.trDuration == 100 ) {
+	if ( es->time2 > 0 && ( code == MANIM_ATTACK ||
+	     ( (code == MANIM_RUN || code == MANIM_WALK) && es->pos.trDuration == 100 ) ) ) {
+		int start = code == MANIM_ATTACK ? es->time : es->pos.trTime;
 		*frame = es->frame;
 		*oldFrame = es->time2 - 1;
-		*backLerp = 1.0f - Com_Clamp( 0, 1, (cg.time - es->pos.trTime) / 100.0f );
+		*backLerp = 1.0f - Com_Clamp( 0, 1, (cg.time - start) / 100.0f );
 		return qtrue;
 	}
 

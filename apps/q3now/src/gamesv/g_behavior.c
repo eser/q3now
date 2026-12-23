@@ -51,6 +51,8 @@ static void Behavior_UnbindCharacter( int number )
 	trap_BotFreeCharacter( handle );
 }
 
+static void Q1_LoadAttacks( gentity_t *ent, const char *name );
+
 qboolean Behavior_BindCharacter( gentity_t *ent, const char *name )
 {
 	char path[MAX_QPATH + 32];
@@ -71,6 +73,7 @@ qboolean Behavior_BindCharacter( gentity_t *ent, const char *name )
 	}
 	monsterCharacters[number] = handle;
 	Q1_LoadWalk( ent, name );
+	Q1_LoadAttacks( ent, name );
 	bs->luaDecide = ( bound == 2 );
 	return qtrue;
 }
@@ -328,6 +331,21 @@ static qboolean Behavior_Q1Player( gentity_t *ent, gentity_t *player )
 	       !( player->flags & FL_NOTARGET ) && !G_SameSquad( ent, player );
 }
 
+static qboolean Q1_LineOfSight( gentity_t *ent, const vec3_t eye, const vec3_t target, const gentity_t *victim )
+{
+	// From air, trace liquid brushes too, even when both eyes are dry.
+	// Underwater the same mask would start solid inside the liquid.
+	trace_t tr;
+	int mask = victim ? MASK_SHOT : MASK_SOLID;
+	if ( trap_PointContents( eye, ent->s.number ) & MASK_WATER ) {
+		if ( !( trap_PointContents( target, ENTITYNUM_NONE ) & MASK_WATER ) ) return qfalse;
+	} else {
+		mask |= MASK_WATER;
+	}
+	trap_Trace( &tr, eye, NULL, NULL, target, ent->s.number, mask );
+	return !tr.startsolid && ( victim ? tr.entityNum == victim->s.number : tr.fraction == 1 );
+}
+
 // quake-rerelease-qc 634eefa, quakec_mg3/ai.qc:282-365,569-654.
 // An attack relaxes the near facing test only. Even a loud target must
 // have an unobstructed eye-to-eye line, ignoring other actors.
@@ -337,7 +355,6 @@ static qboolean Behavior_Q1Visible( gentity_t *ent, gentity_t *other )
 	const qboolean hostile = !other->client || ( other->client->q1HostileUntil &&
 	                          other->client->q1HostileUntil >= level.time );
 	vec3_t eye, target, dir, forward;
-	trace_t tr;
 	VectorCopy( ent->r.currentOrigin, eye );
 	VectorCopy( other->r.currentOrigin, target );
 	eye[2] += 25;
@@ -350,16 +367,7 @@ static qboolean Behavior_Q1Visible( gentity_t *ent, gentity_t *other )
 		AngleVectors( ent->r.currentAngles, forward, NULL, NULL );
 		if ( DotProduct( forward, dir ) <= ( nearsighted ? 0.866f : 0.3f ) ) return qfalse;
 	}
-	// From air, trace liquid brushes too, even when both eyes are dry.
-	// Underwater the same mask would start solid inside the liquid.
-	int mask = MASK_SOLID;
-	if ( trap_PointContents( eye, ent->s.number ) & MASK_WATER ) {
-		if ( !( trap_PointContents( target, other->s.number ) & MASK_WATER ) ) return qfalse;
-	} else {
-		mask |= MASK_WATER;
-	}
-	trap_Trace( &tr, eye, NULL, NULL, target, ent->s.number, mask );
-	return !tr.startsolid && tr.fraction == 1;
+	return Q1_LineOfSight( ent, eye, target, NULL );
 }
 
 static void Behavior_Q1Wake( gentity_t *ent, gentity_t *player )
@@ -648,6 +656,8 @@ static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newSta
 	bs->state        = newState;
 	bs->stateEntered = level.time;
 }
+
+#include "g_q1_attack.inc"
 
 /*
 =================
@@ -1130,6 +1140,13 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 	G_RunScriptDispatcher( self );
 
 	Behavior_UnbindCharacter( self->s.number );
+	if ( self->flags & FL_Q1MONSTER ) {
+		self->s.constantLight = 0;
+		self->s.time2 = 0;
+		self->s.pos.trType = TR_STATIONARY;
+		VectorCopy( self->r.currentOrigin, self->s.pos.trBase );
+		VectorClear( self->s.pos.trDelta );
+	}
 	self->aiThink    = qfalse;
 	self->takedamage = qfalse;
 	Behavior_StopNav( self );
@@ -1193,6 +1210,8 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 		 * (nav) while the legs hold the stationary ATTACK cycle — a frozen-feet slide.
 		 * In melee range nav is stopped (navFollower clear) → the ATTACK swing plays. */
 		code = ent->navFollower ? MANIM_RUN : MANIM_ATTACK;
+		if ( !ent->navFollower && (ent->flags & FL_Q1MONSTER) && !bs->scripted && Q1_Combat( ent )->authored )
+			code = MANIM_STAND;
 		break;
 	default:
 		code = MANIM_STAND;
@@ -1220,9 +1239,10 @@ void G_RunBehavior( gentity_t *ent )
 		return;
 	}
 
+	qboolean decided = qfalse;
 	const qboolean walker = ( ent->flags & FL_Q1MONSTER ) && !( ent->flags & FL_Q1_FIXED ) &&
 	                         !bs->scripted && ent->navMovement == NAVMOVE_GROUND;
-	if ( walker && ent->navFollower ) Q1_PlayStep( ent );
+	if ( walker && ( ent->navFollower || bs->q1Attack ) ) Q1_PlayStep( ent );
 
 	/* ── DECIDE (throttled) ─────────────────────────────────────────────── */
 	/* Scripted monsters run their dispatcher every frame. Autonomous Q1
@@ -1235,9 +1255,22 @@ void G_RunBehavior( gentity_t *ent )
 		if ( q1 && bs->enemy != ENTITYNUM_NONE &&
 		     !Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ) {
 			bs->enemy = ENTITYNUM_NONE;
+			if ( bs->q1Attack ) {
+				bs->q1Attack = 0;
+				ent->s.constantLight = 0;
+				ent->s.time2 = 0;
+				if ( ent->s.pos.trType == TR_LINEAR_STOP ) G_SetOrigin( ent, ent->r.currentOrigin );
+			}
 			if ( ent->navFollower ) Behavior_StopNav( ent );
 			Behavior_Transition( ent, bs, BSTATE_IDLE, "target no longer hostile" );
 			bs->nextThink = level.time;
+		}
+		if ( walker && ent->s.pos.trType == TR_GRAVITY ) {
+			Q1_FlyLeap( ent );
+			if ( !bs->q1Attack ) {
+				G_RunThink( ent );
+				return;
+			}
 		}
 		if ( level.time >= bs->nextThink ) {
 			if ( q1 ) {
@@ -1248,7 +1281,15 @@ void G_RunBehavior( gentity_t *ent )
 			} else {
 				bs->nextThink = level.time + Behavior_ThinkInterval( bs );
 			}
+			if ( walker && Q1_AttackFrame( ent, Behavior_EnemyEnt( bs ) ) ) {
+				G_RunThink( ent );
+				return;
+			}
 			Behavior_Decide( ent, bs );
+			decided = qtrue;
+		} else if ( walker && bs->q1Attack ) {
+			G_RunThink( ent );
+			return;
 		}
 	}
 
@@ -1280,12 +1321,16 @@ void G_RunBehavior( gentity_t *ent )
 		 * it is in reach. The ranged branch is additive — a melee monster (attackMode 0)
 		 * takes the exact unchanged range-gated melee path. */
 		Behavior_FaceEnemy( ent, enemy );
-		if ( ( ent->flags & FL_Q1MONSTER ) && !bs->scripted &&
-		     level.time < bs->bbInt[BB_Q1_ATTACK_READY] ) {
-			G_RunThink( ent );
-			return;
-		}
-		if ( ent->attackMode == ATTACK_RANGED ) {
+		if ( ( ent->flags & FL_Q1MONSTER ) && !bs->scripted ) {
+			// Authored attacks already dispatched their event above. Legacy
+			// actions must also roll only once per AI tick, never per server frame.
+			if ( decided && !Q1_Combat( ent )->authored &&
+			     level.time - bs->bbInt[BB_LAST_ATTACK] >= Behavior_AttackInterval( bs ) ) {
+				int attack = Q1_CheckAttack( ent, enemy );
+				if ( attack == Q1_NATIVE_MELEE ) Behavior_MeleeAttack( ent, bs, enemy );
+				if ( attack == Q1_NATIVE_MISSILE ) Behavior_RangedAttack( ent, bs, enemy );
+			}
+		} else if ( ent->attackMode == ATTACK_RANGED ) {
 			Behavior_RangedAttack( ent, bs, enemy );
 		} else if ( Distance( ent->r.currentOrigin, enemy->r.currentOrigin ) <= BEHAVIOR_BATTLE_RANGE ) {
 			Behavior_MeleeAttack( ent, bs, enemy );

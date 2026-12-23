@@ -121,7 +121,7 @@ qboolean ShotgunPellet( vec3_t start, vec3_t end, gentity_t *ent, int mod ) {
 // is safe to shrink the corpse box, re-arm FL_NO_KNOCKBACK, and perform any gib
 // that was scheduled (the body stayed solid through the blast and accrued the
 // full knockback). `attacker` is the shooter, used as the gib event's killer.
-static void G_ResolveShotgunDeferredDeaths( gentity_t *attacker ) {
+void G_ResolveShotgunDeferredDeaths( gentity_t *attacker ) {
 	int        i;
 	gentity_t *ent;
 

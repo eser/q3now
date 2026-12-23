@@ -1040,6 +1040,7 @@ void Attack_Gauntlet_Lunge( gentity_t *ent );
 qboolean CheckGauntletAttack( gentity_t *ent );
 void Attack_Machinegun_Primary( gentity_t *ent );
 void Attack_Machinegun_Burst( gentity_t *ent );
+void G_ResolveShotgunDeferredDeaths( gentity_t *attacker );
 void Attack_Shotgun_Primary( gentity_t *ent );
 void Attack_Shotgun_DoubleBlast( gentity_t *ent );
 void Attack_GrenadeLauncher_Primary( gentity_t *ent );
