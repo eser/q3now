@@ -130,6 +130,13 @@ def main():
                     if expected == 23:
                         assert "PASS monster lifecycle and ambush" in log, log[-1600:]
                     print(f"PASS {name} skill {skill} campaign {campaign} monsters {expected}")
+                # Let the background Recast bake finish before comparing filters.
+                probe = args + ["+map", name, "+wait", "340", "+monsterprobe", "stress", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=90, check=True)
+                for label in ("walker routes", "monster steps", "monster stairs", "monster stress"):
+                    assert f"PASS {label}" in result.stdout, result.stdout[-2400:]
+                print(next(line for line in result.stdout.splitlines() if "MEASURE agents" in line))
             mode = {"e1m1": "chains", "e1m7": "timed"}.get(name, "doors")
             result = subprocess.run(args + ["+map", name, "+wait", "20", "+doorprobe", mode, "+quit"],
                                     cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
