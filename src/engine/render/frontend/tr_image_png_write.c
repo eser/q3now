@@ -181,9 +181,10 @@ static qboolean R_EncodePNG_bottomup_internal( const byte *rgb_bottomup, int wid
 		ri.Cvar_VariableStringBuffer( "r_fullscreen", fullscreen, sizeof( fullscreen ) );
 	}
 #define ADD_TEXT( key_, value_ ) do { \
-		if ( ( value_ ) && ( value_ )[0] ) { \
+		const char *textValue = ( value_ ); \
+		if ( textValue && textValue[0] ) { \
 			textEntries[textEntryCount].key = ( key_ ); \
-			textEntries[textEntryCount++].value = ( value_ ); \
+			textEntries[textEntryCount++].value = textValue; \
 		} \
 	} while ( 0 )
 	if ( rendererBackend && rendererBackend[0] ) {

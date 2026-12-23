@@ -279,7 +279,8 @@ static qboolean LoadDispatch( const ralOpenGlCore_t *core,
 		worldDispatch_t *gl ) {
 #define LOAD_GL( member, symbol, type ) do { \
 	ralOpenGlProc_t proc = RalOpenGl_CoreResolve( core, symbol ); \
-	if ( !proc ) return qfalse; gl->member = (type)proc; \
+	if ( !proc ) return qfalse; \
+	gl->member = (type)proc; \
 } while ( 0 )
 	memset( gl, 0, sizeof( *gl ) );
 	LOAD_GL( CreateBuffers, "glCreateBuffers", createBuffersFn );

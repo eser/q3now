@@ -161,7 +161,7 @@ static qboolean AtmosphereSkyValid( const atmosphereSkyEnvironment_t *value )
 		value->distantSceneLodBias };
 	if ( value->schemaVersion == 0u ) return qtrue;
 	return value->schemaVersion == WIRED_SKY_ENVIRONMENT_SCHEMA_VERSION &&
-		value->mode >= ATMOSPHERE_SKY_NONE && value->mode <= ATMOSPHERE_SKY_HYBRID &&
+		value->mode <= ATMOSPHERE_SKY_HYBRID &&
 		( value->flags & ~knownFlags ) == 0u && value->reserved0 == 0u &&
 		value->sourceRevision > 0u && AtmosphereFloatArrayFinite( scalars,
 			ARRAY_LEN( scalars ) ) && AtmosphereNonnegativeArray( value->sunRadiance, 3u ) &&

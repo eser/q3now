@@ -210,7 +210,8 @@ qboolean Ral_IrradianceProbeResolve(const ralIrradianceProbeVolume_t*v,const ral
 		uint32_t index=x+v->dimensions[0]*(y+v->dimensions[1]*z),w=RAL_LIGHT_Q16_ONE,axis;
 		if(validity&&!validity[index])continue;
 		for(axis=0u;axis<3u;axis++){uint32_t axisWeight=(corner&(1u<<axis))?f[axis]:RAL_LIGHT_Q16_ONE-f[axis];w=(uint32_t)(((uint64_t)w*axisWeight)/RAL_LIGHT_Q16_ONE);}
-		if(!w)continue;r.probeIndices[count]=index;r.weightsQ16[count]=w;total+=w;count++;
+		if(!w)continue;
+		r.probeIndices[count]=index;r.weightsQ16[count]=w;total+=w;count++;
 	}
 	if(!count||!total){r.usedFallback=qtrue;r.ready=qtrue;*out=r;return qtrue;}
 	{

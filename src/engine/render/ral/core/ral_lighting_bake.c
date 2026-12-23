@@ -97,10 +97,12 @@ qboolean Ral_LightingBakeRun(const ralLightingBakeRequest_t*q,
 	directionHash=U64(U32(FO,RAL_LIGHTING_BAKE_RECEIPT_SCHEMA_VERSION),q->staticIndirectKey);
 	for(i=0;i<q->patchCount;i++){directionHash=U64(directionHash,q->patches[i].patchId);directionHash=V3(directionHash,dominantDirection[i]);}
 	r.radianceHash=hash?hash:1u;r.directionHash=directionHash?directionHash:1u;r.ready=qtrue;
-	if(!Ral_LightingBakeReceiptValid(&r))return qfalse;*out=r;return qtrue;}
+	if(!Ral_LightingBakeReceiptValid(&r))return qfalse;
+	*out=r;return qtrue;}
 
 static uint64_t Sqrt64(uint64_t value){uint64_t result=0u,bit=UINT64_C(1)<<62;
-	while(bit>value)bit>>=2u;while(bit){if(value>=result+bit){value-=result+bit;result=(result>>1u)+bit;}else result>>=1u;bit>>=2u;}return result;}
+	while(bit>value)bit>>=2u;
+	while(bit){if(value>=result+bit){value-=result+bit;result=(result>>1u)+bit;}else result>>=1u;bit>>=2u;}return result;}
 static uint64_t Abs64(int64_t value){return value<0?(uint64_t)(-value):(uint64_t)value;}
 static int64_t Cross(int32_t a0,int32_t a1,int32_t b0,int32_t b1){return(int64_t)a0*b1-(int64_t)a1*b0;}
 static qboolean Delta(int32_t a,int32_t b,int32_t*out){int64_t d=(int64_t)a-b;if(d<INT32_MIN||d>INT32_MAX)return qfalse;*out=(int32_t)d;return qtrue;}
@@ -117,10 +119,12 @@ static qboolean TrianglePatch(const ralLightingPatchTriangle_t*t,ralLightingBake
 		||!Delta(t->vertices[2].y,t->vertices[0].y,&by)||!Delta(t->vertices[2].z,t->vertices[0].z,&bz))return qfalse;
 	cross[0]=Cross(ay,az,by,bz);cross[1]=Cross(az,ax,bz,bx);cross[2]=Cross(ax,ay,bx,by);
 	maximum=Abs64(cross[0]);if(Abs64(cross[1])>maximum)maximum=Abs64(cross[1]);if(Abs64(cross[2])>maximum)maximum=Abs64(cross[2]);
-	if(!maximum)return qfalse;while((maximum>>shift)>UINT32_C(1073741823))shift++;
+	if(!maximum)return qfalse;
+	while((maximum>>shift)>UINT32_C(1073741823))shift++;
 	for(c=0;c<3;c++)scaled[c]=cross[c]>>shift;
 	length=Sqrt64((uint64_t)(scaled[0]*scaled[0])+(uint64_t)(scaled[1]*scaled[1])+(uint64_t)(scaled[2]*scaled[2]));
-	if(!length||length>(UINT64_MAX>>shift))return qfalse;originalLength=length<<shift;
+	if(!length||length>(UINT64_MAX>>shift))return qfalse;
+	originalLength=length<<shift;
 	if(originalLength/(2u*RAL_LIGHT_Q16_ONE)>INT32_MAX)return qfalse;
 	memset(out,0,sizeof(*out));h=U64(U64(U64(U64(U32(FO,RAL_LIGHTING_PATCH_SCHEMA_VERSION),
 		t->surfaceId),t->triangleId),t->sourceGeneration),t->provenanceHash);
@@ -135,18 +139,23 @@ static qboolean TrianglePatch(const ralLightingPatchTriangle_t*t,ralLightingBake
 	memcpy(out->diffuseReflectanceQ16,t->diffuseReflectanceQ16,sizeof(out->diffuseReflectanceQ16));
 	memcpy(out->emissionRadianceQ16,t->emissionRadianceQ16,sizeof(out->emissionRadianceQ16));return out->areaQ16>0;}
 static qboolean DirtyRegion(const ralLightingPatchGraphRequest_t*q,uint64_t region){uint32_t i;if(!q->dirtyRegionCount)return qtrue;
-	for(i=0;i<q->dirtyRegionCount;i++)if(q->dirtyRegionIds[i]==region)return qtrue;return qfalse;}
+	for(i=0;i<q->dirtyRegionCount;i++)if(q->dirtyRegionIds[i]==region)return qtrue;
+	return qfalse;}
 static uint32_t FormFactor(const ralLightingBakePatch_t*receiver,const ralLightingBakePatch_t*emitter,uint32_t visibility){
 	int64_t dx=(int64_t)emitter->centroid.x-receiver->centroid.x,dy=(int64_t)emitter->centroid.y-receiver->centroid.y,dz=(int64_t)emitter->centroid.z-receiver->centroid.z;
 	uint64_t distanceSquared=(uint64_t)(dx*dx)+(uint64_t)(dy*dy)+(uint64_t)(dz*dz),distance,denominator;int64_t dotR,dotE,value;
-	if(!distanceSquared)return 0u;distance=Sqrt64(distanceSquared);if(!distance)return 0u;
+	if(!distanceSquared)return 0u;
+	distance=Sqrt64(distanceSquared);if(!distance)return 0u;
 	dotR=((int64_t)receiver->normal.x*dx+(int64_t)receiver->normal.y*dy+(int64_t)receiver->normal.z*dz)/(int64_t)distance;
 	dotE=-((int64_t)emitter->normal.x*dx+(int64_t)emitter->normal.y*dy+(int64_t)emitter->normal.z*dz)/(int64_t)distance;
-	if(dotR<=0||dotE<=0)return 0u;value=dotR*dotE/RAL_LIGHT_Q16_ONE;value=value*visibility/RAL_LIGHT_Q16_ONE;
+	if(dotR<=0||dotE<=0)return 0u;
+	value=dotR*dotE/RAL_LIGHT_Q16_ONE;value=value*visibility/RAL_LIGHT_Q16_ONE;
 	value=value*emitter->areaQ16/RAL_LIGHT_Q16_ONE;
 	denominator=(distanceSquared/((uint64_t)RAL_LIGHT_Q16_ONE*RAL_LIGHT_Q16_ONE))*UINT64_C(205887);
-	if(!denominator||value<=0)return 0u;value=(value*RAL_LIGHT_Q16_ONE)/(int64_t)denominator;
-	if(value>RAL_LIGHT_Q16_ONE)value=RAL_LIGHT_Q16_ONE;return(uint32_t)value;}
+	if(!denominator||value<=0)return 0u;
+	value=(value*RAL_LIGHT_Q16_ONE)/(int64_t)denominator;
+	if(value>RAL_LIGHT_Q16_ONE)value=RAL_LIGHT_Q16_ONE;
+	return(uint32_t)value;}
 qboolean Ral_LightingPatchGraphReceiptValid(const ralLightingPatchGraphReceipt_t*r){return r
 	&&r->schemaVersion==RAL_LIGHTING_PATCH_GRAPH_RECEIPT_SCHEMA_VERSION&&r->graphGeneration&&r->geometryHash
 	&&r->materialHash&&r->emissiveHash&&r->graphHash&&r->patchCount&&r->patchCount<=RAL_LIGHTING_BAKE_MAX_PATCHES
@@ -175,4 +184,5 @@ qboolean Ral_LightingPatchGraphBuild(const ralLightingPatchGraphRequest_t*q,ralL
 	r.geometryHash=gh?gh:1u;r.materialHash=mh?mh:1u;r.emissiveHash=eh?eh:1u;r.patchCount=q->triangleCount;r.linkCount=count;
 	graph=U64(U64(U64(graph,r.geometryHash),r.materialHash),r.emissiveHash);
 	for(i=0;i<count;i++){graph=U32(graph,links[i].receiverPatch);graph=U32(graph,links[i].emitterPatch);graph=U32(graph,links[i].formFactorQ16);}r.graphHash=graph?graph:1u;r.ready=qtrue;
-	if(!Ral_LightingPatchGraphReceiptValid(&r))return qfalse;*out=r;return qtrue;}
+	if(!Ral_LightingPatchGraphReceiptValid(&r))return qfalse;
+	*out=r;return qtrue;}

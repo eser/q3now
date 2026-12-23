@@ -217,15 +217,18 @@ static qboolean Add( int32_t a,int32_t b,int32_t*out ) {
 }
 static qboolean Mul( int32_t a,int32_t b,int32_t*out ) {
 	int64_t v=((int64_t)a*b)/RAL_MATERIAL_PROXY_Q16_ONE;
-	if(v<INT32_MIN||v>INT32_MAX)return qfalse;*out=(int32_t)v;return qtrue;
+	if(v<INT32_MIN||v>INT32_MAX)return qfalse;
+	*out=(int32_t)v;return qtrue;
 }
 static qboolean Lerp( int32_t a,int32_t b,int32_t t,int32_t*out ) {
 	int64_t v=(int64_t)a+((int64_t)b-a)*t/RAL_MATERIAL_PROXY_Q16_ONE;
-	if(v<INT32_MIN||v>INT32_MAX)return qfalse;*out=(int32_t)v;return qtrue;
+	if(v<INT32_MIN||v>INT32_MAX)return qfalse;
+	*out=(int32_t)v;return qtrue;
 }
 static qboolean FloatQ16( float f,int32_t*out ) {
 	double v=(double)f*RAL_MATERIAL_PROXY_Q16_ONE;
-	if(v<INT32_MIN||v>INT32_MAX)return qfalse;*out=(int32_t)v;return qtrue;
+	if(v<INT32_MIN||v>INT32_MAX)return qfalse;
+	*out=(int32_t)v;return qtrue;
 }
 
 static qboolean BaseValues( const ralMaterialReceipt_t*m,int32_t*v ) {
@@ -416,7 +419,8 @@ qboolean Ral_MaterialProxyEvaluate( const ralMaterialReceipt_t *material,
 		case RAL_MATERIAL_PROXY_ADD:if(!Add(*value,p->aQ16,value))return qfalse;break;
 		case RAL_MATERIAL_PROXY_MULTIPLY:if(!Mul(*value,p->aQ16,value))return qfalse;break;
 		case RAL_MATERIAL_PROXY_LINEAR:
-			if(!Lerp(p->aQ16,p->bQ16,inputs->scalarQ16,value))return qfalse;break;
+			if(!Lerp(p->aQ16,p->bQ16,inputs->scalarQ16,value))return qfalse;
+			break;
 		case RAL_MATERIAL_PROXY_SINE:{
 			uint64_t rate=p->cQ16<0?(uint64_t)(-(int64_t)p->cQ16):(uint64_t)p->cQ16;
 			uint64_t cycles;uint32_t index;

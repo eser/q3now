@@ -25,8 +25,6 @@
 #include "be_interface.h"
 #include "be_aas_def.h"
 
-#define MASK_SOLID		CONTENTS_PLAYERCLIP
-
 // ET_* values now come canonically from wired/protocol.h via q_shared.h.
 
 //===========================================================================

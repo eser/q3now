@@ -1624,7 +1624,9 @@ void CG_AddPlayerWeapon( refEntity_t *parent, playerState_t *ps, centity_t *cent
 
 	VectorMA(gun.origin, lerped.origin[2], parent->axis[2], gun.origin);
 
-	MatrixMultiply(lerped.axis, ((refEntity_t *)parent)->axis, gun.axis);
+	vec3_t parentAxis[3];
+	memcpy( parentAxis, parent->axis, sizeof( parentAxis ) );
+	MatrixMultiply( lerped.axis, parentAxis, gun.axis );
 	gun.backlerp = parent->backlerp;
 
 	CG_AddWeaponWithPowerups( cent, &gun, cent->currentState.powerups, REF_ENTITY_MOTION_ROLE_VIEW_WEAPON );

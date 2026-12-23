@@ -690,8 +690,8 @@ static qboolean ParseFile( renderMaterialScriptCatalog_t *catalog,
 					stage->animationFrameCount++;
 				}
 				if ( !stage->animationFrameCount ) return qfalse;
-				(void)snprintf( stage->imageName, sizeof( stage->imageName ), "%s",
-					entry.animationFrameNames[stage->animationFrameOffset] );
+				memcpy( stage->imageName, entry.animationFrameNames[stage->animationFrameOffset],
+					sizeof( stage->imageName ) );
 				if ( !entry.imageName[0] ) {
 					(void)snprintf( entry.imageName, sizeof( entry.imageName ),
 						"%s", stage->imageName );

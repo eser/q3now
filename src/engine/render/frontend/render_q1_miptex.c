@@ -203,7 +203,10 @@ qboolean RenderQ1Miptex_MaterialImage( const mapFile_t *map, const char *materia
 		if ( offset == UINT32_MAX || (uint64_t)offset + Q1_MIPTEX_NAME > (uint64_t)map->embeddedTexturesLength ) continue;
 		memcpy( name, lump + offset, Q1_MIPTEX_NAME ); name[Q1_MIPTEX_NAME] = '\0';
 		if ( strcasecmp( name, materialName ) ) continue;
-		(void)snprintf( outImage, MAX_QPATH, "%s%c%s", map->name, RENDER_Q1_MIPTEX_REFERENCE_SEPARATOR, name );
+		const size_t mapLength = strlen( map->name );
+		memcpy( outImage, map->name, mapLength );
+		outImage[mapLength] = RENDER_Q1_MIPTEX_REFERENCE_SEPARATOR;
+		memcpy( outImage + mapLength + 1u, name, strlen( name ) + 1u );
 		return qtrue;
 	}
 	return qfalse;

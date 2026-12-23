@@ -60,7 +60,8 @@ static uint64_t HashLight( uint64_t h,const ralLightDescription_t*l ) {
 	uint32_t i;h=HashU64(h,l->lightId);h=HashU64(h,l->sourceGeneration);h=HashU64(h,l->provenanceHash);
 	h=HashU32(h,(uint32_t)l->kind);h=HashU32(h,(uint32_t)l->mobility);h=HashVec(h,l->position);
 	h=HashVec(h,l->direction);h=HashVec(h,l->boundsMin);h=HashVec(h,l->boundsMax);
-	for(i=0u;i<3u;i++)h=HashU32(h,(uint32_t)l->radianceQ16[i]);h=HashU32(h,(uint32_t)l->rangeQ16);
+	for(i=0u;i<3u;i++)h=HashU32(h,(uint32_t)l->radianceQ16[i]);
+	h=HashU32(h,(uint32_t)l->rangeQ16);
 	h=HashU32(h,(uint32_t)l->innerConeCosQ16);h=HashU32(h,(uint32_t)l->outerConeCosQ16);
 	h=HashU32(h,l->shadowPriority);return HashU32(h,l->flags);
 }
@@ -135,7 +136,8 @@ qboolean Ral_EmissiveProxyBuild( const ralEmissiveSurface_t *s,
 	else if(!p->remainingGlobalBudget)r.reason=RAL_EMISSIVE_PROXY_REJECT_GLOBAL_BUDGET;
 	if(r.reason){r.proxySetHash=HashNonZero(HashU32(HashU64(hash,s->surfaceId),(uint32_t)r.reason));*out=r;return qtrue;}
 	count=s->requestedProxyCount?s->requestedProxyCount:1u;if(count>p->maxPerSurface)count=p->maxPerSurface;
-	if(count>p->remainingGlobalBudget)count=p->remainingGlobalBudget;if(capacity<count||!outLights)return qfalse;
+	if(count>p->remainingGlobalBudget)count=p->remainingGlobalBudget;
+	if(capacity<count||!outLights)return qfalse;
 	axis=LongestAxis(s->boundsMin,s->boundsMax);lo=AxisValue(s->boundsMin,axis);hi=AxisValue(s->boundsMax,axis);span=hi-lo;
 	memset(temp,0,sizeof(temp));
 	for(i=0u;i<count;i++){
@@ -156,7 +158,8 @@ qboolean Ral_EmissiveProxyBuild( const ralEmissiveSurface_t *s,
 		if(s->contributesToBake)l->flags|=RAL_LIGHT_CONTRIBUTE_BAKE;
 		if(s->injectsAtmosphere)l->flags|=RAL_LIGHT_INJECT_ATMOSPHERE;
 		if(s->shadowPriority)l->flags|=RAL_LIGHT_CAST_SHADOW;
-		if(!Ral_LightDescriptionValid(l))return qfalse;hash=HashLight(hash,l);
+		if(!Ral_LightDescriptionValid(l))return qfalse;
+		hash=HashLight(hash,l);
 	}
 	memcpy(outLights,temp,count*sizeof(temp[0]));r.reason=RAL_EMISSIVE_PROXY_ACCEPTED;
 	r.proxyCount=count;r.consumedGlobalBudget=count;r.proxySetHash=HashNonZero(hash);*out=r;return qtrue;
@@ -234,7 +237,8 @@ uint32_t Ral_LightingCacheDirtyMask(const ralLightingCacheKey_t*a,const ralLight
 	uint32_t mask=0u;if(!Ral_LightingCacheKeyValid(a)||!Ral_LightingCacheKeyValid(b))return RAL_LIGHTING_DIRTY_ALL;
 	if(a->staticIndirectKey!=b->staticIndirectKey)mask|=RAL_LIGHTING_DIRTY_STATIC_INDIRECT;
 	if(a->stationaryShadowKey!=b->stationaryShadowKey)mask|=RAL_LIGHTING_DIRTY_STATIONARY_SHADOW;
-	if(a->probeVolumeKey!=b->probeVolumeKey)mask|=RAL_LIGHTING_DIRTY_PROBE_VOLUME;return mask;
+	if(a->probeVolumeKey!=b->probeVolumeKey)mask|=RAL_LIGHTING_DIRTY_PROBE_VOLUME;
+	return mask;
 }
 
 static qboolean LightExact(const ralLightDescription_t*a,const ralLightDescription_t*b){
@@ -244,9 +248,12 @@ static void UnionBounds(const ralLightDescription_t*a,const ralLightDescription_
 		ralLightVec3Q16_t*mn,ralLightVec3Q16_t*mx){
 	const ralLightDescription_t*first=a?a:b;*mn=first->boundsMin;*mx=first->boundsMax;
 	if(!a||!b)return;
-	if(b->boundsMin.x<mn->x)mn->x=b->boundsMin.x;if(b->boundsMin.y<mn->y)mn->y=b->boundsMin.y;
-	if(b->boundsMin.z<mn->z)mn->z=b->boundsMin.z;if(b->boundsMax.x>mx->x)mx->x=b->boundsMax.x;
-	if(b->boundsMax.y>mx->y)mx->y=b->boundsMax.y;if(b->boundsMax.z>mx->z)mx->z=b->boundsMax.z;
+	if(b->boundsMin.x<mn->x)mn->x=b->boundsMin.x;
+	if(b->boundsMin.y<mn->y)mn->y=b->boundsMin.y;
+	if(b->boundsMin.z<mn->z)mn->z=b->boundsMin.z;
+	if(b->boundsMax.x>mx->x)mx->x=b->boundsMax.x;
+	if(b->boundsMax.y>mx->y)mx->y=b->boundsMax.y;
+	if(b->boundsMax.z>mx->z)mx->z=b->boundsMax.z;
 }
 qboolean Ral_LightUpdatePlanBuild(const ralLightDescription_t*a,const ralLightDescription_t*b,
 		ralLightUpdatePlan_t*out){

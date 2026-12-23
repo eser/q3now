@@ -346,9 +346,11 @@ static qboolean LowerStage( proxyBuilder_t *builder,
 		(void)snprintf( name, sizeof( name ), "stage%u.tc%u", stageIndex, i );
 		switch ( tcMod->type ) {
 		case RAL_MATERIAL_TCMOD_SCALE:
-			if ( !StaticField( builder, name, lanes, 2u ) ) return qfalse; break;
+			if ( !StaticField( builder, name, lanes, 2u ) ) return qfalse;
+			break;
 		case RAL_MATERIAL_TCMOD_SCROLL:
-			if ( !ScrollField( builder, name, tcMod->parameters ) ) return qfalse; break;
+			if ( !ScrollField( builder, name, tcMod->parameters ) ) return qfalse;
+			break;
 		case RAL_MATERIAL_TCMOD_ROTATE:
 			if ( !RotateField( builder, name, tcMod->parameters[0] ) ) return qfalse;
 			break;
@@ -374,7 +376,8 @@ static qboolean LowerStage( proxyBuilder_t *builder,
 				stageIndex, i );
 			lanes[0] = tcMod->parameters[4]; lanes[1] = tcMod->parameters[5];
 			lanes[2] = lanes[3] = 0.0f;
-			if ( !StaticField( builder, name, lanes, 2u ) ) return qfalse; break;
+			if ( !StaticField( builder, name, lanes, 2u ) ) return qfalse;
+			break;
 		default: return qfalse;
 		}
 	}

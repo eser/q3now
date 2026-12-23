@@ -215,7 +215,8 @@ static qboolean BuildReceipt( const ralLightingArtifactDefinition_t *d,
 		offset += payloads[i].byteLength;
 	}
 	r.byteLength = length; r.ready = qtrue; r.manifestHash = ManifestHash( &r );
-	if ( !Ral_LightingArtifactReceiptValid( &r ) ) return qfalse; *out = r; return qtrue;
+	if ( !Ral_LightingArtifactReceiptValid( &r ) ) return qfalse;
+	*out = r; return qtrue;
 }
 
 qboolean Ral_LightingArtifactWrite( const ralLightingArtifactDefinition_t *d,

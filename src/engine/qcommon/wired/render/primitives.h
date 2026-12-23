@@ -34,116 +34,60 @@ typedef int particleClassHandle_t;
 
 // ── primitive flags (shared across all primitive descriptors) ────────
 
-#define PRIM_FLAG_CAMERA_FACING            \
-	0x0001 // billboard around view axes;  \
-		   //   for ribbons: ribbon plane  \
-		   //   recomputed per frame to    \
-		   //   face the camera (default   \
-		   //   when neither this nor      \
-		   //   PRIM_FLAG_VIEW_UP_PLANE is \
-		   //   set, ribbons behave as     \
-		   //   camera-facing).
-#define PRIM_FLAG_ADDITIVE                                                \
-	0x0002							   // additive blend (else alpha).    \
-									   // For particle classes (phase 5   \
-									   // and later), blend mode is       \
-									   // derived from the class          \
-									   // shader's stages[0] stateBits    \
-									   // host-side at registration;      \
-									   // this flag becomes informational \
-									   // for particle. Ribbon, sprite,   \
-									   // and beam still consume it.
+
+// billboard around view axes; for ribbons: ribbon plane recomputed per frame
+// to face the camera (default when neither this nor PRIM_FLAG_VIEW_UP_PLANE is
+// set, ribbons behave as camera-facing).
+#define PRIM_FLAG_CAMERA_FACING 0x0001
+
+// additive blend (else alpha). For particle classes (phase 5 and later), blend
+// mode is derived from the class shader's stages[0] stateBits host-side at
+// registration; this flag becomes informational for particle. Ribbon, sprite,
+// and beam still consume it.
+#define PRIM_FLAG_ADDITIVE 0x0002
 #define PRIM_FLAG_NO_DEPTH_TEST 0x0004 // draw on top
-#define PRIM_FLAG_VIEW_UP_PLANE            \
-	0x0008 // ribbon plane = ribbon axis × \
-		   //   world view-up. Stable      \
-		   //   orientation regardless of  \
-		   //   view (useful for some      \
-		   //   trail effects). Mutually   \
-		   //   exclusive with             \
-		   //   PRIM_FLAG_CAMERA_FACING    \
-		   //   (camera-facing wins if     \
-		   //   both are set).
-#define PRIM_FLAG_CUSTOM_NORMAL              \
-	0x0010 // Ribbon-only. When set on       \
-		   //   ribbonDesc_t.flags, each     \
-		   //   point's `normal` field is    \
-		   //   used directly as the         \
-		   //   extrude axis instead of      \
-		   //   the camera-facing or         \
-		   //   view-up-plane derivation.    \
-		   //   Caller MUST supply a         \
-		   //   unit-length vector per       \
-		   //   point — the vertex shader    \
-		   //   does not normalize. Wins     \
-		   //   over PRIM_FLAG_CAMERA_FACING \
-		   //   and PRIM_FLAG_VIEW_UP_PLANE  \
-		   //   when multiple are set.       \
-		   //   Per-point normals (rather    \
-		   //   than per-segment) make       \
-		   //   the ribbon "twist" along     \
-		   //   its path — required for      \
-		   //   path-aligned effects         \
-		   //   whose extrude axis           \
-		   //   evolves with gameplay        \
-		   //   geometry.
-#define PRIM_FLAG_TRANSIENT                 \
-	0x0020 // Beam-only (engine-managed).   \
-		   //   Set automatically by        \
-		   //   RE_AddBeamToScene when      \
-		   //   desc->duration <= 0; cgame  \
-		   //   should NOT set this flag    \
-		   //   manually — any caller-set   \
-		   //   value is overwritten by     \
-		   //   the engine based on the     \
-		   //   duration field.             \
-		   //                               \
-		   //   Hint to the vertex shader   \
-		   //   that the beam re-spawns     \
-		   //   each frame: the shader      \
-		   //   uses absolute frame time    \
-		   //   (frameParams.y) as the      \
-		   //   uvScroll reference instead  \
-		   //   of (frameParams.y -         \
-		   //   spawnTime). Per-frame       \
-		   //   re-submission keeps the     \
-		   //   scroll continuous because   \
-		   //   the reference doesn't       \
-		   //   reset; without this flag    \
-		   //   transient beams have age    \
-		   //   == 0 every frame and        \
-		   //   uvScroll is non-functional. \
-		   //                               \
-		   //   Persistent beams (duration  \
-		   //   > 0) leave the flag clear   \
-		   //   and the shader uses age =   \
-		   //   max(frameParams.y -         \
-		   //   spawnTime, 0), preserving   \
-		   //   phase-coherent scroll over  \
-		   //   the beam's lifetime.
-#define PRIM_FLAG_PARTICLE_MOTION_TRAIL       \
-	0x0040 // Particle-only. Stretch the       \
-		   //   billboard from its current       \
-		   //   position toward its recent       \
-		   //   ballistic history. This is a     \
-		   //   GPU vertex presentation flag:    \
-		   //   simulation stays one particle,   \
-		   //   with no CPU trail children or    \
-		   //   per-frame effect resubmission.   \
-		   //   Used for idTech-style motion     \
-		   //   trails on falling impact sparks.
-#define PRIM_FLAG_PARTICLE_SURFACE_ANCHORED    \
-	0x0080 // Particle-only. The emitter is     \
-		   //   intentionally anchored just in   \
-		   //   front of an impact surface. Keep  \
-		   //   depth testing, but do not apply   \
-		   //   soft-particle intersection fade: \
-		   //   that fade would punch a hole in   \
-		   //   impact smoke exactly where its    \
-		   //   underlying surface decal lives.   \
-		   //   This is not a draw-on-top flag;   \
-		   //   other geometry can still occlude  \
-		   //   the particle normally.
+
+// ribbon plane = ribbon axis × world view-up. Stable orientation regardless of
+// view (useful for some trail effects). Mutually exclusive with
+// PRIM_FLAG_CAMERA_FACING (camera-facing wins if both are set).
+#define PRIM_FLAG_VIEW_UP_PLANE 0x0008
+
+// Ribbon-only. When set on ribbonDesc_t.flags, each point's `normal` field is
+// used directly as the extrude axis instead of the camera-facing or view-up-
+// plane derivation. Caller MUST supply a unit-length vector per point — the
+// vertex shader does not normalize. Wins over PRIM_FLAG_CAMERA_FACING and
+// PRIM_FLAG_VIEW_UP_PLANE when multiple are set. Per-point normals (rather
+// than per-segment) make the ribbon "twist" along its path — required for
+// path-aligned effects whose extrude axis evolves with gameplay geometry.
+#define PRIM_FLAG_CUSTOM_NORMAL 0x0010
+
+// Beam-only (engine-managed). Set automatically by RE_AddBeamToScene when
+// desc->duration <= 0; cgame should NOT set this flag manually — any caller-
+// set value is overwritten by the engine based on the duration field.
+//
+// Hint to the vertex shader that the beam re-spawns each frame: the shader
+// uses absolute frame time (frameParams.y) as the uvScroll reference instead
+// of (frameParams.y - spawnTime). Per-frame re-submission keeps the scroll
+// continuous because the reference doesn't reset; without this flag transient
+// beams have age == 0 every frame and uvScroll is non-functional.
+//
+// Persistent beams (duration > 0) leave the flag clear and the shader uses age
+// = max(frameParams.y - spawnTime, 0), preserving phase-coherent scroll over
+// the beam's lifetime.
+#define PRIM_FLAG_TRANSIENT 0x0020
+
+// Particle-only. Stretch the billboard from its current position toward its
+// recent ballistic history. This is a GPU vertex presentation flag: simulation
+// stays one particle, with no CPU trail children or per-frame effect
+// resubmission. Used for idTech-style motion trails on falling impact sparks.
+#define PRIM_FLAG_PARTICLE_MOTION_TRAIL 0x0040
+
+// Particle-only. The emitter is intentionally anchored just in front of an
+// impact surface. Keep depth testing, but do not apply soft-particle
+// intersection fade: that fade would punch a hole in impact smoke exactly
+// where its underlying surface decal lives. This is not a draw-on-top flag;
+// other geometry can still occlude the particle normally.
+#define PRIM_FLAG_PARTICLE_SURFACE_ANCHORED 0x0080
 /* Particle-only. Build the sprite plane perpendicular to its current velocity
  * instead of viewLeft/viewUp. Radial bursts therefore form a coherent
  * expanding shell rather than a stack of camera-facing discs. Zero-velocity

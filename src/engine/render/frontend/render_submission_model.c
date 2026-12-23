@@ -319,7 +319,7 @@ static qboolean DecodeMd3( const void *fileBytes, uint32_t byteCount,
 		batch->firstIndex = indexBase;
 		batch->indexCount = (uint32_t)surface.numTriangles * 3u;
 		(void)snprintf( batch->surfaceName, sizeof( batch->surfaceName ), "%.*s",
-			(int)sizeof( surface.name ), surface.name );
+			(int)MIN( sizeof( surface.name ), sizeof( batch->surfaceName ) - 1u ), surface.name );
 		for ( char *cursor = batch->surfaceName; *cursor; ++cursor )
 			if ( *cursor >= 'A' && *cursor <= 'Z' ) *cursor += 'a' - 'A';
 		if ( surface.numShaders ) {
