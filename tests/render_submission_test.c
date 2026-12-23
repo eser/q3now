@@ -291,6 +291,26 @@ static int TestInlineSubmodelRegisters( void )
 	CHECK( trigger > 0 && trigger != door && !RenderSubmission_ModelSnapshot( &state, trigger, &snapshot ) );
 	RenderSubmission_ModelBounds( &state, trigger, mins, maxs );
 	CHECK( maxs[2] == 42 && !RenderSubmission_RegisterBspModel( &state, "*3" ) );
+	/* An alternate button texture is not a second vertex pose. */
+	{
+		renderModelBatch_t batch = { .material = 10, .brushFrames = { 10, 11 },
+			.brushFrameCount = 2, .brushAlternate = 12 };
+		refEntity_t entity = { .reType = RT_MODEL, .hModel = door, .frame = 1, .oldframe = 1 };
+		CHECK( RenderSubmission_BeginFrame( &state, 1 ) );
+		CHECK( RenderSubmission_AddEntity( &state, &entity, NULL ) );
+		renderEntityCommand_t cmd = state.entities[0];
+		CHECK( cmd.entity.frame == 0 && cmd.entity.oldframe == 0 && cmd.brushAlternate );
+		CHECK( RenderSubmission_EntityBatchMaterial( &state, &cmd, &batch ) == 12 );
+		cmd.brushAlternate = qfalse;
+		state.worldSnapshot.timeMs = 199;
+		CHECK( RenderSubmission_EntityBatchMaterial( &state, &cmd, &batch ) == 10 );
+		state.worldSnapshot.timeMs = 200;
+		CHECK( RenderSubmission_EntityBatchMaterial( &state, &cmd, &batch ) == 11 );
+		cmd.entity.customShader = 9;
+		CHECK( RenderSubmission_EntityBatchMaterial( &state, &cmd, &batch ) == 9 );
+		renderSubmissionReceipt_t receipt;
+		CHECK( RenderSubmission_EndFrame( &state, 1, &receipt ) );
+	}
 	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
 	return 0;
 }

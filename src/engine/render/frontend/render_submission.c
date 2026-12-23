@@ -2054,6 +2054,15 @@ qboolean RenderSubmission_AddEntitySkinned( renderSubmissionState_t *state,
 	command = &state->entities[state->entityCount - 1u];
 	memset( command, 0, sizeof( *command ) );
 	command->entity = *entity;
+	/* Brush frame is a texture selector, never an offset into the single pose. */
+	if ( entity->reType == RT_MODEL && ( entity->frame || entity->oldframe ) ) {
+		renderModelSnapshot_t model;
+		if ( RenderSubmission_ModelSnapshot( state, entity->hModel, &model )
+				&& model.format == RENDER_MODEL_INLINE_BSP ) {
+			command->brushAlternate = entity->frame != 0;
+			command->entity.frame = command->entity.oldframe = 0;
+		}
+	}
 	if ( characterSkin && entity->characterSkin ) {
 		uint32_t index;
 		for ( index = 0u; index < state->characterSkinCount; ++index )

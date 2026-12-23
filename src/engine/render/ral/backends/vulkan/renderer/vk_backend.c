@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 1999-2005 Id Software, Inc.
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 #include "vk_local.h"
+#include "../../../core/ral_brush_depth.h"
 #include "../../../../renderer/tr_temporal_iqm_motion.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.cmd
 #include "../../../../../qcommon/q_feats.h"
@@ -755,14 +756,13 @@ static void wired_update_entity_mvp( int entityNum ) {
 	if ( !model || model->type != MOD_BRUSH || model->name[0] != '*' )
 		return;
 
-	// Q1 lifts can stop exactly flush with a world floor. Give the inline
-	// brush priority in depth only, in both the base and lighting passes.
+	const float bias = wired_brush_depth_bias( backEnd.currentEntity->e.origin[2] );
 	// Scale distance from the far plane to avoid a large bias at long range.
 	for ( int i = 0; i < 16; i += 4 ) {
 #ifdef USE_REVERSED_DEPTH
-		vk_world.mvp[i+2] += vk_world.mvp[i+2] / 32768.0f;
+		vk_world.mvp[i+2] += vk_world.mvp[i+2] * bias;
 #else
-		vk_world.mvp[i+2] -= ( vk_world.mvp[i+3] - vk_world.mvp[i+2] ) / 32768.0f;
+		vk_world.mvp[i+2] -= ( vk_world.mvp[i+3] - vk_world.mvp[i+2] ) * bias;
 #endif
 	}
 }

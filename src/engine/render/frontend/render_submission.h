@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define RENDER_SUBMISSION_SCHEMA_VERSION 27u
+#define RENDER_SUBMISSION_SCHEMA_VERSION 28u
 
 typedef enum {
 	RENDER_ASSET_MODEL = 1,
@@ -313,7 +313,13 @@ typedef struct renderSubmissionState_s {
 	// EndFrame seals the retained native-free payload for backend consumption.
 	// It remains readable until the next BeginFrame or CancelFrame.
 	qboolean frameSealed;
+	/* Installed by clients supporting embedded BSP textures. */
+	void (*prepareBrush)( struct renderSubmissionState_s *, const mapFile_t *, int,
+		renderWorldVertex_t *, renderModelBatch_t * );
 } renderSubmissionState_t;
+
+qhandle_t wired_register_brush_geometry( renderSubmissionState_t *state, const char *name,
+	const mapFile_t *prop, uint32_t firstSurface, uint32_t surfaceCount );
 
 static inline int wired_profile_shadow( const renderSubmissionState_t *state )
 {

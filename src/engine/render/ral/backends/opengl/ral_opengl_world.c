@@ -976,11 +976,12 @@ static qboolean EntityBatchWritesMotion( const renderSubmissionState_t *frontend
 static const float wired_gl_vertex_srgb[4] = { 0, 0, 0, -1 };
 
 static void wired_gl_model_vertices( const renderModelSnapshot_t *model,
-		const renderEntityCommand_t *command, qboolean grid, effectVertex_t *vertices ) {
+		const renderEntityCommand_t *command, qboolean grid, const float *eye, effectVertex_t *vertices ) {
 	for ( uint32_t i = 0u; i < model->vertexCount; ++i ) {
 		float local[3], localNormal[3];
 		wired_model_lerp( model, command->entity.frame, command->entity.oldframe, command->entity.backlerp, i, local, localNormal );
 		EntityTransform( &command->entity, local, vertices[i].position );
+		wired_brush_depth( model, eye, command->entity.origin[2], vertices[i].position );
 		EntityTransformNormal( &command->entity, localNormal, vertices[i].normal );
 		vertices[i].lightmapCoord[0] = vertices[i].lightmapCoord[1] = 0.0f;
 		memcpy( vertices[i].texCoord, model->texCoords + (size_t)i * 2u,
@@ -1065,7 +1066,7 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 			if ( !overflow ) return qfalse;
 			vertices = overflow;
 		}
-		wired_gl_model_vertices( &model, command, grid, vertices );
+		wired_gl_model_vertices( &model, command, grid, uniforms->viewOriginDrawSpace, vertices );
 	}
 	if ( !TransientCreate( gl, vertices, model.vertexCount, model.indices,
 		model.indexCount, gl->entities ) ) goto cleanup;

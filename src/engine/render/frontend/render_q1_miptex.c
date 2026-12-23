@@ -155,12 +155,17 @@ qboolean RenderQ1Miptex_Find( const byte *bsp, size_t bspLength, const char *mem
 		&& FindInLump( lump, lumpLength, member, outPixels, outWidth, outHeight );
 }
 
+qboolean wired_q1_pixels( const mapFile_t *map, const char *member,
+		const byte **pixels, uint32_t *width, uint32_t *height ) {
+	return map && map->embeddedTexturesLength > 0
+		&& FindInLump( map->embeddedTextures, (uint32_t)map->embeddedTexturesLength,
+			member, pixels, width, height );
+}
+
 qboolean RenderQ1Miptex_HasPixels( const mapFile_t *map, const char *member ) {
 	const byte *pixels;
 	uint32_t width, height;
-	return map && map->embeddedTexturesLength > 0
-		&& FindInLump( map->embeddedTextures, (uint32_t)map->embeddedTexturesLength,
-			member, &pixels, &width, &height );
+	return wired_q1_pixels( map, member, &pixels, &width, &height );
 }
 
 void RenderQ1Miptex_ExpandRgba8( const char *member, const byte *indexed, uint32_t pixelCount, byte *outRgba ) {

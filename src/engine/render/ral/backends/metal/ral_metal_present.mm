@@ -2554,6 +2554,7 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 					world[axis] = entity->origin[axis] + entity->axis[0][axis] * local[0]
 						+ entity->axis[1][axis] * local[1] + entity->axis[2][axis] * local[2];
 				}
+				wired_brush_depth( &model, view.viewOrigin, entity->origin[2], world );
 				const color4ub_t vertexColor = wired_model_vertex_color( &model, vertexIndex );
 				EntityVertex( &(*outVertices)[vertexBase + vertexIndex], &view, world,
 					model.texCoords[vertexIndex * 2u], model.texCoords[vertexIndex * 2u + 1u],

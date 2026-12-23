@@ -5,6 +5,7 @@
 #define WIRED_RENDER_FRONTEND_SUBMISSION_MODEL_H
 
 #include <math.h>
+#include "../ral/core/ral_brush_depth.h"
 #include <string.h>
 #include "q_shared.h"
 #include "tr_types.h"
@@ -37,6 +38,8 @@ typedef struct {
 	uint32_t indexCount;
 	qhandle_t material;
 	qhandle_t normalMap, ormMap;
+	qhandle_t brushFrames[10], brushAlternate;
+	uint32_t brushFrameCount;
 	char surfaceName[CM_SURFACE_NAME_LEN];
 	char materialName[MAX_QPATH];
 } renderModelBatch_t;
@@ -75,8 +78,18 @@ typedef struct {
 	iqmAnimInfo_t *animations;
 	/* Frame-major MD3 tags or IQM joints: frame * tagCount + tag index. */
 	const renderModelTag_t *tags;
+	qboolean flushBrush;
 	qboolean ready;
 } renderModelSnapshot_t;
+
+/* Move only along the eye ray, preserving projected XY. This is the
+ * portable equivalent of the Q1 inline depth correction in Vulkan. */
+static inline void wired_brush_depth( const renderModelSnapshot_t *model,
+		const float *eye, float displacementZ, float position[3] ) {
+	if ( model->flushBrush )
+		for ( int i = 0; i < 3; ++i )
+			position[i] += ( eye[i] - position[i] ) * wired_brush_depth_bias( displacementZ );
+}
 
 void wired_model_free_snapshot( renderModelSnapshot_t *snapshot );
 
@@ -156,6 +169,7 @@ typedef struct {
 
 typedef struct {
 	refEntity_t entity;
+	qboolean brushAlternate;
 	refEntityMotion_t motion;
 	ralIrradianceEntitySampleReceipt_t localIrradiance;
 	ralLightingCompositionReceipt_t lightingComposition;

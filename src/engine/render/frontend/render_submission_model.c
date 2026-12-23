@@ -686,6 +686,11 @@ void RenderSubmission_ReleaseWorldModels( renderSubmissionState_t *state, int wo
 
 qhandle_t RenderSubmission_RegisterInlineModel( renderSubmissionState_t *state,
 		const char *name, uint32_t firstSurface, uint32_t surfaceCount ) {
+	return wired_register_brush_geometry( state, name, NULL, firstSurface, surfaceCount );
+}
+
+qhandle_t wired_register_brush_geometry( renderSubmissionState_t *state, const char *name,
+		const mapFile_t *prop, uint32_t firstSurface, uint32_t surfaceCount ) {
 	/* An inline BSP model (a brush entity: door, plat, train, ...) owns a surface range of the loaded map. Model 0 is the static
 	 * world and is the only range lowered into the world snapshot, so the model is lowered here from the map itself, with the
 	 * world's per-surface lowering; it keeps only its own vertices, and its surfaces are merged into one batch per material. */
@@ -696,20 +701,21 @@ qhandle_t RenderSubmission_RegisterInlineModel( renderSubmissionState_t *state,
 	renderWorldVertex_t *worldVertices = NULL;
 	uint32_t *worldIndices = NULL;
 	renderWorldBatch_t *worldBatches = NULL;
-	qhandle_t *materials = NULL;
+	renderModelBatch_t *materials = NULL;
 	uint32_t vertexCount = 0u, indexCount = 0u, drawableCount = 0u, materialCount = 0u;
 	uint32_t vertexCursor = 0u, indexCursor = 0u, batchCursor = 0u;
 	uint64_t ownedBytes;
 	qhandle_t handle;
-	if ( !state || !state->initialized || !name || name[0] != '*'
+	if ( !state || !state->initialized || !name || !name[0] || ( !prop && name[0] != '*' )
 			|| !name[1] || strlen( name ) >= MAX_QPATH || !surfaceCount
 			|| state->activeWorldIndex < 0
-			|| firstSurface > state->worldSurfaceCount
-			|| surfaceCount > state->worldSurfaceCount - firstSurface
+			|| ( !prop && ( firstSurface > state->worldSurfaceCount
+				|| surfaceCount > state->worldSurfaceCount - firstSurface ) )
 			|| !state->worldSnapshot.ready ) return 0;
 	slot = &state->worlds[state->activeWorldIndex];
-	bsp = slot->map;
-	if ( !slot->loaded || !bsp || firstSurface + surfaceCount > (uint32_t)bsp->numSurfaces ) return 0;
+	bsp = prop ? prop : slot->map;
+	if ( !slot->loaded || !bsp || bsp->numSurfaces <= 0 || firstSurface > (uint32_t)bsp->numSurfaces
+			|| surfaceCount > (uint32_t)bsp->numSurfaces - firstSurface ) return 0;
 	for ( uint32_t i = 0u; i < state->modelCount; ++i )
 		if ( state->models[i].worldLifecycleGeneration == slot->lifecycleGeneration
 				&& state->models[i].worldIndex == state->activeWorldIndex
@@ -729,7 +735,7 @@ qhandle_t RenderSubmission_RegisterInlineModel( renderSubmissionState_t *state,
 	worldVertices = (renderWorldVertex_t *)calloc( vertexCount, sizeof( *worldVertices ) );
 	worldIndices = (uint32_t *)calloc( indexCount, sizeof( *worldIndices ) );
 	worldBatches = (renderWorldBatch_t *)calloc( drawableCount, sizeof( *worldBatches ) );
-	materials = (qhandle_t *)calloc( drawableCount, sizeof( *materials ) );
+	materials = (renderModelBatch_t *)calloc( RENDER_SUBMISSION_MAX_MODEL_BATCHES, sizeof( *materials ) );
 	memset( &candidate, 0, sizeof( candidate ) );
 	if ( !worldVertices || !worldIndices || !worldBatches || !materials ) goto reject;
 	for ( uint32_t s = firstSurface; s < firstSurface + surfaceCount; ++s ) {
@@ -739,15 +745,21 @@ qhandle_t RenderSubmission_RegisterInlineModel( renderSubmissionState_t *state,
 		if ( skip ) continue;
 		if ( !RenderSubmission_LowerWorldSurface( state, bsp, (int)s, worldVertices, &vertexCursor,
 				worldIndices, &indexCursor, &worldBatches[batchCursor] ) ) goto reject;
-		batchCursor++;
-	}
-	/* one batch per material, in first-use order */
-	for ( uint32_t i = 0u; i < batchCursor; ++i ) {
+		renderModelBatch_t prepared = { 0 };
+		prepared.material = worldBatches[batchCursor].baseMaterial;
+		if ( state->prepareBrush && bsp->embeddedTextures && !patch &&
+		     drawableCount <= RENDER_SUBMISSION_MAX_MODEL_BATCHES )
+			state->prepareBrush( state, bsp, (int)s, worldVertices + vertexCursor - addVertices, &prepared );
+		if ( prop && !prepared.material ) goto reject;
+		worldBatches[batchCursor++].baseMaterial = prepared.material;
 		uint32_t m = 0u;
-		while ( m < materialCount && materials[m] != worldBatches[i].baseMaterial ) m++;
-		if ( m == materialCount ) materials[materialCount++] = worldBatches[i].baseMaterial;
+		while ( m < materialCount && materials[m].material != prepared.material ) m++;
+		if ( m == materialCount ) {
+			if ( materialCount == RENDER_SUBMISSION_MAX_MODEL_BATCHES ) goto reject;
+			materials[materialCount++] = prepared;
+		}
 	}
-	if ( materialCount > RENDER_SUBMISSION_MAX_MODEL_BATCHES ) goto reject;
+	candidate.flushBrush = !prop && bsp->embeddedTextures ? qtrue : qfalse;
 	candidate.format = RENDER_MODEL_INLINE_BSP; candidate.frameCount = 1u;
 	candidate.vertexCount = vertexCursor; candidate.indexCount = indexCursor;
 	candidate.batchCount = materialCount;
@@ -777,12 +789,12 @@ qhandle_t RenderSubmission_RegisterInlineModel( renderSubmissionState_t *state,
 		uint32_t modelIndexCursor = 0u;
 		for ( uint32_t m = 0u; m < materialCount; ++m ) {
 			renderModelBatch_t *batch = &((renderModelBatch_t *)candidate.batches)[m];
+			*batch = materials[m];
 			batch->firstVertex = 0u; batch->vertexCount = candidate.vertexCount;
 			batch->firstIndex = modelIndexCursor;
-			batch->material = materials[m];
 			(void)snprintf( batch->materialName, sizeof( batch->materialName ), "*inline" );
 			for ( uint32_t i = 0u; i < batchCursor; ++i ) {
-				if ( worldBatches[i].baseMaterial != materials[m] ) continue;
+				if ( worldBatches[i].baseMaterial != batch->material ) continue;
 				memcpy( (uint32_t *)candidate.indices + modelIndexCursor,
 					worldIndices + worldBatches[i].firstIndex,
 					(size_t)worldBatches[i].indexCount * sizeof( uint32_t ) );
@@ -918,6 +930,11 @@ qhandle_t RenderSubmission_EntityBatchMaterial(
 		const renderModelBatch_t *batch ) {
 	if ( !command || !batch ) return 0;
 	if ( command->entity.customShader > 0 ) return command->entity.customShader;
+	if ( state && batch->brushFrameCount ) {
+		if ( command->brushAlternate && batch->brushAlternate ) return batch->brushAlternate;
+		const unsigned step = batch->brushAlternate ? 200u : 100u;
+		return batch->brushFrames[( (uint32_t)state->worldSnapshot.timeMs / step ) % batch->brushFrameCount];
+	}
 	if ( state && command->entity.characterSkin ) {
 		const cmSkin_t *skin = NULL;
 		for ( uint32_t i = 0u; i < state->characterSkinCount; ++i )

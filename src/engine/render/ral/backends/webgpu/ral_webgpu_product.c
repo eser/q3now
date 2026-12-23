@@ -975,6 +975,7 @@ static qboolean BuildEntityGeometry( const renderSubmissionState_t *frontend,
 					worldNormal[component] = entity->axis[0][component] * localNormal[0]
 						+ entity->axis[1][component] * localNormal[1]
 						+ entity->axis[2][component] * localNormal[2];
+				wired_brush_depth( &model, view->viewOrigin, entity->origin[2], world );
 				const color4ub_t color = wired_model_vertex_color( &model, vertex );
 				SetEntityVertex( &vertices[vertexCount++], world[0], world[1],
 					world[2], model.texCoords[vertex * 2u],

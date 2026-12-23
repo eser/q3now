@@ -15,6 +15,7 @@
 #include "render_image_decode.h"
 #include "render_iqm_atlas.h"
 #include "render_q1_miptex.h"
+#include "render_q1_brush.h"
 #include "render_sky_atlas.h"
 #include "render_material_script.h"
 #include "render_local_fog.h"
@@ -2193,7 +2194,10 @@ static qhandle_t RegisterModel( const char *name )
 	char				  canonical[MAX_QPATH];
 	if ( !name || !name[0] )
 		return 0;
+	if ( wired_q1_is_prop( name ) )
+		return wired_q1_register_prop( &s_module.frontend, &ri, name );
 	if ( name[0] == '*' ) {
+		s_module.frontend.prepareBrush = wired_q1_prepare_brush;
 		/* a brush entity (door, plat, train): a refused one would silently not draw */
 		handle = RenderSubmission_RegisterBspModel( &s_module.frontend, name );
 		if ( !handle && s_module.imports.LogCh && s_module.logChannel >= 0 )
