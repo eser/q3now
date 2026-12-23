@@ -42,16 +42,17 @@ end
 
 local top = keys([[bot name display_name nicknames bio role archetype model sounds stats personality selectable
     bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells
-    gib_below pain_chance pain_cooldown_ms]])
+    gib_below gib_head pain_chance pain_cooldown_ms pain_damage pain_reset_ms]])
 local model = keys("root parts icon headoffset skins bbox extension")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
-    falling1 gasp1 drown1 fall1 taunt1 sight idle pain death attack]])
+    falling1 gasp1 drown1 fall1 taunt1 sight idle pain death attack missile impact]])
 local personality = keys("courage aggression discipline loyalty curiosity stability variation")
 local stats = keys("health speed")
 local chainKeys = keys("first count ai distances overrides events next")
-local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side")
-local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike" }
-local ai = keys("none stand walk run charge charge_side face pain painforward back")
+local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance")
+local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike",
+    slice = "strike", smash = "strike", combo = "strike", rush = "strike", volley = "spike" }
+local ai = keys("none stand walk run charge charge_side face pain painforward back forward")
 local styles = keys("ranged melee mixed")
 
 local function integer(n, lo, hi)
@@ -97,11 +98,17 @@ local function validate(spec, name, warn)
     check(spec.name == nil or (type(spec.name) == "string" and spec.name ~= ""), "name")
 
     local out = {}
-    for key, bounds in pairs({gib_below = {-65535, 0}, pain_chance = {0, 100}, pain_cooldown_ms = {0, 60000}}) do
+    for key, bounds in pairs({gib_below = {-65535, 0}, pain_chance = {0, 100}, pain_cooldown_ms = {0, 60000},
+        pain_damage = {1, 65535}, pain_reset_ms = {0, 60000}}) do
         if spec[key] ~= nil then
             check(integer(spec[key], bounds[1], bounds[2]), key)
             out[key] = tostring(spec[key])
         end
+    end
+    if spec.gib_head ~= nil then
+        check(type(spec.gib_head) == "string" and #spec.gib_head < 64
+            and spec.gib_head:match("^progs/h_[%w_]+%.mdl$"), "gib_head")
+        out.gib_head = spec.gib_head
     end
     if spec.drop_shells ~= nil then
         check(integer(spec.drop_shells, 1, 255), "drop_shells")
@@ -139,7 +146,7 @@ local function validate(spec, name, warn)
         out["stats." .. k] = tostring(v)
     end
 
-    for _, slot in ipairs({"sight", "idle", "pain", "death", "attack"}) do
+    for _, slot in ipairs({"sight", "idle", "pain", "death", "attack", "missile", "impact"}) do
         local paths = spec.sounds[slot]
         if paths ~= nil then
             local prefix = "sounds." .. slot
@@ -208,7 +215,7 @@ local function validate(spec, name, warn)
                 local found = false
                 for _, e in pairs(chain.events or {}) do
                     check(e == event or (attack.kind == "shotgun" and e == "check_refire")
-                        or (attack.kind == "swing" and e == "swing")
+                        or (event == "strike" and e == "swing")
                         or (attack.kind == "flyby" and e == "swing_random"), prefix .. "event")
                     if e == event then found = true end
                 end
@@ -216,7 +223,15 @@ local function validate(spec, name, warn)
                 check(integer(attack.damage, 1, 65535), prefix .. "damage")
                 if attack.kind == "shotgun" then
                     check(integer(attack.pellets, 1, 64) and type(attack.spread) == "number", prefix .. "shotgun")
+                elseif event == "spike" then
+                    check(attack.forward and attack.spread and attack.yaw_step and attack.cooldown_ms
+                        and integer(attack.near_chance, 0, 100) and integer(attack.mid_chance, 0, 100)
+                        and integer(attack.min_offset, -180, 180) and type(attack.projectile) == "string"
+                        and #attack.projectile < 64 and attack.projectile:match("^progs/[%w_]+%.mdl$"), prefix .. "volley")
                 elseif event == "strike" then
+                    if attack.kind == "rush" then
+                        check(attack.min_range and attack.height and attack.cooldown_ms, prefix .. "rush")
+                    end
                     check(integer(attack.rolls, 1, 32) and attack.range, prefix .. "strike")
                     if attack.kind == "flyby" then
                         check(attack.min_range and attack.side, prefix .. "flyby")
@@ -231,12 +246,15 @@ local function validate(spec, name, warn)
             for k in pairs(attackKeys) do
                 local v = attack[k]
                 if v ~= nil then
-                    if k ~= "kind" and k ~= "chain" then
+                    if k ~= "kind" and k ~= "chain" and k ~= "projectile" and k ~= "min_offset" then
                         check(type(v) == "number" and v >= 0 and v <= 65535, prefix .. k)
                     end
                     out[prefix .. k] = tostring(v)
                 end
             end
+        end
+        if used.slice or used.smash or used.combo then
+            check(used.slice and used.smash and used.combo, "incomplete melee rotation")
         end
     end
     if spec.model and spec.model.extension then

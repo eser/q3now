@@ -554,13 +554,10 @@ static void CG_Missile( centity_t *cent ) {
 		return;
 	}
 
-    if (weapon->missileModel == 0) {
-        return;
-    }
-
-	// flicker between two skins
-	ent.skinNum = cg.clientFrame & 1;
-    ent.hModel = weapon->missileModel;
+	qboolean spike = s1->pType == PROJ_SPIKE && s1->modelindex > 0 && s1->modelindex < MAX_MODELS;
+	ent.hModel = spike ? cgs.gameModels[s1->modelindex] : weapon->missileModel;
+	if ( !ent.hModel ) return;
+	ent.skinNum = spike ? 0 : cg.clientFrame & 1;
 	ent.renderfx = weapon->missileRenderfx | RF_NOSHADOW;
 
 	// convert direction of travel into axis

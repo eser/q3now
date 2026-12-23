@@ -5,7 +5,7 @@
 // The saved action binds the target and tracks frame progress across refire.
 // Stable save IDs. The low cursor bits point at the next authored frame.
 enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3,
-       Q1_SWING = 6, Q1_FLYBY = 7, Q1_ATTACK_COUNT };
+       Q1_SWING = 6, Q1_FLYBY = 7, Q1_SLICE, Q1_SMASH, Q1_COMBO, Q1_RUSH, Q1_VOLLEY, Q1_ATTACK_COUNT };
 #define Q1_REFIRE_PASS 0x8000
 #define Q1_LEAP_LAUNCHED 0x4000
 #define Q1_LEAP_SPENT 0x2000
@@ -14,7 +14,7 @@ enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3,
 #if MAX_CLIENTS + Q1_TARGET_BASE > 256 || Q1_CHAIN_MAX > Q1_FRAME_MASK
 #error Q1 action cursor overflow
 #endif
-enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH, Q1_SWING_SOUND, Q1_RANDOM_SWING, Q1_STRIKE };
+enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH, Q1_SWING_SOUND, Q1_RANDOM_SWING, Q1_STRIKE, Q1_SPIKE };
 
 typedef struct {
 	int first, count, offset;
@@ -28,7 +28,10 @@ typedef struct {
 	q1AttackDef_t attacks[Q1_ATTACK_COUNT];
 	byte event[3 * Q1_CHAIN_MAX], face[3 * Q1_CHAIN_MAX];
 	float charge[3 * Q1_CHAIN_MAX];
-	int sound, alternateSound;
+	int sound, alternateSound, gibHead;
+	int missileSound, impactSound, missileModel, firstSpike;
+	int rushCooldown, volleyCooldown;
+	float maxRise, nearChance, midChance, yawStep, minOffset;
 	qboolean authored;
 } q1Combat_t;
 
@@ -49,6 +52,8 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 	q1Combat_t *combat = Q1_Combat( ent );
 	char value[32], chain[MAX_QPATH], key[2*MAX_QPATH + 32];
 	memset( combat, 0, sizeof(*combat) );
+	Com_sprintf( key, sizeof(key), "char:%s:gib_head", name );
+	if ( trap_GetValue( chain, sizeof(chain), key ) && chain[0] ) combat->gibHead = G_ModelIndex( chain );
 	if ( !Q1_WalkField( name, "attacks.count", value ) ) return;
 	int count = atoi( value ), used = 0;
 	for ( int i = 1; i <= count; ++i ) {
@@ -57,7 +62,12 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		           !strcmp( value, "bite" ) ? Q1_BITE :
 		           !strcmp( value, "leap" ) ? Q1_LEAP :
 		           !strcmp( value, "swing" ) ? Q1_SWING :
-		           !strcmp( value, "flyby" ) ? Q1_FLYBY : Q1_NO_ATTACK;
+		           !strcmp( value, "flyby" ) ? Q1_FLYBY :
+		           !strcmp( value, "slice" ) ? Q1_SLICE :
+		           !strcmp( value, "smash" ) ? Q1_SMASH :
+		           !strcmp( value, "combo" ) ? Q1_COMBO :
+		           !strcmp( value, "rush" ) ? Q1_RUSH :
+		           !strcmp( value, "volley" ) ? Q1_VOLLEY : Q1_NO_ATTACK;
 		if ( !kind ) continue;
 		Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.chain", name, i );
 		if ( !trap_GetValue( chain, sizeof(chain), key ) ) continue;
@@ -84,6 +94,26 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		a->side = Q1_AttackNumber( name, i, "side" );
 		a->impactSpeed = Q1_AttackNumber( name, i, "impact_speed" );
 		if ( !a->damage || a->pellets > 64 || a->rolls > 32 ) continue;
+		if ( kind == Q1_RUSH ) {
+			combat->maxRise = Q1_AttackNumber( name, i, "height" );
+			combat->rushCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
+		}
+		if ( kind == Q1_VOLLEY ) {
+			char path[MAX_QPATH];
+			Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.projectile", name, i );
+			if ( !trap_GetValue( path, sizeof(path), key ) || !path[0] ) continue;
+			combat->missileModel = G_ModelIndex( path );
+			Com_sprintf( key, sizeof(key), "char:%s:sounds.missile", name );
+			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->missileSound = G_SoundIndex( path );
+			Com_sprintf( key, sizeof(key), "char:%s:sounds.impact", name );
+			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->impactSound = G_SoundIndex( path );
+			combat->nearChance = Q1_AttackNumber( name, i, "near_chance" ) * 0.01f;
+			combat->midChance = Q1_AttackNumber( name, i, "mid_chance" ) * 0.01f;
+			combat->volleyCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
+			combat->minOffset = Q1_AttackNumber( name, i, "min_offset" );
+			combat->yawStep = Q1_AttackNumber( name, i, "yaw_step" );
+			combat->firstSpike = -1;
+		}
 		for ( int j = 0; j < frames; ++j ) {
 			if ( Q1_WalkField( name, va( "chains.%s.%d.ai", chain, j+1 ), value ) ) {
 				qboolean side = !strcmp( value, "charge_side" );
@@ -99,6 +129,10 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			else if ( !strcmp( value, "swing" ) ) combat->event[used + j] = Q1_SWING_SOUND;
 			else if ( !strcmp( value, "swing_random" ) ) combat->event[used + j] = Q1_RANDOM_SWING;
 			else if ( !strcmp( value, "strike" ) ) combat->event[used + j] = Q1_STRIKE;
+			else if ( !strcmp( value, "spike" ) ) {
+				combat->event[used + j] = Q1_SPIKE;
+				if ( combat->firstSpike < 0 ) combat->firstSpike = j;
+			}
 			else if ( !strcmp( value, "launch" ) ) combat->event[used + j] = Q1_LAUNCH;
 		}
 		used += frames;
@@ -135,6 +169,18 @@ static qboolean Q1_ClearShot( gentity_t *ent, gentity_t *enemy ) {
 // Native attacks remain available for characters awaiting authored chains.
 enum { Q1_NATIVE_MELEE = -1, Q1_NATIVE_MISSILE = -2 };
 
+// hknight_type in QuakeC belongs to the map. Keep it on an unlinked
+// entity so ordinary world saves retain the cycle even after an actor dies.
+static gentity_t *Q1_MeleeCycle( qboolean create ) {
+	gentity_t *cycle = G_Find( NULL, FOFS(classname), "q1_hknight_cycle" );
+	if ( !cycle && create ) {
+		cycle = G_Spawn();
+		cycle->classname = "q1_hknight_cycle";
+		cycle->r.svFlags = SVF_NOCLIENT;
+	}
+	return cycle;
+}
+
 // Probing an alternative must not consume a combat roll or a cooldown.
 static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	*chance = 1;
@@ -144,7 +190,8 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	// bypass the acquisition cone or start an attack on its own.
 	if ( bs->observation.stamp && wired_observation_source( &bs->observation ) != WI_OBS_SIGHT )
 		return Q1_NO_ATTACK;
-	if ( level.time < bs->bbInt[BB_Q1_ATTACK_READY] ) return Q1_NO_ATTACK;
+	qboolean cooling = level.time < bs->bbInt[BB_Q1_ATTACK_READY];
+	if ( cooling && !combat->attacks[Q1_SLICE].count ) return Q1_NO_ATTACK;
 	vec3_t offset;
 	VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, offset );
 	offset[2] += enemy->client->ps.viewheight - 25;
@@ -153,6 +200,16 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	if ( d >= 1000 * scale || !Q1_ClearShot( ent, enemy ) ) return Q1_NO_ATTACK;
 	qboolean melee = d < 120 * scale;
 	qboolean nearTarget = d < 500 * scale;
+	// fight.qc checks melee before the projectile cooldown.
+	if ( melee && combat->attacks[Q1_SLICE].count ) {
+		gentity_t *cycle = Q1_MeleeCycle( qfalse );
+		return Q1_SLICE + (cycle ? (unsigned)cycle->count % 3 : 0);
+	}
+	if ( cooling ) return Q1_NO_ATTACK;
+	if ( combat->attacks[Q1_VOLLEY].count ) {
+		*chance = nearTarget ? combat->nearChance : combat->midChance;
+		return Q1_VOLLEY;
+	}
 	if ( !combat->authored ) {
 		if ( ent->attackMode == ATTACK_MELEE ) return melee ? Q1_NATIVE_MELEE : Q1_NO_ATTACK;
 		*chance = melee ? 0.9f : nearTarget ? 0.4f : 0.1f;
@@ -182,9 +239,10 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 }
 
 static int Q1_CommitAttack( behaviorState_t *bs, int kind, float chance ) {
-	if ( kind == Q1_SHOTGUN || kind == Q1_NATIVE_MISSILE ) {
+	if ( kind == Q1_SHOTGUN || kind == Q1_NATIVE_MISSILE || kind == Q1_VOLLEY ) {
 		if ( bs->reaction.mode != WI_RAGE && chance < 1 && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
-		int delay = kind == Q1_SHOTGUN ? 1000 + (int)(1000 * Q1_Roll()) : (int)(2000 * Q1_Roll());
+		int limit = kind == Q1_VOLLEY ? q1Combat[bs - behaviorPool].volleyCooldown : 2000;
+		int delay = kind == Q1_SHOTGUN ? 1000 + (int)(1000 * Q1_Roll()) : (int)(limit * Q1_Roll());
 		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + delay;
 	}
 	return kind;
@@ -335,6 +393,10 @@ static qboolean Q1_SupportsAttack( void *actor, byte kind ) {
 
 static void Q1_BeginAttack( void *actor ) {
 	gentity_t *ent = actor;
+	int kind = ent->behaviorState->action.kind;
+	if ( kind >= Q1_SLICE && kind <= Q1_COMBO ) Q1_MeleeCycle( qtrue )->count = (kind - Q1_SLICE + 1) % 3;
+	if ( kind == Q1_RUSH )
+		ent->behaviorState->bbInt[BB_Q1_ATTACK_READY] = level.time + Q1_Combat( ent )->rushCooldown;
 	Behavior_StopNav( ent );
 	Behavior_Transition( ent, ent->behaviorState, BSTATE_BATTLE, "attack" );
 	ent->s.origin2[WIRED_SHOT_AT] = 0;
@@ -353,6 +415,26 @@ static void Q1_EndAttack( void *actor, wired_action_result_t result ) {
 		Behavior_Transition( ent, ent->behaviorState, BSTATE_IDLE, "script takeover" );
 	if ( ent->s.pos.trType == TR_LINEAR_STOP )
 		G_SetOrigin( ent, ent->r.currentOrigin );
+}
+
+// hknight.qc magicc fires a fresh aimed spike on each of the last six ticks.
+static void Q1_FireSpike( gentity_t *ent, gentity_t *enemy, int frame ) {
+	const q1Combat_t *c = Q1_Combat( ent );
+	const q1AttackDef_t *a = &c->attacks[Q1_VOLLEY];
+	vec3_t dir, angles, start;
+	VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, dir );
+	vectoangles( dir, angles );
+	angles[YAW] += (c->minOffset + frame - c->firstSpike) * c->yawStep;
+	AngleVectors( angles, dir, NULL, NULL );
+	VectorMA( ent->r.currentOrigin, 20, dir, start );
+	start[2] += (ent->r.mins[2] + ent->r.maxs[2]) * 0.5f;
+	dir[2] += (Q1_Roll() - 0.5f) * a->spread;
+	gentity_t *bolt = fire_q1_spike( ent, start, dir, a->damage, a->forward );
+	bolt->s.modelindex = c->missileModel;
+	bolt->noise_index = c->impactSound;
+	bolt->s.constantLight = 255 | (128 << 8) | (32 << 16) | (16 << 24);
+	if ( c->missileSound ) G_Sound( ent, CHAN_WEAPON, c->missileSound );
+	ent->behaviorState->bbInt[BB_LAST_ATTACK] = level.time;
 }
 
 static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
@@ -412,6 +494,10 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 			action->cursor = Q1_REFIRE_PASS;
 		}
 		break;
+	case Q1_SPIKE:
+		if ( ent->squad && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
+		Q1_FireSpike( ent, enemy, frame );
+		break;
 	case Q1_SWING_SOUND:
 	case Q1_RANDOM_SWING: {
 		int sound = combat->sound;
@@ -465,4 +551,21 @@ static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy, int kind ) {
 	if ( moving ) Behavior_StopNav( ent );
 	return wired_action_run( action, &q1AttackOps, ent, kind,
 	                         ent->behaviorState->enemy + Q1_TARGET_BASE ) == ACTION_RUNNING;
+}
+
+// CheckForCharge is called by run1, after ordinary attack selection.
+static qboolean Q1_TryRush( gentity_t *ent, gentity_t *enemy ) {
+	const q1Combat_t *c = Q1_Combat( ent );
+	const q1AttackDef_t *rush = &c->attacks[Q1_RUSH];
+	behaviorState_t *bs = ent->behaviorState;
+	if ( !rush->count || !enemy || bs->scripted || bs->reaction.mode ||
+	     (bs->state != BSTATE_HUNT && bs->state != BSTATE_BATTLE) ||
+	     (ent->s.legsAnim & ~ANIM_TOGGLEBIT) != MANIM_RUN ||
+	     level.time < bs->bbInt[BB_Q1_ATTACK_READY] ) return qfalse;
+	const q1Gait_t *run = &Q1_Walker( ent )->run;
+	if ( ent->s.time2 && ent->s.frame != run->first + run->count - 1 ) return qfalse;
+	if ( fabsf( ent->r.currentOrigin[2] - enemy->r.currentOrigin[2] ) > c->maxRise ||
+	     Distance( ent->r.currentOrigin, enemy->r.currentOrigin ) < rush->minRange ||
+	     !Q1_ClearShot( ent, enemy ) ) return qfalse;
+	return Q1_AttackFrame( ent, enemy, Q1_RUSH );
 }

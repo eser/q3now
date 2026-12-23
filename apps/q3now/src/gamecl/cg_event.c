@@ -1336,11 +1336,16 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 			CG_GibPlayer( cent->lerpOrigin, cent->lerpAngles,
 				cg.predictedPlayerState.velocity,
 				&cg.predictedPlayerEntity.pe.torso,
-				es->damageDir, es->eventParm );
+				es->damageDir, es->eventParm, 0 );
 		} else {
+			qhandle_t head = 0;
+			if ( es->number >= MAX_CLIENTS && es->eType == ET_INVISIBLE &&
+			     es->modelindex > 0 && es->modelindex < MAX_MODELS &&
+			     !Q_stricmpn( CG_ConfigString( CS_MODELS + es->modelindex ), "progs/h_", 8 ) )
+				head = cgs.gameModels[es->modelindex];
 			CG_GibPlayer( cent->lerpOrigin, cent->lerpAngles,
 				es->pos.trDelta, &cent->pe.torso,
-				es->damageDir, es->eventParm );
+				es->damageDir, es->eventParm, head );
 		}
 		break;
 

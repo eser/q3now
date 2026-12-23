@@ -745,6 +745,7 @@ Keep the original entity so mover targets, ambush flags and facing survive.
 // listed is used verbatim (dog/knight/ogre/shambler/zombie/wizard/boss all match).
 static const char *Q1MonsterCharacter( const char *suffix ) {
 	static const struct { const char *q1; const char *character; } map[] = {
+		{ "hell_knight", "hknight" },
 		{ "army",   "soldier" },   // Q1 grunt
 		{ "demon1", "demon"   },   // Q1 fiend
 	};
@@ -776,7 +777,10 @@ void SP_q1_monster( gentity_t *ent ) {
 	}
 
 	name = Q1MonsterCharacter( ent->classname + 11 );
-	if ( !name[0] ) {
+	if ( !name[0] ) return;
+	if ( !strcmp( name, "hknight" ) && trap_FS_FOpenFile( "characters/hknight/models/body.mdl", NULL, FS_READ ) <= 0 ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_game), "Hell Knight needs local Quake data (assets import-q1)\n" );
+		G_FreeEntity( ent );
 		return;
 	}
 

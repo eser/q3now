@@ -1927,7 +1927,7 @@ void CG_ImpactSparks( vec3_t origin, vec3_t dir ); // 11A
 void CG_LightningSparks( vec3_t origin, vec3_t dir );
 
 void CG_GibPlayer( const vec3_t playerOrigin, const vec3_t playerAngles, const vec3_t playerVelocity,
-				   const lerpFrame_t *bodyAnimation, const vec3_t damageDir, int knockbackParm );
+				   const lerpFrame_t *bodyAnimation, const vec3_t damageDir, int knockbackParm, qhandle_t headModel );
 void CG_Debris( const vec3_t origin, int count );
 void CG_BigExplode( vec3_t playerOrigin );
 

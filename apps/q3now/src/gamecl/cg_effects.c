@@ -1141,7 +1141,7 @@ supplied the body frame is laid prone first.
 */
 void CG_GibPlayer( const vec3_t playerOrigin, const vec3_t playerAngles,
 				   const vec3_t playerVelocity, const lerpFrame_t *bodyAnimation,
-				   const vec3_t damageDir, int knockbackParm ) {
+				   const vec3_t damageDir, int knockbackParm, qhandle_t headModel ) {
 	vec3_t	baseOrigin, origin, velocity;
 	vec3_t	bodyAngles, lookDirAngles, angles;
 	vec3_t	forward, right, up;
@@ -1204,7 +1204,9 @@ void CG_GibPlayer( const vec3_t playerOrigin, const vec3_t playerAngles,
 	velocity[2] += jump;
 	VectorAdd( velocity, launchBias, velocity );
 	VectorAdd( velocity, playerVelocity, velocity );
-	if ( Q_rand( &seed ) & 1 ) {
+	if ( headModel ) {
+		CG_LaunchGib( origin, lookDirAngles, velocity, headModel, &seed );
+	} else if ( Q_rand( &seed ) & 1 ) {
 		CG_LaunchGib( origin, lookDirAngles, velocity, cgs.media.gibSkull, &seed );
 	} else {
 		CG_LaunchGib( origin, lookDirAngles, velocity, cgs.media.gibBrain, &seed );

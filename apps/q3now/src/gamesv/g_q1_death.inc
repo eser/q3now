@@ -25,7 +25,9 @@ static void Q1_DeathStep( gentity_t *ent, const char *name, int index ) {
 		}
 	}
 	Com_sprintf( field, sizeof(field), "chains.%s.%d.ai", chain, index );
-	if ( !Q1_WalkField( name, field, value ) || strcmp( value, "back" ) ) return;
+	if ( !Q1_WalkField( name, field, value ) ) return;
+	qboolean forward = !strcmp( value, "forward" );
+	if ( !forward && strcmp( value, "back" ) ) return;
 	Com_sprintf( field, sizeof(field), "chains.%s.%d.distance", chain, index );
 	if ( !Q1_WalkField( name, field, value ) ) return;
 	float distance = atof( value );
@@ -33,7 +35,7 @@ static void Q1_DeathStep( gentity_t *ent, const char *name, int index ) {
 	ent->s.pos.trTime = ent->s.time;
 	ent->s.pos.trDuration = Q1_AI_TICK_MS;
 	ent->navLegEnd = ent->s.time + Q1_AI_TICK_MS;
-	Q1_Recoil( ent, -distance );
+	Q1_Recoil( ent, forward ? distance : -distance );
 }
 
 void wired_q1_corpse( gentity_t *ent ) {
@@ -83,6 +85,8 @@ static qboolean Q1_StartDeath( gentity_t *ent ) {
 	if ( !Q1_WalkField( name, "chains.death.first", value ) ) return qfalse;
 	if ( ent->health < Q1_Walker( ent )->gibBelow ) {
 		GibEntity( ent, ENTITYNUM_WORLD );
+		// ET_INVISIBLE no longer renders the body. Its gib event can carry the head.
+		ent->s.modelindex = Q1_Combat( ent )->gibHead;
 		trap_LinkEntity( ent );
 		return qtrue;
 	}

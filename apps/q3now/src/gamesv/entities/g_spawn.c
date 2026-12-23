@@ -339,6 +339,7 @@ spawn_t	spawns[] = {
 	{"q1_monster_boss",            SP_q1_monster},
 	{"q1_monster_army",            SP_q1_monster},   // Q1 grunt -> soldier
 	{"q1_monster_dog",             SP_q1_monster},
+	{"q1_monster_hell_knight",     SP_q1_monster},
 	{"q1_monster_knight",          SP_q1_monster},
 	{"q1_monster_demon1",          SP_q1_monster},   // Q1 fiend -> demon
 	{"q1_monster_ogre",            SP_q1_monster},

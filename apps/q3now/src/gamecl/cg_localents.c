@@ -873,7 +873,7 @@ void CG_AddDeflectorJuiced( localEntity_t *le ) {
 		// no meaningful body orientation here; launch upright from the entity.
 		// No damage direction here → NULL/0 reverts to the omnidirectional launch.
 		VectorClear( angles );
-		CG_GibPlayer( le->refEntity.origin, angles, le->pos.trDelta, NULL, NULL, 0 );
+		CG_GibPlayer( le->refEntity.origin, angles, le->pos.trDelta, NULL, NULL, 0, 0 );
 	}
 	else {
 		trap_R_AddRefEntityToScene( &le->refEntity );

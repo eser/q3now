@@ -410,7 +410,7 @@ qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int 
 		}
 		// The server dispatches contact at the start of this tick. Sample
 		// forward inside the authored attack, never across a refire boundary.
-		if ( code == MANIM_ATTACK && clip->marker ) {
+		if ( code == MANIM_ATTACK && (body->sourceFrames || clip->marker) ) {
 			int from = wired_body_pose( clip, es->frame );
 			int to = wired_body_pose( clip, MIN(es->frame + 1, clip->first + clip->count - 1) );
 			float offset = (to - from) * Com_Clamp( 0, 1, (cg.time - es->time) / 100.0f );

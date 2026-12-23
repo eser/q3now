@@ -1613,7 +1613,7 @@ static void wired_run_behavior( gentity_t *ent )
 
 	if ( ent->navFollower ) {
 		if ( walker ) {
-			if ( level.time >= ent->navLegEnd ) Q1_StartStep( ent );
+			if ( level.time >= ent->navLegEnd && !Q1_TryRush( ent, enemy ) ) Q1_StartStep( ent );
 			G_RunThink( ent );
 			return;
 		}
