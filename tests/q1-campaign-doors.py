@@ -183,6 +183,16 @@ def main():
                 assert "PASS concealed ambush" in result.stdout, result.stdout[-2400:]
                 assert "watch=200.0,1520.0" in result.stdout
                 print("PASS concealed ambush")
+                probe = args + ["+log", "game.behavior.tactics", "debug", "+map", name,
+                                "+wait", "340", "+monsterprobe", "coordinate", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=90, check=True)
+                assert "PASS coordinated attack" in result.stdout, result.stdout[-2400:]
+                roles = re.findall(r"squad=7 leader=(\d+) support=(\d+) wing=(\d+)", result.stdout)
+                assert any(a == b != c and any(x != a and y == b and z == c for x, y, z in roles[:i])
+                           for i, (a, b, c) in enumerate(roles)), roles
+                assert "squad=7 regroup blocked=" in result.stdout, result.stdout[-2400:]
+                print("PASS coordinated attack, leader replacement and regroup")
                 probe = args + ["+log", "game.behavior.goals", "debug", "+map", name,
                                 "+wait", "340", "+monsterprobe", "goals", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
