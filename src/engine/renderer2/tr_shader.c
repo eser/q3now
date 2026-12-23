@@ -3459,7 +3459,7 @@ shader_t *R_FindShader( const char *name, int lightmapIndex, qboolean mipRawImag
 
 		image = R_FindImageFile( name, IMGTYPE_COLORALPHA, flags );
 		if ( !image ) {
-			// q3now meta-remap fallback (see code/renderer/tr_shader.c
+			// q3now meta-remap fallback (see src/engine/renderer/tr_shader.c
 			// for the full rationale). Recursion-guarded — a remap
 			// target that is itself missing falls through to default.
 			const char *remapped = R_TryRemapShader( name );

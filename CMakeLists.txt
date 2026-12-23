@@ -5325,7 +5325,7 @@ ADD_EXECUTABLE(vk_temporal_history_store_test
 	tests/vk_temporal_history_store_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_history_store.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_history_store_test PRIVATE
-	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon src/engine/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_history_store_contract
 	COMMAND vk_temporal_history_store_test)
 SET_TESTS_PROPERTIES(vk_temporal_history_store_contract PROPERTIES
@@ -5337,7 +5337,7 @@ ADD_EXECUTABLE(vk_temporal_bootstrap_aa_test
 	tests/vk_temporal_bootstrap_aa_test.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_bootstrap_aa.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_bootstrap_aa_test PRIVATE
-	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon src/engine/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_bootstrap_aa_contract
 	COMMAND vk_temporal_bootstrap_aa_test)
 SET_TESTS_PROPERTIES(vk_temporal_bootstrap_aa_contract PROPERTIES
@@ -5350,7 +5350,7 @@ ADD_EXECUTABLE(tr_temporal_submit_test
 	code/render/renderer/tr_temporal_submit.c
 	code/render/renderer/tr_temporal_batch_request.c)
 TARGET_INCLUDE_DIRECTORIES(tr_temporal_submit_test PRIVATE
-	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon src/engine/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME tr_temporal_submit_contract COMMAND tr_temporal_submit_test)
 SET_TESTS_PROPERTIES(tr_temporal_submit_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.renderer;owner.ral;failure.contract;feature.always"
@@ -5472,7 +5472,7 @@ ADD_EXECUTABLE(vk_temporal_resolve_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_resolve.c
 	code/render/ral/backends/vulkan/renderer/vk_temporal_resolved_hdr.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_resolve_test PRIVATE
-	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon src/engine/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_resolve_contract COMMAND vk_temporal_resolve_test)
 SET_TESTS_PROPERTIES(vk_temporal_resolve_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.renderer;owner.ral;failure.contract;feature.always"
@@ -5483,7 +5483,7 @@ ADD_EXECUTABLE(vk_temporal_resolve_readback_test
 	code/render/ral/backends/vulkan/renderer/vk_temporal_resolve_readback.c
 	code/render/renderer/tr_temporal_resolve_oracle.c)
 TARGET_INCLUDE_DIRECTORIES(vk_temporal_resolve_readback_test PRIVATE
-	src/engine/qcommon code/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
+	src/engine/qcommon src/engine/renderer code/render/ral/core code/render/frontend code/render/ral/backends/vulkan/renderer code/render/renderer)
 ADD_TEST(NAME vk_temporal_resolve_readback_contract
 	COMMAND vk_temporal_resolve_readback_test)
 SET_TESTS_PROPERTIES(vk_temporal_resolve_readback_contract PROPERTIES
@@ -7730,7 +7730,7 @@ SET(RENDERER_MATERIAL_SOURCE_COMPAT_SRCS
 	code/render/ral/core/ral_texture_asset.c
 	code/render/ral/core/ral_texture_cache.c
 )
-AUX_SOURCE_DIRECTORY(code/renderer RENDERER_GL_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/renderer RENDERER_GL_SRCS)
 AUX_SOURCE_DIRECTORY(src/engine/renderer2 RENDERER_GL2_SRCS)
 AUX_SOURCE_DIRECTORY(code/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)
 # Backend-neutral renderer logic (models, lights, animation, temporal bookkeeping): it names no Vulkan type (TASK-231)

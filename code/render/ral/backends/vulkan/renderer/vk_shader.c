@@ -4098,7 +4098,7 @@ static shader_t *wired_find_shader( const char *name, int lightmapIndex, qboolea
 		flags = mipRawImage ? IMGFLAG_MIPMAP | IMGFLAG_PICMIP : IMGFLAG_CLAMPTOEDGE;
 		image = R_FindImageFile( name, wired_ui_image_flags( flags ) );
 		if ( !image ) {
-			// q3now meta-remap fallback (see code/renderer/tr_shader.c
+			// q3now meta-remap fallback (see src/engine/renderer/tr_shader.c
 			// for the full rationale). Recursion-guarded.
 			const char *remapped = R_TryRemapShader( name );
 			if ( remapped && Q_stricmp( remapped, name ) != 0 ) {

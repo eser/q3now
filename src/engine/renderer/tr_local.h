@@ -21,12 +21,12 @@
 #define USE_VBO_GRID		/* put SF_GRID to VBO */
 #endif
 
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../../src/engine/qcommon/qfiles.h"
-#include "../../src/engine/qcommon/qcommon.h"
-#include "../render/frontend/tr_public.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/qfiles.h"
+#include "../qcommon/qcommon.h"
+#include "../../../code/render/frontend/tr_public.h"
 #include "tr_common.h"
-#include "../render/frontend/tr_screenshot.h"
+#include "../../../code/render/frontend/tr_screenshot.h"
 #if FEAT_IQM
 #include "iqm.h"
 #endif // FEAT_IQM

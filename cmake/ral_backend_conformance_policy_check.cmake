@@ -99,7 +99,7 @@ endforeach()
 
 file(GLOB PORTABLE_FRONTEND
   "${ROOT}/src/engine/client/*.c" "${ROOT}/src/engine/client/*.h"
-  "${ROOT}/code/renderer/*.c" "${ROOT}/code/renderer/*.h"
+  "${ROOT}/src/engine/renderer/*.c" "${ROOT}/src/engine/renderer/*.h"
   "${ROOT}/src/engine/renderer2/*.c" "${ROOT}/src/engine/renderer2/*.h"
   "${ROOT}/code/render/frontend/*.c" "${ROOT}/code/render/frontend/*.h")
 foreach(path IN LISTS PORTABLE_FRONTEND)

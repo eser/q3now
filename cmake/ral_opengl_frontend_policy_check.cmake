@@ -20,7 +20,7 @@ foreach(required
 		message(FATAL_ERROR "OpenGL frontend plan is missing exact join: ${required}")
 	endif()
 endforeach()
-if(text MATCHES "src/engine/renderer2|code/renderer/|gl[A-Z][A-Za-z0-9_]*\\(")
+if(text MATCHES "src/engine/renderer2|src/engine/renderer/|gl[A-Z][A-Za-z0-9_]*\\(")
 	message(FATAL_ERROR "native/deprecated renderer ownership leaked into pure OpenGL frontend plan")
 endif()
 

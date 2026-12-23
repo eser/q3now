@@ -4,7 +4,7 @@
 // tr_init.c -- functions that are not called every frame
 
 #include "tr_local.h"
-#include "../render/frontend/r_log.h"  // rilog-channel-mechanism Turn C — renderer.init / .gl / .cmd
+#include "../../../code/render/frontend/r_log.h"  // rilog-channel-mechanism Turn C — renderer.init / .gl / .cmd
 
 R_LOG_DECLARE_CHANNEL( rch_init, "renderer.init" );
 R_LOG_DECLARE_CHANNEL( rch_gl,   "renderer.gl"   );

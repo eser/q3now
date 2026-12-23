@@ -17,7 +17,7 @@
 #include "tr_fbo.h"
 #include "tr_postprocess.h"
 #if FEAT_IQM
-#include "../../../code/renderer/iqm.h"
+#include "../renderer/iqm.h"
 #endif // FEAT_IQM
 #include "qgl.h"
 

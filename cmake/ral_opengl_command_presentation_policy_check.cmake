@@ -44,7 +44,7 @@ foreach(token
 		message(FATAL_ERROR "OpenGL 4.6 presentation contract is missing: ${token}")
 	endif()
 endforeach()
-if(presentation MATCHES "WebGL|src/engine/renderer2|code/renderer/")
+if(presentation MATCHES "WebGL|src/engine/renderer2|src/engine/renderer/")
 	message(FATAL_ERROR "deprecated/fallback renderer authority leaked into OpenGL 4.6 adapter")
 endif()
 

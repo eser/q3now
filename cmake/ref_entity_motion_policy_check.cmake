@@ -35,7 +35,7 @@ if(entity_bounds LESS 0 OR motion_bounds LESS 0 OR motion_assign LESS 0
 endif()
 
 foreach(renderer_dir IN ITEMS
-    "code/renderer"
+    "src/engine/renderer"
     "src/engine/renderer2")
   require_text("${renderer_dir}/tr_scene.c" "RefEntityMotion_ClearOwned")
   require_text("${renderer_dir}/tr_scene.c" "if ( r_numentities == before + 1 )")

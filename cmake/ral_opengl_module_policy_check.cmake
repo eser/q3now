@@ -100,7 +100,7 @@ if(target_begin EQUAL -1 OR target_end EQUAL -1 OR target_end LESS target_begin)
 endif()
 math(EXPR target_len "${target_end}-${target_begin}")
 string(SUBSTRING "${CMAKE_SOURCE}" ${target_begin} ${target_len} target_span)
-foreach(forbidden IN ITEMS "code/renderer/" "src/engine/renderer2/" "renderervk"
+foreach(forbidden IN ITEMS "src/engine/renderer/" "src/engine/renderer2/" "renderervk"
 	"ral_vulkan" "ral_metal" "SDL3::SDL3")
 	string(FIND "${target_span}" "${forbidden}" pos)
 	if(NOT pos EQUAL -1)

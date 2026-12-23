@@ -767,7 +767,7 @@ foreach(path IN LISTS production_sources)
 	if(rel MATCHES "^code/render/ral/backends/(vulkan|opengl|metal|webgpu)/"
 		OR rel MATCHES "^code/render/ral/backends/vulkan/include/vulkan/"
 		OR rel MATCHES "^src/engine/renderer2/"
-		OR rel MATCHES "^code/renderer/[^/]+\\.(c|h|cpp|hpp|m|mm)$"
+		OR rel MATCHES "^src/engine/renderer/[^/]+\\.(c|h|cpp|hpp|m|mm)$"
 		OR rel STREQUAL "src/engine/sdl/sdl_glimp.c"
 		OR rel STREQUAL "src/engine/sdl/sdl_ral_presentation.mm"
 		# Browser main is the Web platform adapter: it may adopt the abstract

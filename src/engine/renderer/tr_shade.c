@@ -4,7 +4,7 @@
 // tr_shade.c
 
 #include "tr_local.h"
-#include "../../src/engine/qcommon/q_feats.h"
+#include "../qcommon/q_feats.h"
 
 /*
 

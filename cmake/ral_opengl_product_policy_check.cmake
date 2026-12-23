@@ -58,7 +58,7 @@ foreach(_needle IN ITEMS "1280u" "720u" "arena1" "arena17"
 		message(FATAL_ERROR "OpenGL product smoke lost complete-content gate: ${_needle}")
 	endif()
 endforeach()
-if("${_product}${_catalog_generator}${_smoke_source}" MATCHES "code/renderer/|src/engine/renderer2/|WebGL2|glsles")
+if("${_product}${_catalog_generator}${_smoke_source}" MATCHES "src/engine/renderer/|src/engine/renderer2/|WebGL2|glsles")
 	message(FATAL_ERROR "OpenGL product runtime reached deprecated/fallback ownership")
 endif()
 message(STATUS "OpenGL product runtime ownership policy: PASS")

@@ -97,7 +97,7 @@ foreach(REQUIRED IN ITEMS
 endforeach()
 
 file(GLOB_RECURSE PRODUCT_C
-	"${ROOT}/code/renderer/*.c"
+	"${ROOT}/src/engine/renderer/*.c"
 	"${ROOT}/src/engine/renderer2/*.c"
 	"${ROOT}/code/render/ral/backends/vulkan/renderer/*.c")
 set(LEGACY_MAP_COUNT 0)
