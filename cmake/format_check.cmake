@@ -22,7 +22,7 @@ SET(_dirs
     code/renderer2
     code/render/frontend
     code/render/ral/backends/vulkan/renderer
-    code/sdl
+    src/engine/sdl
     src/engine/server
     code/unix
     code/win32

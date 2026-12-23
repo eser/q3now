@@ -4,8 +4,8 @@
 
 #include <SDL3/SDL.h>
 
-#include "../../src/engine/client/client.h"
-#include "../../src/engine/qcommon/wired/stalltrace.h"
+#include "../client/client.h"
+#include "../qcommon/wired/stalltrace.h"
 #include "sdl_glw.h"
 LOG_DECLARE_CHANNEL( ch_client, "client" );
 

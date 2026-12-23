@@ -6,12 +6,12 @@ if(NOT DEFINED SOURCE_ROOT OR NOT DEFINED PROBE_ROOT)
 endif()
 
 file(REMOVE_RECURSE "${PROBE_ROOT}")
-foreach(dir IN ITEMS code/render/frontend code/render/ral/backends/vulkan src/engine/client code/sdl code/render/ral/backends/vulkan/renderer src/engine/qcommon)
+foreach(dir IN ITEMS code/render/frontend code/render/ral/backends/vulkan src/engine/client src/engine/sdl code/render/ral/backends/vulkan/renderer src/engine/qcommon)
 	file(MAKE_DIRECTORY "${PROBE_ROOT}/${dir}")
 endforeach()
 file(COPY "${SOURCE_ROOT}/code/render/frontend/tr_public.h" DESTINATION "${PROBE_ROOT}/code/render/frontend")
 file(COPY "${SOURCE_ROOT}/src/engine/client/client.h" DESTINATION "${PROBE_ROOT}/src/engine/client")
-file(COPY "${SOURCE_ROOT}/code/sdl/sdl_glimp.c" DESTINATION "${PROBE_ROOT}/code/sdl")
+file(COPY "${SOURCE_ROOT}/src/engine/sdl/sdl_glimp.c" DESTINATION "${PROBE_ROOT}/src/engine/sdl")
 file(COPY "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_caps.c"
 	DESTINATION "${PROBE_ROOT}/code/render/ral/backends/vulkan")
 file(COPY "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_resource.c"
@@ -39,12 +39,12 @@ endif()
 
 # The explicit Vulkan renderer adapter may retain native value vocabulary, but
 # it may not reacquire loader/PFN/call ownership from the RAL backend.
-foreach(dir IN ITEMS code/render/frontend code/render/ral/backends/vulkan src/engine/client code/sdl code/render/ral/backends/vulkan/renderer src/engine/qcommon)
+foreach(dir IN ITEMS code/render/frontend code/render/ral/backends/vulkan src/engine/client src/engine/sdl code/render/ral/backends/vulkan/renderer src/engine/qcommon)
 	file(MAKE_DIRECTORY "${PROBE_ROOT}/${dir}")
 endforeach()
 file(COPY "${SOURCE_ROOT}/code/render/frontend/tr_public.h" DESTINATION "${PROBE_ROOT}/code/render/frontend")
 file(COPY "${SOURCE_ROOT}/src/engine/client/client.h" DESTINATION "${PROBE_ROOT}/src/engine/client")
-file(COPY "${SOURCE_ROOT}/code/sdl/sdl_glimp.c" DESTINATION "${PROBE_ROOT}/code/sdl")
+file(COPY "${SOURCE_ROOT}/src/engine/sdl/sdl_glimp.c" DESTINATION "${PROBE_ROOT}/src/engine/sdl")
 file(COPY "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_caps.c"
 	DESTINATION "${PROBE_ROOT}/code/render/ral/backends/vulkan")
 file(COPY "${SOURCE_ROOT}/code/render/ral/backends/vulkan/ral_vulkan_resource.c"

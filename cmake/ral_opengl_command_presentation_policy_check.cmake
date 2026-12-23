@@ -3,7 +3,7 @@ if(NOT DEFINED ROOT)
 endif()
 
 set(backend "${ROOT}/code/render/ral/backends/opengl")
-set(platform "${ROOT}/code/sdl/sdl_opengl46_ral.c")
+set(platform "${ROOT}/src/engine/sdl/sdl_opengl46_ral.c")
 foreach(required
 	"${backend}/ral_opengl_command.c"
 	"${backend}/ral_opengl_command.h"

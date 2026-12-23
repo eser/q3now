@@ -4,7 +4,7 @@
 // win_local.h: Win32 OS-tier header (main entry, console, shared helpers).
 //
 // The Win32 window/input/surface backend has been retired in favour of the
-// SDL3 backend (code/sdl). What remains here is the OS-syscall tier shared by
+// SDL3 backend (src/engine/sdl). What remains here is the OS-syscall tier shared by
 // win_main.c, win_shared.c, win_syscon.c and win_console_attach.c: the Windows
 // headers, the WinVars_t process globals, the console API, and the few window
 // hooks that win_main.c's crash handler and frame loop still call (now provided
@@ -67,7 +67,7 @@ typedef struct
 
 extern WinVars_t	g_wv;
 
-// Provided by the SDL backend (code/sdl), called from win_main.c: the frame
+// Provided by the SDL backend (src/engine/sdl), called from win_main.c: the frame
 // loop pumps input each frame, and the crash handler restores gamma / hides the
 // fullscreen window on an unhandled exception.
 void IN_Frame( void );

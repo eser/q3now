@@ -32,12 +32,12 @@ guard() {
 
 # SDL grab gate: consolidated, console term present, no fullscreen exemption.
 # Third term is com_automated — a non-interactive run never grabs.
-guard code/sdl/sdl_input.c 'if ( !gw_active || consoleOpen || ( com_automated && com_automated->integer ) ) {' \
+guard src/engine/sdl/sdl_input.c 'if ( !gw_active || consoleOpen || ( com_automated && com_automated->integer ) ) {' \
 	'sdl_input: consolidated grab gate (focus||console||com_automated)'
-guard code/sdl/sdl_input.c 'Key_GetCatcher() & KEYCATCH_CONSOLE' \
+guard src/engine/sdl/sdl_input.c 'Key_GetCatcher() & KEYCATCH_CONSOLE' \
 	'sdl_input: grab gate reads console catcher'
 # the old fullscreen/multimonitor exemption must be gone from the grab gate
-if grep -E 'isFullscreen \|\| glw_state.monitorCount > 1' code/sdl/sdl_input.c >/dev/null; then
+if grep -E 'isFullscreen \|\| glw_state.monitorCount > 1' src/engine/sdl/sdl_input.c >/dev/null; then
 	echo "  FAIL  sdl_input: fullscreen-single-monitor console exemption still present"
 	fail=1
 else
@@ -68,8 +68,8 @@ guard src/engine/client/snd_dma.c 'if ( s_autoMute_OverrideMute ) {' \
 
 # comment-style guard: no roadmap/phase tags in the touched source.
 if grep -nE '\bS4\b|Phase [0-9]|SDL3-migration|milestone' \
-		code/sdl/sdl_input.c src/engine/client/snd_dma.c \
-		code/sdl/sdl_glimp.c >/dev/null; then
+		src/engine/sdl/sdl_input.c src/engine/client/snd_dma.c \
+		src/engine/sdl/sdl_glimp.c >/dev/null; then
 	echo "  FAIL  comment-style: roadmap/phase tag in touched source"
 	fail=1
 else

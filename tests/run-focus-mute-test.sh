@@ -61,8 +61,8 @@ else
 fi
 
 # sdl_input.c: focus events drive S_FocusChanged
-guard code/sdl/sdl_input.c 'S_FocusChanged( qfalse )'                              'sdl_input: FOCUS_LOST -> S_FocusChanged(qfalse)'
-guard code/sdl/sdl_input.c 'S_FocusChanged( qtrue )'                               'sdl_input: FOCUS_GAINED -> S_FocusChanged(qtrue)'
+guard src/engine/sdl/sdl_input.c 'S_FocusChanged( qfalse )'                              'sdl_input: FOCUS_LOST -> S_FocusChanged(qfalse)'
+guard src/engine/sdl/sdl_input.c 'S_FocusChanged( qtrue )'                               'sdl_input: FOCUS_GAINED -> S_FocusChanged(qtrue)'
 
 # comment-style guard: no roadmap/phase/milestone tags in the touched code
 if grep -nE 'S3|Phase [0-9]|SDL3-migration|milestone' \

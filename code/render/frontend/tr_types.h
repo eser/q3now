@@ -315,7 +315,7 @@ typedef struct {
 	// OS reports a larger physical pixel size (vidWidth/vidHeight, filled from
 	// SDL_GetWindowSizeInPixels) than the logical point size the window was
 	// created with (SDL_GetWindowSize). dpiScale = vidWidth / vidWidthLogical
-	// (>=1.0; 1.0 on a non-HiDPI display). The platform layer (code/sdl) fills
+	// (>=1.0; 1.0 on a non-HiDPI display). The platform layer (src/engine/sdl) fills
 	// these next to vidWidth/vidHeight; the WiredUI compositor reads them to
 	// scale font sizes. Appended at the end of the struct so the VM-facing
 	// glconfig ABI for the existing fields above stays byte-stable. Zero when

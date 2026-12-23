@@ -4,8 +4,8 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(H "${ROOT}/code/sdl/sdl_metal_ral.h")
-set(S "${ROOT}/code/sdl/sdl_metal_ral.mm")
+set(H "${ROOT}/src/engine/sdl/sdl_metal_ral.h")
+set(S "${ROOT}/src/engine/sdl/sdl_metal_ral.mm")
 set(T "${ROOT}/tests/wired_metal_smoke.mm")
 set(P "${ROOT}/code/render/ral/backends/metal/ral_metal_present.mm")
 set(C "${ROOT}/CMakeLists.txt")
@@ -70,7 +70,7 @@ foreach(needle IN ITEMS
 	endif()
 endforeach()
 foreach(needle IN ITEMS
-	"ADD_LIBRARY(ral_metal_sdl STATIC code/sdl/sdl_metal_ral.mm)"
+	"ADD_LIBRARY(ral_metal_sdl STATIC src/engine/sdl/sdl_metal_ral.mm)"
 	"TARGET_LINK_LIBRARIES(ral_metal_sdl PUBLIC ral_metal SDL3::SDL3)"
 	"ADD_EXECUTABLE(wired_metal_smoke tests/wired_metal_smoke.mm)"
 	"TARGET_LINK_LIBRARIES(wired_metal_smoke PRIVATE ral_metal_sdl)")

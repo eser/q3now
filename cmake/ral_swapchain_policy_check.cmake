@@ -18,7 +18,7 @@ file(READ "${ROOT}/code/render/ral/backends/vulkan/ral_vulkan_swapchain.c" VULKA
 file(READ "${ROOT}/code/render/ral/backends/vulkan/ral_vulkan_bridge.c" BRIDGE)
 file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_present.mm" METAL)
 file(READ "${ROOT}/code/render/ral/backends/vulkan/renderer/vk.c" RENDERER)
-file(READ "${ROOT}/code/sdl/sdl_metal_ral.mm" SDL_METAL)
+file(READ "${ROOT}/src/engine/sdl/sdl_metal_ral.mm" SDL_METAL)
 file(READ "${ROOT}/code/render/ral/backends/metal/ral_metal_module.mm" METAL_MODULE)
 file(READ "${ROOT}/code/tools/profile_imgui/wired_profile_host_main.cpp" PROFILE)
 file(READ "${ROOT}/tests/ral_swapchain_policy_test.c" TEST)

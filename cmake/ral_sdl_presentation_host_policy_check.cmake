@@ -4,8 +4,8 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-set(H "${ROOT}/code/sdl/sdl_ral_presentation.h")
-set(S "${ROOT}/code/sdl/sdl_ral_presentation.mm")
+set(H "${ROOT}/src/engine/sdl/sdl_ral_presentation.h")
+set(S "${ROOT}/src/engine/sdl/sdl_ral_presentation.mm")
 set(T "${ROOT}/tests/ral_metal_module_test.mm")
 set(HT "${ROOT}/tests/ral_sdl_presentation_host_test.c")
 set(C "${ROOT}/CMakeLists.txt")
@@ -72,7 +72,7 @@ foreach(needle IN ITEMS "RejectOpen" "exports->initFailed == qtrue"
 	endif()
 endforeach()
 foreach(needle IN ITEMS "ADD_LIBRARY(ral_sdl_presentation_host STATIC"
-	"code/sdl/sdl_ral_presentation.mm"
+	"src/engine/sdl/sdl_ral_presentation.mm"
 	"TARGET_LINK_LIBRARIES(ral_sdl_presentation_host PUBLIC ral_metal SDL3::SDL3)"
 	"LIST(FILTER WINDOW_SYSTEM_SRCS EXCLUDE REGEX")
 	string(FIND "${CMAKE_SOURCE}" "${needle}" pos)

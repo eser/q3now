@@ -3055,9 +3055,9 @@ SET_TESTS_PROPERTIES(ral_opengl_core_source_policy_contract PROPERTIES
 	LABELS "host-only;infrastructure;owner.ral;failure.contract;backend.opengl;backend.webgpu"
 	TIMEOUT 30)
 
-ADD_LIBRARY(ral_opengl_sdl STATIC code/sdl/sdl_opengl46_ral.c)
+ADD_LIBRARY(ral_opengl_sdl STATIC src/engine/sdl/sdl_opengl46_ral.c)
 TARGET_INCLUDE_DIRECTORIES(ral_opengl_sdl PUBLIC src/engine/qcommon
-	code/render/ral/core code/render/ral/backends/opengl code/sdl)
+	code/render/ral/core code/render/ral/backends/opengl src/engine/sdl)
 TARGET_LINK_LIBRARIES(ral_opengl_sdl PUBLIC ral_opengl SDL3::SDL3)
 TARGET_COMPILE_OPTIONS(ral_opengl_sdl PRIVATE -Wall -Wextra -Werror)
 ADD_EXECUTABLE(wired_opengl46_smoke
@@ -3468,17 +3468,17 @@ IF(APPLE)
 		${WIRED_QUARTZCORE_FRAMEWORK} ${WIRED_COREGRAPHICS_FRAMEWORK})
 	TARGET_LINK_LIBRARIES(ral_metal PRIVATE ktx_read)
 	TARGET_COMPILE_OPTIONS(ral_metal PRIVATE -Wall -Wextra -Werror -fblocks)
-	ADD_LIBRARY(ral_metal_sdl STATIC code/sdl/sdl_metal_ral.mm)
+	ADD_LIBRARY(ral_metal_sdl STATIC src/engine/sdl/sdl_metal_ral.mm)
 	TARGET_INCLUDE_DIRECTORIES(ral_metal_sdl PUBLIC
 		src/engine/qcommon code/render/ral/core code/render/ral/backends/metal
-		code/render/frontend code/sdl)
+		code/render/frontend src/engine/sdl)
 	TARGET_LINK_LIBRARIES(ral_metal_sdl PUBLIC ral_metal SDL3::SDL3)
 	TARGET_COMPILE_OPTIONS(ral_metal_sdl PRIVATE -Wall -Wextra -Werror)
 	ADD_LIBRARY(ral_sdl_presentation_host STATIC
-		code/sdl/sdl_ral_presentation.mm)
+		src/engine/sdl/sdl_ral_presentation.mm)
 	TARGET_INCLUDE_DIRECTORIES(ral_sdl_presentation_host PUBLIC
 		src/engine/qcommon code/render/ral/core code/render/ral/backends/metal
-		code/render/frontend code/sdl)
+		code/render/frontend src/engine/sdl)
 	TARGET_LINK_LIBRARIES(ral_sdl_presentation_host PUBLIC ral_metal SDL3::SDL3)
 	TARGET_COMPILE_OPTIONS(ral_sdl_presentation_host PRIVATE -Wall -Wextra -Werror)
 
@@ -8182,8 +8182,8 @@ IF(UNIX)
 		code/unix/unix_main.c
 		code/unix/unix_shared.c)
 
-	# The window/input/surface backend is SDL3 on every platform (code/sdl).
-	AUX_SOURCE_DIRECTORY(code/sdl WINDOW_SYSTEM_SRCS)
+	# The window/input/surface backend is SDL3 on every platform (src/engine/sdl).
+	AUX_SOURCE_DIRECTORY(src/engine/sdl WINDOW_SYSTEM_SRCS)
 
 	IF(APPLE)
 		# macOS: build the engine binaries as plain executables. The combined
@@ -8221,10 +8221,10 @@ ELSEIF(WIN32)
 	# Note: audio is handled by src/engine/client/snd_miniaudio.c (vendored
 	# miniaudio.h), not by a per-platform SNDDMA backend.
 	#
-	# The window/input/surface backend is SDL3 (code/sdl). The OS-tier files in
+	# The window/input/surface backend is SDL3 (src/engine/sdl). The OS-tier files in
 	# Q3_SRCS above (win_main/win_shared/win_syscon/win_resource.rc: registry,
 	# CPU, console, dedicated path) are platform-native and stay.
-	AUX_SOURCE_DIRECTORY(code/sdl WINDOW_SYSTEM_SRCS)
+	AUX_SOURCE_DIRECTORY(src/engine/sdl WINDOW_SYSTEM_SRCS)
 ENDIF(UNIX)
 
 # Define _DEBUG for Debug builds so signal handlers, backtraces, and
@@ -8325,17 +8325,17 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		TARGET_COMPILE_OPTIONS(ral_metal PRIVATE -Wall -Wextra -Werror -fblocks)
 	ENDIF()
 	IF(NOT TARGET ral_metal_sdl)
-		ADD_LIBRARY(ral_metal_sdl STATIC code/sdl/sdl_metal_ral.mm)
+		ADD_LIBRARY(ral_metal_sdl STATIC src/engine/sdl/sdl_metal_ral.mm)
 		TARGET_INCLUDE_DIRECTORIES(ral_metal_sdl PUBLIC src/engine/qcommon code/render/ral/core
-			code/render/ral/backends/metal code/render/frontend code/sdl)
+			code/render/ral/backends/metal code/render/frontend src/engine/sdl)
 		TARGET_LINK_LIBRARIES(ral_metal_sdl PUBLIC ral_metal SDL3::SDL3)
 		TARGET_COMPILE_OPTIONS(ral_metal_sdl PRIVATE -Wall -Wextra -Werror)
 	ENDIF()
 	IF(NOT TARGET ral_sdl_presentation_host)
 		ADD_LIBRARY(ral_sdl_presentation_host STATIC
-			code/sdl/sdl_ral_presentation.mm)
+			src/engine/sdl/sdl_ral_presentation.mm)
 		TARGET_INCLUDE_DIRECTORIES(ral_sdl_presentation_host PUBLIC src/engine/qcommon
-			code/render/ral/core code/render/ral/backends/metal code/render/frontend code/sdl)
+			code/render/ral/core code/render/ral/backends/metal code/render/frontend src/engine/sdl)
 		TARGET_LINK_LIBRARIES(ral_sdl_presentation_host PUBLIC ral_metal SDL3::SDL3)
 		TARGET_COMPILE_OPTIONS(ral_sdl_presentation_host PRIVATE -Wall -Wextra -Werror)
 	ENDIF()
@@ -8365,7 +8365,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		PROPERTIES LANGUAGE C)
 	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE
 		src/engine/qcommon code/render/ral/core code/render/ral/backends/metal
-		code/render/frontend code/sdl code/tools/lighting_cook code/tools/material_cook)
+		code/render/frontend src/engine/sdl code/tools/lighting_cook code/tools/material_cook)
 	TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE ral_metal)
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE
 		USE_RENDERER_DLOPEN)
@@ -8390,7 +8390,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 			PROPERTIES LANGUAGE C)
 		ADD_DEPENDENCIES(ral_metal_module_test ${RENDERER_PREFIX}_metal${RENDEXT})
 		TARGET_INCLUDE_DIRECTORIES(ral_metal_module_test PRIVATE src/engine/qcommon
-			code/render/ral/core code/render/ral/backends/metal code/render/frontend code/sdl)
+			code/render/ral/core code/render/ral/backends/metal code/render/frontend src/engine/sdl)
 		TARGET_LINK_LIBRARIES(ral_metal_module_test PRIVATE
 			ral_sdl_presentation_host)
 		TARGET_COMPILE_DEFINITIONS(ral_metal_module_test PRIVATE USE_RENDERER_DLOPEN

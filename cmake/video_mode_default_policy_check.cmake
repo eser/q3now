@@ -25,7 +25,7 @@ ENDFUNCTION()
 
 FILE(READ "${SOURCE_ROOT}/src/engine/client/cl_main.c" CLIENT)
 FILE(READ "${SOURCE_ROOT}/src/engine/client/cl_display_catalog.c" CATALOG)
-FILE(READ "${SOURCE_ROOT}/code/sdl/sdl_glimp.c" SDL)
+FILE(READ "${SOURCE_ROOT}/src/engine/sdl/sdl_glimp.c" SDL)
 FILE(READ "${SOURCE_ROOT}/tests/ral_sdl_presentation_host_test.c" SDL_HOST)
 FILE(READ "${SOURCE_ROOT}/tests/wired_metal_smoke.mm" METAL_SMOKE)
 FILE(READ "${SOURCE_ROOT}/tests/ral_backend_conformance_test.mm" CONFORMANCE)

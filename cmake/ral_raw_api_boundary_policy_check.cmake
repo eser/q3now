@@ -47,7 +47,7 @@ endfunction()
 
 set(public_abi_path "${SOURCE_ROOT}/code/render/frontend/tr_public.h")
 set(client_path "${SOURCE_ROOT}/src/engine/client/client.h")
-set(sdl_path "${SOURCE_ROOT}/code/sdl/sdl_glimp.c")
+set(sdl_path "${SOURCE_ROOT}/src/engine/sdl/sdl_glimp.c")
 set(vk_boot_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_textures.c")
 set(vk_buffer_shadow_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_buffer_shadow.c")
 set(vk_buffer_shadow_header_path "${SOURCE_ROOT}/code/render/ral/backends/vulkan/renderer/vk_ral_buffer_shadow.h")
@@ -768,8 +768,8 @@ foreach(path IN LISTS production_sources)
 		OR rel MATCHES "^code/render/ral/backends/vulkan/include/vulkan/"
 		OR rel MATCHES "^code/renderer2/"
 		OR rel MATCHES "^code/renderer/[^/]+\\.(c|h|cpp|hpp|m|mm)$"
-		OR rel STREQUAL "code/sdl/sdl_glimp.c"
-		OR rel STREQUAL "code/sdl/sdl_ral_presentation.mm"
+		OR rel STREQUAL "src/engine/sdl/sdl_glimp.c"
+		OR rel STREQUAL "src/engine/sdl/sdl_ral_presentation.mm"
 		# Browser main is the Web platform adapter: it may adopt the abstract
 		# WebGPU backend module but owns no shared/frontend graphics ABI.
 		OR rel STREQUAL "code/web/web_main.c"

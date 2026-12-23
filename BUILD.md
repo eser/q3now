@@ -36,7 +36,7 @@ make
 
 This wraps `cmake` + `ninja` and produces `wired.x64.exe` and `wired-headless.x64.exe` in `build/` along with renderer DLLs and game modules. Copy resulting binaries from the created `build` directory. This path is not the one CI seals — if your results differ from a release build, reproduce with the cross container before filing.
 
-**Platform backend:** the window/input/surface backend is SDL3 (`code/sdl`) on every platform; SDL3 is a required build dependency. Audio is handled by miniaudio across all platforms.
+**Platform backend:** the window/input/surface backend is SDL3 (`src/engine/sdl`) on every platform; SDL3 is a required build dependency. Audio is handled by miniaudio across all platforms.
 
 ---
 
@@ -160,7 +160,7 @@ xcodebuild -downloadComponent MetalToolchain
 
 Without it the build stops at the first shader step with `error: cannot execute tool 'metal' due to missing Metal Toolchain`.
 
-`SDL3` is the only library CMake resolves from the system (`find_package(SDL3 REQUIRED)`); everything else heavy — zlib-ng, libjpeg-turbo, LuaJIT, picoquic/picotls, Recast/Detour — is a submodule built in-tree. MoltenVK is a *runtime* dependency of the Vulkan renderer: `code/sdl/sdl_glimp.c` points SDL at a MoltenVK dylib before `SDL_Init`, preferring the copy next to the binary (`make copy-libs` places it there via `otool -L` discovery) and falling back to the Homebrew one. There is no `libvulkan.dylib` loader in this setup and none is needed.
+`SDL3` is the only library CMake resolves from the system (`find_package(SDL3 REQUIRED)`); everything else heavy — zlib-ng, libjpeg-turbo, LuaJIT, picoquic/picotls, Recast/Detour — is a submodule built in-tree. MoltenVK is a *runtime* dependency of the Vulkan renderer: `src/engine/sdl/sdl_glimp.c` points SDL at a MoltenVK dylib before `SDL_Init`, preferring the copy next to the binary (`make copy-libs` places it there via `otool -L` discovery) and falling back to the Homebrew one. There is no `libvulkan.dylib` loader in this setup and none is needed.
 
 **2 — Submodules**
 
