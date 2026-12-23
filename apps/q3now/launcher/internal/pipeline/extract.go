@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/eser/q3now/launcher/internal/archive"
-	"github.com/eser/q3now/launcher/internal/safepath"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/archive"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/safepath"
 )
 
 // ExtractTransform scans archive files across multiple source directories

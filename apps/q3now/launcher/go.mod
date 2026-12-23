@@ -1,4 +1,4 @@
-module github.com/eser/q3now/launcher
+module github.com/eser/q3now/apps/q3now/launcher
 
 go 1.26.1
 
@@ -48,4 +48,4 @@ require (
 
 // replace github.com/wailsapp/wails/v2 v2.11.0 => /Users/eser/go/pkg/mod
 
-replace github.com/eser/q3now/tools/sw3z-archiver => ../tools/sw3z-archiver
+replace github.com/eser/q3now/tools/sw3z-archiver => ../../../tools/sw3z-archiver

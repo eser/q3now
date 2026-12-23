@@ -7,7 +7,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/eser/q3now/launcher/internal/safepath"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/safepath"
 )
 
 // Entry holds metadata about a single file inside a pk3 archive.

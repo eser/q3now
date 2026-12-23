@@ -5,8 +5,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/eser/q3now/launcher/internal/config"
-	"github.com/eser/q3now/launcher/internal/settings"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/settings"
 )
 
 // StdoutReporter prints pipeline.Reporter events to stdout (progress)
@@ -83,8 +83,8 @@ func requireEulaAccepted(paths *config.Paths, acceptFlag bool) error {
 
 // eulaFilePath returns a hint about where to find the human-readable
 // EULA. Today the EULA text is embedded in the launcher binary
-// (launcher/eula.go); we point users at the in-repo source as the
+// (apps/q3now/launcher/eula.go); we point users at the in-repo source as the
 // canonical reference for CLI use.
 func eulaFilePath(_ *config.Paths) string {
-	return "https://www.idsoftware.com/business/legal/lic_q3a_demo.html (also embedded in launcher/eula.go)"
+	return "https://www.idsoftware.com/business/legal/lic_q3a_demo.html (also embedded in apps/q3now/launcher/eula.go)"
 }

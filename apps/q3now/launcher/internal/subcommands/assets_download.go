@@ -3,8 +3,8 @@ package subcommands
 import (
 	"fmt"
 
-	"github.com/eser/q3now/launcher/internal/config"
-	"github.com/eser/q3now/launcher/internal/pipeline"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/pipeline"
 	"github.com/spf13/cobra"
 )
 

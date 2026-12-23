@@ -5,8 +5,8 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/eser/q3now/launcher/internal/config"
-	"github.com/eser/q3now/launcher/internal/subcommands"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/subcommands"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"

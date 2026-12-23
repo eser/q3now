@@ -18,7 +18,7 @@ a parent console (double-click from Explorer, scheduled task, etc.),
 AttachConsole returns 0 — std handles stay detached, game window opens
 normally, no spurious cmd.exe.
 
-This file is the C/Win32 mirror of `launcher/console_windows.go`. The
+This file is the C/Win32 mirror of `apps/q3now/launcher/console_windows.go`. The
 launcher solved the same dual-mode console/GUI problem first; phase 2
 of the Windows-console modernization (2026-05-05) ports the pattern to
 the engine client. Linked into the client target only — the dedicated
@@ -26,7 +26,7 @@ server uses console subsystem (phase 1) and doesn't need this.
 
 See:
   - docs/health.md "Client AttachConsole for dual-mode console/GUI use"
-  - launcher/console_windows.go (Go original of this pattern)
+  - apps/q3now/launcher/console_windows.go (Go original of this pattern)
 ===========================================================================
 */
 

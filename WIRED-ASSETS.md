@@ -109,7 +109,7 @@ The [MD3 fitting tool](tools/visor_iqm.py) is for initial rig fitting.
 The GUI and CLI require both Visor and Bastion patches on download and
 import. Each uses the same original Visor bytes independently. The launcher
 checks length and SHA-256 against visor_targets.go and bastion_targets.go in
-`launcher/internal/pipeline/`. It checks `downloaded/`, then `patches/`
+`apps/q3now/launcher/internal/pipeline/`. It checks `downloaded/`, then `patches/`
 beside the launcher (under Contents/Resources on macOS), then
 `https://objects.eser.live/quakedata/patches/` plus the pinned filename.
 For testing, `WIRED_VISOR_PATCH_URL` and `WIRED_BASTION_PATCH_URL` override
@@ -157,7 +157,7 @@ and tables with their matching launchers.
 
 3. The script exports GLB, invokes the shared IQM compiler, adds the
    neutral atlas and packed source, and writes a versioned private delta.
-   Review `launcher/internal/pipeline/visor_targets.go`, then rebuild the
+   Review `apps/q3now/launcher/internal/pipeline/visor_targets.go`, then rebuild the
    launcher. Copy the new delta to the profile's `downloaded/` directory.
    Back up the previous package, source and delta. Run the new launcher's
    `assets import` twice and compare archives with `cmp`. Run `sw3z t` and

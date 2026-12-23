@@ -1,4 +1,4 @@
-// Default accent from launcher/frontend/src/styles/global.css.
+// Default accent from apps/q3now/launcher/frontend/src/styles/global.css.
 token accent                "#c84030"
 token accentDim             "#8a3028"
 token accentSoft            "#e04838"

@@ -216,7 +216,7 @@ ZIP_STAGING := $(BUILD_DIR)/zip-staging
 ZIP_OUT     := $(BUILD_DIR)/$(ZIP_NAME).zip
 
 # Launcher (Go/Wails)
-LAUNCHER_DIR := launcher
+LAUNCHER_DIR := apps/q3now/launcher
 ifeq ($(UNAME_S),Darwin)
   LAUNCHER_BIN     := $(LAUNCHER_DIR)/build/bin/q3now.app/Contents/MacOS/q3now-launcher
   # Self-contained launcher build dir layout (post create-launcher).
@@ -227,7 +227,7 @@ ifeq ($(UNAME_S),Darwin)
   # path on macOS (mirrors the Q3DATADIR collapse for the install layout).
   # Bundle name is the GAME (q3now) per Wired-vs-game branding boundary —
   # the engine binaries (wired.x64, wired_<api>_<arch>.dylib) live INSIDE the
-  # game's .app wrapper. Wails emits this bundle name from launcher/wails.json
+  # game's .app wrapper. Wails emits this bundle name from apps/q3now/launcher/wails.json
   # ("name": "q3now"); align consumer paths here so Linux / Windows / macOS
   # all key off the same launcher artifact.
   LAUNCHER_DSTBIN  := $(LAUNCHER_DIR)/build/bin/q3now.app/Contents/MacOS
@@ -460,7 +460,7 @@ clean:
 # clean-launcher: nuke wails build output. Preserves frontend/node_modules
 # and Go module cache (rebuilding those takes minutes).
 clean-launcher:
-	rm -rf $(LAUNCHER_DIR)/build
+	rm -rf $(LAUNCHER_DIR)/build/bin
 
 clean-all: clean clean-launcher
 
@@ -495,9 +495,9 @@ rebuild: clean shaders
 # engine, ded server, renderer/dependency libs, game modules, and q3now pack.
 #
 # After this target the launcher build dir is a self-contained mini-install:
-# running launcher/build/bin/q3now-launcher{,.exe,.app/Contents/MacOS/...}
+# running apps/q3now/launcher/build/bin/q3now-launcher{,.exe,.app/Contents/MacOS/...}
 # works without copy-build / Q3DIR. The structural assumption in
-# launcher/internal/config/paths.go (engine binary lives next to launcher
+# apps/q3now/launcher/internal/config/paths.go (engine binary lives next to launcher
 # binary) holds on every platform.
 #
 # Requires: go, node, wails CLI for the launcher; cmake for the engine.
@@ -514,7 +514,7 @@ create-launcher: build create-packs _wails-build
 _wails-build:
 	@echo "==> Building launcher (wails)..."
 	cd $(LAUNCHER_DIR) && PATH="$$HOME/go/bin:$$PATH" wails build \
-	  $(WAILS_TAGS) -ldflags "-X main.version=$(VERSION) -X github.com/eser/q3now/launcher/internal/config.channelSuffix=$(CHANNEL_SUFFIX)"
+	  $(WAILS_TAGS) -ldflags "-X main.version=$(VERSION) -X github.com/eser/q3now/apps/q3now/launcher/internal/config.channelSuffix=$(CHANNEL_SUFFIX)"
 	@test -f "$(LAUNCHER_BIN)" || { \
 	  echo "ERROR: wails build did not produce $(LAUNCHER_BIN)"; \
 	  exit 1; }
@@ -578,7 +578,7 @@ _GAME_MODULE_EXT := _$(_GAME_MODULE_ARCH).$(SYSTEM_EXT)
 # ── Install helpers (parameterized via $(call ...) macros) ───────────────────
 # These four helpers are invoked from create-launcher / copy-build / copy-libs
 # / copy-packs.  Same engine artifacts can land in Q3DIR (production install)
-# or launcher/build/bin/ (self-contained launcher dev dir) without
+# or apps/q3now/launcher/build/bin/ (self-contained launcher dev dir) without
 # duplicating the copy logic.
 #
 # Why macros, not phony targets: phony targets dedup per Make invocation, so
@@ -628,7 +628,7 @@ endef
 # and overlays the launcher binary, rewriting CFBundleExecutable so
 # double-click runs the launcher.  Windows copies the launcher .exe into
 # Q3DIR.  Linux is a no-op — Q3DIR-installed launcher isn't part of the
-# Linux flow; users run launcher/build/bin/q3now-launcher directly.
+# Linux flow; users run apps/q3now/launcher/build/bin/q3now-launcher directly.
 ifeq ($(UNAME_S),Darwin)
 define install_app_skeleton
 	@echo "==> Installing .app skeleton to $(Q3DIR) ..."
@@ -785,7 +785,7 @@ stage-character-patches:
 	@test -n "$(WIRED_CHARACTER_PATCH_DIR)" || exit 1
 	@set -eu; dest="$(Q3DIR)/Contents/Resources/patches"; \
 	  for actor in visor bastion; do \
-	    table="launcher/internal/pipeline/$${actor}_targets.go"; \
+	    table="$(LAUNCHER_DIR)/internal/pipeline/$${actor}_targets.go"; \
 	    name=$$(awk '/^const .*DeltaName = / {print $$4}' "$$table" | tr -d '"'); \
 	    hash=$$(awk '/^const .*DeltaSHA256 = / {print $$4}' "$$table" | tr -d '"'); \
 	    test -n "$$name" && test -n "$$hash" || exit 1; \
@@ -2264,12 +2264,12 @@ help:
 	@echo "  ───────────────────────────────────────────────────────────"
 	@echo "  make                 configure + build Release"
 	@echo "  make clean           remove build/"
-	@echo "  make clean-launcher  remove launcher/build/ (wails output)"
+	@echo "  make clean-launcher  remove apps/q3now/launcher/build/bin/ (wails output)"
 	@echo "  make clean-all       clean + clean-launcher"
 	@echo "  make rebuild         clean + build"
 	@echo ""
 	@echo "  Generation:"
-	@echo "    make create-launcher   build launcher AND populate launcher/build/bin/"
+	@echo "    make create-launcher   build launcher AND populate apps/q3now/launcher/build/bin/"
 	@echo "                            (engine, ded, renderers, deps, modules, pack)"
 	@echo "                            — self-contained; runs without copy-build"
 	@echo "    make create-packs      package q3now content + VM modules → .sw3z"

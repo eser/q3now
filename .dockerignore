@@ -45,7 +45,7 @@ assets/packaging/
 assets/_sources/Visor-IQM/
 
 # Launcher (not needed for headless server)
-launcher/
+apps/q3now/launcher/
 
 # IDE / editor
 .vscode/

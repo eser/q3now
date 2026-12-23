@@ -8,7 +8,7 @@ import subprocess
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PIPELINE = ROOT / "launcher/internal/pipeline"
+PIPELINE = ROOT / "apps/q3now/launcher/internal/pipeline"
 SOURCES = {
     "lower.md3": "edb491ba7f055b782e7f64820229f992748826c8e942591733d2c1566db555d1",
     "upper.md3": "8b46342f5bb876f97db4fd78eeb843051a9d89dda669c0c2d01706ea401a6b0e",

@@ -22,7 +22,7 @@
 //   3. the default sibling-wiki path below
 //
 // JSX is precompiled to plain JS here, at sync time, using the @babel/core
-// already vendored under launcher/frontend/node_modules. That removes the
+// already vendored under apps/q3now/launcher/frontend/node_modules. That removes the
 // @babel/standalone CDN script from the harness entirely: the browser then
 // loads ordinary <script> files, which also sidesteps the file:// CORS failure
 // that `<script type="text/babel" src=...>` hits (it fetches over XHR).
@@ -50,8 +50,8 @@ const designSrc =
 const JSX_FILES = ['qw-shared.jsx', 'qw-screens.jsx', 'qw-variants.jsx'];
 
 const LIBS = [
-  ['launcher/frontend/node_modules/react/umd/react.development.js', 'react.development.js'],
-  ['launcher/frontend/node_modules/react-dom/umd/react-dom.development.js', 'react-dom.development.js'],
+  ['apps/q3now/launcher/frontend/node_modules/react/umd/react.development.js', 'react.development.js'],
+  ['apps/q3now/launcher/frontend/node_modules/react-dom/umd/react-dom.development.js', 'react-dom.development.js'],
 ];
 
 function ensureDir(d) { fs.mkdirSync(d, { recursive: true }); }
@@ -64,7 +64,7 @@ function copy(from, to, label) {
 }
 
 // ---- JSX -> React.createElement -------------------------------------------
-// Uses @babel/core + @babel/types from launcher/frontend/node_modules. That
+// Uses @babel/core + @babel/types from apps/q3now/launcher/frontend/node_modules. That
 // tree has the JSX *parser* but no JSX *transform* plugin (no @babel/preset-
 // react, no @babel/standalone), so the ~50-line visitor below supplies it
 // rather than pulling a new package into the repo.
@@ -171,7 +171,7 @@ async function main() {
 
   let failed = 0;
 
-  console.error('React UMD (from launcher/frontend/node_modules):');
+  console.error('React UMD (from apps/q3now/launcher/frontend/node_modules):');
   for (const [rel, name] of LIBS) {
     if (!copy(path.join(REPO, rel), path.join(VENDOR, 'lib', name), name)) failed++;
   }
@@ -183,13 +183,13 @@ async function main() {
     process.exit(2);
   }
 
-  const require_ = createRequire(pathToFileURL(path.join(REPO, 'launcher/frontend/package.json')));
+  const require_ = createRequire(pathToFileURL(path.join(REPO, 'apps/q3now/launcher/frontend/package.json')));
   let babel, types;
   try {
     babel = require_('@babel/core');
     types = require_('@babel/types');
   } catch (e) {
-    console.error('  FATAL: @babel/core not available under launcher/frontend/node_modules');
+    console.error('  FATAL: @babel/core not available under apps/q3now/launcher/frontend/node_modules');
     console.error('  ' + e.message);
     process.exit(3);
   }

@@ -4,7 +4,7 @@
 # Runs a headless gamesv check and a finite client/server gamesv+gamecl check
 # in supported VM mode 2 on arena7 (Temple of Retribution). arena7 is in the
 # Q3 demo PAK (`demoq3/pak0.pk3`,
-# verified via launcher/internal/pipeline/proc_q3copy_entries_pax01.go:102),
+# verified via apps/q3now/launcher/internal/pipeline/proc_q3copy_entries_pax01.go:102),
 # so this smoke runs against redistributable demo assets — no full Q3
 # install required.
 #
@@ -43,7 +43,7 @@
 #                              launcher invocation. Persists between runs
 #                              for idempotency. Default: <repo>/base-demo.
 #   Q3NOW_LAUNCHER=...         Override the launcher binary path. Default:
-#                              auto-detect <repo>/launcher/build/bin/...
+#                              auto-detect <repo>/apps/q3now/launcher/build/bin/...
 #   WIRED_CLIENT=...           Override the GUI client binary used to prove
 #                              gamecl + FIRST GAMEPLAY FRAME.
 #   WASM_SMOKE_OUTPUT_DIR=...  Persistent evidence root. Default:
@@ -133,8 +133,8 @@ fi
 LAUNCHER="${Q3NOW_LAUNCHER:-}"
 if [ -z "$LAUNCHER" ]; then
     for candidate in \
-        "${PROJECT_DIR}/launcher/build/bin/q3now-launcher.exe" \
-        "${PROJECT_DIR}/launcher/build/bin/q3now-launcher" \
+        "${PROJECT_DIR}/apps/q3now/launcher/build/bin/q3now-launcher.exe" \
+        "${PROJECT_DIR}/apps/q3now/launcher/build/bin/q3now-launcher" \
     ; do
         if [ -x "$candidate" ]; then LAUNCHER="$candidate"; break; fi
     done
@@ -191,8 +191,8 @@ else
     echo "  Or set BASEPATH=/path/to/q3 if you have an existing install."
     echo ""
     echo "  Searched for launcher at:"
-    echo "    ${PROJECT_DIR}/launcher/build/bin/q3now-launcher.exe"
-    echo "    ${PROJECT_DIR}/launcher/build/bin/q3now-launcher"
+    echo "    ${PROJECT_DIR}/apps/q3now/launcher/build/bin/q3now-launcher.exe"
+    echo "    ${PROJECT_DIR}/apps/q3now/launcher/build/bin/q3now-launcher"
     exit 1
 fi
 

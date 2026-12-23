@@ -39,7 +39,7 @@ See [local conversion and distribution](WIRED-ASSETS.md#local-conversion-and-dis
 The launcher downloads a redistributable bundle:
 
 ```
-launcher/internal/pipeline/orchestrate.go:25
+apps/q3now/launcher/internal/pipeline/orchestrate.go:25
 	IDQuake3PackURL = "https://objects.eser.live/quakedata/id-quakepack.zip"
 ```
 
@@ -61,7 +61,7 @@ HQQ, a weapon-remodel pack, and 13 community maps.
 * `arenat*` Team Arena maps, `arenax*` community maps
 * **Quake 1 shareware episode 1: `e1m1`–`e1m8` and `start`**, sourced from
   `id1/pak0.pak` inside the bundle
-  (`launcher/internal/pipeline/proc_q3copy_entries_pax01.go:2038-2049`)
+  (`apps/q3now/launcher/internal/pipeline/proc_q3copy_entries_pax01.go:2038-2049`)
 
 > `e1m1` — the map the WiredIntel navigation work targets — comes from the
 > bundle's Quake 1 shareware pak. **No separate Quake 1 installation is needed.**
@@ -90,7 +90,7 @@ The two retail packs cover the stock map roster including `q3dm0`–`q3dm19`,
 without a retail installation.
 
 Auto-detection requires **all** of `baseq3/pak0.pk3` … `pak8.pk3` to be present.
-Search locations are per-platform (`launcher/internal/config/paths_{darwin,linux,windows}.go`);
+Search locations are per-platform (`apps/q3now/launcher/internal/config/paths_{darwin,linux,windows}.go`);
 on macOS:
 
 * `~/Library/Application Support/Steam/SteamApps/common/Quake 3 Arena`

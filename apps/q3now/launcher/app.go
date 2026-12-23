@@ -10,12 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/eser/q3now/launcher/internal/config"
-	"github.com/eser/q3now/launcher/internal/detect"
-	"github.com/eser/q3now/launcher/internal/engine"
-	"github.com/eser/q3now/launcher/internal/manifest"
-	"github.com/eser/q3now/launcher/internal/pipeline"
-	"github.com/eser/q3now/launcher/internal/settings"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/detect"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/engine"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/manifest"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/pipeline"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/settings"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 

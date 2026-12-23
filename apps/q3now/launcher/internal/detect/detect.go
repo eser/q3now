@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/eser/q3now/launcher/internal/config"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
 )
 
 // Q3Installation represents a detected Q3A/QL installation directory.

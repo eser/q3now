@@ -178,9 +178,9 @@ QW_DESIGN_SRC=<dir> node tests/visual/scripts/vendor_sync.mjs
 ```
 
 That script copies the React 18.3.1 UMD builds out of
-`launcher/frontend/node_modules` and compiles the design
+`apps/q3now/launcher/frontend/node_modules` and compiles the design
 JSX to plain `React.createElement` JS using the `@babel/core` already vendored
-under `launcher/frontend/node_modules`.
+under `apps/q3now/launcher/frontend/node_modules`.
 
 The design JSX lives in a **separate private repo**, so it is deliberately not
 committed here — `vendor/` is a reproducible local artifact, never a commit. If

@@ -6,7 +6,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/eser/q3now/launcher/internal/archive"
+	"github.com/eser/q3now/apps/q3now/launcher/internal/archive"
 )
 
 // atomicWrite writes content via writeFn to a temp file, then atomically
