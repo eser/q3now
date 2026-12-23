@@ -66,7 +66,20 @@ static void wired_test_goals(void) {
 	G_RunBehavior(scout);
 	CHECK(bs->state == BSTATE_HUNT);
 	bs->personality.base[WI_CURIOSITY] = 100;
+	for (int i = 0; i < 2; ++i) {
+		wired_retreat_tick(scout);
+		CHECK(bs->state == BSTATE_HUNT);
+	}
 	wired_retreat_tick(scout);
 	CHECK(bs->state == BSTATE_QUERY && VectorCompare(scout->navGoal, remembered));
+	// Alternate around the 64-point chase score for two seconds.
+	for (int i = 0; i < 20; ++i) {
+		bs->personality.base[WI_CURIOSITY] = (i & 1) ? 75 : 69;
+		wired_retreat_tick(scout);
+		CHECK(bs->state == BSTATE_QUERY);
+	}
+	bs->personality.base[WI_CURIOSITY] = 51; // 57 vs 64, exactly the margin
+	wired_retreat_tick(scout);
+	CHECK(bs->state == BSTATE_HUNT);
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS utility goals\n");
 }

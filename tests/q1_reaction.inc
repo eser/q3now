@@ -50,11 +50,13 @@ static void wired_test_reaction(void) {
 			CHECK(bs->reaction.mode == WI_PANIC && bs->state == BSTATE_FLEE && m->navFollower);
 			CHECK(Distance(m->navGoal, player->r.currentOrigin) > Distance(m->r.currentOrigin, player->r.currentOrigin));
 			if (scenario == RESTORE) {
+				bs->commitment.determination = 60;
 				int saved = level.time;
 				CHECK(G_Save_Command("savecampaign"));
 				trap_Cvar_Set("g_resumeCampaign", "e1m1");
 				CHECK(wired_resume_campaign(0) == saved);
 				bs = m->behaviorState;
+				CHECK(bs->commitment.determination == 60);
 				CHECK(bs->reaction.mode == WI_PANIC && VectorCompare(marker, bs->reaction.goal));
 			}
 			if (scenario == REPLACE) {
@@ -141,5 +143,7 @@ static void wired_test_reaction(void) {
 	Script_FireEvent(cast, "pain", NULL);
 	wired_retreat_tick(cast);
 	CHECK(!castState->reaction.mode && !cast->navFollower && castState->scriptAccum[0] == 1);
+	G_FreeEntity(cast);
+	G_FreeEntity(point);
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS panic and rage\n");
 }

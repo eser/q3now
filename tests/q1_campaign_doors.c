@@ -41,6 +41,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_personality.inc"
 #include "q1_emotions.inc"
 #include "q1_reaction.inc"
+#include "q1_commitment.inc"
 #include "q1_ambush.inc"
 #include "q1_goals.inc"
 #undef SPAWN
@@ -80,6 +81,7 @@ qboolean ConsoleCommand(void) {
 			wired_test_leap_save();
 		} else if (!strcmp(cmd, "reaction")) {
 			wired_test_reaction();
+			wired_test_commitment();
 		} else if (!strcmp(cmd, "emotions")) {
 			wired_test_emotions();
 		} else if (!strcmp(cmd, "personality")) {

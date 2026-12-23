@@ -52,6 +52,7 @@ static void wired_test_agent_orders(void) {
 		}
 		BotDirective_IssueToDirect(bs, role == COMPANION ? BOT : -1, DIR_DEFEND_AREA, -1, goal);
 		BotDirective_FrameUpdate(bs);
+		CHECK(bs->directives.tactical.determination == WI_LOCKED);
 		CHECK(bs->directives.action.kind == WIRED_ACTION_MOVE && bs->ordered);
 		bot_goal_t selected;
 		CHECK(BotGetLongTermGoal(bs, 0, qfalse, &selected));

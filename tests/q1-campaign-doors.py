@@ -33,6 +33,12 @@ MONSTERS = dict(start=9, e1m1=23, e1m2=24, e1m3=47, e1m4=42, e1m5=39, e1m6=24, e
 
 
 def build_probe(root, base):
+    scripts = base / "scripts"
+    scripts.mkdir(exist_ok=True)
+    for determination in (50, 100):
+        (scripts / f"order{determination}.script").write_text(
+            f"walktomarker commitment_post {determination}\nhold\naccum 0 inc 1\n"
+        )
     # Reuse the game's exact compile flags and objects. Only the console
     # translation unit differs, and no production output is overwritten.
     commands = subprocess.check_output(
@@ -150,6 +156,9 @@ def main():
                     result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             text=True, errors="replace", timeout=60, check=True)
                     assert f"PASS {label}" in result.stdout, result.stdout[-2400:]
+                    if mode == "reaction":
+                        assert "PASS directive commitment" in result.stdout, result.stdout[-2400:]
+                        print("PASS directive commitment")
                     print(f"PASS {label}")
                 # Initialize real client brains only after the Recast bake.
                 probe = args + ["+set", "sv_maxclients", "4", "+map", name, "+wait", "340",
@@ -178,6 +187,8 @@ def main():
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, errors="replace", timeout=90, check=True)
                 assert "PASS utility goals" in result.stdout, result.stdout[-2400:]
+                for reason in ("minimum-duration", "switch-margin", "higher-utility"):
+                    assert f"reason={reason}" in result.stdout, result.stdout[-2400:]
                 for goal in ("survive.cover", "survive.escape", "combat.attack", "combat.engage", "investigate.search"):
                     assert f"goal={goal} " in result.stdout, result.stdout[-2400:]
                 print("PASS utility goals")
