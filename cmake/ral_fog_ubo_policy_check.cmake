@@ -233,7 +233,7 @@ FOREACH(NEEDLE IN ITEMS
 		"real-map advanced-fog runtime harness contract missing")
 ENDFOREACH()
 FOREACH(NEEDLE IN ITEMS
-	"test-advanced-fog-runtime: copy-all $(PNG2RAW_BIN)"
+	"test-advanced-fog-runtime: copy-q3now-all $(PNG2RAW_BIN)"
 	"DEV=1 make test-advanced-fog-runtime")
 	REQUIRE_TEXT("${MAKEFILE}" "${NEEDLE}"
 		"canonical advanced-fog runtime target missing")

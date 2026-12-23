@@ -18,9 +18,9 @@ FONT_FILES := $(FONT_TEXT) $(FONT_ICONS)
 FONT_STAMPS := $(FONT_OUT)/.text $(FONT_OUT)/.icons
 
 .PHONY: wui-icons-atlas check-fonts force-font-repair
-build-fonts: $(FONT_FILES)
+build-wired-fonts: $(FONT_FILES)
 wui-icons-atlas: $(FONT_ICONS)
-check-fonts: build-fonts
+check-fonts: build-wired-fonts
 	$(FONT_PYTHON) -B tools/msdf/verify.py "$(FONT_OUT)"
 
 # Cross builds can supply the verified, platform-independent atlas set.

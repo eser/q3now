@@ -32,7 +32,7 @@ run_case() {
   local output recursive_row pack_recursive_row artifact_row summary_row rsync_rows
 
   output=$(
-    "$MAKE_BIN" --no-print-directory --always-make -n -C "$ROOT" -f "$MAKEFILE_PATH" release \
+    "$MAKE_BIN" --no-print-directory --always-make -n -C "$ROOT" -f "$MAKEFILE_PATH" release-q3now \
       MAKE="$MAKE_BIN -f '$MAKEFILE_PATH'" UNAME_S="$uname_s" UNAME_M="$uname_m" JOBS=1 \
       CHANNEL=preview \
       VERSION="$PROBE_VERSION" SOURCE_VERSION="$PROBE_SOURCE" \
@@ -72,11 +72,11 @@ run_case() {
 }
 
 run_contract() {
-  run_case Darwin x86_64 bundle-dmg \
+  run_case Darwin x86_64 bundle-q3now-dmg \
     "distros/q3now/build/q3now-preview-$PROBE_VERSION-x86_64.dmg" DMG
-  run_case Linux x86_64 bundle-tar \
+  run_case Linux x86_64 bundle-q3now-tar \
     "distros/q3now/build/q3now-preview-$PROBE_VERSION-linux-x86_64.tar.gz" TAR
-  run_case MINGW64_NT-10.0 x86_64 bundle-zip \
+  run_case MINGW64_NT-10.0 x86_64 bundle-q3now-zip \
     "distros/q3now/build/q3now-preview-$PROBE_VERSION-windows-x86_64.zip" ZIP
 }
 

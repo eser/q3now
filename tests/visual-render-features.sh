@@ -173,8 +173,7 @@ reap_engine() {
 # launch. FS_Startup prepends homepath, so a stale gamecl/gamesv in SMOKE_HOME/
 # base/ (a reused, dirty dir) would shadow the fresh installpath copy in
 # FS_LoadLibrary — the engine would silently load the home module instead of the
-# just-synced one. Removing it leaves the fresh installpath/base module (synced
-# by `make sync-cgame-run-dir`) as the ONLY one the engine can resolve. Mirrors
+# fresh build. Removing it leaves only the module in installpath/base. Mirrors
 # the per-launch `rm -f config.cfg` hygiene. ──
 scrub_home_cgame() {
     rm -f "$SMOKE_HOME"/base/gamecl*.dll "$SMOKE_HOME"/base/gamesv*.dll \

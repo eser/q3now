@@ -16,7 +16,7 @@ for file in wired.$arch wired-headless.$arch wired_{metal,vulkan,opengl}_$arch.d
 done
 mkdir -p "$target/Contents/MacOS"
 touch "$target/Contents/MacOS/"wired_{opengl2,opengl_legacy}_$arch.dylib
-make -o build copy-libs BUILD_DIR="$build" BUILT_APP="$skeleton" Q3DIR="$target"
+make -o build copy-q3now-libs BUILD_DIR="$build" BUILT_APP="$skeleton" Q3DIR="$target"
 bin="$target/Contents/MacOS"
 for retired in "$bin/"wired_{opengl2,opengl_legacy}_$arch.dylib; do
     [[ ! -e $retired ]] || exit 1

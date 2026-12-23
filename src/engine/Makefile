@@ -4,9 +4,9 @@
 ifndef WIRED_ROOT_BUILD
 .PHONY: package build run
 package:
-	$(MAKE) -C ../.. package-system
+	$(MAKE) -C ../.. package-wired-system
 build:
-	$(MAKE) -C ../.. build-engine
+	$(MAKE) -C ../.. build-wired
 run:
 	$(MAKE) -C ../.. run-shell
 else
@@ -36,11 +36,11 @@ define remove_retired_renderers
 	@rm -f "$(1)/wired_opengl2$(RENDEXT).$(SYSTEM_EXT)" "$(1)/wired_opengl_legacy$(RENDEXT).$(SYSTEM_EXT)"
 endef
 
-.PHONY: package-system standalone-system run-shell build-engine
-build-engine: configure
+.PHONY: package-wired-system standalone-wired run-shell build-wired
+build-wired: configure
 	$(CMAKE_BUILD) --target wired_runtime
 
-package-system: $(SYSTEM_ARCHIVE)
+package-wired-system: $(SYSTEM_ARCHIVE)
 	@rm -f "$(BUILD_DIR)/system/wired.sw3z"
 
 $(SYSTEM_ARCHIVE): Makefile src/engine/Makefile $(SW3Z_BIN) $(WIRED_RESOURCES) $(shell find src/engine/system ! -name .DS_Store)
@@ -52,7 +52,7 @@ $(SYSTEM_ARCHIVE): Makefile src/engine/Makefile $(SW3Z_BIN) $(WIRED_RESOURCES) $
 	cp $(FONT_FILES) "$$stage"/fonts/; \
 	$(SW3Z_BIN) a -x "**/.DS_Store" -x ".DS_Store" "$@" "$$stage"
 
-standalone-system: package-system
+standalone-wired: package-wired-system
 	@test -x "$(ENGINE_BIN)" && test -n "$(strip $(SYSTEM_RENDERERS))" || { echo "Build the Wired client and renderer first."; exit 1; }
 	mkdir -p "$(SYSTEM_BIN)"
 	$(call remove_retired_renderers,$(SYSTEM_BIN))
@@ -61,7 +61,7 @@ standalone-system: package-system
 	@rm -f "$(SYSTEM_RESOURCES)/system/wired.sw3z"
 	cp "$(SYSTEM_ARCHIVE)" "$(SYSTEM_RESOURCES)/system/"
 
-run-shell: standalone-system
+run-shell: standalone-wired
 	"$(SYSTEM_BIN)/$(notdir $(ENGINE_BIN))" +set fs_installpath "$(SYSTEM_INSTALL)" $(EXTRA_ARGS)
 
 

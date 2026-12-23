@@ -6,13 +6,13 @@ id := $(notdir $(CURDIR))
 build:
 	$(MAKE) -C ../.. stage-$(id)
 package:
-	$(MAKE) -C ../.. distro-package DISTRO=$(id)
+	$(MAKE) -C ../.. _package-distro DISTRO=$(id)
 release:
 	$(MAKE) -C ../.. release-$(id)
 clean:
-	$(MAKE) -C ../.. clean-distro DISTRO=$(id)
+	$(MAKE) -C ../.. _clean-distro DISTRO=$(id)
 ifeq ($(id),q3now)
 .PHONY: launcher
 launcher:
-	$(MAKE) -C ../.. create-launcher
+	$(MAKE) -C ../.. create-q3now-launcher
 endif

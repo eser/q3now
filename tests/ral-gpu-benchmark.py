@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-"""Opt-in Arena17 GPU benchmark. Build wired, its renderers and build-web-client first."""
+"""Opt-in Arena17 GPU benchmark. Build wired, its renderers and build-q3now-web-client first."""
 import argparse
 import json
 import math

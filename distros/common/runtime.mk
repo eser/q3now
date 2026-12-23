@@ -31,7 +31,7 @@ RUNTIME_OUT := $(RUNTIME_NAME)-linux-$(UNAME_M).tar.gz
 endif
 endif
 
-_stage-runtime: _build-stamp build-engine
+_stage-runtime: _build-stamp build-wired
 	@test -x "$(ENGINE_BIN)" && test -n "$(strip $(SYSTEM_RENDERERS))"
 	rm -rf "$(RUNTIME_STAGE)"
 	mkdir -p "$(RUNTIME_BIN)" "$(RUNTIME_DATA)"

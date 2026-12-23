@@ -2,11 +2,11 @@
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 DISTROS := scratch q3now canvasprobe
-distro_goals := $(filter $(addprefix release-,$(DISTROS)) $(addprefix stage-,$(DISTROS)) release,$(MAKECMDGOALS))
+distro_goals := $(filter $(addprefix release-,$(DISTROS)) $(addprefix stage-,$(DISTROS)),$(MAKECMDGOALS))
 ifneq ($(word 2,$(distro_goals)),)
 $(error Build one distribution per make invocation)
 endif
-requested_distro := $(patsubst release-%,%,$(patsubst stage-%,%,$(filter-out release,$(distro_goals))))
+requested_distro := $(patsubst release-%,%,$(patsubst stage-%,%,$(distro_goals)))
 DISTRO ?= $(or $(requested_distro),q3now)
 ifneq ($(words $(DISTRO)),1)
 $(error Expected one distribution)
@@ -15,7 +15,7 @@ ifeq ($(filter $(DISTROS),$(DISTRO)),)
 $(error Unknown distribution $(DISTRO))
 endif
 ifneq ($(distro_goals),)
-ifneq ($(DISTRO),$(or $(requested_distro),q3now))
+ifneq ($(DISTRO),$(requested_distro))
 $(error DISTRO conflicts with $(distro_goals))
 endif
 endif
@@ -50,13 +50,13 @@ $(error Use the q3now distribution for game-v1 packages)
 endif
 canvas_apps := $(filter-out q3now,$(DISTRO_APPS))
 
-.PHONY: distro-package _distro-content clean-distro clean-distros
-distro-package: $(if $(filter q3now,$(DISTRO_APPS)),build-q3now)
+.PHONY: _package-distro _distro-content _clean-distro clean-distros
+_package-distro: $(if $(filter q3now,$(DISTRO_APPS)),build-q3now)
 	$(MAKE) _distro-content DISTRO=$(DISTRO) SOURCE_VERSION="$(SOURCE_VERSION)"
 
 # Build a fresh allowlisted tree, also used by the release recipes. Never
 # collect all archives from build/apps or copy an installed user profile.
-_distro-content: $(addprefix package-,$(DISTRO_APPS)) $(if $(filter q3now,$(DISTRO_APPS)),,package-system)
+_distro-content: $(addprefix package-,$(DISTRO_APPS)) $(if $(filter q3now,$(DISTRO_APPS)),,package-wired-system)
 	rm -rf "$(DISTRO_CONTENT)"
 ifneq ($(filter q3now,$(DISTRO_APPS)),)
 	$(call install_pack,$(DISTRO_CONTENT)/base)
@@ -70,10 +70,10 @@ endif
 	  python3 tools/check_app_package.py "$(SW3Z_BIN)" "$$dest"; \
 	done
 
-clean-distro:
+_clean-distro:
 	rm -rf "distros/$(DISTRO)/build"
 ifeq ($(DISTRO),q3now)
-clean-distro: clean-launcher
+_clean-distro: clean-q3now-launcher
 endif
 clean-distros:
 	rm -rf $(foreach id,$(DISTROS),distros/$(id)/build)

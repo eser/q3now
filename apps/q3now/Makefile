@@ -4,7 +4,7 @@
 ifndef WIRED_ROOT_BUILD
 .PHONY: clean package build run
 package:
-	$(MAKE) -C ../.. dist-q3now
+	$(MAKE) -C ../.. _build-and-package-q3now
 build:
 	$(MAKE) -C ../.. build-q3now
 run:
@@ -34,7 +34,7 @@ PAK_CLIENT_MANIFEST := $(PAK_CLIENT_OUT).manifest.json
 PAK_SERVER_MANIFEST := $(PAK_SERVER_OUT).manifest.json
 PAK_MANIFESTS := $(PAK_MANIFEST) $(PAK_CLIENT_MANIFEST) $(PAK_SERVER_MANIFEST)
 
-.PHONY: package-q3now build-q3now dist-q3now
+.PHONY: package-q3now build-q3now _build-and-package-q3now
 ifdef WIRED_PREBUILT
 build-q3now:
 	@test -f "$(PAK_CLIENT_VM)" && test -f "$(PAK_SERVER_VM)"
@@ -44,7 +44,7 @@ build-q3now: configure
 endif
 
 # Evaluate archive timestamps after CMake has refreshed both VM outputs.
-dist-q3now: build-q3now
+_build-and-package-q3now: build-q3now
 	$(MAKE) package-q3now
 
 PAK_CLIENT_VM := $(MODULE_DIR)/vm/gamecl.wasm
@@ -131,10 +131,10 @@ $(PAK_SERVER_MANIFEST): $(PAK_SERVER_OUT) $(SW3Z_BIN)
 		--file "pax21-server.sw3z=$(PAK_SERVER_OUT)" \
 		--out "$(PAK_SERVER_MANIFEST)"
 
-# create-packs — public alias for a fresh deployable role package set.
+# create-q3now-packs — public alias for a fresh deployable role package set.
 # Only the post-build submake should evaluate archive and manifest timestamps.
 # Parallel prerequisites here can finish before CMake replaces the WASM files.
-create-packs: build
+create-q3now-packs: build
 	$(SW3Z_BIN) manifest validate $(PAK_MANIFESTS)
 
 package-q3now: $(PAK_MANIFESTS)

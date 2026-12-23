@@ -54,7 +54,7 @@ if [ -z "$LAUNCHER" ]; then
     done
 fi
 [ -n "$LAUNCHER" ] && [ -x "$LAUNCHER" ] || {
-    echo "SKIP: q3now-launcher not found (build it: make create-launcher)"
+    echo "SKIP: q3now-launcher not found (build it: make create-q3now-launcher)"
     exit 77
 }
 

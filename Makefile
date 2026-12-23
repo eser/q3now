@@ -1,36 +1,8 @@
 # Wired — developer Makefile
 .DEFAULT_GOAL := help
 #
-# Composable build workflow with granular targets.
-# All cmake details live in cmake/ — this file is a thin workflow layer.
-#
-# GENERATION TARGETS
-#   make create-launcher     build Go/Wails launcher binary
-#   make create-packs        package q3now content + VM modules → q3now pack
-#   make build-fonts         build MSDF font atlases from TTF sources
-#
-# COPY TARGETS (assemble .app at Q3DIR)
-#   make copy-libs           copy renderer + dependency dylibs into .app
-#   make copy-build          copy Release engine + game dylibs into .app
-#   make copy-build DEV=1    same with Debug build
-#   make copy-packs          copy q3now pack into .app data directory
-#
-# BUNDLING TARGETS
-#   make bundle-codesign     codesign the .app bundle (macOS)
-#   make bundle-dmg          create versioned DMG (macOS)
-#   make bundle-tar          create versioned tar.gz (Linux)
-#
-# FLOW TARGETS
-#   make run-launcher        		  build + assemble + codesign + open launcher
-#   make run-q3now                    start Wired with q3now
-#   make run-game                     alias for run-q3now
-#   make run-q3now DEV=1              debug build
-#   make run-q3now DEV=1 MAP=arena7   map with debug
-#   make run-q3now VM=1 MAP=arena7    VM modules + map
-#   make run-headless                 run headless (no-GUI) server
-#   make run-headless DEV=1           headless + debug build
-#   make run-headless DEV=1 MAP=arena7  headless + debug + load map
-#   make release             		  build + assemble + codesign + package
+# Run make for the expanded list of component actions. See BUILD.md for
+# the distinction between a reusable app package and a runnable distribution.
 #
 # VARIABLES (override on command line or env)
 #   Q3DIR              install destination      (default: /Applications/q3now on macOS)
@@ -77,7 +49,7 @@ BUILD_DIR := build
 ifeq ($(DEV),1)
   BUILD_CFG := Debug
 
-  ifneq ($(filter release release-%,$(MAKECMDGOALS)),)
+  ifneq ($(filter release-%,$(MAKECMDGOALS)),)
     $(error Release targets require DEV=0 (Release build))
   endif
 else
@@ -126,7 +98,7 @@ endif
 GAME_ARCH := $(patsubst _%,%,$(RENDEXT))
 Q3_RELEASE_DIR := $(abspath distros/q3now/build)/release/$(APP_NAME)$(if $(filter Darwin,$(UNAME_S)),.app)
 # A release should never inherit files from a developer's installed app.
-ifneq ($(filter release release-q3now stage-q3now,$(MAKECMDGOALS)),)
+ifneq ($(filter release-q3now stage-q3now,$(MAKECMDGOALS)),)
   Q3DIR ?= $(Q3_RELEASE_DIR)
   export Q3DIR
 endif
@@ -157,7 +129,7 @@ ifeq ($(UNAME_S),Darwin)
   Q3BINDIR   := $(Q3DIR)/Contents/MacOS
   Q3DATADIR  := $(Q3DIR)/Contents/Resources/base
   # Installed binary names, which callers depend on: Info.plist's
-  # CFBundleExecutable points at the arch-suffixed engine, while run-headless and
+  # CFBundleExecutable points at the arch-suffixed engine, while run-q3now-headless and
   # the codesign step address the headless binary WITHOUT a suffix. That
   # asymmetry is longstanding and load-bearing, so it is named here rather than
   # normalised — the point is that install_engine stays one recipe.
@@ -235,12 +207,12 @@ SENTRY_HANDLER_BIN := $(BUILD_DIR)/src/libs/sentry-native/sentry-crash$(EXEEXT)
 
 # ── Phony targets ─────────────────────────────────────────────────────────────
 
-.PHONY: all configure build build-webgpu-browser test-webgpu-browser-module \
-		build-web-client test-web-client \
-        _build-stamp clean clean-all rebuild shaders \
-		create-packs package-content-tool build-fonts \
+.PHONY: all configure build build-wired-webgpu-browser test-webgpu-browser-module \
+		build-q3now-web-client test-web-client \
+        _build-stamp clean clean-all rebuild-q3now shaders \
+		create-q3now-packs package-wired-content-tool build-wired-fonts \
         test-ral-sky-fixture-goldens \
-        run-q3now run-game run-headless release \
+        run-q3now run-game run-q3now-headless \
         check smoke test-wiredui-menu-functional test-wiredui-external-actions \
         test-wiredui-external-actions-self test-wiredui-bot-actions \
         test-wiredui-bot-actions-self test-wiredui-connect-action \
@@ -269,9 +241,8 @@ SENTRY_HANDLER_BIN := $(BUILD_DIR)/src/libs/sentry-native/sentry-crash$(EXEEXT)
 		test-vm test-quic-game test-fs-dedup test-sw3z-lifecycle bench diff-api lint help
 
 # Repack the VM modules after compiling so make all keeps the engine
-# and the deployed game bytecode in sync. Use make build to compile only.
-all: create-packs
-release: release-q3now
+# and deployed game bytecode in sync. The all target also validates the manifests.
+all: create-q3now-packs
 
 # Keep one dependency graph for parallel builds and component entry points.
 WIRED_ROOT_BUILD := 1
@@ -297,17 +268,17 @@ configure:
 
 # Browser RAL artifacts use the canonical build/ tree as well. DEV=1 selects
 # Debug through the same configure target; the default remains Release.
-build-webgpu-browser: configure
+build-wired-webgpu-browser: configure
 	$(CMAKE_BUILD) --target ral_webgpu_browser_wasm_module wired_web_platform_wasm_probe
 
-test-webgpu-browser-module: build-webgpu-browser
+test-webgpu-browser-module: build-wired-webgpu-browser
 	ctest --test-dir $(BUILD_DIR) --output-on-failure \
 		-R 'ral_webgpu_browser_(host|dispatch|module).*_contract|ral_webgpu_lens_contract|ral_webgpu_browser_wasm_module_contract|wired_web_(client|platform).*_contract'
 
 # Production browser client: keep pax01 read-only/external, build pax21 and the
 # Emscripten game modules from this checkout, then publish one integrity-bound
 # manifest. Browser runtime receives only URLs and MEMFS mount paths.
-build-web-client: create-packs
+build-q3now-web-client: create-q3now-packs
 	@test -f "$(WEB_BASE_CONTENT)" || { \
 		echo "ERROR: browser base content missing: $(WEB_BASE_CONTENT)"; \
 		echo "       set WEB_BASE_CONTENT=/absolute/path/to/pax01.sw3z"; exit 1; }
@@ -340,14 +311,14 @@ build-web-client: create-packs
 		-DUI_DIR="$(abspath $(PAK_SHARED_STAGING)/ui)" \
 		-P cmake/wired_web_content_manifest.cmake
 
-test-web-client: build-web-client
+test-web-client: build-q3now-web-client
 	ctest --test-dir $(BUILD_DIR) --output-on-failure \
 		-R 'wired_web_(client|content|platform).*_contract'
 
 # WIRED_PREBUILT=1: engine binaries were placed into $(BUILD_DIR) by an
 # external builder (CI downloads them from the cross-windows artifact) —
 # verify presence and refresh the pak from the shipped VM modules instead of
-# compiling. Everything downstream (create-packs, copy-all, bundle-*) reads
+# compiling. Everything downstream (create-q3now-packs, copy-q3now-all, bundle-*) reads
 # the same paths either way.
 ifdef WIRED_PREBUILT
 build:
@@ -415,7 +386,7 @@ _build-stamp:
 clean:
 	rm -rf $(BUILD_DIR)
 
-clean-all: clean clean-launcher clean-distros
+clean-all: clean clean-q3now-launcher clean-distros
 
 # Regenerate the committed shader SPIR-V (src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c)
 # from the GLSL sources via compile.mjs. The build COMPILES this file but never
@@ -431,13 +402,13 @@ shaders:
 	  echo "WARNING: node not found — skipping shader regen (committed shader_data.c)"; \
 	fi
 
-# rebuild: from-scratch. clean build dir + regenerate shaders + full staged build
-# (copy-all = cmake build + paks + libs into the runnable Q3DIR), NO launch.
+# rebuild-q3now: from-scratch. clean build dir + regenerate shaders + full staged build
+# (copy-q3now-all = cmake build + paks + libs into the runnable Q3DIR), NO launch.
 # shaders runs as a prerequisite (before any cmake build), so the recipe's
-# copy-all compiles a freshly regenerated shader_data.c. The clean only removes
+# copy-q3now-all compiles a freshly regenerated shader_data.c. The clean only removes
 # $(BUILD_DIR); shader_data.c lives in the source tree and survives it.
-rebuild: clean shaders
-	$(MAKE) copy-all
+rebuild-q3now: clean shaders
+	$(MAKE) copy-q3now-all
 
 # ══════════════════════════════════════════════════════════════════════════════
 # GENERATION TARGETS — produce artifacts
@@ -447,16 +418,16 @@ $(SW3Z_BIN): $(SW3Z_SRC)
 	cd $(SW3Z_DIR) && go build -o $(CURDIR)/$(SW3Z_BIN) ./cmd/sw3z
 
 .PHONY: check-app-packages
-check-app-packages: package-system package-q3now package-canvasprobe
+check-app-packages: package-wired-system package-q3now package-canvasprobe
 	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(SYSTEM_ARCHIVE)" "$(FONT_OUT)" "$(Q3NOW_DIR)" "$(CANVASPROBE_DIR)"
 
 # Package q3map2 or another content compiler as a lifecycle-distinct toolchain
 # artifact. Callers provide the built binary explicitly; runtime and toolchain
 # archives can therefore never acquire the same owner/role by accident.
 # Example:
-#   make package-content-tool CONTENT_TOOL_FILE=/path/to/q3map2 \
+#   make package-wired-content-tool CONTENT_TOOL_FILE=/path/to/q3map2 \
 #     CONTENT_TOOL_ID=wired.q3map2 CONTENT_TOOL_VERSION=0.80.42
-package-content-tool: $(SW3Z_BIN)
+package-wired-content-tool: $(SW3Z_BIN)
 	@test -n "$(CONTENT_TOOL_FILE)" -a -f "$(CONTENT_TOOL_FILE)" || { \
 		echo "ERROR: CONTENT_TOOL_FILE must name a built content tool"; exit 1; }
 	@rm -rf "$(BUILD_DIR)/tool-package-staging"
@@ -508,7 +479,7 @@ ifneq ($(EXTRA_ARGS),)
 _RUN_HEADLESS_ARGS += $(EXTRA_ARGS)
 endif
 
-run-headless: $(_RUN_GAME_DEP)
+run-q3now-headless: $(_RUN_GAME_DEP)
 ifeq ($(UNAME_S),Darwin)
 	"$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)-headless" $(_RUN_HEADLESS_ARGS)
 else
@@ -550,7 +521,7 @@ test-sanitize-host:
 #
 # Prerequisites are resolved by the scripts through tests/lib/wired_paths.sh and
 # each SKIPs (exit 77 -> CTest NOTRUN) when its artefacts are absent, so an
-# asset-free runner reports skipped rather than red. `copy-all` runs first
+# asset-free runner reports skipped rather than red. `copy-q3now-all` runs first
 # because the smokes exercise the ASSEMBLED install, not the raw build tree: on
 # macOS the engine resolves paks under Contents/Resources (qcommon.h:945-956),
 # so a flat build dir cannot satisfy it.
@@ -559,7 +530,7 @@ test-sanitize-host:
 # ZONEID assertion is _DEBUG-only (common.c:409-412), so Release gets the
 # engine-free analyzer teeth check instead of a vacuous green. Reconfigure with
 # DEV=1 for the N-run gate.
-test-process: build copy-all
+test-process: build copy-q3now-all
 	ctest --test-dir $(BUILD_DIR) --output-on-failure --no-tests=error -L process
 
 .PHONY: test-process
@@ -569,16 +540,16 @@ test-process: build copy-all
 
 # check — verify the build produced everything it must ship. This is a REAL
 # gate: any missing artifact exits nonzero (it used to be `A && echo OK ||
-# echo MISSING`, which can never fail — `make release` ran with no working
+# echo MISSING`, which can never fail — `make release-q3now` ran with no working
 # verification at all). wasi-sdk absence therefore fails loudly here by
 # decision (2026-08-10): the pak always ships the WASM modules; development
 # without wasi-sdk is not a supported configuration.
 # The two codesign probes stay ADVISORY (no fail): `release` runs check
-# BEFORE bundle-codesign, so failing on an unsigned tree would deadlock the
-# release flow; bundle-codesign itself errors if signing fails.
+# BEFORE bundle-q3now-codesign, so failing on an unsigned tree would deadlock the
+# release flow; bundle-q3now-codesign itself errors if signing fails.
 # SKIP_HOST_TESTS=1: CI's Windows job sets this — its host-test coverage
 # moved to the windows-test lane (cross-built exes run on a bare runner).
-check: create-packs test-sw3z-lifecycle $(if $(SKIP_HOST_TESTS),,test-host)
+check: create-q3now-packs test-sw3z-lifecycle $(if $(SKIP_HOST_TESTS),,test-host)
 	@fail=0; \
 	echo "==> Verifying build..."; \
 	if ls $(MODULE_DIR)/vm/gamecl.wasm  > /dev/null 2>&1; then echo "  gamecl VM:    OK"; else echo "  gamecl VM:    MISSING (wasi-sdk not found?)"; fail=1; fi; \
@@ -587,7 +558,7 @@ check: create-packs test-sw3z-lifecycle $(if $(SKIP_HOST_TESTS),,test-host)
 	if test -f "$(MODULE_DIR)/gamesv$(_GAME_MODULE_EXT)"; then echo "  gamesv native: OK"; else echo "  gamesv native: MISSING"; fail=1; fi; \
 	if test -f $(PAK_OUT); then echo "  q3now pack:     OK"; else echo "  q3now pack:     MISSING"; fail=1; fi; \
 	if [ "$(UNAME_S)" = "Darwin" ]; then \
-	  codesign --verify "$(Q3DIR)" 2>/dev/null && echo "  codesign:    OK" || echo "  codesign:    MISSING (run make bundle-codesign; advisory)"; \
+	  codesign --verify "$(Q3DIR)" 2>/dev/null && echo "  codesign:    OK" || echo "  codesign:    MISSING (run make bundle-q3now-codesign; advisory)"; \
 	  codesign -d --entitlements - "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)$(BINEXT)" 2>/dev/null | grep -q "allow-jit" && echo "  JIT entitlement: OK" || echo "  JIT entitlement: MISSING (advisory)"; \
 	fi; \
 	if [ $$fail -ne 0 ]; then echo "==> Verification FAILED"; exit 1; fi; \
@@ -660,7 +631,7 @@ endif
 
 # Debug-only GPU-readback acceptance for the RAL histogram/reduce chain.
 # Use the canonical build tree: `DEV=1 make test-ral-auto-exposure-runtime`.
-test-ral-auto-exposure-runtime: copy-all
+test-ral-auto-exposure-runtime: copy-q3now-all
 ifeq ($(UNAME_S),Darwin)
 	@if [ "$(DEV)" != "1" ]; then echo "FAIL: use DEV=1 make test-ral-auto-exposure-runtime"; exit 2; fi
 	@WIRED_CONTENT_ROOT="$(HOME)/wired/$(APP_NAME)" \
@@ -674,7 +645,7 @@ endif
 # Release-only continuous user-brightness acceptance. The harness sweeps live
 # fractional values in one explicit 1280x720 Vulkan window, measures a fixed
 # shadow cohort, highlight clipping and two GPU timing windows per scalar.
-test-ral-brightness-scalar-sweep: copy-all $(PNG2RAW_BIN)
+test-ral-brightness-scalar-sweep: copy-q3now-all $(PNG2RAW_BIN)
 ifeq ($(UNAME_S),Darwin)
 	@if [ "$(DEV)" = "1" ]; then \
 		echo "FAIL: use make test-ral-brightness-scalar-sweep (Release)"; exit 2; \
@@ -690,7 +661,7 @@ endif
 # Real-map advanced-fog acceptance. This deliberately uses the canonical
 # build/ tree and an explicit 1280x720 window; the harness creates isolated
 # homes and never writes the player's config or licensed pax01 archive.
-test-advanced-fog-runtime: copy-all $(PNG2RAW_BIN)
+test-advanced-fog-runtime: copy-q3now-all $(PNG2RAW_BIN)
 ifeq ($(UNAME_S),Darwin)
 	@if [ "$(DEV)" != "1" ]; then \
 		echo "FAIL: use DEV=1 make test-advanced-fog-runtime"; exit 2; \
@@ -721,7 +692,7 @@ endif
 # submission receipt, build-time metallib-backed indexed BSP, patch/material/
 # lightmap/model lowering, textured/MSDF WiredUI triangles and an in-drawable
 # readback. Cross-backend pixel tolerances are owned by the parity gate below.
-test-ral-metal-runtime: bundle-codesign
+test-ral-metal-runtime: bundle-q3now-codesign
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	bash tests/ral-metal-runtime-check.sh \
@@ -762,7 +733,7 @@ endif
 # backend receives the same signed binary, arena cameras, 1280x720 SDR/sRGB
 # presentation policy and pinned renderer times. The analyzer also requires
 # semantic receipts so a visually convenient missing cohort cannot pass.
-test-ral-metal-vulkan-visual-parity: bundle-codesign png2raw
+test-ral-metal-vulkan-visual-parity: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	PNG2RAW="$(abspath $(PNG2RAW_BIN))" \
@@ -777,7 +748,7 @@ endif
 # authored legacy / hybrid) on native Metal + Vulkan, cross-backend parity and
 # golden gate.  Goldens are (re)written only with SKY_FIXTURE_UPDATE=1 after
 # human visual approval.
-test-ral-sky-fixture-goldens: bundle-codesign png2raw
+test-ral-sky-fixture-goldens: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	bash tests/ral-sky-fixture-goldens.sh \
@@ -793,7 +764,7 @@ endif
 # and pause-menu presentation.  This specifically catches stale UI extents and
 # backend-specific colour/texture state that a one-backend-per-process parity
 # run cannot observe.
-test-renderer-switch-ui: bundle-codesign png2raw
+test-renderer-switch-ui: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	PNG2RAW="$(abspath $(PNG2RAW_BIN))" \
@@ -806,7 +777,7 @@ endif
 
 # Real CA_PRIMED loading-frame geometry/content gate across the runtime-capable
 # macOS RAL backends (Metal + Vulkan). OpenGL 4.6 has no macOS context.
-test-loading-ui: bundle-codesign png2raw
+test-loading-ui: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	PNG2RAW="$(abspath $(PNG2RAW_BIN))" \
@@ -819,7 +790,7 @@ endif
 
 # Real Player Settings composition and listbox-containment gate across Metal
 # and Vulkan. Captures screenshots and compares Clay-authoritative geometry.
-test-player-settings-ui: bundle-codesign png2raw
+test-player-settings-ui: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	PNG2RAW="$(abspath $(PNG2RAW_BIN))" \
@@ -841,7 +812,7 @@ test-wiredui-layout-authority:
 test-wiredui-source-catalog:
 	@node tests/wiredui-source-catalog-test.mjs >/dev/null
 
-test-wiredui-perspective-hud: bundle-codesign png2raw
+test-wiredui-perspective-hud: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@node tests/wiredui-perspective-hud-test.mjs
 	@Q3DIR="$(Q3DIR)" \
@@ -856,7 +827,7 @@ endif
 test-wiredui-inspector-hot-reload:
 	@node tests/wiredui-inspector-hot-reload-test.mjs
 
-test-wiredui-inspector-hot-reload-runtime: bundle-codesign png2raw
+test-wiredui-inspector-hot-reload-runtime: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	PNG2RAW="$(abspath $(PNG2RAW_BIN))" \
@@ -867,7 +838,7 @@ else
 	@exit 77
 endif
 
-test-wiredui-lua-harness: bundle-codesign png2raw
+test-wiredui-lua-harness: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	PNG2RAW="$(abspath $(PNG2RAW_BIN))" \
@@ -881,7 +852,7 @@ endif
 # Every independently reachable MENU/POPUP surface is captured on Metal and
 # Vulkan at 1280x720. Stateful layers remain owned by their dedicated runtime
 # gates; the source catalog proves that no authored file is left unclassified.
-test-wiredui-screenshot-matrix: bundle-codesign png2raw
+test-wiredui-screenshot-matrix: bundle-q3now-codesign png2raw
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" \
 	PNG2RAW="$(abspath $(PNG2RAW_BIN))" \
@@ -896,7 +867,7 @@ test-wiredui-layout-performance: configure
 	@cmake --build "$(BUILD_DIR)" --target wiredui_clay_layout_benchmark
 	@ctest --test-dir "$(BUILD_DIR)" -R '^wiredui_clay_layout_performance$$' --output-on-failure
 
-test-wiredui-2d-batches: bundle-codesign
+test-wiredui-2d-batches: bundle-q3now-codesign
 ifeq ($(UNAME_S),Darwin)
 	@Q3DIR="$(Q3DIR)" bash tests/wiredui-2d-batch-measure.sh \
 	  "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)$(BINEXT)"
@@ -908,7 +879,7 @@ endif
 # Canonical TASK-86 real-gameplay budget. Keep this behind a Make target so
 # renderer workstreams cannot accidentally bypass the product build/package
 # and official 1280x720 harness contract when collecting performance evidence.
-test-fps-performance: bundle-codesign
+test-fps-performance: bundle-q3now-codesign
 ifeq ($(UNAME_S),Darwin)
 	@if [ "$(DEV)" = "1" ]; then \
 		echo "FAIL: test-fps-performance is Release-only; omit DEV=1"; exit 2; \
@@ -931,7 +902,7 @@ endif
 # Release-only native Metal versus MoltenVK ceiling comparison. Aggregate
 # telemetry records every measured frame in bounded 200-frame histograms, so
 # p95/hitch evidence does not pay the observer cost of one JSON line per frame.
-test-ral-metal-vulkan-performance: bundle-codesign
+test-ral-metal-vulkan-performance: bundle-q3now-codesign
 ifeq ($(UNAME_S),Darwin)
 	@if [ "$(DEV)" = "1" ]; then \
 		echo "FAIL: test-ral-metal-vulkan-performance is Release-only; omit DEV=1"; exit 2; \
@@ -983,7 +954,7 @@ test-headless-map-transition-self:
 .PHONY: test-headless-map-transition test-headless-map-transition-self
 
 # Exercise the shell with a system package and private application fixtures.
-test-wiredui-external-actions: package-system
+test-wiredui-external-actions: package-wired-system
 	@test -n "$${WIRED:-}" || { echo "ERROR: WIRED=<assembled-gui-binary> is required"; exit 2; }
 	@bash tests/wiredui-external-actions-check.sh "$${WIRED}"
 
@@ -1102,15 +1073,15 @@ test-dlight-shadow-gpu-budget-self:
 test-lighting-reference-contract: $(BUILD_DIR)/CMakeCache.txt
 	@ctest --test-dir "$(BUILD_DIR)" -R '^lighting_reference_contract$$' --output-on-failure
 
-test-lighting-reference-visual: copy-all png2raw
+test-lighting-reference-visual: copy-q3now-all png2raw
 	@test -n "$${WIRED:-}" || { echo "ERROR: WIRED=<assembled-gui-binary> is required"; exit 2; }
 	@bash tests/lava-sanctum-lighting-check.sh "$${WIRED}"
 
-test-lighting-reference-backend-matrix: copy-all png2raw
+test-lighting-reference-backend-matrix: copy-q3now-all png2raw
 	@test -n "$${WIRED:-}" || { echo "ERROR: WIRED=<assembled-gui-binary> is required"; exit 2; }
 	@bash tests/lava-sanctum-lighting-backend-matrix.sh "$${WIRED}"
 
-test-lighting-reference-performance: copy-all
+test-lighting-reference-performance: copy-q3now-all
 	@test -z "$(DEV)" || { echo "FAIL: lighting performance gate requires Release (omit DEV=1)"; exit 2; }
 	@test -n "$${WIRED:-}" || { echo "ERROR: WIRED=<assembled-gui-binary> is required"; exit 2; }
 	@bash tests/lava-sanctum-lighting-performance.sh "$${WIRED}"
@@ -1122,7 +1093,7 @@ test-irradiance-probe-performance: test-lighting-reference-performance
 		"$(BUILD_DIR)/lava-sanctum-lighting-performance/summary.json" \
 		"$(BUILD_DIR)/irradiance-probe-performance.json"
 
-test-emissive-authority-visual: copy-all png2raw
+test-emissive-authority-visual: copy-q3now-all png2raw
 	@test -n "$${WIRED:-}" || { echo "ERROR: WIRED=<assembled-gui-binary> is required"; exit 2; }
 	@bash tests/emissive-authority-visual-check.sh "$${WIRED}"
 
@@ -1480,7 +1451,7 @@ VISUAL_CAPTURE = $(if $(filter v2_%,$(ARTBOARD)),capture_v2_impl.sh,capture_impl
 # root, and a raw build-tree binary launched from there resolves only one pak
 # and dies with "Couldn't load default.cfg" (GAME-DATA.md §1: default.cfg ships
 # inside pax21.sw3z, not on disk). Left unset, tests/lib/wired_paths.sh resolves
-# the INSTALLED binary, which sits beside its paks. Run `make copy-all` first so
+# the INSTALLED binary, which sits beside its paks. Run `make copy-q3now-all` first so
 # the install reflects the build under test.
 
 visual-test: build $(VDIFF_BIN)
@@ -1529,7 +1500,7 @@ visual-test-all: build $(VDIFF_BIN)
 # the capture runs the engine from the user data root, where a raw build-tree
 # binary resolves one pak and dies with "Couldn't load default.cfg". Left unset,
 # wired_paths.sh resolves the INSTALLED binary beside its paks. Run
-# `make copy-all` first so the install reflects the build under test.
+# `make copy-q3now-all` first so the install reflects the build under test.
 visual-compare: build $(VCOMPARE_BIN)
 	@TS=$$(date +%Y%m%d_%H%M%S); \
 	  ARTBOARD=$(ARTBOARD) MODE=$(MODE) ACCENT=$(ACCENT) TIMESTAMP=$$TS \
@@ -1564,7 +1535,7 @@ visual-compare-all: build $(VCOMPARE_BIN)
 
 smoke-map-transition: $(_RUN_GAME_DEP) $(PNG2RAW_BIN)
 ifeq ($(UNAME_S),Darwin)
-	@# bundle-codesign assembles the canonical runnable app under Q3DIR.  The
+	@# bundle-q3now-codesign assembles the canonical runnable app under Q3DIR.  The
 	@# CMake build-tree .app is only an intermediate skeleton: it does not carry
 	@# the freshly generated role paks/manifests, so launching it silently drops
 	@# fs-aliases.lua and exercises a different content set than run-game.
@@ -1633,13 +1604,7 @@ visual-shadow-atest: $(_RUN_GAME_DEP) $(PNG2RAW_BIN)
 #                     mid-arc pose, blesses it as a golden (only when the frame is
 #                     non-black real geometry AND moved off the player view), then
 #                     cold-re-verifies a fresh frame reproduces it.
-# sync-cgame-run-dir is retained as a compatibility target. Native and WASM
-# modules now already land in $(MODULE_DIR), the same base directory the engine
-# scans when launched from $(BUILD_DIR), so no profile-directory copy is needed.
-sync-cgame-run-dir: build
-	@true
-
-visual-scene: $(_RUN_GAME_DEP) sync-cgame-run-dir $(PNG2RAW_BIN)
+visual-scene: $(_RUN_GAME_DEP) $(PNG2RAW_BIN)
 	@SMOKE_UPDATE_GOLDEN=1 bash tests/visual-render-features.sh --mode scene \
 		--engine "$(BUILD_DIR)/$(CMAKE_APP_NAME)$(BINEXT)$(EXEEXT)"
 	@bash tests/visual-render-features.sh --mode scene \
@@ -1674,14 +1639,14 @@ visual-dlight-shadow-lifecycle: $(_RUN_GAME_DEP) $(PNG2RAW_BIN)
 	@bash tests/visual-render-features.sh --mode dlight-shadow-lifecycle \
 		--engine "$(Q3BINDIR)/$(INSTALLED_ENGINE)"
 
-.PHONY: visual-gtao visual-fwdplus visual-viewport visual-selftest visual-shadow-atest visual-scene visual-chromatic visual-dlight-shadow visual-dlight-shadow-lifecycle sync-cgame-run-dir
+.PHONY: visual-gtao visual-fwdplus visual-viewport visual-selftest visual-shadow-atest visual-scene visual-chromatic visual-dlight-shadow visual-dlight-shadow-lifecycle
 
 # ── bench ────────────────────────────────────────────────────────────────────
 # Timedemo benchmark. Requires a demo at Q3DATADIR/demos/<DEMO>.dm_68.
 
 DEMO ?= four
 
-bench: copy-all
+bench: copy-q3now-all
 	@if [ ! -f "$(Q3DATADIR)/demos/$(DEMO).dm_68" ]; then \
 	  echo "ERROR: $(Q3DATADIR)/demos/$(DEMO).dm_68 not found"; \
 	  echo "Copy a demo file (.dm_68) to $(Q3DATADIR)/demos/ and set DEMO=<name>"; \
@@ -1776,11 +1741,12 @@ help:
 	@printf '\nWired   make <target> [VARIABLE=value]\n\n'
 	@printf '  %-24s %s\n' \
 	  'all' 'Build the engine and refresh q3now packages' \
-	  'build' 'Compile only (DEV=1 for Debug)' \
+	  'build' 'Compile and refresh role archives (DEV=1 for Debug)' \
 	  'run-shell' 'Start Wired without an app' \
+	  'run-q3now-launcher' 'Assemble q3now and open its launcher' \
 	  'run-q3now / run-canvasprobe' 'Start one app' \
 	  'check' 'Run host checks' \
-	  'release' 'Create the default q3now distribution' \
+	  'release-<id>' 'Package scratch, q3now or canvasprobe' \
 	  'clean / clean-all' 'Remove shared outputs / also clear distributions and launcher'
 	@printf '\nApplications   apps/<id>\n'
 	@$(foreach app,$(app_components),echo '  $(filter app-$(app)-%,$(component_targets))';)

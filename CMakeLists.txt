@@ -6828,7 +6828,7 @@ SET_TESTS_PROPERTIES(launcher_process_smoke PROPERTIES
 # "Couldn't load default.cfg" before the transport initialises. Passing the
 # build-tree target therefore produces a red that says nothing about QUIC.
 # The scripts resolve the ASSEMBLED install through tests/lib/wired_paths.sh
-# (`make copy-all` output) and SKIP 77 when it is absent.
+# (`make copy-q3now-all` output) and SKIP 77 when it is absent.
 ADD_TEST(NAME network_quic_process_smoke
 	COMMAND bash ${CMAKE_SOURCE_DIR}/tests/smoke-quic-game.sh
 )

@@ -153,7 +153,7 @@ minidump_checks() {
 
 # ── capture ─────────────────────────────────────────────────────────────────
 # Produce a real crash and hand the result to --analyze. Deliberately NOT a
-# hand-assembled run: the engine is launched through `make run-headless`, the
+# hand-assembled run: the engine is launched through `make run-q3now-headless`, the
 # same entry point every other harness uses, so a capture cannot drift from how
 # the engine is actually started.
 #
@@ -205,7 +205,7 @@ if [ "$MODE" = "capture" ]; then
     # Without it the watchdog's second session overwrites the crashed one's
     # playtest artefact and the capture silently measures a clean boot.
     # The home is redirected through the ENVIRONMENT, not through +set.
-    # `make run-headless` appends EXTRA_ARGS after +map, and a +set fs_homepath
+    # `make run-q3now-headless` appends EXTRA_ARGS after +map, and a +set fs_homepath
     # arriving after the map command is too late: the map is resolved against
     # the default home, which on a machine whose paks live in the real home
     # reads as "Can't find map maps/<map>.bsp" for a map that is present.
@@ -216,7 +216,7 @@ if [ "$MODE" = "capture" ]; then
     # so the ROOT is what gets handed over.
     CAPTURE_ROOT_NATIVE="$( cygpath -w "$CAPTURE_ROOT" 2>/dev/null || echo "$CAPTURE_ROOT" )"
     ( cd "$REPO_ROOT" && HOME="$CAPTURE_ROOT" USERPROFILE="$CAPTURE_ROOT_NATIVE" \
-        make run-headless MAP="$CAPTURE_MAP" \
+        make run-q3now-headless MAP="$CAPTURE_MAP" \
         EXTRA_ARGS="+set playtest_enabled 1 +set com_noHardReboot 1" \
         >"$LOG" 2>&1 ) &
     MAKE_PID=$!

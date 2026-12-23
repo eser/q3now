@@ -187,7 +187,7 @@ elif [ -n "$LAUNCHER" ]; then
 else
     echo "ERROR: no launcher binary found and no \$BASEPATH override."
     echo ""
-    echo "  Build the launcher first:    make create-launcher"
+    echo "  Build the launcher first:    make create-q3now-launcher"
     echo "  Or set BASEPATH=/path/to/q3 if you have an existing install."
     echo ""
     echo "  Searched for launcher at:"
@@ -197,7 +197,7 @@ else
 fi
 
 # ── Stage build artifacts into an isolated writable home ──────────────────
-# Two distinct artifact groups, both produced by `make` / `make create-packs`:
+# Two distinct artifact groups, both produced by `make all` / `make create-q3now-packs`:
 #   1. WASM modules (gamesv.wasm, gamecl.wasm) from <build>/<config>/base/vm/
 #      → engine searches fs_homepath/base/vm/ before the read-only install root
 #   2. Mod pack (pax21.sw3z) from <build>/base/  — this is what ships
@@ -256,7 +256,7 @@ if [ -n "$MODPACK_BUILD" ]; then
 else
     echo "  -- ERROR: mod pack (pax21.sw3z) not found at"
     echo "     ${PROJECT_DIR}/build/base/pax21.{sw3z,pk3}"
-    echo "     Build it first:  make create-packs"
+    echo "     Build it first:  make create-q3now-packs"
     echo "     Without it, the engine fails at startup with"
     echo "     'Couldn't load default.cfg' — apps/q3now/content/default.cfg ships"
     echo "     in pax21.sw3z."

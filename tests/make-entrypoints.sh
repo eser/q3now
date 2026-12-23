@@ -15,6 +15,32 @@ tr -s '[:space:]' '\n' <"$tmp/help" | LC_ALL=C sort -u >"$tmp/listed"
 LC_ALL=C comm -23 "$tmp/public" "$tmp/listed" >"$tmp/missing"
 if test -s "$tmp/missing"; then cat "$tmp/missing" >&2; exit 1; fi
 
+# Component-specific root actions identify their owner. Derive app and
+# distro names from the checkout so a new distro needs no test allowlist.
+owners="wired "
+for manifest in apps/*/app.json distros/*/Makefile; do
+    owner=${manifest%/*}
+    owners+="${owner##*/} "
+done
+while read -r target; do
+    case "$target" in
+        clean-all|clean-distros|run-game|run-shell) continue ;;
+        release|rebuild|bundle-*|dist-*|build-*|rebuild-*|stage-*|standalone-*|clean-*|create-*|copy-*|package-*|release-*|run-*)
+            rest=${target#*-}
+            found=false
+            for owner in $owners; do
+                if [[ $rest == "$owner" || $rest == "$owner"-* ]]; then found=true; break; fi
+            done
+            if [[ $found == false ]]; then echo "Missing owner in $target" >&2; exit 1; fi ;;
+    esac
+done <"$tmp/public"
+for target in run-q3now-launcher run-q3now-headless create-q3now-launcher \
+              copy-q3now-all build-wired package-wired-system release-q3now; do
+    grep -Fxq "$target" "$tmp/public"
+done
+make -n run-q3now-launcher >"$tmp/launcher"
+grep -Fq 'wails build' "$tmp/launcher"
+
 check_forwarding() {
     local kind=$1 id=$2 action
     shift 2

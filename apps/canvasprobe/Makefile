@@ -22,7 +22,7 @@ clean-canvasprobe:
 CANVASPROBE_ARCHIVE := $(CANVASPROBE_DIR)/pax01.sw3z
 CANVASPROBE_INPUTS = $(shell find apps/canvasprobe/content ! -name .DS_Store 2>/dev/null)
 
-standalone-canvasprobe: standalone-system package-canvasprobe
+standalone-canvasprobe: standalone-wired package-canvasprobe
 	mkdir -p "$(SYSTEM_RESOURCES)/apps/canvasprobe"
 	@rm -f "$(SYSTEM_RESOURCES)/apps/canvasprobe/app.json" "$(SYSTEM_RESOURCES)/apps/canvasprobe/canvasprobe.sw3z" \
 		"$(SYSTEM_RESOURCES)/apps/canvasprobe/canvasprobe.sw3z.manifest.json"
