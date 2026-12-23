@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+package pipeline
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/eser/q3now/distros/q3now/launcher/internal/archive"
+)
+
+// Only these player-owned entries belong in the optional profile package.
+// hknight/hit.wav and the Knight sword sounds already come from pak0.
+var hellKnightFiles = []struct {
+	src, dst string
+	frames   uint32
+}{
+	{"progs/hknight.mdl", "characters/hknight/models/body.mdl", 166},
+	{"progs/h_hellkn.mdl", "progs/h_hellkn.mdl", 1},
+	{"progs/k_spike.mdl", "progs/k_spike.mdl", 1},
+	{"sound/hknight/attack1.wav", "sound/hknight/attack1.opus", 0},
+	{"sound/hknight/death1.wav", "sound/hknight/death1.opus", 0},
+	{"sound/hknight/pain1.wav", "sound/hknight/pain1.opus", 0},
+	{"sound/hknight/sight1.wav", "sound/hknight/sight1.opus", 0},
+	{"sound/hknight/slash1.wav", "sound/hknight/slash1.opus", 0},
+	{"sound/hknight/idle.wav", "sound/hknight/idle.opus", 0},
+	{"sound/hknight/grunt.wav", "sound/hknight/grunt.opus", 0},
+}
+
+func ImportQ1(ctx context.Context, pak, base string) error {
+	if !strings.EqualFold(filepath.Ext(pak), ".pak") {
+		return fmt.Errorf("expected Quake id1/pak1.pak")
+	}
+	r, err := archive.Open(pak)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	var output []OutputEntry
+	for _, file := range hellKnightFiles {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		idx := -1
+		for i, e := range r.Entries() {
+			if !strings.EqualFold(e.Path, file.src) {
+				continue
+			}
+			if idx >= 0 || e.UncompressedSize > 8<<20 {
+				return fmt.Errorf("duplicate or oversized %s", file.src)
+			}
+			idx = i
+		}
+		if idx < 0 {
+			return fmt.Errorf("missing %s in %s", file.src, pak)
+		}
+		data, err := r.ReadFile(idx)
+		if err != nil {
+			return err
+		}
+		if file.frames != 0 {
+			if len(data) < 84 || string(data[:4]) != "IDPO" || binary.LittleEndian.Uint32(data[4:]) != 6 || binary.LittleEndian.Uint32(data[68:]) != file.frames {
+				return fmt.Errorf("unexpected Quake model or frame count in %s", file.src)
+			}
+		} else {
+			data, err = convertWAVtoOpus(data)
+			if err != nil {
+				return fmt.Errorf("%s: %w", file.src, err)
+			}
+		}
+		output = append(output, OutputEntry{OutputPath: file.dst, Data: data, UncompSize: int64(len(data))})
+	}
+	sink := SW3ZSink{DestDir: base, OutputName: "pax05.sw3z"}
+	return sink.Run(ctx, output, make(chan Progress, len(output)+1))
+}
