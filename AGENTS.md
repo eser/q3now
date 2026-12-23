@@ -5,7 +5,7 @@
 - The **engine is "Wired"**. Engine code lives in `src/engine/qcommon`, `src/engine/client`, `src/engine/server`, `src/engine/render`, `src/engine/sdl`, `src/engine/unix`, `src/engine/macosx`, `src/engine/win32`, `src/engine/botlib`. Built into `wired` (client) and `wired-headless` (headless server) binaries; renderer DLLs ship as `wired_<api>.{dll,so,dylib}`. Display name is `Wired`; version macro is `WIRED_ENGINE_VERSION`.
 - **q3now is the game** that runs on Wired. Game code lives in `apps/q3now/src/gamesv`, `apps/q3now/src/gamecl`. Game content lives under `apps/q3now/content/`. `base/` is an installation path.
 
-- **Canvas Probe** owns `apps/canvasprobe/content/`. Keep app descriptors and packaging rules in `apps/<id>/`. Shared runtime resources belong in `assets/runtime/` and shell defaults in `src/engine/system/`. See [ADR 003](docs/decisions/003-repository-layout.md) before relocating native sources.
+- Each app owns its content directory. Keep app descriptors and packaging rules in `apps/<id>/`. Shared runtime resources belong in `assets/runtime/` and shell defaults in `src/engine/system/`. See [ADR 003](docs/decisions/003-repository-layout.md) before relocating native sources.
 
 ## Hard architectural rule
 

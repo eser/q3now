@@ -234,18 +234,18 @@ From the repository root after a native build with both WASM modules:
 ```sh
 make package-canvasprobe BUILD_DIR=build/adr-clean
 make check-app-packages
-build/luajit/src/luajit tests/canvasprobe.lua
+bash tests/external-project.sh
 ctest --test-dir build -R '^wired_app_runtime_contract$' --output-on-failure
 bash tests/app_package_smoke.sh metal
 bash tests/app_package_smoke.sh vulkan
 ```
 
-2026-12-22, macOS arm64. A fresh Canvas Probe output contained only
-`app.json`, `canvasprobe.sw3z` and its sidecar. The q3now set contained three
-role archives without Canvas Probe. Negative tests covered declaration, role
+2026-12-22, macOS arm64. A fresh build of the legacy canvas app contained only
+`app.json`, `<app>.sw3z` and its sidecar. The q3now set contained three
+role archives without the legacy canvas app. Negative tests covered declaration, role
 ownership, missing artifact and changed bytes. Both native runs loaded
 arena1, rejected an absent app despite a global legacy script, rejected a
-bad digest, opened Canvas Probe twice in slot 1 and shut down cleanly.
+bad digest, opened the legacy canvas app twice in slot 1 and shut down cleanly.
 The harness uses temporary homes and a local content installation
 (`WIRED_CONTENT_ROOT`, default `~/wired/q3now-preview`). Inspect the printed
 directory for screenshots. OpenGL and WebGPU were not exercised.
@@ -302,7 +302,7 @@ their previous defaults. System mode has no implicit game definition.
 `make package-wired-system` builds the shell from `system/` with an allowlist
 of shared font and UI assets. The configured client and renderer binaries
 are prerequisites for the local staging target. See the
-[build instructions](../README.md#canvas-probe-on-wired).
+[build instructions](../tools/wired-project/README.md).
 
 ```sh
 make standalone-canvasprobe
@@ -311,12 +311,12 @@ bash tests/app_standalone_smoke.sh vulkan
 ctest --test-dir build --output-on-failure -R '^(fs_mount_scope_source_policy_contract|wired_app_runtime_contract|app_memory_contract|wiredui_audio_contract)$'
 ```
 
-2026-12-22, macOS arm64. Both renderers launched Canvas Probe with no
+2026-12-22, macOS arm64. Both renderers launched the legacy canvas app with no
 `base`, game VM or q3now installation in the test roots. The shell
-loaded four fonts, rejected `app_open q3now` and reopened Canvas Probe.
+loaded four fonts, rejected `app_open q3now` and reopened the legacy canvas app.
 The Vulkan cache landed in `home/system/`. The standalone test supplies
 three different `main.lua` files and two profiles named `save.txt`.
-The probe read and updated its own profile. The original Canvas Probe
+The probe read and updated its own profile. The original legacy canvas app
 save remained byte-identical. Inspect `home/system/screenshots/` under
 the printed test directory for the game and shell.
 
@@ -338,7 +338,7 @@ The manager holds a generation-checked foreground token. Shell selection
 leaves the running instances intact. WiredUI shares parsing, text and
 rendering services. The native application's context owns its menu stack,
 return focus, pointer and popup queue. Its HUD snapshot, chat and kill
-feed follow the game slot. Canvas Probe owns its navigation, palette, pause
+feed follow the game slot. The legacy canvas app owns its navigation, palette, pause
 sheet and gameplay HUD in Lua. Launch and retirement reset instance data.
 Focus changes discard pending pointer presses and outgoing paint commands.
 
@@ -456,9 +456,9 @@ In the mixed Metal probe the three slow game callbacks spanned 23 Lua
 ticks (387 ms of simulation). During ten missed Lua deadlines the game
 advanced from snapshot 62 to 74 and sent another 100 commands. Its
 generation survived the Lua instruction-limit failure. After reopening
-Canvas Probe, a game VM trap disconnected the game and left the offline
+the legacy canvas app, a game VM trap disconnected the game and left the offline
 generation intact. The Vulkan probe also exercised the trap with game
-focus and checked that input ownership returned to Canvas Probe.
+focus and checked that input ownership returned to the legacy canvas app.
 
 During the longer Vulkan comparison, the two new-client runs had P99
 render-start to submit durations of 6.95 and 12.48 ms. The comparable
@@ -515,7 +515,7 @@ conclusion about the earlier high-rate regression.
 
 The first Vulkan handoff took 51.92 ms. Triggering the independent
 presentation after half a 60 Hz tick leaves time for rasterization and
-the next refresh. Each row covers three 125 ms stalls with Canvas Probe
+the next refresh. Each row covers three 125 ms stalls with the legacy canvas app
 focused. Times use Core Animation's clock and positive Metal drawable
 presentation timestamps. The signature samples one in 17 pixels before
 upload. The probe measures visible animation cadence, not physical input
@@ -524,9 +524,9 @@ latency or visual fidelity.
 | Renderer | First app | Window ms | Receipts | Changed pictures | Median gap ms | Max gap ms |
 |---|---|---:|---:|---:|---:|---:|
 | Metal | q3now | 378.95 | 22 | 22 | 16.67 | 38.58 |
-| Metal | Canvas Probe | 378.75 | 22 | 22 | 16.67 | 35.36 |
+| Metal | Legacy canvas | 378.75 | 22 | 22 | 16.67 | 35.36 |
 | Vulkan | q3now | 377.84 | 21 | 21 | 16.67 | 39.78 |
-| Vulkan | Canvas Probe | 377.40 | 21 | 20 | 16.67 | 39.66 |
+| Vulkan | Legacy canvas | 377.40 | 21 | 20 | 16.67 | 39.66 |
 
 With `WIRED_LONG_STALL=1 WIRED_REQUIRE_DISPLAY=1` the private game
 module blocks for a full second inside a single viewport callback.
@@ -534,7 +534,7 @@ module blocks for a full second inside a single viewport callback.
 | Renderer | First app | Window ms | Receipts | Changed pictures | Median gap ms | Max gap ms |
 |---|---|---:|---:|---:|---:|---:|
 | Metal | q3now | 1001.55 | 58 | 56 | 16.67 | 36.20 |
-| Vulkan | Canvas Probe | 1000.92 | 59 | 57 | 16.67 | 33.33 |
+| Vulkan | Legacy canvas | 1000.92 | 59 | 57 | 16.67 | 33.33 |
 
 Both surfaces continued to animate. Occasional intervals exceeded one
 60 Hz tick. The main input pump still waits for the game callback.
@@ -552,7 +552,7 @@ P99 values in execution order were 5.176, 6.441, 4.854 and 5.368 ms.
 The first new-client run had 4.075 ms P99 slot wait and 0.047 ms acquire,
 the second 3.295 and 0.038 ms. The variation warrants further profiling.
 Neither variant sustained 250 FPS. This single-application comparison
-does not create a Canvas Probe layer.
+does not create a legacy canvas app layer.
 
 ### Input during a blocked game callback and Vulkan isolation
 
@@ -667,7 +667,7 @@ each at a 250 FPS limit. Mean went from 4.034 to 4.017 ms (247.89 to
 at 242.51 FPS. This passes the pooled threshold in that run only.
 
 After adding pointer drift tolerance, Vulkan with q3now first and Metal
-with Canvas Probe first both logged all five controls in order. The one-second
+with the legacy canvas app first both logged all five controls in order. The one-second
 stall had 59 and 57 changed frames, with maximum gaps of 37.48 and 33.85 ms.
 The five press receipts ranged from 16.21 to 20.83 ms and 3.98 to 9.26 ms
 respectively. Physical keyboard navigation still needs a repeat.
@@ -737,7 +737,7 @@ In a subsequent run the player reported missed light taps. The native
 click traces had no matching clicks in the six-second gap. 17 shots
 and 34.93% damage were recorded. The Lua regression now verifies a press
 52 ms old against the shore's earlier position and flight progress.
-Canvas Probe caps the correction at 100 ms and keeps its cooldown unchanged.
+The legacy canvas app caps the correction at 100 ms and keeps its cooldown unchanged.
 
 Use `WIRED_TAP_PROBE=1 WIRED_SDL_PROBE=1 WIRED_REQUIRE_DISPLAY=1 WIRED_LONG_STALL=1 bash tests/app_timing_smoke.sh vulkan q3now`
 to check simulated pressure evidence and one tap followed by an SDL echo.
@@ -761,20 +761,20 @@ The corrected matcher has not had another live trackpad run.
 Use `WIRED_LONG_STALL=1 WIRED_REQUIRE_DISPLAY=1 WIRED_SDL_PROBE=1 bash tests/app_timing_smoke.sh vulkan q3now`.
 Repeat with Metal and both starting apps. The fixture puts an unusable
 `app.json` and `main.lua` in the game's client archive and moves the loose
-Canvas Probe manifest aside. Both apps must open. The global `which` results
-must retain their search order after Canvas Probe opens and takes focus.
+legacy canvas app manifest aside. Both apps must open. The global `which` results
+must retain their search order after the legacy canvas app opens and takes focus.
 
 A single 4 MiB `string.rep` under a 2 MiB Lua budget must fail before
 assigning its result. A follow-up command verifies recovery. Repeating
 the allocation inside a frame must close only the offline instance.
 The same q3now generation advances server time, snapshots and commands.
-After reopening Canvas Probe, an explicit game disconnect must clear those
+After reopening the legacy canvas app, an explicit game disconnect must clear those
 three counters while the new offline generation continues ticking.
 Set `WIRED_TIMING_TIMEOUT=1` to replace the explicit disconnect with
 `cl_timeout -1` in the isolated profile. This forces the client through
 its six timeout checks even on loopback. It does not simulate packet loss.
-Vulkan starting with q3now and Metal starting with Canvas Probe both logged
-the timeout. Canvas Probe generation 5 advanced from tick 11 to 50 and
+Vulkan starting with q3now and Metal starting with the legacy canvas app both logged
+the timeout. The legacy canvas app generation 5 advanced from tick 11 to 50 and
 from 17 to 67 respectively.
 
 All four variants passed. The following measurements cover the one-second
@@ -784,9 +784,9 @@ It excludes physical input processing and presentation.
 | Renderer | First app | Changed pictures | Median gap ms | Max gap ms | Max queue age ms |
 |---|---|---:|---:|---:|---:|
 | Metal | q3now | 61 | 16.67 | 38.05 | 2.893 |
-| Metal | Canvas Probe | 61 | 16.61 | 25.00 | 3.447 |
+| Metal | Legacy canvas | 61 | 16.61 | 25.00 | 3.447 |
 | Vulkan | q3now | 58 | 16.67 | 38.81 | 3.391 |
-| Vulkan | Canvas Probe | 61 | 16.67 | 31.37 | 3.974 |
+| Vulkan | Legacy canvas | 61 | 16.67 | 31.37 | 3.974 |
 
 ### Vulkan slot reuse at a 250 FPS limit
 
@@ -891,8 +891,8 @@ outliers remains possible. No samples were removed from the engine
 percentiles.
 
 With the default adaptive renderer in the mixed Vulkan test, a one-second
-q3now stall yielded 58 changed Canvas Probe pictures starting with q3now and
-60 starting with Canvas Probe. The respective maximum gaps were 36.60 and
+q3now stall yielded 58 changed legacy canvas app pictures starting with q3now and
+60 starting with the legacy canvas app. The respective maximum gaps were 36.60 and
 34.97 ms. Both passed the SDL, timeout-independent disconnect, VM trap,
 allocation and overlapping-path checks.
 
@@ -937,7 +937,7 @@ measure the effect when presentation pressure is present.
 
 The final mixed Vulkan rerun produced 57 / 60 changed pictures during
 one second of q3now blockage, with 16.67 ms median gaps and 42.73 /
-34.95 ms maxima (q3now first / Canvas Probe first). Maximum synthetic SDL
+34.95 ms maxima (q3now first / the legacy canvas app first). Maximum synthetic SDL
 queue ages were 3.708 / 3.787 ms. All 27 selected contracts passed.
 
 ### Renderer checks and physical input on macOS, December 22
@@ -956,7 +956,7 @@ Brave WebGPU ran q3now alone with a 250 FPS limit. Browser feedback from
 the benchmark renderer PID gave 400 presentations at 120.07 Hz in fx
 and 401 at 120.24 Hz in static. The respective presentation interval
 P99s were 10.992 and 10.864 ms (inclusive percentiles). The browser
-still lacks the Lua app adapter for a mixed Canvas Probe run. Native OpenGL
+still lacks the Lua app adapter for a mixed run with the legacy canvas app. Native OpenGL
 4.6 Core was unavailable on this Mac. After correcting texture bindings
 and the material buffer in the OpenGL shader fixture, 1,188 translated
 shader cases passed on Metal. The renderer suite passed 53 tests with
@@ -964,7 +964,7 @@ one native OpenGL skip. All 27 selected integration contracts passed.
 
 The split surface reserves a second snapshot for input while an animation
 job is pending. Two reusable upload buffers are released for reuse by GPU
-completion. With a one-second game stall, both Metal (Canvas Probe first)
+completion. With a one-second game stall, both Metal (the legacy canvas app first)
 and Vulkan (q3now first) presented all six synthetic controls, including
 one pressure event and one tap with delayed SDL echoes. Each run registered
 one damaging shot. Maximum SDL queue ages were 0.867 and 0.980 ms. The
@@ -1012,9 +1012,9 @@ done
 | Game renderer | First app | Simulation gain across 60 focus requests (ms) | Changed frames during 1 s stall | Max gap (ms) |
 |---|---|---:|---:|---:|
 | Metal | q3now | 365 | 61 | 24.79 |
-| Metal | canvasprobe | 316 | 62 | 26.04 |
+| Metal | legacy canvas | 316 | 62 | 26.04 |
 | Vulkan | q3now | 235 | 58 | 42.79 |
-| Vulkan | canvasprobe | 250 | 59 | 49.09 |
+| Vulkan | legacy canvas | 250 | 59 | 49.09 |
 
 All four runs kept the same offline generation and a frozen simulation
 while the shell and then q3now held focus. Server time, snapshots and
@@ -1037,7 +1037,7 @@ qualification, including the 250 FPS and 6 ms targets.
 
 On December 22 the current macOS arm64 Metal client completed 100
 alternating arena1/arena17 map rotations with 10 additional launches per
-rotation. Seed 28312 selected q3now, Canvas Probe or the shell. The checker
+rotation. Seed 28312 selected q3now, the legacy canvas app or the shell. The checker
 verified every open, focus and close in sequence, all 1,002 distinct
 generations including the fault setup, and 101 gameplay starts. Counting
 the opens and closes independently would miss out-of-order retirement.
@@ -1253,7 +1253,7 @@ acquisition fell from 8.476 to 2.342 ms. Neither API met the absolute
 250 FPS and sub-6 ms input gates.
 
 During a separate one-second q3now stall, the mixed SDL smoke test
-recorded 62 Metal presentations with 61 changed Canvas Probe frames and
+recorded 62 Metal presentations with 61 changed legacy canvas app frames and
 61 Vulkan presentations with 59 changed frames. Maximum gaps were
 32.19 and 33.72 ms respectively. Both runs verified a damaging shot.
 

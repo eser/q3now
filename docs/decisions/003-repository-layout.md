@@ -19,7 +19,7 @@ describes how it is loaded. Changing one does not require changing the other.
 | `docs/wired/` | Wired developer references, kept outside runtime packages |
 | `distros/q3now/packaging/` | Platform packaging, signing, installation and service files |
 | `assets/runtime/` | Shared runtime files, including font shaders, UI tokens, shell, console and debug panels |
-| `assets/_sources/` | Authoring inputs, including fonts and glyph lists. [Generated atlases](../../tools/msdf/README.md) go in `build/generated/fonts/`. Font intermediates go in `build/fonts/`. Local `assets/_sources/Visor-IQM/` stays out of Git and runtime packages. |
+| `assets/_sources/` | Authoring inputs, including fonts and glyph lists. [Generated atlases](../../tools/msdf/README.md) go in `build/generated/fonts/`. Font intermediates go in `build/fonts/`. Local `assets/_sources/models/` stays out of Git and runtime packages. |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
 | `distros/q3now/launcher/` | q3now Go/Wails launcher, frontend, game data imports and installer resources |
 | `apps/q3now/src/{gamesv,gamecl}/` | q3now server, client and shared game sources for native, WASI and browser modules |
@@ -163,3 +163,10 @@ policy tests, formatter filters and ignore rules. Classify deployment scripts
 under `ops/` only when their purpose is operating a deployment. Keep standard
 build entry points in place. Start broad moves on a clean tree and keep
 formatting changes separate.
+
+## External projects
+
+A separate checkout may own its own apps, distribution definitions and build
+outputs. Its Makefile includes [the Wired project entry point](../../tools/wired-project/README.md)
+through WIRED_ROOT. The engine never scans sibling repositories. Only the
+consumer selects an external project. Public tests use the canvasprobe fixture.

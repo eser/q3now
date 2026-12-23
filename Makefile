@@ -251,7 +251,12 @@ WIRED_RESOURCES := $(shell find assets/runtime ! -name .DS_Store) $(FONT_STAMPS)
 include src/engine/Makefile
 APP_PACKAGES := $(BUILD_DIR)/apps
 include apps/q3now/Makefile
-include apps/canvasprobe/Makefile
+ifdef WIRED_WORKSPACE
+override WIRED_ROOT := $(CURDIR)
+include tools/wired-project/manifest.mk
+include $(foreach id,$(project_distros),$(WIRED_WORKSPACE)/distros/$(id)/Makefile)
+endif
+include tools/wired-project/canvas.mk
 include distros/q3now/Makefile
 include distros/canvasprobe/Makefile
 include distros/scratch/Makefile
@@ -419,7 +424,7 @@ $(SW3Z_BIN): $(SW3Z_SRC)
 
 .PHONY: check-app-packages
 check-app-packages: package-wired-system package-q3now package-canvasprobe
-	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(SYSTEM_ARCHIVE)" "$(FONT_OUT)" "$(Q3NOW_DIR)" "$(CANVASPROBE_DIR)"
+	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(SYSTEM_ARCHIVE)" "$(FONT_OUT)" "$(Q3NOW_DIR)" "$(APP_PACKAGES)/canvasprobe"
 
 # Package q3map2 or another content compiler as a lifecycle-distinct toolchain
 # artifact. Callers provide the built binary explicitly; runtime and toolchain
@@ -1721,7 +1726,7 @@ lint: $(BUILD_DIR)/CMakeCache.txt
 define component_actions
 component_targets += $(addprefix $(1)-$(2)-,$(3))
 $(addprefix $(1)-$(2)-,$(3)):
-	$$(MAKE) -C $(1)s/$(2) $$(patsubst $(1)-$(2)-%,%,$$@)
+	$$(MAKE) -C $(if $(filter $(project_distros),$(2)),$(WIRED_WORKSPACE)/)$(1)s/$(2) $$(patsubst $(1)-$(2)-%,%,$$@)
 endef
 app_components := $(notdir $(patsubst %/,%,$(dir $(wildcard apps/*/Makefile))))
 $(foreach app,$(app_components),$(eval $(call component_actions,app,$(app),build package run clean)))

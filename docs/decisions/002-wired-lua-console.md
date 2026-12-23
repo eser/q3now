@@ -117,9 +117,9 @@ The example assumes that Canvas Probe has instance ID 2. Use this same
 number for `app_focus(2)` and `app_close(2)`.
 
 ```lua
-local bay = wired.instances[2]
-assert(bay.appId == "canvasprobe")
-bay.pause()
+local probe = wired.instances[2]
+assert(probe.appId == "canvasprobe")
+probe.pause()
 ```
 
 * Publish the app VM's `exports` table at launch. The native game-v1 adapter

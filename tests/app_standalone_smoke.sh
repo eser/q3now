@@ -44,7 +44,7 @@ app_list
 app_eval "commands.identify=function() return 'first-canvas' end"
 app_call identify
 wait 24
-screenshot skull png silent
+screenshot canvas png silent
 wait 8
 app_close 1
 app_open q3now
@@ -118,7 +118,7 @@ grep -F 'app[0] first-canvas' "$root/stdout"
 grep -F 'app[0] probe-private' "$root/stdout"
 grep -F 'app[0] clean-reopen' "$root/stdout"
 grep -E 'MSDF: [1-9][0-9]* fonts loaded' "$root/stdout"
-test -s "$home/system/screenshots/skull.png"
+test -s "$home/system/screenshots/canvas.png"
 test -s "$home/system/screenshots/shell.png"
 grep -F 'app_open rejected: q3now' "$root/stdout"
 grep -F 'Running instances: 0' "$root/stdout"

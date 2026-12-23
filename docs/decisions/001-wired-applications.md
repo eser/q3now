@@ -6,7 +6,7 @@
 
 Wired originally booted a Quake-compatible client in slot zero. The global
 `base` search path supplied its defaults, fonts and menus. Other slots
-could already own independent VM and level state. The first Canvas Probe prototype
+could already own independent VM and level state. An early canvas prototype
 used one such slot but shipped in q3now's shared archive, captured input
 globally and painted after the compositor. Packaging, lifetime and focus
 therefore described three different notions of an application.
@@ -104,6 +104,44 @@ across VM boundaries. Separate budgets and generations provide logical
 isolation inside a trusted process. Third-party code requires capability
 enforcement and a separate trust decision.
 
+### Optional canvas mesh library
+
+On unified-memory Macs a canvas launch may read one sealed `scene.glb`
+from its verified package before retiring the private mount. The instance
+owns its vertex and index buffers, depth and colour attachments, queue and
+three pictures. A worker renders the background offscreen with Metal before
+publishing each picture. The main compositor consumes RGBA in an app slot
+above the cinematic range. The independent surface copies the same picture
+before adding text and controls. This path incurs a readback and upload.
+An absent or unsupported library leaves the original drawing API available.
+
+The standalone browser host embeds a single app script at build time. Lua
+5.4 runs inside WebAssembly with a fixed heap and instruction hook. WebGPU
+renders the named meshes directly, with an HTML canvas for controls and a
+per-app local save. This host is separate from the general web game client,
+its console, network sessions and package discovery. It loads the GLB from
+the static build directory and does not check a native SW3Z receipt.
+
+The render frontend owns GLB validation, linear ORM decoding and animation
+sampling in both hosts. Each canvas has its own pose palette and shadow map.
+Both GPU passes skin vertices with the same palette. The single directional
+depth pass uses Wired's CSM comparison filter, and the colour pass uses the
+IQM lighting equation. A canvas does not register these assets as game
+models or change the IQM compiler. The app chooses day or night and can
+append a world-space light position and intensity to the eight view values.
+The light radius scales with the wake diameter.
+
+A scene can supply a `canvas.bin` art bundle with named PNGs and a display
+font. Each record has a 32-byte null-terminated name, little-endian uint32
+byte count and payload. The native worker composites onto the resolved RGBA
+picture. The browser uses the overlay canvas and crops the projection to
+the visible width. Both hosts run WiredFX profile validation, admission and
+scheduling per VM. The canvas particle sink integrates short-lived bursts
+in screen space without accessing global game renderer state.
+
+See the [mesh subset](../../tools/wired-assets/README.md#canvas-mesh-libraries)
+and [external projects](../../tools/wired-project/README.md).
+
 ### Native scheduling under TASK-283.12
 
 Each offline Lua instance has a private worker. It reads a snapshot of local
@@ -196,7 +234,7 @@ Keep its completed phase numbers and their evidence intact.
 | 4 · UI | Separate shell and per-instance UI contexts. Verify independent menus, HUD and modal input. |
 | 5 · Composition | Replace the foreground canvas bypass with compositor surfaces. Verify side-by-side views, focus and retirement under TASK-283.4. |
 | 6 · Scheduling | Exercise hidden, focused and suspended instances under TASK-283.5 and the regression gates of TASK-283.6. |
-| 7 · Canvas Probe | Port the 3D game through shared services with game-specific behavior in the app. |
+| 7 · 3D canvas | Port the 3D game through shared services with game-specific behavior in the app. |
 
 Keep each increment independently reversible. During packaging, omit the
 optional app bundle to restore the q3now-only distribution. Later switches

@@ -3,7 +3,7 @@
 
 # Use a private CMake cache. PRODUCT_NAME controls the writable profile
 # and must never leak into the next q3now build.
-shell_distros := scratch canvasprobe
+shell_distros := $(filter-out q3now,$(DISTROS))
 shell_targets := $(addprefix release-,$(shell_distros)) $(addprefix stage-,$(shell_distros))
 .PHONY: $(shell_targets) _stage-runtime _archive-runtime
 $(shell_targets): _distro-content

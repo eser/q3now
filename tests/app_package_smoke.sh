@@ -98,7 +98,7 @@ map arena1
 waitForMap
 wait 15
 app_list
-screenshot skull png silent
+screenshot canvas png silent
 wait 8
 wui_test_surface 320 360
 wui_pointer_click
@@ -278,7 +278,7 @@ assert f'cgame level slot={canvas} ' in log
 assert f'Input focus slot={canvas}' in log and f'Input focus slot={game}' in log
 PY
 if grep -E 'App frame failed|FATAL|requires an eligible secondary view slot' "$root/stdout"; then exit 1; fi
-for picture in shell voyage restored skull; do
+for picture in shell voyage restored canvas; do
     test -s "$home/base/screenshots/$picture.png"
 done
 test -s "$home/base/screenshots/back.png"

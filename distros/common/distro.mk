@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-DISTROS := scratch q3now canvasprobe
+DISTROS := scratch q3now canvasprobe $(project_distros)
 distro_goals := $(filter $(addprefix release-,$(DISTROS)) $(addprefix stage-,$(DISTROS)),$(MAKECMDGOALS))
 ifneq ($(word 2,$(distro_goals)),)
 $(error Build one distribution per make invocation)
@@ -20,11 +20,11 @@ $(error DISTRO conflicts with $(distro_goals))
 endif
 endif
 
-DISTRO_BUILD := distros/$(DISTRO)/build
+DISTRO_BUILD := $(if $(filter $(project_distros),$(DISTRO)),$(WIRED_WORKSPACE)/)distros/$(DISTRO)/build
 DISTRO_CONTENT := $(DISTRO_BUILD)/content
-DISTRO_APPS ?= $($(DISTRO)_APPS) $(if $(and $(filter q3now,$(DISTRO)),$(filter 1,$(WITH_CANVASPROBE))),canvasprobe)
+DISTRO_APPS ?= $($(DISTRO)_APPS)
 DISTRO_START ?= $($(DISTRO)_START)
-known_apps := $(notdir $(patsubst %/app.json,%,$(wildcard apps/*/app.json)))
+known_apps := $(project_apps) $(notdir $(patsubst %/app.json,%,$(wildcard apps/*/app.json)))
 ifneq ($(filter-out $(known_apps),$(DISTRO_APPS)),)
 $(error Unknown application in DISTRO_APPS: $(DISTRO_APPS))
 endif
@@ -71,9 +71,9 @@ endif
 	done
 
 _clean-distro:
-	rm -rf "distros/$(DISTRO)/build"
+	rm -rf "$(DISTRO_BUILD)"
 ifeq ($(DISTRO),q3now)
 _clean-distro: clean-q3now-launcher
 endif
 clean-distros:
-	rm -rf $(foreach id,$(DISTROS),distros/$(id)/build)
+	rm -rf $(foreach id,$(filter-out $(project_distros),$(DISTROS)),distros/$(id)/build)
