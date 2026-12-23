@@ -39,7 +39,7 @@ typedef struct {
 	uint32_t indexCount;
 	qhandle_t material;
 	qhandle_t normalMap, ormMap;
-	qhandle_t brushFrames[10], brushAlternate;
+	qhandle_t brushFrames[10], brushAlternate, brushLightmap;
 	uint32_t brushFrameCount;
 	char surfaceName[CM_SURFACE_NAME_LEN];
 	char materialName[MAX_QPATH];
@@ -72,6 +72,7 @@ typedef struct {
 	const float *positions;
 	const float *normals;
 	const float *texCoords;
+	const float *lightmapCoords;
 	/* Authored per-vertex RGBA bytes, independent of refEntity shader color.
 	 * NULL means the format has no color channel (opaque white). */
 	const color4ub_t *colors;

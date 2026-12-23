@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "render_submission.h"
+#include "render_q1_lighting.h"
 #include "render_temporal_view.h"
 #include "maps/map_format_registry.h"
 #include "render_bsp_vertex_light.h"
@@ -1935,6 +1936,14 @@ qboolean RenderSubmission_LoadWorld( renderSubmissionState_t *state, const mapFi
 	RenderSubmission_ReleaseWorldModels( state, worldIndex );
 	RenderSubmission_FreeWorldSlot( slot );
 	slot->map = bsp;
+	if ( bsp->embeddedTextures ) {
+		const float scale = 1.0f / sqrtf( 0.45f*0.45f + 0.30f*0.30f + 0.90f*0.90f );
+		slot->q1Sun[0] = 0.45f * scale;
+		slot->q1Sun[1] = 0.30f * scale;
+		slot->q1Sun[2] = 0.90f * scale;
+		for ( int i = 0; i < bsp->numShaders; ++i )
+			if ( wired_q1_sun( bsp->shaders[i].shader, slot->q1Sun ) ) break;
+	}
 	slot->lifecycleGeneration = ++state->nextWorldLifecycleGeneration;
 	slot->surfaceVisibility = visibility;
 	slot->surfaceVisibilityBytes = visibilityBytes;
@@ -2226,7 +2235,7 @@ qboolean RenderSubmission_AddPoly( renderSubmissionState_t *state, qhandle_t mat
 	return qtrue;
 }
 
-qboolean RenderSubmission_AddLight( renderSubmissionState_t *state, const vec3_t origin, const vec3_t end,
+static qboolean wired_append_light( renderSubmissionState_t *state, const vec3_t origin, const vec3_t end,
 									float intensity, float red, float green, float blue )
 {
 	renderLightCommand_t *newLights = NULL;
@@ -2270,6 +2279,13 @@ qboolean RenderSubmission_AddLight( renderSubmissionState_t *state, const vec3_t
 	state->sceneDigest = HashBytes( state->sceneDigest, &green, sizeof( green ) );
 	state->sceneDigest = HashBytes( state->sceneDigest, &blue, sizeof( blue ) );
 	return qtrue;
+}
+
+qboolean RenderSubmission_AddLight( renderSubmissionState_t *state, const vec3_t origin, const vec3_t end,
+		float radius, float red, float green, float blue ) {
+	if ( !state ) return qfalse;
+	wired_light_controls_apply( &state->lightControls, &radius, &red, &green, &blue );
+	return wired_append_light( state, origin, end, radius, red, green, blue );
 }
 
 static float wired_linear_channel( float value ) {
@@ -2460,7 +2476,7 @@ static qboolean AppendEmissiveProxyLights( renderSubmissionState_t *state )
 				break;
 			}
 		}
-		if ( !authorityHash || !RenderSubmission_AddLight( state, origin, NULL,
+		if ( !authorityHash || !wired_append_light( state, origin, NULL,
 			(float)proxy->rangeQ16 / RAL_LIGHT_Q16_ONE,
 			(float)proxy->radianceQ16[0] / RAL_LIGHT_Q16_ONE,
 			(float)proxy->radianceQ16[1] / RAL_LIGHT_Q16_ONE,

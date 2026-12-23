@@ -11,6 +11,8 @@
 #define VK_LOCAL_H
 
 #include "../../../../renderer/tr_local.h"
+#include "../../../../frontend/render_dynamic_light_control.h"
+extern wiredLightControls_t wired_vk_light_controls;
 #include "vk.h"
 
 /* Legacy GL spellings the Vulkan-side code still uses; the neutral renderer headers

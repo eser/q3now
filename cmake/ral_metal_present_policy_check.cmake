@@ -4,6 +4,16 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
+file(READ "${ROOT}/src/engine/render/ral/core/ral_lightmap.glsl" lightmap)
+if(NOT lightmap MATCHES "boosted /= peak")
+	message(FATAL_ERROR "Legacy lightmap boost must preserve hue on overflow")
+endif()
+foreach(shader q1_ls q1_ls_array)
+	file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/${shader}.frag" styles)
+	if(NOT styles MATCHES "wired_boost_legacy_lightmap" OR NOT styles MATCHES "worldLightParams.x")
+		message(FATAL_ERROR "${shader} must apply the shared lightmap boost")
+	endif()
+endforeach()
 set(H "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_present.h")
 set(S "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_present.mm")
 set(T "${ROOT}/tests/ral_metal_present_test.mm")
@@ -311,7 +321,7 @@ foreach(needle IN ITEMS "wired_ui_vertex" "wired_ui_fragment"
 	"WorldAtmosphereParams" "worldPosition" "colorVisibility"
 	"3.912023" "heightCloud" "transmittance"
 	"baseImage.sample" "lightmapImage.sample" "discard_fragment"
-	"wired_boost_legacy_lightmap" "boosted /= peak"
+	"wired_boost_legacy_lightmap" "ral_lightmap.glsl"
 	"material.localSh[1].rgb * in.normal.x"
 	"material.emissiveRadiance.rgb"
 	"material.directLightMeta.x" "material.directLightPositionRadius"

@@ -1080,17 +1080,7 @@ vertex WorldVertexOut wired_world_vertex(WorldVertexIn in [[stage_in]],
     return out;
 }
 
-/* Legacy BSP lightmaps are LDR irradiance, even though the scene target is
- * HDR. Match the established renderer's hue-preserving overbright overflow:
- * boost in linear space, then normalize all channels by the peak when needed.
- * Authored emission is added later and deliberately remains unbounded. */
-static float3 wired_boost_legacy_lightmap(float3 rgb, float boost) {
-    float3 boosted = wired_srgb_to_linear(rgb) * boost;
-    float peak = max(boosted.r, max(boosted.g, boosted.b));
-    if (peak > 1.0)
-        boosted /= peak;
-    return boosted;
-}
+#include "../../../core/ral_lightmap.glsl"
 
 static float3 wired_compose_authored_physical_sky(float3 authored,
 		float3 physical, float blend) {
@@ -1332,7 +1322,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 			}
 			if (imageSource == 1u) {
 				source.rgb = wired_boost_legacy_lightmap(
-					source.rgb, material.lightmapBoost);
+					wired_srgb_to_linear(source.rgb), material.lightmapBoost);
 			}
 			/* beam.frag's shared primitive contract: each texture stage adds
 			 * linear radiance with descriptor/texture coverage applied once.
@@ -1435,7 +1425,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         } else if (wired_clear || (material.staticLightingMode == 1u
                 && (material.hasLightmap & 1u) != 0u)) {
             lighting = wired_boost_legacy_lightmap(
-                lightmapImage.sample(lightmapSampler, in.lightmapCoord).rgb,
+                wired_srgb_to_linear(lightmapImage.sample(lightmapSampler, in.lightmapCoord).rgb),
                 material.lightmapBoost);
         } else {
             float3 localSh = max(material.localSh[0].rgb
@@ -1513,6 +1503,10 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		directLighting += transmission * wired_surface_light(positionRadius, colorFalloff, endLinear,
 			in.worldPosition, surfaceNormal, viewDirection, base.rgb, iqmPbr ? orm : float3(-1.0));
 	}
+    if (!wired_clear && (material.hasLightmap & 128u) != 0u) {
+        lighting = mix(float3(1.0), lighting, base.a);
+        base.a = 1.0;
+    }
     float3 lit = base.rgb * lighting * vertexColor
 		+ base.rgb * material.emissiveRadiance.rgb;
 	if (iqmPbr) {

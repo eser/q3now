@@ -322,26 +322,7 @@ static void RE_AddDynamicLightToScene( const vec3_t org, float intensity, float 
 		return;
 	}
 #endif
-#ifdef USE_PMLIGHT
-	// Per-pixel dlights apply the intensity/radius scaling (the retired fake tier did
-	// not). `0` (off) never reaches here — the master gate clears dlights — so this is
-	// effectively unconditional, but keep the guard explicit for clarity.
-	if ( r_dynamiclight->integer )
-	{
-		r *= r_dlightIntensity->value;
-		g *= r_dlightIntensity->value;
-		b *= r_dlightIntensity->value;
-		intensity *= r_dlightScale->value;
-	}
-#endif
-
-	if ( r_dlightSaturation->value != 1.0 )
-	{
-		float luminance = LUMA( r, g, b );
-		r = LERP( luminance, r, r_dlightSaturation->value );
-		g = LERP( luminance, g, r_dlightSaturation->value );
-		b = LERP( luminance, b, r_dlightSaturation->value );
-	}
+	wired_light_controls_apply( &wired_vk_light_controls, &intensity, &r, &g, &b );
 
 	dl = &backEndData->dlights[r_numdlights++];
 	VectorCopy( org, dl->origin );
@@ -376,26 +357,7 @@ void RE_AddLinearLightToScene( const vec3_t start, const vec3_t end, float inten
 	if ( intensity <= 0 ) {
 		return;
 	}
-#ifdef USE_PMLIGHT
-	// Per-pixel dlights apply the intensity/radius scaling (the retired fake tier did
-	// not). `0` (off) never reaches here — the master gate clears dlights — so this is
-	// effectively unconditional, but keep the guard explicit for clarity.
-	if ( r_dynamiclight->integer )
-	{
-		r *= r_dlightIntensity->value;
-		g *= r_dlightIntensity->value;
-		b *= r_dlightIntensity->value;
-		intensity *= r_dlightScale->value;
-	}
-#endif
-
-	if ( r_dlightSaturation->value != 1.0 )
-	{
-		float luminance = LUMA( r, g, b );
-		r = LERP( luminance, r, r_dlightSaturation->value );
-		g = LERP( luminance, g, r_dlightSaturation->value );
-		b = LERP( luminance, b, r_dlightSaturation->value );
-	}
+	wired_light_controls_apply( &wired_vk_light_controls, &intensity, &r, &g, &b );
 
 	dl = &backEndData->dlights[ r_numdlights++ ];
 	VectorCopy( start, dl->origin );

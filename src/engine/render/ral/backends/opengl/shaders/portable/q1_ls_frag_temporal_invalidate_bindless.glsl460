@@ -13,7 +13,8 @@ layout(binding = 0, std140) uniform UBO
     vec4 q1StyleIntensities;
     vec4 _pad_to_packed_indices[25];
     uvec4 packed_indices[3];
-} _90;
+    vec4 worldLightParams;
+} _119;
 
 layout(binding = 0) uniform texture2D wired_bindless_images[64];
 layout(binding = 0) uniform sampler wired_bindless_samplers[32];
@@ -36,6 +37,17 @@ vec3 sRGBToLinear(inout vec3 c)
     return mix(hi, lo, vec3(cutoff));
 }
 
+vec3 wired_boost_legacy_lightmap(vec3 rgb, float boost)
+{
+    vec3 boosted = rgb * boost;
+    float peak = max(boosted.x, max(boosted.y, boosted.z));
+    if (peak > 1.0)
+    {
+        boosted /= vec3(peak);
+    }
+    return boosted;
+}
+
 void wiredTemporalWriteAux(float coverageConfidence, vec4 sceneColor)
 {
     out_temporal_velocity = vec2(0.0);
@@ -45,69 +57,75 @@ void wiredTemporalWriteAux(float coverageConfidence, vec4 sceneColor)
 
 void main()
 {
-    float animBlend = _90._animPad.x;
-    uint _108 = _90.packed_indices[0].x & 4095u;
-    uint _122 = (_90.packed_indices[0].x >> uint(12)) & 255u;
-    vec4 diffuseA = texture(sampler2D(wired_bindless_images[_108], wired_bindless_samplers[_122]), frag_tex_coord0);
-    uint _136 = _90.packed_indices[0].y & 4095u;
-    uint _143 = (_90.packed_indices[0].y >> uint(12)) & 255u;
-    vec4 diffuseB = texture(sampler2D(wired_bindless_images[_136], wired_bindless_samplers[_143]), frag_tex_coord0);
+    float animBlend = _119._animPad.x;
+    uint _137 = _119.packed_indices[0].x & 4095u;
+    uint _151 = (_119.packed_indices[0].x >> uint(12)) & 255u;
+    vec4 diffuseA = texture(sampler2D(wired_bindless_images[_137], wired_bindless_samplers[_151]), frag_tex_coord0);
+    uint _165 = _119.packed_indices[0].y & 4095u;
+    uint _172 = (_119.packed_indices[0].y >> uint(12)) & 255u;
+    vec4 diffuseB = texture(sampler2D(wired_bindless_images[_165], wired_bindless_samplers[_172]), frag_tex_coord0);
     vec3 param = diffuseA.xyz;
-    vec3 _152 = sRGBToLinear(param);
-    diffuseA.x = _152.x;
-    diffuseA.y = _152.y;
-    diffuseA.z = _152.z;
+    vec3 _181 = sRGBToLinear(param);
+    diffuseA.x = _181.x;
+    diffuseA.y = _181.y;
+    diffuseA.z = _181.z;
     vec3 param_1 = diffuseB.xyz;
-    vec3 _162 = sRGBToLinear(param_1);
-    diffuseB.x = _162.x;
-    diffuseB.y = _162.y;
-    diffuseB.z = _162.z;
+    vec3 _191 = sRGBToLinear(param_1);
+    diffuseB.x = _191.x;
+    diffuseB.y = _191.y;
+    diffuseB.z = _191.z;
     vec4 diffuse = mix(diffuseA, diffuseB, vec4(animBlend));
-    uint _179 = _90.packed_indices[0].z & 4095u;
-    uint _186 = (_90.packed_indices[0].z >> uint(12)) & 255u;
-    vec4 t0 = texture(sampler2D(wired_bindless_images[_179], wired_bindless_samplers[_186]), frag_tex_coord1);
+    uint _208 = _119.packed_indices[0].z & 4095u;
+    uint _215 = (_119.packed_indices[0].z >> uint(12)) & 255u;
+    vec4 t0 = texture(sampler2D(wired_bindless_images[_208], wired_bindless_samplers[_215]), frag_tex_coord1);
     vec3 param_2 = t0.xyz;
-    vec3 _196 = sRGBToLinear(param_2);
-    t0.x = _196.x;
-    t0.y = _196.y;
-    t0.z = _196.z;
-    uint _207 = _90.packed_indices[0].w & 4095u;
-    uint _214 = (_90.packed_indices[0].w >> uint(12)) & 255u;
-    vec4 t1 = texture(sampler2D(wired_bindless_images[_207], wired_bindless_samplers[_214]), frag_tex_coord1);
+    vec3 _225 = sRGBToLinear(param_2);
+    t0.x = _225.x;
+    t0.y = _225.y;
+    t0.z = _225.z;
+    uint _236 = _119.packed_indices[0].w & 4095u;
+    uint _243 = (_119.packed_indices[0].w >> uint(12)) & 255u;
+    vec4 t1 = texture(sampler2D(wired_bindless_images[_236], wired_bindless_samplers[_243]), frag_tex_coord1);
     vec3 param_3 = t1.xyz;
-    vec3 _223 = sRGBToLinear(param_3);
-    t1.x = _223.x;
-    t1.y = _223.y;
-    t1.z = _223.z;
-    uint _234 = _90.packed_indices[1].x & 4095u;
-    uint _241 = (_90.packed_indices[1].x >> uint(12)) & 255u;
-    vec4 t2 = texture(sampler2D(wired_bindless_images[_234], wired_bindless_samplers[_241]), frag_tex_coord1);
+    vec3 _252 = sRGBToLinear(param_3);
+    t1.x = _252.x;
+    t1.y = _252.y;
+    t1.z = _252.z;
+    uint _263 = _119.packed_indices[1].x & 4095u;
+    uint _270 = (_119.packed_indices[1].x >> uint(12)) & 255u;
+    vec4 t2 = texture(sampler2D(wired_bindless_images[_263], wired_bindless_samplers[_270]), frag_tex_coord1);
     vec3 param_4 = t2.xyz;
-    vec3 _250 = sRGBToLinear(param_4);
-    t2.x = _250.x;
-    t2.y = _250.y;
-    t2.z = _250.z;
-    uint _261 = _90.packed_indices[1].y & 4095u;
-    uint _268 = (_90.packed_indices[1].y >> uint(12)) & 255u;
-    vec4 t3 = texture(sampler2D(wired_bindless_images[_261], wired_bindless_samplers[_268]), frag_tex_coord1);
+    vec3 _279 = sRGBToLinear(param_4);
+    t2.x = _279.x;
+    t2.y = _279.y;
+    t2.z = _279.z;
+    uint _290 = _119.packed_indices[1].y & 4095u;
+    uint _297 = (_119.packed_indices[1].y >> uint(12)) & 255u;
+    vec4 t3 = texture(sampler2D(wired_bindless_images[_290], wired_bindless_samplers[_297]), frag_tex_coord1);
     vec3 param_5 = t3.xyz;
-    vec3 _277 = sRGBToLinear(param_5);
-    t3.x = _277.x;
-    t3.y = _277.y;
-    t3.z = _277.z;
-    vec4 lm = (((t0 * _90.q1StyleIntensities.x) + (t1 * _90.q1StyleIntensities.y)) + (t2 * _90.q1StyleIntensities.z)) + (t3 * _90.q1StyleIntensities.w);
+    vec3 _306 = sRGBToLinear(param_5);
+    t3.x = _306.x;
+    t3.y = _306.y;
+    t3.z = _306.z;
+    vec4 lm = (((t0 * _119.q1StyleIntensities.x) + (t1 * _119.q1StyleIntensities.y)) + (t2 * _119.q1StyleIntensities.z)) + (t3 * _119.q1StyleIntensities.w);
+    vec3 param_6 = lm.xyz;
+    float param_7 = _119.worldLightParams.x;
+    vec3 _341 = wired_boost_legacy_lightmap(param_6, param_7);
+    lm.x = _341.x;
+    lm.y = _341.y;
+    lm.z = _341.z;
     out_color = diffuse * lm;
-    if (_90._animPad.z > 0.0)
+    if (_119._animPad.z > 0.0)
     {
-        uint _319 = _90.packed_indices[2].x & 4095u;
-        uint _326 = (_90.packed_indices[2].x >> uint(12)) & 255u;
-        vec4 glow = texture(sampler2D(wired_bindless_images[_319], wired_bindless_samplers[_326]), frag_tex_coord0);
-        vec3 param_6 = glow.xyz;
-        vec3 _335 = sRGBToLinear(param_6);
-        out_color += vec4(_335, glow.w);
+        uint _362 = _119.packed_indices[2].x & 4095u;
+        uint _369 = (_119.packed_indices[2].x >> uint(12)) & 255u;
+        vec4 glow = texture(sampler2D(wired_bindless_images[_362], wired_bindless_samplers[_369]), frag_tex_coord0);
+        vec3 param_8 = glow.xyz;
+        vec3 _378 = sRGBToLinear(param_8);
+        out_color += vec4(_378, glow.w);
     }
-    float param_7 = 1.0;
-    vec4 param_8 = out_color;
-    wiredTemporalWriteAux(param_7, param_8);
+    float param_9 = 1.0;
+    vec4 param_10 = out_color;
+    wiredTemporalWriteAux(param_9, param_10);
 }
 

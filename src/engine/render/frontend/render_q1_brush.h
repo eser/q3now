@@ -31,6 +31,8 @@ static inline float wired_q1_light( const byte *page, int side, float x, float y
 
 static inline void wired_q1_prepare_brush( renderSubmissionState_t *state, const mapFile_t *map,
 		int index, renderWorldVertex_t *vertices, renderModelBatch_t *batch ) {
+	const qhandle_t lightmap = batch->brushLightmap;
+	batch->brushLightmap = 0;
 	const dsurface_t *face = &map->surfaces[index];
 	const char *texture = map->shaders[face->shaderNum].shader;
 	const byte *pixels;
@@ -41,6 +43,8 @@ static inline void wired_q1_prepare_brush( renderSubmissionState_t *state, const
 	if ( face->lightmapNum >= 0 && face->lightmapNum < map->numLightmapPages && map->lightmapData
 			&& side && side * side * 3 == map->lightmapPageSize )
 		page = map->lightmapData + (size_t)face->lightmapNum * map->lightmapPageSize;
+	// Opaque faces can carry the fullbright mask in alpha. Cutouts need coverage.
+	const int separate = page && lightmap && texture[0] != '{';
 	const int animated = texture[0] == '+' && texture[1] == '0';
 	if ( !page && !animated && batch->material ) return;
 	int start[2], size[2];
@@ -80,11 +84,11 @@ static inline void wired_q1_prepare_brush( renderSubmissionState_t *state, const
 			byte color = pixels[v*w+u];
 			byte *out = rgba + ( y * size[0] + x ) * 4;
 			for ( int c = 0; c < 3; ++c ) {
-				float light = !page || color >= 224 ? 1.0f :
+				float light = separate || !page || color >= 224 ? 1.0f :
 					wired_q1_light( page, side, origin[0] + x / 16.0f, origin[1] + y / 16.0f, c );
 				out[c] = (byte)( render_q1_palette[color*3+c] * light + 0.5f );
 			}
-			out[3] = texture[0] == '{' && color == 255 ? 0 : 255;
+			out[3] = separate ? ( color >= 224 ? 0 : 255 ) : ( texture[0] == '{' && color == 255 ? 0 : 255 );
 		}
 		char key[MAX_QPATH];
 		snprintf( key, sizeof( key ), "*q1/%08x/%d/%d", (unsigned)map->checksum, index, frame );
@@ -97,6 +101,7 @@ static inline void wired_q1_prepare_brush( renderSubmissionState_t *state, const
 	free( rgba );
 	if ( !batch->brushFrameCount ) return;
 	batch->material = batch->brushFrames[0];
+	if ( separate ) batch->brushLightmap = lightmap;
 	for ( int i = 0; i < face->numVerts; ++i ) {
 		vertices[i].texCoord[0] = ( vertices[i].texCoord[0] * w - start[0] ) / size[0];
 		vertices[i].texCoord[1] = ( vertices[i].texCoord[1] * h - start[1] ) / size[1];

@@ -3350,6 +3350,7 @@ IF(APPLE)
 		DEPENDS ${RAL_METAL_UI_SHADER_SOURCE}
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/backends/metal/shaders/bloom_output.msl
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core/ral_hybrid_light.glsl
+			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core/ral_lightmap.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core/ral_csm.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core/ral_local_fog.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/frontend/render_material_noise.h

@@ -28,4 +28,42 @@ static inline cvar_t *wired_render_dynamic_light_register( const refimport_t *im
 	return control;
 }
 
+// The game submits a radius in world units and an sRGB colour. Apply user
+// controls once before selection, shadow allocation and linear colour decoding.
+typedef struct {
+	cvar_t *scale, *intensity, *saturation;
+} wiredLightControls_t;
+
+static inline void wired_light_controls_register( wiredLightControls_t *controls,
+		const refimport_t *imports ) {
+	if ( !imports->Cvar_Get || !imports->Cvar_CheckRange ) return;
+	controls->scale = imports->Cvar_Get( "r_dlightScale", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
+	controls->intensity = imports->Cvar_Get( "r_dlightIntensity", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
+	controls->saturation = imports->Cvar_Get( "r_dlightSaturation", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
+	if ( controls->scale ) imports->Cvar_CheckRange( controls->scale, "0.1", "1", CV_FLOAT );
+	if ( controls->intensity ) imports->Cvar_CheckRange( controls->intensity, "0.1", "1", CV_FLOAT );
+	if ( controls->saturation ) imports->Cvar_CheckRange( controls->saturation, "0", "1", CV_FLOAT );
+	if ( imports->Cvar_SetDescription ) {
+		if ( controls->scale ) imports->Cvar_SetDescription( controls->scale, "Scales dynamic light radius." );
+		if ( controls->intensity ) imports->Cvar_SetDescription( controls->intensity, "Scales dynamic light colour." );
+		if ( controls->saturation ) imports->Cvar_SetDescription( controls->saturation, "Adjusts dynamic light saturation." );
+	}
+}
+
+static inline void wired_light_controls_apply( const wiredLightControls_t *controls,
+		float *radius, float *r, float *g, float *b ) {
+	if ( controls->scale ) *radius *= controls->scale->value;
+	if ( controls->intensity ) {
+		*r *= controls->intensity->value;
+		*g *= controls->intensity->value;
+		*b *= controls->intensity->value;
+	}
+	if ( controls->saturation && controls->saturation->value != 1.0f ) {
+		const float luminance = LUMA( *r, *g, *b );
+		*r = LERP( luminance, *r, controls->saturation->value );
+		*g = LERP( luminance, *g, controls->saturation->value );
+		*b = LERP( luminance, *b, controls->saturation->value );
+	}
+}
+
 #endif

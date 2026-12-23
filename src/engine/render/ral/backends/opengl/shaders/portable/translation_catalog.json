@@ -4,10 +4,10 @@
   "portableManifest": {
     "schemaVersion": 1,
     "generation": 1,
-    "byteCount": 1182757,
+    "byteCount": 1182758,
     "digest": {
-      "lane0": "6df1a6f36f6fb0ef",
-      "lane1": "418d464711527eb2"
+      "lane0": "1ff7e71c9ed37d1f",
+      "lane1": "06f4c360b4894ba3"
     }
   },
   "requiredTargets": [
@@ -569,19 +569,19 @@
       "symbol": "q1_ls_frag_spv",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 8452,
+        "byteCount": 9532,
         "digest": {
-          "lane0": "eb2dbc6cefc2b5e2",
-          "lane1": "93d428bef0b2a8b4"
+          "lane0": "203766e0544228e7",
+          "lane1": "ad904c8a7d9d0f0f"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 3756,
+          "byteCount": 4214,
           "digest": {
-            "lane0": "7e7d3d5be4850211",
-            "lane1": "482fe8c233025013"
+            "lane0": "755773e9ce33cf77",
+            "lane1": "e6f04b29fe1b00be"
           }
         }
       ]
@@ -591,19 +591,19 @@
       "symbol": "q1_ls_array_frag_spv",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 10776,
+        "byteCount": 11856,
         "digest": {
-          "lane0": "5f85d1f7243fb8e8",
-          "lane1": "578a2f8f699eb982"
+          "lane0": "b1843e1cfbef9f6d",
+          "lane1": "26850df8048c67db"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 4811,
+          "byteCount": 5265,
           "digest": {
-            "lane0": "c96be3d78dc42a70",
-            "lane1": "94690b471de0a3bc"
+            "lane0": "a1030581c3f6864a",
+            "lane1": "3e0d663c321df2d5"
           }
         }
       ]
@@ -8313,19 +8313,19 @@
       "symbol": "q1_ls_frag_temporal_write_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 12088,
+        "byteCount": 13168,
         "digest": {
-          "lane0": "33d958adb3e9b192",
-          "lane1": "8935e4c61ec6bfa2"
+          "lane0": "9ca94d05fdc069f8",
+          "lane1": "ab280ef6a6335492"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 6393,
+          "byteCount": 6850,
           "digest": {
-            "lane0": "c9510da5e2389e25",
-            "lane1": "d7577823fff8fa04"
+            "lane0": "d86cf161c2ff7a11",
+            "lane1": "1b1bf8a3f9f45504"
           }
         }
       ]
@@ -8335,19 +8335,19 @@
       "symbol": "q1_ls_frag_temporal_invalidate_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 9512,
+        "byteCount": 10592,
         "digest": {
-          "lane0": "f0c65ae33b0be701",
-          "lane1": "75fa60380fb0f108"
+          "lane0": "70dcc492ee10e72b",
+          "lane1": "ae67ce0a93aebb15"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 4418,
+          "byteCount": 4896,
           "digest": {
-            "lane0": "96faf42a2e14bcc7",
-            "lane1": "c28cbc2f46629b1e"
+            "lane0": "3b773d1cd419408d",
+            "lane1": "10395a1cd4f5cdd6"
           }
         }
       ]
@@ -8357,19 +8357,19 @@
       "symbol": "q1_ls_array_frag_temporal_write_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 14412,
+        "byteCount": 15492,
         "digest": {
-          "lane0": "d6695d508d607092",
-          "lane1": "00a196a3b6851ac5"
+          "lane0": "e5d128f079da77cc",
+          "lane1": "9afcb058d85fc42c"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 7448,
+          "byteCount": 7907,
           "digest": {
-            "lane0": "ea0b01142fdd70d6",
-            "lane1": "0a51c6b9eb3a5f7d"
+            "lane0": "efdb7b8c6bfc76fe",
+            "lane1": "76f0f77f2de8caf6"
           }
         }
       ]
@@ -8379,19 +8379,19 @@
       "symbol": "q1_ls_array_frag_temporal_invalidate_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 11836,
+        "byteCount": 12916,
         "digest": {
-          "lane0": "56f4bf7f0666cd56",
-          "lane1": "185058263305681e"
+          "lane0": "51f09a182208d684",
+          "lane1": "7742017b83e3b571"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 5469,
+          "byteCount": 5953,
           "digest": {
-            "lane0": "3885c9014705563f",
-            "lane1": "a4757758c268cf87"
+            "lane0": "39bf3ab43beb0b18",
+            "lane1": "f5f18143bdc3aeca"
           }
         }
       ]

@@ -3395,6 +3395,18 @@ int main( int argc, char **argv )
 	}
 	CHECK( RenderSubmission_ClearScene( &state ) );
 	CHECK( RenderSubmission_BeginFrame( &state, 42u ) );
+	{
+		cvar_t half = { .value = 0.5f }, gray = { .value = 0.0f };
+		state.lightControls = (wiredLightControls_t){ &half, &half, &gray };
+		CHECK( RenderSubmission_AddLight( &state, entity.origin, NULL, 128, 1, 1, 1 ) );
+		CHECK( state.lights[0].intensity == 64 && fabsf( state.lights[0].color[0] - 0.5f ) < 0.001f );
+		wiredHybridLight_t hybrid = { .radius = 128, .coneCode = -64, .direction = { 1, 0, 0 }, .color = { 1, 0, 0 } };
+		CHECK( RenderSubmission_AddHybridLight( &state, &hybrid ) );
+		CHECK( state.lights[1].intensity == 64 && state.lights[1].color[0] > 0
+			&& state.lights[1].color[0] == state.lights[1].color[1] );
+		state.lightControls = (wiredLightControls_t){ 0 };
+	}
+	CHECK( RenderSubmission_ClearScene( &state ) );
 	CHECK( RenderSubmission_AddPoly( &state, material, 3, poly, 1 ) );
 	CHECK( RenderSubmission_AddLight( &state, entity.origin, NULL, 100.0f, 1.0f, 0.5f, 0.25f ) );
 	{

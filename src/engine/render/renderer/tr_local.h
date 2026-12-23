@@ -1683,13 +1683,6 @@ extern cvar_t	*r_dynamiclight;		// dynamic lights enabled/disabled
 extern cvar_t	*r_mergeLightmaps;
 extern cvar_t	*r_lightmapAtlas;	// alias for r_mergeLightmaps
 extern cvar_t	*r_loadingFpsCap;	// swap throttle during map loads
-#ifdef USE_PMLIGHT
-//extern cvar_t	*r_dlightSpecPower;		// 1 - 32
-//extern cvar_t	*r_dlightSpecColor;		// -1.0 - 1.0
-extern cvar_t	*r_dlightScale;			// 0.1 - 1.0
-extern cvar_t	*r_dlightIntensity;		// 0.1 - 1.0
-#endif
-extern cvar_t	*r_dlightSaturation;	// 0.0 - 1.0
 #ifdef USE_VULKAN
 extern cvar_t	*r_device;
 #ifdef USE_VBO

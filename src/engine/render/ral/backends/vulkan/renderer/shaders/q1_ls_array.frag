@@ -33,6 +33,7 @@ layout(set = 0, binding = 0) uniform UBO {
 	vec4 _pad_to_packed_indices[25];  // 144 -> 544
 	// Per-draw bindless index table (std140 uvec4[3] = 48 B). See vkUniform_t.
 	uvec4 packed_indices[3];      // offset 544, 48 bytes
+	vec4 worldLightParams;       // offset 592, x = live lightmap boost
 };
 
 // q1_ls_array.frag now consumes only set 0 (uniform)
@@ -85,6 +86,7 @@ layout(location = 0) out vec4 out_color;
 
 // TAA motion outputs when built as a temporal sibling (USE_TEMPORAL_MOTION); nothing otherwise.
 #include "temporal_motion_frag.glsl"
+#include "../../../../core/ral_lightmap.glsl"
 
 // precise piecewise sRGB <-> linear conversion.
 // Duplicated in every fragment shader per the engine-wide
@@ -108,15 +110,6 @@ vec3 linearToSRGB( vec3 c ) {
 }
 
 void main() {
-	// sampler2DArray frame-cross-fade variant of
-	// q1_ls.frag. Same colour-domain contract: animArray frames and
-	// lm0..lm3 are sRGB-encoded colour — decoded to linear; the frame
-	// cross-fade and the Q1 lightstyle weighted-sum × diffuse run in
-	// linear domain. q1StyleIntensities are scalar weights, used raw.
-	// Alpha preserved exactly (not sRGB-encoded). No Q1-overbright byte
-	// boost in the lightmap loader → no LIGHTMAP_BOOST. The pre-existing
-	// multi-style oscillation on batched bmodels (docs/health.md) is a
-	// separate draw-order concern, not addressed here.
 	// Switches alternate in discrete 200 ms steps until the entity selects +A.
 	bool switched = _animPad.w > 0.0;
 	float t        = _animPad.x / (switched ? 200.0 : 100.0);
@@ -142,6 +135,7 @@ void main() {
 	        + t2 * q1StyleIntensities.z
 	        + t3 * q1StyleIntensities.w;
 
+	lm.rgb = wired_boost_legacy_lightmap(lm.rgb, worldLightParams.x);
 	out_color = diffuse * lm;
 	// The optional second bank uses the same frame pair and blend as albedo.
 	if ( _animPad.z > 0.0 ) {

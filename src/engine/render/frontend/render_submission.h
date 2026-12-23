@@ -15,6 +15,7 @@
 #include "render_submission_lighting.h"
 #include "render_submission_effects.h"
 #include "render_fog_light.h"
+#include "render_dynamic_light_control.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -132,6 +133,7 @@ typedef struct { wiredFogBox_t boxes[4]; float light[4][4]; } wiredFogView_t;
  * stay resident independently for every app slot. */
 typedef struct {
 	const mapFile_t          *map;
+	float                     q1Sun[3];
 	struct wiredLightCache_s *lightCache;
 	uint32_t fogCount;
 	wiredFogBox_t *fogBoxes;
@@ -163,6 +165,7 @@ typedef struct {
 
 typedef struct renderSubmissionState_s {
 	wiredPointShadows_t pointShadows;
+	wiredLightControls_t lightControls;
 	/* Application control, sampled once before scene submission. Standalone
 	 * RAL clients keep material PBR enabled; engine modules publish r_pbr. */
 	qboolean pbrEnabled;
@@ -314,6 +317,7 @@ typedef struct renderSubmissionState_s {
 	// It remains readable until the next BeginFrame or CancelFrame.
 	qboolean frameSealed;
 	/* Installed by clients supporting embedded BSP textures. */
+	qboolean separateBrushLightmaps;
 	void (*prepareBrush)( struct renderSubmissionState_s *, const mapFile_t *, int,
 		renderWorldVertex_t *, renderModelBatch_t * );
 } renderSubmissionState_t;

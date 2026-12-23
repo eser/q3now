@@ -33,6 +33,7 @@ layout(set = 0, binding = 0) uniform UBO {
 	vec4 _pad_to_packed_indices[25];  // 144 -> 544
 	// Per-draw bindless index table (std140 uvec4[3] = 48 B). See vkUniform_t.
 	uvec4 packed_indices[3];      // offset 544, 48 bytes
+	vec4 worldLightParams;       // offset 592, x = live lightmap boost
 };
 
 // q1_ls.frag's six sampler2D consumers (diffuseMap + four
@@ -86,6 +87,7 @@ layout(location = 0) out vec4 out_color;
 
 // TAA motion outputs when built as a temporal sibling (USE_TEMPORAL_MOTION); nothing otherwise.
 #include "temporal_motion_frag.glsl"
+#include "../../../../core/ral_lightmap.glsl"
 
 // Precise piecewise sRGB <-> linear conversion.
 // Duplicated in every fragment shader per the engine-wide
@@ -109,21 +111,6 @@ vec3 linearToSRGB( vec3 c ) {
 }
 
 void main() {
-	// decode the diffuse + lightmap colour samples to
-	// linear, then run the Q1 lightstyle model in linear domain — surface
-	// diffuse × sum(lightmap_s × intensity_s). The weighted sum is a true
-	// sum of light contributions and the diffuse × light product is a
-	// physical modulation; both are only colorimetrically correct in
-	// linear. q1StyleIntensities are per-style scalar weights (not colour)
-	// — used raw. Alpha (diffuse cross-fade × Σ weighted lightmap alpha)
-	// is preserved exactly; alpha is not sRGB-encoded. No Q1-overbright
-	// byte boost exists in the lightmap loader (LM_FillPatch writes the
-	// byte verbatim), so there is no LIGHTMAP_BOOST here — brightness is
-	// carried entirely by the style intensities. NOT addressed here: the
-	// pre-existing multi-style shading oscillation on batched bmodels
-	// (docs/health.md "Q1 multi-style lightmap shading oscillation") —
-	// that's a draw-order / per-surface-styles concern, separate from this
-	// colour-domain migration; its behaviour may shift slightly post-m6.
 	float animBlend = _animPad.x;
 	vec4 diffuseA = texture( WIRED_BINDLESS_TEX( WIRED_BINDLESS_DIFFUSE_ROLE      ), frag_tex_coord0 );
 	vec4 diffuseB = texture( WIRED_BINDLESS_TEX( WIRED_BINDLESS_DIFFUSE_NEXT_ROLE ), frag_tex_coord0 );
@@ -141,6 +128,7 @@ void main() {
 	        + t2 * q1StyleIntensities.z
 	        + t3 * q1StyleIntensities.w;
 
+	lm.rgb = wired_boost_legacy_lightmap(lm.rgb, worldLightParams.x);
 	out_color = diffuse * lm;
 	// Q1 palette emission is independent of the lightmap. Resolve it at the
 	// same depth and sample locations as the base, including temporal jitter.

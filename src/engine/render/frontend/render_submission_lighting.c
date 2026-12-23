@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Wired Engine contributors
 
 #include "render_submission.h"
+#include "render_q1_lighting.h"
 #include "wired_fog_optics.h"
 #include "maps/map_format_registry.h"
 
@@ -433,6 +434,48 @@ qboolean wired_light_grid_layout( const mapFile_t *world, float size[3], float o
 	return qtrue;
 }
 
+static qboolean wired_attach_model_light( renderSubmissionState_t *state, uint32_t entityIndex,
+		const float ambient[3], const float directed[3], const float direction[3],
+		float ambientScale, float directedScale, uint64_t layout, uint32_t probe ) {
+	ralIrradianceEntitySampleReceipt_t receipt;
+	memset( &receipt, 0, sizeof( receipt ) );
+	receipt.schemaVersion = RAL_IRRADIANCE_ENTITY_RECEIPT_SCHEMA_VERSION;
+	receipt.queryGeneration = state->currentFrameGeneration;
+	receipt.entityId = (uint64_t)entityIndex + 1u;
+	receipt.volumeId = state->worldDigest ? state->worldDigest : 1u;
+	receipt.layoutHash = layout ? layout : receipt.volumeId;
+	receipt.probes.schemaVersion = RAL_IRRADIANCE_RECEIPT_SCHEMA_VERSION;
+	receipt.probes.queryGeneration = receipt.queryGeneration;
+	receipt.probes.productGeneration = receipt.volumeId;
+	if ( layout ) {
+		receipt.probes.sampleCount = 1u;
+		receipt.probes.probeIndices[0] = probe;
+		receipt.probes.weightsQ16[0] = RAL_LIGHT_Q16_ONE;
+		receipt.probes.fallback = RAL_IRRADIANCE_FALLBACK_LIGHTGRID;
+	} else {
+		receipt.usedFallback = receipt.probes.usedFallback = qtrue;
+		receipt.probes.fallback = RAL_IRRADIANCE_FALLBACK_GLOBAL_AMBIENT;
+	}
+	receipt.probes.ready = qtrue;
+	for ( uint32_t axis = 0u; axis < 3u; ++axis ) {
+		float ambientValue = fminf( ambient[axis] * ambientScale + 32.0f, 255.0f ) / 255.0f;
+		float directedValue = directed[axis] * directedScale / 255.0f;
+		receipt.blendedCoefficientsQ16[0][axis] = (int32_t)lrintf(
+			ambientValue * (float)RAL_LIGHT_Q16_ONE );
+		for ( uint32_t coefficient = 1u; coefficient < 4u; ++coefficient )
+			receipt.blendedCoefficientsQ16[coefficient][axis] = (int32_t)lrintf(
+				directedValue * direction[coefficient - 1u]
+				* (float)RAL_LIGHT_Q16_ONE );
+		receipt.diffuseIrradianceQ16[axis] = receipt.blendedCoefficientsQ16[0][axis];
+	}
+	receipt.contributorHash = receipt.layoutHash ^ receipt.entityId;
+	if ( !receipt.contributorHash ) receipt.contributorHash = 1u;
+	receipt.coefficientHash = Ral_IrradianceCoefficientHash(
+		receipt.blendedCoefficientsQ16 );
+	receipt.ready = qtrue;
+	return wired_render_attach_legacy_grid_irradiance( state, entityIndex, &receipt );
+}
+
 qboolean RenderSubmission_AttachLegacyLightGridEntityIrradiance(
 	renderSubmissionState_t *state, uint32_t entityIndex,
 	float ambientScale, float directedScale )
@@ -445,12 +488,19 @@ qboolean RenderSubmission_AttachLegacyLightGridEntityIrradiance(
 	float direction[3] = { 0.0f, 0.0f, 0.0f };
 	uint32_t bounds[3], position[3], steps[3], corner, axis;
 	float total = 0.0f, directionLength;
-	ralIrradianceEntitySampleReceipt_t receipt;
 	if ( !state || !state->frameOpen || entityIndex >= state->entityCount
 			|| !isfinite( ambientScale ) || !isfinite( directedScale )
 			|| ambientScale < 0.0f || directedScale < 0.0f ) return qfalse;
 	world = state->worldMap;
-	if ( !wired_light_grid_layout( world, size, origin, bounds ) ) return qfalse;
+	if ( !wired_light_grid_layout( world, size, origin, bounds ) ) {
+		renderModelSnapshot_t model;
+		if ( !world || !world->embeddedTextures || state->activeWorldIndex < 0
+				|| !RenderSubmission_ModelSnapshot( state, state->entities[entityIndex].entity.hModel, &model )
+				|| ( model.format != RENDER_MODEL_MDL && model.format != RENDER_MODEL_IQM ) ) return qfalse;
+		const float light[3] = { WIRED_MODEL_DEFAULT_LIGHT, WIRED_MODEL_DEFAULT_LIGHT, WIRED_MODEL_DEFAULT_LIGHT };
+		return wired_attach_model_light( state, entityIndex, light, light,
+			state->worlds[state->activeWorldIndex].q1Sun, 1, 1, 0, 0 );
+	}
 	entity = &state->entities[entityIndex].entity;
 	for ( axis = 0u; axis < 3u; ++axis ) {
 		float coordinate = ( ( entity->renderfx & RF_LIGHTING_ORIGIN )
@@ -501,40 +551,11 @@ qboolean RenderSubmission_AttachLegacyLightGridEntityIrradiance(
 	if ( directionLength > 0.00001f )
 		for ( axis = 0u; axis < 3u; ++axis ) direction[axis] /= directionLength;
 	else direction[2] = 1.0f;
-	memset( &receipt, 0, sizeof( receipt ) );
-	receipt.schemaVersion = RAL_IRRADIANCE_ENTITY_RECEIPT_SCHEMA_VERSION;
-	receipt.queryGeneration = state->currentFrameGeneration;
-	receipt.entityId = (uint64_t)entityIndex + 1u;
-	receipt.volumeId = state->worldDigest ? state->worldDigest : 1u;
-	receipt.layoutHash = (uint64_t)world->numGridPoints ^ ( (uint64_t)bounds[0] << 42u )
+	uint64_t layout = (uint64_t)world->numGridPoints ^ ( (uint64_t)bounds[0] << 42u )
 		^ ( (uint64_t)bounds[1] << 21u ) ^ bounds[2];
-	if ( !receipt.layoutHash ) receipt.layoutHash = 1u;
-	receipt.probes.schemaVersion = RAL_IRRADIANCE_RECEIPT_SCHEMA_VERSION;
-	receipt.probes.queryGeneration = receipt.queryGeneration;
-	receipt.probes.productGeneration = receipt.volumeId;
-	receipt.probes.sampleCount = 1u;
-	receipt.probes.probeIndices[0] = position[0] + position[1] * steps[1]
-		+ position[2] * steps[2];
-	receipt.probes.weightsQ16[0] = RAL_LIGHT_Q16_ONE;
-	receipt.probes.fallback = RAL_IRRADIANCE_FALLBACK_LIGHTGRID;
-	receipt.probes.ready = qtrue;
-	for ( axis = 0u; axis < 3u; ++axis ) {
-		float ambientValue = fminf( ambient[axis] * ambientScale + 32.0f, 255.0f ) / 255.0f;
-		float directedValue = directed[axis] * directedScale / 255.0f;
-		receipt.blendedCoefficientsQ16[0][axis] = (int32_t)lrintf(
-			ambientValue * (float)RAL_LIGHT_Q16_ONE );
-		for ( uint32_t coefficient = 1u; coefficient < 4u; ++coefficient )
-			receipt.blendedCoefficientsQ16[coefficient][axis] = (int32_t)lrintf(
-				directedValue * direction[coefficient - 1u]
-				* (float)RAL_LIGHT_Q16_ONE );
-		receipt.diffuseIrradianceQ16[axis] = receipt.blendedCoefficientsQ16[0][axis];
-	}
-	receipt.contributorHash = receipt.layoutHash ^ receipt.entityId;
-	if ( !receipt.contributorHash ) receipt.contributorHash = 1u;
-	receipt.coefficientHash = Ral_IrradianceCoefficientHash(
-		receipt.blendedCoefficientsQ16 );
-	receipt.ready = qtrue;
-	return wired_render_attach_legacy_grid_irradiance( state, entityIndex, &receipt );
+	return wired_attach_model_light( state, entityIndex, ambient, directed, direction,
+		ambientScale, directedScale, layout ? layout : 1u,
+		position[0] + position[1] * steps[1] + position[2] * steps[2] );
 }
 
 qboolean RenderSubmission_IrradianceVolumeSnapshot(

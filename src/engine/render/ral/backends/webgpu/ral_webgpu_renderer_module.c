@@ -2770,6 +2770,7 @@ static void BeginFrame( stereoFrame_t stereo )
 		MarkFailed( "frame-begin" );
 		return;
 	}
+	wired_light_controls_register( &s_module.frontend.lightControls, &ri );
 	wired_shadow_register( &s_module.frontend, &ri, s_module.borrow.runtimeReceipt.core.caps.maxStorageBufferRange );
 	ralSamplerCreateInfo_t sampling;
 	if ( wired_texture_sampling_policy(

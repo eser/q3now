@@ -1265,6 +1265,7 @@ static void BeginFrame( stereoFrame_t stereo )
 		LogFailure( "begin-frame-state" );
 		return;
 	}
+	wired_light_controls_register( &s_module.frontend.lightControls, &ri );
 	wired_shadow_register( &s_module.frontend, &ri, s_module.coreReceipt.caps.maxStorageBufferRange );
 	s_module.currentFrameGeneration = generation;
 	s_module.frameOpen				= qtrue;

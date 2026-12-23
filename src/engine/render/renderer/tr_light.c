@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // tr_light.c
 
+#include "../frontend/render_q1_lighting.h"
 #include "tr_local.h"
 #include "../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.assets
 
@@ -250,9 +251,9 @@ void R_SetupEntityLighting( const trRefdef_t *refdef, trRefEntity_t *ent ) {
 		 * pipeline tr.identityLight is implicitly 1.0, so the
 		 * constants pass through unchanged. */
 		ent->ambientLight[0] = ent->ambientLight[1] =
-			ent->ambientLight[2] = 150;
+			ent->ambientLight[2] = WIRED_MODEL_DEFAULT_LIGHT;
 		ent->directedLight[0] = ent->directedLight[1] =
-			ent->directedLight[2] = 150;
+			ent->directedLight[2] = WIRED_MODEL_DEFAULT_LIGHT;
 		VectorCopy( tr.sunDirection, ent->lightDir );
 	}
 

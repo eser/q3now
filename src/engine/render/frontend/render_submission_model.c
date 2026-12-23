@@ -71,6 +71,7 @@ void wired_model_free_snapshot( renderModelSnapshot_t *snapshot ) {
 	free( (void *)snapshot->positions );
 	free( (void *)snapshot->normals );
 	free( (void *)snapshot->texCoords );
+	free( (void *)snapshot->lightmapCoords );
 	free( (void *)snapshot->colors );
 	free( (void *)snapshot->indices );
 	if ( snapshot->format == RENDER_MODEL_MDL && snapshot->batches )
@@ -91,6 +92,7 @@ static uint64_t SnapshotBytes( const renderModelSnapshot_t *snapshot ) {
 		+ (snapshot->palette ? (uint64_t)snapshot->frameCount * snapshot->tagCount * sizeof(*snapshot->palette)
 			+ (uint64_t)snapshot->vertexCount * sizeof(*snapshot->influences) : 0)
 		+ (uint64_t)snapshot->vertexCount * 2u * sizeof( float )
+		+ ( snapshot->lightmapCoords ? (uint64_t)snapshot->vertexCount * 2u * sizeof( float ) : 0u )
 		+ ( snapshot->colors ? (uint64_t)snapshot->vertexCount * sizeof( color4ub_t ) : 0u )
 		+ (uint64_t)snapshot->indexCount * sizeof( uint32_t )
 		+ (uint64_t)snapshot->batchCount * sizeof( renderModelBatch_t )
@@ -121,6 +123,8 @@ static uint64_t SnapshotDigest( const char *name,
 			(size_t)snapshot->vertexCount * sizeof(*snapshot->influences) );
 	}
 	digest = ModelHash( digest, snapshot->texCoords,
+		(size_t)snapshot->vertexCount * 2u * sizeof( float ) );
+	if ( snapshot->lightmapCoords ) digest = ModelHash( digest, snapshot->lightmapCoords,
 		(size_t)snapshot->vertexCount * 2u * sizeof( float ) );
 	if ( snapshot->colors ) digest = ModelHash( digest, snapshot->colors,
 		(size_t)snapshot->vertexCount * sizeof( color4ub_t ) );
@@ -765,8 +769,11 @@ qhandle_t wired_register_brush_geometry( renderSubmissionState_t *state, const c
 		renderModelBatch_t prepared = { 0 };
 		prepared.material = worldBatches[batchCursor].baseMaterial;
 		if ( state->prepareBrush && bsp->embeddedTextures && !patch &&
-		     drawableCount <= RENDER_SUBMISSION_MAX_MODEL_BATCHES )
+		     drawableCount <= RENDER_SUBMISSION_MAX_MODEL_BATCHES ) {
+			if ( !prop && state->separateBrushLightmaps )
+				prepared.brushLightmap = worldBatches[batchCursor].lightmapMaterial;
 			state->prepareBrush( state, bsp, (int)s, worldVertices + vertexCursor - addVertices, &prepared );
+		}
 		if ( prop && !prepared.material ) goto reject;
 		worldBatches[batchCursor++].baseMaterial = prepared.material;
 		uint32_t m = 0u;
@@ -786,6 +793,12 @@ qhandle_t wired_register_brush_geometry( renderSubmissionState_t *state, const c
 		sizeof( float ) );
 	candidate.texCoords = (float *)calloc( (size_t)candidate.vertexCount * 2u,
 		sizeof( float ) );
+	for ( uint32_t m = 0; m < materialCount; ++m ) {
+		if ( !materials[m].brushLightmap ) continue;
+		candidate.lightmapCoords = (float *)calloc( (size_t)candidate.vertexCount * 2u, sizeof( float ) );
+		if ( !candidate.lightmapCoords ) goto reject;
+		break;
+	}
 	candidate.colors = (color4ub_t *)calloc( candidate.vertexCount, sizeof( color4ub_t ) );
 	candidate.indices = (uint32_t *)calloc( candidate.indexCount, sizeof( uint32_t ) );
 	candidate.batches = (renderModelBatch_t *)calloc( candidate.batchCount,
@@ -799,6 +812,9 @@ qhandle_t wired_register_brush_geometry( renderSubmissionState_t *state, const c
 			worldVertices[vertex].position, 3u * sizeof( float ) );
 		memcpy( (float *)candidate.normals + (size_t)vertex * 3u,
 			worldVertices[vertex].normal, 3u * sizeof( float ) );
+		if ( candidate.lightmapCoords )
+			memcpy( (float *)candidate.lightmapCoords + (size_t)vertex * 2u,
+				worldVertices[vertex].lightmapCoord, 2u * sizeof( float ) );
 		memcpy( (float *)candidate.texCoords + (size_t)vertex * 2u,
 			worldVertices[vertex].texCoord, 2u * sizeof( float ) );
 	}

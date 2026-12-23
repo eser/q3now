@@ -630,6 +630,7 @@ static qhandle_t RegisterModel( const char *name ) {
 	if ( wired_q1_is_prop( name ) )
 		return wired_q1_register_prop( &s_module.frontend, &ri, name );
 	if ( name[0] == '*' ) {
+		s_module.frontend.separateBrushLightmaps = qtrue;
 		s_module.frontend.prepareBrush = wired_q1_prepare_brush;
 		/* a brush entity (door, plat, train): a refused one would silently not draw */
 		handle = RenderSubmission_RegisterBspModel( &s_module.frontend, name );
@@ -1677,6 +1678,7 @@ static void BeginFrame( stereoFrame_t stereoFrame ) {
 			|| !RenderSubmission_BeginFrame( &s_module.frontend, generation ) ) {
 		MarkFailed( "begin-frame-state" ); return;
 	}
+	wired_light_controls_register( &s_module.frontend.lightControls, &ri );
 	wired_shadow_register( &s_module.frontend, &ri, s_module.coreReceipt.caps.maxStorageBufferRange );
 	s_module.frameReceipt = recording; s_module.frameOpen = qtrue;
 	s_module.frontend.pbrEnabled = s_module.pbr && s_module.pbr->integer != 0 ? qtrue : qfalse;

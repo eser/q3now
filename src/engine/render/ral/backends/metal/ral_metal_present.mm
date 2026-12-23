@@ -696,7 +696,7 @@ typedef struct {
 	qboolean depthHack;
 	qboolean minLight;
 	qboolean useVertexColor;
-	qhandle_t normalMap, ormMap;
+	qhandle_t normalMap, ormMap, brushLightmap;
 	qboolean primitiveBeam;
 	float beamUv[4];
 	float modelAxes[3][4];
@@ -2563,6 +2563,9 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 					ralMetalWorldVertex_t *written = &(*outVertices)[vertexBase + vertexIndex];
 					memcpy( written->materialPosition, local, sizeof( local ) );
 					memcpy( written->normal, localNormal, sizeof( localNormal ) );
+					if ( model.lightmapCoords )
+						memcpy( written->lightmapCoord, model.lightmapCoords + vertexIndex * 2u,
+							sizeof( written->lightmapCoord ) );
 				}
 			}
 			for ( uint32_t index = 0u; index < model.indexCount; ++index )
@@ -2591,6 +2594,11 @@ static qboolean BuildEntityVertices( const ralMetalPresent_t *present,
 				EntityBatchMaterial( frontend,
 					RenderSubmission_EntityBatchMaterial( frontend, &commands[i],
 						&model.batches[batchIndex] ), batch );
+				if ( !entity->customShader && modelBatch->brushLightmap ) {
+					batch->brushLightmap = modelBatch->brushLightmap;
+					batch->alphaMode = RENDER_ALPHA_OPAQUE;
+					batch->depthWrite = qtrue;
+				}
 				// A character atlas replaces albedo only. Powerup shaders replace the material.
 				if ( wired_model_uses_maps( &model, entity, modelBatch, batch->material ) ) {
 					batch->normalMap = modelBatch->normalMap;
@@ -3145,6 +3153,14 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 		}
 		entityTextures[0] = texture;
 		entitySamplers[0] = sampler;
+		if ( batch->brushLightmap ) {
+			qboolean ready;
+			if ( !UiMaterial( present, frontend, batch->brushLightmap, &entityTextures[1],
+					&entitySamplers[1], &ready, &msdf ) || !ready ) return qfalse;
+			params.hasLightmap |= 1u | 128u; // Separate BSP lightmap and fullbright mask.
+			params.staticLightingMode = 1u;
+			params.lightmapBoost = present->lightmapBoost;
+		}
 		for ( uint32_t slot = 2u; slot <= 4u; ++slot )
 			entityTextures[slot] = present->worldLightingFallbackTexture;
 		entityTextures[15] = entityTextures[16] = present->worldLightingFallbackTexture;

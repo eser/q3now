@@ -126,11 +126,7 @@ static cvar_t r_dynamiclightStandalone;
 cvar_t *r_mergeLightmaps;
 cvar_t *r_lightmapAtlas;
 cvar_t *r_loadingFpsCap;
-#ifdef USE_PMLIGHT
-cvar_t *r_dlightScale;
-cvar_t *r_dlightIntensity;
-#endif
-cvar_t *r_dlightSaturation;
+wiredLightControls_t wired_vk_light_controls;
 #ifdef USE_VULKAN
 cvar_t *r_device;
 #ifdef USE_VBO
@@ -1942,18 +1938,7 @@ static void R_Register( void )
 	// dynamic lights on world and models. The older 3-value form (1 = world only, 2 = world +
 	// models) is gone; 1 now means what 2 meant, the CPU vertex-lit model tier no longer exists.
 	r_dynamiclight = wired_render_dynamic_light_register( &ri, &r_dynamiclightStandalone );
-#ifdef USE_PMLIGHT
-	r_dlightScale = ri.Cvar_Get( "r_dlightScale", "0.5", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( r_dlightScale, "0.1", "1", CV_FLOAT );
-	ri.Cvar_SetDescription( r_dlightScale, "Scales dynamic light radius." );
-	r_dlightIntensity = ri.Cvar_Get( "r_dlightIntensity", "1.0", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( r_dlightIntensity, "0.1", "1", CV_FLOAT );
-	ri.Cvar_SetDescription( r_dlightIntensity, "Adjusts dynamic light intensity but not radius." );
-#endif // USE_PMLIGHT
-
-	r_dlightSaturation = ri.Cvar_Get( "r_dlightSaturation", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
-	ri.Cvar_CheckRange( r_dlightSaturation, "0", "1", CV_FLOAT );
-
+	wired_light_controls_register( &wired_vk_light_controls, &ri );
 	r_dlightBacks = ri.Cvar_Get( "r_dlightBacks", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_SetDescription(
 		r_dlightBacks,
