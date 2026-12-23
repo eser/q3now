@@ -60,7 +60,7 @@ require_text("src/engine/qcommon/cgame_api.h"
 	"CG_R_ADDATMOSPHERESURFACEEVENT")
 require_text("src/engine/qcommon/cgame_api.h"
 	"CG_R_ADDATMOSPHEREMEDIAVOLUME")
-require_text("apps/q3now/src/cgame/cg_syscalls.c"
+require_text("apps/q3now/src/gamecl/cg_syscalls.c"
 	"trap_R_AddAtmosphereSurfaceEvent")
 require_text("src/engine/client/cl_cgame.c"
 	"cl_desc_CG_R_ADDATMOSPHERESURFACEEVENT")
@@ -85,7 +85,7 @@ foreach(FILE IN ITEMS
 		"src/engine/render/frontend/render_submission_effects.c"
 		"src/engine/render/frontend/render_submission_effects.h")
 	file(READ "${ROOT}/${FILE}" SOURCE)
-	foreach(FORBIDDEN IN ITEMS "apps/q3now/src/cgame" "cg_local.h" "clientActive_t"
+	foreach(FORBIDDEN IN ITEMS "apps/q3now/src/gamecl" "cg_local.h" "clientActive_t"
 			"VkDevice" "MTLDevice" "WGPUDevice" "GLuint")
 		string(FIND "${SOURCE}" "${FORBIDDEN}" POSITION)
 		if(NOT POSITION EQUAL -1)

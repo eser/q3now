@@ -7,7 +7,7 @@
  *
  * desc:		bot AI library
  *
- * $Archive: /source/apps/q3now/src/game/botai.h $
+ * $Archive: /source/apps/q3now/src/gamesv/botai.h $
  *
  *****************************************************************************/
 

@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-GAME = ROOT / "apps/q3now/src/game"
+GAME = ROOT / "apps/q3now/src/gamesv"
 FIELD = re.compile(r'^\s*(FIELD|VOLUME_FIELD|LIGHT_FIELD)\(\s*(\d+)u,\s*"(\w+)",'
                    r'\s*[\w.]+,\s*WIRED_METADATA_(\w+),\s*"([^"]*)"\s*\)', re.M)
 

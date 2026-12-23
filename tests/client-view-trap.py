@@ -10,7 +10,7 @@ import subprocess
 build = Path.cwd()
 out = Path(sys.argv[1]) if len(sys.argv) > 1 else build / 'views'
 out.mkdir(exist_ok=True)
-src = build.parent / 'apps/q3now/src/cgame/cg_main.c'
+src = build.parent / 'apps/q3now/src/gamecl/cg_main.c'
 marker = 'case CG_RENDER_VIEWPORT:'
 text = src.read_text()
 if text.count(marker) != 1:

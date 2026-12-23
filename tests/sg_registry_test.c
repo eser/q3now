@@ -4,7 +4,7 @@
 // sg_registry_test.c -- savegame callback registry round-trip + completeness gate
 // (Phase-2 hard gate).
 //
-// Compiles the REAL resolver source (apps/q3now/src/game/g_save_registry.c) against stub
+// Compiles the REAL resolver source (apps/q3now/src/gamesv/g_save_registry.c) against stub
 // callback symbols, so it exercises the shipping SG_NameToFunction /
 // SG_FunctionToName code — not a copy. The callback NAME lists are the single
 // source shared with the game build: TIER 1 from SG_CALLBACK_LIST (g_save_funcs.h),
@@ -34,8 +34,8 @@
 #define FEAT_EARTHQUAKE_SYSTEM   1
 #define FEAT_DESTROYABLE_MISSILES 0
 
-#include "../apps/q3now/src/game/g_save_funcs.h"
-#include "../apps/q3now/src/game/g_save_localcbs.h"
+#include "../apps/q3now/src/gamesv/g_save_funcs.h"
+#include "../apps/q3now/src/gamesv/g_save_localcbs.h"
 
 // ── stub callback symbols ────────────────────────────────────────────────────
 // One distinct, addressable no-op per callback name. TIER 1: from SG_CALLBACK_LIST.

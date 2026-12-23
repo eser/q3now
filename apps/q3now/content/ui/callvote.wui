@@ -6,11 +6,11 @@
 //
 // Vote command grounding (verified against q3now game code, NOT copied
 // from Team Arena):
-//   Cmd_CallVote_f  (apps/q3now/src/game/g_cmds.c:1441) accepts:
+//   Cmd_CallVote_f  (apps/q3now/src/gamesv/g_cmds.c:1441) accepts:
 //     map_restart · nextmap · map <name> · g_gametype <n> · kick <player>
 //     · clientkick <n> · g_minPlayers · g_scorelimit · g_timelimit
 //     · shuffle · g_unlagged · (weather, FEAT_ATMOSPHERIC)
-//   Cmd_TeamVote_f  (apps/q3now/src/game/g_cmds.c:1818) accepts:
+//   Cmd_TeamVote_f  (apps/q3now/src/gamesv/g_cmds.c:1818) accepts:
 //     callteamvote leader <player>
 //
 // Layout mirrors TA ingame_callvote's vote families as grouped sections
@@ -164,7 +164,7 @@ menuDef {
 
 				// ── Leader vote (team games) — team-player feeder + submit ─
 				// Uses the TEAM vote path: `callteamvote leader <player>`
-				// (Cmd_TeamVote_f, apps/q3now/src/game/g_cmds.c:1736). Only meaningful in
+				// (Cmd_TeamVote_f, apps/q3now/src/gamesv/g_cmds.c:1736). Only meaningful in
 				// team gametypes; the engine rejects it in non-team modes.
 				// feeder 8 = FEEDER_TEAM_LIST, deliberately NOT the kick list's
 				// feeder 7: same rows, but its own selection key

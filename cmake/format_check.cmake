@@ -14,9 +14,9 @@ ENDIF()
 
 SET(_dirs
     src/engine/botlib
-    apps/q3now/src/cgame
+    apps/q3now/src/gamecl
     src/engine/client
-    apps/q3now/src/game
+    apps/q3now/src/gamesv
     src/engine/qcommon
     src/engine/render/frontend
     src/engine/render/ral/backends/vulkan/renderer

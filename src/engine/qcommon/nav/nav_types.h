@@ -6,7 +6,7 @@
 nav_types.h -- public nav layer type definitions
 
 These types are shared between the engine nav layer (src/engine/qcommon/nav/)
-and WASM game code (apps/q3now/src/game/) via the trap interface.
+and WASM game code (apps/q3now/src/gamesv/) via the trap interface.
 
 Memory lifetime: all navMesh state is level-scoped.  Nav_LoadMap()
 allocates it; Nav_UnloadMap() frees it.  Pointers to nav data are

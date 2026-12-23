@@ -35,7 +35,7 @@
 #define MAX_TEAMNAME            32
 #define MAX_MASTER_SERVERS      5	// number of supported master servers
 
-// Per-game identity (gamename + heartbeat tag) lives in apps/q3now/src/game/bg_public.h
+// Per-game identity (gamename + heartbeat tag) lives in apps/q3now/src/gamesv/bg_public.h
 // and is populated into engine cvars (sv_gamename / sv_heartbeat / cl_gamename)
 // by the game/cgame module at init. Engine code reads only the cvars.
 

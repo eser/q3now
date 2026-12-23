@@ -26,7 +26,7 @@
 #ifndef G_SAVE_LOCALCBS_H
 #define G_SAVE_LOCALCBS_H
 
-// ── apps/q3now/src/game/entities/g_trigger_q1.c (16, all unconditional) ────────────────
+// ── apps/q3now/src/gamesv/entities/g_trigger_q1.c (16, all unconditional) ────────────────
 #define SG_LOCAL_CB_g_trigger_q1( X ) \
 	X( q1_hurt_touch )                 \
 	X( q1_hurt_use )                   \
@@ -45,7 +45,7 @@
 	X( q1_trigger_teleport_use )       \
 	X( q1_trigger_teleport_touch )
 
-// ── apps/q3now/src/game/entities/g_mover_q1.c (22, all unconditional) ──────────────────
+// ── apps/q3now/src/gamesv/entities/g_mover_q1.c (22, all unconditional) ──────────────────
 #define SG_LOCAL_CB_g_mover_q1( X )  \
 	X( Q1_Blocked_Door )              \
 	X( Q1_Button_Die )                \
@@ -70,7 +70,7 @@
 	X( Q1_Reached_Train )             \
 	X( Reached_Q1Plat )
 
-// ── apps/q3now/src/game/entities/g_misc_q3.c (6; Q3_Portal* under FEAT_PW_PORTAL) ───────
+// ── apps/q3now/src/gamesv/entities/g_misc_q3.c (6; Q3_Portal* under FEAT_PW_PORTAL) ───────
 #if FEAT_PW_PORTAL
 #define SG_LOCAL_CB_g_misc_q3_PORTAL( X ) \
 	X( Q3_PortalDie )                      \
@@ -85,7 +85,7 @@
 	X( misc_lightstyle_use )        \
 	SG_LOCAL_CB_g_misc_q3_PORTAL( X )
 
-// ── apps/q3now/src/game/entities/g_misc_q1.c (6, all unconditional) ────────────────────
+// ── apps/q3now/src/gamesv/entities/g_misc_q1.c (6, all unconditional) ────────────────────
 #define SG_LOCAL_CB_g_misc_q1( X ) \
 	X( Q1_CountSecrets )            \
 	X( q1_key_touch )               \
@@ -94,7 +94,7 @@
 	X( q1_trap_shooter_think )      \
 	X( q1_trap_spikeshooter_use )
 
-// ── apps/q3now/src/game/g_team.c (5 Obelisk* under FEAT_OVERLOAD) ──────────────────────
+// ── apps/q3now/src/gamesv/g_team.c (5 Obelisk* under FEAT_OVERLOAD) ──────────────────────
 #if FEAT_OVERLOAD
 #define SG_LOCAL_CB_g_team( X ) \
 	X( ObeliskDie )              \
@@ -106,7 +106,7 @@
 #define SG_LOCAL_CB_g_team( X )
 #endif
 
-// ── apps/q3now/src/game/entities/g_target_q3.c (3; earthquake under FEAT_EARTHQUAKE_SYSTEM) ─
+// ── apps/q3now/src/gamesv/entities/g_target_q3.c (3; earthquake under FEAT_EARTHQUAKE_SYSTEM) ─
 #if FEAT_EARTHQUAKE_SYSTEM
 #define SG_LOCAL_CB_g_target_q3_EQ( X ) \
 	X( Q3_Use_target_earthquake )
@@ -118,15 +118,15 @@
 	X( Q3_target_location_linkup )    \
 	SG_LOCAL_CB_g_target_q3_EQ( X )
 
-// ── apps/q3now/src/game/entities/g_mover_q3.c (1, unconditional) ───────────────────────
+// ── apps/q3now/src/gamesv/entities/g_mover_q3.c (1, unconditional) ───────────────────────
 #define SG_LOCAL_CB_g_mover_q3( X ) \
 	X( func_breakable_die )
 
-// ── apps/q3now/src/game/g_weapon.c (1, unconditional) ──────────────────────────────────
+// ── apps/q3now/src/gamesv/g_weapon.c (1, unconditional) ──────────────────────────────────
 #define SG_LOCAL_CB_g_weapon( X ) \
 	X( KamikazeDamage )
 
-// ── apps/q3now/src/game/g_missile.c (1; under FEAT_DESTROYABLE_MISSILES) ───────────────
+// ── apps/q3now/src/gamesv/g_missile.c (1; under FEAT_DESTROYABLE_MISSILES) ───────────────
 #if FEAT_DESTROYABLE_MISSILES
 #define SG_LOCAL_CB_g_missile( X ) \
 	X( G_MissileExplodeDie )

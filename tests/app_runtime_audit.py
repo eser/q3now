@@ -25,7 +25,7 @@ def clean(source):
 def imports(source):
     for name in INCLUDE.findall(clean(source)):
         path = posixpath.normpath(name.replace('\\', '/'))
-        if (set(path.split('/')[:-1]) & {'game', 'cgame'} or
+        if (set(path.split('/')[:-1]) & {'gamesv', 'gamecl', 'game', 'cgame'} or
                 posixpath.basename(path) in {'bg_public.h', 'cg_public.h', 'g_public.h'}):
             yield path
 
@@ -84,11 +84,11 @@ if __name__ == '__main__':
     parser.add_argument('--inventory', nargs=2, type=Path, metavar=('BUILD', 'TSV'))
     args = parser.parse_args()
     fixture = r'''// #include "game/ignored.h"
-    # include /* gap */ <../game/a.h>
-    #import "..\cgame\b.h"
+    # include /* gap */ <../gamesv/a.h>
+    #import "..\gamecl\b.h"
     #include "bg_public.h"
     #include "../qcommon/game_api.h"'''
-    if list(imports(fixture)) != ['../game/a.h', '../cgame/b.h', 'bg_public.h']:
+    if list(imports(fixture)) != ['../gamesv/a.h', '../gamecl/b.h', 'bg_public.h']:
         sys.exit('Import detector self-test failed')
     errors = audit(ROOT / 'src/engine')
     if errors:

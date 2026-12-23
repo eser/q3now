@@ -2262,9 +2262,10 @@ UPSTREAM_REF ?= ecd5fa41
 
 diff-api:
 	@echo "==> API header diff (wired vs upstream $(UPSTREAM_REF))"
-	@set -e; for header in game/g_public.h cgame/cg_public.h; do \
+	@set -e; for pair in game/g_public.h:gamesv/g_public.h cgame/cg_public.h:gamecl/cg_public.h; do \
+	  header=$${pair%:*}; local_header=$${pair#*:}; \
 	  git cat-file -e "$(UPSTREAM_REF):code/$$header"; \
-	  git show "$(UPSTREAM_REF):code/$$header" | git diff --no-index - "apps/q3now/src/$$header" || test $$? -eq 1; \
+	  git show "$(UPSTREAM_REF):code/$$header" | git diff --no-index - "apps/q3now/src/$$local_header" || test $$? -eq 1; \
 	done
 
 # ── lint ─────────────────────────────────────────────────────────────────────

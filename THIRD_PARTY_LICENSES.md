@@ -49,7 +49,7 @@ General Public License**:
 - **Inherited id Tech 3 code** — the engine and game code derived from id
   Software's **Quake III Arena** release and its community successors
   (**ioquake3** → **Quake3e** → this tree), plus the id-derived **q3now** game
-  modules under `apps/q3now/src/game/` and `apps/q3now/src/cgame/` — is licensed under
+  modules under `apps/q3now/src/gamesv/` and `apps/q3now/src/gamecl/` — is licensed under
   **GPL-2.0-or-later**. Such files carry `SPDX-License-Identifier:
   GPL-2.0-or-later`.
 - **New Wired Engine code** — files first written for this project, notably
@@ -87,12 +87,12 @@ they remain `GPL-2.0-or-later`:
   derived from **Spearmint** (Zack Middleton / Spearmint contributors).
 - `src/engine/qcommon/util/md4.c` — MD4 implementation from **Samba**
   (`Copyright (c) 1997-1998 Andrew Tridgell`), GPL-2.0-or-later.
-- `apps/q3now/src/cgame/cg_effects.c`, `apps/q3now/src/cgame/cg_localents.c`,
-  `apps/q3now/src/cgame/cg_weapons.c` — gib fidelity, bounce-mark, and shell-ejection
+- `apps/q3now/src/gamecl/cg_effects.c`, `apps/q3now/src/gamecl/cg_localents.c`,
+  `apps/q3now/src/gamecl/cg_weapons.c` — gib fidelity, bounce-mark, and shell-ejection
   physics adapted from the **better-gibs** mod
   (`Copyright (c) WofWca <wofwca@protonmail.com>`), GPL-2.0-or-later.
-- `apps/q3now/src/game/entities/g_target_q3.c`, `apps/q3now/src/game/g_trigger.c` and related
-  spawn-table entries in `apps/q3now/src/game/entities/g_spawn.c` — map-entity logic
+- `apps/q3now/src/gamesv/entities/g_target_q3.c`, `apps/q3now/src/gamesv/g_trigger.c` and related
+  spawn-table entries in `apps/q3now/src/gamesv/entities/g_spawn.c` — map-entity logic
   adapted from the **EntityPlus** single-player map-scripting mod (QIIIA /
   id-Tech-3 derived, by the EntityPlus contributors), GPL-2.0-or-later. The
   adapted entities are `target_music` (runtime CS_MUSIC switch) and

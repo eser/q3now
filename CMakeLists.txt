@@ -271,9 +271,9 @@ list(REMOVE_ITEM SERVER_SRCS src/engine/server/sv_rankings.c)
 SET(WIRED_ENGINE_SRC "${CMAKE_CURRENT_SOURCE_DIR}/src/engine")
 SET(Q3NOW_SRC "${CMAKE_CURRENT_SOURCE_DIR}/apps/q3now/src")
 list(APPEND QCOMMON_SRCS
-	${Q3NOW_SRC}/game/bg_weapons.c
-	${Q3NOW_SRC}/game/bg_misc.c
-	${Q3NOW_SRC}/game/bg_gametypes.c
+	${Q3NOW_SRC}/gamesv/bg_weapons.c
+	${Q3NOW_SRC}/gamesv/bg_misc.c
+	${Q3NOW_SRC}/gamesv/bg_gametypes.c
 	src/engine/qcommon/wired/entity/event.c)
 
 # Partition the initial qcommon + server inventory before target creation.
@@ -5864,7 +5864,7 @@ SET_TESTS_PROPERTIES(ral_temporal_entity_source_policy_contract PROPERTIES
 
 ADD_EXECUTABLE(ref_entity_motion_test tests/ref_entity_motion_test.c)
 TARGET_INCLUDE_DIRECTORIES(ref_entity_motion_test PRIVATE src/engine
-	apps/q3now/src/cgame
+	apps/q3now/src/gamecl
 	src/engine/qcommon
 	src/engine/render/frontend
 )
@@ -5877,9 +5877,9 @@ WIRED_CONFIGURE_HOST_TEST(ref_entity_motion_test ref_entity_motion_contract)
 
 ADD_EXECUTABLE(cg_temporal_identity_test
 	tests/cg_temporal_identity_test.c
-	apps/q3now/src/cgame/cg_temporal_identity.c)
+	apps/q3now/src/gamecl/cg_temporal_identity.c)
 TARGET_INCLUDE_DIRECTORIES(cg_temporal_identity_test PRIVATE src/engine
-	apps/q3now/src/cgame
+	apps/q3now/src/gamecl
 	src/engine/qcommon
 	src/engine/render/frontend)
 ADD_TEST(NAME cg_temporal_identity_contract COMMAND cg_temporal_identity_test)
@@ -5890,7 +5890,7 @@ WIRED_CONFIGURE_HOST_TEST(cg_temporal_identity_test cg_temporal_identity_contrac
 
 ADD_EXECUTABLE(cg_hitscan_impact_test tests/cg_hitscan_impact_test.c)
 TARGET_INCLUDE_DIRECTORIES(cg_hitscan_impact_test PRIVATE src/engine
-	apps/q3now/src/game
+	apps/q3now/src/gamesv
 	src/engine/qcommon)
 ADD_TEST(NAME cg_hitscan_impact_contract COMMAND cg_hitscan_impact_test)
 SET_TESTS_PROPERTIES(cg_hitscan_impact_contract PROPERTIES
@@ -6089,7 +6089,7 @@ WIRED_CONFIGURE_HOST_TEST(wired_entity_event_test wired_entity_event_contract)
 
 # savegame callback registry — Phase-2 hard gate: name<->pointer round-trip +
 # completeness across both registry tiers. Compiles the REAL resolver source
-# (apps/q3now/src/game/g_save_registry.c) against stub callback symbols under
+# (apps/q3now/src/gamesv/g_save_registry.c) against stub callback symbols under
 # SG_FUNCS_STANDALONE; the callback name lists (central SG_CALLBACK_LIST +
 # per-file SG_LOCAL_CB_*) are the single source shared with the game build.
 # Asserts: name->ptr->name and ptr->name->ptr for every registered callback,
@@ -6099,9 +6099,9 @@ WIRED_CONFIGURE_HOST_TEST(wired_entity_event_test wired_entity_event_contract)
 # Run with: ctest -R sg_registry
 ADD_EXECUTABLE(sg_registry_test
 	tests/sg_registry_test.c
-	apps/q3now/src/game/g_save_registry.c
+	apps/q3now/src/gamesv/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_registry_test PRIVATE src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_registry_test PRIVATE src/engine apps/q3now/src/gamesv)
 ADD_TEST(NAME sg_registry COMMAND sg_registry_test)
 SET_TESTS_PROPERTIES(sg_registry PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6110,7 +6110,7 @@ SET_TESTS_PROPERTIES(sg_registry PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(sg_registry_test sg_registry)
 
 # savegame file primitive — Phase-3 hard gate: version header + RLE codec
-# round-trip. Compiles the REAL codec (apps/q3now/src/game/g_save_codec.c, the game-type-
+# round-trip. Compiles the REAL codec (apps/q3now/src/gamesv/g_save_codec.c, the game-type-
 # free half of the file primitive) and drives it directly. Asserts: header
 # init/validate, strict wrong-magic / wrong-version / NULL rejection, and the
 # zero-run RLE codec round-tripping every buffer shape (all-zero, no-zero, sparse,
@@ -6120,9 +6120,9 @@ WIRED_CONFIGURE_HOST_TEST(sg_registry_test sg_registry)
 # Run with: ctest -R sg_savefile
 ADD_EXECUTABLE(sg_savefile_test
 	tests/sg_savefile_test.c
-	apps/q3now/src/game/g_save_codec.c
+	apps/q3now/src/gamesv/g_save_codec.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_savefile_test PRIVATE src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_savefile_test PRIVATE src/engine apps/q3now/src/gamesv)
 ADD_TEST(NAME sg_savefile COMMAND sg_savefile_test)
 SET_TESTS_PROPERTIES(sg_savefile PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6141,10 +6141,10 @@ WIRED_CONFIGURE_HOST_TEST(sg_savefile_test sg_savefile)
 # Run with: ctest -R sg_serialize
 ADD_EXECUTABLE(sg_serialize_test
 	tests/sg_serialize_test.c
-	apps/q3now/src/game/g_save_serialize.c
-	apps/q3now/src/game/g_save_registry.c
+	apps/q3now/src/gamesv/g_save_serialize.c
+	apps/q3now/src/gamesv/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_serialize_test PRIVATE src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_serialize_test PRIVATE src/engine apps/q3now/src/gamesv)
 ADD_TEST(NAME sg_serialize COMMAND sg_serialize_test)
 SET_TESTS_PROPERTIES(sg_serialize PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6163,10 +6163,10 @@ WIRED_CONFIGURE_HOST_TEST(sg_serialize_test sg_serialize)
 # Run with: ctest -R sg_psw
 ADD_EXECUTABLE(sg_psw_test
 	tests/sg_psw_test.c
-	apps/q3now/src/game/g_save_serialize.c
-	apps/q3now/src/game/g_save_codec.c
+	apps/q3now/src/gamesv/g_save_serialize.c
+	apps/q3now/src/gamesv/g_save_codec.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_psw_test PRIVATE src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_psw_test PRIVATE src/engine apps/q3now/src/gamesv)
 ADD_TEST(NAME sg_psw COMMAND sg_psw_test)
 SET_TESTS_PROPERTIES(sg_psw PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6185,10 +6185,10 @@ WIRED_CONFIGURE_HOST_TEST(sg_psw_test sg_psw)
 # Run with: ctest -R sg_reloc
 ADD_EXECUTABLE(sg_reloc_test
 	tests/sg_reloc_test.c
-	apps/q3now/src/game/g_save_serialize.c
-	apps/q3now/src/game/g_save_registry.c
+	apps/q3now/src/gamesv/g_save_serialize.c
+	apps/q3now/src/gamesv/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_reloc_test PRIVATE src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_reloc_test PRIVATE src/engine apps/q3now/src/gamesv)
 ADD_TEST(NAME sg_reloc COMMAND sg_reloc_test)
 SET_TESTS_PROPERTIES(sg_reloc PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6539,9 +6539,9 @@ WIRED_CONFIGURE_HOST_TEST(bot_slot_identity_test bot_slot_identity_contract)
 # match "1fctf".
 ADD_EXECUTABLE(gametype_entity_filter_test
 	tests/gametype_entity_filter_test.c
-	apps/q3now/src/game/bg_gametypes.c
+	apps/q3now/src/gamesv/bg_gametypes.c
 )
-TARGET_INCLUDE_DIRECTORIES(gametype_entity_filter_test PRIVATE src/engine/qcommon src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(gametype_entity_filter_test PRIVATE src/engine/qcommon src/engine apps/q3now/src/gamesv)
 ADD_TEST(NAME gametype_entity_filter_contract COMMAND gametype_entity_filter_test)
 SET_TESTS_PROPERTIES(gametype_entity_filter_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-game;failure.contract;feature.always"
@@ -9151,12 +9151,12 @@ IF(BUILD_GAME_LIBRARIES)
 			IF(_wired_web_game_module STREQUAL "gamecl")
 				SET(_wired_web_game_sources ${CGAME_SOURCES_BASEGAME} ${CGAME_BINARY_SOURCES})
 				SET(_wired_web_game_define CGAME)
-				SET(_wired_web_game_includes ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/cgame ${Q3NOW_SRC}/game
+				SET(_wired_web_game_includes ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/gamecl ${Q3NOW_SRC}/gamesv
 					${WIRED_ENGINE_SRC}/qcommon)
 			ELSE()
 				SET(_wired_web_game_sources ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
 				SET(_wired_web_game_define QAGAME)
-				SET(_wired_web_game_includes ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${WIRED_ENGINE_SRC}/botlib
+				SET(_wired_web_game_includes ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/gamesv ${WIRED_ENGINE_SRC}/botlib
 					${WIRED_ENGINE_SRC}/qcommon)
 			ENDIF()
 			LIST(REMOVE_DUPLICATES _wired_web_game_sources)

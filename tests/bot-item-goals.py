@@ -26,7 +26,7 @@ def web_module(output, tmp, missionpack):
     args = shlex.split(commands("browser-content/gamesvwasm32.wasm")[-1].split("&&")[-1])
     rsp = BUILD / "wired_web_gamesv_sources.rsp"
     sources = rsp.read_text().splitlines()
-    sources[sources.index(str(ROOT / "apps/q3now/src/game/g_items.c"))] = str(SOURCE)
+    sources[sources.index(str(ROOT / "apps/q3now/src/gamesv/g_items.c"))] = str(SOURCE)
     private = tmp / "sources.rsp"
     private.write_text("\n".join(sources) + "\n")
     args[args.index("@" + str(rsp))] = "@" + str(private)

@@ -4,7 +4,7 @@
 // qcommon/wired/ui_store_types.h — Wired Store staged-entry and marker-list ABI types.
 //
 // cgame stages these flat PODs and hands them to the client through the
-// trap_WiredStore_* syscalls (apps/q3now/src/cgame/cg_public.h); the client's store
+// trap_WiredStore_* syscalls (apps/q3now/src/gamecl/cg_public.h); the client's store
 // (src/engine/client/wired/store/) reads the same layout. To keep the engine free of
 // cgame headers (AGENTS.md one-way dependency rule) the types live here, like
 // ui_viewport_types.h: both sides include this header, neither includes the

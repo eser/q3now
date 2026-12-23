@@ -15,7 +15,7 @@
 #   - wired/core/logging/log_sink_console.c → CL_ConsolePrint
 #   - wired/core/scripting/*          → only the standalone alias reader is linked below
 #   - wired/net/*                     → networking (picoquic + mpack + WN)
-#   - apps/q3now/src/game/bg_*.c                → game-side; uses VM trap_*
+#   - apps/q3now/src/gamesv/bg_*.c                → game-side; uses VM trap_*
 #   - nav/* except nav_coord.c       → Recast navmesh
 
 set(QCOMMON_TOOL_SRCS

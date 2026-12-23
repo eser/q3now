@@ -31,10 +31,10 @@
 #define FEAT_EARTHQUAKE_SYSTEM   1
 #define FEAT_DESTROYABLE_MISSILES 0
 
-#include "../apps/q3now/src/game/g_save.h"
-#include "../apps/q3now/src/game/g_save_funcs.h"
-#include "../apps/q3now/src/game/g_save_localcbs.h"
-#include "../apps/q3now/src/game/g_save_serialize.h"
+#include "../apps/q3now/src/gamesv/g_save.h"
+#include "../apps/q3now/src/gamesv/g_save_funcs.h"
+#include "../apps/q3now/src/gamesv/g_save_localcbs.h"
+#include "../apps/q3now/src/gamesv/g_save_serialize.h"
 
 static int failures = 0;
 #define CHECK( cond, msg ) do { \

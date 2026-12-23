@@ -3,7 +3,7 @@
 
 #include "cg_temporal_identity.h"
 #include "cg_camera_history.h"
-#include "../apps/q3now/src/game/bg_public.h"
+#include "../apps/q3now/src/gamesv/bg_public.h"
 
 #include <limits.h>
 #include <stdio.h>

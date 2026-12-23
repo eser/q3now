@@ -8,7 +8,7 @@ client, server, bot library, native platform adapters and renderers live
 under `src/engine/`. The four main backends share `src/engine/render/` and
 its Render Abstraction Layer (RAL). They are Vulkan, Metal, OpenGL 4.6 Core
 and WebGPU. The browser adapter lives in `src/engine/web/`.
-q3now server and client modules live in `apps/q3now/src/game/` and `apps/q3now/src/cgame/`.
+q3now server and client modules live in `apps/q3now/src/gamesv/` and `apps/q3now/src/gamecl/`.
 
 | Component | Package command | Runtime content |
 |---|---|---|

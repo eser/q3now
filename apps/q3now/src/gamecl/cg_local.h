@@ -6,7 +6,7 @@
 //
 #include "qcommon/q_shared.h"
 #include "render/frontend/tr_types.h"
-#include "../game/bg_public.h"
+#include "../gamesv/bg_public.h"
 #include "cg_public.h"
 #include "qcommon/wired/render/particle_class.h"
 #include "cg_temporal_identity.h"

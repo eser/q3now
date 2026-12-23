@@ -5,43 +5,43 @@ endif()
 include(utils/set_output_dirs)
 
 set(CGAME_SOURCES
-    ${Q3NOW_SRC}/cgame/cg_main.c
-    ${Q3NOW_SRC}/game/bg_misc.c
-    ${Q3NOW_SRC}/game/bg_weapons.c
-    ${Q3NOW_SRC}/game/bg_gametypes.c
-    ${Q3NOW_SRC}/game/bg_pmove.c
-    ${Q3NOW_SRC}/game/bg_slidemove.c
-    ${Q3NOW_SRC}/cgame/cg_alloc.c
-    ${Q3NOW_SRC}/cgame/cg_atmospheric.c
-    ${Q3NOW_SRC}/cgame/cg_chatfilter.c
-    ${Q3NOW_SRC}/cgame/cg_lensflare.c
-    ${Q3NOW_SRC}/cgame/cg_utils.c
-    ${Q3NOW_SRC}/game/bg_tracemap.c
-    ${Q3NOW_SRC}/cgame/cg_consolecmds.c
-    ${Q3NOW_SRC}/cgame/cg_draw.c
-    ${Q3NOW_SRC}/cgame/cg_effects.c
-    ${Q3NOW_SRC}/cgame/cg_ents.c
-    ${Q3NOW_SRC}/cgame/cg_event.c
-    ${Q3NOW_SRC}/cgame/cg_localents.c
-    ${Q3NOW_SRC}/cgame/cg_marks.c
-    ${Q3NOW_SRC}/cgame/cg_monster.c
-    ${Q3NOW_SRC}/cgame/cg_creature.c
-    ${Q3NOW_SRC}/cgame/cg_q1_particles.c
-    ${Q3NOW_SRC}/cgame/cg_playlist.c
-    ${Q3NOW_SRC}/cgame/cg_players.c
-    ${Q3NOW_SRC}/cgame/cg_characters.c
-    ${Q3NOW_SRC}/cgame/cg_playerstate.c
-    ${Q3NOW_SRC}/cgame/cg_predict.c
-    ${Q3NOW_SRC}/cgame/cg_servercmds.c
-    ${Q3NOW_SRC}/cgame/cg_snapshot.c
-    ${Q3NOW_SRC}/cgame/cg_temporal_identity.c
-    ${Q3NOW_SRC}/cgame/cg_view.c
-    ${Q3NOW_SRC}/cgame/cg_weapons.c
-    ${Q3NOW_SRC}/cgame/cg_znudge.c
-    ${Q3NOW_SRC}/cgame/wired/cg_wired_bridge.c
-    ${Q3NOW_SRC}/cgame/wired/cg_wired_fx.c
-    ${Q3NOW_SRC}/cgame/wired/cg_wired_particles.c
-    ${Q3NOW_SRC}/cgame/wired/cg_wired_store.c
+    ${Q3NOW_SRC}/gamecl/cg_main.c
+    ${Q3NOW_SRC}/gamesv/bg_misc.c
+    ${Q3NOW_SRC}/gamesv/bg_weapons.c
+    ${Q3NOW_SRC}/gamesv/bg_gametypes.c
+    ${Q3NOW_SRC}/gamesv/bg_pmove.c
+    ${Q3NOW_SRC}/gamesv/bg_slidemove.c
+    ${Q3NOW_SRC}/gamecl/cg_alloc.c
+    ${Q3NOW_SRC}/gamecl/cg_atmospheric.c
+    ${Q3NOW_SRC}/gamecl/cg_chatfilter.c
+    ${Q3NOW_SRC}/gamecl/cg_lensflare.c
+    ${Q3NOW_SRC}/gamecl/cg_utils.c
+    ${Q3NOW_SRC}/gamesv/bg_tracemap.c
+    ${Q3NOW_SRC}/gamecl/cg_consolecmds.c
+    ${Q3NOW_SRC}/gamecl/cg_draw.c
+    ${Q3NOW_SRC}/gamecl/cg_effects.c
+    ${Q3NOW_SRC}/gamecl/cg_ents.c
+    ${Q3NOW_SRC}/gamecl/cg_event.c
+    ${Q3NOW_SRC}/gamecl/cg_localents.c
+    ${Q3NOW_SRC}/gamecl/cg_marks.c
+    ${Q3NOW_SRC}/gamecl/cg_monster.c
+    ${Q3NOW_SRC}/gamecl/cg_creature.c
+    ${Q3NOW_SRC}/gamecl/cg_q1_particles.c
+    ${Q3NOW_SRC}/gamecl/cg_playlist.c
+    ${Q3NOW_SRC}/gamecl/cg_players.c
+    ${Q3NOW_SRC}/gamecl/cg_characters.c
+    ${Q3NOW_SRC}/gamecl/cg_playerstate.c
+    ${Q3NOW_SRC}/gamecl/cg_predict.c
+    ${Q3NOW_SRC}/gamecl/cg_servercmds.c
+    ${Q3NOW_SRC}/gamecl/cg_snapshot.c
+    ${Q3NOW_SRC}/gamecl/cg_temporal_identity.c
+    ${Q3NOW_SRC}/gamecl/cg_view.c
+    ${Q3NOW_SRC}/gamecl/cg_weapons.c
+    ${Q3NOW_SRC}/gamecl/cg_znudge.c
+    ${Q3NOW_SRC}/gamecl/wired/cg_wired_bridge.c
+    ${Q3NOW_SRC}/gamecl/wired/cg_wired_fx.c
+    ${Q3NOW_SRC}/gamecl/wired/cg_wired_particles.c
+    ${Q3NOW_SRC}/gamecl/wired/cg_wired_store.c
     # cinematic-scene evaluator + spline math run cgame-side (pure plain-C, no
     # engine/RAL/VM dep); the scene POD ships in via trap, cgame runs Eval locally.
     ${WIRED_ENGINE_SRC}/qcommon/wired/scene/wired_scene_eval.c
@@ -52,83 +52,83 @@ set(CGAME_SOURCES
     ${WIRED_ENGINE_SRC}/qcommon/wired/render/particle_curve.c
 )
 
-set(CGAME_BINARY_SOURCES ${Q3NOW_SRC}/cgame/cg_syscalls.c)
+set(CGAME_BINARY_SOURCES ${Q3NOW_SRC}/gamecl/cg_syscalls.c)
 
 set(GAME_SOURCES
-    ${Q3NOW_SRC}/game/g_main.c
-    ${Q3NOW_SRC}/game/g_objectives.c
-	${Q3NOW_SRC}/game/g_entity_metadata.c
-    ${Q3NOW_SRC}/game/g_save.c
-    ${Q3NOW_SRC}/game/g_save_registry.c
-    ${Q3NOW_SRC}/game/g_save_codec.c
-    ${Q3NOW_SRC}/game/g_save_file.c
-    ${Q3NOW_SRC}/game/g_save_serialize.c
-    ${Q3NOW_SRC}/game/g_save_world.c
-    ${Q3NOW_SRC}/game/ai_aware.c
-    ${Q3NOW_SRC}/game/ai_chat.c
-    ${Q3NOW_SRC}/game/ai_cmd.c
-    ${Q3NOW_SRC}/game/ai_dmnet.c
-    ${Q3NOW_SRC}/game/ai_dmq3.c
-    ${Q3NOW_SRC}/game/ai_dodge.c
-    ${Q3NOW_SRC}/game/ai_itemtime.c
-    ${Q3NOW_SRC}/game/ai_main.c
-    ${Q3NOW_SRC}/game/ai_movement.c
-    ${Q3NOW_SRC}/game/ai_team.c
-    ${Q3NOW_SRC}/game/ai_vcmd.c
-    ${Q3NOW_SRC}/game/ai_weapsel.c
-    ${Q3NOW_SRC}/game/bg_misc.c
-    ${Q3NOW_SRC}/game/bg_weapons.c
-    ${Q3NOW_SRC}/game/bg_gametypes.c
-    ${Q3NOW_SRC}/game/bg_pmove.c
-    ${Q3NOW_SRC}/game/bg_slidemove.c
-    ${Q3NOW_SRC}/game/g_active.c
-    ${Q3NOW_SRC}/game/g_arenas.c
-    ${Q3NOW_SRC}/game/g_bot.c
-    ${Q3NOW_SRC}/game/g_bot_nav.c
-    ${Q3NOW_SRC}/game/g_behavior.c
-    ${Q3NOW_SRC}/game/g_script_verbs.c
-    ${Q3NOW_SRC}/game/wired/bots/g_bot_scripts.c
-    ${Q3NOW_SRC}/game/wired/bots/g_wiredintel.c
-    ${Q3NOW_SRC}/game/wired/bots/g_belief.c
-    ${Q3NOW_SRC}/game/wired/bots/g_sequenced_goal.c
-    ${Q3NOW_SRC}/game/wired/bots/g_bot_motionsim.c
-    ${Q3NOW_SRC}/game/g_character.c
-    ${Q3NOW_SRC}/game/g_client.c
-    ${Q3NOW_SRC}/game/g_cmds.c
-    ${Q3NOW_SRC}/game/g_lightstyle.c
-    ${Q3NOW_SRC}/game/g_combat.c
-    ${Q3NOW_SRC}/game/g_crowd.c
-    ${Q3NOW_SRC}/game/g_items.c
-    ${Q3NOW_SRC}/game/g_mem.c
-    ${Q3NOW_SRC}/game/entities/g_misc_q3.c
-    ${Q3NOW_SRC}/game/entities/g_misc_q1.c
-    ${Q3NOW_SRC}/game/entities/g_trigger_q1.c
-    ${Q3NOW_SRC}/game/g_missile.c
-    ${Q3NOW_SRC}/game/entities/g_mover_q3.c
-    ${Q3NOW_SRC}/game/entities/g_mover_q1.c
-    ${Q3NOW_SRC}/game/g_session.c
-    ${Q3NOW_SRC}/game/entities/g_spawn.c
-    ${Q3NOW_SRC}/game/bg_tracemap.c
-    ${Q3NOW_SRC}/game/g_stats.c
-    ${Q3NOW_SRC}/game/g_svcmds.c
-    ${Q3NOW_SRC}/game/entities/g_target_q3.c
-    ${Q3NOW_SRC}/game/g_team.c
-    ${Q3NOW_SRC}/game/g_trigger.c
-    ${Q3NOW_SRC}/game/g_utils.c
-    ${Q3NOW_SRC}/game/g_weapon.c
-    ${Q3NOW_SRC}/game/weapons/g_gauntlet.c
-    ${Q3NOW_SRC}/game/weapons/g_machinegun.c
-    ${Q3NOW_SRC}/game/weapons/g_shotgun.c
-    ${Q3NOW_SRC}/game/weapons/g_grenade_launcher.c
-    ${Q3NOW_SRC}/game/weapons/g_rocket_launcher.c
-    ${Q3NOW_SRC}/game/weapons/g_plasma_rifle.c
-    ${Q3NOW_SRC}/game/weapons/g_railgun.c
-    ${Q3NOW_SRC}/game/weapons/g_lightning_gun.c
-    ${Q3NOW_SRC}/game/weapons/g_grappling_hook.c
-    ${Q3NOW_SRC}/game/g_unlagged.c
+    ${Q3NOW_SRC}/gamesv/g_main.c
+    ${Q3NOW_SRC}/gamesv/g_objectives.c
+	${Q3NOW_SRC}/gamesv/g_entity_metadata.c
+    ${Q3NOW_SRC}/gamesv/g_save.c
+    ${Q3NOW_SRC}/gamesv/g_save_registry.c
+    ${Q3NOW_SRC}/gamesv/g_save_codec.c
+    ${Q3NOW_SRC}/gamesv/g_save_file.c
+    ${Q3NOW_SRC}/gamesv/g_save_serialize.c
+    ${Q3NOW_SRC}/gamesv/g_save_world.c
+    ${Q3NOW_SRC}/gamesv/ai_aware.c
+    ${Q3NOW_SRC}/gamesv/ai_chat.c
+    ${Q3NOW_SRC}/gamesv/ai_cmd.c
+    ${Q3NOW_SRC}/gamesv/ai_dmnet.c
+    ${Q3NOW_SRC}/gamesv/ai_dmq3.c
+    ${Q3NOW_SRC}/gamesv/ai_dodge.c
+    ${Q3NOW_SRC}/gamesv/ai_itemtime.c
+    ${Q3NOW_SRC}/gamesv/ai_main.c
+    ${Q3NOW_SRC}/gamesv/ai_movement.c
+    ${Q3NOW_SRC}/gamesv/ai_team.c
+    ${Q3NOW_SRC}/gamesv/ai_vcmd.c
+    ${Q3NOW_SRC}/gamesv/ai_weapsel.c
+    ${Q3NOW_SRC}/gamesv/bg_misc.c
+    ${Q3NOW_SRC}/gamesv/bg_weapons.c
+    ${Q3NOW_SRC}/gamesv/bg_gametypes.c
+    ${Q3NOW_SRC}/gamesv/bg_pmove.c
+    ${Q3NOW_SRC}/gamesv/bg_slidemove.c
+    ${Q3NOW_SRC}/gamesv/g_active.c
+    ${Q3NOW_SRC}/gamesv/g_arenas.c
+    ${Q3NOW_SRC}/gamesv/g_bot.c
+    ${Q3NOW_SRC}/gamesv/g_bot_nav.c
+    ${Q3NOW_SRC}/gamesv/g_behavior.c
+    ${Q3NOW_SRC}/gamesv/g_script_verbs.c
+    ${Q3NOW_SRC}/gamesv/wired/bots/g_bot_scripts.c
+    ${Q3NOW_SRC}/gamesv/wired/bots/g_wiredintel.c
+    ${Q3NOW_SRC}/gamesv/wired/bots/g_belief.c
+    ${Q3NOW_SRC}/gamesv/wired/bots/g_sequenced_goal.c
+    ${Q3NOW_SRC}/gamesv/wired/bots/g_bot_motionsim.c
+    ${Q3NOW_SRC}/gamesv/g_character.c
+    ${Q3NOW_SRC}/gamesv/g_client.c
+    ${Q3NOW_SRC}/gamesv/g_cmds.c
+    ${Q3NOW_SRC}/gamesv/g_lightstyle.c
+    ${Q3NOW_SRC}/gamesv/g_combat.c
+    ${Q3NOW_SRC}/gamesv/g_crowd.c
+    ${Q3NOW_SRC}/gamesv/g_items.c
+    ${Q3NOW_SRC}/gamesv/g_mem.c
+    ${Q3NOW_SRC}/gamesv/entities/g_misc_q3.c
+    ${Q3NOW_SRC}/gamesv/entities/g_misc_q1.c
+    ${Q3NOW_SRC}/gamesv/entities/g_trigger_q1.c
+    ${Q3NOW_SRC}/gamesv/g_missile.c
+    ${Q3NOW_SRC}/gamesv/entities/g_mover_q3.c
+    ${Q3NOW_SRC}/gamesv/entities/g_mover_q1.c
+    ${Q3NOW_SRC}/gamesv/g_session.c
+    ${Q3NOW_SRC}/gamesv/entities/g_spawn.c
+    ${Q3NOW_SRC}/gamesv/bg_tracemap.c
+    ${Q3NOW_SRC}/gamesv/g_stats.c
+    ${Q3NOW_SRC}/gamesv/g_svcmds.c
+    ${Q3NOW_SRC}/gamesv/entities/g_target_q3.c
+    ${Q3NOW_SRC}/gamesv/g_team.c
+    ${Q3NOW_SRC}/gamesv/g_trigger.c
+    ${Q3NOW_SRC}/gamesv/g_utils.c
+    ${Q3NOW_SRC}/gamesv/g_weapon.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_gauntlet.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_machinegun.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_shotgun.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_grenade_launcher.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_rocket_launcher.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_plasma_rifle.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_railgun.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_lightning_gun.c
+    ${Q3NOW_SRC}/gamesv/weapons/g_grappling_hook.c
+    ${Q3NOW_SRC}/gamesv/g_unlagged.c
 )
 
-set(GAME_BINARY_SOURCES ${Q3NOW_SRC}/game/g_syscalls.c)
+set(GAME_BINARY_SOURCES ${Q3NOW_SRC}/gamesv/g_syscalls.c)
 
 set(GAME_MODULE_SHARED_SOURCES
     ${WIRED_ENGINE_SRC}/qcommon/q_color.c
@@ -164,7 +164,7 @@ if(BUILD_GAME_LIBRARIES)
     # `="${Q3NOW_GAMEDATE}"` form double-quotes the spaced string on the Ninja/Windows
     # toolchain — verified in build.ninja, it mis-escapes even on the engine libs, so
     # `gamedate` is "unknown" engine-wide. Closing that is a separate quote-safe fix.)
-    target_include_directories( ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/cgame ${WIRED_ENGINE_SRC}/qcommon)
+    target_include_directories( ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/gamecl ${WIRED_ENGINE_SRC}/qcommon)
     target_link_libraries(      ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE ${COMMON_LIBRARIES})
     set_target_properties(      ${GAMECL_MODULE_BINARY_BASEGAME} PROPERTIES OUTPUT_NAME "${GAMECL_MODULE_BINARY}${_GAME_ARCH}" PREFIX "")
     set_output_dirs(            ${GAMECL_MODULE_BINARY_BASEGAME} SUBDIRECTORY ${BASEGAME})
@@ -172,7 +172,7 @@ if(BUILD_GAME_LIBRARIES)
     add_library(                ${GAMESV_MODULE_BINARY_BASEGAME} SHARED ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
     target_compile_definitions( ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE QAGAME)
     # WIRED_BUILD_* via generated header; Q3NOW_GAMEDATE left as-is (see gamecl note).
-    target_include_directories( ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${WIRED_ENGINE_SRC}/botlib ${WIRED_ENGINE_SRC}/qcommon)
+    target_include_directories( ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/gamesv ${WIRED_ENGINE_SRC}/botlib ${WIRED_ENGINE_SRC}/qcommon)
     target_link_libraries(      ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE ${COMMON_LIBRARIES})
     set_target_properties(      ${GAMESV_MODULE_BINARY_BASEGAME} PROPERTIES OUTPUT_NAME "${GAMESV_MODULE_BINARY}${_GAME_ARCH}" PREFIX "")
     set_output_dirs(            ${GAMESV_MODULE_BINARY_BASEGAME} SUBDIRECTORY ${BASEGAME})
@@ -189,14 +189,14 @@ if(USE_WASM)
         OUTPUT_NAME ${GAMESV_MODULE}
         DEFINITIONS -DQAGAME
         OUTPUT_DIRECTORY ${BASEGAME}/vm
-        INCLUDE_DIRECTORIES ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${WIRED_ENGINE_SRC}/botlib ${WIRED_ENGINE_SRC}/qcommon
+        INCLUDE_DIRECTORIES ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/gamesv ${WIRED_ENGINE_SRC}/botlib ${WIRED_ENGINE_SRC}/qcommon
         SOURCES ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
 
     add_wasm(${GAMECL_MODULE}_wasm
         OUTPUT_NAME ${GAMECL_MODULE}
         DEFINITIONS -DCGAME
         OUTPUT_DIRECTORY ${BASEGAME}/vm
-        INCLUDE_DIRECTORIES ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/cgame ${Q3NOW_SRC}/game ${WIRED_ENGINE_SRC}/qcommon
+        INCLUDE_DIRECTORIES ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/gamecl ${Q3NOW_SRC}/gamesv ${WIRED_ENGINE_SRC}/qcommon
         SOURCES ${CGAME_SOURCES_BASEGAME} ${CGAME_BINARY_SOURCES})
 
 endif()

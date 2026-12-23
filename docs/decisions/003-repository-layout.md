@@ -19,7 +19,7 @@ describes how it is loaded. Changing one does not require changing the other.
 | `resources/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
 | `assets/` | Authoring inputs such as original fonts |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
-| `apps/q3now/src/{game,cgame}/` | q3now server, client and shared game sources for native, WASI and browser modules |
+| `apps/q3now/src/{gamesv,gamecl}/` | q3now server, client and shared game sources for native, WASI and browser modules |
 | `src/libs/` | Vendored dependencies |
 | `cmake/`, `tools/`, `tests/` | Shared build logic, developer tools and tests |
 | `build/` | Generated modules, staging trees, packages and inventories |
@@ -49,8 +49,9 @@ mount points and save paths when moving source files.
 
 ## q3now source migration
 
-TASK-13 moved the former `code/game` and `code/cgame` trees together to
-preserve their relative references to `bg_public.h`. CMake uses `Q3NOW_SRC`
+The former `code/game` and `code/cgame` trees now live in `gamesv/` and
+`gamecl/` respectively. These directory names match the server and client
+module names. Both modules use `gamesv/bg_public.h`. CMake uses `Q3NOW_SRC`
 for the application source root. Game modules resolve engine headers such
 as `qcommon/q_shared.h` from the engine include root. The existing MCP
 integration still compiles `bg_weapons.c`, `bg_misc.c` and `bg_gametypes.c`
