@@ -1,4 +1,5 @@
 # Wired — developer Makefile
+.DEFAULT_GOAL := help
 #
 # Composable build workflow with granular targets.
 # All cmake details live in cmake/ — this file is a thin workflow layer.
@@ -267,19 +268,8 @@ SENTRY_HANDLER_BIN := $(BUILD_DIR)/src/libs/sentry-native/sentry-crash$(EXEEXT)
 		test-ral-metal-vulkan-visual-parity test-renderer-switch-ui test-loading-ui test-player-settings-ui test-wiredui-scoreboard-authority test-wiredui-layout-authority test-wiredui-source-catalog test-wiredui-perspective-hud test-wiredui-inspector-hot-reload test-wiredui-inspector-hot-reload-runtime test-wiredui-lua-harness test-wiredui-screenshot-matrix test-wiredui-layout-performance test-wiredui-2d-batches test-fps-performance test-ral-metal-vulkan-performance \
 		test-vm test-quic-game test-fs-dedup test-sw3z-lifecycle bench diff-api lint help
 
-# Default target: a CONSISTENT DEPLOYABLE WORLD, not just compiled objects.
-# `build` compiles the engine + native game DLLs + the WASM VM modules (the
-# gamecl_wasm/gamesv_wasm custom targets are ALL-targets, so they rebuild
-# whenever their sources change) into $(MODULE_DIR)/vm — but leaves the
-# deployed q3now pack ($(PAK_OUT), i.e. build/base/pax21.sw3z) untouched.
-# A bare `make build` therefore ships a FRESH engine over a STALE pak: the
-# server loads gamesv.wasm FROM the pak (sv_pure + vm_game=2), so game-side
-# edits silently do not take effect and measurements interrogate a stale
-# witness. `create-packs` (which chains `build`) stages the fresh VM modules
-# and repacks the pak, so making it the default guarantees one `make`
-# invocation leaves engine + pak in lockstep. Compile-only callers still use
-# `make build` explicitly (create-packs, copy-*, run-* all depend on `build`,
-# not on `all`, so this does not make them repack twice).
+# Repack the VM modules after compiling so make all keeps the engine
+# and the deployed game bytecode in sync. Use make build to compile only.
 all: create-packs
 release: release-q3now
 
@@ -1761,63 +1751,51 @@ lint: $(BUILD_DIR)/CMakeCache.txt
 # HELP
 # ══════════════════════════════════════════════════════════════════════════════
 
+# Prefix the component's own public entry points to avoid collisions between
+# an app and a distribution with the same name. Forward CLI variables via make.
+define component_actions
+component_targets += $(addprefix $(1)-$(2)-,$(3))
+$(addprefix $(1)-$(2)-,$(3)):
+	$$(MAKE) -C $(1)s/$(2) $$(patsubst $(1)-$(2)-%,%,$$@)
+endef
+app_components := $(notdir $(patsubst %/,%,$(dir $(wildcard apps/*/Makefile))))
+$(foreach app,$(app_components),$(eval $(call component_actions,app,$(app),build package run clean)))
+$(foreach id,$(DISTROS),$(eval $(call component_actions,distro,$(id),build package release clean)))
+$(eval $(call component_actions,distro,q3now,launcher))
+
+.PHONY: $(component_targets) smoke-map-transition visual-test visual-test-all visual-baseline \
+        visual-compare visual-compare-all png-perturb test-focus-mute test-grab-mute
+
+# Read the expanded public targets, including conditional and generated rules.
+# An empty explicit goal keeps the database query from invoking help again.
+.PHONY: _help-index
+_help-index:
+	@:
+
 help:
-	@echo ""
-	@echo "  Wired build targets"
-	@echo "  ───────────────────────────────────────────────────────────"
-	@echo "  make                 configure + build Release"
-	@echo "  make clean           remove build/"
-	@echo "  make clean-launcher  remove distros/q3now/launcher/build/bin/ (Wails output)"
-	@echo "  make clean-all       remove shared, launcher and distribution outputs"
-	@echo "  make rebuild         clean + build"
-	@echo ""
-	@echo "  Generation:"
-	@echo "    make create-launcher   build launcher AND populate distros/q3now/launcher/build/bin/"
-	@echo "                            (engine, ded, renderers, deps, modules, pack)"
-	@echo "                            — self-contained; runs without copy-build"
-	@echo "    make create-packs      package q3now content + VM modules → .sw3z"
-	@echo ""
-	@echo "  Copy (assemble .app — pass DEV=1 to use Debug build):"
-	@echo "    make copy-build         engine + dylibs → .app"
-	@echo "    make copy-libs          renderer + deps → .app"
-	@echo "    make copy-packs          q3now pack (.sw3z) → .app"
-	@echo "    make copy-all           all of the above"
-	@echo ""
-	@echo "  Bundling:"
-	@echo "    make bundle-codesign    codesign .app (macOS)"
-	@echo "    make bundle-dmg         create versioned DMG (macOS)"
-	@echo "    make bundle-tar         create versioned tar.gz (Linux)"
-	@echo "    make bundle-zip         create versioned zip (Windows)"
-	@echo ""
-	@echo "  Flows:"
-	@echo "    make run-launcher       build + assemble + codesign + open launcher"
-	@echo "    make run-q3now                    start Wired with q3now"
-	@echo "    make run-game                     alias for run-q3now"
-	@echo "    make run-canvasprobe                 run the built client with standalone system and Canvas Probe packages"
-	@echo "    make run-shell                    start Wired without launching an application"
-	@echo "    make run-q3now DEV=1              debug build"
-	@echo "    make run-q3now DEV=1 MAP=arena7   map with debug"
-	@echo "    make run-q3now VM=1 MAP=arena7    VM modules + map"
-	@echo "    make run-q3now DEV=1 EXTRA_ARGS=\"+set bsp_q1_coverage_debug 1\"  extra cvars"
-	@echo "    make run-headless                 run headless (no-GUI) server"
-	@echo "    make run-headless DEV=1 MAP=arena7  headless + debug + map"
-	@echo "    make release            alias for release-q3now"
-	@echo "    make -C distros/scratch release  package the empty Wired shell in distros/scratch/build/"
-	@echo "    make -C distros/q3now release    package Wired, q3now and the Wails launcher in distros/q3now/build/"
-	@echo "    make -C distros/canvasprobe release package Wired and Canvas Probe in distros/canvasprobe/build/"
-	@echo ""
-	@echo "  Testing:"
-	@echo "    make check              verify all outputs present"
-	@echo "    make smoke              headless gameplay test"
-	@echo "    make test-quic-game     QUIC game transport smoke test"
-	@echo "    make test-fs-dedup      FS dedup SW3Z double-free regression test"
-	@echo "    make bench              timedemo benchmark"
-	@echo "    make diff-api           diff API headers vs upstream"
-	@echo "    make lint               static analysis via clang-tidy"
-	@echo "    make lint LINT_SRCS=f   lint specific file(s)"
-	@echo ""
-	@echo "  Variables:"
-	@echo "    Q3DIR=$(Q3DIR)"
-	@echo "    JOBS=$(JOBS)   MAP=$(MAP)   DEV=$(DEV)   VM=$(VM)   DEMO=$(DEMO)   EXTRA_ARGS=$(EXTRA_ARGS)"
-	@echo "    USE_WASM=$(USE_WASM)   CODESIGN_IDENTITY=$(CODESIGN_IDENTITY)"
-	@echo ""
+	@printf '\nWired   make <target> [VARIABLE=value]\n\n'
+	@printf '  %-24s %s\n' \
+	  'all' 'Build the engine and refresh q3now packages' \
+	  'build' 'Compile only (DEV=1 for Debug)' \
+	  'run-shell' 'Start Wired without an app' \
+	  'run-q3now / run-canvasprobe' 'Start one app' \
+	  'check' 'Run host checks' \
+	  'release' 'Create the default q3now distribution' \
+	  'clean / clean-all' 'Remove shared outputs / also clear distributions and launcher'
+	@printf '\nApplications   apps/<id>\n'
+	@$(foreach app,$(app_components),echo '  $(filter app-$(app)-%,$(component_targets))';)
+	@printf '\nDistributions   distros/<id>\n'
+	@$(foreach id,$(DISTROS),echo '  $(filter distro-$(id)-%,$(component_targets))';)
+	@printf '\nExamples\n  make app-canvasprobe-package\n  make distro-scratch-release\n  make distro-q3now-release DISTRO_APPS="q3now canvasprobe"\n'
+	@$(MAKE) --no-print-directory -np _help-index | \
+	  awk '/^\.PHONY:/ {for (i=2;i<=NF;i++) print $$i}' | LC_ALL=C sort -u | \
+	  awk -v components="$(component_targets)" 'BEGIN {n=split(components,c); for(i=1;i<=n;i++) skip[c[i]]=1} \
+	       function append(group) { \
+	         if (width[group]+length($$0)>90) {lines[group]=lines[group] "\n "; width[group]=0} \
+	         lines[group]=lines[group] " " $$0; width[group]+=length($$0)+1 \
+	       } \
+	       /^_/ || ($$0 in skip) {next} \
+	       /^test-|^smoke|^visual-/ {append("tests"); next} \
+	       {append("other")} \
+	       END {print "\nRoot targets and aliases\n " lines["other"] "\n\nTests and visual checks\n " lines["tests"]}'
+	@printf '\nSee BUILD.md for requirements, flags and output paths.\n\n'

@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+set -euo pipefail
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+make >"$tmp/default"
+make help >"$tmp/help"
+cmp "$tmp/default" "$tmp/help"
+grep -q 'make <target>' "$tmp/help"
+make -np _help-index | awk '/^\.PHONY:/ {for (i=2;i<=NF;i++) if ($i ~ /^[a-z]/) print $i}' |
+    LC_ALL=C sort -u >"$tmp/public"
+tr -s '[:space:]' '\n' <"$tmp/help" | LC_ALL=C sort -u >"$tmp/listed"
+LC_ALL=C comm -23 "$tmp/public" "$tmp/listed" >"$tmp/missing"
+if test -s "$tmp/missing"; then cat "$tmp/missing" >&2; exit 1; fi
+
+check_forwarding() {
+    local kind=$1 id=$2 action
+    shift 2
+    for action in "$@"; do
+        make -n "$kind-$id-$action" >"$tmp/plan"
+        grep -Fq -- "-C ${kind}s/$id $action" "$tmp/plan"
+    done
+}
+for id in q3now canvasprobe; do check_forwarding app "$id" build package run clean; done
+for id in scratch q3now canvasprobe; do check_forwarding distro "$id" build package release clean; done
+check_forwarding distro q3now launcher
+make -n distro-q3now-package DISTRO_APPS="q3now canvasprobe" >"$tmp/plan"
+grep -Fq 'for app in canvasprobe' "$tmp/plan"
+make -n all >"$tmp/plan"
+grep -Fq 'pax21.sw3z' "$tmp/plan"
+echo "PASS root help and component dispatch"
