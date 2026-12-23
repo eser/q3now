@@ -4,3 +4,5 @@
 /frontend/dist/
 # Wails regenerates Go bindings and runtime helpers before Vite runs.
 /frontend/wailsjs/
+# Keep the Wails dependency installation cache local to this checkout.
+/frontend/package.json.md5
