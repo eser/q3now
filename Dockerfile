@@ -30,6 +30,7 @@ COPY .wasi-sdk-version /tmp/wasi-sdk-version
 # with clang; trixie ships clang 19, close enough for this container check.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential clang \
+        fontforge-nox python3-fonttools libfreetype-dev libpng-dev \
         cmake \
         ninja-build \
         ca-certificates \

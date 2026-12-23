@@ -41,7 +41,8 @@ docs/
 .github/
 
 # macOS/Linux packaging support files
-misc/
+assets/packaging/
+assets/_sources/Visor-IQM/
 
 # Launcher (not needed for headless server)
 launcher/

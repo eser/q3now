@@ -250,6 +250,7 @@ jobs:
       run: |
         sudo apt-get -qq update
         sudo apt-get -y install cmake ninja-build glslang-tools spirv-tools libssl-dev \
+          fontforge-nox python3-fonttools libfreetype-dev libpng-dev \
           mesa-common-dev libxxf86dga-dev libxrandr-dev libxxf86vm-dev \
           libasound-dev libxss-dev libxcursor-dev libxi-dev libxinerama-dev \
           libxfixes-dev libxkbcommon-dev libwayland-dev libdecor-0-dev \
@@ -297,7 +298,7 @@ jobs:
         RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       # Single-toolchain policy (2026-08-14): shipping builds are clang; the
       # Docker/trixie job stays gcc as the diversity guardian.
-      run: CC=clang-22 CXX=clang++-22 make release CHANNEL=public Q3DIR=${{ runner.temp }}/q3now WAILS_TAGS="-tags webkit2_41" ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
+      run: CC=clang-22 CXX=clang++-22 make release FONT_PYTHON=/usr/bin/python3 CHANNEL=public Q3DIR=${{ runner.temp }}/q3now WAILS_TAGS="-tags webkit2_41" ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
 
     - uses: actions/upload-artifact@v7
       if: github.event_name == 'push' || needs.prepare.outputs.is_release == 'true'
@@ -345,7 +346,10 @@ jobs:
       # openssl@3 is a hard configure requirement (picoquic TLS); listed
       # explicitly even though runners preinstall it, so the dependency is
       # visible and survives a runner-image change.
-      run: brew install cmake ninja glslang spirv-tools sdl3 molten-vk openssl@3 create-dmg opus opusfile
+      run: brew install cmake ninja glslang spirv-tools sdl3 molten-vk openssl@3 create-dmg opus opusfile fontforge freetype libpng
+
+    - name: Install fontTools for the atlas generator
+      run: python3 -m pip install --target build/font-tools-deps fonttools==4.69.1
 
     - name: Install wasi-sdk
       run: |
@@ -438,6 +442,12 @@ jobs:
         name: cross-windows-x86_64
         path: build
 
+    - name: Download verified font atlases
+      uses: actions/download-artifact@v8
+      with:
+        name: wired-fonts
+        path: build/generated/fonts
+
     - name: Download test executables
       uses: actions/download-artifact@v8
       with:
@@ -513,7 +523,7 @@ jobs:
         cp "$MSYS_ROOT/clang64/bin/clang.exe" "$MSYS_ROOT/clang64/bin/gcc.exe"
         WASI_HOME="${USERPROFILE//\\//}/wasi-sdk"
         RELEASE_VERSION="${{ needs.prepare.outputs.version }}"
-        make release WIRED_PREBUILT=1 SKIP_HOST_TESTS=1 CHANNEL=public Q3DIR=dist/q3now ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
+        make release FONT_PREBUILT=1 WIRED_PREBUILT=1 SKIP_HOST_TESTS=1 CHANNEL=public Q3DIR=dist/q3now ${RELEASE_VERSION:+VERSION=$RELEASE_VERSION}
 
     - uses: actions/upload-artifact@v7
       if: github.event_name == 'push' || needs.prepare.outputs.is_release == 'true'
@@ -590,6 +600,17 @@ jobs:
         load: true
         cache-from: type=gha,scope=cross-windows
         cache-to: type=gha,scope=cross-windows,mode=max
+
+    - name: Build platform-independent font atlases on the host
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y fontforge-nox python3-fonttools libfreetype-dev libpng-dev ninja-build
+        make check-fonts FONT_PYTHON=/usr/bin/python3
+    - uses: actions/upload-artifact@v7
+      with:
+        name: wired-fonts
+        path: build/generated/fonts/
+        if-no-files-found: error
 
     - name: Cross build
       run: docker run --rm -v "$PWD:/src" wired-cross-windows /src/docker/cross-windows/build.sh
