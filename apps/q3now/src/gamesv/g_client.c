@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 //
 #include "g_local.h"
+#include "g_blackboard.h"
 
 // g_client.c -- client functions that don't happen every frame
 
@@ -1101,6 +1102,7 @@ void ClientSpawn(gentity_t *ent) {
 	char	userinfo[MAX_INFO_STRING];
 
 	index = ent - g_entities;
+	wired_renew_identity( index );
 	client = ent->client;
 
 	VectorClear(spawn_origin);

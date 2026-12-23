@@ -5,6 +5,7 @@
 // g_utils.c -- misc utility functions for game module
 
 #include "g_local.h"
+#include "g_blackboard.inc"
 LOG_DECLARE_CHANNEL( ch_game, "game" );
 
 typedef struct {
@@ -439,6 +440,7 @@ float vectoyaw( const vec3_t vec ) {
 
 
 void G_InitGentity( gentity_t *e ) {
+	wired_renew_identity( e - g_entities );
 	e->inuse = qtrue;
 	e->classname = "noclass";
 	e->s.number = e - g_entities;
