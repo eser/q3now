@@ -125,7 +125,7 @@ Ceilings declared in `config.json`, enforced by both tools:
 
 ## Palette accent vocab
 
-Canonical accent tokens, verbatim from `code/client/wired/ui/cl_wired_palette.c:33`:
+Canonical accent tokens, verbatim from `src/engine/client/wired/ui/cl_wired_palette.c:33`:
 ```
 amber, blood, toxic, cyan, violet
 ```

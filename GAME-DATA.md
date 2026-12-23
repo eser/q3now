@@ -5,19 +5,11 @@ do and do not need to own, and where everything lands.
 
 ---
 
-## 1. Building is not optional
+## 1. Building the q3now packages
 
-Downloading data is not enough. `default.cfg` ships in **no** downloadable
-pack — it lives in this repository under `modfiles/` and is packed into
-`pax21.sw3z` by `make create-packs`. Without it the engine refuses to start:
-
-```
-code/qcommon/wired/core/vfs/files.c:6282
-	Com_Terminate( TERM_UNRECOVERABLE, "Couldn't load default.cfg" );
-```
-
-So the order is always: **build the repo first, fetch data second.** There is no
-prebuilt-binary shortcut.
+Run `make -C apps/q3now package` to compile the VMs and package the game.
+The app supplies its own `default.cfg` from `apps/q3now/content/`. The Wired
+shell can start independently with `system/pax01.sw3z`.
 
 ---
 
@@ -28,7 +20,8 @@ install resource directory first, then the home path.
 
 | Pack | Contents | Produced by | Lands in |
 |---|---|---|---|
-| `pax21.sw3z` | `default.cfg`, `ui/`, `scripts/`, fonts, `gamecl.wasm`, `gamesv.wasm` | `make create-packs` (from `modfiles/`) | `<app>/Contents/Resources/base/` (macOS) · `base/` next to the binary elsewhere |
+| `pax21.sw3z` | `default.cfg`, `ui/`, `scripts/`, fonts | `make create-packs` (from `apps/q3now/content/` and `resources/`) | `<app>/Contents/Resources/base/` (macOS) · `base/` next to the binary elsewhere |
+| `pax21-client.sw3z`, `pax21-server.sw3z` | `vm/gamecl.wasm`, `vm/gamesv.wasm` respectively | `make create-packs` | alongside `pax21.sw3z` |
 | `pax01.sw3z` | art, maps, sounds | the launcher, from the redistributable bundle | `~/wired/q3now-preview/base/` |
 
 `pax21` sorts after `pak0`–`pak8`, so game logic in it overrides stock content.
@@ -36,7 +29,7 @@ install resource directory first, then the home path.
 The launcher applies a private Visor delta during `pax01.sw3z` import.
 The local pack retains the original MD3s alongside the IQM, material maps
 and `characters/visor/source/visor_natural.blend`. Preserve the original
-install and keep these files and the delta out of `modfiles/` and releases.
+install and keep these files and the delta out of `apps/q3now/content/` and releases.
 See [local conversion and distribution](WIRED-ASSETS.md#local-conversion-and-distribution).
 
 ---
@@ -236,4 +229,4 @@ unzip -l ~/wired/q3now-preview/base/pax01.sw3z | grep 'maps/e1m1'
 A map that resolves in the pack but still fails to load is an engine or entity
 problem, not a data problem — do not go hunting for asset directories. Paths are
 fixed by `CMakeLists.txt` and the `FS_Get*Path` family in
-`code/qcommon/qcommon.h`.
+`src/engine/qcommon/qcommon.h`.

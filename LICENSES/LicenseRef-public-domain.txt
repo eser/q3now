@@ -4,7 +4,7 @@ The file(s) carrying `SPDX-License-Identifier: LicenseRef-public-domain` are
 released into the public domain by their original author(s). No copyright is
 claimed; you may do with the code what you wish. Each such file's own header
 states the dedication and (where known) names the original author — for
-example, `code/qcommon/util/md5.c`:
+example, `src/engine/qcommon/util/md5.c`:
 
     This code implements the MD5 message-digest algorithm.
     The algorithm is due to Ron Rivest.  This code was written by Colin Plumb

@@ -26,7 +26,7 @@ CI on other branches, and the edit still exists on exactly one machine.
 
 **This has already cost this project once.** On 2026-08-10 the WiredIntel nav arc
 was committed and pushed (`ccf5237b`), but the Detour extensions it depends on —
-five new `dtNavMesh` methods called from `code/qcommon/nav/nav_impl.cpp` — lived
+five new `dtNavMesh` methods called from `src/engine/qcommon/nav/nav_impl.cpp` — lived
 only in the submodule working tree of the machine they were written on. A fresh
 clone of that commit does not compile:
 

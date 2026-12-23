@@ -121,7 +121,7 @@ When `USE_WASM=ON`, cmake:
 
 ### Feature flags
 
-`FEAT_WASM` in `code/game/q_feats.h` controls compile-time inclusion of WASM
+`FEAT_WASM` in `src/engine/qcommon/q_feats.h` controls compile-time inclusion of WASM
 code paths. When `0`, all WASM code is compiled out — zero binary impact.
 
 `FEAT_WASM` and `USE_WASM` must match. Mismatch produces a link error (fails
@@ -230,14 +230,14 @@ game code needs beyond what `bg_lib.c` provides. The WASI imports
 
 | File | Role |
 |------|------|
-| `code/game/q_feats.h` | `FEAT_WASM` flag |
-| `code/qcommon/qcommon.h` | `vmInterpret_t` enum |
-| `code/qcommon/vm_local.h` | WASM fields in `vm_s`, function declarations |
-| `code/qcommon/vm.c` | VM creation/restart, VM_Call dispatch, vminfo, reload_wasm |
-| `code/qcommon/vm_interpret_policy.c` | production mode-to-candidate policy |
-| `code/qcommon/vm_wasm.c` | Core backend: load, call, destroy, syscall bridge |
-| `code/qcommon/q_platform.h` | WASM platform definitions |
-| `code/wasm/wasm_bridge.c` | Varargs adapter compiled into WASM modules |
+| `src/engine/qcommon/q_feats.h` | `FEAT_WASM` flag |
+| `src/engine/qcommon/qcommon.h` | `vmInterpret_t` enum |
+| `src/engine/qcommon/vm_local.h` | WASM fields in `vm_s`, function declarations |
+| `src/engine/qcommon/vm.c` | VM creation/restart, VM_Call dispatch, vminfo, reload_wasm |
+| `src/engine/qcommon/vm_interpret_policy.c` | production mode-to-candidate policy |
+| `src/engine/qcommon/vm_wasm.c` | Core backend: load, call, destroy, syscall bridge |
+| `src/engine/qcommon/q_platform.h` | WASM platform definitions |
+| `src/engine/sdk/wasm/wasm_bridge.c` | Varargs adapter compiled into WASM modules |
 | `src/libs/wamr/` | Vendored WAMR runtime |
 | `CMakeLists.txt` | `USE_WASM` option, WAMR linking |
 | `cmake/basegame.cmake` | `add_wasm()` calls for game/cgame/ui |

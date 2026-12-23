@@ -4,7 +4,7 @@
 
 | Data | Lifetime and evidence |
 |---|---|
-| clientApp_t slots, recovery and generation metadata | Bounded static table in code/client/client.h. Addresses survive disconnects and arena destruction. CL_ClearState resets gameplay state on gamestate. |
+| clientApp_t slots, recovery and generation metadata | Bounded static table in src/engine/client/client.h. Addresses survive disconnects and arena destruction. CL_ClearState resets gameplay state on gamestate. |
 | Reliable command rings and ignore flags | App:clientN. CL_InitAppMemory in cl_main.c allocates once on primary init or secondary spawn. CL_ClearConnection clears contents and sequence numbers together on disconnect or slot reuse. Map rotation keeps both. |
 | contentManifests | Replaceable Zone receipt. CL_WiredNetReadContentManifests in cl_parse.c stages variable-size data. Free failed candidates and retire the old receipt via CL_ClearContentManifestReceipt. Repeated replacements would accumulate in a bump arena. |
 | Transport, files and mount handles | Connection-owned. CL_Disconnect and CL_ReleaseContentScope release external resources. CL_Crowd_Free releases the Zone view before CL_ClearState clears its pointer. |

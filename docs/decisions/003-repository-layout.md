@@ -1,0 +1,101 @@
+# ADR 003 — Wired and application source layout
+
+Accepted on 2026-12-23 for TASK-13 and TASK-153. The first phase covers
+packages and source inventory. The second phase moves one source module group at a time.
+
+## Ownership
+
+A source path describes who maintains a file. The VFS path inside an archive
+describes how it is loaded. Changing one does not require changing the other.
+
+| Source | Owner and purpose |
+|---|---|
+| `src/engine/` | `qcommon/`, `client/`, `server/`, build rules, guest SDK and shell defaults in `system/` |
+| `resources/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
+| `assets/` | Authoring inputs such as original fonts |
+| `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
+| `apps/q3now/src/{game,cgame}/` | q3now server, client and shared game sources for native, WASI and browser modules |
+| `src/libs/` | Vendored dependencies |
+| `cmake/`, `tools/`, `tests/` | Shared build logic, developer tools and tests |
+| `build/` | Generated modules, staging trees, packages and inventories |
+
+Keep application menus, music, characters, maps, game settings and scripts
+with the application. A shared file has one source owner even when two
+archives need it. The package test rejects overlapping virtual paths within
+a package. No engine header may depend on a game implementation header.
+
+## Packaging
+
+Each component Makefile exposes `build`, `package` and `run`. It reuses the
+root Makefile for tool discovery, CMake configuration and build paths.
+Run from the repository root with `make -C <component> package`.
+
+* `src/engine` combines `resources/` and `src/engine/system/` in
+  `system/pax01.sw3z`. Build native binaries separately before running.
+* `apps/canvasprobe` packs its descriptor and content in `apps/canvasprobe/pax01.sw3z`.
+  It gets common resources from Wired and requires no q3now data.
+* `apps/q3now` builds both WASM modules. The shared `pax21.sw3z` carries
+  the descriptor, content and a copy of shared resources for legacy
+  `base/` installs. The client and server modules ship in `pax21-client.sw3z`
+  and `pax21-server.sw3z`. The app package set also includes sidecar manifests.
+
+Run `make check-app-packages` after the VM build. Preserve archive names,
+mount points and save paths when moving source files.
+
+## q3now source migration
+
+TASK-13 moved the former `code/game` and `code/cgame` trees together to
+preserve their relative references to `bg_public.h`. CMake uses `Q3NOW_SRC`
+for the application source root. Game modules resolve engine headers such
+as `qcommon/q_shared.h` from the engine include root. The existing MCP
+integration still compiles `bg_weapons.c`, `bg_misc.c` and `bg_gametypes.c`
+in `qcommon_engine_shared`. Separating that integration is follow-up work.
+
+## Wired source migration
+
+The first engine move put `qcommon`, `client` and `server` together under
+`src/engine/`. Keep their sibling includes relative. Use `WIRED_ENGINE_SRC`
+in CMake for the engine include root. The temporary `SOURCE_DIR` still points
+to `code/` for the remaining botlib and renderer dependencies. Both roots
+participate in native, WASI and browser builds. The build stamp is generated
+under `src/engine/qcommon/wired/` and remains ignored.
+
+Keep tests, CI filters, compiler response files and source-policy scans in
+sync with each move. Compare the configured target inventory before and
+after replacing the expected path prefix. For assertions that embed an
+absolute path, a separate build with a diagnostic prefix map can distinguish
+a changed file name from a code change. Keep real paths in the normal build.
+
+## Source inventory and next phase
+
+Use the same checkout configuration, generator, build path and platform for
+both snapshots. Generate the compilation database with CMake and build both
+VM targets before recording each snapshot.
+
+```sh
+python3 tools/source_layout.py build > build/before.tsv
+# Move one module, update consumers, reconfigure and rebuild.
+python3 tools/source_layout.py build > build/after.tsv
+diff -u build/before.tsv build/after.tsv
+```
+
+The inventory lists working files under the owned trees, every native
+target/input pair in the compilation database and each WASM response-file
+input. Check each removed row against the planned rename for the same
+target. A source present on disk can still disappear from a glob. The first
+macOS snapshot contained 2,759 native rows and 133 WASM rows. Other platform
+configurations and browser builds need their own checks.
+
+| Current source | Destination or review |
+|---|---|
+| `code/{botlib,render,renderer,renderer2}` | Corresponding modules in `src/engine/` |
+| `code/{sdl,unix,macosx,win32}` | Platform modules in `src/engine/` |
+| `code/web`, `code/tools` | Separate browser runtime, app content and host tools by ownership before moving. |
+
+Review explicit lists and discovery in `CMakeLists.txt`, `cmake/basegame.cmake`
+and `cmake/utils/wasm_tools.cmake`. Check relative includes, ABI headers,
+extract-meta, generated shaders, web cooking, Makefiles, Docker, CI, source
+policy tests, formatter filters and ignore rules. Classify deployment scripts
+under `ops/` only when their purpose is operating a deployment. Keep standard
+build entry points in place. Start broad moves on a clean tree and keep
+formatting changes separate.

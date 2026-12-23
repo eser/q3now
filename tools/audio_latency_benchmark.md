@@ -3,7 +3,7 @@
 ## Purpose
 
 This document describes how to measure end-to-end audio output latency for
-the q3now miniaudio backend (`code/client/snd_miniaudio.c`). The goal is to
+the q3now miniaudio backend (`src/engine/client/snd_miniaudio.c`). The goal is to
 verify the round-trip delay between an in-engine sound trigger (e.g. the
 `snd_test` console command) and the moment the resulting waveform leaves the
 sound card. The procedure here is intentionally low-tech and reproducible on
@@ -30,7 +30,7 @@ real-world responsiveness, so we rely on a loopback that captures the signal
 The miniaudio device is configured with two periods and a period size derived
 from the `s_latency` cvar (default 6 ms, clamped to [2, 20] ms). Sample rate
 is taken from `s_khz` (default 48 kHz). The relevant code lives at
-`code/client/snd_miniaudio.c` lines ~446–464.
+`src/engine/client/snd_miniaudio.c` lines ~446–464.
 
 The theoretical lower bound on output buffering is:
 

@@ -475,7 +475,7 @@ A cheaper pass does not establish an end-to-end speedup.
 ## Shared page residency
 
 The fixed atlas and the irradiance producer use the same bounded banks in
-`code/qcommon/wired/core/vpage.h`. A bit identifies a physical slot within
+`src/engine/qcommon/wired/core/vpage.h`. A bit identifies a physical slot within
 a bank. Only the producer knows its world-space key, GPU buffer and fence.
 Each point-light slot has six fixed pages. Changing the projection drops all
 six. A moving caster keeps its affected faces dirty through the next draw.

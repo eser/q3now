@@ -3,7 +3,7 @@
 ## Purpose
 
 Manual gameplay test plan for the new miniaudio audio backend
-(`code/client/snd_miniaudio.c`) that replaced DirectSound / ALSA /
+(`src/engine/client/snd_miniaudio.c`) that replaced DirectSound / ALSA /
 OSS / SDL2. Satisfies acceptance criteria ac-1 through ac-7 and
 ac-29 of the `replace-openal-miniaudio-q3now-audio-backend` spec.
 

@@ -32,7 +32,7 @@ For machine-readable enumeration of every transitive dependency, see:
 5. [Build & development tooling](#5-build--development-tooling)
 6. [Launcher — Go module dependencies](#6-launcher--go-module-dependencies)
 7. [Launcher — frontend dependencies](#7-launcher--frontend-dependencies)
-8. [Engine font assets (q3now mod fonts)](#8-game-content-q3now-mod-assets)
+8. [Shared Wired font assets](#8-game-content-q3now-mod-assets)
 9. [Appendix A — MIT License (canonical text)](#appendix-a--mit-license-canonical-text)
 10. [Appendix B — BSD-3-Clause License (canonical text)](#appendix-b--bsd-3-clause-license-canonical-text)
 11. [Appendix C — BSD-2-Clause License (canonical text)](#appendix-c--bsd-2-clause-license-canonical-text)
@@ -49,7 +49,7 @@ General Public License**:
 - **Inherited id Tech 3 code** — the engine and game code derived from id
   Software's **Quake III Arena** release and its community successors
   (**ioquake3** → **Quake3e** → this tree), plus the id-derived **q3now** game
-  modules under `code/game/` and `code/cgame/` — is licensed under
+  modules under `apps/q3now/src/game/` and `apps/q3now/src/cgame/` — is licensed under
   **GPL-2.0-or-later**. Such files carry `SPDX-License-Identifier:
   GPL-2.0-or-later`.
 - **New Wired Engine code** — files first written for this project, notably
@@ -76,23 +76,23 @@ A few in-tree files are derived from **other GPL projects** (not id Software);
 their `SPDX-FileCopyrightText` lines preserve the real upstream attribution and
 they remain `GPL-2.0-or-later`:
 
-- `code/qcommon/crash.c`, `code/qcommon/crash.h` — JSON crash-report writer,
+- `src/engine/qcommon/crash.c`, `src/engine/qcommon/crash.h` — JSON crash-report writer,
   originally from **CNQ3** (`Copyright (c) 2017-2020 Gian 'myT' Schellenbaum`).
-- `code/qcommon/cm_q1.c` — native Q1 hull-1 clipnode tracer, algorithm ported
+- `src/engine/qcommon/cm_q1.c` — native Q1 hull-1 clipnode tracer, algorithm ported
   from **FTEQW** (`q1bsp.c`, Spike / FTEQW contributors).
-- `code/client/snd_codec*.c`, `code/client/snd_opus.c`, `code/client/snd_adpcm.c`,
-  `code/qcommon/json.h` — sound-codec and JSON helpers from **ioquake3** /
+- `src/engine/client/snd_codec*.c`, `src/engine/client/snd_opus.c`, `src/engine/client/snd_adpcm.c`,
+  `src/engine/qcommon/json.h` — sound-codec and JSON helpers from **ioquake3** /
   ioquake3 contributors (Stuart Dalton, James Canete, et al.).
 - `code/renderer*/tr_spearmint.c` — fog / corona / 2D-draw feature adaptation
   derived from **Spearmint** (Zack Middleton / Spearmint contributors).
-- `code/qcommon/util/md4.c` — MD4 implementation from **Samba**
+- `src/engine/qcommon/util/md4.c` — MD4 implementation from **Samba**
   (`Copyright (c) 1997-1998 Andrew Tridgell`), GPL-2.0-or-later.
-- `code/cgame/cg_effects.c`, `code/cgame/cg_localents.c`,
-  `code/cgame/cg_weapons.c` — gib fidelity, bounce-mark, and shell-ejection
+- `apps/q3now/src/cgame/cg_effects.c`, `apps/q3now/src/cgame/cg_localents.c`,
+  `apps/q3now/src/cgame/cg_weapons.c` — gib fidelity, bounce-mark, and shell-ejection
   physics adapted from the **better-gibs** mod
   (`Copyright (c) WofWca <wofwca@protonmail.com>`), GPL-2.0-or-later.
-- `code/game/entities/g_target_q3.c`, `code/game/g_trigger.c` and related
-  spawn-table entries in `code/game/entities/g_spawn.c` — map-entity logic
+- `apps/q3now/src/game/entities/g_target_q3.c`, `apps/q3now/src/game/g_trigger.c` and related
+  spawn-table entries in `apps/q3now/src/game/entities/g_spawn.c` — map-entity logic
   adapted from the **EntityPlus** single-player map-scripting mod (QIIIA /
   id-Tech-3 derived, by the EntityPlus contributors), GPL-2.0-or-later. The
   adapted entities are `target_music` (runtime CS_MUSIC switch) and
@@ -105,14 +105,14 @@ they remain `GPL-2.0-or-later`:
 Other in-tree files are third-party code under **non-GPL** licenses; see
 §4 below and the `SPDX-License-Identifier` tag in each such file. Notable ones:
 
-- `code/qcommon/unzip.c`, `code/qcommon/unzip.h` — IO over zip files, derived
+- `src/engine/qcommon/unzip.c`, `src/engine/qcommon/unzip.h` — IO over zip files, derived
   from zlib's `unzip.c` / minizip (Zlib license — see Appendix D), originally by
   Gilles Vollant; with a small modification by Joerg Dietrich.
-- `code/qcommon/puff.c`, `code/qcommon/puff.h` — minimal inflate, by Mark Adler
+- `src/engine/qcommon/puff.c`, `src/engine/qcommon/puff.h` — minimal inflate, by Mark Adler
   (zlib-style permissive license, kept verbatim in the file).
-- `code/qcommon/bg_lib.c` — minimal libc replacement, BSD-derived
+- `src/engine/qcommon/bg_lib.c` — minimal libc replacement, BSD-derived
   (BSD-3-Clause — see Appendix B).
-- `code/qcommon/util/md5.c` — MD5 implementation (see §4.6 for its license).
+- `src/engine/qcommon/util/md5.c` — MD5 implementation (see §4.6 for its license).
 - `code/renderer/iqm.h`, `code/render/ral/backends/vulkan/renderer/iqm.h` — Inter-Quake Model format
   header, by Lee Salzman (public domain — see §4.5).
 - `code/renderer2/glext.h` — OpenGL extension header from the Khronos OpenGL
@@ -330,7 +330,7 @@ Per the obligations enumerated above, the launcher's bundle preserves:
 ### 2.6 q3now-original mod content (pax21.sw3z)
 
 The mod content q3now ships in its own `pax21.sw3z` archive — built from
-`modfiles/` and shipped in q3now release artifacts — is original work
+`apps/q3now/content/` and shipped in q3now release artifacts — is original work
 created for q3now and licensed under the project's GPL-2.0-or-later. No
 id Software content, no CPMA content, and no HQQ content is included in
 `pax21.sw3z`. This archive is independent of the launcher's `assets
@@ -676,7 +676,7 @@ cURL support was removed entirely: the `USE_CURL` macro was never defined in
 the CMake era (the guarded code never compiled), and in-game file download
 runs over WiredNet's reliable `CHAN_DOWNLOAD` QUIC channel, which supersedes
 the HTTP-redirect path curl served. The `src/libs/curl/` helper-script
-directory, `code/client/cl_curl.{c,h}` and the guarded call sites were
+directory, `src/engine/client/cl_curl.{c,h}` and the guarded call sites were
 deleted. Wired never redistributed libcurl source or binaries, so no
 attribution obligation existed or remains.
 
@@ -691,7 +691,7 @@ MIT-style license) at https://curl.se/docs/copyright.html .
 
 - **Upstream:** https://github.com/mackron/miniaudio
 - **License:** Public Domain OR MIT-0 (user's choice)
-- **Path:** `code/client/miniaudio.h`
+- **Path:** `src/engine/client/miniaudio.h`
 - **Version:** 0.11.25, commit `9634bedb` (vendored 2026-04-06)
 - **Author:** David Reid
 
@@ -701,7 +701,7 @@ Per the upstream header:
 > See license statements at the end of this file.
 
 The full upstream license text (both options) is preserved verbatim at the
-end of `code/client/miniaudio.h`. Wired elects no specific option and
+end of `src/engine/client/miniaudio.h`. Wired elects no specific option and
 reproduces both as shipped.
 
 ### 4.2 Vulkan-Headers (Khronos)
@@ -727,7 +727,7 @@ line (plus, where applicable, a short note recording a backported definition).
 - **Upstream:** minizip, originally distributed with zlib
   (https://www.zlib.net/) — by Gilles Vollant (https://www.winimage.com/zLibDll/minizip.html)
 - **License:** Zlib (see Appendix D)
-- **Path:** `code/qcommon/unzip.c`, `code/qcommon/unzip.h`
+- **Path:** `src/engine/qcommon/unzip.c`, `src/engine/qcommon/unzip.h`
 - **Copyright:** `Copyright (c) 1998-2010 Gilles Vollant`; the in-tree copy
   also carries a small modification by `Joerg Dietrich <dietrich_joerg@gmx.de>`.
 
@@ -753,7 +753,7 @@ canonical MIT permission text also appears in Appendix A.
 - **Upstream:** distributed with zlib (`contrib/puff/`) — by Mark Adler
 - **License:** zlib-style permissive (the upstream `puff.h` permission notice,
   kept verbatim in the file)
-- **Path:** `code/qcommon/puff.c`, `code/qcommon/puff.h`
+- **Path:** `src/engine/qcommon/puff.c`, `src/engine/qcommon/puff.h`
 - **Copyright:** `Copyright (c) 2002-2013 Mark Adler`; the in-tree copy also
   carries a modification note by `Joerg Dietrich <dietrich_joerg@gmx.de>` (2006).
 
@@ -763,7 +763,7 @@ no SPDX standard identifier; the full text is the authoritative grant).
 
 ### 4.6 MD5 implementation
 
-- **Path:** `code/qcommon/util/md5.c`
+- **Path:** `src/engine/qcommon/util/md5.c`
 - **License:** as stated in the file's own header — preserved verbatim, with
   `SPDX-License-Identifier` set to match. (Common provenances for this file in
   the Quake 3 lineage are RSA Data Security's MD5 reference implementation or a
@@ -804,7 +804,7 @@ internally by the WiredUI compositor (per `docs/wiredui-compositor-spec.md`).
 The header is vendored byte-identical to the upstream `v0.14` tag; the
 upstream zlib-style permission notice is preserved verbatim at the bottom of
 `clay.h` (lines 4369–4393). Wired adds no copyright header — the file is
-treated like other vendored single-headers (e.g. `code/client/miniaudio.h`).
+treated like other vendored single-headers (e.g. `src/engine/client/miniaudio.h`).
 
 The Wired source tree references Clay only from the client target's include
 path; no renderer DLL, server, dedicated, or VM consumes it.
@@ -964,17 +964,18 @@ exhaustive enumeration of the runtime tree, run `npx license-checker
 
 ---
 
-## 8. Engine font assets (q3now mod fonts)
+## 8. Shared Wired font assets
 
-q3now's own `pax21.sw3z` archive — built from `modfiles/` and shipped in
-release artifacts — is licensed under the project's GPL-2.0-or-later
+Wired's `system/pax01.sw3z` and q3now's `pax21.sw3z` both include the
+shared atlases from `resources/fonts/`. The q3now archive combines
+`apps/q3now/content/` with `resources/` and is licensed under the project's GPL-2.0-or-later
 (see §2.6). The exception is the **MSDF font atlases**, which are
 signed-distance-field rasterisations of upstream third-party fonts; the
 atlas outputs inherit each source font's license.
 
 - **Shaders, scripts, configs, q3now-original art** — q3now project code
   and assets, GPL-2.0-or-later, same license as the engine.
-- **MSDF font atlases** (`modfiles/fonts/*.json` + `*.png`) — these are
+- **MSDF font atlases** (`resources/fonts/*.json` + `*.png`) — these are
   signed-distance-field rasterisations of the source TrueType fonts listed
   below, baked at build time by `msdf-atlas-gen`. The atlas files
   themselves inherit the source font's license:

@@ -2,7 +2,21 @@
 
 [![build](../../workflows/build/badge.svg)](../../actions?query=workflow%3Abuild)
 
-This repository ships **Wired**, a modern fork of id Software's Quake III Arena engine (idTech 3), and **q3now**, the game that runs on it. Engine code lives under `code/{qcommon,client,server,renderer*,sdl,unix,win32}` and is built into the `wired` and `wired-headless` binaries; game code lives under `code/{game,cgame}` and ships its assets under `base/`. The engine identifies as "Wired" in window titles, banners, and master-server traffic-tag plumbing; per-game identity (gamename, heartbeat) lives in `code/game/bg_public.h` and is published into engine cvars at game-init time.
+Wired is an id Tech 3 engine that hosts q3now and Canvas Probe. The client
+is `wired` and the dedicated server is `wired-headless`. Shared engine code,
+the client and the server live in `src/engine/{qcommon,client,server}/`.
+The renderer and platform backends still live under `code/`. q3now server and client
+modules live in `apps/q3now/src/game/` and `apps/q3now/src/cgame/`.
+
+| Component | Package command | Runtime content |
+|---|---|---|
+| Wired | `make -C src/engine package` | `src/engine/system/` and `resources/` |
+| q3now | `make -C apps/q3now package` | `apps/q3now/content/`, shared resources and role-specific VMs |
+| Canvas Probe | `make -C apps/canvasprobe package` | `apps/canvasprobe/content/` |
+
+Use `make -C src/engine build` for the native binaries and `make check-app-packages`
+to verify the archives after building the VMs. See [repository layout](docs/decisions/003-repository-layout.md)
+for current C/C++ paths and the migration plan.
 
 ## q3now vs Quake III Arena
 
@@ -65,6 +79,10 @@ This repository ships **Wired**, a modern fork of id Software's Quake III Arena 
 - **Weather conditions** — Rain, snow, clear weather modes
 - **Lens flares** — Lens flares on missiles and light areas
 - **Detailed scoreboards** — Keeps the weapon-specific stats
+
+## Canvas Probe on Wired
+
+Use make run-canvasprobe to test the standalone canvas runtime.
 
 ## Engine Features
 
@@ -177,7 +195,7 @@ git submodule update --init --recursive
 | `make`                     | Configure + build Release (native + VM modules)                |
 | `make build DEV=1`         | Reconfigure the shared build tree + build Debug                    |
 | `make create-launcher`     | Build the Go/Wails launcher                                    |
-| `make create-packs`        | Package modfiles/ + VM modules into mod pack                   |
+| `make create-packs`        | Package apps/q3now/content/ + VM modules into mod pack                   |
 | `make run-launcher`        | Build + assemble + codesign + open launcher                    |
 | `make run-game`            | Build + assemble + run engine (main menu)                      |
 | `make run-game MAP=arena7` | Build + run + load map                                         |

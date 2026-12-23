@@ -16,4 +16,4 @@ Place TTF files here before running `make build-fonts`:
 make build-fonts
 ```
 
-Outputs PNG + JSON atlas pairs to `modfiles/fonts/`.
+Outputs PNG + JSON atlas pairs to `resources/fonts/`.

@@ -87,7 +87,7 @@ In glTF terminology a skin describes skeletal binding. Here the game selects
 a different color atlas for each cosmetic variant. Keep that distinction
 when extending the editor.
 
-- The [game manifest](modfiles/characters/visor/main.lua) defines `default`,
+- The [game manifest](apps/q3now/content/characters/visor/main.lua) defines `default`,
   `original`, `deadlight`, `shade` and `neutral`. The local default uses the natural
   material. The alternatives reuse installed albedos and shared normal and
   ORM maps. Preserve the existing team-mode preference for paintable skins.
@@ -101,18 +101,20 @@ when extending the editor.
 ## Local conversion and distribution
 
 Keep licensed source data and conversions derived from it out of Git,
-`modfiles/`, public samples and release packages. Use synthetic fixtures in
+`apps/q3now/content/`, public samples and release packages. Use synthetic fixtures in
 tests. Keep local Visor experiments in ignored directories and preserve the
 original MD3 data and backups until the owner explicitly requests deletion.
 
 The [MD3 fitting tool](tools/visor_iqm.py) is for initial rig fitting.
-The GUI and CLI check the versioned Visor patch during both download and
-import. They accept a cached file in `downloaded/` only when its length and
-SHA-256 match `launcher/internal/pipeline/visor_targets.go`. Missing or
-invalid patches are fetched from `https://objects.eser.live/quakedata/patches/`
-plus the pinned filename. To test an unpublished patch, set
-`WIRED_VISOR_PATCH_URL` to the complete file URL on HTTPS or HTTP loopback
-(`127.0.0.1` or `[::1]`). The override cannot change the expected hash.
+The GUI and CLI require both Visor and Bastion patches on download and
+import. Each uses the same original Visor bytes independently. The launcher
+checks length and SHA-256 against visor_targets.go and bastion_targets.go in
+`launcher/internal/pipeline/`. It checks `downloaded/`, then `patches/`
+beside the launcher (under Contents/Resources on macOS), then
+`https://objects.eser.live/quakedata/patches/` plus the pinned filename.
+For testing, `WIRED_VISOR_PATCH_URL` and `WIRED_BASTION_PATCH_URL` override
+the bundle and remote source on a cache miss. Use HTTPS or loopback HTTP.
+The expected digest stays fixed.
 A failed fetch or validation aborts before replacing an installed archive.
 The original MD3s remain selectable in a successful import.
 
@@ -209,15 +211,19 @@ The second command builds a bank of named joint transforms. The final command
 needs the existing private Bastion study and reflectance inputs. It writes
 full.glb and compact.glb in the motion directory and stages the compact IQM
 only under build/bastion/home/base. Use a separate home path with the installed
-data and cooked materials for tests. After verification, expose Bastion to
-Play-Wired.command locally by copying the complete character directory,
-including the selectable main.lua and its models. This preserves the current
-character and skin preferences. Repeat after a clean build.
+data and cooked materials for tests. Generate the second patch locally.
 
 ```sh
-mkdir -p build/base/characters/bastion
-cp -R build/bastion/home/base/characters/bastion/. build/base/characters/bastion/
+python3 -B tools/bastion_delta.py ~/wired/q3now-preview/downloaded/id-quakepack/demoq3/pak0.pk3 build/bastion/home/base/characters/bastion build/task283/patches
 ```
+
+Keep only the generated Go verification table in Git. Rebuild the launcher.
+For private macOS builds pass `WIRED_CHARACTER_PATCH_DIR=build/task283/patches`
+to `make bundle-codesign` with both pinned deltas in that directory. The
+staging step verifies each digest before copying to Contents/Resources/patches. Back up the existing archive
+and run `/Applications/q3now-preview.app/Contents/MacOS/q3now-launcher assets import`.
+Verify both characters in `~/wired/q3now-preview/base/pax01.sw3z` with no
+loose character overrides. Compare cold and offline imports byte for byte.
 
 The authoring rig keeps 58,156 vertices and 250 frames. The runtime export
 samples fewer shell columns after UV layout (42,948 vertices, 74,592
