@@ -142,6 +142,12 @@ def main():
                                         text=True, errors="replace", timeout=60, check=True)
                 assert "PASS monster leap save" in result.stdout, result.stdout[-2400:]
                 print("PASS monster leap save")
+                probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20",
+                                "+monsterprobe", "memory", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                assert "PASS blackboard memory" in result.stdout, result.stdout[-2400:]
+                print("PASS blackboard memory")
                 # Initialize real client brains only after the Recast bake.
                 probe = args + ["+set", "sv_maxclients", "4", "+map", name, "+wait", "340",
                                 "+monsterprobe", "orders", "+quit"]

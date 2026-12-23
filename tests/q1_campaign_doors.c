@@ -35,6 +35,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_monster_attack.inc"
 #include "q1_monster_leap.inc"
 #include "q1_agent_orders.inc"
+#include "q1_blackboard.inc"
 #undef SPAWN
 #undef CHECK
 
@@ -70,6 +71,8 @@ qboolean ConsoleCommand(void) {
 			wired_test_monster_attacks();
 		} else if (!strcmp(cmd, "leapsave")) {
 			wired_test_leap_save();
+		} else if (!strcmp(cmd, "memory")) {
+			wired_test_blackboard();
 		} else if (!strcmp(cmd, "orders")) {
 			wired_test_agent_orders();
 		} else if (!strcmp(cmd, "stress")) {
