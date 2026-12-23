@@ -1,18 +1,8 @@
 # tools/extract-meta — q3now CLI tool for generating .meta and .ent files.
 #
-# B1 scope: VFS bootstrap + map enumeration only. The actual inventory,
-# resolution, and emission logic lands in B2.
-#
-# Self-contained build per B1.5 retry: this CMakeLists declares its
-# OWN static library `qcommon_tool` from a curated subset of qcommon
-# sources. The engine's existing `qcommon` (OBJECT) target — which
-# the engine binaries actually consume — is not affected. Top-level
-# CMakeLists.txt and code/* CMakeLists are intentionally untouched.
-#
-# Source list is a copy-paste-and-prune from the engine's
-# QCOMMON_SRCS / WIRED_*_SRCS / lz4 list. Once copied, the tool's
-# source list is self-owned: engine refactors don't silently break
-# the tool, and tool experiments don't risk breaking the engine.
+# Keep the scanner's qcommon subset separate from the engine. The CLI
+# enumerates mounted archives, reads BSPs and emits asset metadata without
+# starting a client, server or game VM.
 
 # ──────────────────────────────────────────────────────────────────
 #  Source subset
@@ -20,16 +10,13 @@
 # Excluded (intentionally) and why:
 #   - msg.c                 → references cl_shownet (client cvar)
 #   - net_ip.c              → references CL_* (client networking)
-#   - cm_*.c                → BotDrawDebugPolygons (botlib coupling);
-#                             tool only enumerates maps/*.bsp via FS,
-#                             never traces collision geometry.
 #   - vm.c, vm_wasm.c       → VM machinery + WAMR SDK
 #   - wired/core/events/event.c       → CL_/SV_ event dispatch + Sys_ConsoleInput
 #   - wired/core/logging/log_sink_console.c → CL_ConsolePrint
 #   - wired/core/scripting/*          → Lua (USE_LUA path)
 #   - wired/net/*                     → networking (picoquic + mpack + WN)
 #   - apps/q3now/src/game/bg_*.c                → game-side; uses VM trap_*
-#   - nav/*                           → Recast navmesh
+#   - nav/* except nav_coord.c       → Recast navmesh
 
 set(QCOMMON_TOOL_SRCS
 	# qcommon top-level
@@ -99,6 +86,8 @@ set(QCOMMON_TOOL_SRCS
 	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/shell/keys.c
 	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/time/time.c
 	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/vfs/files.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/vfs/fs_alias.c
+	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/vfs/fs_resource_identity.c
 	${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/vfs/fs_qpath.c
 
 	# Sound codec dispatcher (split TU). Provides S_CodecResolves for
@@ -191,6 +180,24 @@ ADD_EXECUTABLE(extract-meta EXCLUDE_FROM_ALL
 )
 
 TARGET_LINK_LIBRARIES(extract-meta PRIVATE qcommon_tool)
+
+IF(UNIX)
+	find_package(Threads REQUIRED)
+	target_sources(extract-meta PRIVATE ${CMAKE_SOURCE_DIR}/src/engine/unix/unix_shared.c)
+	target_link_libraries(extract-meta PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
+ENDIF()
+
+# The CLI uses the allocators in common.c, never the engine frame loop.
+# Discard those unreferenced functions and their client/server dependencies.
+IF(APPLE)
+	target_link_options(extract-meta PRIVATE "LINKER:-dead_strip")
+ELSEIF(MSVC)
+	target_compile_options(qcommon_tool PRIVATE /Gy)
+	target_link_options(extract-meta PRIVATE /OPT:REF)
+ELSE()
+	target_compile_options(qcommon_tool PRIVATE -ffunction-sections -fdata-sections)
+	target_link_options(extract-meta PRIVATE "LINKER:--gc-sections")
+ENDIF()
 
 TARGET_INCLUDE_DIRECTORIES(extract-meta PRIVATE
 	${CMAKE_SOURCE_DIR}/src/engine/qcommon

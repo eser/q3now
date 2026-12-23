@@ -9,14 +9,14 @@ Released under GPLv2 — see src/engine/qcommon/maps/meta.h for the full notice.
 
 // tool_init.c -- bootstrap for the extract-meta tool.
 //
-// The tool links against qcommon_static (the engine's qcommon code as a
+// The tool links against qcommon_tool (the engine's qcommon code as a
 // static library) and reuses its VFS / cvar / log / time machinery. It
 // does NOT link the engine's win_main.c / unix_main.c (which would clash
 // with the tool's own main()), nor the renderer / client / server / VM
 // targets. As a result, this file must:
 //
 //   1. Provide replacement Sys_* platform symbols for the ones the
-//      qcommon_static archive references but win_main.c would normally
+//      qcommon_tool archive references but win_main.c would normally
 //      supply (Sys_FOpen, Sys_GetFileStats, Sys_DefaultInstallPath, the
 //      mutex primitives, etc.).
 //
@@ -48,6 +48,9 @@ Released under GPLv2 — see src/engine/qcommon/maps/meta.h for the full notice.
 #  include <windows.h>
 #  include <shlobj.h>
 #  include <sys/stat.h>
+#else
+#  include <pthread.h>
+#  include <time.h>
 #endif
 
 // Tool_Arena is the per-run arena used by shader_index, asset_resolve
@@ -95,11 +98,11 @@ NORETURN void QDECL Sys_Error( const char *fmt, ... ) {
 }
 
 // =====================================================================
-// Platform stubs — Windows
+// Platform services
 // =====================================================================
 //
 // The engine's Sys_* surface is large; we only stub functions that
-// qcommon_static references at link time. Surface determined
+// qcommon_tool references at link time. Surface determined
 // empirically by linker errors during B1 implementation.
 
 #ifdef _WIN32
@@ -225,6 +228,10 @@ FILE *Sys_FOpen( const char *ospath, const char *mode ) {
 	return fopen( ospath, mode );
 }
 
+qboolean wired_win_replace_file( const char *src, const char *dest ) {
+	return MoveFileExA( src, dest, MOVEFILE_REPLACE_EXISTING ) ? qtrue : qfalse;
+}
+
 qboolean Sys_ResetReadOnlyAttribute( const char *ospath ) {
 	(void)ospath;
 	return qfalse;   // tool doesn't touch read-only files
@@ -252,6 +259,33 @@ void *Sys_LoadFunction( void *handle, const char *name ) { (void)handle; (void)n
 int   Sys_LoadFunctionErrors( void ) { return 0; }
 void  Sys_UnloadLibrary( void *handle ) { (void)handle; }
 
+#else
+
+const char *Sys_DefaultInstallPath( void ) { return Sys_Pwd(); }
+
+void Sys_Print( const char *msg ) {
+	if ( msg ) fputs( msg, stderr );
+}
+
+void Sys_Sleep( int msec ) {
+	if ( msec > 0 ) {
+		struct timespec delay = { msec / 1000, ( msec % 1000 ) * 1000000L };
+		nanosleep( &delay, NULL );
+	}
+}
+
+_Static_assert( sizeof( pthread_mutex_t ) <= sizeof( sys_mutex_t ), "mutex storage" );
+_Static_assert( _Alignof( pthread_mutex_t ) <= _Alignof( sys_mutex_t ), "mutex alignment" );
+
+qboolean Sys_MutexInit( sys_mutex_t *m ) {
+	return pthread_mutex_init( (pthread_mutex_t *)m->opaque, NULL ) == 0 ? qtrue : qfalse;
+}
+
+void Sys_MutexLock( sys_mutex_t *m ) { pthread_mutex_lock( (pthread_mutex_t *)m->opaque ); }
+void Sys_MutexUnlock( sys_mutex_t *m ) { pthread_mutex_unlock( (pthread_mutex_t *)m->opaque ); }
+void Sys_MutexDestroy( sys_mutex_t *m ) { pthread_mutex_destroy( (pthread_mutex_t *)m->opaque ); }
+#endif
+
 // ── Other Sys_* the engine registers / expects ────────────────────────
 
 void Sys_SendKeyEvents( void ) { /* tool has no input loop */ }
@@ -262,8 +296,6 @@ void Sys_Init( void ) {
 }
 
 void Sys_InstallCrashHandler( void ) { /* no-op */ }
-
-#endif // _WIN32
 
 // =====================================================================
 // Tool_Init / Tool_Shutdown
@@ -306,6 +338,7 @@ void Tool_Init( int argc, char **argv ) {
 	// Step 3 — cvar system. First cvar registrations Z_Malloc into smallzone.
 	Cvar_Init();
 
+#if defined(_WIN32) && defined(_DEBUG)
 	// Step 3a — suppress DebugBreak in Com_Terminate. The engine's
 	// log.c::Com_Terminate dereferences `com_noErrorInterrupt->integer`
 	// in debug builds; that cvar pointer (a global in common.c) is
@@ -321,6 +354,7 @@ void Tool_Init( int argc, char **argv ) {
 		extern cvar_t *com_noErrorInterrupt;
 		com_noErrorInterrupt = Cvar_Get( "com_noErrorInterrupt", "1", CVAR_INIT );
 	}
+#endif
 
 	// Step 4 — main zone (multi-MB block via malloc; gated by com_zoneMegs).
 	Com_InitZoneMemory();

@@ -20,19 +20,9 @@ This file is part of the Wired engine source code. GPLv2.
 //              CL_ForwardCommandToServer
 //   files.c  → Sys_ListFiles (real Win32 wrapper, not a stub)
 //
-// All CL_*/SV_*/CIN_*/Wired*/Com_InitPushEvent stubs are no-op; they
-// resolve link symbols only. The tool's bootstrap (Tool_Init →
-// FS_InitFilesystem → FS_ListFiles → FS_FreeFileList → Tool_Shutdown)
-// never enters the call chains that would invoke any of them. They
-// would fire only on Com_Quit / Com_GameRestart / Com_Frame paths,
-// none of which the tool reaches.
-//
-// Sys_ListFiles is the lone exception: FS_InitFilesystem calls it
-// to discover .pk3 / .sw3z packs, and the tool's whole purpose is
-// file enumeration. Sys_ListFiles here is a real Win32 wrapper
-// (FindFirstFileA / FindNextFileA + extension filter), modeled on
-// the engine's win_main.c version but trimmed to what files.c
-// actually requests.
+// The CLI has no runtime alias catalog or lifecycle scopes. Archive
+// discovery still needs real directory enumeration. Unix builds reuse
+// unix_shared.c and Windows builds use the FindFirstFile wrapper below.
 
 #include <stdint.h>
 #include <stdio.h>
@@ -55,7 +45,52 @@ This file is part of the Wired engine source code. GPLv2.
 // CL_* — never reached from tool path
 // =====================================================================
 
-struct clientApp_s;	// per-app client container — stubs below take it by pointer
+struct clientApp_s;
+
+qboolean CL_DeferLoadingErrorPopup( struct clientApp_s *app, const char *message ) {
+	(void)app;
+	(void)message;
+	return qfalse;
+}
+
+#ifdef _WIN32
+// COFF resolves references from common.c and crash.c even in unused engine
+// entry points. No client frame, VM or crash reporter runs in this process.
+qboolean SV_IsSpawnIdle( void ) { return qtrue; }
+qboolean wired_has_client_peers( void ) { return qfalse; }
+const char *CL_RendererLoadPath( void ) { return NULL; }
+const char *VM_LoadPath( vmIndex_t index ) { (void)index; return NULL; }
+const char *Crash_MinidumpDatabasePath( void ) { return NULL; }
+qboolean Crash_SentryInstall( void ) { return qfalse; }
+void WiredTasks_Register( void ) {}
+void Playtest_Init( const char *identity ) { (void)identity; }
+void wired_workload_register( void ) {}
+void wired_workload_frame_begin( void ) {}
+void wired_workload_frame_end( unsigned frames ) { (void)frames; }
+int wired_client_frame_start( int interval, int period ) { (void)period; return interval; }
+int wired_client_input_wake( int remaining ) { return remaining; }
+int wired_client_motion_grace( void ) { return 0; }
+void wired_client_trace_frame( uint64_t index, uint64_t released, uint64_t server,
+		uint64_t events, uint64_t client, uint64_t end ) {
+	(void)index; (void)released; (void)server; (void)events; (void)client; (void)end;
+}
+void wired_client_trace_flush( void ) {}
+#endif
+
+// The offline scanner never starts client recovery, telemetry, workers or Lua.
+qboolean wired_local_recovery( void ) { return qfalse; }
+void Playtest_Shutdown( void ) {}
+void WiredTasks_Shutdown( void ) {}
+lua_State *WiredScript_GetState( void ) { return NULL; }
+qboolean WiredScript_FileAliasCatalogReady( void ) { return qfalse; }
+qboolean WiredScript_ReloadFileAliases( void ) { return qfalse; }
+qboolean wired_fs_scope_aliases( fsMountScopeId_t scope, wired_fs_alias_pair_t *pairs, size_t *count ) {
+	(void)scope;
+	(void)pairs;
+	(void)count;
+	return qfalse;
+}
+
 void     CL_Init                    ( void ) { /* unreached */ }
 void     CL_Characters_Init         ( void ) { /* unreached */ }
 void     CL_AbortFrame              ( void ) { /* unreached */ }
@@ -229,13 +264,18 @@ NORETURN void Sys_Quit( void ) {
 	exit( 0 );
 }
 
+#ifdef _WIN32
 void Sys_ShowConsole( int level, qboolean quitOnClose ) {
 	(void)level; (void)quitOnClose;   /* tool has no console window */
 }
 
+#endif
+
+#if defined(_WIN32) || !defined(USE_AFFINITY_MASK)
 uint64_t Sys_GetAffinityMask( void ) {
 	return 0;   /* engine treats 0 as "no preference" */
 }
+#endif
 
 // =====================================================================
 // Sys_ListFiles — real Win32 wrapper
