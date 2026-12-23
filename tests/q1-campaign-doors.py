@@ -160,8 +160,11 @@ def main():
                 probe = args + ["+map", name, "+wait", "340", "+monsterprobe", "stress", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, errors="replace", timeout=90, check=True)
-                for label in ("walker routes", "monster steps", "monster stairs", "monster stress"):
+                for label in ("tactical points", "walker routes", "monster steps", "monster stairs", "monster stress"):
                     assert f"PASS {label}" in result.stdout, result.stdout[-2400:]
+                for reason in ("blocked", "exposed", "unsupported", "off-mesh", "no-shot", "no-gain"):
+                    assert f"result={reason} " in result.stdout, result.stdout[-2400:]
+                print(next(line for line in result.stdout.splitlines() if "PASS tactical points" in line))
                 print(next(line for line in result.stdout.splitlines() if "MEASURE agents" in line))
             mode = {"e1m1": "chains", "e1m7": "timed"}.get(name, "doors")
             result = subprocess.run(args + ["+map", name, "+wait", "20", "+doorprobe", mode, "+quit"],
