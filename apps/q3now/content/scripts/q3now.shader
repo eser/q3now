@@ -576,32 +576,48 @@ textures/liquids/clear_calm1
 // ── Q1 slime surface ─────────────────────────────────────────────────
 textures/liquids/slime2
 {
-	qer_editorimage textures/liquids/slime7e.jpg
+	qer_editorimage textures/liquids/slime7e4.png
 	surfaceparm nolightmap
 	surfaceparm slime
 	cull disable
 	{
-		map textures/liquids/slime7e.jpg
-		tcMod turb 0 0.1 0 0.05
+		map textures/liquids/slime7e4.png
+		tcMod turb 0 0.06 0 0.05
 		tcMod scroll 0.015 0.01
 		rgbGen identity
+	}
+	{
+		map textures/liquids/slime7e4.png
+		blendFunc add
+		tcMod scale 1.7 1.7
+		tcMod scroll -0.009 0.012
+		rgbGen wave sin 0.18 0.06 0 0.22
 	}
 }
 
 // ── Q1 lava surface ──────────────────────────────────────────────────
-// No dedicated lava texture in tree; pool3d_5e with warm tint stands in.
+// The cooler plates drift more slowly than the exposed magma.
 textures/liquids/lavacrust
 {
-	qer_editorimage textures/liquids/pool3d_5e.jpg
+	qer_editorimage textures/liquids/lava.png
 	surfaceparm nolightmap
 	surfaceparm lava
 	q3map_surfacelight 800
 	cull disable
 	{
-		map textures/liquids/pool3d_5e.jpg
-		tcMod turb 0 0.2 0 0.05
-		tcMod scroll 0.01 0.008
-		rgbGen wave sin 0.9 0.1 0 0.4
+		map textures/liquids/lava.png
+		tcMod scale 0.43 0.43
+		tcMod turb 0 0.04 0 0.05
+		tcMod scroll 0.024 0.015
+		rgbGen wave sin 0.94 0.06 0 0.32
+	}
+	{
+		map textures/liquids/lavacrust.png
+		blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA
+		tcMod scale 0.32 0.32
+		tcMod turb 0 0.018 0 0.018
+		tcMod scroll 0.003 0.002
+		rgbGen identity
 	}
 }
 

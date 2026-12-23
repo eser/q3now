@@ -1089,6 +1089,8 @@ return {
         ["textures/gothic_wall/window_evil6a_glow.tga"] = "textures/gothic_wall/window_evil6a_glow.jpg", -- used by pax01 scripts/gothic_trim.shader
         ["textures/gothic_wall/window_evil6a.tga"] = "textures/gothic_wall/window_evil6a.jpg", -- used by pax01 scripts/gothic_trim.shader
         ["textures/liquids/kc_fogcloud3.tga"] = "textures/liquids/kc_fogcloud3.jpg", -- used by pax01 scripts/sfx.shader
+        ["textures/liquids/lava.tga"] = "textures/liquids/lava.png", -- q3now procedural material
+        ["textures/liquids/lavacrust.tga"] = "textures/liquids/lavacrust.png", -- q3now procedural material
         ["textures/liquids/lavahell.tga"] = "textures/liquids/lavahell.jpg", -- used by pax01 scripts/liquid.shader
         ["textures/liquids/pool3d_3.tga"] = "textures/liquids/pool3d_3.jpg", -- used by pax01 scripts/liquid.shader, scripts/liquid2.shader
         ["textures/liquids/pool3d_3e.tga"] = "textures/liquids/pool3d_3e.jpg", -- used by pax01 scripts/liquid.shader, scripts/liquid2.shader, scripts/nateshad.shader
@@ -1097,6 +1099,7 @@ return {
         ["textures/liquids/pool3d_6.tga"] = "textures/liquids/pool3d_6.jpg", -- used by pax01 scripts/liquid.shader, scripts/liquid2.shader
         ["textures/liquids/proto_gruel3.tga"] = "textures/liquids/proto_gruel3.jpg", -- used by pax01 scripts/skin.shader
         ["textures/liquids/proto_grueldark2.tga"] = "textures/liquids/proto_grueldark2.jpg", -- used by pax01 scripts/base_floor.shader, scripts/gothic_block.shader, scripts/gothic_floor.shader
+        ["textures/liquids/slime7e4.tga"] = "textures/liquids/slime7e4.png", -- q3now procedural material
         ["textures/liquids/slime7e.tga"] = "textures/liquids/slime7e.jpg", -- used by pax01 scripts/liquid.shader, scripts/liquid2.shader
         ["textures/organics/dirt.tga"] = "textures/organics/dirt.jpg", -- used by pax01 scripts/skin.shader
         ["textures/sfx/beam_1.tga"] = "textures/sfx/beam_1.jpg", -- used by pax01 scripts/sfx.shader

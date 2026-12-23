@@ -99,7 +99,7 @@ on macOS:
 
 ### Interpreting the 32-map visual audit
 
-The audit used local `pax01.sw3z` and the q3now `pax21.sw3z` with VFS
+The original audit used local `pax01.sw3z` and the q3now `pax21.sw3z` with VFS
 aliases enabled. Of 604 missing surface references, 512 had a same-stem
 candidate in the retail import tables. Matching a filename alone cannot
 establish shader equivalence or grant redistribution rights.
@@ -117,12 +117,32 @@ two distinct causes.
   across packs.
 * **10 texture references on six Q1 maps.** The Q1 adapter maps lava
   and slime to `textures/liquids/lavacrust` and `textures/liquids/slime2`.
-  The Team Arena demo's `scripts/liquid.shader` then requests three absent
-  image paths. The original BSPs contain valid 64×64 liquid textures.
-  This is a material mapping issue. The audit did not change the mapping.
+  The Team Arena demo's `scripts/liquid.shader` requested three image paths
+  missing from the original pack combination. The BSPs contain valid 64×64
+  textures, but the adapter intentionally selects animated materials.
 
 Counts refer to one occurrence per map and path. The 92 pairs cover
 84 distinct paths. These results describe static dependencies only.
+
+### Rebuilding the q3now liquid materials
+
+Run `node apps/q3now/tools/liquids.mjs` with Node 22 or later, then
+`make package-q3now`. Use `node apps/q3now/tools/liquids.mjs --check` to
+verify periodicity and compare the generated pixels with the committed PNGs.
+
+The generator uses math and fixed seeds without reading any game images.
+It writes three 1024×1024 tiles under `apps/q3now/content/textures/liquids/`.
+The q3now shader blends a drifting `lavacrust.png` layer over `lava.png`
+and animates two samples of `slime7e4.png`. All three ship in `pax21.sw3z`.
+VFS aliases resolve the demo shader's corresponding `.tga` requests.
+The repeat audit cleared all ten pairs across `start`, `e1m1`, `e1m4`,
+`e1m6`, `e1m7` and `e1m8`, leaving 594 missing surface references.
+Retail imports remain separate.
+
+For Release builds, refresh the local material catalog for each affected
+map after updating the package. Load the map with a development renderer
+and run `projectCookMaterials` in the same profile before testing Release.
+A stale catalog can cause Metal to reject the world and show a black frame.
 
 ---
 
