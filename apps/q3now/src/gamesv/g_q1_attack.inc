@@ -238,6 +238,7 @@ static void Q1_RestoreAttack( gentity_t *ent ) {
 	if ( !action->kind ) return;
 	int version = action->kind & ~WIRED_ACTION_ID_MASK;
 	action->kind &= WIRED_ACTION_ID_MASK;
+	if ( version == WIRED_ACTION_VERSION && action->kind == WIRED_ACTION_MOVE ) return;
 	if ( !version ) {
 		// Before target binding, byte two held the Nightmare refire latch.
 		if ( action->target < Q1_TARGET_BASE ) {
@@ -265,14 +266,22 @@ static void Q1_RestoreAttack( gentity_t *ent ) {
 	}
 }
 
-static void Q1_BeginAttack( gentity_t *ent ) {
+static qboolean Q1_SupportsAttack( void *actor, byte kind ) {
+	gentity_t *ent = actor;
+	return kind > Q1_NO_ATTACK && kind < Q1_ATTACK_COUNT &&
+	       Q1_Combat( ent )->attacks[kind - 1].count > 0;
+}
+
+static void Q1_BeginAttack( void *actor ) {
+	gentity_t *ent = actor;
 	Behavior_StopNav( ent );
 	Behavior_Transition( ent, ent->behaviorState, BSTATE_BATTLE, "attack" );
 	ent->s.legsAnim = ((ent->s.legsAnim & ANIM_TOGGLEBIT) ^ ANIM_TOGGLEBIT) | MANIM_ATTACK;
 	ent->s.time2 = 0;
 }
 
-static void Q1_EndAttack( gentity_t *ent, wired_action_result_t result ) {
+static void Q1_EndAttack( void *actor, wired_action_result_t result ) {
+	gentity_t *ent = actor;
 	ent->s.constantLight = 0;
 	ent->s.time2 = 0;
 	if ( result != ACTION_CANCELLED ) return;
@@ -284,7 +293,10 @@ static void Q1_EndAttack( gentity_t *ent, wired_action_result_t result ) {
 		G_SetOrigin( ent, ent->r.currentOrigin );
 }
 
-static wired_action_result_t Q1_AdvanceAttack( gentity_t *ent, gentity_t *enemy ) {
+static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
+	gentity_t *ent = actor;
+	gentity_t *enemy = Behavior_EnemyEnt( ent->behaviorState );
+	if ( !enemy ) return ACTION_CANCELLED;
 	behaviorState_t *bs = ent->behaviorState;
 	wired_action_t *action = &bs->action;
 	const q1Combat_t *combat = Q1_Combat( ent );
@@ -339,7 +351,7 @@ static wired_action_result_t Q1_AdvanceAttack( gentity_t *ent, gentity_t *enemy 
 	return ACTION_RUNNING;
 }
 
-static const wired_action_ops_t q1AttackOps = { Q1_BeginAttack, Q1_AdvanceAttack, Q1_EndAttack };
+static const wired_action_ops_t q1AttackOps = { Q1_SupportsAttack, Q1_BeginAttack, Q1_AdvanceAttack, Q1_EndAttack };
 
 // Validate ownership every server frame, before the dispatcher or the 10 Hz
 // action tick. A different, still hostile player must get a fresh windup.
@@ -357,8 +369,10 @@ static void Q1_ValidateAttack( gentity_t *ent, qboolean walker ) {
 static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy ) {
 	wired_action_t *action = &ent->behaviorState->action;
 	if ( !Q1_Combat( ent )->authored || !enemy ) return qfalse;
-	int kind = action->kind ? action->kind : Q1_CheckAttack( ent, enemy );
+	qboolean moving = action->kind == WIRED_ACTION_MOVE;
+	int kind = !action->kind || moving ? Q1_CheckAttack( ent, enemy ) : action->kind;
 	if ( kind <= 0 ) return qfalse;
-	return wired_action_run( action, &q1AttackOps, ent, enemy, kind,
+	if ( moving ) Behavior_StopNav( ent );
+	return wired_action_run( action, &q1AttackOps, ent, kind,
 	                         ent->behaviorState->enemy + Q1_TARGET_BASE ) == ACTION_RUNNING;
 }

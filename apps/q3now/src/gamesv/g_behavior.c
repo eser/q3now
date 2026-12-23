@@ -598,8 +598,10 @@ TakeCover) and stops it (Battle, or on give-up). Clearing navFollower returns
 the monster to a stand; the nav-state slot stays acquired for the next drive.
 =================
 */
-static void Behavior_StopNav( gentity_t *ent )
+static void Behavior_EndMove( void *actor, wired_action_result_t result )
 {
+	gentity_t *ent = actor;
+	(void)result;
 	if ( ent->navFollower ) {
 		ent->navFollower  = qfalse;
 		if ( ent->flags & FL_Q1MONSTER ) {
@@ -610,6 +612,30 @@ static void Behavior_StopNav( gentity_t *ent )
 		ent->s.pos.trType = TR_STATIONARY;
 		ent->s.pos.trTime = level.time;
 	}
+}
+
+static qboolean Behavior_CanMove( void *actor, byte kind )
+{
+	gentity_t *ent = actor;
+	return kind == WIRED_ACTION_MOVE && !(ent->flags & FL_Q1_FIXED) &&
+	       ent->health > 0 && !ent->behaviorState->scripted;
+}
+
+static wired_action_result_t Behavior_AdvanceMove( void *actor )
+{
+	gentity_t *ent = actor;
+	return Nav_StartFollower( ent, ent->navGoal, 0 ) ? ACTION_RUNNING : ACTION_CANCELLED;
+}
+
+static const wired_action_ops_t moveOps = { Behavior_CanMove, NULL, Behavior_AdvanceMove, Behavior_EndMove };
+
+static void Behavior_StopNav( gentity_t *ent )
+{
+	wired_action_t *action = ent->behaviorState ? &ent->behaviorState->action : NULL;
+	if ( action && action->kind == WIRED_ACTION_MOVE )
+		wired_action_finish( action, &moveOps, ent, ACTION_CANCELLED );
+	else
+		Behavior_EndMove( ent, ACTION_CANCELLED );
 }
 
 /*
@@ -623,7 +649,10 @@ the route one animation step at a time. Other actors use G_RunNavFollower.
 */
 static qboolean Behavior_DriveToGoal( gentity_t *ent, const vec3_t goal )
 {
-	return Nav_StartFollower( ent, goal, 0 /* player-size mesh */ );
+	wired_action_t *action = &ent->behaviorState->action;
+	if ( action->kind && action->kind != WIRED_ACTION_MOVE ) return qfalse;
+	VectorCopy( goal, ent->navGoal );
+	return wired_action_run( action, &moveOps, ent, WIRED_ACTION_MOVE, 0 ) == ACTION_RUNNING;
 }
 
 /*
@@ -1137,7 +1166,7 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 		attacker ? (int)( attacker - g_entities ) : -1,
 		level.numMonstersKilled, level.numMonstersSpawned );
 
-	if ( self->behaviorState )
+	if ( self->behaviorState && self->behaviorState->action.kind != WIRED_ACTION_MOVE )
 		wired_action_finish( &self->behaviorState->action, &q1AttackOps, self, ACTION_CANCELLED );
 
 	/* Fire the death event BEFORE the entity frees, so its death block can run a
@@ -1251,7 +1280,14 @@ void G_RunBehavior( gentity_t *ent )
 	const qboolean ground = ( ent->flags & FL_Q1MONSTER ) && !( ent->flags & FL_Q1_FIXED ) &&
 	                         ent->navMovement == NAVMOVE_GROUND;
 	const qboolean walker = ground && !bs->scripted;
-	Q1_ValidateAttack( ent, walker );
+	if ( bs->action.kind == WIRED_ACTION_MOVE ) {
+		if ( !Behavior_CanMove( ent, WIRED_ACTION_MOVE ) )
+			Behavior_StopNav( ent );
+		else if ( !ent->navFollower )
+			wired_action_finish( &bs->action, &moveOps, ent, ACTION_SUCCEEDED );
+	} else {
+		Q1_ValidateAttack( ent, walker );
+	}
 	if ( ent->health <= 0 && (ent->flags & FL_Q1MONSTER) ) {
 		G_RunThink( ent );
 		return;
@@ -1297,7 +1333,7 @@ void G_RunBehavior( gentity_t *ent )
 			}
 			Behavior_Decide( ent, bs );
 			decided = qtrue;
-		} else if ( walker && bs->action.kind ) {
+		} else if ( walker && bs->action.kind && bs->action.kind != WIRED_ACTION_MOVE ) {
 			G_RunThink( ent );
 			return;
 		}
