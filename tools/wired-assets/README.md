@@ -126,6 +126,11 @@ directions with vertical foot correction. Foot locking and individual finger
 contact remain unsolved. The browser compiler still takes
 ordinary animated GLB as input.
 
+For private launcher imports, [the WVD2 procedure](../../WIRED-ASSETS.md#rebuilding-visor)
+uses the original demo as the common base for separate Visor and Bastion
+patches. Both characters ship locally in one pax01.sw3z. Patch generation
+and verification stay outside the browser compiler.
+
 For external legacy brush maps see [Wired map projects](../../tests/TASK-80.md).
 The separate map driver reads project-local sources and publishes derived
 packages. The portable GLB compiler retains its byte-array interface.

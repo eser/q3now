@@ -85,7 +85,7 @@ func RunDownload(ctx context.Context, paths *config.Paths, opts DownloadOpts, re
 		return err
 	}
 
-	if err := ensureVisorDelta(ctx, paths.DownloadDir(), reporter); err != nil {
+	if err := ensureCharacterPatches(ctx, paths.DownloadDir(), paths.ExecDir, reporter); err != nil {
 		reporter.Error(err)
 		return err
 	}
@@ -140,7 +140,7 @@ func RunImport(ctx context.Context, paths *config.Paths, opts ImportOpts, report
 		return err
 	}
 
-	if err := ensureVisorDelta(ctx, paths.DownloadDir(), reporter); err != nil {
+	if err := ensureCharacterPatches(ctx, paths.DownloadDir(), paths.ExecDir, reporter); err != nil {
 		reporter.Error(err)
 		return err
 	}

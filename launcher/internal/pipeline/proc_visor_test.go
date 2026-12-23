@@ -87,7 +87,7 @@ func TestVisorSourceBoundary(t *testing.T) {
 	if out, err := p.Finalize(); err == nil || len(out) != 0 {
 		t.Fatal("missing patch must abort import")
 	}
-	if err := os.WriteFile(p.delta, []byte("fixture"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(p.dir, visorDeltaName), []byte("fixture"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if out, err := p.Finalize(); err == nil || out != nil {

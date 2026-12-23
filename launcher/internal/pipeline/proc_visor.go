@@ -28,8 +28,8 @@ type visorFile struct {
 }
 
 type visorProcessor struct {
-	pak, delta string
-	inputs     map[string][]byte
+	pak, dir string
+	inputs   map[string][]byte
 }
 
 func pax01Processors(packDir string) []Processor {
@@ -37,7 +37,7 @@ func pax01Processors(packDir string) []Processor {
 		&Q3CopyProcessor{Entries: Q3CopyPax01Entries},
 		&visorProcessor{
 			pak:    filepath.Join(packDir, "demoq3", "pak0.pk3"),
-			delta:  filepath.Join(filepath.Dir(packDir), visorDeltaName),
+			dir:    filepath.Dir(packDir),
 			inputs: make(map[string][]byte),
 		},
 	}
@@ -70,11 +70,6 @@ func (p *visorProcessor) Process(e AssetEntry, read func() ([]byte, error)) (Ent
 }
 
 func (p *visorProcessor) Finalize() ([]OutputEntry, error) {
-	f, err := os.Open(p.delta)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
 	// Once a delta is installed, never replace a working pax01 with a
 	// different variant on a bad source, truncated stream or stale recipe.
 	var base []byte
@@ -85,11 +80,24 @@ func (p *visorProcessor) Finalize() ([]OutputEntry, error) {
 		}
 		base = append(base, data...)
 	}
-	out, err := applyVisorDelta(f, base, visorTargets)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", visorDeltaName, err)
+	var out []OutputEntry
+	for _, patch := range characterPatches {
+		f, err := os.Open(filepath.Join(p.dir, patch.name))
+		if err != nil {
+			return nil, err
+		}
+		digest := sha256.New()
+		entries, err := applyVisorDelta(io.TeeReader(f, digest), base, patch.targets)
+		f.Close()
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", patch.name, err)
+		}
+		if fmt.Sprintf("%x", digest.Sum(nil)) != patch.digest {
+			return nil, fmt.Errorf("%s: patch changed during import", patch.name)
+		}
+		slog.Info("Character patch verified", "patch", patch.name, "entries", len(entries))
+		out = append(out, entries...)
 	}
-	slog.Info("Visor IQM patch verified", "entries", len(out))
 	return out, nil
 }
 
