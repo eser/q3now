@@ -37,7 +37,7 @@ make check-app-packages
 The first target builds the host generator and checks all 20 files against
 `reference.json`. The second needs the regular package toolchain including
 wasi-sdk. It checks both archives against the generated files.
-`make build-fonts` generates the full set without checking hashes.
+`make build-wired-fonts` generates the full set without checking hashes.
 `make wui-icons-atlas` generates just the icon pair. Packaging runs missing
 or outdated steps automatically. Use `make -B check-fonts` after changing
 host tools. Use `FONT_OUT=build/atlas-check` for a second output directory.

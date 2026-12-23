@@ -20,8 +20,8 @@ install resource directory first, then the home path.
 
 | Pack | Contents | Produced by | Lands in |
 |---|---|---|---|
-| `pax21.sw3z` | `default.cfg`, `ui/`, `scripts/`, fonts | `make create-packs` (from `apps/q3now/content/` and `assets/runtime/`) | `<app>/Contents/Resources/base/` (macOS) · `base/` next to the binary elsewhere |
-| `pax21-client.sw3z`, `pax21-server.sw3z` | `vm/gamecl.wasm`, `vm/gamesv.wasm` respectively | `make create-packs` | alongside `pax21.sw3z` |
+| `pax21.sw3z` | `default.cfg`, `ui/`, `scripts/`, fonts | `make create-q3now-packs` (from `apps/q3now/content/` and `assets/runtime/`) | `<app>/Contents/Resources/base/` (macOS) · `base/` next to the binary elsewhere |
+| `pax21-client.sw3z`, `pax21-server.sw3z` | `vm/gamecl.wasm`, `vm/gamesv.wasm` respectively | `make create-q3now-packs` | alongside `pax21.sw3z` |
 | `pax01.sw3z` | art, maps, sounds | the launcher, from the redistributable bundle | `~/wired/q3now-preview/base/` |
 
 `pax21` sorts after `pak0`–`pak8`, so game logic in it overrides stock content.
@@ -203,7 +203,7 @@ Two related traps, both of which have cost real debugging time:
 
 - **Do not hand-assemble a run** (copying paks into a scratch dir, setting
   `fs_homepath` yourself, writing a `.cfg` and `+exec`-ing it). Use
-  `make run-game` / `make run-headless`, or call an existing script in `tests/`.
+  `make run-game` / `make run-q3now-headless`, or call an existing script in `tests/`.
   If none fits, extend one (add a `--mode`) rather than starting a new one.
 - **`_DEBUG`-only functionality is invisible in release builds.** `USE_ZONE_ID`
   (`common.c:409-412`) and `wui_test_dump_clay` are compiled out, so a release
@@ -249,7 +249,7 @@ make all
 
 # 2. build and run the launcher; accept the EULA, let it download and import
 #    (one-time per machine: skip this when pax01.sw3z already exists, see step 3)
-make run-launcher
+make run-q3now-launcher
 
 # 3. verify the data landed
 ls -l ~/wired/q3now-preview/base/pax01.sw3z
@@ -259,7 +259,7 @@ make run-game MAP=arena1
 make run-game MAP=e1m1
 ```
 
-`make run-launcher` needs the Wails CLI:
+`make run-q3now-launcher` needs the Wails CLI:
 `go install github.com/wailsapp/wails/v2/cmd/wails@latest`, with `$(go env GOPATH)/bin`
 on `PATH`.
 
@@ -273,7 +273,7 @@ be in `~/wired/q3now-preview/base/`. So:
 
 | Situation | What to run |
 |---|---|
-| New machine, no `pax01.sw3z` | `make run-launcher` once (after a successful build), then `make run-game` |
+| New machine, no `pax01.sw3z` | `make run-q3now-launcher` once (after a successful build), then `make run-game` |
 | `pax01.sw3z` already present | `make run-game` alone |
 
 If `make run-game` stops before the game starts, it is a build failure, not a

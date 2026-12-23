@@ -299,7 +299,7 @@ Explicit `fs_basegame` or nonempty `fs_game` startup options select game
 compatibility mode. Existing game distributions and headless hosts keep
 their previous defaults. System mode has no implicit game definition.
 
-`make package-system` builds the shell from `system/` with an allowlist
+`make package-wired-system` builds the shell from `system/` with an allowlist
 of shared font and UI assets. The configured client and renderer binaries
 are prerequisites for the local staging target. See the
 [build instructions](../README.md#canvas-probe-on-wired).

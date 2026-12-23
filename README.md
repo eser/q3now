@@ -189,19 +189,19 @@ git submodule update --init --recursive
 | `make all` | Build Release and refresh the q3now packages |
 | `make build DEV=1`         | Reconfigure the shared build tree + build Debug                    |
 | `make -C distros/q3now launcher`     | Build the Go/Wails launcher                                    |
-| `make create-packs`        | Package apps/q3now/content/ + VM modules into q3now pack                   |
-| `make run-launcher`        | Build + assemble + codesign + open launcher                    |
+| `make create-q3now-packs`        | Package apps/q3now/content/ + VM modules into q3now pack                   |
+| `make run-q3now-launcher`        | Build + assemble + codesign + open launcher                    |
 | `make run-game`            | Build + assemble + run engine (main menu)                      |
 | `make run-game MAP=arena7` | Build + run + load map                                         |
 | `make run-game DEV=1`      | Debug build, native dylibs, developer mode                     |
 | `make run-game VM=1`       | VM game modules (sv_pure 1)                                    |
 | `make check`               | Verify VM modules, dylibs, q3now pack, codesign, JIT entitlement |
 | `make -C distros/scratch release` | Package Wired with no applications |
-| `make -C distros/q3now release` | Build q3now with its [Wails launcher](distros/q3now/launcher/), check, sign and package (root alias `make release`) |
+| `make -C distros/q3now release` | Build q3now with its [Wails launcher](distros/q3now/launcher/), check, sign and package (root alias `make release-q3now`) |
 | `make -C distros/canvasprobe release` | Build a standalone Canvas Probe distribution with Wired |
-| `make bundle-dmg`          | Package signed `q3now-<version>-<arch>.dmg` (macOS)            |
-| `make bundle-tar`          | Package `q3now-<version>-<arch>.tar.gz` (Linux)                |
-| `make bundle-docker`       | Build Docker image for headless server                         |
+| `make bundle-q3now-dmg`          | Package signed `q3now-<version>-<arch>.dmg` (macOS)            |
+| `make bundle-q3now-tar`          | Package `q3now-<version>-<arch>.tar.gz` (Linux)                |
+| `make bundle-q3now-docker`       | Build Docker image for headless server                         |
 | `make bench DEMO=four`     | Timedemo benchmark                                             |
 
 **VM backend:** Set `USE_WASM=1` to compile VM game modules via WAMR.
@@ -210,7 +210,7 @@ decisions.
 
 **Archive format:** Set `USE_SW3Z=1` for sw3z archives (default: legacy pk3).
 
-**Code signing:** `make bundle-codesign` applies ad-hoc codesigning with
+**Code signing:** `make bundle-q3now-codesign` applies ad-hoc codesigning with
 `com.apple.security.cs.allow-jit` on macOS, enabling the ARM64 JIT interpreter
 at full speed.
 

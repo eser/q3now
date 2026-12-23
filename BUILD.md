@@ -27,7 +27,8 @@ The native and WASM builds also require the following tools.
 
 Run `make` or `make help` to list public targets without starting a build.
 Use `make all` for the engine and refreshed q3now packages, or `make build`
-to compile only. The root forwards `make app-<id>-<action>` to
+to refresh the role archives without the final manifest validation.
+The root forwards `make app-<id>-<action>` to
 `make -C apps/<id> <action>` and `make distro-<id>-<action>` to
 `make -C distros/<id> <action>`. Command-line variables follow the action.
 
@@ -37,6 +38,18 @@ make distro-scratch-build
 make distro-q3now-launcher
 make distro-q3now-release DISTRO_APPS="q3now canvasprobe"
 ```
+
+Root actions shared across components use the form `<verb>-<owner>[-<object>]`.
+Use `wired` for engine resources, the app ID for app content and the
+distribution ID for launchers, staging and release archives. For example,
+`make package-wired-system` builds shared content, `make package-q3now`
+packages existing VM outputs, and `make stage-q3now` assembles a runnable
+distribution. Use `make run-q3now-launcher` to build, install to `Q3DIR` and
+open the launcher. Use `make release-<id>` to select a distribution explicitly.
+
+`make clean-all` and `make clean-distros` operate across owners.
+`make run-shell` starts the empty shell and `make run-game` aliases
+`make run-q3now`.
 
 ### Application packages and releases
 
@@ -73,7 +86,7 @@ The shell distributions use `system/` and can select a bundled canvas app
 with `DISTRO_START=canvasprobe` or leave `DISTRO_START=` empty.
 
 Root aliases are `make release-scratch`, `make release-q3now` and `make release-canvasprobe`.
-`make release` keeps the q3now default. Use `DEV=0` (the default).
+Use `DEV=0` (the default).
 The default channel is preview. Pass `CHANNEL=public` to omit the channel
 suffix and `VERSION=...` to pin the artifact version. No release target
 publishes the result. macOS uses ad-hoc signing unless you supply
@@ -260,7 +273,7 @@ xcodebuild -downloadComponent MetalToolchain
 
 Without it the build stops at the first shader step with `error: cannot execute tool 'metal' due to missing Metal Toolchain`.
 
-`SDL3` is the only library CMake resolves from the system (`find_package(SDL3 REQUIRED)`); everything else heavy — zlib-ng, libjpeg-turbo, LuaJIT, picoquic/picotls, Recast/Detour — is a submodule built in-tree. MoltenVK is a *runtime* dependency of the Vulkan renderer: `src/engine/sdl/sdl_glimp.c` points SDL at a MoltenVK dylib before `SDL_Init`, preferring the copy next to the binary (`make copy-libs` places it there via `otool -L` discovery) and falling back to the Homebrew one. There is no `libvulkan.dylib` loader in this setup and none is needed.
+`SDL3` is the only library CMake resolves from the system (`find_package(SDL3 REQUIRED)`); everything else heavy — zlib-ng, libjpeg-turbo, LuaJIT, picoquic/picotls, Recast/Detour — is a submodule built in-tree. MoltenVK is a *runtime* dependency of the Vulkan renderer: `src/engine/sdl/sdl_glimp.c` points SDL at a MoltenVK dylib before `SDL_Init`, preferring the copy next to the binary (`make copy-q3now-libs` places it there via `otool -L` discovery) and falling back to the Homebrew one. There is no `libvulkan.dylib` loader in this setup and none is needed.
 
 **2 — Submodules**
 

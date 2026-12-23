@@ -219,7 +219,7 @@ python3 -B tools/bastion_delta.py ~/wired/q3now-preview/downloaded/id-quakepack/
 
 Keep only the generated Go verification table in Git. Rebuild the launcher.
 For private macOS builds pass `WIRED_CHARACTER_PATCH_DIR=build/task283/patches`
-to `make bundle-codesign` with both pinned deltas in that directory. The
+to `make bundle-q3now-codesign` with both pinned deltas in that directory. The
 staging step verifies each digest before copying to Contents/Resources/patches. Back up the existing archive
 and run `/Applications/q3now-preview.app/Contents/MacOS/q3now-launcher assets import`.
 Verify both characters in `~/wired/q3now-preview/base/pax01.sw3z` with no
