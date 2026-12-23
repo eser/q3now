@@ -119,6 +119,7 @@ static void wired_test_monster_attacks(void) {
 			behaviorState_t old;
 			CHECK(Behavior_SaveSlot(m, &old, sizeof(old)));
 			CHECK(sizeof(old.action) == 4);
+			old.action.kind = bs->action.kind;
 			old.action.target = 1;
 			old.action.cursor = 0;
 			wired_action_t before = bs->action;

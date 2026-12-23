@@ -3,7 +3,16 @@
 
 // Q1 attack chains. Resolve the Lua snapshot once when binding the actor.
 // The saved action binds the target and tracks frame progress across refire.
-enum { Q1_NO_ATTACK, Q1_SHOTGUN, Q1_BITE, Q1_LEAP, Q1_ATTACK_COUNT };
+// Stable save IDs. The low cursor bits point at the next authored frame.
+enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3, Q1_ATTACK_COUNT };
+#define Q1_REFIRE_PASS 0x8000
+#define Q1_LEAP_LAUNCHED 0x4000
+#define Q1_LEAP_SPENT 0x2000
+#define Q1_FRAME_MASK 0x1fff
+#define Q1_TARGET_BASE 2
+#if MAX_CLIENTS + Q1_TARGET_BASE > 256 || Q1_CHAIN_MAX > Q1_FRAME_MASK
+#error Q1 action cursor overflow
+#endif
 enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH };
 
 typedef struct {
@@ -187,6 +196,7 @@ static void Q1_Launch( gentity_t *ent, const q1AttackDef_t *a ) {
 	pos->trTime = level.time;
 	pos->trType = TR_GRAVITY;
 	ent->s.groundEntityNum = ENTITYNUM_NONE;
+	ent->behaviorState->action.cursor |= Q1_LEAP_LAUNCHED;
 }
 
 static const wired_action_ops_t q1AttackOps;
@@ -203,8 +213,10 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	if ( tr.fraction == 1 ) return;
 	BG_EvaluateTrajectoryDelta( &ent->s.pos, level.time, velocity );
 	gentity_t *hit = &g_entities[tr.entityNum];
-	if ( bs->action.kind == Q1_LEAP && hit->takedamage && !G_SameSquad( ent, hit ) &&
+	if ( bs->action.kind == Q1_LEAP && !(bs->action.cursor & Q1_LEAP_SPENT) &&
+	     hit->takedamage && !G_SameSquad( ent, hit ) &&
 	     level.time > bs->bbInt[BB_Q1_ATTACK_READY] && VectorLength( velocity ) > a->impactSpeed ) {
+		bs->action.cursor |= Q1_LEAP_SPENT;
 		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + 500;
 		G_Damage( hit, ent, ent, velocity, tr.endpos, a->damage + (int)(a->bonus * Q1_Roll()), 0, MOD_GAUNTLET );
 	}
@@ -220,19 +232,36 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	}
 }
 
-// The high bit marks the second pass. Chain indices are bounded by
-// Q1_CHAIN_MAX (512). Old slots stored a refire boolean in the target byte.
-#define Q1_REFIRE_PASS 0x8000
-#define Q1_TARGET_BASE 2
-#if MAX_CLIENTS + Q1_TARGET_BASE > 256 || Q1_CHAIN_MAX >= Q1_REFIRE_PASS
-#error Q1 action cursor overflow
-#endif
-
-static void Q1_RestoreAttack( behaviorState_t *bs ) {
+static void Q1_RestoreAttack( gentity_t *ent ) {
+	behaviorState_t *bs = ent->behaviorState;
 	wired_action_t *action = &bs->action;
-	if ( action->kind && action->target < Q1_TARGET_BASE ) {
-		if ( action->target == 1 ) action->cursor |= Q1_REFIRE_PASS;
-		action->target = bs->enemy + Q1_TARGET_BASE;
+	if ( !action->kind ) return;
+	int version = action->kind & ~WIRED_ACTION_ID_MASK;
+	action->kind &= WIRED_ACTION_ID_MASK;
+	if ( !version ) {
+		// Before target binding, byte two held the Nightmare refire latch.
+		if ( action->target < Q1_TARGET_BASE ) {
+			if ( action->target == 1 ) action->cursor |= Q1_REFIRE_PASS;
+			action->target = bs->enemy + Q1_TARGET_BASE;
+		}
+		// Old leaps drop vertically after their first collision.
+		if ( action->kind == Q1_LEAP && ent->s.pos.trType == TR_GRAVITY ) {
+			action->cursor |= Q1_LEAP_LAUNCHED;
+			if ( !ent->s.pos.trDelta[0] && !ent->s.pos.trDelta[1] )
+				action->cursor |= Q1_LEAP_SPENT;
+		}
+	}
+	// Discard unknown or mismatched actions without replaying their effects.
+	// An airborne actor still has its saved trajectory to finish falling.
+	const qboolean airborne = ent->s.pos.trType == TR_GRAVITY;
+	const qboolean launched = (action->cursor & Q1_LEAP_LAUNCHED) != 0;
+	if ( (version && version != WIRED_ACTION_VERSION) || !action->kind ||
+	     action->kind >= Q1_ATTACK_COUNT || !monsterCharacters[ent->s.number] ||
+	     (action->cursor & Q1_FRAME_MASK) > Q1_Combat( ent )->attacks[action->kind - 1].count ||
+	     launched != airborne || (launched && action->kind != Q1_LEAP) ||
+	     (!launched && (action->cursor & Q1_LEAP_SPENT)) ) {
+		*action = (wired_action_t){0};
+		ent->s.time2 = ent->s.constantLight = 0;
 	}
 }
 
@@ -260,7 +289,7 @@ static wired_action_result_t Q1_AdvanceAttack( gentity_t *ent, gentity_t *enemy 
 	wired_action_t *action = &bs->action;
 	const q1Combat_t *combat = Q1_Combat( ent );
 	const q1AttackDef_t *a = &combat->attacks[action->kind - 1];
-	int frame = action->cursor & ~Q1_REFIRE_PASS;
+	int frame = action->cursor & Q1_FRAME_MASK;
 	if ( frame >= a->count )
 		return ent->s.pos.trType == TR_GRAVITY ? ACTION_RUNNING : ACTION_SUCCEEDED;
 	// Consume before dispatch. Damage may synchronously run death scripts.
@@ -302,6 +331,7 @@ static wired_action_result_t Q1_AdvanceAttack( gentity_t *ent, gentity_t *enemy 
 		}
 		break;
 	case Q1_LAUNCH:
+		if ( action->cursor & Q1_LEAP_LAUNCHED ) break;
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
 		Q1_Launch( ent, a );
 		break;

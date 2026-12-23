@@ -163,11 +163,13 @@ int Behavior_SaveSlot( gentity_t *ent, void *out, size_t slotBytes )
 	if ( !ent || !ent->behaviorState || slotBytes != sizeof( behaviorState_t ) ) {
 		return 0;   // no slot to save (or a size-mismatch guard)
 	}
-	memcpy( out, ent->behaviorState, sizeof( behaviorState_t ) );
+	behaviorState_t saved = *ent->behaviorState;
+	if ( saved.action.kind ) saved.action.kind |= WIRED_ACTION_VERSION;
+	memcpy( out, &saved, sizeof(saved) );
 	return 1;
 }
 
-static void Q1_RestoreAttack( behaviorState_t *bs );
+static void Q1_RestoreAttack( gentity_t *ent );
 
 int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 {
@@ -181,7 +183,6 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 		return 0;   // pool exhausted
 	}
 	memcpy( bs, in, sizeof( behaviorState_t ) );
-	Q1_RestoreAttack( bs );
 	bs->active = qtrue;
 	bs->luaDecide = qfalse;
 	if ( ent->aiThink && ent->s.modelindex2 > 0 && ent->s.modelindex2 < MAX_MODELS ) {
@@ -195,6 +196,7 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 			}
 		}
 	}
+	Q1_RestoreAttack( ent );
 	return 1;
 }
 
@@ -1246,12 +1248,22 @@ void G_RunBehavior( gentity_t *ent )
 	}
 
 	qboolean decided = qfalse;
-	const qboolean walker = ( ent->flags & FL_Q1MONSTER ) && !( ent->flags & FL_Q1_FIXED ) &&
-	                         !bs->scripted && ent->navMovement == NAVMOVE_GROUND;
+	const qboolean ground = ( ent->flags & FL_Q1MONSTER ) && !( ent->flags & FL_Q1_FIXED ) &&
+	                         ent->navMovement == NAVMOVE_GROUND;
+	const qboolean walker = ground && !bs->scripted;
 	Q1_ValidateAttack( ent, walker );
 	if ( ent->health <= 0 && (ent->flags & FL_Q1MONSTER) ) {
 		G_RunThink( ent );
 		return;
+	}
+	// Flight owns movement through landing, even after script takeover or
+	// loss of the target. Cancel damage immediately, defer the next move.
+	if ( ground && ent->s.pos.trType == TR_GRAVITY ) {
+		Q1_FlyLeap( ent );
+		if ( !bs->action.kind ) {
+			G_RunThink( ent );
+			return;
+		}
 	}
 	if ( walker && ( ent->navFollower || bs->action.kind ) ) Q1_PlayStep( ent );
 
@@ -1269,13 +1281,6 @@ void G_RunBehavior( gentity_t *ent )
 			if ( ent->navFollower ) Behavior_StopNav( ent );
 			Behavior_Transition( ent, bs, BSTATE_IDLE, "target no longer hostile" );
 			bs->nextThink = level.time;
-		}
-		if ( walker && ent->s.pos.trType == TR_GRAVITY ) {
-			Q1_FlyLeap( ent );
-			if ( !bs->action.kind ) {
-				G_RunThink( ent );
-				return;
-			}
 		}
 		if ( level.time >= bs->nextThink ) {
 			if ( q1 ) {

@@ -12,6 +12,10 @@ typedef struct {
 	unsigned short cursor;
 } wired_action_t;
 
+// Wire format in the existing four-byte behavior slot. Version zero is
+// the original untagged Q1 chain. Keep zeroed idle slots byte-identical.
+enum { WIRED_ACTION_VERSION = 0x10, WIRED_ACTION_ID_MASK = 0x0f };
+
 typedef enum {
 	ACTION_RUNNING,
 	ACTION_SUCCEEDED,
