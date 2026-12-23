@@ -201,7 +201,7 @@ fi
 #   1. WASM modules (gamesv.wasm, gamecl.wasm) from <build>/<config>/base/vm/
 #      → engine searches fs_homepath/base/vm/ before the read-only install root
 #   2. Mod pack (pax21.sw3z) from <build>/base/  — this is what ships
-#      modfiles/default.cfg and other q3now overrides; without it the engine
+#      apps/q3now/content/default.cfg and other q3now overrides; without it the engine
 #      hard-fails with "Couldn't load default.cfg". The user's install/content
 #      root is never mutated by the smoke.
 RESULT_ROOT="${WASM_SMOKE_OUTPUT_DIR:-${PROJECT_DIR}/build/test-results/wasm-smoke}"
@@ -258,7 +258,7 @@ else
     echo "     ${PROJECT_DIR}/build/base/pax21.{sw3z,pk3}"
     echo "     Build it first:  make create-packs"
     echo "     Without it, the engine fails at startup with"
-    echo "     'Couldn't load default.cfg' — modfiles/default.cfg ships"
+    echo "     'Couldn't load default.cfg' — apps/q3now/content/default.cfg ships"
     echo "     in pax21.sw3z."
     exit 1
 fi

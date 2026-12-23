@@ -665,7 +665,7 @@ extern	ggametype_t	bg_gametypelist[];
  * Item registry. Engine snapshot code, MCP diagnostics, and HUD compat
  * need to read entries from bg_itemlist, so the type and registry both
  * live here. The data itself (the bg_itemlist[] array body) is defined
- * once in code/game/bg_misc.c — that file is game-side. */
+ * once in apps/q3now/src/game/bg_misc.c — that file is game-side. */
 
 // gitem_t->type
 typedef enum {

@@ -48,7 +48,7 @@
 # --flag-inventory reuses this script's pack discovery + scratch-home setup to
 # answer a DIFFERENT question: which team-game flag entities does a given map
 # actually spawn? It exists because that question kept getting answered by hand,
-# and because `modfiles/maps/*.ent` is a REPO-LOCAL OVERRIDE set (one file,
+# and because `apps/q3now/content/maps/*.ent` is a REPO-LOCAL OVERRIDE set (one file,
 # arena1) — not the shipped map list. The BSPs live in pax01.sw3z, so grepping
 # the repo systematically under-reports and had already produced one wrong
 # conclusion ("arena1 is the only shipped map, so CTF cannot work").

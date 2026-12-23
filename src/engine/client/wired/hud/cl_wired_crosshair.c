@@ -39,17 +39,17 @@ LOG_DECLARE_CHANNEL( ch_client, "client" );
  * protocol.h, so WP_* could be pulled in, but is mirrored here too to keep
  * the whole q3 table in one place and the script-facing contract stable. */
 
-/* weaponstate_t — mirrors code/game/bg_public.h:148 (WEAPON_*) */
+/* weaponstate_t — mirrors apps/q3now/src/game/bg_public.h:148 (WEAPON_*) */
 #define Q3_WPSTAT_READY    0
 #define Q3_WPSTAT_RAISING  1
 #define Q3_WPSTAT_DROPPING 2
 #define Q3_WPSTAT_FIRING   3
-/* armor_t — mirrors code/game/bg_public.h:307 (ARM_*) */
+/* armor_t — mirrors apps/q3now/src/game/bg_public.h:307 (ARM_*) */
 #define Q3_ARM_NONE        0
 #define Q3_ARM_JACKET      1
 #define Q3_ARM_COMBAT      2
 #define Q3_ARM_HEAVY       3
-/* reference player run speed — mirrors code/game/bg_public.h:38
+/* reference player run speed — mirrors apps/q3now/src/game/bg_public.h:38
  * (DEFAULT_MOVESPEED_PLAYER) */
 #define Q3_RUN_SPEED       320
 /* weapon_t — mirrors src/engine/qcommon/wired/protocol.h:522 (WP_*) */

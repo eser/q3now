@@ -2604,7 +2604,7 @@ void SV_BotVerifyCharacter_f( void ) {
 	if ( mismatchCount == 0 ) {
 		Com_Log( SEV_INFO, LOG_CH(ch_server), "All comparable values match.\n\n" );
 	} else {
-		COM_WARN( LOG_CH(ch_server), "Fix %d mismatch(es) in modfiles/characters/%s/main.lua\n\n",
+		COM_WARN( LOG_CH(ch_server), "Fix %d mismatch(es) in apps/q3now/content/characters/%s/main.lua\n\n",
 		          mismatchCount, charName );
 	}
 }

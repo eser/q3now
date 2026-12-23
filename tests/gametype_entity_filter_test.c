@@ -4,7 +4,7 @@
 /*
  * Entity "gametype" key filtering — the rule that decides whether a map entity
  * tagged for specific gametypes survives G_SpawnGEntityFromSpawnVars
- * (code/game/entities/g_spawn.c).
+ * (apps/q3now/src/game/entities/g_spawn.c).
  *
  * WHY THIS EXISTS. The filter used to be a bare substring search for the
  * gametype's shortname:

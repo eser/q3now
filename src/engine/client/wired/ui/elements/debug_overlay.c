@@ -9,7 +9,7 @@
  * SCR_DrawScreenField (cl_scrn.c) now live here as unified-registry
  * custom-draw handlers, dispatched by the compositor's
  * WUI_LAYER_DEBUG_OVERLAY walk via the declarative panels
- * modfiles/ui/debug_graph.wui + modfiles/ui/debug_netstats.wui.
+ * resources/ui/debug_graph.wui + resources/ui/debug_netstats.wui.
  *
  *   custom:debug_demo_recording  — stateless (live clc demo state)
  *   custom:debug_voip_meter      — stateless (live VoIP state; #ifdef USE_VOIP)

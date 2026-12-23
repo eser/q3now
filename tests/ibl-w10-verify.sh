@@ -6,7 +6,7 @@
 # lightmap already provides baked diffuse ambient, so the diffuse-IBL half was
 # double-counting it. This verifies the result at runtime with a deterministic
 # pinned r_pbr 0-vs-1 A/B on a worldspawn floor REMAPPED to a pbrMap material
-# (textures/pbr_test/pbr_test — committed in modfiles/scripts/q3now.shader),
+# (textures/pbr_test/pbr_test — committed in apps/q3now/content/scripts/q3now.shader),
 # which routes the surface through the USE_IBL gen base-pass pipeline.
 #
 # This is the BASE-pass (worldspawn) IBL, distinct from the older

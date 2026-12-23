@@ -22,7 +22,7 @@ profile can cross the native/WASM seam once at registration time.
 #define WIRED_FX_MAX_FRAME_RENDER_PARMS 16u
 #define WIRED_FX_NO_ACTION UINT32_MAX
 
-/* Stable authored profile handles. Append only; recipes live in modfiles. */
+/* Stable authored profile handles. Append only; recipes live in apps/q3now/content. */
 #define WIRED_FX_PROFILE_ROCKET_EXPLOSION 1u
 #define WIRED_FX_PROFILE_ROCKET_DETONATION 2u
 #define WIRED_FX_PROFILE_ROCKET_UNDERWATER 3u

@@ -28,7 +28,7 @@
 #   - wired/core/logging/log_sink_console.c → CL_ConsolePrint
 #   - wired/core/scripting/*          → Lua (USE_LUA path)
 #   - wired/net/*                     → networking (picoquic + mpack + WN)
-#   - code/game/bg_*.c                → game-side; uses VM trap_*
+#   - apps/q3now/src/game/bg_*.c                → game-side; uses VM trap_*
 #   - nav/*                           → Recast navmesh
 
 set(QCOMMON_TOOL_SRCS

@@ -58,7 +58,7 @@ func ResolvePaths() (*Paths, error) {
 
 // BaseQ3Dir returns the path to <home>/base/  (e.g. ~/wired/q3now-preview/base/).
 // The directory name must match the engine BASEGAME ("base" in
-// code/qcommon/q_shared.h) so paks the launcher writes are the ones the engine
+// src/engine/qcommon/q_shared.h) so paks the launcher writes are the ones the engine
 // scans; otherwise imported/embedded paks land where the engine never looks.
 func (p *Paths) BaseQ3Dir() string {
 	return filepath.Join(p.HomeDir, "base")

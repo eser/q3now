@@ -1569,7 +1569,7 @@ void CG_Init( int serverMessageNum, int serverCommandSequence, int clientNum )
 #if FEAT_WIRED_UI
 	/* Register the cgame's "main_scene" viewport
 	 * provider with the WiredUI compositor. The .wui WUI_LAYER_WORLD_
-	 * VIEWPORT panel (modfiles/ui/world_main.wui) carries a `type
+	 * VIEWPORT panel (apps/q3now/content/ui/world_main.wui) carries a `type
 	 * viewport id "main_scene"` itemDef; the compositor's walk dispatches
 	 * for that itemDef.
 	 *

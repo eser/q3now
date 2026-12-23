@@ -71,7 +71,7 @@ static fontFamily_t wui_fontFamilies[] = {
 	// tools/msdf/build_wui_icons.py via `make wui-icons-atlas`; the
 	// engine consumes it through the same MSDF pipeline as the text
 	// fonts above. The "wui_icons" family is exposed to .wui authors via
-	// the `font_icon` token (modfiles/ui/_tokens.wui) so modders can
+	// the `font_icon` token (resources/ui/_tokens.wui) so modders can
 	// swap the slot in a mod's own _tokens.wui without touching engine
 	// code.
 	{

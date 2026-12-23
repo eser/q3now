@@ -14,7 +14,7 @@ var embeddedBaseQ3 embed.FS
 
 // extractEmbeddedAssets writes embedded sw3z archives to the game's base/
 // directory. The directory name must match the engine BASEGAME ("base" in
-// code/qcommon/q_shared.h) so the engine actually scans the extracted paks.
+// src/engine/qcommon/q_shared.h) so the engine actually scans the extracted paks.
 // On macOS, data goes to Contents/Resources/base/ (Apple bundle convention:
 // code in MacOS/, data in Resources/ — required for codesign). On Linux, data
 // goes alongside the binary. Skips files that are already present with the same

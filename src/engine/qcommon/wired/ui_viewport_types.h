@@ -5,7 +5,7 @@
 //
 // The engine-side WiredUI viewport-provider registry (src/engine/client/wired/ui/
 // cl_wired_viewport.{c,h}) and the cgame VM's CG_REGISTER_VIEWPORT_PROVIDER
-// syscall (code/cgame/cg_public.h slot 222) both deref the same struct
+// syscall (apps/q3now/src/cgame/cg_public.h slot 222) both deref the same struct
 // layout when register fires. To keep the engine clean of cgame headers
 // (AGENTS.md one-way dependency rule), the public type lives here in
 // qcommon/wired/ — both sides include this header, neither side learns

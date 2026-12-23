@@ -2223,7 +2223,7 @@ crowd)
 
 crowdpromo)
     # A crowd agent that comes near a player is promoted to a visual-only model entity
-    # (code/game/g_crowd.c). With the debug sprites off (cl_crowdDraw 0) and the view
+    # (apps/q3now/src/game/g_crowd.c). With the debug sprites off (cl_crowdDraw 0) and the view
     # model hidden (its material warm-up is a launch-to-launch image change of its own),
     # the only thing a crowd can put on screen is those models. With g_crowdPromoteAim the first
     # promoted entity is pinned 96 units in front of the player, so the best of two

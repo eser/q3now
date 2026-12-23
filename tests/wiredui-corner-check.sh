@@ -77,7 +77,7 @@ CORNER_MENU="${CORNER_MENU:-main}"
 # pushing a menu. wui_push is the WRONG door for attract panels: it makes the panel
 # the ACTIVE menu, which sets ui_menuUp, and attract content hides itself on that
 # state by design. Use attract_start so the scheduler owns panel visibility.
-# The playlist in modfiles/scripts/attract.lua rotates attract_brand and
+# The playlist in apps/q3now/content/scripts/attract.lua rotates attract_brand and
 # attract_arena. The demo overlay requires an attract-owned demo.
 CORNER_ATTRACT="${CORNER_ATTRACT:-}"
 

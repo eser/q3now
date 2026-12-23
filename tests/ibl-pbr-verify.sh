@@ -3,7 +3,7 @@
 #
 # The IBL ambient in light_frag's USE_PBR path only renders in the PMLIGHT/dlight
 # pass, so a dynamic light must hit the pbrMap weapon view-model. We override the
-# rocket launcher with a pbrMap (modfiles) and FIRE a rocket: the rocket's own
+# rocket launcher with a pbrMap (apps/q3now/content) and FIRE a rocket: the rocket's own
 # in-flight dlight (~200 intensity, sustained for the whole flight) lights the
 # held metallic weapon — a reliable IBL-trigger frame. We capture a burst during
 # the flight under r_pbr 0 then r_pbr 1 and region-diff the lower (weapon) band:
