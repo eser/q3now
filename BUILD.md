@@ -20,8 +20,8 @@ The native and WASM builds also require the following tools.
 * **CMake ≥ 3.25 and Ninja** — `make` is a thin wrapper around them, not a standalone build.
 * **wasi-sdk** for q3now. The client and server role archives contain
   `vm/gamecl.wasm` and `vm/gamesv.wasm`. See [WASM.md](WASM.md) for the
-  pinned version and install locations. Canvas Probe uses Lua and builds
-  its runtime with WASM disabled.
+  pinned version and install locations. The empty Wired shell builds
+  with WASM disabled.
 
 ### Root commands
 
@@ -33,10 +33,10 @@ The root forwards `make app-<id>-<action>` to
 `make -C distros/<id> <action>`. Command-line variables follow the action.
 
 ```sh
-make app-canvasprobe-package
+make app-q3now-package
 make distro-scratch-build
 make distro-q3now-launcher
-make distro-q3now-release DISTRO_APPS="q3now canvasprobe"
+make distro-q3now-release
 ```
 
 Root actions shared across components use the form `<verb>-<owner>[-<object>]`.
@@ -63,10 +63,8 @@ packages live under `build/apps/<id>/`. The system package lives at
 |---|---|
 | `make -C src/engine package` | Shared Wired system package |
 | `make -C apps/q3now package` | Shared, client and server packages with manifests |
-| `make -C apps/canvasprobe package` | Canvas Probe package with manifest |
 | `make -C distros/scratch release` | Empty Wired shell |
 | `make -C distros/q3now release` | Wired, q3now and its Wails launcher |
-| `make -C distros/canvasprobe release` | Wired and Canvas Probe, starting Canvas Probe |
 | `make -C distros/q3now launcher` | Wails developer install in `distros/q3now/launcher/build/bin/` |
 
 Each distribution Makefile declares its app list and startup app.
@@ -75,17 +73,18 @@ tree under `distros/<id>/build/content/`. The `build` target assembles
 a runnable tree under `build/release/` inside that distribution.
 The `release` target also writes a versioned archive to the distribution's
 `build/` directory. Linux uses tar.gz and Windows uses ZIP. macOS uses
-DMG for q3now and ZIP for the two shell distributions.
+DMG for q3now and ZIP for shell distributions.
 
-To package both apps, run
-`make -C distros/q3now release DISTRO_APPS="q3now canvasprobe"`.
-The launcher starts q3now. Use `app_open canvasprobe` in the engine command
-interface to open the second app. The game-v1 adapter requires the q3now
-distribution and its `base/` mount, which already includes shared resources.
-The shell distributions use `system/` and can select a bundled canvas app
-with `DISTRO_START=canvasprobe` or leave `DISTRO_START=` empty.
+To bundle several apps, pass a space-separated list of installed app IDs
+in `DISTRO_APPS`. For example, `make release-q3now DISTRO_APPS="q3now <id>"`
+adds a canvas app while retaining q3now as the startup app. Replace `<id>`
+with the directory name under `apps/`. The game-v1 adapter uses the q3now
+distribution's `base/` mount. Shell distributions mount `system/` and can
+start a bundled canvas app with `DISTRO_START=<id>` or open the empty
+shell with `DISTRO_START=`.
 
-Root aliases are `make release-scratch`, `make release-q3now` and `make release-canvasprobe`.
+Use `make release-scratch` for the empty shell or `make release-q3now`
+for the game and launcher.
 Use `DEV=0` (the default).
 The default channel is preview. Pass `CHANNEL=public` to omit the channel
 suffix and `VERSION=...` to pin the artifact version. No release target
@@ -108,20 +107,15 @@ if overriding `Q3DIR`. Relative overrides resolve from the repository root.
 Keep imported data in the user's profile. See [GAME-DATA.md](GAME-DATA.md).
 GitHub Actions invokes the q3now release target and uploads its archives.
 
-**Canvas Probe.** The release builds Wired in `distros/canvasprobe/build/runtime/`
-with its own product name and profile. It requires the native Wired
-toolchain, Go for SW3Z and the font tools. The release uses the
-`wired_runtime` target and ships the client with `system/pax01.sw3z`
-and `apps/canvasprobe/pax01.sw3z`. The startup entry point passes
-`+set cl_startApp canvasprobe`. Open the extracted app on macOS,
-`canvasprobe.cmd` on Windows or `./canvasprobe` on Linux. Linux requires the
+**Wired shell.** The scratch distribution builds the `wired_runtime`
+target in `distros/scratch/build/runtime/` with a separate profile. It
+requires the native toolchain, Go for SW3Z and the font tools. It ships
+the client with `system/pax01.sw3z`. Open the extracted app on macOS,
+`scratch.cmd` on Windows or `./scratch` on Linux. Linux requires the
 runtime shared libraries from the target distribution.
-For a macOS smoke test, pass the exact ZIP path to
-`bash tests/distro-release-smoke.sh <zip>`. It verifies the signature,
-starts Metal with an empty profile and checks that one Canvas Probe instance
-reaches the home screen. Pass the scratch ZIP to the same test to check
-that the shell starts with zero instances. Scratch uses a separate build
-in `distros/scratch/build/runtime/`. Canvas Probe has no automatic publication job.
+On macOS, run `bash tests/distro-release-smoke.sh <zip>` with the scratch
+archive. It verifies the signature, starts Metal with an empty profile
+and checks that the shell starts with zero instances.
 
 **Validation and cleanup.** After building the q3now VMs, run
 `make check-app-packages` to verify package isolation. Run

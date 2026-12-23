@@ -2,19 +2,18 @@
 
 [![build](../../workflows/build/badge.svg)](../../actions?query=workflow%3Abuild)
 
-Wired is an id Tech 3 engine that hosts q3now and Canvas Probe. The client
-is `wired` and the dedicated server is `wired-headless`. The shared core,
+q3now runs on Wired, a game engine forked from id Tech 3. The client is
+`wired` and the dedicated server is `wired-headless`. The shared core,
 client, server, bot library, native platform adapters and renderers live
-under `src/engine/`. The four main backends share `src/engine/render/` and
-its Render Abstraction Layer (RAL). They are Vulkan, Metal, OpenGL 4.6 Core
-and WebGPU. The browser adapter lives in `src/engine/web/`.
+under `src/engine/`. The [Render Abstraction Layer](#render-abstraction-layer-ral)
+connects the shared renderer to four graphics APIs. The browser adapter lives
+in `src/engine/web/`.
 q3now server and client modules live in `apps/q3now/src/gamesv/` and `apps/q3now/src/gamecl/`.
 
 | Component | Package command | Runtime content |
 |---|---|---|
 | Wired | `make -C src/engine package` | `src/engine/system/`, `assets/runtime/` and generated fonts |
 | q3now | `make -C apps/q3now package` | `apps/q3now/content/`, shared resources and role-specific VMs |
-| Canvas Probe | `make -C apps/canvasprobe package` | `apps/canvasprobe/content/` |
 
 Run [the font setup and verification](tools/msdf/README.md) before packaging.
 Use `make -C src/engine build` for the native binaries and `make check-app-packages`
@@ -40,7 +39,7 @@ for current C/C++ paths and the migration plan.
 | Window System    | Win32 + XLib             | SDL3                             |
 | Input System     | DirectInput + X11        | SDL3 Input                       |
 | Sound System     | DMA (DirectSound + OSS)  | miniaudio (WASAPI + PulseAudio)  |
-| Renderer         | OpenGL                   | Vulkan, Metal, OpenGL 4.6 Core, WebGPU |
+| Renderer         | OpenGL                   | [RAL](#render-abstraction-layer-ral) with four backends |
 
 ## Gameplay Features
 
@@ -83,16 +82,46 @@ for current C/C++ paths and the migration plan.
 - **Lens flares** — Lens flares on missiles and light areas
 - **Detailed scoreboards** — Keeps the weapon-specific stats
 
-## Canvas Probe on Wired
+## Running multiple apps
 
-Use make run-canvasprobe to test the standalone canvas runtime.
+A Wired **distribution** bundles the engine with zero or more **apps**.
+Each launch creates an **instance** with its own numeric ID. One distribution
+can run different apps side by side or open multiple instances of one app.
+
+After [building Wired](BUILD.md), use `make run-shell` to start with no
+active app. Use `make run-q3now` to start q3now directly. When launching
+the Wired binary, `+set cl_startApp <id>` selects an installed app at startup.
+
+To build a local distribution with q3now and a second canvas app, replace
+`<id>` with the app ID from its `apps/<id>/app.json` file.
+
+```sh
+make distro-q3now-build DISTRO_APPS="q3now <id>"
+```
+
+Open the launcher in `distros/q3now/build/release/` and start q3now.
+Press `~` to open the [Lua console](docs/decisions/002-wired-lua-console.md).
+Enter each command separately, using the second app's ID in `app_open`.
+
+```lua
+app_list()
+app_open("<id>")
+app_list()
+```
+
+The first call lists installed apps, including those with no running
+instances. The second listing shows the new instance under its app.
+If its numeric ID is `2`, use `app_focus(2)` to send it keyboard input,
+`wired.instances[2]` to access its Lua exports and `app_close(2)` to
+close just that instance. Use `app_focus("shell")` to return to Wired.
+
+See [application lifecycle and focus](docs/decisions/001-wired-applications.md)
+for how Wired manages running instances.
 
 ## Engine Features
 
 Built on [Quake3e](https://github.com/ec-/Quake3e), with significant additions:
 
-- optimized OpenGL renderer
-- optimized Vulkan renderer
 - relative (raw-delta) mouse input via SDL3, enabled with **\in_mouse 1**
   (0 disables mouse input)
 - unlagged mouse events processing, can be reverted by setting **\in_lagged 1**
@@ -114,64 +143,55 @@ Built on [Quake3e](https://github.com/ec-/Quake3e), with significant additions:
 - SDL version printed at engine startup for diagnostics
 - tons of bug fixes and other improvements
 
-## Wired UI Menu Format (.wmenu/.whud)
+## Wired UI
 
-q3now uses a normalized menu format (`.wmenu` for menus, `.whud` for HUD definitions) alongside legacy Q3 `.menu`/`.hud` files.
+Wired draws the [shell](assets/runtime/ui/shell.wui) and
+[console](assets/runtime/ui/console_panel.wui) even when no app is running.
+Each [app instance](docs/decisions/001-wired-applications.md) keeps its own
+navigation stack, focus, cursor and dialogs. The compositor places app
+surfaces in the window and draws system overlays above them. Two instances can show different screens while
+sharing font atlases and menu definitions.
 
-### Key differences from legacy .menu
-- **Coordinates**: 0.0-1.0 normalized (not 640x480 pixels)
-- **Font sizes**: Point-based (e.g., `font "oxanium" 12`) instead of textscale fractions
-- **Anchor system**: `anchor TOP_LEFT` through `BOTTOM_RIGHT` for responsive positioning
-- **Text offset**: `textoffset 0.01 0.005` (normalized) replaces textalignx/textaligny
-- **Hover states**: Per-item `mouseEnter`/`mouseExit` for visual feedback
-- **Macros**: `#include "ui/wmenumacros.h"` provides `WBUTTON`, `WLABEL`, `WYESNO`, `WSLIDER`, `WMULTI`, `WBIND`, `WEDITFIELD`, `WSUBWINDOW`, `WSECTION_HEADER`, `WFULLSCREEN_BACKGROUND`
+In q3now, the [Lua menu manifest](apps/q3now/content/scripts/menus.lua)
+loads `.wui` files. The [main menu](apps/q3now/content/ui/main.wui) arranges
+reusable widgets in a column. The [in-game HUD](apps/q3now/content/ui/classic.wui)
+uses the same layout system for gameplay information.
 
-### Legacy compatibility
-Legacy `.menu`/`.hud` files are automatically converted at load time through a shim (coordinates divided by 640/480, textscale multiplied by 48). Third-party and Team Arena menu files continue to work without modification.
+- **Layout.** Size elements relative to a parent or viewport, use pixels for
+  fine details and change the arrangement at responsive breakpoints.
+- **Appearance.** [Design tokens](assets/runtime/ui/_tokens.wui) give colors,
+  fonts and spacing shared names. Themes can override individual values.
+- **Behavior.** Lua bindings supply data and actions. Conditions select which
+  elements appear, and repeating items turn a collection into a list.
 
-## Vulkan renderer
+See the [layout reference](docs/wired/ui/wired-layout.md) for worked examples
+and the [design system](docs/wired/ui/wired-ui-v2.md) for themes and animation.
 
-Based on
-[Quake-III-Arena-Kenny-Edition](https://github.com/kennyalive/Quake-III-Arena-Kenny-Edition)
-with many additions:
+## Render Abstraction Layer (RAL)
 
-- high-quality per-pixel dynamic lighting
-- very fast flares (**\r_flares 1**)
-- anisotropic filtering (**\r_ext_texture_filter_anisotropic**)
-- greatly reduced API overhead (call/dispatch ratio)
-- flexible vertex buffer memory management to allow loading huge maps
-- multiple command buffers to reduce processing bottlenecks
-- [reversed depth buffer](https://developer.nvidia.com/content/depth-precision-visualized)
-  to eliminate z-fighting on big maps
-- merged lightmaps (atlases)
-- multitexturing optimizations
-- static world surfaces cached in VBO (**\r_vbo 1**)
-- useful debug markers for tools like [RenderDoc](https://renderdoc.org/)
-- fixed framebuffer corruption on some Intel iGPUs
-- offscreen rendering, enabled with **\r_fbo 1**, all following requires it
-  enabled:
-- `screenMap` texture rendering - to create realistic environment reflections
-- multisample anti-aliasing (**\r_ext_multisample**)
-- supersample anti-aliasing (**\r_ext_supersample**)
-- per-window gamma-correction which is important for screen-capture tools like
-  OBS
-- you can minimize game window any time during **\video**|**\video-pipe**
-  recording
-- high dynamic range render targets (**\r_hdr 1**) to avoid color banding
-- bloom post-processing effect
-- arbitrary resolution rendering
-- greyscale mode
+Quake III Arena's renderer sent drawing commands directly to OpenGL.
+Wired separates scene preparation from the graphics API. A map, model or
+HUD can use the same rendering code across Vulkan, Metal, OpenGL 4.6 Core
+and WebGPU.
 
-In general, not counting offscreen rendering features you might expect from 10%
-to 200%+ FPS increase comparing to KE's original version
+1. The [shared frontend](src/engine/render/frontend/) prepares scene data.
+   It handles tasks such as decoding images, preparing model geometry and
+   determining how lighting applies to world surfaces.
+2. The [RAL core](src/engine/render/ral/core/ral.h) defines buffers, textures,
+   pipelines and commands. Passes that use the [frame graph](src/engine/render/ral/core/frame_graph/)
+   declare which resources they read and write so the graph can order the work.
+3. The [backend](src/engine/render/ral/backends/) translates that work into
+   native GPU commands and presents the frame. Device capabilities determine
+   which features and formats are available.
 
-Highly recommended to use on modern systems
+For example, when q3now loads a Quake 1 map, all four backends use the
+[same code](src/engine/render/frontend/r_q1_texture.c) to expand embedded
+textures. Fixing a palette error there corrects the map across graphics APIs.
+Each backend still controls how it uploads those pixels to the GPU.
 
-## OpenGL 4.6 Core
-
-Select `+set cl_renderer opengl` on systems with an OpenGL 4.6 Core
-driver. The RAL module requests a forward-compatible core context through
-SDL3. Use Metal or Vulkan on macOS. The browser client uses WebGPU.
+Select a native backend with `+set cl_renderer <name>`, for example
+`+set cl_renderer metal` or `+set cl_renderer vulkan` on macOS.
+The browser client uses WebGPU.
 
 ## Build & Release
 
@@ -198,7 +218,6 @@ git submodule update --init --recursive
 | `make check`               | Verify VM modules, dylibs, q3now pack, codesign, JIT entitlement |
 | `make -C distros/scratch release` | Package Wired with no applications |
 | `make -C distros/q3now release` | Build q3now with its [Wails launcher](distros/q3now/launcher/), check, sign and package (root alias `make release-q3now`) |
-| `make -C distros/canvasprobe release` | Build a standalone Canvas Probe distribution with Wired |
 | `make bundle-q3now-dmg`          | Package signed `q3now-<version>-<arch>.dmg` (macOS)            |
 | `make bundle-q3now-tar`          | Package `q3now-<version>-<arch>.tar.gz` (Linux)                |
 | `make bundle-q3now-docker`       | Build Docker image for headless server                         |
@@ -294,7 +313,7 @@ q3now contains code from;
 - OSP2-BE
 - Quake 3 Arena
 - Quake 3 Team Arena
-- Quake-III-Arena-Kenny-Edition
+- [Quake-III-Arena-Kenny-Edition](https://github.com/kennyalive/Quake-III-Arena-Kenny-Edition)
 - Quake3e
 - RTCW MP
 - RTCW SP
