@@ -69,6 +69,7 @@ qboolean CG_LoadCharacter( clientInfo_t *ci, const char *charName ) {
 #if FEAT_IQM
 	ci->bodyModel = ci->bodyShader = ci->bodySkin = 0;
 	ci->iqmSegmented = qfalse;
+	ci->iqmFootRig = qfalse;
 	ci->iqmPaintable = qfalse;
 	ci->iqmModel = qfalse;
 	// A sole <character>_natural part opts into the segmented IQM contract.
@@ -92,6 +93,8 @@ qboolean CG_LoadCharacter( clientInfo_t *ci, const char *charName ) {
 					&& ci->animations[LEGS_IDLE].numFrames && ci->animations[LEGS_RUN].numFrames ) {
 				ci->iqmModel = qtrue;
 				ci->iqmSegmented = qtrue;
+				orientation_t root;
+				ci->iqmFootRig = trap_R_LerpTag( &root, ci->bodyModel, 0, 0, 0, "ik_root" ) != 0;
 				ci->legsModel = ci->torsoModel = ci->headModel = ci->bodyModel;
 				mf.partCount = 0;
 			} else {

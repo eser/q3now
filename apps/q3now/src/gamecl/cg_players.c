@@ -714,6 +714,7 @@ static void CG_CopyClientInfoModel( clientInfo_t *from, clientInfo_t *to ) {
 	to->bodyShader = from->bodyShader;
 	to->iqmModel = from->iqmModel;
 	to->iqmSegmented = from->iqmSegmented;
+	to->iqmFootRig = from->iqmFootRig;
 	to->iqmPaintable = from->iqmPaintable;
 #endif
 	to->modelIcon = from->modelIcon;
@@ -2643,7 +2644,7 @@ build that used to live inline in CG_Player; the player passes values that repro
 the original behavior exactly.
 ===============
 */
-void CG_CharacterMesh( centity_t *cent, refEntity_t *body, qhandle_t hModel,
+void CG_CharacterMesh( centity_t *cent, refEntity_t *body, const vec3_t origin, qhandle_t hModel,
 	qhandle_t customShader, qhandle_t customSkin, qhandle_t characterSkin, int frame, int oldframe,
 	float backlerp, vec3_t axis[3], int renderfx, int alpha, int team,
 	refEntityMotionRole_t temporalRole ) {
@@ -2655,7 +2656,7 @@ void CG_CharacterMesh( centity_t *cent, refEntity_t *body, qhandle_t hModel,
 	if ( customShader ) body->customShader = customShader;
 	else if ( customSkin ) body->customSkin = customSkin;
 
-	VectorCopy( cent->lerpOrigin, body->origin );
+	VectorCopy( origin, body->origin );
 	VectorCopy( cent->lerpOrigin, body->lightingOrigin );
 	body->renderfx = renderfx;
 	VectorCopy( body->origin, body->oldorigin );
@@ -2833,7 +2834,7 @@ void CG_Player( centity_t *cent ) {
 		// build + add the single-mesh body via the shared core (legs animation frames
 		// drive the single mesh; bodyShader wins over bodySkin, so pass bodySkin only
 		// when bodyShader is unset to preserve the original else-if priority)
-		CG_CharacterMesh( cent, &body, ci->bodyModel,
+		CG_CharacterMesh( cent, &body, cent->lerpOrigin, ci->bodyModel,
 			ci->bodyShader, ci->bodyShader ? 0 : ci->bodySkin,
 			ci->iqmSegmented ? ci->skinHandle : 0,
 			legs.frame, legs.oldframe, legs.backlerp, legs.axis,

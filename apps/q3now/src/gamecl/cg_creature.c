@@ -183,7 +183,10 @@ void CG_Creature( centity_t *cent ) {
 	// full-body orientation from the entity's lerped angles
 	AnglesToAxis( cent->lerpAngles, axis );
 
-	CG_CharacterMesh( cent, &body, ci->bodyModel,
+	vec3_t origin;
+	VectorCopy( cent->lerpOrigin, origin );
+	if ( ci->iqmFootRig ) wired_clip_root( ci->bodyModel, oldframe, frame, backlerp, axis, origin );
+	CG_CharacterMesh( cent, &body, origin, ci->bodyModel,
 		ci->bodyShader, ci->bodyShader ? 0 : ci->bodySkin,
 		ci->iqmSegmented ? ci->skinHandle : 0,
 		frame, oldframe, backlerp, axis,

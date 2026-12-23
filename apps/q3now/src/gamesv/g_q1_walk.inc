@@ -3,7 +3,7 @@
 
 // Autonomous Q1 walkers. Character binding rebuilds this derived gait
 // data on load, so it stays outside the serialized behavior slot.
-#define Q1_STEP_HEIGHT 18.0f
+#define Q1_STEP_HEIGHT WIRED_MONSTER_STEP_HEIGHT
 #define Q1_CHAIN_MAX 512 // characters/_archetypes/_base/schema.lua
 
 typedef struct {

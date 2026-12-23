@@ -195,6 +195,14 @@ typedef struct {
 	wired_body_clip_t clips[WIRED_MAX_CLIP_BINDINGS];
 	animation_t reload;
 } wired_body_anims_t;
+
+typedef struct {
+	qhandle_t model;
+	int time, lastMove;
+	vec3_t root, plant[2];
+	float travel;
+	int planted;
+} wired_feet_t;
 #endif
 
 // centity_t have a direct corespondence with gentity_t in the game, but
@@ -223,6 +231,9 @@ typedef struct centity_s {
 	int snapShotTime; // last time this entity was found in a snapshot
 
 	playerEntity_t pe;
+#if FEAT_IQM
+	wired_feet_t feet;
+#endif
 
 	int	   errorTime; // decay the error from this time
 	vec3_t errorOrigin;
@@ -457,6 +468,7 @@ typedef struct {
 
 #if FEAT_IQM
 	qboolean  iqmPaintable;
+	qboolean  iqmFootRig; // separate thigh, shin and boot surfaces
 	qboolean  iqmSegmented; // separate lower, upper and head meshes in one rig
 	qboolean  iqmModel;	  // true if using body.iqm single-mesh
 	qhandle_t bodyModel;  // body.iqm model handle
@@ -1680,6 +1692,8 @@ void CG_AddRefEntityWithPowerups( centity_t *cent, refEntity_t *ent, entityState
 								  int team, cgTemporalRole_t baseRole );
 void CG_NewClientInfo( int clientNum );
 #if FEAT_IQM
+void wired_clip_root( qhandle_t model, int oldFrame, int frame, float backlerp,
+		vec3_t axis[3], vec3_t origin );
 qboolean wired_iqm_parts( centity_t *cent, clientInfo_t *ci, refEntity_t *legs, refEntity_t *torso,
 		refEntity_t *head, int renderfx, int alpha, qboolean creature );
 qboolean wired_creature_layers( centity_t *cent, const clientInfo_t *ci, const wired_body_anims_t *anims,
@@ -1690,7 +1704,7 @@ qboolean wired_creature_layers( centity_t *cent, const clientInfo_t *ci, const w
 // in as parameters — no clientInfo lookup — so both the player body path and the
 // creature body path share this exact geometry. alpha is written to shaderRGBA[3] only
 // when renderfx carries RF_FORCE_ENT_ALPHA.
-void CG_CharacterMesh( centity_t *cent, refEntity_t *body, qhandle_t hModel, qhandle_t customShader,
+void CG_CharacterMesh( centity_t *cent, refEntity_t *body, const vec3_t origin, qhandle_t hModel, qhandle_t customShader,
 					   qhandle_t customSkin, qhandle_t characterSkin, int frame, int oldframe, float backlerp, vec3_t axis[3], int renderfx,
 					   int alpha, int team, refEntityMotionRole_t temporalRole );
 #endif

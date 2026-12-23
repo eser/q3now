@@ -20,6 +20,8 @@ static void wired_iqm_attach( refEntity_t *child, refEntity_t *parent,
 	}
 }
 
+#include "cg_foot_ik.inc"
+
 qboolean wired_iqm_parts( centity_t *cent, clientInfo_t *ci,
 		refEntity_t *legs, refEntity_t *torso, refEntity_t *head, int renderfx, int alpha, qboolean creature ) {
 	orientation_t waist, upperBase, neck;
@@ -33,6 +35,13 @@ qboolean wired_iqm_parts( centity_t *cent, clientInfo_t *ci,
 				1.0f - torso->backlerp, "tag_head" ) ) return qfalse;
 
 	VectorCopy( cent->lerpOrigin, legs->origin );
+	refEntity_t limbs[6];
+	if ( ci->iqmFootRig ) {
+		if ( creature ) wired_clip_root( ci->bodyModel, legs->oldframe, legs->frame, legs->backlerp,
+		                                legs->axis, legs->origin );
+		for ( int i = 0; i < 6; ++i ) limbs[i] = *legs;
+		if ( creature ) wired_place_feet( cent, ci, legs, limbs );
+	}
 	wired_iqm_attach( torso, legs, &waist, &upperBase );
 	head->frame = torso->frame;
 	head->oldframe = torso->oldframe;
@@ -51,12 +60,12 @@ qboolean wired_iqm_parts( centity_t *cent, clientInfo_t *ci,
 	}
 
 	// Export order in tools/visor_iqm.py: l_legs, u_torso, h_head.
-	refEntity_t *parts[] = { legs, torso, head };
+	refEntity_t *parts[] = { legs, torso, head, limbs, limbs+1, limbs+2, limbs+3, limbs+4, limbs+5 };
 	const refEntityMotionRole_t creatureRoles[] = { REF_ENTITY_MOTION_ROLE_CREATURE_LEGS,
 		REF_ENTITY_MOTION_ROLE_CREATURE_TORSO, REF_ENTITY_MOTION_ROLE_CREATURE_HEAD };
 	const refEntityMotionRole_t roles[] = { REF_ENTITY_MOTION_ROLE_PLAYER_LEGS,
 		REF_ENTITY_MOTION_ROLE_PLAYER_TORSO, REF_ENTITY_MOTION_ROLE_PLAYER_HEAD };
-	for ( int i = 0; i < 3; ++i ) {
+	for ( int i = 0; i < (ci->iqmFootRig ? 9 : 3); ++i ) {
 		refEntity_t *part = parts[i];
 		part->hModel = ci->bodyModel;
 		part->renderfx = renderfx | WIRED_RF_IQM_SURFACE;
@@ -69,7 +78,9 @@ qboolean wired_iqm_parts( centity_t *cent, clientInfo_t *ci,
 #if FEAT_THIRD_PERSON && FEAT_FORCE_ENTITY_VERTEX_ALPHA
 		if ( renderfx & RF_FORCE_ENT_ALPHA ) part->shaderRGBA[3] = (byte)alpha;
 #endif
-		CG_AddRefEntityWithPowerups( cent, part, &cent->currentState, qtrue, ci->team, creature ? creatureRoles[i] : roles[i] );
+		refEntityMotionRole_t role = i >= 3 ? (refEntityMotionRole_t)(REF_ENTITY_MOTION_ROLE_CREATURE_THIGH_L + i - 3)
+			: creature ? creatureRoles[i] : roles[i];
+		CG_AddRefEntityWithPowerups( cent, part, &cent->currentState, qtrue, ci->team, role );
 	}
 	return qtrue;
 }

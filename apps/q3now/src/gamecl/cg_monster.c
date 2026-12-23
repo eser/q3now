@@ -451,9 +451,57 @@ static qboolean wired_bound_part( centity_t *cent, const wired_body_anims_t *ani
 		if ( clip->code != code ) continue;
 		if ( code != MANIM_DEATH && (!s->time2 || s->frame < clip->first ||
 		     s->frame >= clip->first + clip->count) ) continue;
+		// The server dispatches contact at the start of this tick. Sample
+		// forward inside the authored attack, never across a refire boundary.
+		if ( code == MANIM_ATTACK && clip->marker ) {
+			int from = wired_body_pose( clip, s->frame );
+			int to = wired_body_pose( clip, MIN(s->frame + 1, clip->first + clip->count - 1) );
+			float offset = (to - from) * Com_Clamp( 0, 1, (cg.time - s->time) / 100.0f );
+			part->oldframe = from + (int)offset;
+			part->frame = MIN( to, part->oldframe + 1 );
+			part->backlerp = 1 - (offset - (int)offset);
+			return qtrue;
+		}
 		return wired_body_frame( cent, anims, &part->frame, &part->oldframe, &part->backlerp );
 	}
 	return qfalse;
+}
+
+// Only the snapshot may move the actor. Retain authored crouch / bob,
+// but remove duplicate horizontal travel even during a full-body leap.
+void wired_clip_root( qhandle_t model, int oldFrame, int frame, float backlerp,
+		vec3_t axis[3], vec3_t origin ) {
+	orientation_t root;
+	if ( trap_R_LerpTag( &root, model, oldFrame, frame, 1 - backlerp, "ik_root" ) ) {
+		for ( int i = 0; i < 2; ++i ) VectorMA( origin, -root.origin[i], axis[i], origin );
+	}
+}
+
+// Lean into the authored contact and unwind during recovery. Limit the
+// cosmetic reach against nearby solids without displacing the actor.
+static float wired_attack_lean( const centity_t *cent, const wired_body_anims_t *anims, const vec3_t forward ) {
+	const entityState_t *s = &cent->currentState;
+	if ( !s->time2 ) return 0;
+	for ( int i = 0; i < anims->count; ++i ) {
+		const wired_body_clip_t *clip = &anims->clips[i];
+		int frame = s->frame - clip->first;
+		if ( clip->code != MANIM_ATTACK || !clip->marker || frame < 0 || frame >= clip->count ) continue;
+		float tick = frame + Com_Clamp( 0, 1, (cg.time - s->time) / 100.0f );
+		int contact = clip->marker - 1;
+		float weight = tick < contact ? tick / contact : (clip->count - tick) / (clip->count - contact);
+		const vec3_t mins = {-4,-4,-4}, maxs = {4,4,4};
+		vec3_t start, end;
+		trace_t tr;
+		VectorCopy( cent->lerpOrigin, start );
+		start[2] += 8;
+		float radius = s->solid & 255;
+		VectorMA( start, radius + 6, forward, end );
+		CG_Trace( &tr, start, mins, maxs, end, s->number, MASK_SOLID );
+		if ( tr.startsolid || tr.allsolid ) return 0;
+		float clearance = (radius + 6) * tr.fraction - radius;
+		return 8 * weight * Com_Clamp( 0, 1, clearance / 6 );
+	}
+	return 0;
 }
 
 qboolean wired_creature_layers( centity_t *cent, const clientInfo_t *ci, const wired_body_anims_t *anims,
@@ -467,6 +515,7 @@ qboolean wired_creature_layers( centity_t *cent, const clientInfo_t *ci, const w
 	const qboolean dead = code == MANIM_DEATH || (s->eFlags & EF_DEAD);
 	AnglesToAxis( cent->lerpAngles, legs->axis );
 	if ( dead || leap >= 0 ) {
+		cent->feet = (wired_feet_t){0};
 		// The full rig takes over, even when a reaction or reload is pending.
 		if ( code == (dead ? MANIM_DEATH : MANIM_ATTACK) && wired_bound_part( cent, anims, legs ) )
 			return qfalse;
@@ -525,6 +574,7 @@ qboolean wired_creature_layers( centity_t *cent, const clientInfo_t *ci, const w
 			look[i] = delta - aim[i];
 		}
 	}
+	if ( code == MANIM_ATTACK ) aim[PITCH] += wired_attack_lean( cent, anims, legs->axis[0] );
 	if ( hurt >= 0 && hurt < 240 ) {
 		float weight = hurt < 40 ? hurt / 40.0f : (240 - hurt) / 200.0f;
 		aim[PITCH] -= 12 * weight;

@@ -508,6 +508,7 @@ typedef enum {
 // Tagged creatures only. generic1 selects optional presentation layers,
 // angles2 is the observed world look direction. origin2 carries server
 // timestamps (ms, zero = inactive) independent of the authored frame clock.
+#define WIRED_MONSTER_STEP_HEIGHT 18.0f
 enum { WIRED_CROUCH = 1, WIRED_LOOK = 2 };
 enum { WIRED_SHOT_AT, WIRED_HURT_AT, WIRED_LEAP_AT };
 
