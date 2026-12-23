@@ -91,7 +91,11 @@ static void wired_test_ambush(void) {
 			at[1] = 1600;
 			G_SetOrigin(player, at);
 			trap_LinkEntity(player);
-			if (scenario == SEEN) player->client->ps.viewangles[YAW] = 180;
+			if (scenario == SEEN) {
+				player->client->ps.viewangles[YAW] = 180;
+				bs->personality.base[WI_STABILITY] = 0;
+				bs->personality.learned[WI_AGGRESSION] = 1 - WIRED_LEARNING_LIMIT;
+			}
 			wired_retreat_tick(m);
 			if (scenario == CROSS) {
 				CHECK(bs->state == BSTATE_EMERGE && m->navFollower);
@@ -100,6 +104,7 @@ static void wired_test_ambush(void) {
 					CHECK(!bs->bbInt[BB_LAST_ATTACK]);
 				}
 			}
+			CHECK(bs->personality.learned[WI_AGGRESSION] == (scenario == SEEN ? -WIRED_LEARNING_LIMIT : 0));
 			CHECK(bs->state == BSTATE_BATTLE && !m->navFollower);
 			CHECK(!bs->bbInt[BB_LAST_ATTACK]);
 			for (int i = 0; i < 50 && !bs->bbInt[BB_LAST_ATTACK]; ++i) wired_retreat_tick(m);
