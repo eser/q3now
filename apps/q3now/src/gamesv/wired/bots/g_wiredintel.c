@@ -105,6 +105,16 @@ static void WiredIntel_ArmDirective( bot_state_t *bs ) {
     bs->directives.healthAtStart     = bs->cur_ps.stats[STAT_HEALTH];
     bs->directives.lastProgressCheck = 0;   /* FrameUpdate takes snapshot on first frame */
     bs->directives.lastProgressDist  = 0.0f;
+    bs->directives.needsBaselineReset = qfalse;
+    VectorClear( bs->directives.seekPosition );
+    bs->directives.useRawPosition = qfalse;
+    bs->directives.rawMoveStartTime = 0.0f;
+}
+
+static const wired_action_ops_t directiveOps;
+
+static void WiredIntel_EndDirective( bot_state_t *bs, wired_action_result_t result ) {
+    wired_action_finish( &bs->directives.action, &directiveOps, bs, result );
 }
 
 /*
@@ -115,7 +125,12 @@ Resets all directives to idle.  Keeps the bot alive and controllable by AI
 but removes any current orders.
 */
 void BotDirective_ClearAll( bot_state_t *bs ) {
+    WiredIntel_EndDirective( bs, ACTION_CANCELLED );
     BotDirective_Init( &bs->directives );
+    if ( WiredIntel_SequencedGoalHasMovementGoal( bs ) ) {
+        bs->directives.directiveLocked = bs->directives.yieldedMovement = qtrue;
+        return;
+    }
     bs->ordered        = qfalse;
     bs->ltgtype        = 0;
     bs->teamgoal_time  = 0;
@@ -139,6 +154,7 @@ void BotDirective_OnItemPickup( bot_state_t *bs, int item_entity ) {
        entity target set (target_client repurposed for entity num), compare;
        otherwise clear unconditionally after any pickup. */
     if ( d->target_client < 0 || d->target_client == item_entity ) {
+        WiredIntel_EndDirective( bs, ACTION_SUCCEEDED );
         d->type = DIR_NONE;
         bs->directives.directiveLocked = qfalse;
         bs->ordered       = qfalse;
@@ -179,6 +195,7 @@ void BotDirective_OnDeath( bot_state_t *bs ) {
         bs->directives.useRawPosition = qfalse;
     }
 
+    WiredIntel_EndDirective( bs, ACTION_CANCELLED );
     /* Reset movement state so the nav system picks up the goal cleanly */
     bs->ordered       = qfalse;
     bs->ltgtype       = 0;
@@ -190,6 +207,7 @@ void BotDirective_OnDeath( bot_state_t *bs ) {
        carrying it forward would leave a stale cursor driving a dead plan. Reset
        to idle here (the death/respawn hook) so no stale cursor survives a life —
        the shipped consumer re-installs a fresh sequence after respawn if needed. */
+    bs->directives.yieldedMovement = qfalse;
     WiredIntel_SequencedGoalReset( &bs->sequencedGoal );
 }
 
@@ -299,6 +317,7 @@ immediately — the bot will never stand idle after a failed directive.
 */
 static void BotDirective_Abort( bot_state_t *bs ) {
     botDirectiveState_t *ds = &bs->directives;
+    WiredIntel_EndDirective( bs, ACTION_CANCELLED );
     ds->tactical.type     = DIR_NONE;
     ds->directiveLocked   = qfalse;
     ds->useRawPosition    = qfalse;
@@ -1156,6 +1175,7 @@ qboolean WiredIntel_TrySetExitGoal( bot_state_t *bs ) {
     {
         botDirective_t *d = &bs->directives.tactical;
         if ( d->type != DIR_GOTO_EXIT || !bs->directives.directiveLocked ) {
+            WiredIntel_EndDirective( bs, ACTION_CANCELLED );
             d->type        = DIR_GOTO_EXIT;
             d->expire_time = 0;   /* persist until the exit is reached */
             WiredIntel_ArmDirective( bs );
@@ -4421,51 +4441,40 @@ qboolean WiredIntel_TrySetActivationGoal( bot_state_t *bs, const vec3_t goalOrig
     return qtrue;
 }
 
-/*
-==================
-BotDirective_FrameUpdate
-==================
-Translates the active botDirective_t into bs->ltgtype / bs->teamgoal every
-frame.  Called before BotDeathmatchAI(bs, thinktime) in ai_main.c.
-
-Directives are authoritative; ltgtype is a derived cache used by the
-existing AINode_Seek_LTG navigation engine in ai_dmnet.c.
-*/
-void BotDirective_FrameUpdate( bot_state_t *bs ) {
-    botDirective_t *d  = &bs->directives.tactical;
-    float           now = FloatTime();
-
-    if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
-        static float s_dirLogTime[MAX_CLIENTS];
-        if ( FloatTime() - s_dirLogTime[bs->client] > 2.0f ) {
-            s_dirLogTime[bs->client] = FloatTime();
-            Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d type=%d target_cl=%d expire=%.1f\n",
-                bs->client, d->type, d->target_client,
-                d->expire_time > 0.0f ? d->expire_time - now : -1.0f );
-        }
+// Client roles share one provider. The stored order outlives the action
+// while a script owns movement, and across death until respawn.
+static byte WiredIntel_OrderKind( directiveType_t type ) {
+    switch ( type ) {
+        case DIR_FOLLOW: case DIR_DEFEND_AREA: case DIR_CAMP_SPOT: case DIR_PATROL:
+        case DIR_SEEK_ITEM: case DIR_RUSH_BASE: case DIR_RETURN_FLAG: case DIR_ATTACK_BASE:
+        case DIR_KILL_TARGET: case DIR_HARVEST: case DIR_GOTO_EXIT:
+            return WIRED_ACTION_MOVE;
+        case DIR_SET_SUBTEAM: case DIR_ROAM:
+            return WIRED_ACTION_COMMAND;
+        default:
+            return 0;
     }
+}
 
-    /* ── post-respawn baseline re-snapshot ──────────────────────────────── */
-    if ( bs->directives.needsBaselineReset && bs->cur_ps.pm_type != PM_DEAD ) {
-        bs->directives.armorAtStart   = bs->cur_ps.stats[STAT_ARMOR];
-        bs->directives.healthAtStart  = bs->cur_ps.stats[STAT_HEALTH];
-        bs->directives.needsBaselineReset = qfalse;
-    }
+static qboolean WiredIntel_SupportsOrder( void *actor, byte kind ) {
+    bot_state_t *bs = actor;
+    return kind && kind == WiredIntel_OrderKind( bs->directives.tactical.type );
+}
 
-    /* ── expiry check ─────────────────────────────────────────────────── */
-    if ( d->type != DIR_NONE && d->expire_time > 0.0f && now > d->expire_time ) {
-        d->type = DIR_NONE;
-        bs->directives.directiveLocked = qfalse;
-        BotDirective_UpdateConfigstring( bs );
-    }
+static void WiredIntel_ReleaseOrder( void *actor, wired_action_result_t result ) {
+    bot_state_t *bs = actor;
+    (void)result;
+    // The sequence projected its own movement before BotAI. Don't erase it.
+    if ( WiredIntel_SequencedGoalHasMovementGoal( bs ) ) return;
+    bs->ordered = qfalse;
+    bs->ltgtype = 0;
+    bs->teamgoal_time = 0;
+}
 
-    if ( d->type == DIR_NONE ) {
-        /* No directive active — let existing AI choose its own goals.
-           Do not touch ltgtype or teamgoal_time here; the bot may have
-           set them via normal BotMatchMessage handling. */
-        return;
-    }
-
+static wired_action_result_t WiredIntel_AdvanceOrder( void *actor ) {
+    bot_state_t *bs = actor;
+    botDirective_t *d = &bs->directives.tactical;
+    float now = FloatTime();
     /* ── ltgtype translation bridge ───────────────────────────────────── */
     bs->ordered        = qtrue;
     bs->decisionmaker  = d->source_client >= 0 ? d->source_client : bs->client;
@@ -4817,6 +4826,91 @@ void BotDirective_FrameUpdate( bot_state_t *bs ) {
         default:
             break;
     }
+    return d->type == DIR_NONE ? ACTION_SUCCEEDED : ACTION_RUNNING;
+}
+
+static const wired_action_ops_t directiveOps = {
+    WiredIntel_SupportsOrder, NULL, WiredIntel_AdvanceOrder, WiredIntel_ReleaseOrder
+};
+
+/*
+==================
+BotDirective_FrameUpdate
+==================
+Translates the active botDirective_t into bs->ltgtype / bs->teamgoal every
+frame.  Called before BotDeathmatchAI(bs, thinktime) in ai_main.c.
+
+Directives are authoritative; ltgtype is a derived cache used by the
+existing AINode_Seek_LTG navigation engine in ai_dmnet.c.
+*/
+void BotDirective_FrameUpdate( bot_state_t *bs ) {
+    botDirective_t *d  = &bs->directives.tactical;
+    float           now = FloatTime();
+
+    if ( trap_Cvar_VariableIntegerValue( "bot_debug" ) >= 1 ) {
+        static float s_dirLogTime[MAX_CLIENTS];
+        if ( FloatTime() - s_dirLogTime[bs->client] > 2.0f ) {
+            s_dirLogTime[bs->client] = FloatTime();
+            Com_Log( SEV_INFO, LOG_CH(ch_botai), "cl=%d type=%d target_cl=%d expire=%.1f\n",
+                bs->client, d->type, d->target_client,
+                d->expire_time > 0.0f ? d->expire_time - now : -1.0f );
+        }
+    }
+
+    /* ── post-respawn baseline re-snapshot ──────────────────────────────── */
+    if ( bs->directives.needsBaselineReset && bs->cur_ps.pm_type != PM_DEAD ) {
+        bs->directives.armorAtStart   = bs->cur_ps.stats[STAT_ARMOR];
+        bs->directives.healthAtStart  = bs->cur_ps.stats[STAT_HEALTH];
+        bs->directives.needsBaselineReset = qfalse;
+    }
+
+    botDirectiveState_t *ds = &bs->directives;
+    qboolean sequence = WiredIntel_SequencedGoalHasMovementGoal( bs );
+    // A named player may disconnect while a sequence owns movement. The
+    // flag carrier, on the other hand, is deliberately resolved each tick.
+    qboolean lostFollowerTarget = d->type == DIR_FOLLOW &&
+        Q_stricmp( d->target_name, "flag carrier" ) &&
+        ( d->target_client < 0 || d->target_client >= level.maxclients ||
+          level.clients[d->target_client].pers.connected != CON_CONNECTED );
+    if ( lostFollowerTarget || (d->type != DIR_NONE && d->expire_time > 0 && now > d->expire_time) ) {
+        d->type = DIR_NONE;
+        ds->directiveLocked = sequence;
+        BotDirective_UpdateConfigstring( bs );
+    }
+    // Exit's own rides and jump-touch steps must still run their reachability
+    // watchdogs. Other sequences get exclusive movement until they release it.
+    qboolean exitStep = d->type == DIR_GOTO_EXIT &&
+        ( bs->sequencedGoal.sequenceId == WI_RIDE_SEQUENCE_ID ||
+          bs->sequencedGoal.sequenceId == WI_JUMPTOUCH_SEQUENCE_ID );
+    if ( sequence && !exitStep ) {
+        if ( d->type != DIR_NONE ) ds->yieldedMovement = qtrue;
+        WiredIntel_EndDirective( bs, ACTION_CANCELLED );
+        return;
+    }
+    if ( ds->yieldedMovement && !sequence ) {
+        ds->yieldedMovement = qfalse;
+        WiredIntel_ReleaseOrder( bs, ACTION_CANCELLED );
+        // Time spent following a script is not evidence of a stalled order.
+        ds->lastProgressCheck = 0;
+        ds->useRawPosition = qfalse;
+    }
+    if ( d->type == DIR_NONE || bs->cur_ps.pm_type == PM_DEAD ) {
+        WiredIntel_EndDirective( bs, ACTION_CANCELLED );
+        return;
+    }
+
+    byte kind = WiredIntel_OrderKind( d->type );
+    if ( !kind ) {
+        BotDirective_Abort( bs );
+        return;
+    }
+    if ( ds->action.kind && ds->action.target != d->type )
+        WiredIntel_EndDirective( bs, ACTION_CANCELLED );
+    wired_action_result_t result = wired_action_run( &ds->action, &directiveOps, bs, kind, d->type );
+    if ( result == ACTION_SUCCEEDED ) {
+        ds->directiveLocked = qfalse;
+        BotDirective_UpdateConfigstring( bs );
+    }
 }
 
 /* =========================================================================
@@ -5045,7 +5139,7 @@ void BotReceiveDirective( bot_state_t *bs, int issuer_client, const char *order 
     char            rest[128];
     const char     *space;
     int             toklen;
-    botDirective_t *d = &bs->directives.tactical;
+    botDirective_t pending, *d = &pending;
     float           now = FloatTime();
 
     if ( !BotAuthorizeOrder( bs, issuer_client ) ) {
@@ -5268,8 +5362,8 @@ void BotReceiveDirective( bot_state_t *bs, int issuer_client, const char *order 
         d->expire_time = 0;
     }
     else {
-        /* Unknown order — clear directive, do not disrupt existing goal */
-        d->type = DIR_NONE;
+        /* Parsing failure leaves the current order and its action intact. */
+        return;
     }
 
     /* Lock the directive and snapshot player state for pickup detection.
@@ -5284,7 +5378,10 @@ void BotReceiveDirective( bot_state_t *bs, int issuer_client, const char *order 
        activation goal rides this same lock — it is set on the DIR_GOTO_EXIT path
        and checked under the same directiveLocked branch, so locking exit covers
        activation with no separate flag. */
-    WiredIntel_ArmDirective( bs );
+    WiredIntel_EndDirective( bs, ACTION_CANCELLED );
+    bs->directives.tactical = pending;
+    if ( d->type == DIR_ROAM ) bs->directives.directiveLocked = WiredIntel_SequencedGoalHasMovementGoal( bs );
+    else WiredIntel_ArmDirective( bs );
 
     /* Acknowledge recognised tactical directives with a team chat message.
        Tactic modifiers (hunt/avoid/retreat/ambush/rush) return early above
@@ -5324,6 +5421,14 @@ void BotDirective_IssueToDirect( bot_state_t *bs,
         return;
     }
 
+    if ( type == DIR_NONE ) {
+        BotDirective_ClearAll( bs );
+        BotDirective_UpdateConfigstring( bs );
+        return;
+    }
+    if ( !WiredIntel_OrderKind( type ) ) return;
+    WiredIntel_EndDirective( bs, ACTION_CANCELLED );
+    if ( type == DIR_ROAM ) bs->directives.directiveLocked = WiredIntel_SequencedGoalHasMovementGoal( bs );
     memset( d, 0, sizeof( *d ) );
     d->type          = type;
     d->source_client = issuer_client;
@@ -5352,15 +5457,8 @@ void BotDirective_IssueToDirect( bot_state_t *bs,
     }
 
     /* Lock directive and snapshot state for pickup detection */
-    if ( type != DIR_NONE && type != DIR_ROAM ) {
-        bs->directives.directiveLocked   = qtrue;
-        bs->directives.armorAtStart      = bs->cur_ps.stats[STAT_ARMOR];
-        bs->directives.healthAtStart     = bs->cur_ps.stats[STAT_HEALTH];
-        bs->directives.needsBaselineReset = qfalse;
-        /* Reset seek state — will be populated by FrameUpdate on first pursue */
-        VectorClear( bs->directives.seekPosition );
-        bs->directives.useRawPosition    = qfalse;
-        bs->directives.rawMoveStartTime  = 0.0f;
+    if ( type != DIR_ROAM ) {
+        WiredIntel_ArmDirective( bs );
     }
 
     BotDirective_UpdateConfigstring( bs );
@@ -5648,6 +5746,7 @@ Called from AINode_Seek_LTG when ltgtype matches.
 void BotDirective_OverrideGoal( bot_state_t *bs, bot_goal_t *goal ) {
     botDirective_t *d = &bs->directives.tactical;
 
+    if ( WiredIntel_SequencedGoalHasMovementGoal( bs ) || bs->cur_ps.pm_type == PM_DEAD ) return;
     /* Keep the explicit team order ahead of autonomous goal selection. */
     if ( d->type == DIR_SEEK_ITEM && bs->directives.directiveLocked
          && bs->teamgoal.areanum > 0 ) {

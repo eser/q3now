@@ -21,6 +21,7 @@ Requires: Callers must include g_local.h (for q_shared, bg_public) before
 
 #include "qcommon/q_feats.h"
 #include "qcommon/q_shared.h"
+#include "g_action.h"
 
 /* forward-declare opaque types so this header compiles standalone */
 struct bot_state_s;
@@ -89,6 +90,8 @@ typedef struct {
 
 /* ── per-bot directive state (embedded in bot_state_t) ──────────────── */
 typedef struct {
+    qboolean        yieldedMovement; /* discard the sequence projection on handoff */
+    wired_action_t  action;         /* current execution, separate from the retained order */
     botDirective_t  tactical;       /* active tactical directive                 */
     botTactic_t     tactic;         /* active combat tactic modifier             */
     int             tactic_target;  /* client num for HUNT/AVOID; -1 = none      */
