@@ -184,6 +184,18 @@ typedef struct {
 	animation_t anims[MANIM_COUNT]; // frame range per monster anim code
 } monsterAnimSet_t;
 
+#if FEAT_IQM
+typedef struct {
+	int code, first, count, marker, pose;
+	animation_t anim;
+} wired_body_clip_t;
+
+typedef struct {
+	int count;
+	wired_body_clip_t clips[WIRED_MAX_CLIP_BINDINGS];
+} wired_body_anims_t;
+#endif
+
 // centity_t have a direct corespondence with gentity_t in the game, but
 // only the entityState_t is directly communicated to the cgame
 typedef struct centity_s {
@@ -1283,6 +1295,7 @@ typedef struct {
 	// creature entities of that species (clientInfo_t is per-character media, not per
 	// entity). Reset for free by the memset(&cgs,0,...) at the top of CG_Init on map load.
 	clientInfo_t creatureInfo[MAX_CREATURE_CHARS];
+	wired_body_anims_t creatureAnims[MAX_CREATURE_CHARS];
 	char		 creatureCharName[MAX_CREATURE_CHARS][MAX_QPATH];
 	int			 numCreatureChars;
 
@@ -2109,9 +2122,6 @@ int trap_R_GetMDLAnimations( qhandle_t model, mdlAnimRange_t *anims, int maxAnim
 // cg_monster.c
 //
 qboolean CG_MonsterAnimation( centity_t *cent, int *frame, int *oldFrame, float *backLerp );
-// True when the model at modelIndex is a Q1 monster model (has a derived anim table).
-// The eType router uses this to tell a monster ET_GENERAL from a plain one.
-qboolean CG_IsMonsterModel( int modelIndex );
 void	 trap_R_SetLightstylePattern( int style, const char *pattern );
 
 //
@@ -2127,6 +2137,8 @@ qboolean CG_IsCreatureTagModel( const char *str );
 // when the entity names a character that loads a usable body; else route to CG_General.
 void	 CG_Creature( centity_t *cent );
 qboolean CG_CreatureRenders( centity_t *cent );
+void wired_bind_body( wired_body_anims_t *body, const char *name, const clientInfo_t *ci );
+qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int *frame, int *old, float *back );
 #endif
 
 // The glconfig_t will not change during the life of a cgame.

@@ -899,13 +899,14 @@ typedef struct {
 	qboolean            loaded;
 	char                dirname[MAX_QPATH];
 	characterManifest_t manifest;
+	wired_clip_map_t    clips;
 	qhandle_t           iconHandle;
 	// Player character-select visibility. TRUE (the default when the manifest
 	// omits the key) → the character appears in the player select screen AND is
 	// spawnable. FALSE → creature-only: spawnable as a monster (loaded by name,
 	// not via the select feeder) but hidden from the select screen. Client-only:
 	// this wraps the serialized `manifest` and is never sent across the CL↔CG
-	// boundary (only `manifest` is memcpy'd in CL_Characters_GetManifest).
+	// boundary (manifest and clip bindings are queried separately).
 	qboolean            selectable;
 	// Authored bot-menu opt-in, made true only when a packaged primary mesh is
 	// present. Manifest load alone is not sufficient renderability authority.

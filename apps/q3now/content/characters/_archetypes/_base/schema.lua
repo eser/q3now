@@ -41,8 +41,8 @@ local function keys(names)
 end
 
 local top = keys([[bot name display_name nicknames bio role archetype model sounds stats personality selectable
-    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks]])
-local model = keys("root parts icon headoffset skins bbox")
+    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips]])
+local model = keys("root parts icon headoffset skins bbox extension")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
     falling1 gasp1 drown1 fall1 taunt1 sight idle pain death attack]])
 local personality = keys("courage aggression discipline loyalty curiosity stability variation")
@@ -218,6 +218,39 @@ local function validate(spec, name, warn)
                 end
             end
         end
+    end
+    if spec.model and spec.model.extension then
+        check(keys("mdl md3 iqm")[spec.model.extension], "model.extension")
+    end
+    -- The simulation owns the source time line. Resolve each named marker
+    -- from the chain once so the client never duplicates event timings.
+    if spec.clips ~= nil then
+        local actions = keys("stand walk run attack pain death")
+        local bindings, used = {}, {}
+        for i = 1, array(spec.clips, 8, "clips") do
+            local clip = spec.clips[i]
+            local path = "clips." .. i .. "."
+            known(clip, keys("action chain iqm fallback marker pose"), path)
+            check(actions[clip.action], path .. "action")
+            local chain = chains[clip.chain]
+            check(chain and not used[clip.chain], path .. "chain")
+            used[clip.chain] = true
+            check(identifier(clip.iqm) and identifier(clip.fallback), path .. "iqm/fallback")
+            local source = 0
+            if clip.marker ~= nil or clip.pose ~= nil then
+                check(identifier(clip.marker) and integer(clip.pose, 1, 65536), path .. "marker/pose")
+                for frame, event in pairs(chain.events or {}) do
+                    if event == clip.marker then
+                        check(source == 0, path .. "duplicate marker")
+                        source = frame
+                    end
+                end
+                check(source > 0, path .. "marker")
+            end
+            bindings[i] = { action = clip.action, first = chain.first, count = chain.count,
+                clip = clip.iqm, fallback = clip.fallback, marker = source, pose = clip.pose or 0 }
+        end
+        spec.clips = bindings
     end
     return out
 end

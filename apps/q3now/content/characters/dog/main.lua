@@ -3,14 +3,6 @@
 -- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 -- Gameplay data from quake-rerelease-qc @634eefa, quakec_mg3/monsters/dog.qc.
--- dog — the Q1 rottweiler, rendered as a character. Like the soldier, a single-mesh
--- `body` part points at the Q1 dog .mdl (re-homed to characters/dog/models/body.mdl by
--- the import pipeline), which the character loader registers MD3-shaped — no mesh
--- conversion. Its animation comes from the .mdl's own derived frame ranges (the dog has
--- stand/walk/run/leap/attack/pain/death, all already mapped by the monster alias table),
--- driven server-side by the behavior FSM's MANIM code. Skins are empty: the .mdl carries
--- its own embedded skin. The bbox is the dog's own collision hull — a dog is wider and
--- taller than a soldier, so it carries its size here rather than borrowing the default.
 return {
     archetype    = "mechanized_male",
     name         = "dog",
@@ -65,7 +57,19 @@ return {
     -- an explicit false denies it. Read game-side via char:<name>:can_activate.
     can_activate = false,
 
+    -- IQM poses are one-based. Markers align poses only, never dispatch gameplay.
+    clips = {
+        { action = "stand", chain = "stand", iqm = "idle", fallback = "stand" },
+        { action = "walk", chain = "walk", iqm = "walk", fallback = "run" },
+        { action = "run", chain = "run", iqm = "run", fallback = "walk" },
+        { action = "attack", chain = "bite", iqm = "bite", fallback = "attack", marker = "bite", pose = 4 },
+        { action = "attack", chain = "leap", iqm = "leap", fallback = "attack", marker = "launch", pose = 2 },
+        { action = "pain", chain = "pain", iqm = "pain", fallback = "idle" },
+        { action = "death", chain = "death", iqm = "death", fallback = "dead" },
+    },
+
     model = {
+        extension = "mdl",
         parts = { "body" },
         skins = {},
         -- quakec_mg3 StartMonster applies MONSTER_SIZE_LARGE.

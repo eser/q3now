@@ -11,11 +11,8 @@
 // IQM path uses), fed from a small per-character cache that does NOT occupy a player
 // clientinfo[] slot.
 //
-// The server names the character by writing "characters/<name>/tag" into the entity's
-// modelindex2 (a spare CS_MODELS slot); the primary modelindex still points at the Q1
-// .mdl so a creature with no loadable character falls back to the CG_General .mdl
-// render. This file resolves that name, caches the character clientInfo_t, and draws
-// the body. Land-1 renders a static frame (frame 0); creature animation is a follow-up.
+// modelindex2 identifies the character independently of the server's
+// fallback mesh. The selected body owns its own frame indices.
 
 #include "cg_local.h"
 
@@ -75,7 +72,7 @@ qboolean CG_IsCreatureTagModel( const char *str ) {
 static qboolean CG_CreatureCharName( const centity_t *cent, char *name, int nameSize ) {
 	int         idx = cent->currentState.modelindex2;
 
-	if ( idx <= 0 ) {
+	if ( idx <= 0 || idx >= MAX_MODELS ) {
 		return qfalse;
 	}
 	return CG_ParseCreatureTag( CG_ConfigString( CS_MODELS + idx ), name, nameSize );
@@ -114,6 +111,9 @@ static clientInfo_t *CG_CreatureInfo( const char *charName ) {
 	Q_strncpyz( ci->skinName, "default", sizeof( ci->skinName ) );
 
 	if ( CG_LoadCharacter( ci, charName ) ) {
+		wired_bind_body( &cgs.creatureAnims[slot], charName, ci );
+		// Never pass MDL frame numbers to an unmapped skeleton.
+		if ( ci->iqmModel && !cgs.creatureAnims[slot].count ) return NULL;
 		ci->infoValid = qtrue;
 		return ci;
 	}
@@ -151,8 +151,7 @@ qboolean CG_CreatureRenders( centity_t *cent ) {
 
 // ── CG_Creature — render a behavior monster as its character. Draws the character body
 // mesh (from the cached clientInfo_t) through the shared single-mesh core, animated by
-// the monster's derived .mdl anim ranges (CG_MonsterAnimation resolves the server's
-// MANIM code in s.legsAnim to a frame + backlerp). No weapon, no powerups (player-only).
+// the bound timeline or the legacy MDL ranges. No player weapon or powerups.
 // No-op if the entity has no drawable body — but the router only calls us when
 // CG_CreatureRenders() already confirmed one, so that guard is belt-and-braces. ───
 void CG_Creature( centity_t *cent ) {
@@ -166,18 +165,9 @@ void CG_Creature( centity_t *cent ) {
 		return;
 	}
 
-	// Drive the single mesh from the monster's derived .mdl animation table (the same
-	// source CG_General uses for the .mdl fallback). Falls back to a static frame 0 if
-	// the model has no derived ranges (a non-monster single-mesh character).
-	//
-	// The frame indices are derived from s.modelindex (the .mdl the server spawned),
-	// while the mesh drawn is ci->bodyModel (the character's body). These are the SAME
-	// underlying .mdl for the soldier — its body part re-homes the exact soldier.mdl —
-	// so the frame space matches. A future character whose body .mdl has a DIFFERENT
-	// frame layout than s.modelindex would need its anim derived from ci->bodyModel
-	// instead; that is a per-body anim-table keyed by the render handle, deferred until a
-	// creature with a distinct body model exists.
-	if ( !CG_MonsterAnimation( cent, &frame, &oldframe, &backlerp ) ) {
+	const wired_body_anims_t *anims = &cgs.creatureAnims[ci - cgs.creatureInfo];
+	if ( !wired_body_frame( cent, anims, &frame, &oldframe, &backlerp ) &&
+	     !CG_MonsterAnimation( cent, &frame, &oldframe, &backlerp ) ) {
 		frame = oldframe = 0;
 		backlerp = 0.0f;
 	}

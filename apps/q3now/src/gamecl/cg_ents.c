@@ -1114,7 +1114,7 @@ static void CG_AddCEntity( centity_t *cent ) {
 		// renders as that character through the single-mesh body path; anything else —
 		// a plain generic entity, or a monster with no loadable character body — renders
 		// through CG_General (which keeps the .mdl fallback for such monsters).
-		if ( CG_IsMonsterModel( cent->currentState.modelindex ) && CG_CreatureRenders( cent ) ) {
+		if ( cent->currentState.modelindex2 && CG_CreatureRenders( cent ) ) {
 			CG_Creature( cent );
 		} else
 #endif

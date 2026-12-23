@@ -571,6 +571,37 @@ static qboolean CL_Char_FindPrimaryModel( const characterManifest_t *mf,
 static void CL_ReloadCharacters_f( void );  // forward declaration
 
 #endif
+// The app schema has already resolved names and timing. Keep the cooked
+// registry pointer-free and leave action semantics to the app.
+static void wired_read_clips( lua_State *L, int profile, wired_clip_map_t *map ) {
+	memset( map, 0, sizeof(*map) );
+	lua_getfield( L, profile, "clips" );
+	if ( lua_istable( L, -1 ) ) {
+		for ( int i = 1; i <= WIRED_MAX_CLIP_BINDINGS; ++i ) {
+			lua_rawgeti( L, -1, i );
+			if ( !lua_istable( L, -1 ) ) {
+				lua_pop( L, 1 );
+				break;
+			}
+			wired_clip_binding_t *entry = &map->entries[map->count++];
+			const char *keys[] = { "action", "clip", "fallback", "first", "count", "marker", "pose" };
+			char *names[] = { entry->action, entry->clip, entry->fallback };
+			int *values[] = { &entry->first, &entry->count, &entry->marker, &entry->pose };
+			for ( int j = 0; j < ARRAY_LEN(keys); ++j ) {
+				lua_getfield( L, -1, keys[j] );
+				if ( j < ARRAY_LEN(names) ) {
+					if ( lua_isstring( L, -1 ) ) Q_strncpyz( names[j], lua_tostring( L, -1 ), MAX_QPATH );
+				} else {
+					*values[j - ARRAY_LEN(names)] = lua_tointeger( L, -1 );
+				}
+				lua_pop( L, 1 );
+			}
+			lua_pop( L, 1 );
+		}
+	}
+	lua_pop( L, 1 );
+}
+
 // Load one character directory into the next free registry slot.
 // Uses the provided Lua state (must be valid).  Stack is guarded.
 static qboolean CL_Characters_LoadOne( lua_State *L, const char *dirname ) {
@@ -795,6 +826,7 @@ static qboolean CL_Characters_LoadOne( lua_State *L, const char *dirname ) {
 	}
 	lua_pop( L, 1 );  // pop sounds table
 
+	wired_read_clips( L, merged_idx, &s_clCharacters[s_clCharacterCount].clips );
 	lua_settop( L, base );  // restore stack regardless of path
 
 	// ── Store in registry ─────────────────────────────────────────────────

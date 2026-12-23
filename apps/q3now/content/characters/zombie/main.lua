@@ -36,6 +36,7 @@ return {
 
     model = {
         parts = { "body" },
+        extension = "mdl",
         skins = {},
         -- Q1 zombie collision hull (setsize -16 -16 -24 / 16 16 32) — human-ish.
         bbox  = {

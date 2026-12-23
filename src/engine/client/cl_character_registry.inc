@@ -192,6 +192,19 @@ const clCharacterEntry_t *CL_Characters_SelectableAt( int index ) {
 qboolean CL_Characters_GetManifest( const char *charName, char *buf, int bufSize ) {
 	int i;
 
+	const char *suffix = strchr( charName, ':' );
+	if ( suffix && !strcmp( suffix, ":clips" ) ) {
+		size_t len = suffix - charName;
+		if ( !len || len >= MAX_QPATH || bufSize < (int)sizeof(wired_clip_map_t) ) return qfalse;
+		for ( i = 0; i < s_clCharacterCount; ++i ) {
+			const clCharacterEntry_t *entry = &s_clCharacters[i];
+			if ( entry->loaded && strlen( entry->dirname ) == len && !Q_stricmpn( entry->dirname, charName, len ) ) {
+				memcpy( buf, &entry->clips, sizeof(entry->clips) );
+				return entry->clips.count > 0;
+			}
+		}
+		return qfalse;
+	}
 	if ( bufSize < (int)sizeof( characterManifest_t ) ) {
 		COM_ERROR( LOG_CH(ch_client), "CL_Characters: buffer too small for '%s' "
 			"(need %d, got %d)\n", charName, (int)sizeof(characterManifest_t), bufSize );

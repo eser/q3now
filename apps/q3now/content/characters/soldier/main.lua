@@ -3,15 +3,6 @@
 -- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 -- Gameplay data from quake-rerelease-qc @634eefa, quakec_mg3/monsters/soldier.qc.
--- soldier — the Q1 grunt, rendered as a character. This is the first creature that
--- renders through the character path (CG_Creature → CG_CharacterMesh) instead of the
--- raw-model path: a single-mesh `body` part points at the Q1 soldier .mdl (re-homed to
--- characters/soldier/models/body.mdl by the import pipeline), which the character loader
--- registers MD3-shaped — no mesh conversion. Its animation comes from the .mdl's own
--- derived frame ranges (driven server-side by the behavior FSM's MANIM code), NOT from a
--- character animation table, so the `animations` inherited from the archetype is inert
--- here. Skins are empty on purpose: the .mdl carries its own embedded skin, so the render
--- leaves customShader/customSkin unset and the model's own texture shows.
 return {
     archetype    = "mechanized_male",
     name         = "soldier",
@@ -65,7 +56,18 @@ return {
             events = { "idle_chance" } },
     },
 
+    -- IQM poses are one-based. Markers align poses only, never dispatch gameplay.
+    clips = {
+        { action = "stand", chain = "stand", iqm = "idle", fallback = "stand" },
+        { action = "walk", chain = "walk", iqm = "walk", fallback = "run" },
+        { action = "run", chain = "run", iqm = "run", fallback = "walk" },
+        { action = "attack", chain = "shoot", iqm = "shoot", fallback = "attack", marker = "fire", pose = 5 },
+        { action = "pain", chain = "pain", iqm = "pain", fallback = "idle" },
+        { action = "death", chain = "death", iqm = "death", fallback = "dead" },
+    },
+
     model = {
+        extension = "mdl",
         -- Single-mesh body: overrides the archetype's 3-part head/upper/lower default.
         -- Resolves to characters/soldier/models/body.mdl (the re-homed Q1 soldier.mdl).
         parts = { "body" },

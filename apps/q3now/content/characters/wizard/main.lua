@@ -38,6 +38,7 @@ return {
 
     model = {
         parts = { "body" },
+        extension = "mdl",
         skins = {},
         -- quakec_mg3 StartMonster applies MONSTER_SIZE_SMALL.
         bbox  = {

@@ -94,6 +94,10 @@ static void SV_Lua_CachePrimaryModel( lua_State *L, int profileTableIndex,
 		return;
 	}
 	int modelIdx = lua_gettop( L );
+	// A declared network fallback is a path, not a server asset dependency.
+	lua_getfield( L, modelIdx, "extension" );
+	const char *extension = lua_type( L, -1 ) == LUA_TSTRING ? lua_tostring( L, -1 ) : NULL;
+	lua_pop( L, 1 );
 
 	lua_getfield( L, modelIdx, "root" );
 	if ( lua_isstring( L, -1 ) && lua_tostring( L, -1 )[0] ) {
@@ -125,9 +129,10 @@ static void SV_Lua_CachePrimaryModel( lua_State *L, int profileTableIndex,
 				}
 			}
 			if ( isPrimary ) {
-				for ( int e = 0; e < (int)( sizeof( extensions ) / sizeof( extensions[0] ) ); e++ ) {
+				for ( int e = 0; e < ARRAY_LEN( extensions ); e++ ) {
+					if ( extension && strcmp( extension, extensions[e] + 1 ) ) continue;
 					Com_sprintf( candidate, sizeof( candidate ), "%s/%s%s", modelRoot, partName, extensions[e] );
-					if ( SV_Lua_ModelFileExists( candidate ) ) {
+					if ( extension || SV_Lua_ModelFileExists( candidate ) ) {
 						Q_strncpyz( tpl->primaryModel, candidate, sizeof( tpl->primaryModel ) );
 						break;
 					}

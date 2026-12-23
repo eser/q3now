@@ -237,13 +237,6 @@ static void CG_RunMonsterLerpFrame( lerpFrame_t *lf, const animation_t *anim, in
 	}
 }
 
-// ── CG_IsMonsterModel — public predicate: is the model at modelIndex a Q1 monster
-// model (one whose .mdl frame names derived at least one monster anim)? The eType
-// router uses this to distinguish a monster ET_GENERAL from a plain generic entity.
-qboolean CG_IsMonsterModel( int modelIndex ) {
-	return CG_MonsterAnimSet( modelIndex ) != NULL;
-}
-
 // ── CG_MonsterAnimation — the public entry: drive a monster centity's animation
 // from its entityState.legsAnim (the code the server set from behaviorState).
 // Fills *frame / *oldFrame / *backLerp for the render. Returns qtrue if the
@@ -295,3 +288,131 @@ qboolean CG_MonsterAnimation( centity_t *cent, int *frame, int *oldFrame, float 
 	*backLerp = lf->backlerp;
 	return qtrue;
 }
+
+#if FEAT_IQM
+// Resolve once per character, not per entity or render frame. The source
+// interval distinguishes actions sharing a MANIM code (Dog bite vs leap).
+static const iqmAnimInfo_t *wired_find_clip( const iqmAnimInfo_t *list, int count, const char *name ) {
+	for ( int i = 0; i < count; ++i ) {
+		const iqmAnimInfo_t *a = &list[i];
+		if ( a->first_frame >= 0 && a->num_frames > 0 && a->first_frame <= 0x7fffffff - a->num_frames &&
+		     !Q_stricmp( a->name, name ) ) return a;
+	}
+	return NULL;
+}
+
+void wired_bind_body( wired_body_anims_t *body, const char *name, const clientInfo_t *ci ) {
+	static const char *const actions[MANIM_COUNT] = { "stand", "walk", "run", "attack", "pain", "death" };
+	wired_clip_map_t map;
+	char key[MAX_QPATH + 16];
+	iqmAnimInfo_t list[MAX_IQM_ANIMS];
+	body->count = 0;
+	Com_sprintf( key, sizeof(key), "char:%s:clips", name );
+	if ( !trap_GetValue( (char *)&map, sizeof(map), key ) || map.count < 1 ||
+	     map.count > WIRED_MAX_CLIP_BINDINGS ) return;
+	int count = ci->iqmModel ? trap_R_GetIQMAnimations( ci->bodyModel, list, MAX_IQM_ANIMS ) : 0;
+	// Some renderers try other extensions when body.iqm is absent.
+	// Use the returned handle's metadata, not the requested suffix.
+	if ( ci->iqmModel && count <= 0 ) {
+		mdlAnimRange_t range;
+		if ( !trap_R_GetMDLAnimations( ci->bodyModel, &range, 1 ) ) return;
+	}
+	if ( count > MAX_IQM_ANIMS ) return;
+	for ( int i = 0; i < map.count; ++i ) {
+		const wired_clip_binding_t *src = &map.entries[i];
+		int code;
+		for ( code = 0; code < MANIM_COUNT; ++code )
+			if ( !Q_stricmp( actions[code], src->action ) ) break;
+		if ( code == MANIM_COUNT || src->first < 0 || src->first > 65535 ||
+		     src->count < 1 || src->count > 512 ) continue;
+		wired_body_clip_t clip = { .code = code, .first = src->first, .count = src->count };
+		animation_t *a = &clip.anim;
+		a->firstFrame = src->first;
+		a->numFrames = src->count;
+		a->frameLerp = 100;
+		if ( count > 0 ) {
+			const iqmAnimInfo_t *target = wired_find_clip( list, count, src->clip );
+			if ( !target ) target = wired_find_clip( list, count, src->fallback );
+			if ( !target ) continue;
+			a->firstFrame = target->first_frame;
+			a->numFrames = target->num_frames;
+			if ( target->framerate >= 1 && target->framerate <= 1000 )
+				a->frameLerp = (int)(1000.0f / target->framerate);
+			if ( src->marker > 0 && src->marker <= src->count && src->pose > 0 && src->pose <= a->numFrames ) {
+				clip.marker = src->marker;
+				clip.pose = src->pose;
+			}
+		}
+		a->initialLerp = MIN( 100, a->frameLerp );
+		if ( code == MANIM_STAND || code == MANIM_RUN || code == MANIM_WALK ) a->loopFrames = a->numFrames;
+		body->clips[body->count++] = clip;
+	}
+}
+
+// Map the two spans on either side of the authored marker separately.
+// Only sample poses here. Sounds, muzzle flashes and damage come from gamesv.
+static int wired_body_pose( const wired_body_clip_t *clip, int frame ) {
+	int from = 0, to = clip->count - 1, first = 0, last = clip->anim.numFrames - 1;
+	int index = frame - clip->first;
+	if ( clip->marker ) {
+		if ( index == clip->marker - 1 ) return clip->anim.firstFrame + clip->pose - 1;
+		if ( index < clip->marker - 1 ) {
+			to = clip->marker - 1;
+			last = clip->pose - 1;
+		} else {
+			from = clip->marker - 1;
+			first = clip->pose - 1;
+		}
+	}
+	if ( to > from ) {
+		long long span = (long long)(index - from) * (last - first);
+		first += (int)((span + (to - from) / 2) / (to - from));
+	}
+	return clip->anim.firstFrame + first;
+}
+
+qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int *frame, int *old, float *back ) {
+	const entityState_t *es = &cent->currentState;
+	int code = es->legsAnim & ~ANIM_TOGGLEBIT;
+	qboolean timed = es->time2 > 0 && (code == MANIM_ATTACK ||
+	                 ((code == MANIM_RUN || code == MANIM_WALK) && es->pos.trDuration == 100));
+	const wired_body_clip_t *local = NULL, *idle = NULL;
+	if ( !body->count ) return qfalse;
+	for ( int i = 0; i < body->count; ++i ) {
+		const wired_body_clip_t *clip = &body->clips[i];
+		if ( clip->code == MANIM_STAND ) idle = clip;
+		if ( clip->code != code ) continue;
+		if ( !timed ) { local = clip; break; }
+		if ( es->frame < clip->first || es->frame >= clip->first + clip->count ) continue;
+		int prev = es->time2 - 1;
+		int start = code == MANIM_ATTACK ? es->time : es->pos.trTime;
+		*frame = wired_body_pose( clip, es->frame );
+		*old = prev >= clip->first && prev < clip->first + clip->count ? wired_body_pose( clip, prev ) : *frame;
+		*back = 1.0f - Com_Clamp( 0, 1, (cg.time - start) / 100.0f );
+		// A longer IQM clip can span several poses in a single source tick.
+		// Interpolate adjacent poses without walking backwards across a loop.
+		if ( *frame - *old > 1 && prev + 1 == es->frame ) {
+			float offset = (1.0f - *back) * (*frame - *old);
+			int whole = (int)offset;
+			*old += whole;
+			*frame = *old < *frame ? *old + 1 : *old;
+			*back = 1.0f - (offset - whole);
+		}
+		cent->pe.legs.animation = NULL;
+		return qtrue;
+	}
+	if ( !local ) local = idle;
+	if ( !local ) {
+		*frame = *old = 0;
+		*back = 0;
+		return qtrue;
+	}
+	lerpFrame_t *lf = &cent->pe.legs;
+	if ( lf->animation != &local->anim ) lf->animation = NULL;
+	CG_RunMonsterLerpFrame( lf, &local->anim, local->code | (es->legsAnim & ANIM_TOGGLEBIT) );
+	*frame = lf->frame;
+	*old = lf->oldFrame;
+	*back = lf->backlerp;
+	return qtrue;
+}
+#endif

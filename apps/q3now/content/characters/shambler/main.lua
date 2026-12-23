@@ -32,6 +32,7 @@ return {
 
     model = {
         parts = { "body" },
+        extension = "mdl",
         skins = {},
         -- Q1 shambler collision hull (setsize -32 -32 -24 / 32 32 64).
         bbox  = {

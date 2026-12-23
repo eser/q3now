@@ -445,6 +445,19 @@ typedef struct {
 	animation_t animations[MAX_TOTALANIMATIONS];
 } characterManifest_t;
 
+// Optional char:<name>:clips response. Source ranges are zero-based.
+// Marker/pose pairs are one-based, with zero for an unanchored clip.
+#define WIRED_MAX_CLIP_BINDINGS 8
+typedef struct {
+	char action[MAX_QPATH], clip[MAX_QPATH], fallback[MAX_QPATH];
+	int first, count, marker, pose;
+} wired_clip_binding_t;
+
+typedef struct {
+	int count;
+	wired_clip_binding_t entries[WIRED_MAX_CLIP_BINDINGS];
+} wired_clip_map_t;
+
 #if FEAT_WIRED_UI
 
 #include "wired/ui_hud_state_types.h"

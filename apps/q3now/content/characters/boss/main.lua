@@ -38,6 +38,7 @@ return {
 
     model = {
         parts = { "body" },
+        extension = "mdl",
         skins = {},
         -- Q1 Chthon collision hull (setsize -128 -128 -24 / 128 128 256) — a large boss.
         bbox  = {
