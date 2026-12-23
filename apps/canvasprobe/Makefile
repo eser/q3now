@@ -96,7 +96,7 @@ ifeq ($(UNAME_S),Darwin)
 	@set -e; for lib in "$(SKULL_BIN)"/*.dylib; do \
 	  codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" "$$lib"; \
 	done
-	codesign --force --options runtime --entitlements assets/packaging/macos/wired.entitlements \
+	codesign --force --options runtime --entitlements distros/common/packaging/macos/wired.entitlements \
 	  --sign "$(CODESIGN_IDENTITY)" "$(SKULL_BIN)/$(notdir $(ENGINE_BIN))"
 	codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" "$(SKULL_ROOT)"
 	codesign --verify --deep --strict "$(SKULL_ROOT)"

@@ -17,11 +17,11 @@ describes how it is loaded. Changing one does not require changing the other.
 | `src/engine/{unix,macosx,win32}/` | Platform entry points and OS services |
 | `src/engine/render/` | Shared frontend, render abstraction layer (RAL) and backend implementations |
 | `docs/wired/` | Wired developer references, kept outside runtime packages |
-| `assets/packaging/` | Platform packaging, signing, installation and service files |
+| `distros/q3now/packaging/` | Platform packaging, signing, installation and service files |
 | `assets/runtime/` | Shared runtime files, including font shaders, UI tokens, shell, console and debug panels |
 | `assets/_sources/` | Authoring inputs, including fonts and glyph lists. [Generated atlases](../../tools/msdf/README.md) go in `build/generated/fonts/`. Font intermediates go in `build/fonts/`. Local `assets/_sources/Visor-IQM/` stays out of Git and runtime packages. |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
-| `apps/q3now/launcher/` | q3now Go/Wails launcher, frontend, game data imports and installer resources |
+| `distros/q3now/launcher/` | q3now Go/Wails launcher, frontend, game data imports and installer resources |
 | `apps/q3now/src/{gamesv,gamecl}/` | q3now server, client and shared game sources for native, WASI and browser modules |
 | `src/libs/` | Vendored dependencies |
 | `cmake/`, `tools/`, `tests/` | Shared build logic, developer tools and tests |
@@ -58,7 +58,7 @@ the default Wired build. Never package a developer's existing standalone
 tree, which can contain other apps or local saves.
 
 Each application ignores its own `/build/`. Wails stores source icons
-and Windows installer assets in `apps/q3now/launcher/build/`, so only
+and Windows installer assets in `distros/q3now/launcher/build/`, so only
 `bin/` is ignored there. See [release commands](../../BUILD.md#application-packages-and-releases).
 
 Run `make check-app-packages` after the VM build. Preserve archive names,

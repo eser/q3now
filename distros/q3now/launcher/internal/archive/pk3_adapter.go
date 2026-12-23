@@ -1,6 +1,6 @@
 package archive
 
-import "github.com/eser/q3now/apps/q3now/launcher/internal/pk3"
+import "github.com/eser/q3now/distros/q3now/launcher/internal/pk3"
 
 // pk3Reader wraps pk3.Reader to implement the archive.Reader interface.
 type pk3Reader struct {

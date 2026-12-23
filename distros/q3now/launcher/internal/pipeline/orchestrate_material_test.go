@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
+	"github.com/eser/q3now/distros/q3now/launcher/internal/config"
 )
 
 func TestRunImportRejectsCookedMaterialsWithoutLicensedCorpus(t *testing.T) {

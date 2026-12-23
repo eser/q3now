@@ -1,4 +1,4 @@
-module github.com/eser/q3now/apps/q3now/launcher
+module github.com/eser/q3now/distros/q3now/launcher
 
 go 1.26.1
 

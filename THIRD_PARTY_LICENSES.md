@@ -12,8 +12,8 @@ the text.
 For machine-readable enumeration of every transitive dependency, see:
 
 - `.gitmodules` — vendored C/C++ submodule pinned versions
-- `apps/q3now/launcher/go.mod` + `apps/q3now/launcher/go.sum` — Go-side dependency graph
-- `apps/q3now/launcher/frontend/package.json` + `package-lock.json` — frontend graph
+- `distros/q3now/launcher/go.mod` + `distros/q3now/launcher/go.sum` — Go-side dependency graph
+- `distros/q3now/launcher/frontend/package.json` + `package-lock.json` — frontend graph
 
 ---
 
@@ -131,12 +131,12 @@ The q3now launcher's `assets download` flow fetches a single bundle —
 
 > **Bundle URL:** https://objects.eser.live/quakedata/id-quakepack.zip
 > (referenced as `IDQuake3PackURL` in
-> `apps/q3now/launcher/internal/pipeline/orchestrate.go`)
+> `distros/q3now/launcher/internal/pipeline/orchestrate.go`)
 
 The bundle is gated on user acceptance of id Software's *Limited Use Software
 License Agreement* — the **QIIITA-Demo EULA**, included verbatim inside the
 bundle as `QIIITA-Demo EULA.doc` and also embedded in the launcher binary
-at `apps/q3now/launcher/eula.go`. Acceptance is recorded with a timestamp in the
+at `distros/q3now/launcher/eula.go`. Acceptance is recorded with a timestamp in the
 launcher's per-user `settings.json`.
 
 After download, `assets import` extracts the bundle to
@@ -165,7 +165,7 @@ grants:
 Per the same clause, **the QIIITA-Demo EULA must accompany each copy** of
 the demo software being distributed. q3now satisfies this by including
 `QIIITA-Demo EULA.doc` inside `id-quakepack.zip`, by displaying the EULA
-text in the launcher GUI before the user accepts (`apps/q3now/launcher/eula.go`), and
+text in the launcher GUI before the user accepts (`distros/q3now/launcher/eula.go`), and
 by surfacing the same text via the CLI (`q3now-launcher assets download
 --accept-eula` reads it before recording acceptance).
 
@@ -194,7 +194,7 @@ that q3now itself does not hold.
 
 If you fork q3now and want to ship a different bundle URL containing only
 the unambiguously-redistributable demo paks, change `IDQuake3PackURL` in
-`apps/q3now/launcher/internal/pipeline/orchestrate.go` to point at your own
+`distros/q3now/launcher/internal/pipeline/orchestrate.go` to point at your own
 EULA-compliant mirror.
 
 ### 2.3 Challenge ProMode Arena (CPMA)
@@ -845,10 +845,10 @@ required in Wired's distribution.
 
 ## 6. Launcher — Go module dependencies
 
-The launcher (`apps/q3now/launcher/`) is a Go program built with Wails (a Go-WebView
+The launcher (`distros/q3now/launcher/`) is a Go program built with Wails (a Go-WebView
 binding framework). The compiled binary `q3now-launcher` statically links
 its Go dependencies. Direct dependencies and their licenses (per
-`apps/q3now/launcher/go.mod`):
+`distros/q3now/launcher/go.mod`):
 
 ### 6.1 Wails v2
 
@@ -875,7 +875,7 @@ the launcher binary, all under permissive licenses. Most relevant:
 - `github.com/google/uuid` — BSD-3-Clause
 - `golang.org/x/{crypto,net,sys,text}` — BSD-3-Clause (Go Authors)
 
-The authoritative pinned-version list is `apps/q3now/launcher/go.sum`.
+The authoritative pinned-version list is `distros/q3now/launcher/go.sum`.
 
 ### 6.2 Cobra
 
@@ -916,18 +916,18 @@ Pierre Curto`).
 
 ### 6.5 Indirect Go dependencies — full list
 
-All transitively-required Go modules are pinned in `apps/q3now/launcher/go.sum` with
+All transitively-required Go modules are pinned in `distros/q3now/launcher/go.sum` with
 exact-version hashes. Every transitive dep listed there is under a
 permissive license (MIT / BSD-2 / BSD-3 / Apache-2.0). For automated
-audit, run `go-licenses report ./... > go-licenses.txt` from `apps/q3now/launcher/`.
+audit, run `go-licenses report ./... > go-licenses.txt` from `distros/q3now/launcher/`.
 
 ---
 
 ## 7. Launcher — frontend dependencies
 
 The Wails launcher embeds a compiled React frontend in its binary
-(`apps/q3now/launcher/frontend/dist/` is `//go:embed`-ed by the launcher main package).
-The `apps/q3now/launcher/frontend/package.json` declares:
+(`distros/q3now/launcher/frontend/dist/` is `//go:embed`-ed by the launcher main package).
+The `distros/q3now/launcher/frontend/package.json` declares:
 
 | Package | License | Role |
 |---|---|---|
@@ -948,7 +948,7 @@ those packages satisfy attribution.
 Vite's runtime additionally pulls in transitive npm modules via
 `package-lock.json`; all are under MIT/BSD/Apache-2.0 licenses. For
 exhaustive enumeration of the runtime tree, run `npx license-checker
---production --summary` from `apps/q3now/launcher/frontend/`.
+--production --summary` from `distros/q3now/launcher/frontend/`.
 
 ---
 

@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/eser/q3now/apps/q3now/launcher/internal/safepath"
+	"github.com/eser/q3now/distros/q3now/launcher/internal/safepath"
 )
 
 // PAK format constants.

@@ -4,7 +4,7 @@
 #
 # smoke-launcher.sh — launcher PROCESS smoke (no GUI, no network, no assets).
 #
-# The launcher is one binary with two personalities (apps/q3now/launcher/main.go:21-42):
+# The launcher is one binary with two personalities (distros/q3now/launcher/main.go:21-42):
 # a bare invocation opens the Wails window, a recognized subcommand runs
 # headlessly and exits. Only the second personality is testable without a
 # display, and it is the one that matters for release evidence: the CLI is the
@@ -13,7 +13,7 @@
 #
 # WHAT THIS PROVES, AND WHY IT NEEDS NO NETWORK:
 #   `assets download` is gated behind EULA acceptance
-#   (apps/q3now/launcher/internal/subcommands/shared.go:requireEulaAccepted). With no
+#   (distros/q3now/launcher/internal/subcommands/shared.go:requireEulaAccepted). With no
 #   acceptance recorded and no --accept-eula, the command MUST refuse before
 #   any HTTP work — the refusal is the observable, and it is also a licence
 #   contract: the id-quakepack bundle must never be fetched without recorded
@@ -45,9 +45,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LAUNCHER="${1:-}"
 if [ -z "$LAUNCHER" ]; then
     for c in \
-        "$WIRED_SOURCE/apps/q3now/launcher/build/bin/q3now.app/Contents/MacOS/q3now-launcher" \
-        "$WIRED_SOURCE/apps/q3now/launcher/build/bin/q3now-launcher.exe" \
-        "$WIRED_SOURCE/apps/q3now/launcher/build/bin/q3now-launcher" \
+        "$WIRED_SOURCE/distros/q3now/launcher/build/bin/q3now.app/Contents/MacOS/q3now-launcher" \
+        "$WIRED_SOURCE/distros/q3now/launcher/build/bin/q3now-launcher.exe" \
+        "$WIRED_SOURCE/distros/q3now/launcher/build/bin/q3now-launcher" \
         "$WIRED_BINDIR/q3now-launcher.exe" \
         "$WIRED_BINDIR/q3now-launcher"; do
         [ -x "$c" ] && { LAUNCHER="$c"; break; }

@@ -8978,7 +8978,7 @@ ENDIF()
 # macOS: ARM64 JIT requires entitlements for MAP_JIT and executable memory
 IF(APPLE)
 	SET_TARGET_PROPERTIES(${CNAME}${BINEXT} PROPERTIES
-		XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_SOURCE_DIR}/assets/packaging/macos/wired.entitlements"
+		XCODE_ATTRIBUTE_CODE_SIGN_ENTITLEMENTS "${CMAKE_SOURCE_DIR}/distros/common/packaging/macos/wired.entitlements"
 	)
 	# rpath: find bundled dylibs (SDL3, MoltenVK, libcrypto) in the same dir as
 	# the executable. Must be set as TARGET properties: the CMAKE_INSTALL_RPATH
@@ -9009,7 +9009,7 @@ ENDIF()
 # Layout produced:
 #   build/${APP_BUNDLE_NAME}${BINEXT}.app/
 #     Contents/
-#       Info.plist             (configured from assets/packaging/macos/Info.plist.in)
+#       Info.plist             (configured from distros/common/packaging/macos/Info.plist.in)
 #       PkgInfo                ("APPL????")
 #       MacOS/
 #         wired${BINEXT}       (client engine binary)
@@ -9021,7 +9021,7 @@ IF(APPLE)
 	SET(APP_BUNDLE_NAME "${PRODUCT_NAME}${CHANNEL_SUFFIX}")
 	SET(APP_BUNDLE_DIR  "${CMAKE_BINARY_DIR}/${APP_BUNDLE_NAME}${BINEXT}.app")
 
-	# Info.plist substitution variables (referenced by assets/packaging/macos/Info.plist.in).
+	# Info.plist substitution variables (referenced by distros/common/packaging/macos/Info.plist.in).
 	SET(WIRED_BUNDLE_NAME       "${APP_BUNDLE_NAME}")
 	SET(WIRED_BUNDLE_EXECUTABLE "${CNAME}${BINEXT}")
 	SET(WIRED_BUNDLE_VERSION    "${WIRED_ENGINE_VERSION_RAW}")
@@ -9029,7 +9029,7 @@ IF(APPLE)
 		SET(WIRED_BUNDLE_VERSION "0.80")
 	ENDIF()
 	configure_file(
-		"${CMAKE_SOURCE_DIR}/assets/packaging/macos/Info.plist.in"
+		"${CMAKE_SOURCE_DIR}/distros/common/packaging/macos/Info.plist.in"
 		"${APP_BUNDLE_DIR}/Contents/Info.plist"
 		@ONLY
 	)

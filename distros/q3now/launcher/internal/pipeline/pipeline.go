@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
-	"github.com/eser/q3now/apps/q3now/launcher/internal/manifest"
+	"github.com/eser/q3now/distros/q3now/launcher/internal/config"
+	"github.com/eser/q3now/distros/q3now/launcher/internal/manifest"
 )
 
 // Pipeline orchestrates the Extract → Process → SW3Z Sink flow.

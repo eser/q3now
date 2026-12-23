@@ -34,7 +34,7 @@ renderer libraries, startup entry point and license files.
 | `make -C src/engine package` | Shared `build/system/pax01.sw3z` |
 | `make -C apps/q3now package` | Three archives and their manifests in `apps/q3now/build/q3now/` |
 | `make -C apps/canvasprobe package` | One archive and its manifest in `apps/canvasprobe/build/canvasprobe/` |
-| `make -C apps/q3now launcher` | Wails developer install under `apps/q3now/launcher/build/bin/` |
+| `make -C apps/q3now launcher` | Wails developer install under `distros/q3now/launcher/build/bin/` |
 | `make -C apps/q3now release` | DMG on macOS, tar.gz on Linux or ZIP on Windows under `apps/q3now/build/` |
 | `make -C apps/canvasprobe release` | ZIP on macOS and Windows or tar.gz on Linux under `apps/canvasprobe/build/` |
 
@@ -48,8 +48,8 @@ the appropriate platform signing and notarization steps.
 
 **q3now.** Install Go, Node.js with npm and the Wails v2 CLI along with
 the native dependencies below. The launcher module lives in
-`apps/q3now/launcher/` and uses the repository's SW3Z Go module.
-Run `(cd apps/q3now/launcher && go test ./...)` and
+`distros/q3now/launcher/` and uses the repository's SW3Z Go module.
+Run `(cd distros/q3now/launcher && go test ./...)` and
 `bash tests/smoke-launcher.sh` after building the launcher.
 The release runs the host checks and assembles the game under
 `apps/q3now/build/release/` by default. Use a fresh dedicated directory

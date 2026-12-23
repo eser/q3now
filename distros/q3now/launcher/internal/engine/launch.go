@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
+	"github.com/eser/q3now/distros/q3now/launcher/internal/config"
 )
 
 // launchBinary validates a binary exists and starts it with the given args.

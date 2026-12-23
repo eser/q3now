@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/eser/q3now/apps/q3now/launcher/internal/safepath"
+	"github.com/eser/q3now/distros/q3now/launcher/internal/safepath"
 )
 
 // ProcessStep runs a composable chain of Processors over all entries.

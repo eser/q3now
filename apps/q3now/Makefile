@@ -229,7 +229,7 @@ ZIP_STAGING := $(Q3NOW_BUILD)/zip-staging
 ZIP_OUT     := $(Q3NOW_BUILD)/$(ZIP_NAME).zip
 
 # Launcher (Go/Wails)
-LAUNCHER_DIR := apps/q3now/launcher
+LAUNCHER_DIR := distros/q3now/launcher
 ifeq ($(UNAME_S),Darwin)
   LAUNCHER_BIN     := $(LAUNCHER_DIR)/build/bin/q3now.app/Contents/MacOS/q3now-launcher
   # Self-contained launcher build dir layout (post create-launcher).
@@ -240,7 +240,7 @@ ifeq ($(UNAME_S),Darwin)
   # path on macOS (mirrors the Q3DATADIR collapse for the install layout).
   # Bundle name is the GAME (q3now) per Wired-vs-game branding boundary —
   # the engine binaries (wired.x64, wired_<api>_<arch>.dylib) live INSIDE the
-  # game's .app wrapper. Wails emits this bundle name from apps/q3now/launcher/wails.json
+  # game's .app wrapper. Wails emits this bundle name from distros/q3now/launcher/wails.json
   # ("name": "q3now"); align consumer paths here so Linux / Windows / macOS
   # all key off the same launcher artifact.
   LAUNCHER_DSTBIN  := $(LAUNCHER_DIR)/build/bin/q3now.app/Contents/MacOS
@@ -266,9 +266,9 @@ clean-launcher:
 # engine, ded server, renderer/dependency libs, game modules, and q3now pack.
 #
 # After this target the launcher build dir is a self-contained mini-install:
-# running apps/q3now/launcher/build/bin/q3now-launcher{,.exe,.app/Contents/MacOS/...}
+# running distros/q3now/launcher/build/bin/q3now-launcher{,.exe,.app/Contents/MacOS/...}
 # works without copy-build / Q3DIR. The structural assumption in
-# apps/q3now/launcher/internal/config/paths.go (engine binary lives next to launcher
+# distros/q3now/launcher/internal/config/paths.go (engine binary lives next to launcher
 # binary) holds on every platform.
 #
 # Requires: go, node, wails CLI for the launcher; cmake for the engine.
@@ -285,7 +285,7 @@ create-launcher: build create-packs _wails-build
 _wails-build:
 	@echo "==> Building launcher (wails)..."
 	cd $(LAUNCHER_DIR) && PATH="$$HOME/go/bin:$$PATH" wails build \
-	  $(WAILS_TAGS) -ldflags "-X main.version=$(VERSION) -X github.com/eser/q3now/apps/q3now/launcher/internal/config.channelSuffix=$(CHANNEL_SUFFIX)"
+	  $(WAILS_TAGS) -ldflags "-X main.version=$(VERSION) -X github.com/eser/q3now/distros/q3now/launcher/internal/config.channelSuffix=$(CHANNEL_SUFFIX)"
 	@test -f "$(LAUNCHER_BIN)" || { \
 	  echo "ERROR: wails build did not produce $(LAUNCHER_BIN)"; \
 	  exit 1; }
@@ -319,7 +319,7 @@ _GAME_MODULE_EXT := _$(_GAME_MODULE_ARCH).$(SYSTEM_EXT)
 # ── Install helpers (parameterized via $(call ...) macros) ───────────────────
 # These four helpers are invoked from create-launcher / copy-build / copy-libs
 # / copy-packs.  Same engine artifacts can land in Q3DIR (production install)
-# or apps/q3now/launcher/build/bin/ (self-contained launcher dev dir) without
+# or distros/q3now/launcher/build/bin/ (self-contained launcher dev dir) without
 # duplicating the copy logic.
 #
 # Why macros, not phony targets: phony targets dedup per Make invocation, so
@@ -351,7 +351,7 @@ endef
 # and overlays the launcher binary, rewriting CFBundleExecutable so
 # double-click runs the launcher.  Windows copies the launcher .exe into
 # Q3DIR.  Linux is a no-op — Q3DIR-installed launcher isn't part of the
-# Linux flow; users run apps/q3now/launcher/build/bin/q3now-launcher directly.
+# Linux flow; users run distros/q3now/launcher/build/bin/q3now-launcher directly.
 ifeq ($(UNAME_S),Darwin)
 define install_app_skeleton
 	@echo "==> Installing .app skeleton to $(Q3DIR) ..."
@@ -506,17 +506,17 @@ ifeq ($(UNAME_S),Darwin)
 	              "$(Q3DATADIR)/"*$(_GAME_MODULE_EXT); do \
 	  [ -f "$$dylib" ] && codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" "$$dylib" 2>/dev/null; \
 	done
-	codesign --force --options runtime --entitlements assets/packaging/macos/wired.entitlements \
+	codesign --force --options runtime --entitlements distros/common/packaging/macos/wired.entitlements \
 	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)$(BINEXT)"
 	codesign --force --options runtime \
 	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/q3now-launcher"
 	@test -f "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)-headless" && \
-	  codesign --force --options runtime --entitlements assets/packaging/macos/wired.entitlements \
+	  codesign --force --options runtime --entitlements distros/common/packaging/macos/wired.entitlements \
 	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)-headless" || true
 	@# Sign the bundle as a whole (--deep re-signs all subcomponents).
 	@# Non-code data (.sw3z) lives in Contents/Resources/, not Contents/MacOS/,
 	@# so codesign handles the bundle cleanly.
-	codesign --force --deep --options runtime --entitlements assets/packaging/macos/wired.entitlements \
+	codesign --force --deep --options runtime --entitlements distros/common/packaging/macos/wired.entitlements \
 	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)"
 else
 	@echo "bundle-codesign: macOS only, skipping"
@@ -537,7 +537,7 @@ ifeq ($(UNAME_S),Darwin)
 	cp -R "$(Q3DIR)" "$(DMG_STAGING)/"
 	chmod -R u+w "$(DMG_STAGING)/$(APP_NAME).app/"
 	xattr -cr "$(DMG_STAGING)/$(APP_NAME).app/"
-	assets/packaging/macos/create-styled-dmg.sh "$(DMG_STAGING)" assets/packaging/macos/dmg-background.png "$(DMG_OUT)" "$(APP_NAME)"
+	distros/q3now/packaging/macos/create-styled-dmg.sh "$(DMG_STAGING)" distros/q3now/packaging/macos/dmg-background.png "$(DMG_OUT)" "$(APP_NAME)"
 	rm -rf $(DMG_STAGING)
 	@echo "==> $(DMG_OUT) ready ($$(du -h "$(DMG_OUT)" | cut -f1))"
 else

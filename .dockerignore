@@ -1,6 +1,7 @@
 # Build artifacts
 build/
 apps/*/build/
+distros/*/build/
 dist/
 
 # Host-built tool binaries. These are gitignored build products, but COPY . .
@@ -42,11 +43,11 @@ docs/
 .github/
 
 # macOS/Linux packaging support files
-assets/packaging/
+distros/q3now/packaging/
 assets/_sources/Visor-IQM/
 
 # Launcher (not needed for headless server)
-apps/q3now/launcher/
+distros/q3now/launcher/
 
 # IDE / editor
 .vscode/

@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/eser/q3now/apps/q3now/launcher/internal/config"
-	"github.com/eser/q3now/apps/q3now/launcher/internal/manifest"
+	"github.com/eser/q3now/distros/q3now/launcher/internal/config"
+	"github.com/eser/q3now/distros/q3now/launcher/internal/manifest"
 )
 
 // IDQuake3PackURL is the canonical URL for the redistributable id-quakepack
