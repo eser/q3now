@@ -142,6 +142,13 @@ def main():
                                         text=True, errors="replace", timeout=60, check=True)
                 assert "PASS monster leap save" in result.stdout, result.stdout[-2400:]
                 print("PASS monster leap save")
+                # Initialize real client brains only after the Recast bake.
+                probe = args + ["+set", "sv_maxclients", "4", "+map", name, "+wait", "340",
+                                "+monsterprobe", "orders", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=90, check=True)
+                assert "PASS agent orders" in result.stdout, result.stdout[-2400:]
+                print("PASS agent orders")
                 # Let the background Recast bake finish before comparing filters.
                 probe = args + ["+map", name, "+wait", "340", "+monsterprobe", "stress", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

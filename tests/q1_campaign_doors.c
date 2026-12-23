@@ -34,6 +34,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_monster_motion.inc"
 #include "q1_monster_attack.inc"
 #include "q1_monster_leap.inc"
+#include "q1_agent_orders.inc"
 #undef SPAWN
 #undef CHECK
 
@@ -69,6 +70,8 @@ qboolean ConsoleCommand(void) {
 			wired_test_monster_attacks();
 		} else if (!strcmp(cmd, "leapsave")) {
 			wired_test_leap_save();
+		} else if (!strcmp(cmd, "orders")) {
+			wired_test_agent_orders();
 		} else if (!strcmp(cmd, "stress")) {
 			wired_test_monster_routes();
 			wired_test_monster_steps();
