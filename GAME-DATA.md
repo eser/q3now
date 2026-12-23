@@ -68,12 +68,26 @@ HQQ, a weapon-remodel pack, and 13 community maps.
 
 ### What owning retail Quake III Arena adds
 
-Pointing the launcher at a retail install (`--q3path`, or auto-detection) builds
-two more packs: `pax02.sw3z` from `baseq3/pak0.pk3` and `pax04.sw3z` from
-`missionpack/pak0.pk3`. Between them they carry the entire stock map roster —
-`q3dm0`–`q3dm19`, `q3ctf1`–`q3ctf4`, `q3tourney1`–`q3tourney6`, `mpteam1`–`mpteam8`,
-`mpterra1`–`mpterra3`. This is content, not a licence check: everything in §3.1
-works without it.
+The GUI and CLI use the same local import path. Without a selected
+installation, the launcher creates only `pax01.sw3z`. For a local install,
+run `q3now assets import --q3path "/path/to/Quake 3 Arena"` after the
+normal bundle download.
+
+| Source under the selected install root | Local output |
+|---|---|
+| `baseq3/pak0.pk3` | `pax02.sw3z` |
+| `missionpack/pak0.pk3` | `pax04.sw3z` |
+
+The importer reads each selected PK3 archive index before starting
+any package job. It skips absent packs and rejects an explicit root with
+neither archive. Patch files and unrelated mods cannot supply either retail
+job. An optional cooked material snapshot requires the base game archive.
+Keep both outputs and their source assets local and out of releases.
+
+The two retail packs cover the stock map roster including `q3dm0`–`q3dm19`,
+`q3ctf1`–`q3ctf4`, `q3tourney1`–`q3tourney6`, `mpteam1`–`mpteam8` and
+`mpterra1`–`mpterra3`. The demo and shareware maps above remain playable
+without a retail installation.
 
 Auto-detection requires **all** of `baseq3/pak0.pk3` … `pak8.pk3` to be present.
 Search locations are per-platform (`launcher/internal/config/paths_{darwin,linux,windows}.go`);
@@ -82,6 +96,33 @@ on macOS:
 * `~/Library/Application Support/Steam/SteamApps/common/Quake 3 Arena`
 * `~/Library/Application Support/GOG.com/Games/Quake III Arena`
 * `~/q3now/old-q3`
+
+### Interpreting the 32-map visual audit
+
+The audit used local `pax01.sw3z` and the q3now `pax21.sw3z` with VFS
+aliases enabled. Of 604 missing surface references, 512 had a same-stem
+candidate in the retail import tables. Matching a filename alone cannot
+establish shader equivalence or grant redistribution rights.
+
+For the other 92 map/reference pairs, the local source archives explain
+two distinct causes.
+
+* **82 shader references on 11 community maps.** The original map PK3s
+  contain the declarations in 15 shader scripts. The pax01 import list
+  omits these scripts. Static inspection found 51 references whose texture
+  inputs match local paths or aliases, 17 with extension mismatches, 13
+  with potential retail dependencies, and one fog shader with no external
+  texture. Keep shader definitions and their dependencies separate when
+  auditing. Any future local import must account for duplicate definitions
+  across packs.
+* **10 texture references on six Q1 maps.** The Q1 adapter maps lava
+  and slime to `textures/liquids/lavacrust` and `textures/liquids/slime2`.
+  The Team Arena demo's `scripts/liquid.shader` then requests three absent
+  image paths. The original BSPs contain valid 64×64 liquid textures.
+  This is a material mapping issue. The audit did not change the mapping.
+
+Counts refer to one occurrence per map and path. The 92 pairs cover
+84 distinct paths. These results describe static dependencies only.
 
 ---
 
