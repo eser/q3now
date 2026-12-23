@@ -14,9 +14,9 @@ FILE(READ "${BUILD_NINJA}" _ninja)
 CMAKE_PATH(CONVERT "${SOURCE_ROOT}" TO_CMAKE_PATH_LIST _source_root NORMALIZE)
 
 SET(_expected_relative
-	code/tools/profile_imgui/wired_profile_imgui.cpp
-	code/tools/profile_imgui/wired_profile_imgui_ral.cpp
-	code/tools/profile_imgui/wired_profile_imgui_sdl3.cpp
+	tools/profile_imgui/wired_profile_imgui.cpp
+	tools/profile_imgui/wired_profile_imgui_ral.cpp
+	tools/profile_imgui/wired_profile_imgui_sdl3.cpp
 	src/libs/recastnavigation/RecastDemo/Contrib/imgui/imgui.cpp
 	src/libs/recastnavigation/RecastDemo/Contrib/imgui/imgui_draw.cpp
 	src/libs/recastnavigation/RecastDemo/Contrib/imgui/imgui_tables.cpp

@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ENGINE = {"client", "server", "qcommon", "render", "sdl", "macosx", "unix", "win32", "botlib"}
+ENGINE = {"client", "server", "qcommon", "render", "sdl", "macosx", "unix", "win32", "botlib", "web"}
 INCLUDE = re.compile(r'^\s*#\s*(?:include|import)\s*[<"]([^">]+)[">]', re.M)
 COMMENTS = re.compile(r'''("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|//[^\n]*|/\*.*?\*/''', re.S)
 PRIMARY = re.compile(r'\bclientApps\s*\[\s*0\s*\]')
@@ -34,7 +34,7 @@ def audit(code):
     edges = collections.Counter()
     slots = []
     for directory in sorted(code.iterdir()):
-        if directory.name not in ENGINE and not directory.name.startswith('renderer'):
+        if directory.name not in ENGINE:
             continue
         for file in sorted(directory.rglob('*')):
             if file.suffix not in {'.h', '.c', '.inc', '.cpp', '.cc', '.hpp', '.m', '.mm', '.inl'}:
@@ -90,7 +90,7 @@ if __name__ == '__main__':
     #include "../qcommon/game_api.h"'''
     if list(imports(fixture)) != ['../game/a.h', '../cgame/b.h', 'bg_public.h']:
         sys.exit('Import detector self-test failed')
-    errors = audit(ROOT / 'code') + audit(ROOT / 'src/engine')
+    errors = audit(ROOT / 'src/engine')
     if errors:
         sys.exit(f'Unexpected engine dependencies on game headers: {errors}')
     if args.inventory:

@@ -77,7 +77,7 @@ endforeach()
 # Author Begin/Write/Seal/Cancel remain pure-definition only. The central MAIN
 # contract may consume and revalidate the sealed content receipt, but it cannot
 # instantiate or author the payload transaction before the Stage4 pre-scan.
-file(GLOB_RECURSE PRODUCT_SURFACE "${ROOT}/code/*.c" "${ROOT}/code/*.h"
+file(GLOB_RECURSE PRODUCT_SURFACE
 	"${ROOT}/src/engine/*.c" "${ROOT}/src/engine/*.h"
 	"${ROOT}/apps/q3now/src/*.c" "${ROOT}/apps/q3now/src/*.h")
 foreach(source IN LISTS PRODUCT_SURFACE)

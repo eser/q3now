@@ -3,10 +3,8 @@
 **Throwaway.** Validates that the shader-translation toolchain chosen in
 `docs/phase7-hal-design.md §16.2` (SPIRV-Cross → MSL / GLSL / GLSL-ES, naga →
 WGSL) can be vendored, built, linked, and invoked on the target platforms,
-*before* Phase 7.1 starts. Nothing in the engine links against this. Delete the
-whole `code/tools/shader_xlate_spike/` directory (and the spike's vendored
-`code/libs/SPIRV-Cross/`, and `build/shader_xlate_spike/`) once Phase 7's real
-shader pipeline lands.
+*before* Phase 7.1 starts. The standalone experiment remains available for comparison. The engine
+build uses `tools/shader_xlate/` for offline translation.
 
 ## What it does
 
@@ -38,28 +36,18 @@ Standalone CMake project — **not** wired into the engine's root `CMakeLists.tx
 ```sh
 # from the repo root, MSYS2 MINGW64 shell (or any platform's native toolchain):
 export PATH=/c/msys64/mingw64/bin:$PATH        # MinGW only
-cmake -G Ninja -S code/tools/shader_xlate_spike -B build/shader_xlate_spike -DCMAKE_BUILD_TYPE=Release
+cmake -G Ninja -S tools/experiments/shader_xlate_spike -B build/shader_xlate_spike -DCMAKE_BUILD_TYPE=Release
 ninja -C build/shader_xlate_spike
 ```
 
-This builds the vendored `code/libs/SPIRV-Cross/` (only the `core` + `glsl` +
-`msl` static libs — CLI / tests / HLSL / C-API / reflect / util / cpp are off)
-and links `shader_xlate_spike` against them.
-
-`code/libs/SPIRV-Cross/` is a trimmed copy of KhronosGroup/SPIRV-Cross tag
-**`vulkan-sdk-1.4.341.0`** (chosen to match the engine's pinned Vulkan SDK
-`1.4.341.1`; the `shaders*` / `reference` / `samples` / `gn` test-fixture dirs
-were deleted to keep it ~3 MB). The eventual real Phase 7 integration should
-vendor it as a **git submodule** under `src/libs/SPIRV-Cross/` to match the
-existing `src/libs/picoquic` / `recastnavigation` / `luajit` pattern (this spike
-uses `code/libs/` + a copied tree only because it's throwaway and must not touch
-git).
+The experiment builds the core, GLSL and MSL libraries from the shared
+`src/libs/SPIRV-Cross/` submodule and links them into `shader_xlate_spike`.
 
 ## Run
 
 ```sh
 # extract a few real q3now SPIR-V blobs from the generated shader_data.c:
-node code/tools/shader_xlate_spike/extract_spv.mjs \
+node tools/experiments/shader_xlate_spike/extract_spv.mjs \
      src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c /tmp/spvtest \
      shadow_depth_vert_spv tonemap_frag_spv q1_ls_frag_spv
 # (or just use the .spv files that already exist:
@@ -87,7 +75,7 @@ is **untested locally** — see the report for the (low-risk) integration plan.
 ## Files
 
 - `main.cpp` — the test executable.
-- `CMakeLists.txt` — standalone build (pulls in `../../libs/SPIRV-Cross`).
+- `CMakeLists.txt` — standalone build (pulls in `../../../src/libs/SPIRV-Cross`).
 - `extract_spv.mjs` — node helper: `shader_data.c` C-arrays → `.spv` files
   (python3 isn't on the dev image; the project already uses node for `compile.mjs`).
 - `README.md` — this file.

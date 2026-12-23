@@ -730,13 +730,10 @@ endforeach()
 # vocabulary is measured monotonically. Direct qvk entry-point ownership is not
 # exempt: its cap is zero and the retired-entry inventory rejects recurrence.
 file(GLOB_RECURSE production_sources
-	"${SOURCE_ROOT}/code/*.c" "${SOURCE_ROOT}/code/*.h"
 	"${SOURCE_ROOT}/src/engine/*.c" "${SOURCE_ROOT}/src/engine/*.h"
 	"${SOURCE_ROOT}/apps/q3now/src/*.c" "${SOURCE_ROOT}/apps/q3now/src/*.h"
-	"${SOURCE_ROOT}/code/*.cpp" "${SOURCE_ROOT}/code/*.hpp"
 	"${SOURCE_ROOT}/src/engine/*.cpp" "${SOURCE_ROOT}/src/engine/*.hpp"
 	"${SOURCE_ROOT}/apps/q3now/src/*.cpp" "${SOURCE_ROOT}/apps/q3now/src/*.hpp"
-	"${SOURCE_ROOT}/code/*.m" "${SOURCE_ROOT}/code/*.mm"
 	"${SOURCE_ROOT}/src/engine/*.m" "${SOURCE_ROOT}/src/engine/*.mm"
 	"${SOURCE_ROOT}/apps/q3now/src/*.m" "${SOURCE_ROOT}/apps/q3now/src/*.mm")
 set(vk_type_count 0)
@@ -771,8 +768,7 @@ foreach(path IN LISTS production_sources)
 		# Browser main is the Web platform adapter: it may adopt the abstract
 		# WebGPU backend module but owns no shared/frontend graphics ABI.
 		OR rel STREQUAL "src/engine/web/web_main.c"
-		OR rel STREQUAL "src/engine/web/web_presentation.c"
-		OR rel MATCHES "^code/tools/")
+		OR rel STREQUAL "src/engine/web/web_presentation.c")
 		continue()
 	endif()
 

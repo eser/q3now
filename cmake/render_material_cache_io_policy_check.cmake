@@ -4,7 +4,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/tools/material_cook/material_cook_fs.c" FILE_CACHE)
+file(READ "${ROOT}/src/engine/render/cook/material/material_cook_fs.c" FILE_CACHE)
 file(READ "${ROOT}/src/engine/render/frontend/render_material_cache_vfs.c" VFS_CACHE)
 file(READ "${ROOT}/tests/render_material_cook_fs_test.c" TEST)
 

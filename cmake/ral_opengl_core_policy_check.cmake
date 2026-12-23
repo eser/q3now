@@ -54,7 +54,7 @@ endforeach()
 message(STATUS "OpenGL 4.6 core ownership policy: PASS")
 
 file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/compile_xlate.mjs" _driver)
-file(READ "${ROOT}/code/tools/shader_xlate/main.cpp" _translator)
+file(READ "${ROOT}/tools/shader_xlate/main.cpp" _translator)
 if(_driver MATCHES "glsl430|glsles300" OR _translator MATCHES "glsl430|glsles300")
 	message(FATAL_ERROR "retired GLSL 4.30/WebGL2 translation target remains")
 endif()

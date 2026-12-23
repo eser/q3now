@@ -20,7 +20,7 @@ file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_present.mm" ME
 file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/vk.c" RENDERER)
 file(READ "${ROOT}/src/engine/sdl/sdl_metal_ral.mm" SDL_METAL)
 file(READ "${ROOT}/src/engine/render/ral/backends/metal/ral_metal_module.mm" METAL_MODULE)
-file(READ "${ROOT}/code/tools/profile_imgui/wired_profile_host_main.cpp" PROFILE)
+file(READ "${ROOT}/tools/profile_imgui/wired_profile_host_main.cpp" PROFILE)
 file(READ "${ROOT}/tests/ral_swapchain_policy_test.c" TEST)
 file(READ "${ROOT}/tests/ral_metal_present_test.mm" METAL_TEST)
 if(DEFINED PROBE_TEXT)

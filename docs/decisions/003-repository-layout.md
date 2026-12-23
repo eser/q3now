@@ -60,8 +60,7 @@ in `qcommon_engine_shared`. Separating that integration is follow-up work.
 
 The first engine move put `qcommon`, `client` and `server` together under
 `src/engine/`. Keep their sibling includes relative. Use `WIRED_ENGINE_SRC`
-in CMake for the engine include root. The temporary `SOURCE_DIR` still points
-to `code/` for tool sources. The build stamp is generated
+in CMake for the engine include root. The build stamp is generated
 under `src/engine/qcommon/wired/` and remains ignored.
 
 The shared frontend and RAL live in `src/engine/render/`. Use
@@ -100,16 +99,26 @@ python3 tools/source_layout.py build > build/after.tsv
 diff -u build/before.tsv build/after.tsv
 ```
 
-The inventory lists working files under the owned trees, every native
+The inventory lists working files under the engine, application, resource and migrated tool trees, every native
 target/input pair in the compilation database and each WASM response-file
 input. Check each removed row against the planned rename for the same
 target. A source present on disk can still disappear from a glob. The first
 macOS snapshot contained 2,759 native rows and 133 WASM rows. Other platform
 configurations and browser builds need their own checks.
 
-| Current source | Destination or review |
+### Tool ownership
+
+| Location | Role and verification |
 |---|---|
-| `code/tools` | Separate runtime dependencies and developer tools by ownership. |
+| `src/engine/render/cook/lighting/` and `material/` | Shared filesystem adapters called by the renderer frontend. The lighting OPFS adapter has a Node contract test. |
+| `tools/profile_imgui/` | Developer profiler. `WIRED_BUILD_IMGUI_TOOLS=ON` builds the standalone `wired_profile_host`. Keep it out of runtime packages. |
+| `tools/shader_xlate/` | Offline shader translator used by `compile_xlate.mjs`. Build with `WIRED_BUILD_SHADER_XLATE=ON`. |
+| `tools/experiments/shader_xlate_spike/` | Standalone prototype with its own CMake project. Shares the SPIRV-Cross submodule with the production translator. |
+| `tools/legacy/stringify.c` | Historical GLSL source embedder. No current target or script invokes it. |
+
+Build and test the web client with `make test-web-client`. The web package
+takes Visor animation metadata from `apps/q3now/web/content/` without
+adding the browser fallback to the native package.
 
 Review explicit lists and discovery in `CMakeLists.txt`, `cmake/basegame.cmake`
 and `cmake/utils/wasm_tools.cmake`. Check relative includes, ABI headers,

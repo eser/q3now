@@ -49,7 +49,7 @@ versioned Wired portability patch, builds with the crate's published lockfile,
 and verifies the resulting identity:
 
 ```sh
-code/tools/shader_xlate/build_pinned_naga.sh build/tools/naga/naga
+tools/shader_xlate/build_pinned_naga.sh build/tools/naga/naga
 export PATH="$PWD/build/tools/naga:$PATH"
 naga --version
 # 30.0.0+wired-portable-v1
@@ -107,6 +107,6 @@ fails closed.
 
 - `docs/phase-7-ral-design.md` §16.2 — the toolchain decision (SPIRV-Cross
   for MSL/GLSL/GLSL ES, naga for WGSL).
-- `code/tools/shader_xlate/README.md` — tool usage.
-- `code/tools/shader_xlate_spike/README.md` — the Phase 7 pre-flight spike
+- `tools/shader_xlate/README.md` — tool usage.
+- `tools/experiments/shader_xlate_spike/README.md` — the Phase 7 pre-flight spike
   (validates the toolchain shape; throwaway, replaced by `shader_xlate`).

@@ -57,7 +57,7 @@ endforeach()
 
 # Stage 4 adds a pure receipt-bound authoring transaction. Product
 # materialization still waits for the exact IQM pre-scan/activation authority.
-file(GLOB_RECURSE PRODUCT_C "${ROOT}/code/*.c"
+file(GLOB_RECURSE PRODUCT_C
 	"${ROOT}/src/engine/*.c"
 	"${ROOT}/apps/q3now/src/*.c")
 foreach(source IN LISTS PRODUCT_C)

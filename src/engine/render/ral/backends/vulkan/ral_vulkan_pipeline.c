@@ -16,7 +16,7 @@
 // bind-set lineage.
 //
 // SPIR-V translation to other backends is OFFLINE only (compile_xlate.mjs /
-// code/tools/shader_xlate); the runtime hands SPIR-V straight to
+// tools/shader_xlate); the runtime hands SPIR-V straight to
 // the driver. No naga linkage.
 
 #include "ral_vulkan_internal.h"

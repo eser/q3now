@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { createWiredLightingCookOpfs } from
-  "../code/tools/lighting_cook/lighting_cook_opfs.mjs";
+  "../src/engine/render/cook/lighting/lighting_cook_opfs.mjs";
 
 class FakeFileHandle {
   constructor(directory, name) { this.directory = directory; this.name = name; }

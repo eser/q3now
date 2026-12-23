@@ -59,7 +59,7 @@ const FILES = [
 	"src/engine/qcommon/q_feats.h",
 	"CMakeLists.txt",
 	"docs/health.md",
-	"code/tools/shader_xlate/README.md",
+	"tools/shader_xlate/README.md",
 	"BUILD-RUST.md",
 ];
 

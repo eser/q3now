@@ -306,7 +306,7 @@ endforeach()
 
 # Batch 3B owns definitions only. Batch 4 will add the pre-scan, materialize,
 # bind and draw authority; no shipping TU may instantiate/call this owner yet.
-file(GLOB_RECURSE PRODUCT_SURFACE "${ROOT}/code/*.c" "${ROOT}/code/*.h"
+file(GLOB_RECURSE PRODUCT_SURFACE
 	"${ROOT}/src/engine/*.c" "${ROOT}/src/engine/*.h"
 	"${ROOT}/apps/q3now/src/*.c" "${ROOT}/apps/q3now/src/*.h")
 foreach(source IN LISTS PRODUCT_SURFACE)

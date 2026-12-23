@@ -14,9 +14,9 @@ INCLUDE("${CMAKE_CURRENT_LIST_DIR}/profile_compile_entries.cmake")
 wired_profile_compile_entries("${COMPILE_COMMANDS}" _commands)
 FILE(READ "${BUILD_NINJA}" _ninja)
 SET(_sources
-	"${SOURCE_ROOT}/code/tools/profile_imgui/wired_profile_host_lifecycle.cpp"
-	"${SOURCE_ROOT}/code/tools/profile_imgui/wired_profile_host_main.cpp"
-	"${SOURCE_ROOT}/code/tools/profile_imgui/wired_profile_telemetry_udp.cpp"
+	"${SOURCE_ROOT}/tools/profile_imgui/wired_profile_host_lifecycle.cpp"
+	"${SOURCE_ROOT}/tools/profile_imgui/wired_profile_host_main.cpp"
+	"${SOURCE_ROOT}/tools/profile_imgui/wired_profile_telemetry_udp.cpp"
 	"${SOURCE_ROOT}/src/engine/render/frontend/r_profile_telemetry.c")
 SET(_seen_host)
 SET(_host_target_sources)
@@ -30,7 +30,7 @@ FOREACH(_entry IN LISTS _commands)
 	SET(_owner "${CMAKE_MATCH_1}")
 	IF(_file STREQUAL "${SOURCE_ROOT}/src/engine/client/cl_profile_telemetry.c")
 		LIST(APPEND _telemetry_sender_owners "${_owner}")
-	ELSEIF(_file STREQUAL "${SOURCE_ROOT}/code/tools/profile_imgui/wired_profile_telemetry_udp.cpp")
+	ELSEIF(_file STREQUAL "${SOURCE_ROOT}/tools/profile_imgui/wired_profile_telemetry_udp.cpp")
 		LIST(APPEND _telemetry_receiver_owners "${_owner}")
 	ELSEIF(_file STREQUAL "${SOURCE_ROOT}/src/engine/render/frontend/r_profile_telemetry.c")
 		LIST(APPEND _telemetry_codec_owners "${_owner}")

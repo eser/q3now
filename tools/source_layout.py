@@ -13,7 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 def inventory(build):
     paths = subprocess.check_output([
         "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-        "--", "code", "src/engine", "apps", "resources",
+        "--", "src/engine", "apps", "resources", "tools/profile_imgui",
+        "tools/shader_xlate", "tools/experiments/shader_xlate_spike",
+        "tools/legacy/stringify.c",
     ], cwd=ROOT).decode().split("\0")
     for path in paths:
         if path and (ROOT / path).is_file():

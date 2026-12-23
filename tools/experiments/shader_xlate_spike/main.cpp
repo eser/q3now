@@ -5,7 +5,7 @@
 //
 // Validates that the shader-translation toolchain (per phase7-hal-design.md
 // §16.2: SPIRV-Cross for MSL/GLSL/GLES, naga for WGSL) can be vendored, built,
-// linked, and invoked. NOT part of the engine. Lives in code/tools/ ; nothing
+// linked, and invoked. Independent experiment. Nothing
 // links against it. See README.md.
 //
 // Usage:
@@ -136,7 +136,7 @@ bool try_wgsl_via_naga( const std::string &in_path, const char *label, const std
 		std::printf( "\n----- %s — naga CLI not found on PATH -----\n"
 		             "  WGSL output is the naga \"Option B2\" build-time path: install the Rust\n"
 		             "  toolchain (rustup) then `cargo install naga-cli`, or vendor the `naga`\n"
-		             "  crate at code/libs/naga/ and `cargo build -p naga-cli --release`. naga is\n"
+		             "  crate and build naga-cli locally. naga is\n"
 		             "  a *build-time* tool only — no Rust is linked into the engine. See README.md\n"
 		             "  + the spike report.\n"
 		             "----- (no WGSL produced this run) -----\n", label );

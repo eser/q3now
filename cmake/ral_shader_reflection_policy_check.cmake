@@ -4,7 +4,7 @@
 if(NOT DEFINED ROOT)
 	message(FATAL_ERROR "ROOT is required")
 endif()
-file(READ "${ROOT}/code/tools/shader_xlate/main.cpp" TRANSLATOR)
+file(READ "${ROOT}/tools/shader_xlate/main.cpp" TRANSLATOR)
 file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/compile_reflect.mjs" DRIVER)
 file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/shader_reflection_abi.mjs" NORMALIZER)
 file(READ "${ROOT}/src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/ral_shader_reflection_catalog.json" CATALOG)

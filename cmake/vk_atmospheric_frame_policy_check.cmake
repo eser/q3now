@@ -251,7 +251,7 @@ FOREACH(_needle IN ITEMS
 ENDFOREACH()
 
 # Only the owner and vk.c may consume this product transaction.
-FILE(GLOB_RECURSE _shipping_sources "${SOURCE_ROOT}/code/*.c" "${SOURCE_ROOT}/code/*.h"
+FILE(GLOB_RECURSE _shipping_sources
 	"${SOURCE_ROOT}/src/engine/*.c" "${SOURCE_ROOT}/src/engine/*.h"
 	"${SOURCE_ROOT}/apps/q3now/src/*.c" "${SOURCE_ROOT}/apps/q3now/src/*.h")
 FOREACH(_path IN LISTS _shipping_sources)

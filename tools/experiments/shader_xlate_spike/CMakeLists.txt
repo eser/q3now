@@ -4,7 +4,7 @@
 # shader_xlate_spike — Phase 7 pre-flight throwaway. Standalone CMake project
 # (NOT wired into the engine's root CMakeLists.txt — keep the spike contained).
 #
-#   cmake -G Ninja -S code/tools/shader_xlate_spike -B build/shader_xlate_spike \
+#   cmake -G Ninja -S tools/experiments/shader_xlate_spike -B build/shader_xlate_spike \
 #         -DCMAKE_BUILD_TYPE=Release
 #   ninja -C build/shader_xlate_spike
 #   build/shader_xlate_spike/shader_xlate_spike <some.spv> [outdir]
@@ -26,8 +26,7 @@ endif()
 # which 4.x accepts but warns about; pin a floor so the build is quiet.
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10 CACHE STRING "" FORCE)
 
-# Points at the engine's single vendored copy under src/libs/ — the spike used
-# to carry its own byte-identical 3.2MB duplicate under code/libs/.
+# Share the SPIRV-Cross submodule with the production translator.
 set(SPIRV_CROSS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../src/libs/SPIRV-Cross" CACHE PATH
 	"Vendored SPIRV-Cross tree")
 if(NOT EXISTS "${SPIRV_CROSS_DIR}/CMakeLists.txt")

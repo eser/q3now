@@ -506,7 +506,7 @@ def build():
             if name == "cl_main.c" and os.getenv("WIRED_TEST_COLLISION") == "1":
                 movement = str(OUT / "client_pmove_probe.o")
                 subprocess.run(args[:args.index("-MD")] + includes +
-                               ["-I", str(ROOT.parent / "code"), "-I", str(ROOT.parent / "src/engine"), "-c", str(ROOT / "client_pmove_probe.c"), "-o", movement],
+                               ["-I", str(ROOT.parent / "src/engine"), "-c", str(ROOT / "client_pmove_probe.c"), "-o", movement],
                                check=True)
                 link.insert(1, movement)
             old = args[args.index("-o") + 1]

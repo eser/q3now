@@ -217,7 +217,7 @@ require_text("${VKT}" "if ( !VK_TemporalMainActivationCommitIqmDraw("
 # Sequence construction and payload authoring are additionally allowed only in
 # vk.c's active-only pre-scan checkpoint. Verifier/Bind/command authority stays
 # central-definition-only until the atomic IQM command slice lands.
-file(GLOB_RECURSE SHIPPING_SURFACE "${ROOT}/code/*.c" "${ROOT}/code/*.h"
+file(GLOB_RECURSE SHIPPING_SURFACE
 	"${ROOT}/src/engine/*.c" "${ROOT}/src/engine/*.h"
 	"${ROOT}/apps/q3now/src/*.c" "${ROOT}/apps/q3now/src/*.h")
 foreach(path IN LISTS SHIPPING_SURFACE)

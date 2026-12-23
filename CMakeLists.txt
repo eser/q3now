@@ -305,7 +305,7 @@ TARGET_INCLUDE_DIRECTORIES(qcommon_ded PRIVATE src/libs/lz4)
 # sibling headers (qcommon.h, q_shared.h, unzip.h, etc.) without relative paths.
 TARGET_INCLUDE_DIRECTORIES(qcommon     PRIVATE src/engine/qcommon)
 TARGET_INCLUDE_DIRECTORIES(qcommon_ded PRIVATE src/engine/qcommon)
-TARGET_INCLUDE_DIRECTORIES(qcommon_engine_shared PRIVATE src/engine/qcommon code src/engine)
+TARGET_INCLUDE_DIRECTORIES(qcommon_engine_shared PRIVATE src/engine/qcommon src/engine)
 
 # wired/core/vfs — virtual filesystem
 FILE(GLOB WIRED_VFS_SRCS  src/engine/qcommon/wired/core/vfs/*.c)
@@ -380,16 +380,16 @@ IF(WIRED_BUILD_IMGUI_TOOLS OR BUILD_TESTING)
 		ENDIF()
 	ENDFOREACH()
 	ADD_LIBRARY(wired_profile_imgui STATIC
-		code/tools/profile_imgui/wired_profile_imgui.cpp
-		code/tools/profile_imgui/wired_profile_imgui_ral.cpp
-		code/tools/profile_imgui/wired_profile_imgui_sdl3.cpp
+		tools/profile_imgui/wired_profile_imgui.cpp
+		tools/profile_imgui/wired_profile_imgui_ral.cpp
+		tools/profile_imgui/wired_profile_imgui_sdl3.cpp
 		${WIRED_IMGUI_DIR}/imgui.cpp
 		${WIRED_IMGUI_DIR}/imgui_draw.cpp
 		${WIRED_IMGUI_DIR}/imgui_tables.cpp
 		${WIRED_IMGUI_DIR}/imgui_widgets.cpp
 	)
 	TARGET_INCLUDE_DIRECTORIES(wired_profile_imgui PUBLIC
-		code/tools/profile_imgui
+		tools/profile_imgui
 		src/engine/render/ral/core
 		${WIRED_IMGUI_DIR}
 	)
@@ -435,7 +435,7 @@ SET_TARGET_PROPERTIES(ktx_read PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 SET(RENDERER_MATERIAL_PROJECT_COOK_SRCS
 	src/engine/render/frontend/render_q1_miptex.c
-	code/tools/material_cook/material_cook_fs.c
+	src/engine/render/cook/material/material_cook_fs.c
 	src/engine/render/frontend/render_material_cache_vfs.c
 	src/engine/render/frontend/render_material_project_cook.c
 	src/engine/render/frontend/render_material_product.c
@@ -1861,7 +1861,7 @@ SET_TESTS_PROPERTIES(render_material_package_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(render_material_package_test render_material_package_contract)
 ADD_EXECUTABLE(render_material_cook_fs_test
 	tests/render_material_cook_fs_test.c
-	code/tools/material_cook/material_cook_fs.c
+	src/engine/render/cook/material/material_cook_fs.c
 	src/engine/render/frontend/render_material_cache_vfs.c
 	src/engine/render/frontend/render_material_product.c
 	src/engine/render/frontend/render_material_package.c
@@ -1881,7 +1881,7 @@ ADD_EXECUTABLE(render_material_cook_fs_test
 FIND_PACKAGE(Threads REQUIRED)
 TARGET_INCLUDE_DIRECTORIES(render_material_cook_fs_test PRIVATE
 	src/engine/qcommon src/engine/render/ral/core src/engine/render/frontend
-	code/tools/material_cook)
+	src/engine/render/cook/material)
 TARGET_LINK_LIBRARIES(render_material_cook_fs_test PRIVATE Threads::Threads)
 TARGET_COMPILE_OPTIONS(render_material_cook_fs_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME render_material_cook_filesystem_contract
@@ -2150,12 +2150,12 @@ WIRED_CONFIGURE_HOST_TEST(ral_lighting_cook_producer_test
 	ral_lighting_cook_producer_contract)
 ADD_EXECUTABLE(ral_lighting_cook_fs_test
 	tests/ral_lighting_cook_fs_test.c
-	code/tools/lighting_cook/lighting_cook_fs.c
+	src/engine/render/cook/lighting/lighting_cook_fs.c
 	src/engine/render/ral/core/ral_static_lighting.c
 	src/engine/render/ral/core/ral_lighting_artifact.c
 	src/engine/render/ral/core/ral_lighting_cache.c)
 TARGET_INCLUDE_DIRECTORIES(ral_lighting_cook_fs_test PRIVATE
-	src/engine/qcommon src/engine/render/ral/core code/tools/lighting_cook)
+	src/engine/qcommon src/engine/render/ral/core src/engine/render/cook/lighting)
 TARGET_COMPILE_OPTIONS(ral_lighting_cook_fs_test PRIVATE -Wall -Wextra -Werror)
 ADD_TEST(NAME ral_lighting_cook_filesystem_contract
 	COMMAND ral_lighting_cook_fs_test)
@@ -2450,7 +2450,7 @@ ADD_EXECUTABLE(render_material_project_cook_test
 	src/engine/render/frontend/render_material_script.c)
 TARGET_INCLUDE_DIRECTORIES(render_material_project_cook_test PRIVATE
 	src/engine/qcommon src/engine/render/frontend src/engine/render/ral/core
-	code/tools/material_cook)
+	src/engine/render/cook/material)
 TARGET_LINK_LIBRARIES(render_material_project_cook_test PRIVATE ral_opengl)
 TARGET_COMPILE_OPTIONS(render_material_project_cook_test PRIVATE
 	-Wall -Wextra -Werror)
@@ -2886,7 +2886,7 @@ SET_TESTS_PROPERTIES(ral_webgpu_product_source_policy_contract PROPERTIES
 ADD_EXECUTABLE(ral_webgpu_renderer_module_test
 	tests/ral_webgpu_renderer_module_test.c
 	src/engine/render/frontend/render_q1_miptex.c
-	code/tools/lighting_cook/lighting_cook_fs.c
+	src/engine/render/cook/lighting/lighting_cook_fs.c
 	src/engine/render/frontend/render_material_cache_vfs.c
 	src/engine/render/frontend/render_material_product.c
 	src/engine/render/frontend/render_material_package.c
@@ -2910,7 +2910,7 @@ ADD_EXECUTABLE(ral_webgpu_renderer_module_test
 TARGET_LINK_LIBRARIES(ral_webgpu_renderer_module_test PRIVATE ral_webgpu)
 TARGET_INCLUDE_DIRECTORIES(ral_webgpu_renderer_module_test PRIVATE src/engine/qcommon
 	src/engine/render/frontend src/engine/render/ral/core src/engine/render/ral/backends/webgpu
-	code/tools/lighting_cook)
+	src/engine/render/cook/lighting)
 TARGET_COMPILE_OPTIONS(ral_webgpu_renderer_module_test PRIVATE
 	-Wall -Wextra -Werror)
 ADD_TEST(NAME ral_webgpu_renderer_module_contract
@@ -2924,7 +2924,7 @@ WIRED_CONFIGURE_HOST_TEST(ral_webgpu_renderer_module_test
 ENDIF() # BUILD_TESTING
 
 ADD_LIBRARY(${RENDERER_PREFIX}_opengl${RENDEXT} SHARED
-	code/tools/lighting_cook/lighting_cook_fs.c
+	src/engine/render/cook/lighting/lighting_cook_fs.c
 	${RENDERER_MATERIAL_PROJECT_COOK_SRCS}
 	src/engine/render/ral/backends/opengl/ral_opengl_module.c
 	src/engine/render/ral/backends/opengl/ral_opengl_image_decode.c
@@ -2949,7 +2949,7 @@ ADD_LIBRARY(${RENDERER_PREFIX}_opengl${RENDEXT} SHARED
 	src/engine/qcommon/puff.c)
 TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE
 	src/engine/qcommon src/engine/render/frontend src/engine/render/ral/core
-	src/engine/render/ral/backends/opengl code/tools/lighting_cook code/tools/material_cook)
+	src/engine/render/ral/backends/opengl src/engine/render/cook/lighting src/engine/render/cook/material)
 TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE ral_opengl)
 TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
 TARGET_COMPILE_OPTIONS(${RENDERER_PREFIX}_opengl${RENDEXT} PRIVATE -Wall -Wextra -Werror)
@@ -4184,7 +4184,7 @@ IF(WIRED_EMCC_EXECUTABLE)
 		src/engine/render/frontend/tr_image_png.c src/engine/render/frontend/tr_image_tga.c
 		src/engine/qcommon/puff.c)
 	TARGET_INCLUDE_DIRECTORIES(ral_webgpu_smoke_cook PRIVATE tests src/engine/qcommon
-		src/engine/render/frontend src/engine/render/ral/core code/tools/material_cook)
+		src/engine/render/frontend src/engine/render/ral/core src/engine/render/cook/material)
 	TARGET_LINK_LIBRARIES(ral_webgpu_smoke_cook PRIVATE ral_opengl)
 	TARGET_COMPILE_OPTIONS(ral_webgpu_smoke_cook PRIVATE -Wall -Wextra -Werror)
 	SET(WIRED_WEBGPU_SMOKE_ROOT "${CMAKE_BINARY_DIR}/ral_webgpu_smoke_assets")
@@ -5044,10 +5044,10 @@ WIRED_CONFIGURE_HOST_TEST(ral_submission_lifecycle_test ral_submission_lifecycle
 
 ADD_EXECUTABLE(wired_profile_host_lifecycle_test
 	tests/wired_profile_host_lifecycle_test.cpp
-	code/tools/profile_imgui/wired_profile_host_lifecycle.cpp
+	tools/profile_imgui/wired_profile_host_lifecycle.cpp
 )
 TARGET_INCLUDE_DIRECTORIES(wired_profile_host_lifecycle_test PRIVATE
-	code/tools/profile_imgui
+	tools/profile_imgui
 	src/engine/render/ral/core
 )
 ADD_TEST(NAME wired_profile_host_lifecycle_contract COMMAND wired_profile_host_lifecycle_test)
@@ -5856,7 +5856,7 @@ SET_TESTS_PROPERTIES(ral_temporal_entity_source_policy_contract PROPERTIES
 	TIMEOUT 30)
 
 ADD_EXECUTABLE(ref_entity_motion_test tests/ref_entity_motion_test.c)
-TARGET_INCLUDE_DIRECTORIES(ref_entity_motion_test PRIVATE code src/engine
+TARGET_INCLUDE_DIRECTORIES(ref_entity_motion_test PRIVATE src/engine
 	apps/q3now/src/cgame
 	src/engine/qcommon
 	src/engine/render/frontend
@@ -5871,7 +5871,7 @@ WIRED_CONFIGURE_HOST_TEST(ref_entity_motion_test ref_entity_motion_contract)
 ADD_EXECUTABLE(cg_temporal_identity_test
 	tests/cg_temporal_identity_test.c
 	apps/q3now/src/cgame/cg_temporal_identity.c)
-TARGET_INCLUDE_DIRECTORIES(cg_temporal_identity_test PRIVATE code src/engine
+TARGET_INCLUDE_DIRECTORIES(cg_temporal_identity_test PRIVATE src/engine
 	apps/q3now/src/cgame
 	src/engine/qcommon
 	src/engine/render/frontend)
@@ -5882,7 +5882,7 @@ SET_TESTS_PROPERTIES(cg_temporal_identity_contract PROPERTIES
 WIRED_CONFIGURE_HOST_TEST(cg_temporal_identity_test cg_temporal_identity_contract)
 
 ADD_EXECUTABLE(cg_hitscan_impact_test tests/cg_hitscan_impact_test.c)
-TARGET_INCLUDE_DIRECTORIES(cg_hitscan_impact_test PRIVATE code src/engine
+TARGET_INCLUDE_DIRECTORIES(cg_hitscan_impact_test PRIVATE src/engine
 	apps/q3now/src/game
 	src/engine/qcommon)
 ADD_TEST(NAME cg_hitscan_impact_contract COMMAND cg_hitscan_impact_test)
@@ -5945,11 +5945,11 @@ WIRED_CONFIGURE_HOST_TEST(r_profile_telemetry_codec_test r_profile_telemetry_cod
 
 ADD_EXECUTABLE(wired_profile_telemetry_udp_test
 	tests/wired_profile_telemetry_udp_test.cpp
-	code/tools/profile_imgui/wired_profile_telemetry_udp.cpp
+	tools/profile_imgui/wired_profile_telemetry_udp.cpp
 	src/engine/render/frontend/r_profile_telemetry.c
 	src/engine/render/ral/core/ral_profile.c)
 TARGET_INCLUDE_DIRECTORIES(wired_profile_telemetry_udp_test PRIVATE
-	code/tools/profile_imgui src/engine/render/ral/core src/engine/render/frontend)
+	tools/profile_imgui src/engine/render/ral/core src/engine/render/frontend)
 TARGET_COMPILE_FEATURES(wired_profile_telemetry_udp_test PRIVATE cxx_std_17)
 IF(WIN32)
 	# winsock: socket/htons/WSAStartup live in ws2_32 on Windows
@@ -5971,14 +5971,14 @@ WIRED_CONFIGURE_HOST_TEST(ral_profile_imgui_test ral_profile_imgui_contract)
 
 ADD_EXECUTABLE(wired_profile_imgui_ral_test
 	tests/wired_profile_imgui_ral_test.cpp
-	code/tools/profile_imgui/wired_profile_imgui_ral.cpp
+	tools/profile_imgui/wired_profile_imgui_ral.cpp
 	${WIRED_IMGUI_DIR}/imgui.cpp
 	${WIRED_IMGUI_DIR}/imgui_draw.cpp
 	${WIRED_IMGUI_DIR}/imgui_tables.cpp
 	${WIRED_IMGUI_DIR}/imgui_widgets.cpp
 )
 TARGET_INCLUDE_DIRECTORIES(wired_profile_imgui_ral_test PRIVATE
-	code/tools/profile_imgui src/engine/render/ral/core ${WIRED_IMGUI_DIR})
+	tools/profile_imgui src/engine/render/ral/core ${WIRED_IMGUI_DIR})
 ADD_TEST(NAME wired_profile_imgui_ral_contract COMMAND wired_profile_imgui_ral_test)
 SET_TESTS_PROPERTIES(wired_profile_imgui_ral_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.ral;owner.tools;failure.contract;feature.imgui"
@@ -6094,7 +6094,7 @@ ADD_EXECUTABLE(sg_registry_test
 	tests/sg_registry_test.c
 	apps/q3now/src/game/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_registry_test PRIVATE code src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_registry_test PRIVATE src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_registry COMMAND sg_registry_test)
 SET_TESTS_PROPERTIES(sg_registry PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6115,7 +6115,7 @@ ADD_EXECUTABLE(sg_savefile_test
 	tests/sg_savefile_test.c
 	apps/q3now/src/game/g_save_codec.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_savefile_test PRIVATE code src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_savefile_test PRIVATE src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_savefile COMMAND sg_savefile_test)
 SET_TESTS_PROPERTIES(sg_savefile PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6137,7 +6137,7 @@ ADD_EXECUTABLE(sg_serialize_test
 	apps/q3now/src/game/g_save_serialize.c
 	apps/q3now/src/game/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_serialize_test PRIVATE code src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_serialize_test PRIVATE src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_serialize COMMAND sg_serialize_test)
 SET_TESTS_PROPERTIES(sg_serialize PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6159,7 +6159,7 @@ ADD_EXECUTABLE(sg_psw_test
 	apps/q3now/src/game/g_save_serialize.c
 	apps/q3now/src/game/g_save_codec.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_psw_test PRIVATE code src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_psw_test PRIVATE src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_psw COMMAND sg_psw_test)
 SET_TESTS_PROPERTIES(sg_psw PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6181,7 +6181,7 @@ ADD_EXECUTABLE(sg_reloc_test
 	apps/q3now/src/game/g_save_serialize.c
 	apps/q3now/src/game/g_save_registry.c
 )
-TARGET_INCLUDE_DIRECTORIES(sg_reloc_test PRIVATE code src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(sg_reloc_test PRIVATE src/engine apps/q3now/src/game)
 ADD_TEST(NAME sg_reloc COMMAND sg_reloc_test)
 SET_TESTS_PROPERTIES(sg_reloc PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-save;failure.contract;feature.always"
@@ -6534,7 +6534,7 @@ ADD_EXECUTABLE(gametype_entity_filter_test
 	tests/gametype_entity_filter_test.c
 	apps/q3now/src/game/bg_gametypes.c
 )
-TARGET_INCLUDE_DIRECTORIES(gametype_entity_filter_test PRIVATE src/engine/qcommon code src/engine apps/q3now/src/game)
+TARGET_INCLUDE_DIRECTORIES(gametype_entity_filter_test PRIVATE src/engine/qcommon src/engine apps/q3now/src/game)
 ADD_TEST(NAME gametype_entity_filter_contract COMMAND gametype_entity_filter_test)
 SET_TESTS_PROPERTIES(gametype_entity_filter_contract PROPERTIES
 	LABELS "host-only;subsystem;owner.q3now-game;failure.contract;feature.always"
@@ -7726,7 +7726,7 @@ AUX_SOURCE_DIRECTORY(src/engine/render/ral/backends/vulkan/renderer RENDERER_VK_
 AUX_SOURCE_DIRECTORY(src/engine/render/renderer RENDERER_NEUTRAL_SRCS)
 LIST(APPEND RENDERER_VK_SRCS ${RENDERER_NEUTRAL_SRCS})
 LIST(APPEND RENDERER_VK_SRCS
-	code/tools/lighting_cook/lighting_cook_fs.c
+	src/engine/render/cook/lighting/lighting_cook_fs.c
 	${RENDERER_MATERIAL_PROJECT_COOK_SRCS}
 	src/engine/render/frontend/render_lighting_project_cook.c
 	src/engine/render/frontend/render_lighting_project_source.c
@@ -7888,13 +7888,13 @@ ENDIF()
 # never enters the shipping GUI/headless/package graph.
 IF(WIRED_BUILD_IMGUI_TOOLS)
 	ADD_EXECUTABLE(wired_profile_host
-		code/tools/profile_imgui/wired_profile_host_lifecycle.cpp
-		code/tools/profile_imgui/wired_profile_host_main.cpp
-		code/tools/profile_imgui/wired_profile_telemetry_udp.cpp
+		tools/profile_imgui/wired_profile_host_lifecycle.cpp
+		tools/profile_imgui/wired_profile_host_main.cpp
+		tools/profile_imgui/wired_profile_telemetry_udp.cpp
 		src/engine/render/frontend/r_profile_telemetry.c
 	)
 	TARGET_INCLUDE_DIRECTORIES(wired_profile_host PRIVATE
-		code/tools/profile_imgui
+		tools/profile_imgui
 		src/engine/render/ral/core
 		src/engine/render/ral/backends/vulkan/include
 		src/engine/render/frontend
@@ -7963,7 +7963,7 @@ IF(WIRED_BUILD_SHADER_XLATE)
 		SET(SPIRV_CROSS_STATIC            ON  CACHE BOOL "" FORCE)
 		ADD_SUBDIRECTORY("${SPIRV_CROSS_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/spirv-cross" EXCLUDE_FROM_ALL)
 
-		ADD_EXECUTABLE(shader_xlate code/tools/shader_xlate/main.cpp)
+		ADD_EXECUTABLE(shader_xlate tools/shader_xlate/main.cpp)
 		TARGET_LINK_LIBRARIES(shader_xlate spirv-cross-msl spirv-cross-glsl spirv-cross-reflect spirv-cross-core)
 		TARGET_INCLUDE_DIRECTORIES(shader_xlate PRIVATE "${SPIRV_CROSS_DIR}")
 		TARGET_COMPILE_DEFINITIONS(shader_xlate PRIVATE
@@ -8051,7 +8051,7 @@ IF(USE_RENDERER_DLOPEN)
 	ADD_LIBRARY(${RENDERER_PREFIX}_vulkan${RENDEXT} SHARED ${RENDERER_VK_SRCS} ${RENDERER_COMMON_SRCS} ${AUX_SRCS})
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_vulkan${RENDEXT} PRIVATE USE_RENDERER_DLOPEN)
 	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_vulkan${RENDEXT} PRIVATE
-		src/engine/qcommon code/tools/lighting_cook code/tools/material_cook)
+		src/engine/qcommon src/engine/render/cook/lighting src/engine/render/cook/material)
 	SET_TARGET_PROPERTIES(${RENDERER_PREFIX}_vulkan${RENDEXT} PROPERTIES PREFIX "")
 	# Emit a linker map file alongside the DLL — includes every symbol (static
 	# functions, compiler-generated helpers, etc.) with its VMA. Built-in
@@ -8102,7 +8102,7 @@ ELSE()
 		TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_vulkan PRIVATE
 			src/engine/qcommon
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core
-			${CMAKE_CURRENT_SOURCE_DIR}/code/tools/lighting_cook code/tools/material_cook)
+			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/cook/lighting src/engine/render/cook/material)
 	ELSE()
 		# Compile the same RAL module into the client. qcommon already provides puff.
 		GET_TARGET_PROPERTY(_gl_sources ${RENDERER_PREFIX}_opengl${RENDEXT} SOURCES)
@@ -8278,7 +8278,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		TARGET_COMPILE_OPTIONS(ral_sdl_presentation_host PRIVATE -Wall -Wextra -Werror)
 	ENDIF()
 	ADD_LIBRARY(${RENDERER_PREFIX}_metal${RENDEXT} SHARED
-		code/tools/lighting_cook/lighting_cook_fs.c
+		src/engine/render/cook/lighting/lighting_cook_fs.c
 		${RENDERER_MATERIAL_PROJECT_COOK_SRCS}
 		src/engine/render/ral/backends/metal/ral_metal_module.mm
 		src/engine/render/frontend/render_lighting_project_cook.c
@@ -8303,7 +8303,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		PROPERTIES LANGUAGE C)
 	TARGET_INCLUDE_DIRECTORIES(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE
 		src/engine/qcommon src/engine/render/ral/core src/engine/render/ral/backends/metal
-		src/engine/render/frontend src/engine/sdl code/tools/lighting_cook code/tools/material_cook)
+		src/engine/render/frontend src/engine/sdl src/engine/render/cook/lighting src/engine/render/cook/material)
 	TARGET_LINK_LIBRARIES(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE ral_metal)
 	TARGET_COMPILE_DEFINITIONS(${RENDERER_PREFIX}_metal${RENDEXT} PRIVATE
 		USE_RENDERER_DLOPEN)
@@ -8372,7 +8372,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 		WIRED_CONFIGURE_HOST_TEST(render_submission_test render_submission_contract)
 		ADD_EXECUTABLE(render_lighting_project_source_test
 			tests/render_lighting_project_source_test.c
-			code/tools/lighting_cook/lighting_cook_fs.c
+			src/engine/render/cook/lighting/lighting_cook_fs.c
 			src/engine/render/frontend/render_lighting_project_cook.c
 			src/engine/render/frontend/render_lighting_project_source.c
 			src/engine/render/frontend/render_lighting_sidecar.c
@@ -8403,7 +8403,7 @@ IF(APPLE AND USE_RENDERER_DLOPEN)
 			src/engine/render/ral/core/ral_texture_cache.c)
 		TARGET_INCLUDE_DIRECTORIES(render_lighting_project_source_test PRIVATE
 			src/engine/qcommon src/engine/render/frontend src/engine/render/ral/core
-			code/tools/lighting_cook)
+			src/engine/render/cook/lighting)
 		TARGET_COMPILE_OPTIONS(render_lighting_project_source_test PRIVATE
 			-Wall -Wextra -Werror)
 		ADD_TEST(NAME render_lighting_project_source_contract
@@ -8846,7 +8846,6 @@ IF(WIRED_EMCC_EXECUTABLE)
 			-DPRODUCT_NAME=\"q3now\" -DCHANNEL_SUFFIX=\"-preview\"
 			-include ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/web/web_ui_compat.h
 			-I${WIRED_ENGINE_SRC}
-			-I${CMAKE_CURRENT_SOURCE_DIR}/code
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/qcommon/util
 			-I${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/frontend
@@ -9091,7 +9090,6 @@ ENDIF()
 OPTION(BUILD_GAME_LIBRARIES "Build game native shared libraries (.dylib/.so)" ON)
 
 IF(BUILD_GAME_LIBRARIES)
-	SET(SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/code)
 	SET(BASEGAME "base")
 	SET(GAMECL_MODULE "gamecl")
 	SET(GAMESV_MODULE "gamesv")
@@ -9126,12 +9124,12 @@ IF(BUILD_GAME_LIBRARIES)
 			IF(_wired_web_game_module STREQUAL "gamecl")
 				SET(_wired_web_game_sources ${CGAME_SOURCES_BASEGAME} ${CGAME_BINARY_SOURCES})
 				SET(_wired_web_game_define CGAME)
-				SET(_wired_web_game_includes ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/cgame ${Q3NOW_SRC}/game
+				SET(_wired_web_game_includes ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/cgame ${Q3NOW_SRC}/game
 					${WIRED_ENGINE_SRC}/qcommon)
 			ELSE()
 				SET(_wired_web_game_sources ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
 				SET(_wired_web_game_define QAGAME)
-				SET(_wired_web_game_includes ${SOURCE_DIR} ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${WIRED_ENGINE_SRC}/botlib
+				SET(_wired_web_game_includes ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/game ${WIRED_ENGINE_SRC}/botlib
 					${WIRED_ENGINE_SRC}/qcommon)
 			ENDIF()
 			LIST(REMOVE_DUPLICATES _wired_web_game_sources)
