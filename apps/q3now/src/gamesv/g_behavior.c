@@ -652,6 +652,30 @@ static qboolean Behavior_DriveToGoal( gentity_t *ent, const vec3_t goal )
 	return wired_action_run( action, &moveOps, ent, WIRED_ACTION_MOVE, 0 ) == ACTION_RUNNING;
 }
 
+// C and Lua share the same goal selection on state entry. Movement still
+// belongs to the action executor. Never send it a rejected ground goal.
+static void wired_retreat_goal( gentity_t *ent, const vec3_t threat, int state )
+{
+	Behavior_StopNav( ent );
+#if FEAT_RECAST_NAVMESH
+	if ( ent->navMovement == NAVMOVE_GROUND && trap_Nav_IsReady() ) {
+		wired_tactical_result_t ranked;
+		wired_tactic_t tactic = state == BSTATE_FLEE ? WI_ESCAPE : WI_HIDE;
+		if ( wired_rank_points( ent, threat, tactic, NULL, 0, &ranked ) )
+			Behavior_DriveToGoal( ent, ranked.points[0].origin );
+		return;
+	}
+#endif
+	// Retain steering for flying/swimming actors and worlds without a mesh.
+	vec3_t goal, dir;
+	VectorSubtract( ent->r.currentOrigin, threat, dir );
+	dir[2] = 0;
+	if ( VectorNormalize( dir ) < 0.001f ) dir[0] = 1;
+	float distance = state == BSTATE_FLEE ? BEHAVIOR_FLEE_DIST : BEHAVIOR_COVER_DIST;
+	VectorMA( ent->r.currentOrigin, distance, dir, goal );
+	Behavior_DriveToGoal( ent, goal );
+}
+
 /*
 =================
 Behavior_Transition — enter a new state, stamping the entry time
@@ -765,7 +789,7 @@ exactly like a C-selected one, without the C exit-transition logic Lua replaces.
 */
 static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *enemy, int newState )
 {
-	vec3_t goal, dir;
+	vec3_t goal;
 	qboolean entering = ( newState != bs->state );
 
 	if ( entering ) {
@@ -811,28 +835,9 @@ static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *e
 		}
 		break;
 	case BSTATE_TAKECOVER:
-		/* regen while covering (the monster's only health recovery, capped below
-		 * full — see Behavior_CoverRegen), and keep a retreat goal live so it
-		 * actually reaches cover */
-		Behavior_CoverRegen( ent );
-		if ( entering && enemy ) {
-			VectorSubtract( ent->r.currentOrigin, bs->observation.origin, dir );
-			dir[2] = 0.0f;
-			if ( VectorNormalize( dir ) < 0.001f ) { dir[0] = 1.0f; }
-			VectorMA( ent->r.currentOrigin, BEHAVIOR_COVER_DIST, dir, goal );
-			Behavior_DriveToGoal( ent, goal );
-		}
-		break;
 	case BSTATE_FLEE:
-		/* no-cover panic: run directly away from the enemy (no regen, no hold —
-		 * TakeCover is the recover-in-place variant; Flee just keeps running) */
-		if ( entering && enemy ) {
-			VectorSubtract( ent->r.currentOrigin, bs->observation.origin, dir );
-			dir[2] = 0.0f;
-			if ( VectorNormalize( dir ) < 0.001f ) { dir[0] = 1.0f; }
-			VectorMA( ent->r.currentOrigin, BEHAVIOR_FLEE_DIST, dir, goal );
-			Behavior_DriveToGoal( ent, goal );
-		}
+		if ( newState == BSTATE_TAKECOVER ) Behavior_CoverRegen( ent );
+		if ( entering && enemy ) wired_retreat_goal( ent, bs->observation.origin, newState );
 		break;
 	case BSTATE_IDLE:
 	default:
@@ -911,7 +916,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	gentity_t *enemy;
 	qboolean   canSee, canHear;
 	float      dist;
-	vec3_t     lkp, cover, dir;
+	vec3_t     lkp;
 	qboolean   sightRecent;
 
 	enemy = Behavior_EnemyEnt( bs );
@@ -1031,14 +1036,8 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	/* Rule 1 — low health outranks everything: take cover. */
 	// The generic cover threshold exceeds a healthy dog’s entire HP pool.
 	if ( !( ent->flags & FL_Q1MONSTER ) && ent->health <= BEHAVIOR_LOWHEALTH && bs->state != BSTATE_TAKECOVER ) {
-		/* cover point = a spot COVER_DIST away from the enemy, behind us. */
-		VectorSubtract( ent->r.currentOrigin, bs->observation.origin, dir );
-		dir[2] = 0.0f;
-		if ( VectorNormalize( dir ) < 0.001f ) { dir[0] = 1.0f; }
-		VectorMA( ent->r.currentOrigin, BEHAVIOR_COVER_DIST, dir, cover );
-		Behavior_StopNav( ent );
 		Behavior_Transition( ent, bs, BSTATE_TAKECOVER, "low health" );
-		Behavior_DriveToGoal( ent, cover );
+		wired_retreat_goal( ent, bs->observation.origin, BSTATE_TAKECOVER );
 		return;
 	}
 
