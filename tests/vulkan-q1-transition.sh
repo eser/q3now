@@ -26,13 +26,16 @@ if (( $# == 0 )); then set -- e1m7 e1m1 e1m7; fi
         i=$((i+1))
     done
     if (( lighting )); then
-        echo 'team free; wait 20; noclip'
+        # Settle the spawn and camera before sampling. Keep the weapon
+        # and the first muzzle flash outside the lighting measurements.
+        echo 'cg_drawGun 0; team free; waitms 700; noclip; waitms 300'
+        echo 'setviewpos 455 1960 -181 52 22; waitms 500'
         for yaw in 52 55 58 61 64 67 70 73; do
             printf 'setviewpos 455 1960 -181 %d 22\nwait 30\nscreenshot lift%d png silent\n' "$yaw" "$yaw"
         done
         echo 'g_debugDamage 1; cg_debugEvents 1'
         echo 'setviewpos 88 1944 -180 90 7; wait 40; noclip; wait 55; entitylist'
-        echo 'screenshot crate png silent; +attack; waitms 450; -attack; waitms 700; entitylist'
+        echo 'screenshot crate png silent; wait 10; +attack; waitms 450; -attack; waitms 700; entitylist'
         echo 'noclip; cg_debugEvents 0; g_debugDamage 0'
         for yaw in 90 92 94 96; do
             printf 'setviewpos 480 -446 96 %d 26\nwait 30\nscreenshot pad%d png silent\n' "$yaw" "$yaw"
