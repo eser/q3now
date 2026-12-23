@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 // Q1 attack chains. Resolve the Lua snapshot once when binding the actor.
-// Only the cursor and refire latch belong in the serialized behavior slot.
+// The saved action binds the target and tracks frame progress across refire.
 enum { Q1_NO_ATTACK, Q1_SHOTGUN, Q1_BITE, Q1_LEAP, Q1_ATTACK_COUNT };
 enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH };
 
@@ -189,6 +189,8 @@ static void Q1_Launch( gentity_t *ent, const q1AttackDef_t *a ) {
 	ent->s.groundEntityNum = ENTITYNUM_NONE;
 }
 
+static const wired_action_ops_t q1AttackOps;
+
 static void Q1_FlyLeap( gentity_t *ent ) {
 	behaviorState_t *bs = ent->behaviorState;
 	const q1AttackDef_t *a = &Q1_Combat( ent )->attacks[Q1_LEAP - 1];
@@ -201,7 +203,7 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	if ( tr.fraction == 1 ) return;
 	BG_EvaluateTrajectoryDelta( &ent->s.pos, level.time, velocity );
 	gentity_t *hit = &g_entities[tr.entityNum];
-	if ( bs->q1Attack == Q1_LEAP && hit->takedamage && !G_SameSquad( ent, hit ) &&
+	if ( bs->action.kind == Q1_LEAP && hit->takedamage && !G_SameSquad( ent, hit ) &&
 	     level.time > bs->bbInt[BB_Q1_ATTACK_READY] && VectorLength( velocity ) > a->impactSpeed ) {
 		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + 500;
 		G_Damage( hit, ent, ent, velocity, tr.endpos, a->damage + (int)(a->bonus * Q1_Roll()), 0, MOD_GAUNTLET );
@@ -214,40 +216,55 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	if ( tr.plane.normal[2] >= 0.7f || tr.startsolid ) {
 		ent->s.pos.trType = TR_STATIONARY;
 		ent->s.groundEntityNum = tr.entityNum;
-		bs->q1Attack = Q1_NO_ATTACK;
+		wired_action_finish( &bs->action, &q1AttackOps, ent, ACTION_SUCCEEDED );
 	}
 }
 
-// Called at most once per decision tick. Never replay skipped damage
-// events in a burst after a server stall.
-static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy ) {
+// The high bit marks the second pass. Chain indices are bounded by
+// Q1_CHAIN_MAX (512). Old slots stored a refire boolean in the target byte.
+#define Q1_REFIRE_PASS 0x8000
+#define Q1_TARGET_BASE 2
+#if MAX_CLIENTS + Q1_TARGET_BASE > 256 || Q1_CHAIN_MAX >= Q1_REFIRE_PASS
+#error Q1 action cursor overflow
+#endif
+
+static void Q1_RestoreAttack( behaviorState_t *bs ) {
+	wired_action_t *action = &bs->action;
+	if ( action->kind && action->target < Q1_TARGET_BASE ) {
+		if ( action->target == 1 ) action->cursor |= Q1_REFIRE_PASS;
+		action->target = bs->enemy + Q1_TARGET_BASE;
+	}
+}
+
+static void Q1_BeginAttack( gentity_t *ent ) {
+	Behavior_StopNav( ent );
+	Behavior_Transition( ent, ent->behaviorState, BSTATE_BATTLE, "attack" );
+	ent->s.legsAnim = ((ent->s.legsAnim & ANIM_TOGGLEBIT) ^ ANIM_TOGGLEBIT) | MANIM_ATTACK;
+	ent->s.time2 = 0;
+}
+
+static void Q1_EndAttack( gentity_t *ent, wired_action_result_t result ) {
+	ent->s.constantLight = 0;
+	ent->s.time2 = 0;
+	if ( result != ACTION_CANCELLED ) return;
+	// Do not let scripted combat inherit the autonomous BATTLE and
+	// immediately fire the generic fallback before the first script verb.
+	if ( ent->behaviorState->scripted && ent->behaviorState->state == BSTATE_BATTLE )
+		Behavior_Transition( ent, ent->behaviorState, BSTATE_IDLE, "script takeover" );
+	if ( ent->s.pos.trType == TR_LINEAR_STOP )
+		G_SetOrigin( ent, ent->r.currentOrigin );
+}
+
+static wired_action_result_t Q1_AdvanceAttack( gentity_t *ent, gentity_t *enemy ) {
 	behaviorState_t *bs = ent->behaviorState;
+	wired_action_t *action = &bs->action;
 	const q1Combat_t *combat = Q1_Combat( ent );
-	if ( !combat->authored || !enemy ) return qfalse;
-	if ( !bs->q1Attack ) {
-		int kind = Q1_CheckAttack( ent, enemy );
-		if ( kind <= 0 ) return qfalse;
-		bs->q1Attack = kind;
-		bs->q1NextFrame = 0;
-		bs->q1Refired = 0;
-		Behavior_StopNav( ent );
-		Behavior_Transition( ent, bs, BSTATE_BATTLE, "attack" );
-		ent->s.legsAnim = ((ent->s.legsAnim & ANIM_TOGGLEBIT) ^ ANIM_TOGGLEBIT) | MANIM_ATTACK;
-		ent->s.time2 = 0;
-	}
-	if ( bs->q1Attack >= Q1_ATTACK_COUNT ) {
-		bs->q1Attack = 0;
-		return qfalse;
-	}
-	const q1AttackDef_t *a = &combat->attacks[bs->q1Attack - 1];
-	if ( bs->q1NextFrame >= a->count ) {
-		if ( ent->s.pos.trType == TR_GRAVITY ) return qtrue;
-		bs->q1Attack = 0;
-		ent->s.constantLight = 0;
-		ent->s.time2 = 0;
-		return qfalse;
-	}
-	int frame = bs->q1NextFrame++;
+	const q1AttackDef_t *a = &combat->attacks[action->kind - 1];
+	int frame = action->cursor & ~Q1_REFIRE_PASS;
+	if ( frame >= a->count )
+		return ent->s.pos.trType == TR_GRAVITY ? ACTION_RUNNING : ACTION_SUCCEEDED;
+	// Consume before dispatch. Damage may synchronously run death scripts.
+	action->cursor++;
 	ent->s.time2 = (ent->s.time2 ? ent->s.frame : a->first) + 1;
 	ent->s.frame = a->first + frame;
 	ent->s.time = level.time;
@@ -270,9 +287,8 @@ static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy ) {
 		break;
 	case Q1_CHECK_REFIRE:
 		// subs.qc:435-454. Q1 Nightmare (3) maps to g_skill 5.
-		if ( bs->difficultySkill == 5 && !bs->q1Refired && Q1_ClearShot( ent, enemy ) ) {
-			bs->q1Refired = 1;
-			bs->q1NextFrame = 0;
+		if ( bs->difficultySkill == 5 && !(action->cursor & Q1_REFIRE_PASS) && Q1_ClearShot( ent, enemy ) ) {
+			action->cursor = Q1_REFIRE_PASS;
 		}
 		break;
 	case Q1_BITE_HIT:
@@ -290,5 +306,29 @@ static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy ) {
 		Q1_Launch( ent, a );
 		break;
 	}
-	return qtrue;
+	return ACTION_RUNNING;
+}
+
+static const wired_action_ops_t q1AttackOps = { Q1_BeginAttack, Q1_AdvanceAttack, Q1_EndAttack };
+
+// Validate ownership every server frame, before the dispatcher or the 10 Hz
+// action tick. A different, still hostile player must get a fresh windup.
+static void Q1_ValidateAttack( gentity_t *ent, qboolean walker ) {
+	behaviorState_t *bs = ent->behaviorState;
+	wired_action_t *action = &bs->action;
+	if ( !action->kind ) return;
+	if ( !walker || ent->health <= 0 || action->kind >= Q1_ATTACK_COUNT ||
+	     !Q1_Combat( ent )->authored || !Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ||
+	     action->target != bs->enemy + Q1_TARGET_BASE )
+		wired_action_finish( action, &q1AttackOps, ent, ACTION_CANCELLED );
+}
+
+// Never replay skipped events in a burst after a server stall.
+static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy ) {
+	wired_action_t *action = &ent->behaviorState->action;
+	if ( !Q1_Combat( ent )->authored || !enemy ) return qfalse;
+	int kind = action->kind ? action->kind : Q1_CheckAttack( ent, enemy );
+	if ( kind <= 0 ) return qfalse;
+	return wired_action_run( action, &q1AttackOps, ent, enemy, kind,
+	                         ent->behaviorState->enemy + Q1_TARGET_BASE ) == ACTION_RUNNING;
 }

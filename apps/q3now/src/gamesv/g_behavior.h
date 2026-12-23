@@ -24,6 +24,7 @@ added when that lib lands; this header establishes the carrier.
 #include "qcommon/q_feats.h"
 
 #if FEAT_MONSTER_AI
+#include "g_action.h"
 
 /* Behavior FSM state, stored as a key (not a function pointer) so it is
  * version-portable across a savegame. The behavior-lib maps the key to a
@@ -92,11 +93,8 @@ typedef struct behaviorState_s {
 	/* Blackboard reserve — scratch for the behavior-lib (Faz-3 fills it). */
 	int      bbInt[BEHAVIOR_BLACKBOARD_INTS];
 	float    bbFloat[BEHAVIOR_BLACKBOARD_FLOATS];
-	// The unused fourth float was always zero. Keep its four bytes in
-	// the same place in the savegame, now as a resumable attack cursor.
-	byte q1Attack;
-	byte q1Refired;
-	unsigned short q1NextFrame;
+	// Replaces the Q1 attack byte, refire byte and 16-bit frame in place.
+	wired_action_t action;
 	qboolean active;         /* qtrue while this pool slot is in use              */
 
 	/* ── Scripted-drive carrier ───────────────────────────────────────────

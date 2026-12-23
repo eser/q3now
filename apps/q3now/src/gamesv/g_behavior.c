@@ -167,6 +167,8 @@ int Behavior_SaveSlot( gentity_t *ent, void *out, size_t slotBytes )
 	return 1;
 }
 
+static void Q1_RestoreAttack( behaviorState_t *bs );
+
 int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 {
 	behaviorState_t *bs;
@@ -179,6 +181,7 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 		return 0;   // pool exhausted
 	}
 	memcpy( bs, in, sizeof( behaviorState_t ) );
+	Q1_RestoreAttack( bs );
 	bs->active = qtrue;
 	bs->luaDecide = qfalse;
 	if ( ent->aiThink && ent->s.modelindex2 > 0 && ent->s.modelindex2 < MAX_MODELS ) {
@@ -1132,6 +1135,9 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 		attacker ? (int)( attacker - g_entities ) : -1,
 		level.numMonstersKilled, level.numMonstersSpawned );
 
+	if ( self->behaviorState )
+		wired_action_finish( &self->behaviorState->action, &q1AttackOps, self, ACTION_CANCELLED );
+
 	/* Fire the death event BEFORE the entity frees, so its death block can run a
 	 * final verb (e.g. trigger a downstream event). No-op for a non-scripted
 	 * monster. The death block cannot outlive the free — it runs its immediate
@@ -1242,7 +1248,12 @@ void G_RunBehavior( gentity_t *ent )
 	qboolean decided = qfalse;
 	const qboolean walker = ( ent->flags & FL_Q1MONSTER ) && !( ent->flags & FL_Q1_FIXED ) &&
 	                         !bs->scripted && ent->navMovement == NAVMOVE_GROUND;
-	if ( walker && ( ent->navFollower || bs->q1Attack ) ) Q1_PlayStep( ent );
+	Q1_ValidateAttack( ent, walker );
+	if ( ent->health <= 0 && (ent->flags & FL_Q1MONSTER) ) {
+		G_RunThink( ent );
+		return;
+	}
+	if ( walker && ( ent->navFollower || bs->action.kind ) ) Q1_PlayStep( ent );
 
 	/* ── DECIDE (throttled) ─────────────────────────────────────────────── */
 	/* Scripted monsters run their dispatcher every frame. Autonomous Q1
@@ -1255,19 +1266,13 @@ void G_RunBehavior( gentity_t *ent )
 		if ( q1 && bs->enemy != ENTITYNUM_NONE &&
 		     !Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ) {
 			bs->enemy = ENTITYNUM_NONE;
-			if ( bs->q1Attack ) {
-				bs->q1Attack = 0;
-				ent->s.constantLight = 0;
-				ent->s.time2 = 0;
-				if ( ent->s.pos.trType == TR_LINEAR_STOP ) G_SetOrigin( ent, ent->r.currentOrigin );
-			}
 			if ( ent->navFollower ) Behavior_StopNav( ent );
 			Behavior_Transition( ent, bs, BSTATE_IDLE, "target no longer hostile" );
 			bs->nextThink = level.time;
 		}
 		if ( walker && ent->s.pos.trType == TR_GRAVITY ) {
 			Q1_FlyLeap( ent );
-			if ( !bs->q1Attack ) {
+			if ( !bs->action.kind ) {
 				G_RunThink( ent );
 				return;
 			}
@@ -1287,7 +1292,7 @@ void G_RunBehavior( gentity_t *ent )
 			}
 			Behavior_Decide( ent, bs );
 			decided = qtrue;
-		} else if ( walker && bs->q1Attack ) {
+		} else if ( walker && bs->action.kind ) {
 			G_RunThink( ent );
 			return;
 		}
