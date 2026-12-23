@@ -33,10 +33,15 @@ func launchBinary(binPath string, args []string) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
+// GameArgs selects the q3now application before any launcher or user options.
+func GameArgs(args []string) []string {
+	return append([]string{"+set", "cl_startApp", "q3now"}, args...)
+}
+
 // Launch starts the game client binary and exits the launcher.
 // args are optional Q3 command-line arguments (+map, +connect, +set, etc.)
 func Launch(paths *config.Paths, args []string) error {
-	cmd, err := launchBinary(paths.GameBinaryPath(), args)
+	cmd, err := launchBinary(paths.GameBinaryPath(), GameArgs(args))
 	if err != nil {
 		return err
 	}

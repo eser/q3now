@@ -264,7 +264,7 @@ func (a *App) CancelImport() {
 
 // ── Game Launch ─────────────────────────────────────────────────────────────
 
-// LaunchGame launches the game client with no args (opens game menu).
+// LaunchGame opens the q3now menu with the default options.
 func (a *App) LaunchGame() error {
 	slog.Info("quick launching game")
 	return engine.Launch(a.paths, nil)
@@ -290,7 +290,7 @@ func (a *App) LaunchGameWithArgs(args []string) error {
 // BuildGameCommand returns the command preview string for the game launch.
 func (a *App) BuildGameCommand(opts map[string]interface{}) string {
 	gameBin := filepath.Base(a.paths.GameBinaryPath())
-	parts := []string{gameBin}
+	parts := engine.GameArgs(nil)
 
 	if renderer, ok := opts["renderer"].(string); ok && renderer != "" {
 		parts = append(parts, "+set", "cl_renderer", renderer)
@@ -307,7 +307,7 @@ func (a *App) BuildGameCommand(opts map[string]interface{}) string {
 		parts = append(parts, strings.Fields(custom)...)
 	}
 
-	return strings.Join(parts, " ")
+	return gameBin + " " + strings.Join(parts, " ")
 }
 
 // ── Headless Server ────────────────────────────────────────────────────────
