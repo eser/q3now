@@ -1,14 +1,14 @@
-# Bot Characters
+# Character manifests
 
-A character is a folder under `apps/q3now/content/characters/<name>/` containing two files:
+Each character lives under `apps/q3now/content/characters/<name>/`.
 
 | File | Purpose |
 |------|---------|
-| `main.lua` | Identity, stats, and personality dials (this doc) |
-| `bot/main.lua` | Decision logic: pick weapon, choose targets, react (optional) |
+| `main.lua` | Identity, model, stats, monster actions and sounds |
+| `bot/main.lua` | Optional bot traits, aim, chat and decision logic |
 
 `main.lua` is pure data — no Lua knowledge needed. `bot/main.lua` is real Lua code and
-is optional; if it's absent the bot uses `_base/bot/main.lua` as its brain.
+is optional. If it is absent, the bot uses `_archetypes/_base/bot/main.lua` as its brain.
 
 ---
 
@@ -33,44 +33,51 @@ That's it. No `require`, no function calls — just a data file you fill in.
 
 ---
 
-## File format
+## Shared character schema
+
+The client, browser character cook and server resolve `_archetypes/_base/main.lua`,
+the selected archetype and the character in that order through
+[`_archetypes/_base/schema.lua`](_archetypes/_base/schema.lua).
+Individual model, sound and stat fields inherit. Lists, attacks and chain sets
+replace the inherited value as a unit. An empty skin list keeps the embedded MDL skin.
 
 ```lua
--- traits: personality dials, all 0..1 (use {low, high} for skill-lerped values)
--- aim: per-weapon accuracy dials, all 0..1
--- chat: per-event chat frequency, all 0..1
 return {
-  name         = "jamie",
-  display_name = "Jamie",
-  bio          = "One-line flavour description.",
-  role         = "attacker",   -- cosmetic label only
+    name = "jamie",
+    display_name = "Jamie",
+    archetype = "mechanized_male",
+    model = { root = "characters/visor/models" },
+    stats = { health = 125, speed = 320 },
+}
+```
 
-  model = "models/players/visor/body",
-  head  = "models/players/visor/head",
-  skin  = "default",
+## Monsters
 
-  icons = {
-    small = "gfx/characters/visor/icon_16",
-    large = "gfx/characters/visor/icon_64",
-  },
+See [soldier](soldier/main.lua) and [dog](dog/main.lua) for complete examples.
+The server snapshots the public fields at load time. The game reads them with
+`trap_GetValue` using `char:<name>:<field>`. Absent fields return false.
+Explicit booleans return the strings `0` and `1`.
 
-  sounds = {
-    pain25  = "sound/player/visor/pain25.opus",
-    pain50  = "sound/player/visor/pain50.opus",
-    pain75  = "sound/player/visor/pain75.opus",
-    pain100 = "sound/player/visor/pain100.opus",
-    death1  = "sound/player/visor/death1.opus",
-    death2  = "sound/player/visor/death2.opus",
-    death3  = "sound/player/visor/death3.opus",
-    jump    = "sound/player/visor/jump1.opus",
-    taunt   = "sound/player/visor/taunt.opus",
-    falling = "sound/player/visor/falling1.opus",
-    gasp    = "sound/player/visor/gasp.opus",
-    drown   = "sound/player/visor/drown.opus",
-  },
+| Field | Meaning |
+|---|---|
+| `stats.health`, `stats.speed` | Spawn HP and nominal speed. A positive map or command HP value takes priority. |
+| `combat_style` | Tactical preference of `melee`, `ranged` or `mixed`. The legacy `attack` field selects the generic swing or lavaball implementation. |
+| `allow_pathfind`, `can_activate`, `movement` | Capabilities available to navigation and Wired Intel. Squad, target and orders belong to each live entity. |
+| `attacks.count`, `attacks.1.kind`, `attacks.1.chain` | Ordered attack definitions referencing animation chains. Bot weapon preferences live in `bot/main.lua`. |
+| `chains.run.first`, `chains.run.count`, `chains.run.next` | Zero-based MDL start frame, length and successor chain. `hold` keeps the last frame. |
+| `chains.run.1.ai`, `chains.run.1.distance`, `chains.shoot.5.event` | One-based step within a chain. Each 100 ms step inherits the chain AI call unless overridden. Omitted distances are zero. |
+| `sounds.pain`, `sounds.pain.count`, `sounds.pain.2` | First VFS path, variant count and indexed path. Supported cues are sight, idle, pain, death and attack. |
 
-  stats = { base_health = 125, base_armor = 0, max_health = 200, max_armor = 200, speed = 320 },
+The spawn path consumes health today. The Q1 frame executor, attack effects and
+sound playback are tracked in TASK-41.2, TASK-41.4 and TASK-41.5. A declared
+chain alone does not change the current MANIM playback.
 
+## Bot personality
+
+Put the following fields in `bot/main.lua`.
+
+```lua
+return {
   traits = {
     aggression       = 0.80,           -- scalar: same at all skill levels
     selfpreservation = 0.25,
@@ -113,15 +120,15 @@ nothing beyond the bound, so state the value the game actually uses.
 
 | You want to change... | Edit this file |
 |-----------------------|---------------|
-| Personality (aggression, camper, reaction time, ...) | `main.lua` → `traits` |
-| Aiming accuracy / skill | `main.lua` → `aim` |
-| Chat frequency | `main.lua` → `chat` |
+| Personality (aggression, camper, reaction time, ...) | `bot/main.lua` → `traits` |
+| Aiming accuracy / skill | `bot/main.lua` → `aim` |
+| Chat frequency | `bot/main.lua` → `chat` |
 | Which weapon the bot prefers | `bot/main.lua` → `pick_weapon` |
 | How the bot values items (health, armor, ...) | `bot/main.lua` → `eval_item` |
 | High-level combat decisions | `bot/main.lua` → `decide` |
 
-If `bot/main.lua` is absent the bot uses `_base/bot/main.lua`, which gives reasonable
-default behavior for any personality you define in `main.lua`.
+If `bot/main.lua` is absent the bot uses `_archetypes/_base/bot/main.lua`, which gives reasonable
+default behavior for any personality you define in `bot/main.lua`.
 
 ---
 
@@ -156,4 +163,4 @@ raise `firethrottle` (→ 0.90).
 
 ---
 
-See `_base/SCHEMA.md` for the complete key reference with defaults and behavioral notes.
+See `_archetypes/_base/bot/main.lua` for bot defaults.

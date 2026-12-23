@@ -87,26 +87,6 @@ static const struct { const char *name; int idx; } s_animNames[] = {
 };
 static const int s_numAnimNames = (int)(sizeof(s_animNames) / sizeof(s_animNames[0]));
 
-// ── Known manifest keys (for typo warnings) ──────────────────────────────
-
-static const char *s_knownTopKeys[] = {
-	"name", "display_name", "nicknames", "bio", "role", "archetype",
-	"model", "sounds", "stats", "selectable", "bot_eligible", "movement", "attack",
-	"can_activate", NULL
-};
-static const char *s_knownModelKeys[] = {
-	"root", "parts", "icon", "headoffset", "skins", "bbox", NULL
-};
-static const char *s_knownSoundsKeys[] = {
-	"footsteps",
-	"death1", "death2", "death3", "jump1",
-	"pain25", "pain50", "pain75", "pain100",
-	"falling1", "gasp1", "drown1", "fall1", "taunt1", NULL
-};
-static const char *s_knownStatsKeys[] = {
-	"health", "speed", NULL
-};
-
 // ── Lua helpers ───────────────────────────────────────────────────────────
 
 /* Load a .lua file via the game VFS, execute it, and push its return value
@@ -168,49 +148,6 @@ static qboolean CL_Char_LoadLuaTable( lua_State *L, const char *path ) {
 	return qtrue;
 }
 
-// ── Merge container key lists ─────────────────────────────────────────────
-
-/* Top-level manifest keys treated as containers (merged field-by-field). */
-static const char *s_topContainers[] = { "model", "sounds", "stats", "bot", NULL };
-
-/* Second-level containers inside the "bot" container. */
-static const char *s_botSubContainers[] = { "traits", "aim", "chats", NULL };
-
-/* Returns qtrue if key (string at key_abs on the Lua stack) is in list. */
-static qboolean CL_Char_KeyInList( lua_State *L, int key_abs, const char **list ) {
-	if ( lua_type( L, key_abs ) != LUA_TSTRING ) return qfalse;
-	const char *k = lua_tostring( L, key_abs );
-	for ( int i = 0; list[i]; i++ ) {
-		if ( !Q_stricmp( k, list[i] ) ) return qtrue;
-	}
-	return qfalse;
-}
-
-/* Deep-copy src into dst, copying sub-tables recursively down to depth levels.
-   depth=2: copies level-1 sub-tables AND level-2 sub-tables as fresh objects,
-   so in-place merges at either level cannot affect the original. */
-static void CL_Char_DeepCopy( lua_State *L, int dst, int src, int depth ) {
-	lua_pushnil( L );
-	while ( lua_next( L, src ) != 0 ) {
-		int key = lua_gettop( L ) - 1;
-		int val = lua_gettop( L );
-		if ( depth > 0 && lua_istable( L, val ) ) {
-			lua_newtable( L );
-			int sub = lua_gettop( L );
-			CL_Char_DeepCopy( L, sub, val, depth - 1 );
-			lua_pushvalue( L, key );
-			lua_pushvalue( L, sub );
-			lua_rawset( L, dst );
-			lua_pop( L, 2 );  // pop sub and val
-		} else {
-			lua_pushvalue( L, key );
-			lua_pushvalue( L, val );
-			lua_rawset( L, dst );
-			lua_pop( L, 1 );  // pop val; key stays for lua_next
-		}
-	}
-}
-
 /* Leaf merge: for every key K in src, assign dst[K] = src[K] wholesale.
    No recursion. Used for terminal containers and animation merging. */
 static void CL_Char_MergeLeaf( lua_State *L, int dst, int src ) {
@@ -225,88 +162,9 @@ static void CL_Char_MergeLeaf( lua_State *L, int dst, int src ) {
 	}
 }
 
-/* Sub-table merge: for every key K in src:
-   - If K is in sub_containers AND dst[K] and src[K] are both tables:
-       merge src[K] field-by-field into dst[K] (CL_Char_MergeLeaf).
-   - Otherwise: dst[K] = src[K] wholesale.
-   sub_containers may be NULL (all keys treated as wholesale). */
-static void CL_Char_MergeSubTable( lua_State *L, int dst, int src, const char **sub_containers ) {
-	lua_pushnil( L );
-	while ( lua_next( L, src ) != 0 ) {
-		int key = lua_gettop( L ) - 1;
-		int val = lua_gettop( L );
-		qboolean merged = qfalse;
-		if ( sub_containers && lua_istable( L, val ) && CL_Char_KeyInList( L, key, sub_containers ) ) {
-			lua_pushvalue( L, key );
-			lua_rawget( L, dst );
-			if ( lua_istable( L, -1 ) ) {
-				CL_Char_MergeLeaf( L, lua_gettop( L ), val );
-				merged = qtrue;
-			}
-			lua_pop( L, 1 );  // pop dst[key]
-		}
-		if ( !merged ) {
-			lua_pushvalue( L, key );
-			lua_pushvalue( L, val );
-			lua_rawset( L, dst );
-		}
-		lua_pop( L, 1 );  // pop val; key stays for lua_next
-	}
-}
-
-/* Two-level manifest merge: for every key K in src:
-   - If K is a top container (model/sounds/stats/bot) AND both values are tables:
-       merge src[K] into dst[K] field-by-field, with bot's sub-containers
-       (traits/aim/chats) receiving one further level of field-by-field merge.
-   - Otherwise: dst[K] = src[K] wholesale. */
-static void CL_Char_MergeManifests( lua_State *L, int dst, int src ) {
-	lua_pushnil( L );
-	while ( lua_next( L, src ) != 0 ) {
-		int key = lua_gettop( L ) - 1;
-		int val = lua_gettop( L );
-		qboolean merged = qfalse;
-		if ( lua_istable( L, val ) && CL_Char_KeyInList( L, key, s_topContainers ) ) {
-			lua_pushvalue( L, key );
-			lua_rawget( L, dst );
-			if ( lua_istable( L, -1 ) ) {
-				int dst_sub = lua_gettop( L );
-				qboolean is_bot = ( lua_type( L, key ) == LUA_TSTRING &&
-					!Q_stricmp( lua_tostring( L, key ), "bot" ) );
-				CL_Char_MergeSubTable( L, dst_sub, val,
-					is_bot ? s_botSubContainers : NULL );
-				merged = qtrue;
-			}
-			lua_pop( L, 1 );  // pop dst[key]
-		}
-		if ( !merged ) {
-			lua_pushvalue( L, key );
-			lua_pushvalue( L, val );
-			lua_rawset( L, dst );
-		}
-		lua_pop( L, 1 );  // pop val; key stays for lua_next
-	}
-}
-
-/* Warn about any key in the given table that is not in the null-terminated
-   known list.  Prefixes the warning with context for user-facing output. */
-static void CL_Char_WarnUnknownKeys( lua_State *L, int tbl_idx, const char **known,
-	const char *charName, const char *context ) {
-	lua_pushnil( L );
-	while ( lua_next( L, tbl_idx ) != 0 ) {
-		if ( lua_type( L, -2 ) == LUA_TSTRING ) {
-			const char *k = lua_tostring( L, -2 );
-			qboolean found = qfalse;
-			for ( int i = 0; known[i]; i++ ) {
-				if ( !Q_stricmp( k, known[i] ) ) { found = qtrue; break; }
-			}
-			if ( !found ) {
-				COM_WARN( LOG_CH(ch_client),
-					"CL_Characters: '%s' unknown key '%s' in %s (typo?)\n",
-					charName, k, context );
-			}
-		}
-		lua_pop( L, 1 );
-	}
+static int CL_Char_SchemaWarning( lua_State *L ) {
+	COM_WARN( LOG_CH(ch_client), "CL_Characters: %s\n", luaL_checkstring( L, 1 ) );
+	return 0;
 }
 
 // ── Skin registration functions ───────────────────────────────────────────
@@ -762,80 +620,41 @@ static qboolean CL_Characters_LoadOne( lua_State *L, const char *dirname ) {
 	}
 	lua_pop( L, 1 );
 
-	if ( !archetypeBuf[0] ) {
-		COM_ERROR( LOG_CH(ch_client), "CL_Characters: '%s/main.lua' missing required 'archetype'\n",
-			dirname );
-		lua_settop( L, base );
-		return qfalse;
-	}
+	if ( !archetypeBuf[0] )
+		Q_strncpyz( archetypeBuf, "humanoid_male", sizeof( archetypeBuf ) );
 	const char *archetypeName = archetypeBuf;
 
 	// ── Step 4: Load archetype manifest and merge over _base ──────────────
 	char archPath[MAX_QPATH];
 	Com_sprintf( archPath, sizeof( archPath ),
 		"characters/_archetypes/%s/main.lua", archetypeName );
-	int arch_idx = -1;
-	if ( CL_Char_LoadLuaTable( L, archPath ) ) {
-		arch_idx = lua_gettop( L );
-	}
+	if ( !CL_Char_LoadLuaTable( L, archPath ) )
+		lua_newtable( L );
+	int arch_idx = lua_gettop( L );
 
-	// ── Step 5: Validate identity field ──────────────────────────────────────
-	char mfNameBuf[64];
-	const char *mfName = NULL;
-
-	lua_getfield( L, char_idx, "name" );
-	if ( lua_isstring( L, -1 ) ) {
-		Q_strncpyz( mfNameBuf, lua_tostring( L, -1 ), sizeof( mfNameBuf ) );
-		mfName = mfNameBuf;
-	} else {
-		lua_pop( L, 1 );
-		lua_getfield( L, char_idx, "display_name" );
-		if ( lua_isstring( L, -1 ) ) {
-			Q_strncpyz( mfNameBuf, lua_tostring( L, -1 ), sizeof( mfNameBuf ) );
-			Q_CleanStr( mfNameBuf );
-			mfName = mfNameBuf;
-		} else {
-			COM_ERROR( LOG_CH(ch_client), "CL_Characters: '%s/main.lua' missing required 'display_name'\n",
-				dirname );
-			lua_settop( L, base );
-			return qfalse;
-		}
-	}
-
-	if ( Q_stricmp( mfName, dirname ) != 0 ) {
-		COM_ERROR( LOG_CH(ch_client), "CL_Characters: '%s/main.lua' name '%s' "
-			"does not match directory\n", dirname, mfName );
+	// ── Step 5: Shared three-layer merge and validation ──────────────────
+	if ( !CL_Char_LoadLuaTable( L, "characters/_archetypes/_base/schema.lua" ) ) {
+		COM_ERROR( LOG_CH(ch_client), "CL_Characters: missing character schema\n" );
 		lua_settop( L, base );
 		return qfalse;
 	}
-	lua_pop( L, 1 );  // pop name or display_name
-
-	// ── Step 4 (was Step 4): Warn on unknown keys ──────────────────────────
-	CL_Char_WarnUnknownKeys( L, char_idx, s_knownTopKeys, dirname, "top-level" );
-
-	lua_getfield( L, char_idx, "model" );
-	if ( lua_istable( L, -1 ) )
-		CL_Char_WarnUnknownKeys( L, lua_gettop( L ), s_knownModelKeys, dirname, "model" );
-	lua_pop( L, 1 );
-
-	lua_getfield( L, char_idx, "sounds" );
-	if ( lua_istable( L, -1 ) )
-		CL_Char_WarnUnknownKeys( L, lua_gettop( L ), s_knownSoundsKeys, dirname, "sounds" );
-	lua_pop( L, 1 );
-
-	lua_getfield( L, char_idx, "stats" );
-	if ( lua_istable( L, -1 ) )
-		CL_Char_WarnUnknownKeys( L, lua_gettop( L ), s_knownStatsKeys, dirname, "stats" );
-	lua_pop( L, 1 );
-
-	// ── Step 5: Three-layer merge: _base → archetype → character ──────────
-	lua_newtable( L );
-	int merged_idx = lua_gettop( L );
-	CL_Char_DeepCopy( L, merged_idx, defaults_idx, 2 );
-	if ( arch_idx > 0 ) {
-		CL_Char_MergeManifests( L, merged_idx, arch_idx );
+	lua_getfield( L, -1, "resolve" );
+	lua_pushvalue( L, defaults_idx );
+	lua_pushvalue( L, arch_idx );
+	lua_pushvalue( L, char_idx );
+	lua_pushstring( L, dirname );
+	lua_pushcfunction( L, CL_Char_SchemaWarning );
+	if ( lua_pcall( L, 5, 1, 0 ) ) {
+		COM_ERROR( LOG_CH(ch_client), "CL_Characters: %s\n", lua_tostring( L, -1 ) );
+		lua_settop( L, base );
+		return qfalse;
 	}
-	CL_Char_MergeManifests( L, merged_idx, char_idx );
+	if ( !lua_istable( L, -1 ) ) {
+		COM_ERROR( LOG_CH(ch_client), "CL_Characters: schema returned no profile for '%s'\n", dirname );
+		lua_settop( L, base );
+		return qfalse;
+	}
+	int merged_idx = lua_gettop( L );
 
 	// ── Step 6: Extract identity ──────────────────────────────────────────
 	Q_strncpyz( mf.name, dirname, sizeof( mf.name ) );

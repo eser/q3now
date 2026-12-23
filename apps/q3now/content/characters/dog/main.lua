@@ -1,3 +1,8 @@
+-- SPDX-License-Identifier: GPL-2.0-or-later
+-- SPDX-FileCopyrightText: 1996-2022 id Software LLC
+-- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+-- Gameplay data from quake-rerelease-qc @634eefa, quakec_mg3/monsters/dog.qc.
 -- dog — the Q1 rottweiler, rendered as a character. Like the soldier, a single-mesh
 -- `body` part points at the Q1 dog .mdl (re-homed to characters/dog/models/body.mdl by
 -- the import pipeline), which the character loader registers MD3-shaped — no mesh
@@ -17,6 +22,38 @@ return {
     -- player character-select screen. Player characters omit this key and default
     -- to selectable = true.
     selectable   = false,
+
+    stats = { health = 25 },
+    combat_style = "melee",
+    allow_pathfind = true,
+    sounds = {
+        sight = "sound/dog/dsight.opus", idle = "sound/dog/idle.opus",
+        pain = "sound/dog/dpain1.opus", death = "sound/dog/ddeath.opus",
+        attack = "sound/dog/dattack1.opus",
+    },
+    attacks = {
+        { kind = "bite", chain = "bite", range = 100 },
+        { kind = "leap", chain = "leap", forward = 300, up = 200 },
+    },
+    chains = {
+        bite = { first = 0, count = 8, ai = "charge", next = "run",
+            distances = { 10, 10, 10, 10, 10, 10, 10, 10 }, events = { [4] = "bite" } },
+        death = { first = 8, count = 9, ai = "none", next = "hold", events = { "nonsolid" } },
+        deathb = { first = 17, count = 9, ai = "none", next = "hold", events = { "nonsolid" } },
+        pain = { first = 26, count = 6, ai = "none", next = "run" },
+        painb = { first = 32, count = 16, ai = "none", next = "run",
+            overrides = { [3] = "pain", [4] = "pain", [5] = "pain", [6] = "pain",
+                [8] = "pain", [10] = "pain" },
+            distances = { 0, 0, 4, 12, 12, 2, 0, 4, 0, 10 } },
+        run = { first = 48, count = 12, ai = "run", next = "run",
+            distances = { 16, 32, 32, 20, 64, 32, 16, 32, 32, 20, 64, 32 },
+            events = { "idle_chance" } },
+        leap = { first = 60, count = 9, ai = "none", next = "hold",
+            overrides = { "face", "face" }, events = { [2] = "launch" } },
+        stand = { first = 69, count = 9, ai = "stand", next = "stand" },
+        walk = { first = 78, count = 8, ai = "walk", next = "walk",
+            distances = { 8, 8, 8, 8, 8, 8, 8, 8 }, events = { "idle_chance" } },
+    },
 
     -- A dog cannot operate world activators (press buttons, etc.). Characters that
     -- omit this key default to being able to activate, so a plain player/bot can;

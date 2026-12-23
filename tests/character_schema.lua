@@ -1,0 +1,67 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+-- Run the actual server loader with a filesystem stand-in for the VFS.
+wired = {
+    load = function(path) return dofile(path .. ".lua") end,
+    print = function(message) error(message, 0) end,
+}
+wired.load("scripts/char_framework")
+local fields = {}
+for _, path in ipairs(arg) do
+    local name = assert(path:match("^characters/([^/]+)/main.lua$"))
+    local profile, snapshot = wired.load_character(name, 0.5)
+    assert(profile.name:lower() == name)
+    for key, value in pairs(snapshot) do
+        assert(type(key) == "string" and type(value) == "string", key)
+    end
+    assert(snapshot["stats.health"] == tostring(profile.stats.health))
+    assert(snapshot["stats.speed"] == tostring(profile.stats.speed))
+    fields[name] = snapshot
+end
+
+assert(fields.visor.bot_eligible == "1" and fields.grunt.bot_eligible == "1")
+assert(fields.dog.can_activate == "0" and fields.soldier.can_activate == nil)
+assert(fields.wizard.movement == "fly" and fields.boss.attack == "ranged")
+local soldier, dog = fields.soldier, fields.dog
+assert(soldier["stats.health"] == "30" and soldier["stats.speed"] == "320")
+assert(soldier.combat_style == "ranged" and soldier.allow_pathfind == "1")
+assert(soldier["chains.shoot.5.event"] == "fire" and soldier["chains.shoot.7.event"] == "check_refire")
+assert(soldier["chains.run.1.distance"] == "11" and soldier["chains.painb.2.ai"] == "painforward")
+assert(soldier["attacks.1.kind"] == "shotgun" and soldier["attacks.1.pellets"] == "4")
+assert(soldier["sounds.pain.2"] == "sound/soldier/pain2.opus")
+assert(dog["stats.health"] == "25" and dog["attacks.count"] == "2")
+assert(dog["chains.leap.2.event"] == "launch" and dog["chains.bite.4.event"] == "bite")
+assert(dog["sounds.sight"] == "sound/dog/dsight.opus")
+assert(fields.ogre.combat_style == "mixed" and fields.wizard.allow_pathfind == "0")
+
+local schema = wired.load("characters/_archetypes/_base/schema")
+local base = wired.load("characters/_archetypes/_base/main")
+local arch = {stats = {speed = 123}, model = {parts = {"head", "upper"}}}
+local function resolve(spec)
+    return schema.resolve(base, arch, spec, "dog", wired.print)
+end
+local spec = wired.load("characters/dog/main")
+local profile, snapshot = resolve(spec)
+assert(snapshot["stats.speed"] == "123" and snapshot["stats.health"] == "25")
+assert(#profile.model.parts == 1 and #arch.model.parts == 2 and base.stats.health == 100)
+profile.stats.health = 999
+assert(snapshot["stats.health"] == "25")
+local bot = schema.merge_bot({traits = {a = 1, b = 2}}, {traits = {b = 3}}, {traits = {c = 4}})
+assert(bot.traits.a == 1 and bot.traits.b == 3 and bot.traits.c == 4)
+
+for _, mutate in ipairs({
+    function(t) t.stats.health = 0 end,
+    function(t) t.combat_style = "unknown" end,
+    function(t) t.allow_pathfind = 1 end,
+    function(t) t.chains.run.events[13] = "late" end,
+    function(t) t.chains.run.ai = "typo" end,
+    function(t) t.chains.bite.next = "missing" end,
+    function(t) t.attacks[1].chain = "missing" end,
+    function(t) t.sounds.pain = "../outside.opus" end,
+    function(t) t.bot_eligble = true end,
+}) do
+    local bad = wired.load("characters/dog/main")
+    mutate(bad)
+    assert(not pcall(resolve, bad))
+end

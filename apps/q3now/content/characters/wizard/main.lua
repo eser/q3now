@@ -1,3 +1,8 @@
+-- SPDX-License-Identifier: GPL-2.0-or-later
+-- SPDX-FileCopyrightText: 1996-2022 id Software LLC
+-- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+-- Gameplay data from quake-rerelease-qc @634eefa, quakec_mg3/monsters/wizard.qc.
 -- wizard — the Q1 scrag (flying spellcaster), rendered as a character. Like the ground
 -- monsters, a single-mesh `body` part points at the Q1 wizard .mdl (re-homed to
 -- characters/wizard/models/body.mdl by the import pipeline), registered MD3-shaped — no
@@ -19,6 +24,10 @@ return {
     -- player character-select screen. Player characters omit this key and default
     -- to selectable = true.
     selectable   = false,
+
+    stats = { health = 80 },
+    combat_style = "ranged",
+    allow_pathfind = false,
 
     -- Flying movement: 3D straight-line steer, no ground clamp.
     movement     = "fly",

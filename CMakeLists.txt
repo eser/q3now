@@ -8567,7 +8567,7 @@ IF(USE_LUA)
 		${LUAJIT_DIR}/src/*.lua ${LUAJIT_DIR}/src/Makefile ${LUAJIT_DIR}/Makefile)
 	add_custom_command(
 		OUTPUT ${LUAJIT_LIB}
-		BYPRODUCTS ${LUAJIT_BUILD_DIR}/src/luajit.h
+		BYPRODUCTS ${LUAJIT_BUILD_DIR}/src/luajit.h ${LUAJIT_BUILD_DIR}/src/luajit${CMAKE_EXECUTABLE_SUFFIX}
 		COMMAND ${CMAKE_COMMAND} -E copy_directory ${LUAJIT_DIR} ${LUAJIT_BUILD_DIR}
 		COMMAND ${LUAJIT_MAKE_ENV} make -j${_LUAJIT_JOBS} -C ${LUAJIT_BUILD_DIR}/src BUILDMODE=static "XCFLAGS=${LUAJIT_XCFLAGS}" ${LUAJIT_CROSS_ARGS}
 		DEPENDS ${LUAJIT_SOURCES}
@@ -8628,6 +8628,30 @@ IF(USE_LUA)
 		TIMEOUT 30
 	)
 	WIRED_CONFIGURE_HOST_TEST(wired_scene_test wired_scene)
+
+	# Exercise the desktop character loader even without a web toolchain.
+	IF(NOT CMAKE_CROSSCOMPILING)
+		ADD_EXECUTABLE(wired_character_cook EXCLUDE_FROM_ALL src/engine/client/cl_characters.c)
+		TARGET_INCLUDE_DIRECTORIES(wired_character_cook PRIVATE ${LUAJIT_DIR}/src src/engine/qcommon src/engine/render/frontend)
+		TARGET_COMPILE_DEFINITIONS(wired_character_cook PRIVATE WIRED_CHARACTER_COOK=1)
+		TARGET_LINK_LIBRARIES(wired_character_cook PRIVATE luajit ${CMAKE_DL_LIBS})
+		IF(NOT WIN32)
+			TARGET_LINK_LIBRARIES(wired_character_cook PRIVATE m)
+		ENDIF()
+		FILE(GLOB CHARACTER_MANIFESTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/apps/q3now/content"
+			apps/q3now/content/characters/*/main.lua)
+		ADD_TEST(NAME character_schema_client COMMAND wired_character_cook
+			${CMAKE_BINARY_DIR}/character_schema_test.inc ${CHARACTER_MANIFESTS})
+		ADD_TEST(NAME character_schema_server
+			COMMAND ${LUAJIT_BUILD_DIR}/src/luajit${CMAKE_EXECUTABLE_SUFFIX}
+				${CMAKE_SOURCE_DIR}/tests/character_schema.lua ${CHARACTER_MANIFESTS})
+		SET_TESTS_PROPERTIES(character_schema_client character_schema_server PROPERTIES
+			WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/apps/q3now/content"
+			FAIL_REGULAR_EXPRESSION "unknown key"
+			LABELS "host-only;failure.contract;feature.lua"
+			TIMEOUT 30)
+		WIRED_CONFIGURE_HOST_TEST(wired_character_cook character_schema_client)
+	ENDIF()
 
 	# Wired-owned material declarations use Lua only at load/cook time. This
 	# frontend marshals a trusted table into the same pointer-free source IR as
@@ -8811,15 +8835,6 @@ IF(WIRED_EMCC_EXECUTABLE)
 		SET(WIRED_WEB_CLIENT_EMCC_CONFIG -O3)
 	ENDIF()
 	IF(TARGET luajit AND NOT CMAKE_CROSSCOMPILING)
-		ADD_EXECUTABLE(wired_character_cook EXCLUDE_FROM_ALL src/engine/client/cl_characters.c)
-		TARGET_INCLUDE_DIRECTORIES(wired_character_cook PRIVATE ${LUAJIT_DIR}/src src/engine/qcommon src/engine/render/frontend)
-		TARGET_COMPILE_DEFINITIONS(wired_character_cook PRIVATE WIRED_CHARACTER_COOK=1)
-		TARGET_LINK_LIBRARIES(wired_character_cook PRIVATE luajit ${CMAKE_DL_LIBS})
-		IF(NOT WIN32)
-			TARGET_LINK_LIBRARIES(wired_character_cook PRIVATE m)
-		ENDIF()
-		FILE(GLOB CHARACTER_MANIFESTS CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/apps/q3now/content"
-			apps/q3now/content/characters/*/main.lua)
 		FILE(GLOB_RECURSE CHARACTER_INPUTS CONFIGURE_DEPENDS apps/q3now/content/characters/*.lua)
 		SET(WIRED_CHARACTERS_OUTPUT ${CMAKE_BINARY_DIR}/wired_web_characters.inc)
 		ADD_CUSTOM_COMMAND(OUTPUT ${WIRED_CHARACTERS_OUTPUT}

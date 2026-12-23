@@ -37,9 +37,7 @@ void SV_BotDebugWeapons_f( void );
 qboolean SV_Lua_GetCharacterDisplayName( const char *name, char *out, int outSize );
 qboolean SV_Lua_GetCharacterPrimaryModel( const char *name, char *out, int outSize );
 qboolean SV_Lua_GetCharacterBBox( const char *name, char *out, int outSize );
-qboolean SV_Lua_GetCharacterMovement( const char *name, char *out, int outSize );
-qboolean SV_Lua_GetCharacterAttack( const char *name, char *out, int outSize );
-qboolean SV_Lua_GetCharacterCanActivate( const char *name, char *out, int outSize );
+qboolean SV_Lua_GetCharacterField( const char *name, const char *field, char *out, int size );
 int      SV_Lua_GetCharacterCount( void );
 qboolean SV_Lua_GetCharacterAt( int index, char *out, int outSize );
 

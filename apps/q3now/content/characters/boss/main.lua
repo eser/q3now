@@ -1,3 +1,8 @@
+-- SPDX-License-Identifier: GPL-2.0-or-later
+-- SPDX-FileCopyrightText: 1996-2022 id Software LLC
+-- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+-- Gameplay data from quake-rerelease-qc @634eefa, quakec_mg3/monsters/boss.qc.
 -- boss — Chthon, the Q1 lava lord, rendered as a character. A single-mesh `body` part
 -- points at the Q1 boss .mdl (re-homed to characters/boss/models/body.mdl by the import
 -- pipeline), registered MD3-shaped — no mesh conversion. Its animation comes from the
@@ -19,6 +24,10 @@ return {
     -- Creature-only: spawnable as a monster (loaded by name), hidden from the
     -- player character-select screen.
     selectable   = false,
+
+    stats = { health = 3 },
+    combat_style = "ranged",
+    allow_pathfind = false,
 
     -- Ranged attack: fires an aimed lavaball instead of a melee swing.
     attack       = "ranged",

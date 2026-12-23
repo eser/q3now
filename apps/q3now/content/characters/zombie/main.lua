@@ -1,3 +1,8 @@
+-- SPDX-License-Identifier: GPL-2.0-or-later
+-- SPDX-FileCopyrightText: 1996-2022 id Software LLC
+-- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+-- Gameplay data from quake-rerelease-qc @634eefa, quakec_mg3/monsters/zombie.qc.
 -- zombie — the Q1 zombie, rendered as a character. A single-mesh `body` part points at
 -- the Q1 zombie .mdl (re-homed to characters/zombie/models/body.mdl by the import
 -- pipeline), registered MD3-shaped — no mesh conversion. Its animation comes from the
@@ -20,6 +25,10 @@ return {
     -- player character-select screen. Player characters omit this key and default
     -- to selectable = true.
     selectable   = false,
+
+    stats = { health = 60 },
+    combat_style = "ranged",
+    allow_pathfind = true,
 
     model = {
         parts = { "body" },

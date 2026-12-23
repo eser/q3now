@@ -719,7 +719,7 @@ static qboolean Verb_SpawnCast( gentity_t *ent, behaviorState_t *bs, scriptItem_
 	/* Resolve arg[0] as a character archetype (empty/unloadable → generic pure-C). */
 	characterHandle = Script_ResolveCharacter( it->arg[0] );
 
-	mob = G_SpawnBehaviorMonster( org, ENTITYNUM_NONE, 100, characterHandle, it->arg[0] );
+	mob = G_SpawnBehaviorMonster( org, ENTITYNUM_NONE, 0, characterHandle, it->arg[0] );
 	if ( mob && mob->behaviorState ) {
 		mob->behaviorState->scripted = qtrue;   /* a spawned cast is script-driven */
 	}
@@ -1347,7 +1347,7 @@ struct gentity_s *Script_SpawnDriven( const char *scriptPath, const vec3_t origi
 	buf[len] = '\0';
 	trap_FS_FCloseFile( f );
 
-	mob = G_SpawnBehaviorMonster( origin, enemyNum, 100, Script_ResolveCharacter( characterName ), characterName );
+	mob = G_SpawnBehaviorMonster( origin, enemyNum, 0, Script_ResolveCharacter( characterName ), characterName );
 	if ( !mob || !mob->behaviorState ) {
 		return NULL;
 	}

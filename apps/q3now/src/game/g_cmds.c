@@ -2158,7 +2158,14 @@ gentity_t *G_SpawnBehaviorMonster( const vec3_t origin, int enemyNum, int startH
 	mob->clipmask	= MASK_PLAYERSOLID;
 	mob->r.contents = CONTENTS_BODY;
 	mob->takedamage = qtrue;
-	mob->health		= startHealth < 1 ? 1 : startHealth;
+	// Positive mapper/script/console overrides win over the character default.
+	if ( startHealth <= 0 ) {
+		char key[MAX_QPATH + 32], value[16];
+		Com_sprintf( key, sizeof( key ), "char:%s:stats.health", monsterName );
+		if ( trap_GetValue( value, sizeof( value ), key ) )
+			startHealth = atoi( value );
+	}
+	mob->health = startHealth > 0 ? startHealth : 1;
 	mob->die		= Behavior_MonsterDie; /* else G_Damage NULL-derefs on kill */
 
 	// Publish the exact primary model selected from the merged character manifest. The
@@ -2231,7 +2238,7 @@ Usage: spawnmonster [name] [count] [startHealth]
   name          the monster to spawn (dog, knight, ... ; default soldier). Drives its
                 model, character render, and collision size from characters/<name>.
   count         number of monsters (default 1)
-  startHealth   starting health (default 100; low → immediate take-cover)
+  startHealth   starting health (default from manifest; low → immediate take-cover)
 =================
 */
 #if FEAT_MONSTER_AI
@@ -2272,7 +2279,7 @@ static void Cmd_SpawnMonster_f( gentity_t *ent )
 	vec3_t fwd, base, origin;
 	char   buffer[MAX_TOKEN_CHARS];
 	char   charName[MAX_QPATH];
-	int	   count = 1, startHealth = 100, i, spawned = 0;
+	int	   count = 1, startHealth = 0, i, spawned = 0;
 	int	   characterHandle = 0;
 	int	   argBase		   = 1; /* first numeric arg (shifts by 1 if a name leads) */
 
@@ -2328,7 +2335,9 @@ static void Cmd_SpawnMonster_f( gentity_t *ent )
 		VectorCopy( base, origin );
 		origin[0] += ( i % 10 ) * 40.0f;
 		origin[1] += ( i / 10 ) * 40.0f;
-		if ( G_SpawnBehaviorMonster( origin, ent->s.number, startHealth, characterHandle, charName ) ) {
+		gentity_t *mob = G_SpawnBehaviorMonster( origin, ent->s.number, startHealth, characterHandle, charName );
+		if ( mob ) {
+			startHealth = mob->health;
 			spawned++;
 		}
 	}

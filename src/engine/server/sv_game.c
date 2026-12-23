@@ -342,7 +342,7 @@ static qboolean SV_GetValue( char* value, int valueSize, const char* key )
 			const char *field = colon + 1;
 			char charName[MAX_QPATH];
 			int nameLen = (int)( colon - after );
-			if ( nameLen >= MAX_QPATH ) nameLen = MAX_QPATH - 1;
+			if ( nameLen <= 0 || nameLen >= MAX_QPATH ) return qfalse;
 			memcpy( charName, after, nameLen );
 			charName[nameLen] = '\0';
 			if ( Q_stricmp( field, "display_name" ) == 0 ) {
@@ -354,15 +354,7 @@ static qboolean SV_GetValue( char* value, int valueSize, const char* key )
 			if ( Q_stricmp( field, "bbox" ) == 0 ) {
 				return SV_Lua_GetCharacterBBox( charName, value, valueSize );
 			}
-			if ( Q_stricmp( field, "movement" ) == 0 ) {
-				return SV_Lua_GetCharacterMovement( charName, value, valueSize );
-			}
-			if ( Q_stricmp( field, "attack" ) == 0 ) {
-				return SV_Lua_GetCharacterAttack( charName, value, valueSize );
-			}
-			if ( Q_stricmp( field, "can_activate" ) == 0 ) {
-				return SV_Lua_GetCharacterCanActivate( charName, value, valueSize );
-			}
+			return SV_Lua_GetCharacterField( charName, field, value, valueSize );
 		}
 		return qfalse;
 	}

@@ -306,13 +306,8 @@ qboolean SV_Lua_GetCharacterDisplayName( const char *name, char *out, int size )
 qboolean SV_Lua_GetCharacterBBox( const char *name, char *out, int size ) {
 	return SV_Lua_GetCharacterDisplayName( name, out, size );
 }
-qboolean SV_Lua_GetCharacterMovement( const char *name, char *out, int size ) {
-	return SV_Lua_GetCharacterDisplayName( name, out, size );
-}
-qboolean SV_Lua_GetCharacterAttack( const char *name, char *out, int size ) {
-	return SV_Lua_GetCharacterDisplayName( name, out, size );
-}
-qboolean SV_Lua_GetCharacterCanActivate( const char *name, char *out, int size ) {
+qboolean SV_Lua_GetCharacterField( const char *name, const char *field, char *out, int size ) {
+	(void)field;
 	return SV_Lua_GetCharacterDisplayName( name, out, size );
 }
 qboolean SV_Lua_GetCharacterPrimaryModel( const char *name, char *out, int size ) {

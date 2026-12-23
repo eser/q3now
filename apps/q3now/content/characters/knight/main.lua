@@ -1,3 +1,8 @@
+-- SPDX-License-Identifier: GPL-2.0-or-later
+-- SPDX-FileCopyrightText: 1996-2022 id Software LLC
+-- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+-- Gameplay data from quake-rerelease-qc @634eefa, quakec_mg3/monsters/knight.qc.
 -- knight — the Q1 sword knight, rendered as a character. Like the soldier and dog, a
 -- single-mesh `body` part points at the Q1 knight .mdl (re-homed to
 -- characters/knight/models/body.mdl by the import pipeline), registered MD3-shaped by
@@ -16,6 +21,10 @@ return {
     -- player character-select screen. Player characters omit this key and default
     -- to selectable = true.
     selectable   = false,
+
+    stats = { health = 75 },
+    combat_style = "melee",
+    allow_pathfind = true,
 
     model = {
         parts = { "body" },

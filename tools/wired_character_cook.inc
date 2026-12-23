@@ -18,6 +18,16 @@ int main( int argc, char **argv ) {
 	const uint32_t endian = 1;
 	lua_State *L = luaL_newstate();
 	if ( argc < 3 || !L || *(const byte *)&endian != 1 ) return 1;
+	// Schema validation uses base, math and string functions. Keep filesystem,
+	// package loading and OS access unavailable to content.
+	luaopen_base( L );
+	luaopen_math( L );
+	luaopen_string( L );
+	lua_settop( L, 0 );
+	lua_pushnil( L );
+	lua_setglobal( L, "dofile" );
+	lua_pushnil( L );
+	lua_setglobal( L, "loadfile" );
 	for ( int i = 2; i < argc; ++i ) {
 		char name[MAX_QPATH];
 		if ( strncmp( argv[i], "characters/", 11 ) ) return 1;

@@ -43,19 +43,8 @@ typedef struct {
 	qboolean hasBBox;
 	float    bboxMins[3];
 	float    bboxMaxs[3];
-	// Movement mode from the manifest's top-level `movement` string ("ground"/"fly"/
-	// "swim"). Empty when the manifest omits it — the game then defaults to ground.
-	char     movement[16];
-	// Attack mode from the manifest's top-level `attack` string ("melee"/"ranged").
-	// Empty when the manifest omits it — the game then defaults to melee.
-	char     attack[16];
-	// Whether this character may operate world activators (press buttons, etc.) from the
-	// manifest's top-level `can_activate` boolean. Tri-state so "absent" is distinct from
-	// an explicit false: canActivateSet is qfalse when the manifest omits the key (the game
-	// then applies its own default — a plain bot can activate), qtrue when the manifest
-	// declares it, and canActivate holds the declared value.
-	qboolean canActivateSet;
-	qboolean canActivate;
+	// Validated scalar snapshot, independent of per-bot profile lifetimes.
+	int fieldsRef;
 } svLuaCharacterTemplate_t;
 
 static qboolean SV_Lua_IsSafeModelRoot( const char *root ) {
@@ -882,6 +871,7 @@ static int SV_Lua_GetOrCreateTemplate( const char *characterName ) {
 	}
 	i = s_numTemplates++;
 	s_templates[i].inuse = qtrue;
+	s_templates[i].fieldsRef = LUA_NOREF;
 	Q_strncpyz( s_templates[i].name, characterName, sizeof( s_templates[i].name ) );
 	s_templates[i].displayName[0] = '\0';
 	return i;
@@ -922,6 +912,10 @@ static void SV_Lua_ReleaseCharacterBotRef( int characterHandle ) {
 static void SV_Lua_ResetState( void ) {
 	int i;
 
+	if ( UserVM_GetState() ) {
+		for ( i = 0; i < s_numTemplates; i++ )
+			luaL_unref( UserVM_GetState(), LUA_REGISTRYINDEX, s_templates[i].fieldsRef );
+	}
 	memset( s_templates, 0, sizeof( s_templates ) );
 	s_numTemplates = 0;
 
@@ -1213,7 +1207,7 @@ int SV_Lua_LoadCharacter( const char *characterName, float skillNormalized ) {
 	L = UserVM_GetState();
 	lua_settop( L, 0 );
 
-	// call wired.load_character(name, skillNormalized) — trampoline installed by _base/main.lua
+	// call wired.load_character(name, skillNormalized) — resolver installed by scripts/char_framework.lua
 	lua_getglobal( L, "wired" );
 	lua_getfield( L, -1, "load_character" );
 	lua_remove( L, -2 );
@@ -1225,7 +1219,7 @@ int SV_Lua_LoadCharacter( const char *characterName, float skillNormalized ) {
 	}
 	lua_pushstring( L, characterName );
 	lua_pushnumber( L, (double)skillNormalized );
-	status = lua_pcall( L, 2, 1, 0 );
+	status = lua_pcall( L, 2, 2, 0 );
 	if ( status != 0 ) {
 		const char *err = lua_tostring( L, -1 );
 		COM_WARN( LOG_CH(ch_server), "BotLua: failed loading character '%s' (%s)\n", characterName, err ? err : "unknown" );
@@ -1234,13 +1228,18 @@ int SV_Lua_LoadCharacter( const char *characterName, float skillNormalized ) {
 		return 0;
 	}
 
-	if ( !lua_istable( L, -1 ) ) {
-		COM_WARN( LOG_CH(ch_server), "BotLua: load_character('%s') must return a table\n", characterName );
+	if ( !lua_istable( L, -2 ) || !lua_istable( L, -1 ) ) {
+		COM_WARN( LOG_CH(ch_server), "BotLua: load_character('%s') must return profile and field tables\n", characterName );
 		lua_settop( L, 0 );
 		SV_Lua_FreeCharacter( handle );
 		return 0;
 	}
 
+	svLuaCharacterTemplate_t *tpl = &s_templates[s_characters[handle].templateIdx];
+	if ( tpl->fieldsRef == LUA_NOREF )
+		tpl->fieldsRef = luaL_ref( L, LUA_REGISTRYINDEX );
+	else
+		lua_pop( L, 1 );
 	profileTableIndex = lua_gettop( L );
 
 	lua_pushnumber( L, skillNormalized );
@@ -1313,52 +1312,6 @@ int SV_Lua_LoadCharacter( const char *characterName, float skillNormalized ) {
 			lua_pop( L, 1 );   // bbox
 		}
 		lua_pop( L, 1 );       // model
-	}
-
-	// Cache the top-level `movement` string ("ground"/"fly"/"swim") into the template so a
-	// monster spawn can select its movement mode from its own manifest. Absent → stays
-	// empty and the game defaults to ground (every existing monster unchanged).
-	if ( s_characters[handle].templateIdx >= 0 &&
-	     s_characters[handle].templateIdx < s_numTemplates &&
-	     !s_templates[s_characters[handle].templateIdx].movement[0] ) {
-		lua_getfield( L, profileTableIndex, "movement" );
-		if ( lua_isstring( L, -1 ) ) {
-			Q_strncpyz( s_templates[s_characters[handle].templateIdx].movement,
-			            lua_tostring( L, -1 ),
-			            sizeof( s_templates[s_characters[handle].templateIdx].movement ) );
-		}
-		lua_pop( L, 1 );   // movement
-	}
-
-	// Cache the top-level `attack` string ("melee"/"ranged") into the template so a
-	// monster spawn can select its attack mode from its own manifest. Absent → stays empty
-	// and the game defaults to melee (every existing monster unchanged).
-	if ( s_characters[handle].templateIdx >= 0 &&
-	     s_characters[handle].templateIdx < s_numTemplates &&
-	     !s_templates[s_characters[handle].templateIdx].attack[0] ) {
-		lua_getfield( L, profileTableIndex, "attack" );
-		if ( lua_isstring( L, -1 ) ) {
-			Q_strncpyz( s_templates[s_characters[handle].templateIdx].attack,
-			            lua_tostring( L, -1 ),
-			            sizeof( s_templates[s_characters[handle].templateIdx].attack ) );
-		}
-		lua_pop( L, 1 );   // attack
-	}
-
-	// Cache the top-level `can_activate` boolean into the template so a bot spawn can gate
-	// world-activator use (button presses) per character. Only an explicit boolean sets it;
-	// absent → canActivateSet stays qfalse and the game applies its own default (a plain bot
-	// can activate). A character that declares `can_activate = false` (e.g. a dog) is denied.
-	if ( s_characters[handle].templateIdx >= 0 &&
-	     s_characters[handle].templateIdx < s_numTemplates &&
-	     !s_templates[s_characters[handle].templateIdx].canActivateSet ) {
-		lua_getfield( L, profileTableIndex, "can_activate" );
-		if ( lua_isboolean( L, -1 ) ) {
-			s_templates[s_characters[handle].templateIdx].canActivate    =
-				lua_toboolean( L, -1 ) ? qtrue : qfalse;
-			s_templates[s_characters[handle].templateIdx].canActivateSet = qtrue;
-		}
-		lua_pop( L, 1 );   // can_activate
 	}
 
 	// nicknames[1] is the primary botlib-facing name (chat matching, addbot, /char).
@@ -2682,59 +2635,24 @@ qboolean SV_Lua_GetCharacterBBox( const char *name, char *out, int outSize ) {
 	return qfalse;
 }
 
-// Return a character's manifest movement mode string ("ground"/"fly"/"swim"). Returns
-// qfalse when the character is unknown or its manifest declares no movement — the caller
-// then defaults to ground.
-qboolean SV_Lua_GetCharacterMovement( const char *name, char *out, int outSize ) {
-	int i;
-
+// Query only the schema's exported fields. No script evaluation or profile
+// traversal on the game thread. Keep the caller's Lua stack intact.
+qboolean SV_Lua_GetCharacterField( const char *name, const char *field, char *out, int size ) {
+	lua_State *L = UserVM_GetState();
+	if ( !L || !out || size <= 0 ) return qfalse;
 	out[0] = '\0';
-	for ( i = 0; i < s_numTemplates; i++ ) {
-		if ( s_templates[i].inuse && !Q_stricmp( s_templates[i].name, name ) ) {
-			if ( !s_templates[i].movement[0] ) {
-				return qfalse;
-			}
-			Q_strncpyz( out, s_templates[i].movement, outSize );
-			return qtrue;
-		}
-	}
-	return qfalse;
-}
-
-// Return a character's manifest attack mode string ("melee"/"ranged"). Returns qfalse
-// when the character is unknown or its manifest declares no attack — the caller then
-// defaults to melee.
-qboolean SV_Lua_GetCharacterAttack( const char *name, char *out, int outSize ) {
-	int i;
-
-	out[0] = '\0';
-	for ( i = 0; i < s_numTemplates; i++ ) {
-		if ( s_templates[i].inuse && !Q_stricmp( s_templates[i].name, name ) ) {
-			if ( !s_templates[i].attack[0] ) {
-				return qfalse;
-			}
-			Q_strncpyz( out, s_templates[i].attack, outSize );
-			return qtrue;
-		}
-	}
-	return qfalse;
-}
-
-// Return a character's manifest `can_activate` flag as "1"/"0". Returns qfalse when the
-// character is unknown OR its manifest omits the key — the caller then applies its own
-// default (a plain bot can activate). Only an explicitly declared boolean yields "0"/"1".
-qboolean SV_Lua_GetCharacterCanActivate( const char *name, char *out, int outSize ) {
-	int i;
-
-	out[0] = '\0';
-	for ( i = 0; i < s_numTemplates; i++ ) {
-		if ( s_templates[i].inuse && !Q_stricmp( s_templates[i].name, name ) ) {
-			if ( !s_templates[i].canActivateSet ) {
-				return qfalse;   // manifest omits the key → caller defaults
-			}
-			Q_strncpyz( out, s_templates[i].canActivate ? "1" : "0", outSize );
-			return qtrue;
-		}
+	for ( int i = 0; i < s_numTemplates; i++ ) {
+		const svLuaCharacterTemplate_t *tpl = &s_templates[i];
+		if ( !tpl->inuse || tpl->fieldsRef == LUA_NOREF || Q_stricmp( tpl->name, name ) ) continue;
+		lua_rawgeti( L, LUA_REGISTRYINDEX, tpl->fieldsRef );
+		lua_pushstring( L, field );
+		lua_rawget( L, -2 );
+		size_t len;
+		const char *value = lua_tolstring( L, -1, &len );
+		qboolean found = value && len < (size_t)size;
+		if ( found ) Q_strncpyz( out, value, size );
+		lua_pop( L, 2 );
+		return found;
 	}
 	return qfalse;
 }

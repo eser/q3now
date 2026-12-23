@@ -749,8 +749,8 @@ void SP_q1_monster( gentity_t *ent ) {
 		return;
 	}
 
-	/* A mapper may set "health"; else the character's own default (0 -> the spawn
-	 * clamps to a sane minimum). The boss is killed by the scripted shock, not by its
+	/* A mapper may set "health"; zero selects stats.health from the character manifest.
+	 * The boss is killed by the scripted shock, not by its
 	 * health pool, so its exact value is not load-bearing. */
 	health = ent->health;
 
