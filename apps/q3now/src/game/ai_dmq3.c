@@ -2566,10 +2566,10 @@ void BotDontAvoid(bot_state_t *bs, char *itemname) {
 	bot_goal_t goal;
 	int num;
 
-	num = trap_BotGetLevelItemGoal(-1, itemname, &goal);
+	num = WiredIntel_GetLevelItemGoal(-1, itemname, &goal);
 	while(num >= 0) {
 		trap_BotRemoveFromAvoidGoals(bs->gs, goal.number);
-		num = trap_BotGetLevelItemGoal(num, itemname, &goal);
+		num = WiredIntel_GetLevelItemGoal(num, itemname, &goal);
 	}
 }
 
@@ -5779,16 +5779,8 @@ BotResolveFlagGoal
 Fill a flag bot_goal_t from the live flag ENTITY when the botlib level-item
 database cannot answer.
 
-Why this is needed at all: under Recast (FEAT_RECAST_NAVMESH) AAS is never
-loaded, so BotInitLevelItems() early-returns and the level-item database is
-permanently EMPTY — see be_interface.c Export_BotLibLoadMap and be_ai_goal.c.
-trap_BotGetLevelItemGoal therefore returns -1 for every flag on every map, and
-ctf_redflag/ctf_blueflag/ctf_neutralflag stay zeroed. Since all the CTF/1FCTF
-team-AI branches gate on `.areanum` being nonzero, bots never pursue a flag at
-all. This resolves the goal from the entity instead, which also happens to be
-what makes a RUNTIME-spawned flag (the 1FCTF centre-of-map fallback) usable as
-a bot goal: the fallback entity carries the authored classname and is found the
-same way an authored one is.
+Under Recast, base positions must remain known even while the flag is
+carried. Look up the permanent entity, skipping transient dropped flags.
 
 Under Recast, areanum is a Detour poly ref from BotPointAreaNum, i.e. "there is
 walkable navmesh near this point" — a validity gate, not a routing key, since
@@ -5805,9 +5797,11 @@ static qboolean BotResolveFlagGoal( const char *classname, const char *pickupNam
 	int			area;
 	vec3_t		probe;
 
+#if FEAT_AAS
 	if (trap_BotGetLevelItemGoal(-1, pickupName, goal) >= 0 && goal->areanum) {
-		return qtrue;		// botlib answered (non-Recast build)
+		return qtrue;
 	}
+#endif
 
 	while ((ent = G_Find(ent, FOFS(classname), classname)) != NULL) {
 		if (ent->s.eFlags & EF_DROPPED_ITEM)

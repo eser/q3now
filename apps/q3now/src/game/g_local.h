@@ -820,6 +820,8 @@ void WiredIntel_MapGoalOnSpawn( gentity_t *gent ); // item entered world as cand
 void WiredIntel_MapGoalOnFree( gentity_t *gent );  // item entity freed (despawn)
 // Item availability shared by every bot consumer (selection, reached-goal, item timing).
 struct bot_goal_s;
+int WiredIntel_GetLevelItemGoal( int after, const char *name, struct bot_goal_s *out );
+void WiredIntel_GoalName( int number, char *name, int size );
 qboolean WiredIntel_ItemPresent( const gentity_t *gent );           // linked AND takeable (CONTENTS_TRIGGER)
 int      WiredIntel_ItemRespawnMs( const gentity_t *gent );         // ms to RespawnItem; -1 = no timer
 int      WiredIntel_ItemRespawnWindowMs( const gitem_t *item, const char *itemType );

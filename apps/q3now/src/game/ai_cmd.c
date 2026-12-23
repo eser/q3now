@@ -147,7 +147,7 @@ int BotGetItemTeamGoal(char *goalname, bot_goal_t *goal) {
 	if (!strlen(goalname)) return qfalse;
 	i = -1;
 	do {
-		i = trap_BotGetLevelItemGoal(i, goalname, goal);
+		i = WiredIntel_GetLevelItemGoal(i, goalname, goal);
 		if (i > 0) {
 			//do NOT defend dropped items
 			if (goal->flags & GFL_DROPPED)
@@ -1381,13 +1381,13 @@ void BotMatch_WhatAreYouDoing(bot_state_t *bs, bot_match_t *match) {
 		}
 		case LTG_DEFENDKEYAREA:
 		{
-			trap_BotGoalName(bs->teamgoal.number, goalname, sizeof(goalname));
+			WiredIntel_GoalName(bs->teamgoal.number, goalname, sizeof(goalname));
 			BotAI_BotInitialChat(bs, "defending", goalname, NULL);
 			break;
 		}
 		case LTG_GETITEM:
 		{
-			trap_BotGoalName(bs->teamgoal.number, goalname, sizeof(goalname));
+			WiredIntel_GoalName(bs->teamgoal.number, goalname, sizeof(goalname));
 			BotAI_BotInitialChat(bs, "gettingitem", goalname, NULL);
 			break;
 		}
@@ -1469,7 +1469,6 @@ BotNearestVisibleItem
 */
 float BotNearestVisibleItem(bot_state_t *bs, char *itemname, bot_goal_t *goal) {
 	int i;
-	char name[64];
 	bot_goal_t tmpgoal;
 	float dist, bestdist;
 	vec3_t dir;
@@ -1478,10 +1477,8 @@ float BotNearestVisibleItem(bot_state_t *bs, char *itemname, bot_goal_t *goal) {
 	bestdist = 999999;
 	i = -1;
 	do {
-		i = trap_BotGetLevelItemGoal(i, itemname, &tmpgoal);
-		trap_BotGoalName(tmpgoal.number, name, sizeof(name));
-		if (Q_stricmp(itemname, name) != 0)
-			continue;
+		i = WiredIntel_GetLevelItemGoal(i, itemname, &tmpgoal);
+		if (i < 0) break;
 		VectorSubtract(tmpgoal.origin, bs->origin, dir);
 		dist = VectorLength(dir);
 		if (dist < bestdist) {

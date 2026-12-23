@@ -1071,6 +1071,7 @@ void WiredIntel_MapGoalOnSpawn( gentity_t *gent ) {
 	node->goal.entitynum = eNum;
 	node->goal.number    = eNum;
 	node->goal.flags     = GFL_ITEM;
+	if ( gent->s.eFlags & EF_DROPPED_ITEM ) node->goal.flags |= GFL_DROPPED;
 	node->goal.iteminfo  = iteminfo;
 
 	/* want is per-bot/time-sensitive; leave it unstamped so the querying bot
@@ -1140,6 +1141,51 @@ qboolean Belief_ItemBelief( int index, bot_goal_t *out ) {
 	return qtrue;
 }
 
+// Named team orders use the same live candidates as autonomous item selection.
+// Use entity numbers as cursors: freeing a drop can reorder the dense array.
+int WiredIntel_GetLevelItemGoal( int after, const char *name, bot_goal_t *out ) {
+#if FEAT_AAS
+	return trap_BotGetLevelItemGoal( after, name, out );
+#else
+	if ( !name || !*name || !out ) return -1;
+	if ( after >= level.num_entities ) return -1;
+	for ( int n = after < MAX_CLIENTS ? MAX_CLIENTS : after + 1; n < level.num_entities; ++n ) {
+		int slot = s_mapGoalIndexByEnt[n];
+		if ( slot < 0 || slot >= s_mapGoalCount ) continue;
+		const bot_goal_t *goal = &s_mapGoalDb[slot].goal;
+		const gentity_t *ent = &g_entities[n];
+		const gitem_t *item = &bg_itemlist[goal->iteminfo];
+		if ( !WiredIntel_ItemPresent( ent ) || ent->s.pos.trType == TR_GRAVITY ) continue;
+		if ( Q_stricmp( name, item->classname ) && Q_stricmp( name, item->pickup_name ) ) continue;
+
+		*out = *goal;
+		VectorCopy( ent->r.currentOrigin, out->origin );
+		// Probe above floor seams without shifting the actual pickup point.
+		vec3_t probe;
+		VectorCopy( out->origin, probe );
+		for ( int step = 0; step <= 2; ++step ) {
+			out->areanum = BotPointAreaNum( probe );
+			if ( out->areanum > 0 ) break;
+			probe[2] += 24.0f;
+		}
+		return n;
+	}
+	return -1;
+#endif
+}
+
+void WiredIntel_GoalName( int number, char *name, int size ) {
+#if FEAT_AAS
+	trap_BotGoalName( number, name, size );
+#else
+	if ( !name || size <= 0 ) return;
+	int slot = number > 0 && number < level.num_entities ? s_mapGoalIndexByEnt[number] : -1;
+	const char *label = slot >= 0 && slot < s_mapGoalCount
+		? bg_itemlist[s_mapGoalDb[slot].goal.iteminfo].pickup_name : "";
+	Q_strncpyz( name, label, size );
+#endif
+}
+
 /*
  * Tie-break identical to the pre-change scan.  The scan iterated
  * (itemNum ascending, then entitynum ascending) and used strict `>`, so on an
@@ -1195,9 +1241,7 @@ static int WiredIntel_SelectBestItemGoal( bot_state_t *bs, int tfl, const bot_go
 
 	/* Read the maintained item-goal DB directly — NO per-tick rebuild.  The node
 	 * SET is maintained event-driven at item spawn/free (WiredIntel_MapGoalOnSpawn
-	 * / WiredIntel_MapGoalOnFree).  The botlib item database is empty under Recast
-	 * (BotInitLevelItems early-returns when AAS_Loaded()==false), so this DB is the
-	 * sole item-goal source.  Availability/`want` stays query-time: below, each
+	 * / WiredIntel_MapGoalOnFree).  Recast uses this DB as its sole item-goal source.  Availability/`want` stays query-time: below, each
 	 * node's origin is re-synced from the live entity (drift-proof for dropped
 	 * items settling / map items on movers) and `want` is recomputed for this bot,
 	 * so the maintained DB yields the same candidate set / best goal the retired

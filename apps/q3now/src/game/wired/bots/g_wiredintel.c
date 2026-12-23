@@ -260,30 +260,11 @@ void BotDirective_UpdateConfigstring( bot_state_t *bs ) {
 ==================
 BotResolveItemName (local)
 ==================
-Resolves a user-supplied string to the pickup_name that botlib's
-trap_BotGetLevelItemGoal expects.  Accepts either:
+Resolves a user-supplied string to the catalog pickup name.  Accepts either:
   • entity classname  (e.g. "item_armor_body")
   • pickup_name       (e.g. "Heavy Armor")
 Returns a pointer into bg_itemlist on success, NULL if unknown.
 */
-
-/*
-==================
-BotPickupToClassname
-==================
-Maps a user-visible pickup_name (e.g. "Heavy Armor") to the primary entity
-classname (e.g. "item_armor_body") that trap_BotGetLevelItemGoal indexes by.
-Also accepts classnames directly — returns them unchanged.
-*/
-static const char *BotPickupToClassname( const char *pickup_name ) {
-    int i;
-    for ( i = 1; i < bg_numItems; i++ ) {
-        if ( bg_itemlist[i].pickup_name &&
-            Q_stricmp( bg_itemlist[i].pickup_name, pickup_name ) == 0 )
-            return bg_itemlist[i].classname;
-    }
-    return pickup_name; /* fallback: may already be a classname */
-}
 
 static const char *BotResolveItemName( const char *input )
 {
@@ -4674,90 +4655,29 @@ void BotDirective_FrameUpdate( bot_state_t *bs ) {
                 break;
             }
 
-            /* ── Goal setting: navigate toward the item via AAS ─────────── */
+            /* ── Goal setting: navigate toward the selected item ─────────── */
             if ( Q_stricmp( resolved, "flag" ) == 0 ) {
                 bs->ltgtype = LTG_GETFLAG;
             } else {
-                /* Resolve to AAS level goal.
-                   trap_BotGetLevelItemGoal indexes items by entity classname
-                   (e.g. "item_armor_body"), not pickup_name ("Heavy Armor").
-                   BotPickupToClassname converts pickup_name to classname. */
-                const char *item_cn = BotPickupToClassname( resolved );
                 bot_goal_t item_goal;
-                int item_result;
-                memset( &item_goal, 0, sizeof( item_goal ) );
-                item_result = trap_BotGetLevelItemGoal( -1, (char *)item_cn, &item_goal );
-                if ( item_result >= 0 && item_goal.areanum > 0 ) {
-                    /* Store world position for pickup proximity detection */
-                    if ( VectorLength( bs->directives.seekPosition ) < 1.0f ) {
-                        VectorCopy( item_goal.origin, bs->directives.seekPosition );
-                    }
-                    bs->teamgoal  = item_goal;
-                    bs->ltgtype   = LTG_GETITEM;
-                } else {
-                    /* AAS goal list failed — search world entities for the item
-                       and synthesize a goal from its world position + AAS area. */
-                    gentity_t  *ent = NULL;
-                    int         ei;
-                    for ( ei = 0; ei < level.num_entities; ei++ ) {
-                        gentity_t *e = &g_entities[ei];
-                        if ( !e->inuse || !e->item || !e->item->pickup_name ) continue;
-                        if ( Q_stricmp( e->item->pickup_name, resolved ) == 0 ) {
-                            ent = e;
-                            break;
-                        }
-                    }
-                    if ( ent ) {
-                        int area = BotPointAreaNum( ent->r.currentOrigin );
-                        if ( area <= 0 ) {
-                            /* Items at exact floor/boundary positions return 0.
-                               Probe slightly above the origin to find the area. */
-                            vec3_t probe;
-                            VectorCopy( ent->r.currentOrigin, probe );
-                            probe[2] += 24.0f;
-                            area = BotPointAreaNum( probe );
-                            if ( area <= 0 ) {
-                                probe[2] = ent->r.currentOrigin[2] + 48.0f;
-                                area = BotPointAreaNum( probe );
-                            }
-                        }
-                        if ( area > 0 ) {
-                            /* Build a synthetic goal from the entity's world position.
-                               Set GFL_ITEM so BotReachedGoal uses item-proximity
-                               logic, and provide a reasonable bounding box. */
-                            qboolean first_seek = ( VectorLength( bs->directives.seekPosition ) < 1.0f );
-                            memset( &item_goal, 0, sizeof( item_goal ) );
-                            VectorCopy( ent->r.currentOrigin, item_goal.origin );
-                            item_goal.areanum   = area;
-                            item_goal.entitynum = (int)( ent - g_entities );
-                            item_goal.flags     = GFL_ITEM;
-                            VectorSet( item_goal.mins, -15, -15, -15 );
-                            VectorSet( item_goal.maxs,  15,  15,  15 );
-                            VectorCopy( ent->r.currentOrigin, bs->directives.seekPosition );
-                            bs->teamgoal = item_goal;
-                            bs->ltgtype  = LTG_GETITEM;
-                            if ( first_seek )
-                                trap_EA_SayTeam( bs->client, "On my way!" );
-                        } else {
-                            /* No AAS coverage — fall back to raw direction movement */
-                            qboolean first_seek = ( VectorLength( bs->directives.seekPosition ) < 1.0f );
-                            VectorCopy( ent->r.currentOrigin, bs->directives.seekPosition );
-                            bs->directives.useRawPosition  = qtrue;
-                            bs->directives.rawMoveStartTime = FloatTime();
-                            if ( first_seek )
-                                trap_EA_SayTeam( bs->client, "On my way!" );
-                            bs->teamgoal_time = now + 1.0f;
-                            break;
-                        }
-                    } else {
-                        /* Item doesn't exist on this map at all */
-                        char rej[MAX_SAY_TEXT];
-                        Com_sprintf( rej, sizeof(rej), "No such item: %s", resolved );
-                        trap_EA_Say( bs->client, rej );
-                        BotDirective_Abort( bs );
-                        break;
-                    }
+                if ( WiredIntel_GetLevelItemGoal( -1, resolved, &item_goal ) < 0 ) {
+                    char rej[MAX_SAY_TEXT];
+                    Com_sprintf( rej, sizeof(rej), "Item unavailable: %s", resolved );
+                    trap_EA_Say( bs->client, rej );
+                    BotDirective_Abort( bs );
+                    break;
                 }
+                if ( VectorLength( bs->directives.seekPosition ) < 1.0f )
+                    trap_EA_SayTeam( bs->client, "On my way!" );
+                VectorCopy( item_goal.origin, bs->directives.seekPosition );
+                if ( item_goal.areanum <= 0 ) {
+                    bs->directives.useRawPosition = qtrue;
+                    bs->directives.rawMoveStartTime = FloatTime();
+                    bs->teamgoal_time = now + 1.0f;
+                    break;
+                }
+                bs->teamgoal = item_goal;
+                bs->ltgtype = LTG_GETITEM;
             }
 
             /* ── diagnostic ─────────────────────────────────────────────── */
@@ -5728,11 +5648,7 @@ Called from AINode_Seek_LTG when ltgtype matches.
 void BotDirective_OverrideGoal( bot_state_t *bs, bot_goal_t *goal ) {
     botDirective_t *d = &bs->directives.tactical;
 
-    /* For seek-item directives, enforce the goal computed in FrameUpdate.
-       BotLongTermGoal calls trap_BotGetLevelItemGoal independently each frame
-       and may return a stale/empty goal when the item isn't in the AAS goal
-       list.  Overriding here ensures our synthetic goal (including fallbacks
-       built from entity world position) is what the movement engine uses. */
+    /* Keep the explicit team order ahead of autonomous goal selection. */
     if ( d->type == DIR_SEEK_ITEM && bs->directives.directiveLocked
          && bs->teamgoal.areanum > 0 ) {
         *goal = bs->teamgoal;
