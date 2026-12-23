@@ -30,7 +30,10 @@ Usage inside R_FindShader (after the hash-table lookup, before InitShader):
 static void Q1_AddLightmapStage( int si, int lightmapIndex ) {
     shaderStage_t *st = &stages[si];
     st->active = qtrue;
-    if ( tr.lightmaps && lightmapIndex >= 0 && lightmapIndex < tr.numLightmaps )
+    if ( lightmapIndex >= LIGHTMAP_PROP_OFFSET && tr.propLightmaps
+         && lightmapIndex - LIGHTMAP_PROP_OFFSET < tr.numPropLightmaps )
+        st->bundle[0].image[0] = tr.propLightmaps[lightmapIndex - LIGHTMAP_PROP_OFFSET];
+    else if ( tr.lightmaps && lightmapIndex >= 0 && lightmapIndex < tr.numLightmaps )
         st->bundle[0].image[0] = tr.lightmaps[lightmapIndex];
     else
         st->bundle[0].image[0] = tr.whiteImage;

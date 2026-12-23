@@ -673,6 +673,15 @@ static void RB_SurfaceFace( const srfSurfaceFace_t *surf ) {
 	VBO_Flush();
 #endif // USE_VBO
 
+#ifdef USE_VULKAN
+	// Inline brush faces share a shader but can animate independently.
+	// Style weights are per draw, so finish the previous group first.
+	if ( tr.world && tr.world->lightStyles && tess.numIndexes &&
+	     memcmp( tess.q1SurfaceStyles, surf->lightStyles, sizeof( tess.q1SurfaceStyles ) ) ) {
+		RB_EndSurface();
+		RB_BeginSurface( tess.shader, tess.fogNum );
+	}
+#endif
 	RB_CHECKOVERFLOW( surf->numPoints, surf->numIndices );
 
 #ifdef USE_VBO

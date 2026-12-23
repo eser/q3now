@@ -4070,9 +4070,7 @@ void Cmd_BSPDump_f( void ) {
 ParsePropFace
 
 Face parser for standalone Q1 BSP props (e.g. maps/b_explob.bsp).
-Resolves the shader full-bright (LIGHTMAP_WHITEIMAGE) so the Q1 LS
-pipeline never fires, then delegates geometry to ParseFaceCommon.
-No lightmap atlas, no anim chains, no lightstyle slots.
+Use the prop's own baked page and constant style when available.
 ===========
 */
 static void ParsePropFace( const dsurface_t *ds, const drawVert_t *verts, int numPoints,

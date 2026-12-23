@@ -26,7 +26,11 @@ if (( $# == 0 )); then set -- e1m7 e1m1 e1m7; fi
         i=$((i+1))
     done
     if (( lighting )); then
-        echo 'g_debugDamage 1; cg_debugEvents 1; team free; wait 20; noclip'
+        echo 'team free; wait 20; noclip'
+        for yaw in 52 55 58 61 64 67 70 73; do
+            printf 'setviewpos 455 1960 -181 %d 22\nwait 30\nscreenshot lift%d png silent\n' "$yaw" "$yaw"
+        done
+        echo 'g_debugDamage 1; cg_debugEvents 1'
         echo 'setviewpos 88 1944 -180 90 7; wait 40; noclip; wait 55; entitylist'
         echo 'screenshot crate png silent; +attack; waitms 450; -attack; waitms 700; entitylist'
         echo 'noclip; cg_debugEvents 0; g_debugDamage 0'
@@ -74,6 +78,21 @@ if int(sys.argv[2]):
         shot = root / f"home/base/screenshots/{tag}.png"
         data = subprocess.check_output(["tools/png2raw/png2raw", "--size", "320x180", shot])
         return [data[i:i+3] for i in range(0, len(data), 3)]
+
+    def red_mean(tag, x, y, width, height):
+        pixels = sample(tag)
+        return sum(pixels[row*320+col][0] for row in range(y, y+height)
+                   for col in range(x, x+width)) / (width*height)
+
+    # The lowered brush overlaps the world floor. Losing depth priority
+    # exposes nearly black triangles on its right edge as the view turns.
+    lift = [red_mean(f"lift{yaw}", 262, 96, 32, 25) for yaw in range(52, 74, 3)]
+    if min(lift) < 8:
+        sys.exit(f"Dark patches on lowered lift: {lift}")
+    # Sample the casing above the emissive symbol, before any muzzle flash.
+    if red_mean("crate", 151, 65, 18, 26) < 10:
+        sys.exit("Dark explosive casing")
+    print("PASS Q1 lift depth and prop lightmap")
 
     log = (root / "log").read_text(errors="replace")
     crates = re.findall(r"(\d+):ET_MOVER +q1_misc_explobox health=\d+", log)

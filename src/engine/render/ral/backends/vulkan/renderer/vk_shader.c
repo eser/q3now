@@ -4027,7 +4027,9 @@ static shader_t *wired_find_shader( const char *name, int lightmapIndex, qboolea
 
 	// use (fullbright) vertex lighting if the bsp file doesn't have
 	// lightmaps
-	if ( lightmapIndex >= 0 && lightmapIndex >= tr.numLightmaps ) {
+	const qboolean propPage = lightmapIndex >= LIGHTMAP_PROP_OFFSET && R_Q1_IsActive()
+		&& tr.propLightmaps && lightmapIndex - LIGHTMAP_PROP_OFFSET < tr.numPropLightmaps;
+	if ( !propPage && lightmapIndex >= 0 && lightmapIndex >= tr.numLightmaps ) {
 		lightmapIndex = LIGHTMAP_BY_VERTEX;
 	} else if ( lightmapIndex < LIGHTMAP_2D ) {
 		// negative lightmap indexes cause stray pointers (think tr.lightmaps[lightmapIndex])
@@ -4058,6 +4060,8 @@ static shader_t *wired_find_shader( const char *name, int lightmapIndex, qboolea
 	if ( R_Q1_IsActive() ) {
 		shader_t *q1sh = R_Q1_BuildSyntheticShader( strippedName, lightmapIndex );
 		if ( q1sh ) return q1sh;
+		// Only synthetic Q1 shaders understand the separate prop atlas.
+		if ( propPage ) lightmapIndex = LIGHTMAP_BY_VERTEX;
 	}
 
 	InitShader( strippedName, lightmapIndex );

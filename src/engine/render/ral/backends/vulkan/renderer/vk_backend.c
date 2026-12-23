@@ -744,6 +744,28 @@ static void RB_InvokeDrawSurf( drawSurf_t *drawSurf, uint32_t absoluteOrdinal,
 	rb_surfaceTable[ *drawSurf->surface ]( drawSurf->surface );
 	if ( temporalPrimaryCommand ) vk_temporal_iqm_reset_drawsurf_ordinal();
 }
+
+static void wired_update_entity_mvp( int entityNum ) {
+	vk_update_mvp( NULL );
+	if ( entityNum == REFENTITYNUM_WORLD || !tr.world || !tr.world->lightStyles ||
+	     backEnd.currentEntity->e.reType != RT_MODEL )
+		return;
+
+	const model_t *model = R_GetModelByHandle( backEnd.currentEntity->e.hModel );
+	if ( !model || model->type != MOD_BRUSH || model->name[0] != '*' )
+		return;
+
+	// Q1 lifts can stop exactly flush with a world floor. Give the inline
+	// brush priority in depth only, in both the base and lighting passes.
+	// Scale distance from the far plane to avoid a large bias at long range.
+	for ( int i = 0; i < 16; i += 4 ) {
+#ifdef USE_REVERSED_DEPTH
+		vk_world.mvp[i+2] += vk_world.mvp[i+2] / 32768.0f;
+#else
+		vk_world.mvp[i+2] -= ( vk_world.mvp[i+3] - vk_world.mvp[i+2] ) / 32768.0f;
+#endif
+	}
+}
 #endif
 
 static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs
@@ -986,7 +1008,7 @@ static void RB_RenderDrawSurfList( drawSurf_t *drawSurfs, int numDrawSurfs
 #ifdef USE_VULKAN
 			memcpy( vk_world.modelview_transform, backEnd.or.modelMatrix, 64 );
 			tess.depthRange = depthRange ? DEPTH_RANGE_WEAPON : DEPTH_RANGE_NORMAL;
-			vk_update_mvp( NULL );
+			wired_update_entity_mvp( entityNum );
 #else
 			qglLoadMatrixf( backEnd.or.modelMatrix );
 #endif
@@ -1263,7 +1285,7 @@ static void RB_RenderLitSurfList( dlight_t* dl ) {
 #ifdef USE_VULKAN
 			tess.depthRange = depthRange ? DEPTH_RANGE_WEAPON : DEPTH_RANGE_NORMAL;
 			memcpy( vk_world.modelview_transform, backEnd.or.modelMatrix, 64 );
-			vk_update_mvp( NULL );
+			wired_update_entity_mvp( entityNum );
 #else
 			qglLoadMatrixf( backEnd.or.modelMatrix );
 
@@ -1430,7 +1452,7 @@ static void RB_RenderForwardPlusUnion( void )
 			// world-space in the SSBO).
 			tess.depthRange = ( backEnd.currentEntity->e.renderfx & RF_DEPTHHACK ) ? DEPTH_RANGE_WEAPON : DEPTH_RANGE_NORMAL;
 			memcpy( vk_world.modelview_transform, backEnd.or.modelMatrix, 64 );
-			vk_update_mvp( NULL );
+			wired_update_entity_mvp( entityNum );
 
 			oldEntityNum = entityNum;
 		}
