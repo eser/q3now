@@ -11,6 +11,7 @@
  *
  *****************************************************************************/
 
+#include "../qcommon/q_feats.h"
 #include "be_ai_goal.h"
 #include "../qcommon/q_shared.h"
 #include "aasfile.h"
@@ -23,9 +24,6 @@
 #include "l_libvar.h"
 #include "l_log.h"
 #include "l_memory.h"
-#include "l_precomp.h"
-#include "l_script.h"
-#include "l_struct.h"
 #include "l_utils.h"
 
 // #define DEBUG_AI_GOAL
@@ -85,34 +83,14 @@ typedef struct levelitem_s {
 } levelitem_t;
 
 typedef struct iteminfo_s {
-  char classname[32];          // classname of the item
+  char classname[MAX_QPATH];    // classname of the item
   char name[MAX_STRINGFIELD];  // name of the item
-  char model[MAX_STRINGFIELD]; // model of the item
-  int modelindex;              // model index
-  int type;                    // item type
-  int index;                   // index in the inventory
+  int modelindex;              // game catalog index
   float respawntime;           // respawn time
   vec3_t mins;                 // mins of the item
   vec3_t maxs;                 // maxs of the item
   int number;                  // number of the item info
 } iteminfo_t;
-
-// NOLINTNEXTLINE(bugprone-macro-parentheses) — `x` is a member name in `->x`; parens around it are syntactically invalid
-#define ITEMINFO_OFS(x) (size_t)&(((iteminfo_t *)0)->x)
-
-static const fielddef_t iteminfo_fields[] = {
-    {"name", ITEMINFO_OFS(name), FT_STRING},
-    {"model", ITEMINFO_OFS(model), FT_STRING},
-    {"modelindex", ITEMINFO_OFS(modelindex), FT_INT},
-    {"type", ITEMINFO_OFS(type), FT_INT},
-    {"index", ITEMINFO_OFS(index), FT_INT},
-    {"respawntime", ITEMINFO_OFS(respawntime), FT_FLOAT},
-    {"mins", ITEMINFO_OFS(mins), FT_FLOAT | FT_ARRAY, 3},
-    {"maxs", ITEMINFO_OFS(maxs), FT_FLOAT | FT_ARRAY, 3},
-    {NULL, 0, 0}};
-
-static const structdef_t iteminfo_struct = {sizeof(iteminfo_t),
-                                            iteminfo_fields};
 
 typedef struct itemconfig_s {
   int numiteminfo;
@@ -138,10 +116,13 @@ static bot_goalstate_t *botgoalstates[MAX_CLIENTS + 1]; // FIXME: init?
 // item configuration
 static itemconfig_t *itemconfig = NULL;
 // level items
+static levelitem_t *levelitems = NULL;
+#if FEAT_AAS
 static levelitem_t *levelitemheap = NULL;
 static levelitem_t *freelevelitems = NULL;
-static levelitem_t *levelitems = NULL;
 static int numlevelitems = 0;
+static libvar_t *droppedweight = NULL;
+#endif
 // map locations
 static maplocation_t *maplocations = NULL;
 // camp spots
@@ -151,8 +132,6 @@ static int g_gametype = 0;
 static qboolean g_gametypeIsTeamGame = qfalse;
 // single player mode flag (replaces GT_SINGLE_PLAYER gametype check)
 static int g_gameflags = 0;
-// additional dropped item weight
-static libvar_t *droppedweight = NULL;
 
 //========================================================================
 //
@@ -225,68 +204,39 @@ void BotMutateGoalFuzzyLogic(int goalstate, float range) {
 // Returns:					-
 // Changes Globals:		-
 //===========================================================================
-static itemconfig_t *LoadItemConfig(const char *filename) {
-  int max_iteminfo;
-  token_t token;
-  char path[MAX_PATH];
-  source_t *source;
-  itemconfig_t *ic;
-  iteminfo_t *ii;
-
-  max_iteminfo = LibVarInteger("max_iteminfo", "256", 0, 4096);
-
-  Q_strncpyz(path, filename, sizeof(path));
-  PC_SetBaseFolder(BOTFILESBASEFOLDER);
-  source = LoadSourceFile(path);
-  if (!source) {
-    botimport.Print(PRT_ERROR, "couldn't load %s\n", path);
+#if FEAT_AAS
+// AAS matches BSP classnames and network model indices. The game publishes
+// its compiled catalog through the existing botlib setup variables. Recast
+// uses game-side live entities directly and needs no copy of this table.
+static itemconfig_t *LoadItemConfig(void) {
+  int count = LibVarInteger("item_count", "0", 0, 4096);
+  int radius = LibVarInteger("item_radius", "0", 0, 4096);
+  if (!count || !radius)
     return NULL;
-  } // end if
-  // initialize item config
-  ic = (itemconfig_t *)GetClearedHunkMemory(sizeof(itemconfig_t) +
-                                            max_iteminfo * sizeof(iteminfo_t));
-  ic->iteminfo = (iteminfo_t *)((char *)ic + sizeof(itemconfig_t));
-  ic->numiteminfo = 0;
-  // parse the item config file
-  while (PC_ReadToken(source, &token)) {
-    if (!strcmp(token.string, "iteminfo")) {
-      if (ic->numiteminfo >= max_iteminfo) {
-        SourceError(source, "more than %d item info defined", max_iteminfo);
-        FreeMemory(ic);
-        FreeSource(source);
-        return NULL;
-      } // end if
-      ii = &ic->iteminfo[ic->numiteminfo];
-      memset(ii, 0, sizeof(iteminfo_t));
-      if (!PC_ExpectTokenType(source, TT_STRING, 0, &token)) {
-        FreeMemory(ic);
-        FreeSource(source);
-        return NULL;
-      } // end if
-      StripDoubleQuotes(token.string);
-      Q_strncpyz(ii->classname, token.string, sizeof(ii->classname));
-      if (!ReadStructure(source, &iteminfo_struct, (char *)ii)) {
-        FreeMemory(ic);
-        FreeSource(source);
-        return NULL;
-      } // end if
-      ii->number = ic->numiteminfo;
-      ic->numiteminfo++;
-    } // end if
-    else {
-      SourceError(source, "unknown definition %s", token.string);
+
+  itemconfig_t *ic = GetClearedMemory(sizeof(*ic) + count * sizeof(iteminfo_t));
+  ic->iteminfo = (iteminfo_t *)(ic + 1);
+  ic->numiteminfo = count;
+  for (int i = 0; i < count; ++i) {
+    iteminfo_t *ii = &ic->iteminfo[i];
+    ii->number = i;
+    ii->modelindex = i + 1; // index zero is reserved
+    const char *row = LibVarGetString(va("item_%d", ii->modelindex));
+    if (strlen(row) >= MAX_INFO_STRING ||
+        !Info_ValueForKeyBuf(row, "class", ii->classname, sizeof(ii->classname)) ||
+        !Info_ValueForKeyBuf(row, "name", ii->name, sizeof(ii->name)) ||
+        !ii->classname[0] || !ii->name[0]) {
       FreeMemory(ic);
-      FreeSource(source);
       return NULL;
-    } // end else
-  } // end while
-  FreeSource(source);
-  //
-  if (!ic->numiteminfo)
-    botimport.Print(PRT_WARNING, "no item info loaded\n");
-  botimport.Print(PRT_MESSAGE, "loaded %s\n", path);
+    }
+    ii->respawntime = atoi(Info_ValueForKey(row, "respawn"));
+    VectorSet(ii->mins, -radius, -radius, -radius);
+    VectorSet(ii->maxs, radius, radius, radius);
+  }
   return ic;
-} // end of the function LoadItemConfig
+}
+#endif
+
 //===========================================================================
 // index to find the weight function of an iteminfo
 //
@@ -315,6 +265,7 @@ static int *ItemWeightIndex(const weightconfig_t *iwc, const itemconfig_t *ic) {
 // Returns:					-
 // Changes Globals:		-
 //===========================================================================
+#if FEAT_AAS
 static void InitLevelItemHeap(void) {
   int i, max_levelitems;
 
@@ -394,6 +345,7 @@ static void RemoveLevelItemFromList(levelitem_t *li) {
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#endif
 static void BotFreeInfoEntities(void) {
   maplocation_t *ml, *nextml;
   campspot_t *cs, *nextcs;
@@ -415,6 +367,7 @@ static void BotFreeInfoEntities(void) {
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#if FEAT_AAS
 static void BotInitInfoEntities(void) {
   char classname[MAX_EPAIRKEY];
   maplocation_t *ml;
@@ -615,12 +568,15 @@ void BotInitLevelItems(void) {
 // Returns:					-
 // Changes Globals:		-
 //===========================================================================
+#else
+void BotInitLevelItems(void) {}
+#endif
 void BotGoalName(int number, char *name, int size) {
   levelitem_t *li;
 
-  if (!itemconfig)
-    return;
-  //
+  if (size <= 0) return;
+  name[0] = 0;
+  if (!itemconfig) return;
   for (li = levelitems; li; li = li->next) {
     if (li->number == number) {
       Q_strncpyz(name, itemconfig->iteminfo[li->iteminfo].name, size);
@@ -659,10 +615,10 @@ void BotDumpAvoidGoals(int goalstate) {
   if (!gs)
     return;
   for (i = 0; i < MAX_AVOIDGOALS; i++) {
-    if (gs->avoidgoaltimes[i] >= AAS_Time()) {
+    if (gs->avoidgoaltimes[i] >= botlibglobals.time) {
       BotGoalName(gs->avoidgoals[i], name, 32);
       Log_Write("avoid goal %s, number %d for %f seconds", name,
-                gs->avoidgoals[i], gs->avoidgoaltimes[i] - AAS_Time());
+                gs->avoidgoals[i], gs->avoidgoaltimes[i] - botlibglobals.time);
     } // end if
   } // end for
 } // end of the function BotDumpAvoidGoals
@@ -680,16 +636,16 @@ static void BotAddToAvoidGoals(bot_goalstate_t *gs, int number,
     // if the avoid goal is already stored
     if (gs->avoidgoals[i] == number) {
       gs->avoidgoals[i] = number;
-      gs->avoidgoaltimes[i] = AAS_Time() + avoidtime;
+      gs->avoidgoaltimes[i] = botlibglobals.time + avoidtime;
       return;
     } // end if
   } // end for
 
   for (i = 0; i < MAX_AVOIDGOALS; i++) {
     // if this avoid goal has expired
-    if (gs->avoidgoaltimes[i] < AAS_Time()) {
+    if (gs->avoidgoaltimes[i] < botlibglobals.time) {
       gs->avoidgoals[i] = number;
-      gs->avoidgoaltimes[i] = AAS_Time() + avoidtime;
+      gs->avoidgoaltimes[i] = botlibglobals.time + avoidtime;
       return;
     } // end if
   } // end for
@@ -709,7 +665,7 @@ void BotRemoveFromAvoidGoals(int goalstate, int number) {
     return;
   // don't use the goals the bot wants to avoid
   for (i = 0; i < MAX_AVOIDGOALS; i++) {
-    if (gs->avoidgoals[i] == number && gs->avoidgoaltimes[i] >= AAS_Time()) {
+    if (gs->avoidgoals[i] == number && gs->avoidgoaltimes[i] >= botlibglobals.time) {
       gs->avoidgoaltimes[i] = 0;
       return;
     } // end if
@@ -730,8 +686,8 @@ float BotAvoidGoalTime(int goalstate, int number) {
     return 0;
   // don't use the goals the bot wants to avoid
   for (i = 0; i < MAX_AVOIDGOALS; i++) {
-    if (gs->avoidgoals[i] == number && gs->avoidgoaltimes[i] >= AAS_Time()) {
-      return gs->avoidgoaltimes[i] - AAS_Time();
+    if (gs->avoidgoals[i] == number && gs->avoidgoaltimes[i] >= botlibglobals.time) {
+      return gs->avoidgoaltimes[i] - botlibglobals.time;
     } // end if
   } // end for
   return 0;
@@ -805,7 +761,8 @@ int BotGetLevelItemGoal(int index, const char *name, bot_goal_t *goal) {
     if (li->flags & IFL_NOTBOT)
       continue;
     //
-    if (!Q_stricmp(name, itemconfig->iteminfo[li->iteminfo].name)) {
+    if (!Q_stricmp(name, itemconfig->iteminfo[li->iteminfo].name) ||
+        !Q_stricmp(name, itemconfig->iteminfo[li->iteminfo].classname)) {
       goal->areanum = li->goalareanum;
       VectorCopy(li->goalorigin, goal->origin);
       goal->entitynum = li->entitynum;
@@ -929,6 +886,7 @@ static void BotFindEntityForLevelItem(levelitem_t *li)
 // NOTE: enum entityType_t in bg_public.h
 #define ET_ITEM 2
 
+#if FEAT_AAS
 void BotUpdateEntityItems(void) {
   int ent, i, modelindex;
   vec3_t dir;
@@ -942,7 +900,7 @@ void BotUpdateEntityItems(void) {
     // if it is an item that will time out
     if (li->timeout) {
       // timeout the item
-      if (li->timeout < AAS_Time()) {
+      if (li->timeout < botlibglobals.time) {
         RemoveLevelItemFromList(li);
         FreeLevelItem(li);
       } // end if
@@ -1073,7 +1031,7 @@ void BotUpdateEntityItems(void) {
     } // end if
     // time this item out after 30 seconds
     // dropped items disappear after 30 seconds
-    li->timeout = AAS_Time() + 30;
+    li->timeout = botlibglobals.time + 30;
     // add the level item to the list
     AddLevelItemToList(li);
     // botimport.Print(PRT_MESSAGE, "found new level item %s\n",
@@ -1094,6 +1052,9 @@ void BotUpdateEntityItems(void) {
 // Returns:					-
 // Changes Globals:		-
 //===========================================================================
+#else
+void BotUpdateEntityItems(void) {}
+#endif
 void BotDumpGoalStack(int goalstate) {
   int i;
   bot_goalstate_t *gs;
@@ -1199,6 +1160,7 @@ int BotGetSecondGoal(int goalstate, bot_goal_t *goal) {
 //===========================================================================
 int BotChooseLTGItem(int goalstate, vec3_t origin, int *inventory,
                      int travelflags) {
+#if FEAT_AAS
   int areanum, t, weightnum;
   float weight, bestweight, avoidtime;
   iteminfo_t *iteminfo;
@@ -1350,6 +1312,9 @@ goal.areanum); #endif //DEBUG return qtrue; } //end if } //end if
   BotPushGoal(goalstate, &goal);
   //
   return qtrue;
+#else
+  return qfalse;
+#endif
 } // end of the function BotChooseLTGItem
 //===========================================================================
 //
@@ -1359,6 +1324,7 @@ goal.areanum); #endif //DEBUG return qtrue; } //end if } //end if
 //===========================================================================
 int BotChooseNBGItem(int goalstate, vec3_t origin, int *inventory,
                      int travelflags, bot_goal_t *ltg, float maxtime) {
+#if FEAT_AAS
   int areanum, t, weightnum, ltg_time;
   float weight, bestweight, avoidtime;
   iteminfo_t *iteminfo;
@@ -1504,6 +1470,9 @@ int BotChooseNBGItem(int goalstate, vec3_t origin, int *inventory,
   BotPushGoal(goalstate, &goal);
   //
   return qtrue;
+#else
+  return qfalse;
+#endif
 } // end of the function BotChooseNBGItem
 //===========================================================================
 //
@@ -1518,7 +1487,8 @@ int BotTouchingGoal(const vec3_t origin, const bot_goal_t *goal) {
   const vec3_t safety_maxs = {0, 0, 0}; //{4, 4, 10};
   const vec3_t safety_mins = {0, 0, 0}; //{-4, -4, 0};
 
-  AAS_PresenceTypeBoundingBox(PRESENCE_NORMAL, boxmins, boxmaxs);
+  VectorSet(boxmins, -15, -15, -24);
+  VectorSet(boxmaxs, 15, 15, 32);
   VectorSubtract(goal->mins, boxmaxs, absmins);
   VectorSubtract(goal->maxs, boxmins, absmaxs);
   VectorAdd(absmins, goal->origin, absmins);
@@ -1541,6 +1511,7 @@ int BotTouchingGoal(const vec3_t origin, const bot_goal_t *goal) {
 //===========================================================================
 int BotItemGoalInVisButNotVisible(int viewer, vec3_t eye, vec3_t viewangles,
                                   bot_goal_t *goal) {
+#if FEAT_AAS
   aas_entityinfo_t entinfo;
   bsp_trace_t trace;
   vec3_t middle;
@@ -1565,10 +1536,13 @@ int BotItemGoalInVisButNotVisible(int viewer, vec3_t eye, vec3_t viewangles,
     // NOTE: for some wacko reason entities are sometimes
     //  not updated
     // if (!entinfo.valid) return qtrue;
-    if (entinfo.ltime < AAS_Time() - 0.5)
+    if (entinfo.ltime < botlibglobals.time - 0.5)
       return qtrue;
   } // end if
   return qfalse;
+#else
+  return qfalse;
+#endif
 } // end of the function BotItemGoalInVisButNotVisible
 //===========================================================================
 //
@@ -1596,7 +1570,7 @@ int BotLoadItemWeights(int goalstate, const char *filename) {
   bot_goalstate_t *gs;
 
   gs = BotGoalStateFromHandle(goalstate);
-  if (!gs)
+  if (!gs || !itemconfig)
     return BLERR_CANNOTLOADITEMWEIGHTS;
   // load the weight configuration
   gs->itemweightconfig = ReadWeightConfig(filename);
@@ -1604,9 +1578,6 @@ int BotLoadItemWeights(int goalstate, const char *filename) {
     botimport.Print(PRT_FATAL, "couldn't load weights\n");
     return BLERR_CANNOTLOADITEMWEIGHTS;
   } // end if
-  // if there's no item configuration
-  if (!itemconfig)
-    return BLERR_CANNOTLOADITEMWEIGHTS;
   // create the item weight index
   gs->itemweightindex = ItemWeightIndex(gs->itemweightconfig, itemconfig);
   // everything went ok
@@ -1677,18 +1648,14 @@ int BotSetupGoalAI(void) {
   g_gametype = LibVarValue("g_gametype", "0");
   g_gametypeIsTeamGame = g_gametype >= GT_TDM; // BG_IsTeamGametype(g_gametype);
   g_gameflags = LibVarValue("g_gameflags", "0");
-  // item configuration file
-  {
-    const char *filename = LibVarString("itemconfig", "items.c");
-    itemconfig = LoadItemConfig(filename);
-    if (!itemconfig) {
-      botimport.Print(PRT_WARNING,
-                      "couldn't load item config, bot goals unavailable\n");
-      return BLERR_CANNOTLOADITEMCONFIG;
-    } // end if
+#if FEAT_AAS
+  itemconfig = LoadItemConfig();
+  if (!itemconfig) {
+    botimport.Print(PRT_WARNING, "missing or invalid game item catalog\n");
+    return BLERR_CANNOTLOADITEMCONFIG;
   }
-  //
   droppedweight = LibVar("droppedweight", "1000");
+#endif
   // everything went ok
   return BLERR_NOERROR;
 } // end of the function BotSetupGoalAI
@@ -1701,6 +1668,7 @@ int BotSetupGoalAI(void) {
 void BotShutdownGoalAI(void) {
   int i;
 
+#if FEAT_AAS
   if (itemconfig)
     FreeMemory(itemconfig);
   itemconfig = NULL;
@@ -1710,6 +1678,7 @@ void BotShutdownGoalAI(void) {
   freelevelitems = NULL;
   levelitems = NULL;
   numlevelitems = 0;
+#endif
 
   BotFreeInfoEntities();
 

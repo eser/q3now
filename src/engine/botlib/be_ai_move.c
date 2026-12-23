@@ -84,6 +84,7 @@ typedef struct bot_movestate_s
 #define MODELTYPE_FUNC_DOOR		3
 #define MODELTYPE_FUNC_STATIC	4
 
+#if FEAT_AAS
 static libvar_t *sv_maxstep;
 static libvar_t *sv_maxbarrier;
 static libvar_t *sv_gravity;
@@ -97,6 +98,7 @@ static libvar_t *cmd_grappleon;
 //type of model, func_plat or func_bobbing
 static int modeltypes[MAX_MODELS];
 
+#endif
 static bot_movestate_t *botmovestates[MAX_CLIENTS+1];
 
 //========================================================================
@@ -198,6 +200,7 @@ void BotInitMoveState(int handle, bot_initmove_t *initmove)
 // Returns:				-
 // Changes Globals:		-
 //========================================================================
+#if FEAT_AAS
 static float AngleDiff(float ang1, float ang2)
 {
 	float diff;
@@ -697,9 +700,12 @@ static int BotAvoidSpots(vec3_t origin, aas_reachability_t *reach, bot_avoidspot
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#else
+int BotReachabilityArea(vec3_t origin, int client) { return 0; }
+#endif
 void BotAddAvoidSpot(int movestate, const vec3_t origin, float radius, int type)
 {
-#if FEAT_RECAST_NAVMESH
+#if !FEAT_AAS
 	(void)movestate; (void)origin; (void)radius; (void)type;
 #else
 	bot_movestate_t *ms;
@@ -726,6 +732,7 @@ void BotAddAvoidSpot(int movestate, const vec3_t origin, float radius, int type)
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#if FEAT_AAS
 int BotGetReachabilityToGoal(vec3_t origin, int areanum,
 									  int lastgoalareanum, int lastareanum,
 									  int *avoidreach, float *avoidreachtimes, int *avoidreachtries,
@@ -823,9 +830,10 @@ static int BotAddToTarget(vec3_t start, vec3_t end, float maxdist, float *dist, 
 	//end else
 } //end of the function BotAddToTarget
 
+#endif
 int BotMovementViewTarget(int movestate, bot_goal_t *goal, int travelflags, float lookahead, vec3_t target)
 {
-#if FEAT_RECAST_NAVMESH
+#if !FEAT_AAS
 	/* Replaced by BotNav_MovementViewTarget in g_bot_nav.c for Recast builds.
 	 * This AAS path uses AAS_ReachabilityFromNum / BotGetReachabilityToGoal
 	 * which are unavailable under FEAT_RECAST_NAVMESH.
@@ -886,6 +894,7 @@ int BotMovementViewTarget(int movestate, bot_goal_t *goal, int travelflags, floa
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#if FEAT_AAS
 static int BotVisible(int ent, vec3_t eye, vec3_t target)
 {
 	bsp_trace_t trace;
@@ -900,9 +909,10 @@ static int BotVisible(int ent, vec3_t eye, vec3_t target)
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#endif
 int BotPredictVisiblePosition(vec3_t origin, int areanum, bot_goal_t *goal, int travelflags, vec3_t target)
 {
-#if FEAT_RECAST_NAVMESH
+#if !FEAT_AAS
 	/* Deferred (D-26). AAS-specific — not used in Recast builds.
 	 * Callers are fenced under #if !FEAT_RECAST_NAVMESH. */
 	(void)origin; (void)areanum; (void)goal; (void)travelflags; (void)target;
@@ -970,6 +980,7 @@ int BotPredictVisiblePosition(vec3_t origin, int areanum, bot_goal_t *goal, int 
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#if FEAT_AAS
 static void MoverBottomCenter(aas_reachability_t *reach, vec3_t bottomcenter)
 {
 	int modelnum;
@@ -1104,7 +1115,8 @@ static int BotSwimInDirection(bot_movestate_t *ms, vec3_t dir, float speed, int 
 	EA_Move(ms->client, normdir, speed);
 	return qtrue;
 } //end of the function BotSwimInDirection
-#if FEAT_RECAST_NAVMESH
+#endif
+#if !FEAT_AAS
 LOG_DECLARE_CHANNEL( ch_botlib_move_hazard, "botlib.move.hazard" );
 
 /* Does a direct move along 'hordir' put the bot over slime or lava?
@@ -1134,23 +1146,23 @@ static qboolean BotRecastMoveOverLiquidHazard(bot_movestate_t *ms, const vec3_t 
 
 	VectorCopy(ms->origin, feet);
 	feet[2] -= 23.0f;
-	if (AAS_PointContents(feet) & hazard) return qfalse;
+	if (botimport.PointContents(feet) & hazard) return qfalse;
 	for (d = 32.0f; ; d += 32.0f)
 	{
 		if (d > reach) d = reach;
 		VectorMA(ms->origin, d, hordir, p);
 		VectorCopy(p, down);
 		down[2] -= 512.0f;
-		tr = AAS_Trace(p, NULL, NULL, down, ms->entitynum, CONTENTS_SOLID|CONTENTS_PLAYERCLIP);
+		botimport.Trace(&tr, p, NULL, NULL, down, ms->entitynum, CONTENTS_SOLID|CONTENTS_PLAYERCLIP);
 		if (!tr.startsolid && tr.fraction < 1.0f)
 		{
 			tr.endpos[2] += 1.0f;
-			if (AAS_PointContents(tr.endpos) & hazard)
+			if (botimport.PointContents(tr.endpos) & hazard)
 			{
 				Com_Log(SEV_DEBUG, LOG_CH(ch_botlib_move_hazard),
 					"client %d: direct move refused at (%.0f %.0f %.0f): %s under (%.0f %.0f), %.0fu ahead%s\n",
 					ms->client, ms->origin[0], ms->origin[1], ms->origin[2],
-					(AAS_PointContents(tr.endpos) & CONTENTS_LAVA) ? "lava" : "slime",
+					(botimport.PointContents(tr.endpos) & CONTENTS_LAVA) ? "lava" : "slime",
 					p[0], p[1], d, (type & MOVE_JUMP) ? " (jump)" : "");
 				return qtrue;
 			}
@@ -1168,7 +1180,7 @@ static qboolean BotRecastMoveOverLiquidHazard(bot_movestate_t *ms, const vec3_t 
 //===========================================================================
 static int BotWalkInDirection(bot_movestate_t *ms, vec3_t dir, float speed, int type)
 {
-#if FEAT_RECAST_NAVMESH
+#if !FEAT_AAS
 	/* Under Recast the navmesh guarantees gap/barrier safety via Detour path planning
 	 * and the OMC transit state in BotNav_MoveToGoal. AAS_OnGround, BotGapDistance,
 	 * AAS_PredictClientMovement, and BotCheckBarrierJump all require aasworld.initialized
@@ -1291,7 +1303,7 @@ static int BotWalkInDirection(bot_movestate_t *ms, vec3_t dir, float speed, int 
 		//FIXME: do air control to avoid hazards
 		return qtrue;
 	} //end else
-#endif /* FEAT_RECAST_NAVMESH */
+#endif /* !FEAT_AAS */
 } //end of the function BotWalkInDirection
 //===========================================================================
 //
@@ -1305,7 +1317,7 @@ int BotMoveInDirection(int movestate, vec3_t dir, float speed, int type)
 
 	ms = BotMoveStateFromHandle(movestate);
 	if (!ms) return qfalse;
-#if FEAT_RECAST_NAVMESH
+#if !FEAT_AAS
 	/* AAS_Swimming requires aasworld.initialized which is false under Recast.
 	 * Water swim support is deferred (D-22); route everything through walk path. */
 	return BotWalkInDirection(ms, dir, speed, type);
@@ -1319,8 +1331,9 @@ int BotMoveInDirection(int movestate, vec3_t dir, float speed, int type)
 	{
 		return BotWalkInDirection(ms, dir, speed, type);
 	} //end else
-#endif /* FEAT_RECAST_NAVMESH */
+#endif /* !FEAT_AAS */
 } //end of the function BotMoveInDirection
+#if FEAT_AAS
 #if 0
 //===========================================================================
 //
@@ -3543,9 +3556,17 @@ void BotMoveToGoal(bot_moveresult_t *result, int movestate, bot_goal_t *goal, in
 // Returns:					-
 // Changes Globals:		-
 //===========================================================================
+#else
+// Old VMs can still issue this syscall. Report failure without touching AAS.
+void BotMoveToGoal(bot_moveresult_t *result, int movestate, bot_goal_t *goal, int travelflags)
+{
+	memset(result, 0, sizeof(*result));
+	result->failure = qtrue;
+}
+#endif
 void BotResetAvoidReach(int movestate)
 {
-#if FEAT_RECAST_NAVMESH
+#if !FEAT_AAS
 	(void)movestate;
 #else
 	bot_movestate_t *ms;
@@ -3565,7 +3586,7 @@ void BotResetAvoidReach(int movestate)
 //===========================================================================
 void BotResetLastAvoidReach(int movestate)
 {
-#if FEAT_RECAST_NAVMESH
+#if !FEAT_AAS
 	(void)movestate;
 #else
 	int i, latest;
@@ -3611,6 +3632,7 @@ void BotResetMoveState(int movestate)
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#if FEAT_AAS
 int BotSetupMoveAI(void)
 {
 	BotSetBrushModelTypes();
@@ -3632,6 +3654,7 @@ int BotSetupMoveAI(void)
 // Returns:				-
 // Changes Globals:		-
 //===========================================================================
+#endif
 void BotShutdownMoveAI(void)
 {
 	int i;

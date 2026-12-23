@@ -85,6 +85,10 @@
 #ifndef FEAT_RECAST_NAVMESH
 #define FEAT_RECAST_NAVMESH               1   // Recast/Detour navmesh (replaces AAS botlib nav)
 #endif
+// Browser builds host neither navigation backend.
+#ifndef FEAT_AAS
+#define FEAT_AAS (!FEAT_RECAST_NAVMESH)
+#endif
 #define FEAT_BSP_ABSTRACTION              1   // Pluggable BSP format loaders
 #define FEAT_LEGACY_FORMATS_AUDIO         1   // WAV, OGG Vorbis, ADPCM audio codecs (retire by setting to 0; Opus remains)
 #define FEAT_LEGACY_FORMATS_IMAGE         1   // BMP, PCX, TGA image loaders (retire by setting to 0; PNG+JPG remain)

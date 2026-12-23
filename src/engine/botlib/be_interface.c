@@ -119,7 +119,7 @@ static int Export_BotLibSetup( void )
 	botlibglobals.maxclients = LibVarInteger( "maxclients", "64", 0, MAX_CLIENTS );
 	botlibglobals.maxentities = LibVarInteger( "maxentities", "1024", 0, MAX_GENTITIES );
 
-#if !FEAT_RECAST_NAVMESH
+#if FEAT_AAS
 	errnum = AAS_Setup();			//be_aas_main.c
 	if (errnum != BLERR_NOERROR) return errnum;
 #endif
@@ -131,12 +131,10 @@ static int Export_BotLibSetup( void )
 	 * and related calls dereference it unconditionally under both nav backends. */
 	errnum = BotSetupChatAI();		//be_ai_chat.c
 	if (errnum != BLERR_NOERROR) return errnum;
-	/* Goal AI allocates the goal heap and loads items.c — no AAS dependency.
-	 * Always set up so BotAllocGoalState and trap_BotPushGoal work under
-	 * both nav backends. */
+	/* Both backends use the goal stack. Only AAS needs the item catalog. */
 	errnum = BotSetupGoalAI();		//be_ai_goal.c
 	if (errnum != BLERR_NOERROR) return errnum;
-#if !FEAT_RECAST_NAVMESH
+#if FEAT_AAS
 	/* weaponconfig=NULL is NULL-guarded in BotValidWeaponNumber; safe to skip. */
 	errnum = BotSetupWeaponAI();	//be_ai_weap.c
 	if (errnum != BLERR_NOERROR)return errnum;
@@ -168,7 +166,7 @@ static int Export_BotLibShutdown(void)
 	BotShutdownChatAI();		//be_ai_chat.c
 	/* Symmetric with BotSetupGoalAI (unconditional in setup) — must always run. */
 	BotShutdownGoalAI();		//be_ai_goal.c
-#if !FEAT_RECAST_NAVMESH
+#if FEAT_AAS
 	BotShutdownMoveAI();		//be_ai_move.c
 	BotShutdownWeaponAI();		//be_ai_weap.c
 	BotShutdownWeights();		//be_ai_weight.c
@@ -232,7 +230,12 @@ static int Export_BotLibVarGet( const char *var_name, char *value, int size )
 static int Export_BotLibStartFrame(float time)
 {
 	if (!BotLibSetup("BotStartFrame")) return BLERR_LIBRARYNOTSETUP;
+	botlibglobals.time = time;
+#if FEAT_AAS
 	return AAS_StartFrame(time);
+#else
+	return BLERR_NOERROR;
+#endif
 } //end of the function Export_BotLibStartFrame
 //===========================================================================
 //
@@ -248,7 +251,7 @@ static int Export_BotLibLoadMap(const char *mapname)
 	if (!BotLibSetup("BotLoadMap")) return BLERR_LIBRARYNOTSETUP;
 	//
 	botimport.Print(PRT_MESSAGE, "------------ Map Loading ------------\n");
-#if !FEAT_RECAST_NAVMESH
+#if FEAT_AAS
 	//startup AAS for the current map, model and sound index
 	{
 		int errnum = AAS_LoadMap(mapname);
@@ -256,9 +259,7 @@ static int Export_BotLibLoadMap(const char *mapname)
 	}
 	BotSetBrushModelTypes();	//be_ai_move.h (uses AAS BSP entity reader)
 #endif
-	//initialize the items in the level; under Recast, BotSetupGoalAI has
-	//already initialized the heap so AAS_Loaded()==false causes only an
-	//early-return after heap init, leaving an empty-but-valid item database.
+	// Reset the level heap. Recast maintains its item goals in the game.
 	BotInitLevelItems();		//be_ai_goal.h
 	//
 	botimport.Print(PRT_MESSAGE, "-------------------------------------\n");
@@ -279,7 +280,11 @@ static int Export_BotLibUpdateEntity(int ent, bot_entitystate_t *state)
 	if (!BotLibSetup("BotUpdateEntity")) return BLERR_LIBRARYNOTSETUP;
 	if (!ValidEntityNumber(ent, "BotUpdateEntity")) return BLERR_INVALIDENTITYNUMBER;
 
+#if FEAT_AAS
 	return AAS_UpdateEntity(ent, state);
+#else
+	return BLERR_NOERROR;
+#endif
 } //end of the function Export_BotLibUpdateEntity
 //===========================================================================
 //
@@ -314,7 +319,7 @@ int BotExportTest(int parm0, char *parm1, vec3_t parm2, vec3_t parm3)
 
 //	return AAS_PointLight(parm2, NULL, NULL, NULL);
 
-#ifdef DEBUG
+#if FEAT_AAS && defined(DEBUG)
 	static int area = -1;
 	static int line[2];
 	int newarea, i, highlightarea, flood;
@@ -646,6 +651,7 @@ int BotExportTest(int parm0, char *parm1, vec3_t parm2, vec3_t parm3)
 Init_AAS_Export
 ============
 */
+#if FEAT_AAS
 static void Init_AAS_Export( aas_export_t *aas ) {
 	//--------------------------------------------
 	// be_aas_entity.c
@@ -696,6 +702,7 @@ static void Init_AAS_Export( aas_export_t *aas ) {
 }
 
 
+#endif
 /*
 ============
 Init_EA_Export
@@ -851,7 +858,9 @@ botlib_export_t *GetBotLibAPI(int apiVersion, botlib_import_t *import) {
 		return NULL;
 	}
 
+#if FEAT_AAS
 	Init_AAS_Export(&be_botlib_export.aas);
+#endif
 	Init_EA_Export(&be_botlib_export.ea);
 	Init_AI_Export(&be_botlib_export.ai);
 

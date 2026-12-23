@@ -488,7 +488,6 @@ name:						default:			module(s):			description:
 "offhandgrapple"			"0"					be_ai_move.c		enable off hand grapple hook
 "cmd_grappleon"				"grappleon"			be_ai_move.c		command to activate off hand grapple
 "cmd_grappleoff"			"grappleoff"		be_ai_move.c		command to deactivate off hand grapple
-"itemconfig"				"items.c"			be_ai_goal.c		item configuration file
 "weaponconfig"				"weapons.c"			be_ai_weap.c		weapon configuration file
 "synfile"					"syn.c"				be_ai_chat.c		file with synonyms
 "rndfile"					"rnd.c"				be_ai_chat.c		file with random strings
@@ -497,7 +496,9 @@ name:						default:			module(s):			description:
 "max_messages"				"1024"				be_ai_chat.c		console message heap size
 "max_weaponinfo"			"32"				be_ai_weap.c		maximum number of weapon info
 "max_projectileinfo"		"32"				be_ai_weap.c		maximum number of projectile info
-"max_iteminfo"				"256"				be_ai_goal.c		maximum number of item info
+"item_count"                "0"                 be_ai_goal.c        AAS game catalog size
+"item_radius"               "0"                 be_ai_goal.c        AAS pickup bounds
+"item_<modelindex>"         ""                  be_ai_goal.c        AAS class/name/respawn info string
 "max_levelitems"			"256"				be_ai_goal.c		maximum number of level items
 
 */

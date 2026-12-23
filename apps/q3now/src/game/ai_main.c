@@ -1861,6 +1861,7 @@ int BotAIStartFrame(int time) {
 	bot_entitystate_t state;
 	int elapsed_time, thinktime;
 
+	trap_BotLibStartFrame( time * 0.001f );
 	G_CheckBotSpawn();
 
 	trap_Cvar_Update(&bot_fastchat);
@@ -1989,8 +1990,23 @@ BotInitLibrary
 */
 int BotInitLibrary(void) {
 	char buf[16];
-	/* Minimal setup under Recast: only maxclients is needed so EA_Setup can
-	 * size the botinputs array. AAS and other subsystems are not initialised. */
+#if FEAT_AAS
+	// The actual module's feature flags determine model indices. Do not
+	// derive these from a host build or ship a second ordered item list.
+	for ( int i = 1; i < bg_numItems; ++i ) {
+		const gitem_t *item = &bg_itemlist[i];
+		char row[MAX_INFO_STRING] = {0};
+		Info_SetValueForKey( row, "class", item->classname );
+		Info_SetValueForKey( row, "name", item->pickup_name );
+		Info_SetValueForKey( row, "respawn", va( "%d", G_ItemRespawnSeconds( item ) ) );
+		Com_sprintf( buf, sizeof(buf), "item_%d", i );
+		trap_BotLibVarSet( buf, row );
+	}
+	Com_sprintf( buf, sizeof(buf), "%d", bg_numItems - 1 );
+	trap_BotLibVarSet( "item_count", buf );
+	Com_sprintf( buf, sizeof(buf), "%d", ITEM_RADIUS );
+	trap_BotLibVarSet( "item_radius", buf );
+#endif
 	Com_sprintf(buf, sizeof(buf), "%d", level.maxclients);
 	trap_BotLibVarSet("maxclients", buf);
 	return trap_BotLibSetup();

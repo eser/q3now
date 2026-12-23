@@ -323,7 +323,7 @@ void BotQueueConsoleMessage(int chatstate, int type, const char *message)
 	cs->handle++;
 	if (cs->handle <= 0 || cs->handle > 8192) cs->handle = 1;
 	m->handle = cs->handle;
-	m->time = AAS_Time();
+	m->time = botlibglobals.time;
 	m->type = type;
 	Q_strncpyz( m->message, message, sizeof( m->message) );
 	m->next = NULL;
@@ -2497,7 +2497,7 @@ static const char *BotChooseInitialChatMessage(bot_chatstate_t *cs, const char *
 			numchatmessages = 0;
 			for (m = t->firstchatmessage; m; m = m->next)
 			{
-				if (m->time > AAS_Time()) continue;
+				if (m->time > botlibglobals.time) continue;
 				numchatmessages++;
 			} //end if
 			//if all chat messages have been used recently
@@ -2520,10 +2520,10 @@ static const char *BotChooseInitialChatMessage(bot_chatstate_t *cs, const char *
 				n = random() * numchatmessages;
 				for (m = t->firstchatmessage; m; m = m->next)
 				{
-					if (m->time > AAS_Time()) continue;
+					if (m->time > botlibglobals.time) continue;
 					if (--n < 0)
 					{
-						m->time = AAS_Time() + CHATMESSAGE_RECENTTIME;
+						m->time = botlibglobals.time + CHATMESSAGE_RECENTTIME;
 						return m->chatmessage;
 					} //end if
 				} //end for
@@ -2774,14 +2774,14 @@ int BotReplyChat(int chatstate, const char *message, int mcontext, int vcontext,
 				numchatmessages = 0;
 				for (m = rchat->firstchatmessage; m; m = m->next)
 				{
-					if (m->time > AAS_Time()) continue;
+					if (m->time > botlibglobals.time) continue;
 					numchatmessages++;
 				} //end if
 				num = random() * numchatmessages;
 				for (m = rchat->firstchatmessage; m; m = m->next)
 				{
 					if (--num < 0) break;
-					if (m->time > AAS_Time()) continue;
+					if (m->time > botlibglobals.time) continue;
 				} //end for
 				//if the reply chat has a message
 				if (m)
@@ -2881,7 +2881,7 @@ int BotReplyChat(int chatstate, const char *message, int mcontext, int vcontext,
 		}
 		else
 		{
-			bestchatmessage->time = AAS_Time() + CHATMESSAGE_RECENTTIME;
+			bestchatmessage->time = botlibglobals.time + CHATMESSAGE_RECENTTIME;
 			BotConstructChatMessage(cs, bestchatmessage->chatmessage, mcontext, &bestmatch, vcontext, qtrue);
 		}
 		return qtrue;

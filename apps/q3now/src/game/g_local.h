@@ -786,6 +786,7 @@ void Cmd_Stop_f( gentity_t *ent );
 
 //
 // g_items.c
+int G_ItemRespawnSeconds( const gitem_t *item );
 //
 void G_CheckTeamItems( void );
 void G_RunItem( gentity_t *ent );

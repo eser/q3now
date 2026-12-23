@@ -19,12 +19,19 @@ LOG_DECLARE_CHANNEL( ch_game, "game" );
 */
 
 
-#define	RESPAWN_AMMO			30
-#define	RESPAWN_ARMOR			30
-#define	RESPAWN_HEALTH			30
-#define	RESPAWN_HOLDABLE		60
-#define	RESPAWN_POWERUP			90
-#define	RESPAWN_WEAPON			5
+// The legacy AAS planner consumes the same defaults as the pickup handlers.
+// Entity-specific wait/random overrides are applied by Touch_Item.
+int G_ItemRespawnSeconds( const gitem_t *item ) {
+	switch ( item->giType ) {
+	case IT_AMMO: return 30;
+	case IT_ARMOR: return 30;
+	case IT_HEALTH: return 30;
+	case IT_HOLDABLE: return 60;
+	case IT_POWERUP: return 90;
+	case IT_WEAPON: return 5;
+	default: return 0;
+	}
+}
 #define	SPAWN_DELAY_ARMOR		30
 #define	SPAWN_DELAY_HOLDABLE	90
 #define	SPAWN_DELAY_POWERUP		90
@@ -99,7 +106,7 @@ int Pickup_Powerup( gentity_t *ent, gentity_t *other ) {
 		client->ps.persistant[PERS_PLAYEREVENTS] ^= PLAYEREVENT_DENIEDREWARD;
 	}
 
-    return RESPAWN_POWERUP;
+    return G_ItemRespawnSeconds( ent->item );
 }
 
 //======================================================================
@@ -113,7 +120,7 @@ int Pickup_Holdable( gentity_t *ent, gentity_t *other ) {
 		other->client->ps.eFlags |= EF_KAMIKAZE;
 	}
 
-	return RESPAWN_HOLDABLE;
+	return G_ItemRespawnSeconds( ent->item );
 }
 
 
@@ -146,7 +153,7 @@ int Pickup_Ammo (gentity_t *ent, gentity_t *other)
 
     Add_Ammo(other, ent->item->giTag, quantity);
 
-	return RESPAWN_AMMO;
+	return G_ItemRespawnSeconds( ent->item );
 }
 
 //======================================================================
@@ -212,7 +219,7 @@ int Pickup_Weapon (gentity_t *ent, gentity_t *other) {
         Add_Ammo(other, ent->item->giTag, quantity);
     }
 
-    return RESPAWN_WEAPON;
+    return G_ItemRespawnSeconds( ent->item );
 }
 
 
@@ -234,7 +241,7 @@ int Pickup_Health (gentity_t *ent, gentity_t *other) {
 	}
 	other->client->ps.stats[STAT_HEALTH] = other->health;
 
-	return RESPAWN_HEALTH;
+	return G_ItemRespawnSeconds( ent->item );
 }
 
 //======================================================================
@@ -250,7 +257,7 @@ int Pickup_Armor( gentity_t *ent, gentity_t *other ) {
         }
     }
 
-	return RESPAWN_ARMOR;
+	return G_ItemRespawnSeconds( ent->item );
 }
 
 //======================================================================
@@ -480,8 +487,9 @@ void Touch_Item (gentity_t *ent, gentity_t *other, trace_t *trace) {
 	}
 
 	// dropped items will not respawn
-    if (ent->s.eFlags & EF_DROPPED_ITEM) {
+	if ( ent->s.eFlags & EF_DROPPED_ITEM ) {
 		ent->freeAfterEvent = qtrue;
+		respawn = -1;
 	}
 
 	// picked up items still stay around, they just don't
