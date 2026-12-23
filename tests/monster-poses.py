@@ -1,7 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-"""Native macOS arm64 Soldier pose comparison. Private test modules only."""
+"""Compare Soldier and Dog attack frames on Metal and Vulkan (macOS arm64).
+
+Run python3 tests/monster-poses.py from a configured Ninja checkout. Set
+WIRED_CONTENT_ROOT to a local profile containing base/pax01.sw3z and cooked
+materials. WIRED_TEST_BASTION points at the unpacked Bastion character.
+The IQM run uses Bastion as a stand-in for Soldier. Only private copies under
+build/poses-*/ are modified. Keep those files, captures and traces local.
+"""
 import json
 import os
 from pathlib import Path
@@ -76,11 +83,11 @@ def prepare(root):
     return exe
 
 
-def run(root, exe, mode):
-    home = root / mode
+def run(root, exe, renderer, mode):
+    home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        "wait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -89,7 +96,7 @@ def run(root, exe, mode):
         "+set net_ip 127.0.0.1 +set net_port 0 +set sv_pure 0 +set vm_game 0 +set vm_cgame 0 "
         "+set com_automated 1 +set com_noHardReboot 1 +set g_autoBots 0 +set g_minPlayers 0 "
         "+set s_initsound 0 +set s_volume 0 +set s_musicVolume 0 +set g_gameflags 1 +set g_skill 3 "
-        "+set cl_renderer vulkan +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 1280 "
+        f"+set cl_renderer {renderer} +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 1280 "
         "+set r_customheight 720 +set sv_fps 50 +set sv_cheats 1 +set fixedtime 20 "
         "+set com_maxfpsUnfocused 0 +exec poses.cfg"
     )
@@ -100,29 +107,43 @@ def run(root, exe, mode):
     actor = int(re.search(r"POSE spawn (\d+)", log)[1])
     server = [list(map(int, line.split())) for line in re.findall(r"POSE server ([^\n]+)", log)]
     client = [list(map(float, line.split())) for line in re.findall(r"POSE client ([^\n]+)", log)]
-    expected = [[i*100, 81+i, 16 if i == 4 else 0, int(i == 4), int(i == 4)] for i in range(9)]
+    assert f"Initializing {renderer.title()} display" in log
+    assert "model rejected" not in log and "present failure" not in log
+    dog = mode == "dog"
+    first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
+    if mode != "iqm":
+        label = "attack" if dog else "shoot"
+        assert f"POSE range {label} {first} {count}\n" in log
+    damage = server[contact][2] if dog else 16
+    assert 1 <= damage <= 24
+    expected = [[i*100, first+i, damage if i == contact else 0,
+                 int(i == contact), int(i == contact and not dog)] for i in range(count)]
     assert server == expected, (mode, server)
-    assert [row[1] for row in client] == list(range(81, 90)), (mode, client)
+    assert [row[1] for row in client] == list(range(first, first+count)), (mode, client)
     for i, (number, frame, segmented, old, new, back, age) in enumerate(client):
         assert number == actor and segmented == (mode == "iqm")
         assert 0 <= age < 100 and 0 <= back <= 1, (mode, client[i])
-        shot = home / "base/screenshots" / f"shot{i+81}.png"
+        shot = home / "base/screenshots" / f"shot{i+first}.png"
         assert shot.stat().st_size > 10000, shot
-        if mode == "mdl":
-            assert old == frame and new == min(frame + 1, 89), client[i]
-        elif i <= 4:
+        if mode != "iqm":
+            assert old == frame and new == min(frame + 1, first+count-1), client[i]
+        elif i <= contact:
             assert old == client[0][3] + i, client[i]
-    print(mode, "PASS", len(client), "poses, contact", client[4], flush=True)
+    print(renderer, mode, "PASS", len(client), "poses, contact", server[contact], flush=True)
     return {"server": server, "client": client}
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run with Python assertions enabled")
-    subprocess.run(["ninja", "gamesv_base", "gamecl_base", "wired.arm64"], cwd=BUILD, check=True)
+    subprocess.run(["ninja", "gamesv_base", "gamecl_base", "wired.arm64", "wired_metal_arm64.dylib",
+                    "wired_vulkan_arm64.dylib"], cwd=BUILD, check=True)
     root = Path(tempfile.mkdtemp(prefix="poses-", dir=BUILD))
     print(root, flush=True)
     exe = prepare(root)
-    traces = {mode: run(root, exe, mode) for mode in ("mdl", "iqm")}
-    assert traces["mdl"]["server"] == traces["iqm"]["server"]
+    traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in ("dog", "mdl", "iqm")}
+              for renderer in ("metal", "vulkan")}
+    assert traces["metal"]["dog"]["server"] == traces["vulkan"]["dog"]["server"]
+    for runs in traces.values():
+        assert runs["mdl"]["server"] == runs["iqm"]["server"] == traces["metal"]["mdl"]["server"]
     (root / "traces.json").write_text(json.dumps(traces, indent=2) + "\n")

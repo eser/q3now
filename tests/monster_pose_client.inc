@@ -9,10 +9,16 @@ static const char *wired_probe_model(const char *name) {
 
 static void wired_probe_capture(centity_t *cent, const clientInfo_t *ci, int old, int frame, float back) {
 	const entityState_t *s = &cent->currentState;
-	static int last;
-	if (fabsf(cent->lerpOrigin[0]-80) > 1 || fabsf(cent->lerpOrigin[1]-554) > 1 ||
-	    !s->time2 || (s->legsAnim & ~ANIM_TOGGLEBIT) != MANIM_ATTACK ||
-	    s->frame < 81 || s->frame > 89 || s->frame == last) return;
+	static int last = -1;
+	if (!s->time2 || (s->legsAnim & ~ANIM_TOGGLEBIT) != MANIM_ATTACK ||
+	    s->frame == last) return;
+	if (last == -1 && !ci->iqmSegmented) {
+		mdlAnimRange_t ranges[64];
+		int count = trap_R_GetMDLAnimations(ci->bodyModel, ranges, 64);
+		for (int i = 0; i < count; i++)
+			Com_Log(SEV_INFO, LOG_CH(ch_cgame), "POSE range %s %d %d\n",
+			        ranges[i].label, ranges[i].first_frame, ranges[i].num_frames);
+	}
 	last = s->frame;
 	Com_Log(SEV_INFO, LOG_CH(ch_cgame), "POSE client %d %d %d %d %d %.3f %d\n",
 	        s->number, s->frame, ci->iqmSegmented, old, frame, back, cg.time - s->time);
