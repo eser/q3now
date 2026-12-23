@@ -83,6 +83,10 @@ the appropriate platform signing and notarization steps.
 **q3now.** Install Go, Node.js with npm and the Wails v2 CLI along with
 the native dependencies below. The launcher module lives in
 `distros/q3now/launcher/` and uses the repository's SW3Z Go module.
+On a fresh checkout, run `make distro-q3now-launcher` before running Go
+tests or invoking Vite directly. Wails generates `frontend/wailsjs/` from
+the Go API and builds `frontend/dist/` for embedding. Both directories
+are ignored. Rebuild after changing the exported Go API.
 Run `(cd distros/q3now/launcher && go test ./...)` and
 `bash tests/smoke-launcher.sh` after building the launcher.
 The release runs the host checks and assembles the game under

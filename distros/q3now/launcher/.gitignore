@@ -2,3 +2,5 @@
 /build/bin/
 /frontend/node_modules/
 /frontend/dist/
+# Wails regenerates Go bindings and runtime helpers before Vite runs.
+/frontend/wailsjs/
