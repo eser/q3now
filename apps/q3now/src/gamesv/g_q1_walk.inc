@@ -64,7 +64,8 @@ static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
 // navigation is needed. Never give the mover a jump or platform transit.
 static void Q1_WalkGoal( gentity_t *ent, const q1Walk_t *w, vec3_t goal ) {
 	VectorCopy( ent->navGoal, goal );
-	if ( !w->pathfind ) return;
+	if ( !w->pathfind || ent->behaviorState->state == BSTATE_STALK ||
+	     ent->behaviorState->state == BSTATE_EMERGE ) return;
 	if ( ent->behaviorState->state == BSTATE_BATTLE &&
 	     ( !w->directRange || Distance( ent->r.currentOrigin, goal ) < w->directRange ) ) return;
 	Nav_WalkCorner( ent, goal );

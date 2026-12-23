@@ -40,6 +40,22 @@ typedef struct {
 	float remaining;
 } wired_retreat_t;
 static wired_retreat_t retreats[MAX_MONSTERS];
+
+typedef struct {
+	vec3_t motion, watch, hide, exit;
+	int deadline, sample, enemy;
+	unsigned stamp;
+} wired_ambush_t;
+static wired_ambush_t ambushes[MAX_MONSTERS];
+
+static wired_ambush_t *wired_ambush_for( gentity_t *ent ) {
+	return &ambushes[ent->behaviorState - behaviorPool];
+}
+static qboolean wired_ambushing( int state ) {
+	return state == BSTATE_STALK || state == BSTATE_AMBUSH || state == BSTATE_EMERGE;
+}
+static void wired_drop_ambush( gentity_t *ent, int state, const char *reason );
+
 static wired_retreat_t *wired_retreat_for( gentity_t *ent ) {
 	return &retreats[ent->behaviorState - behaviorPool];
 }
@@ -128,6 +144,7 @@ struct behaviorState_s *Behavior_AcquireState( gentity_t *ent )
 			behaviorOwners[i] = ent;
 #if FEAT_RECAST_NAVMESH
 			retreats[i] = (wired_retreat_t){0};
+			ambushes[i] = (wired_ambush_t){0};
 #endif
 			memset( &behaviorPool[i], 0, sizeof( behaviorPool[i] ) );
 			behaviorPool[i].active = qtrue;
@@ -223,6 +240,10 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 		}
 	}
 	Q1_RestoreAttack( ent );
+#if FEAT_RECAST_NAVMESH
+	// Revalidate transient positions against the restored world before use.
+	if ( wired_ambushing( bs->state ) ) wired_drop_ambush( ent, BSTATE_HUNT, "restore" );
+#endif
 	return 1;
 }
 
@@ -437,6 +458,8 @@ void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t d
 {
 	if ( !wired_can_investigate( ent, attacker ) ) return;
 #if FEAT_RECAST_NAVMESH
+	if ( wired_ambushing( ent->behaviorState->state ) )
+		wired_drop_ambush( ent, BSTATE_HUNT, "hit" );
 	// Being hit breaks the uninterrupted second needed for recovery.
 	wired_retreat_for( ent )->holdUntil = 0;
 #endif
@@ -708,6 +731,9 @@ static const char *Behavior_StateName( int state )
 	case BSTATE_HUNT:      return "hunt";
 	case BSTATE_TAKECOVER: return "takecover";
 	case BSTATE_FLEE:      return "flee";
+	case BSTATE_STALK:     return "stalk";
+	case BSTATE_AMBUSH:    return "ambush";
+	case BSTATE_EMERGE:    return "emerge";
 	default:               return "?";
 	}
 }
@@ -729,8 +755,27 @@ static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newSta
 	bs->stateEntered = level.time;
 }
 
+static void wired_record_sight( gentity_t *ent, gentity_t *enemy ) {
+	behaviorState_t *bs = ent->behaviorState;
+#if FEAT_RECAST_NAVMESH
+	// Estimate half a second of travel only from consecutive sightings.
+	wired_ambush_t *a = wired_ambush_for( ent );
+	int elapsed = level.time - bs->observation.observedAt;
+	VectorClear( a->motion );
+	if ( elapsed > 0 && elapsed <= 300 && wired_observation_source( &bs->observation ) == WI_OBS_SIGHT &&
+	     wired_confidence( &bs->observation, bs->enemy, level.time ) ) {
+		VectorSubtract( enemy->r.currentOrigin, bs->observation.origin, a->motion );
+		a->motion[2] = 0;
+		float speed = VectorNormalize( a->motion ) * 1000 / elapsed;
+		VectorScale( a->motion, speed > 600 ? 0 : MIN( 96, speed * 0.5f ), a->motion );
+	}
+#endif
+	wired_observe( &bs->observation, bs->enemy, WI_OBS_SIGHT, enemy->r.currentOrigin, level.time );
+}
+
 #include "g_q1_attack.inc"
 #include "g_retreat.inc"
+#include "g_ambush.inc"
 
 /*
 =================
@@ -914,6 +959,9 @@ static qboolean Behavior_LuaDecide( gentity_t *ent, behaviorState_t *bs,
 		return qfalse;   /* unrecognized key → C FSM (graceful) */
 	}
 
+#if FEAT_RECAST_NAVMESH
+	if ( wired_ambushing( bs->state ) ) wired_drop_ambush( ent, BSTATE_IDLE, "Lua order" );
+#endif
 	Behavior_ActState( ent, bs, enemy, newState );
 	return qtrue;
 }
@@ -969,13 +1017,24 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 		return;
 	}
 
+#if FEAT_RECAST_NAVMESH
+	if ( wired_ambushing( bs->state ) ) {
+		if ( bs->luaDecide ) {
+			qboolean visible = Behavior_Q1Visible( ent, enemy ) && Behavior_CanSeeEnemy( ent, enemy );
+			if ( visible ) wired_record_sight( ent, enemy );
+			if ( Behavior_LuaDecide( ent, bs, enemy, visible, qfalse,
+			                         Distance( ent->r.currentOrigin, bs->observation.origin ) ) ) return;
+		}
+		wired_run_ambush( ent, enemy );
+		return;
+	}
+#endif
 	const qboolean acquiring = !assigned && ( ent->flags & FL_Q1MONSTER ) &&
 	                            wired_observation_source( &bs->observation ) != WI_OBS_SIGHT;
 	canSee = ( !acquiring || Behavior_Q1Visible( ent, enemy ) ) && Behavior_CanSeeEnemy( ent, enemy );
 	if ( canSee && acquiring && wired_observation_source( &bs->observation ) != WI_OBS_DAMAGE )
 		Behavior_Q1Wake( ent, enemy );
-	if ( canSee )
-		wired_observe( &bs->observation, bs->enemy, WI_OBS_SIGHT, enemy->r.currentOrigin, level.time );
+	if ( canSee ) wired_record_sight( ent, enemy );
 	if ( !wired_confidence( &bs->observation, bs->enemy, level.time ) ) {
 		Behavior_StopNav( ent );
 		bs->observation = (wired_observation_t){0};
@@ -1016,6 +1075,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 		wired_run_retreat( ent, BSTATE_TAKECOVER );
 		return;
 	}
+	if ( !canSee && wired_begin_ambush( ent ) ) return;
 #endif
 	// Pursue the last observation. A hidden target cannot steer the route.
 	if ( ( ent->flags & FL_Q1MONSTER ) && ent->navMovement == NAVMOVE_GROUND ) {
@@ -1261,6 +1321,13 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 	case BSTATE_RELAXED:
 		code = MANIM_STAND;
 		break;
+	case BSTATE_AMBUSH:
+		code = MANIM_STAND;
+		break;
+	case BSTATE_EMERGE:
+		code = MANIM_RUN;
+		break;
+	case BSTATE_STALK:
 	case BSTATE_QUERY:
 	case BSTATE_ALERT:
 	case BSTATE_HUNT:
@@ -1309,6 +1376,9 @@ void G_RunBehavior( gentity_t *ent )
 	}
 
 	qboolean decided = qfalse;
+#if FEAT_RECAST_NAVMESH
+	if ( wired_ambushing( bs->state ) ) wired_check_ambush_order( ent );
+#endif
 	// Invalidate before an attack can advance, including between AI ticks.
 	if ( !bs->scripted && bs->observation.stamp &&
 	     !wired_confidence( &bs->observation, bs->enemy, level.time ) ) {
@@ -1375,6 +1445,7 @@ void G_RunBehavior( gentity_t *ent )
 			// never let a fresh attack preempt an injury response.
 			qboolean allowAttack = walker;
 #if FEAT_RECAST_NAVMESH
+			if ( wired_ambushing( bs->state ) ) allowAttack = qfalse;
 			if ( walker && (!bs->action.kind || bs->action.kind == WIRED_ACTION_MOVE) &&
 			     wired_needs_retreat( ent ) ) allowAttack = qfalse;
 #endif

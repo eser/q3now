@@ -20,7 +20,7 @@ static qboolean wired_open_ray( const gentity_t *actor, const vec3_t from, const
 	return !hit.startsolid && hit.fraction == 1;
 }
 
-static wired_rejection_t wired_walk_cost( gentity_t *actor, wired_tactical_point_t *p,
+static wired_rejection_t wired_walk_cost( gentity_t *actor, const vec3_t start, wired_tactical_point_t *p,
                                           wired_tactical_result_t *result ) {
 	// Player is the live bake. Validate actual bounds, including large
 	// monsters, against the world instead of assuming the baked radius.
@@ -41,7 +41,7 @@ static wired_rejection_t wired_walk_cost( gentity_t *actor, wired_tactical_point
 	// The player mesh uses standing origins, 24 units above the floor.
 	vec3_t meshGoal, meshStart;
 	VectorCopy( p->origin, meshGoal );
-	VectorCopy( actor->r.currentOrigin, meshStart );
+	VectorCopy( start, meshStart );
 	meshGoal[2] += 24 + actor->r.mins[2];
 	meshStart[2] += 24 + actor->r.mins[2];
 	vec3_t extent = {8, 8, Q1_STEP_HEIGHT};
@@ -66,7 +66,7 @@ static wired_rejection_t wired_walk_cost( gentity_t *actor, wired_tactical_point
 		return WI_WRONG_FLOOR;
 
 	vec3_t from, to;
-	VectorCopy( actor->r.currentOrigin, from );
+	VectorCopy( start, from );
 	for ( int i = 1; i < path.count; ++i ) {
 		if ( path.traversalMode[i] != NAV_TM_NONE && path.traversalMode[i] != NAV_TM_WALK )
 			return WI_NO_ROUTE;
@@ -88,7 +88,7 @@ static wired_rejection_t wired_walk_cost( gentity_t *actor, wired_tactical_point
 
 static wired_rejection_t wired_evaluate_point( gentity_t *actor, const vec3_t threat, wired_tactic_t tactic,
                                                wired_tactical_point_t *p, wired_tactical_result_t *result ) {
-	wired_rejection_t reject = wired_walk_cost( actor, p, result );
+	wired_rejection_t reject = wired_walk_cost( actor, actor->r.currentOrigin, p, result );
 	if ( reject ) return reject;
 	vec3_t eye, target, lateral, approach, flank;
 	VectorCopy( p->origin, eye );

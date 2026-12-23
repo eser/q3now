@@ -320,7 +320,7 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	ent->s.time = level.time;
 	ent->s.constantLight = 0;
 	if ( Behavior_CanSeeEnemy( ent, enemy ) ) {
-		wired_observe( &bs->observation, bs->enemy, WI_OBS_SIGHT, enemy->r.currentOrigin, level.time );
+		wired_record_sight( ent, enemy );
 		if ( a->face[frame] ) Behavior_FaceEnemy( ent, enemy );
 	}
 	if ( a->charge[frame] > 0 ) {

@@ -51,6 +51,9 @@ typedef enum {
 	BSTATE_HUNT,         /* enemy known but unseen: walk to last-known pos     */
 	BSTATE_TAKECOVER,    /* low health: retreat to a cover point, regen, hold  */
 	BSTATE_FLEE,         /* no-cover panic: run directly away from the enemy   */
+	BSTATE_STALK,        /* approach an occluded firing position quietly */
+	BSTATE_AMBUSH,       /* hold until a target crosses the sightline */
+	BSTATE_EMERGE,       /* step out before allowing an attack */
 	BSTATE_COUNT
 } behaviorStateKey_t;
 
