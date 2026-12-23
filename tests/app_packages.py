@@ -9,6 +9,7 @@ import sys
 import tempfile
 
 tool, root = sys.argv[1], Path(sys.argv[2])
+fonts = Path(sys.argv[3]) if len(sys.argv) > 3 else root.parent / 'generated/fonts'
 
 
 def source_files(directory):
@@ -29,6 +30,14 @@ def check_content(archive, *directories, descriptor=None):
         overlap = expected.keys() & files.keys()
         assert not overlap, (archive, 'multiple owners', overlap)
         expected.update(files)
+    if 'assets/runtime' in directories:
+        assert not any(key.startswith('fonts/') for key in expected)
+        names = ('sansman-regular sansman-medium sansman-bold sansman-italic '
+                 'sansman-bold-italic oxanium oxanium-medium sharetechmono jetbrainsmono wui_icons')
+        for name in names.split():
+            for suffix in ('.json', '.png'):
+                key = 'fonts/' + name + suffix
+                expected[key] = fonts / (name + suffix)
     if descriptor:
         assert 'app.json' not in expected
         expected['app.json'] = Path(descriptor)

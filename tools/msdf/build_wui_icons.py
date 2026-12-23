@@ -183,8 +183,8 @@ def build_ttf(ttf_out: Path, charset_out: Path) -> None:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, default=REPO_ROOT / "build/fonts")
-    parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "assets/runtime/fonts")
-    parser.add_argument("--generator", type=Path, default=REPO_ROOT / "build/msdf-atlas-gen/bin/msdf-atlas-gen")
+    parser.add_argument("--output-dir", type=Path, default=REPO_ROOT / "build/generated/fonts")
+    parser.add_argument("--generator", type=Path, default=REPO_ROOT / "build/tools/msdf-atlas-gen/bin/msdf-atlas-gen")
     args = parser.parse_args()
     ttf = args.build_dir / "wui_icons.ttf"
     charset = args.build_dir / "wui_icons_charset.txt"

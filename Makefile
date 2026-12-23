@@ -324,7 +324,8 @@ all: create-packs
 # Keep one dependency graph for parallel builds and component entry points.
 WIRED_ROOT_BUILD := 1
 APP_ROOT := $(BUILD_DIR)/apps
-WIRED_RESOURCES := $(shell find assets/runtime ! -name .DS_Store)
+include tools/msdf/fonts.mk
+WIRED_RESOURCES := $(shell find assets/runtime ! -name .DS_Store) $(FONT_STAMPS) $(FONT_FILES)
 include src/engine/Makefile
 include apps/q3now/Makefile
 include apps/canvasprobe/Makefile
@@ -523,7 +524,7 @@ $(SW3Z_BIN): $(SW3Z_SRC)
 
 .PHONY: check-app-packages
 check-app-packages: package-system package-q3now package-canvasprobe
-	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(APP_ROOT)"
+	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(APP_ROOT)" "$(FONT_OUT)"
 
 # Package q3map2 or another content compiler as a lifecycle-distinct toolchain
 # artifact. Callers provide the built binary explicitly; runtime and toolchain
@@ -547,49 +548,6 @@ package-content-tool: $(SW3Z_BIN)
 		--out "$(CONTENT_TOOL_MANIFEST)"
 	$(SW3Z_BIN) manifest validate "$(CONTENT_TOOL_MANIFEST)"
 	@echo "==> $(CONTENT_TOOL_OUT) + manifest ready"
-
-# ── build-fonts ───────────────────────────────────────────────────────────────
-FONT_SRC := assets/_sources/fonts
-FONT_OUT := assets/runtime/fonts
-FONT_BUILD_TMP := $(BUILD_DIR)/fonts
-MSDF_BUILD := $(BUILD_DIR)/msdf-atlas-gen
-MSDF_ATLAS_GEN := $(MSDF_BUILD)/bin/msdf-atlas-gen$(if $(IS_WINDOWS),.exe)
-FONT_WEIGHT_TRANSFORM := fontforge -lang=py -script tools/font-weight-transform.py
-FONT_PYTHON ?= python3
-
-$(MSDF_ATLAS_GEN): tools/msdf-atlas-gen/CMakeLists.txt
-	cmake -S tools/msdf-atlas-gen -B $(MSDF_BUILD) -DCMAKE_BUILD_TYPE=Release \
-	  -DCMAKE_CXX_STANDARD=17 -DCMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE="$(abspath $(MSDF_BUILD))/bin" \
-	  -DMSDF_ATLAS_BUILD_STANDALONE=ON -DMSDF_ATLAS_USE_VCPKG=OFF \
-	  -DMSDF_ATLAS_USE_SKIA=OFF -DMSDF_ATLAS_NO_ARTERY_FONT=ON
-	cmake --build $(MSDF_BUILD) --config Release --target msdf-atlas-gen-standalone
-
-# Input TTF, runtime atlas name, optional character list.
-define wired_font_atlas
-$(MSDF_ATLAS_GEN) -font $(1) -charset $(FONT_SRC)/$(or $(3),charset_latin.txt) \
-  -type msdf -format png -size 72 -pxrange 8 -dimensions 1024 1024 \
-  -imageout $(FONT_OUT)/$(2).png -json $(FONT_OUT)/$(2).json
-endef
-
-.PHONY: wui-icons-atlas
-build-fonts: $(MSDF_ATLAS_GEN)
-	@mkdir -p $(FONT_OUT) $(FONT_BUILD_TMP)
-	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/enter-sansman/entsans.ttf $(FONT_BUILD_TMP)/sansman-regular.ttf -50
-	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/enter-sansman/entsans.ttf $(FONT_BUILD_TMP)/sansman-medium.ttf -25
-	$(FONT_WEIGHT_TRANSFORM) $(FONT_SRC)/enter-sansman/entsani.ttf $(FONT_BUILD_TMP)/sansman-italic.ttf -50
-	$(call wired_font_atlas,$(FONT_BUILD_TMP)/sansman-regular.ttf,sansman-regular)
-	$(call wired_font_atlas,$(FONT_BUILD_TMP)/sansman-medium.ttf,sansman-medium)
-	$(call wired_font_atlas,$(FONT_SRC)/enter-sansman/entsans.ttf,sansman-bold)
-	$(call wired_font_atlas,$(FONT_BUILD_TMP)/sansman-italic.ttf,sansman-italic)
-	$(call wired_font_atlas,$(FONT_SRC)/enter-sansman/entsani.ttf,sansman-bold-italic)
-	$(call wired_font_atlas,$(FONT_SRC)/oxanium/ttf/Oxanium-Regular.ttf,oxanium)
-	$(call wired_font_atlas,$(FONT_SRC)/oxanium/ttf/Oxanium-Medium.ttf,oxanium-medium)
-	$(call wired_font_atlas,$(FONT_SRC)/share-tech-mono/ShareTechMono-Regular.ttf,sharetechmono,charset_console.txt)
-	$(call wired_font_atlas,$(FONT_SRC)/jetbrains-mono/JetBrainsMono-Regular.ttf,jetbrainsmono,jetbrains-mono/charset.txt)
-
-wui-icons-atlas: $(MSDF_ATLAS_GEN)
-	$(FONT_PYTHON) tools/msdf/build_wui_icons.py --build-dir "$(FONT_BUILD_TMP)" \
-	  --output-dir "$(FONT_OUT)" --generator "$(MSDF_ATLAS_GEN)"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # COPY TARGETS — assemble .app at Q3DIR
