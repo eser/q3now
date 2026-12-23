@@ -522,7 +522,7 @@ $(SW3Z_BIN): $(SW3Z_SRC)
 	cd $(SW3Z_DIR) && go build -o $(CURDIR)/$(SW3Z_BIN) ./cmd/sw3z
 
 .PHONY: check-app-packages
-check-app-packages: package-system package-q3now package-canvasprobe
+check-app-packages: package-system package-mod package-canvasprobe
 	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(APP_ROOT)"
 
 # Package q3map2 or another content compiler as a lifecycle-distinct toolchain
@@ -913,17 +913,17 @@ ifeq ($(UNAME_S),Darwin)
 	              "$(Q3DATADIR)/"*$(_GAME_MODULE_EXT); do \
 	  [ -f "$$dylib" ] && codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" "$$dylib" 2>/dev/null; \
 	done
-	codesign --force --options runtime --entitlements misc/macos/wired.entitlements \
+	codesign --force --options runtime --entitlements assets/packaging/macos/wired.entitlements \
 	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)$(BINEXT)"
 	codesign --force --options runtime \
 	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/q3now-launcher"
 	@test -f "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)-headless" && \
-	  codesign --force --options runtime --entitlements misc/macos/wired.entitlements \
+	  codesign --force --options runtime --entitlements assets/packaging/macos/wired.entitlements \
 	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)-headless" || true
 	@# Sign the bundle as a whole (--deep re-signs all subcomponents).
 	@# Non-code data (.sw3z) lives in Contents/Resources/, not Contents/MacOS/,
 	@# so codesign handles the bundle cleanly.
-	codesign --force --deep --options runtime --entitlements misc/macos/wired.entitlements \
+	codesign --force --deep --options runtime --entitlements assets/packaging/macos/wired.entitlements \
 	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)"
 else
 	@echo "bundle-codesign: macOS only, skipping"
@@ -940,7 +940,7 @@ ifeq ($(UNAME_S),Darwin)
 	cp -R "$(Q3DIR)" "$(DMG_STAGING)/"
 	chmod -R u+w "$(DMG_STAGING)/$(APP_NAME).app/"
 	xattr -cr "$(DMG_STAGING)/$(APP_NAME).app/"
-	misc/macos/create-styled-dmg.sh "$(DMG_STAGING)" misc/macos/dmg-background.png "$(DMG_OUT)" "$(APP_NAME)"
+	assets/packaging/macos/create-styled-dmg.sh "$(DMG_STAGING)" assets/packaging/macos/dmg-background.png "$(DMG_OUT)" "$(APP_NAME)"
 	rm -rf $(DMG_STAGING)
 	@echo "==> $(DMG_OUT) ready ($$(du -h "$(DMG_OUT)" | cut -f1))"
 else

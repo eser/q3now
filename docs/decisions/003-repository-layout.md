@@ -17,6 +17,7 @@ describes how it is loaded. Changing one does not require changing the other.
 | `src/engine/{unix,macosx,win32}/` | Platform entry points and OS services |
 | `src/engine/render/` | Shared frontend, render abstraction layer (RAL) and backend implementations |
 | `docs/wired/` | Wired developer references, kept outside runtime packages |
+| `assets/packaging/` | Platform packaging, signing, installation and service files |
 | `assets/runtime/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
 | `assets/_sources/`, `assets/fonts/` | Authoring inputs and font build inputs. Local `assets/_sources/Visor-IQM/` stays out of Git and runtime packages. |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
