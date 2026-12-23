@@ -2,17 +2,32 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 # Run from the repository root on macOS arm64 with Release, q3now and png2raw built.
+# Set RENDERER=metal or RENDERER=opengl to run the same checks on those native adapters.
 # Pass --lighting for an E1M1 camera sweep with switch activation and explosive damage.
 # Both maps call a BSP-local texture plat_top1. CA_ACTIVE alone also passes
 # when the stale texture key rejects the second catalog and leaves a black frame.
 set -euo pipefail
-pack="$PWD/build"
+renderer=${RENDERER:-vulkan}
+case "$renderer" in
+    vulkan) marker='Initializing Vulkan display' ;;
+    metal) marker='Initializing Metal display' ;;
+    opengl) marker='Initializing OpenGL display' ;;
+    *) echo "Unsupported native renderer $renderer" >&2; exit 2 ;;
+esac
+engine=${WIRED_BINARY:-$PWD/build/wired.arm64}
+pack="$(cd "$(dirname "$engine")" && pwd)"
+engine="$pack/$(basename "$engine")"
+[[ -x "$engine" ]] || { echo "Missing Wired binary $engine" >&2; exit 1; }
 content="${WIRED_CONTENT_ROOT:-$HOME/wired/q3now-preview}/base"
 root="$(mktemp -d "$pack/q1-transition.XXXXXX")"
 echo "Test artifacts in $root"
 home="$root/home"
 mkdir -p "$home/base" "$root/fixture.app/Contents/Resources/base"
-ln -s "$pack" "$root/fixture.app/Contents/MacOS"
+install="$pack"
+if [[ $(uname -s) == Darwin ]]; then
+    install="$root/fixture.app"
+    ln -s "$pack" "$install/Contents/MacOS"
+fi
 ln -s "$content/pax01.sw3z" "$content/materials" "$pack"/apps/q3now/*.sw3z "$home/base/"
 lighting=0
 if [[ ${1:-} == --lighting ]]; then lighting=1; set -- e1m1; fi
@@ -31,12 +46,14 @@ if (( $# == 0 )); then set -- e1m7 e1m1 e1m7; fi
         echo 'cg_drawGun 0; team free; waitms 700; noclip; waitms 300'
         echo 'setviewpos 455 1960 -181 52 22; waitms 500'
         for yaw in 52 55 58 61 64 67 70 73; do
-            printf 'setviewpos 455 1960 -181 %d 22\nwait 30\nscreenshot lift%d png silent\n' "$yaw" "$yaw"
+            printf 'setviewpos 455 1960 -181 %d 22\nwaitms 800\nscreenshot lift%d png silent\n' "$yaw" "$yaw"
         done
         echo 'g_debugDamage 1; cg_debugEvents 1'
         echo 'setviewpos 88 1944 -180 90 7; wait 40; noclip; wait 55; entitylist'
         echo 'screenshot crate png silent; wait 10; +attack; waitms 450; -attack; waitms 700; entitylist'
-        echo 'noclip; cg_debugEvents 0; g_debugDamage 0'
+        echo 'noclip; setviewpos 548 2016 -164 180 -31; wait 40; noclip; waitms 500'
+        echo '+attack; waitms 135; -attack; waitms 900; noclip; cg_debugEvents 0; g_debugDamage 0'
+        echo 'setviewpos 455 1960 -136 52 24; wait 45; screenshot raised png silent'
         for yaw in 90 92 94 96; do
             printf 'setviewpos 480 -446 96 %d 26\nwait 30\nscreenshot pad%d png silent\n' "$yaw" "$yaw"
             printf 'setviewpos 416 1890 -140 %d 0\nwait 30\nscreenshot strip%d png silent\n' "$yaw" "$yaw"
@@ -51,14 +68,18 @@ if (( $# == 0 )); then set -- e1m7 e1m1 e1m7; fi
     echo quit
 } >"$home/base/transition.cfg"
 WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 tests/run-with-timeout.py \
-    --timeout "$((30 + 30 * $#))" --kill-after 5 --cwd "$pack" --stdout "$root/log" -- "$pack/wired.arm64" \
-    +set fs_homepath "$home" +set fs_installpath "$root/fixture.app" +set cl_startApp q3now \
+    --timeout "$((30 + 30 * $#))" --kill-after 5 --cwd "$pack" --stdout "$root/log" -- "$engine" \
+    +set fs_homepath "$home" +set fs_installpath "$install" +set cl_startApp q3now \
     +set com_automated 1 +set com_noHardReboot 1 +set com_maxfpsUnfocused 0 \
     +set sv_cheats "$lighting" +set vm_game 1 +set vm_cgame 1 +set sv_pure 0 +set g_autoBots 0 +set g_minPlayers 0 \
     +set s_initsound 0 +set s_volume 0 +set net_ip 127.0.0.1 +set net_port 0 \
-    +set cl_renderer vulkan +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 1280 +set r_customheight 720 \
+    +set cl_renderer "$renderer" +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 1280 +set r_customheight 720 \
     +set log_file_severity DEBUG +exec transition.cfg
-grep -q 'Initializing Vulkan display' "$root/log"
+grep -q "$marker" "$root/log"
+if [[ $renderer != vulkan ]] && grep -q 'Initializing Vulkan display' "$root/log"; then
+    echo "Unexpected Vulkan fallback during $renderer test" >&2
+    exit 1
+fi
 if grep -E 'RAL frontend submission rejected|catalog material=|material catalog rejected|material resource rejected' "$root/log"; then
     exit 1
 fi
@@ -87,17 +108,31 @@ if int(sys.argv[2]):
         return sum(pixels[row*320+col][0] for row in range(y, y+height)
                    for col in range(x, x+width)) / (width*height)
 
-    # The lowered brush overlaps the world floor. Losing depth priority
-    # exposes nearly black triangles on its right edge as the view turns.
+    # The lowered brush must reveal the wall shadow baked into the floor.
+    # Compare to the adjacent lit floor to tolerate backend exposure.
     lift = [red_mean(f"lift{yaw}", 262, 96, 32, 25) for yaw in range(52, 74, 3)]
-    if min(lift) < 8:
-        sys.exit(f"Dark patches on lowered lift: {lift}")
+    floor = [red_mean(f"lift{yaw}", 201, 96, 32, 25) for yaw in range(52, 74, 3)]
+    if any(lit < 4 or shade > 0.85 * lit for lit,shade in zip(floor,lift)):
+        sys.exit(f"Missing wall shadow on lowered lift: {list(zip(floor,lift))}")
     # Sample the casing above the emissive symbol, before any muzzle flash.
     if red_mean("crate", 151, 65, 18, 26) < 10:
         sys.exit("Dark explosive casing")
-    print("PASS Q1 lift depth and prop lightmap")
+    crate = sample("crate")
+    if sum(r > 120 and r > 2*g for y in range(89,124)
+           for r,g,b in crate[y*320+143:y*320+177]) < 30:
+        sys.exit("Missing explosive model or emission")
+    print("PASS Q1 lift shadow and prop lightmap")
 
     log = (root / "log").read_text(errors="replace")
+    trigger = re.search(r"(\d+):ET_GENERAL +q1_trigger_multiple health=\d+ target=t4\b", log)
+    if not trigger or not re.search(rf"client:{trigger[1]} health:\d+ damage:8", log):
+        sys.exit("Shot missed the wall switch controlling the lift")
+    mover = re.search(r"(\d+):ET_MOVER +q1_func_door health=\d+ targetname=t4\b", log)
+    if not mover or len(re.findall(rf"ent:\s*{mover[1]}\s+event:.*EV_GENERAL_SOUND", log)) < 2:
+        sys.exit("Lift did not report both travel start and arrival")
+    if red_mean("raised", 200, 86, 80, 32) < 12:
+        sys.exit("Missing raised lift side after wall trigger hit")
+    print("PASS Q1 shootable wall trigger and raised lift")
     crates = re.findall(r"(\d+):ET_MOVER +q1_misc_explobox health=\d+", log)
     if len(crates) != 1 or not all(f"client:{crates[0]} health:{hp} damage:8" in log for hp in (20,12,4)):
         sys.exit(f"Expected three hits and removal of one explosive box: {crates}")
