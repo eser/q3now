@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 # Run from the repository root on macOS arm64 with Release, q3now and png2raw built.
-# Pass --lighting for an E1M1 camera sweep and button activation test.
+# Pass --lighting for an E1M1 camera sweep with switch activation and explosive damage.
 # Both maps call a BSP-local texture plat_top1. CA_ACTIVE alone also passes
 # when the stale texture key rejects the second catalog and leaves a black frame.
 set -euo pipefail
@@ -26,7 +26,10 @@ if (( $# == 0 )); then set -- e1m7 e1m1 e1m7; fi
         i=$((i+1))
     done
     if (( lighting )); then
-        echo 'team free; wait 20; noclip'
+        echo 'g_debugDamage 1; cg_debugEvents 1; team free; wait 20; noclip'
+        echo 'setviewpos 88 1944 -180 90 7; wait 40; noclip; wait 55; entitylist'
+        echo 'screenshot crate png silent; +attack; waitms 450; -attack; waitms 700; entitylist'
+        echo 'noclip; cg_debugEvents 0; g_debugDamage 0'
         for yaw in 90 92 94 96; do
             printf 'setviewpos 480 -446 96 %d 26\nwait 30\nscreenshot pad%d png silent\n' "$yaw" "$yaw"
             printf 'setviewpos 416 1890 -140 %d 0\nwait 30\nscreenshot strip%d png silent\n' "$yaw" "$yaw"
@@ -71,6 +74,14 @@ if int(sys.argv[2]):
         shot = root / f"home/base/screenshots/{tag}.png"
         data = subprocess.check_output(["tools/png2raw/png2raw", "--size", "320x180", shot])
         return [data[i:i+3] for i in range(0, len(data), 3)]
+
+    log = (root / "log").read_text(errors="replace")
+    crates = re.findall(r"(\d+):ET_MOVER +q1_misc_explobox health=\d+", log)
+    if len(crates) != 1 or not all(f"client:{crates[0]} health:{hp} damage:8" in log for hp in (20,12,4)):
+        sys.exit(f"Expected three hits and removal of one explosive box: {crates}")
+    if log.count("free-air 1 at 88 2072 -176") != 1 or not re.search(r"client:0 health:100 damage:[1-9]", log):
+        sys.exit("Expected one free-air explosion and splash damage")
+    print("PASS Q1 explosive box damage, blast and removal")
 
     for yaw in (90, 92, 94, 96):
         pad = sample(f"pad{yaw}")

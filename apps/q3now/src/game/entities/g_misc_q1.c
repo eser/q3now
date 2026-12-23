@@ -207,17 +207,22 @@ static void q1_misc_explobox_die( gentity_t *self, gentity_t *inflictor, gentity
                                    int damage, int mod ) {
 	gentity_t *te;
 	vec3_t     up = { 0, 0, 1 };
+	vec3_t     center;
 
-	G_RadiusDamage( self->s.origin, attacker, 160.0f, 160.0f, self, MOD_ROCKET_SPLASH, qfalse );
+	// The model origin is a bottom corner. Remove the solid hull before
+	// tracing splash from its center, including during chain reactions.
+	VectorAdd( self->r.absmin, self->r.absmax, center );
+	VectorScale( center, 0.5f, center );
+	self->takedamage = qfalse;
+	trap_UnlinkEntity( self );
+	G_RadiusDamage( center, attacker, 160.0f, 160.0f, self, MOD_ROCKET_SPLASH, qfalse );
 
-	/* Q1 ref: misc.qc barrel_explode plays r_exp3.wav and shows a particle explosion.
-	   G_Sound delivers the correct Q1 audio; G_TempEntity adds the rocket-explosion visual.
-	   WP_NONE keeps cgame from playing a second weapon-specific sound. */
-	G_Sound( self, CHAN_AUTO, G_SoundIndex( "sound/weapons/r_exp3.wav" ) );
-	te = G_TempEntity( self->s.origin, EV_MISSILE_MISS );
+	// WiredFX supplies the flash, particles and sound without a wall decal.
+	te = G_TempEntity( center, EV_MISSILE_MISS );
 	te->s.eventParm = DirToByte( up );
 	te->s.weapon    = WP_NONE;
-	te->s.pType     = PROJ_NONE;
+	te->s.pType     = PROJ_ROCKET;
+	te->s.generic1 |= WIRED_MISSILE_EVENT_FREE_AIR;
 
 	G_UseTargets( self, attacker );
 	G_FreeEntity( self );

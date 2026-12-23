@@ -1121,8 +1121,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		attacker = &g_entities[ENTITYNUM_WORLD];
 	}
 
-	// shootable doors / buttons don't actually have any health
-	if ( targ->s.eType == ET_MOVER ) {
+	// Activation-only movers use the hit as a switch. Destructible props
+	// also render as movers, but must lose health and reach their die callback.
+	if ( targ->s.eType == ET_MOVER && ( targ->use || !targ->die ) ) {
 		if ( targ->use && targ->moverState == MOVER_POS1 ) {
 			targ->use( targ, inflictor, attacker );
 		}
