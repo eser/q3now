@@ -7731,7 +7731,7 @@ SET(RENDERER_MATERIAL_SOURCE_COMPAT_SRCS
 	code/render/ral/core/ral_texture_cache.c
 )
 AUX_SOURCE_DIRECTORY(code/renderer RENDERER_GL_SRCS)
-AUX_SOURCE_DIRECTORY(code/renderer2 RENDERER_GL2_SRCS)
+AUX_SOURCE_DIRECTORY(src/engine/renderer2 RENDERER_GL2_SRCS)
 AUX_SOURCE_DIRECTORY(code/render/ral/backends/vulkan/renderer RENDERER_VK_SRCS)
 # Backend-neutral renderer logic (models, lights, animation, temporal bookkeeping): it names no Vulkan type (TASK-231)
 AUX_SOURCE_DIRECTORY(code/render/renderer RENDERER_NEUTRAL_SRCS)
@@ -8047,7 +8047,7 @@ IF(APPLE AND BUILD_TESTING AND TARGET shader_xlate)
 ENDIF()
 
 # GL2: stringify is a host tool, not a library source — remove it from the list
-LIST(REMOVE_ITEM RENDERER_GL2_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/code/renderer2/stringify.c)
+LIST(REMOVE_ITEM RENDERER_GL2_SRCS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/renderer2/stringify.c)
 
 # GL2: build the stringify tool and use it to generate fallback C strings from
 # GLSL files. stringify RUNS ON THE BUILD MACHINE, so when cross-compiling it
@@ -8058,20 +8058,20 @@ IF(CMAKE_CROSSCOMPILING)
 		DOC "host C compiler for build-machine tools in cross builds")
 	ADD_CUSTOM_COMMAND(
 		OUTPUT ${STRINGIFY_BIN}
-		COMMAND ${WIRED_HOST_CC} -O2 ${CMAKE_CURRENT_SOURCE_DIR}/code/renderer2/stringify.c -o ${STRINGIFY_BIN}
-		DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/code/renderer2/stringify.c
+		COMMAND ${WIRED_HOST_CC} -O2 ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/renderer2/stringify.c -o ${STRINGIFY_BIN}
+		DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/engine/renderer2/stringify.c
 		COMMENT "Building host stringify (cross build)"
 	)
 	ADD_CUSTOM_TARGET(stringify_host_build DEPENDS ${STRINGIFY_BIN})
 	SET(STRINGIFY_DEP stringify_host_build)
 ELSE()
-	ADD_EXECUTABLE(stringify code/renderer2/stringify.c)
+	ADD_EXECUTABLE(stringify src/engine/renderer2/stringify.c)
 	SET(STRINGIFY_BIN stringify)
 	SET(STRINGIFY_DEP stringify)
 ENDIF()
 
 FILE(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/renderer2_glsl")
-FILE(GLOB RENDERER_GL2_GLSL_FILES "${CMAKE_CURRENT_SOURCE_DIR}/code/renderer2/glsl/*.glsl")
+FILE(GLOB RENDERER_GL2_GLSL_FILES "${CMAKE_CURRENT_SOURCE_DIR}/src/engine/renderer2/glsl/*.glsl")
 # MSDF shaders are already inlined as static strings in tr_glsl.c; skip them here
 LIST(FILTER RENDERER_GL2_GLSL_FILES EXCLUDE REGEX "msdf_")
 

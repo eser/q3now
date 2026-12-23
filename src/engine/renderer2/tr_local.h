@@ -6,18 +6,18 @@
 #ifndef TR_LOCAL_H
 #define TR_LOCAL_H
 
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../../src/engine/qcommon/qfiles.h"
-#include "../../src/engine/qcommon/qcommon.h"
-#include "../render/frontend/tr_public.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/qfiles.h"
+#include "../qcommon/qcommon.h"
+#include "../../../code/render/frontend/tr_public.h"
 #include "tr_common.h"
-#include "../render/frontend/tr_screenshot.h"
+#include "../../../code/render/frontend/tr_screenshot.h"
 #include "tr_extratypes.h"
 #include "tr_extramath.h"
 #include "tr_fbo.h"
 #include "tr_postprocess.h"
 #if FEAT_IQM
-#include "../renderer/iqm.h"
+#include "../../../code/renderer/iqm.h"
 #endif // FEAT_IQM
 #include "qgl.h"
 

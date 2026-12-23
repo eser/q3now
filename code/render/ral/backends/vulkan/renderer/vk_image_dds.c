@@ -19,7 +19,7 @@ The full license text is in `LICENSE` and `THIRD_PARTY_LICENSES.md` at the
 repository root.
 ===========================================================================
 
-Ported from code/renderer2/tr_image_dds.c. The file-format
+Ported from src/engine/renderer2/tr_image_dds.c. The file-format
 parser and FourCC / DXGI tables are unchanged from the renderer2
 implementation. The format dispatch swaps GL_COMPRESSED_* enums for the
 matching VK_FORMAT_BC* values, and the loader hands its raw mip data

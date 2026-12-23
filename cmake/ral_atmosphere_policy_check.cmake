@@ -817,7 +817,7 @@ foreach(NEEDLE IN ITEMS "weather <rain|snow|sleet|hail|dust|ash|cold|fog|storm|c
 	endif()
 endforeach()
 foreach(FORBIDDEN IN ITEMS "VkDevice" "MTLDevice" "WGPUDevice" "GLuint"
-		"cg_local.h" "code/renderer" "code/renderer2")
+		"cg_local.h" "code/renderer" "src/engine/renderer2")
 	string(FIND "${SOURCE}" "${FORBIDDEN}" POSITION)
 	if(NOT POSITION EQUAL -1)
 		message(FATAL_ERROR "atmosphere RAL core leaks ownership: ${FORBIDDEN}")

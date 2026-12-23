@@ -4,8 +4,8 @@
 #ifndef TR_COMMON_H
 #define TR_COMMON_H
 
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../render/frontend/tr_public.h"
+#include "../qcommon/q_shared.h"
+#include "../../../code/render/frontend/tr_public.h"
 #include "qgl.h"
 #include <math.h>
 

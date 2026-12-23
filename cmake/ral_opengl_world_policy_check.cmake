@@ -78,7 +78,7 @@ endif()
 if(NOT _world MATCHES "wired_gl_world_texture\\( gl, 1u, 0u \\)")
 	message(FATAL_ERROR "OpenGL world lowering does not unbind legacy lightmap under modern authority")
 endif()
-if(_world MATCHES "code/renderer/|code/renderer2/|renderervk")
+if(_world MATCHES "code/renderer/|src/engine/renderer2/|renderervk")
 	message(FATAL_ERROR "OpenGL world lowering reached into deprecated renderer ownership")
 endif()
 

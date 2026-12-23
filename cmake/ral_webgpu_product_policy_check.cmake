@@ -7,7 +7,7 @@ set(BACKEND "${ROOT}/code/render/ral/backends/webgpu")
 foreach(FILE IN ITEMS ral_webgpu_product.h ral_webgpu_product.c
 		ral_webgpu_weather.h ral_webgpu_weather.c)
 	file(READ "${BACKEND}/${FILE}" TEXT)
-	foreach(FORBIDDEN IN ITEMS "vulkan.h" "VkDevice" "OpenGL" "Metal/" "WebGL2" "WEBGL2" "GLES" "code/renderer" "code/renderer2")
+	foreach(FORBIDDEN IN ITEMS "vulkan.h" "VkDevice" "OpenGL" "Metal/" "WebGL2" "WEBGL2" "GLES" "code/renderer" "src/engine/renderer2")
 		string(FIND "${TEXT}" "${FORBIDDEN}" POSITION)
 		if(NOT POSITION EQUAL -1)
 			message(FATAL_ERROR "forbidden backend/deprecated ownership in ${FILE}: ${FORBIDDEN}")

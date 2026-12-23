@@ -4,7 +4,7 @@
 // tr_extramath.c - extra math needed by the renderer not in qmath.c
 
 #include "tr_local.h"
-#include "../render/frontend/r_log.h"  // rilog-channel-mechanism Turn C — renderer.cmd
+#include "../../../code/render/frontend/r_log.h"  // rilog-channel-mechanism Turn C — renderer.cmd
 
 R_LOG_DECLARE_CHANNEL( rch_cmd, "renderer.cmd" );
 

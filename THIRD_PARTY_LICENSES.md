@@ -115,7 +115,7 @@ Other in-tree files are third-party code under **non-GPL** licenses; see
 - `src/engine/qcommon/util/md5.c` — MD5 implementation (see §4.6 for its license).
 - `code/renderer/iqm.h`, `code/render/ral/backends/vulkan/renderer/iqm.h` — Inter-Quake Model format
   header, by Lee Salzman (public domain — see §4.5).
-- `code/renderer2/glext.h` — OpenGL extension header from the Khronos OpenGL
+- `src/engine/renderer2/glext.h` — OpenGL extension header from the Khronos OpenGL
   registry (MIT — see §4.7).
 - `code/render/ral/backends/vulkan/renderer/smaa_area_texture.h`, `code/render/ral/backends/vulkan/renderer/smaa_search_texture.h`
   — precomputed SMAA lookup textures (MIT, see §4.4).
@@ -774,7 +774,7 @@ no SPDX standard identifier; the full text is the authoritative grant).
 - **Upstream:** Khronos OpenGL / OpenGL ES Registry
   (https://github.com/KhronosGroup/OpenGL-Registry)
 - **License:** MIT (modern Khronos registry headers) — see Appendix A
-- **Path:** `code/renderer2/glext.h`
+- **Path:** `src/engine/renderer2/glext.h`
 - **Copyright:** `Copyright (c) 2013-2020 The Khronos Group Inc.`
 
 The file carries `SPDX-License-Identifier: MIT` and the Khronos copyright line.

@@ -36,7 +36,7 @@ endif()
 
 foreach(renderer_dir IN ITEMS
     "code/renderer"
-    "code/renderer2")
+    "src/engine/renderer2")
   require_text("${renderer_dir}/tr_scene.c" "RefEntityMotion_ClearOwned")
   require_text("${renderer_dir}/tr_scene.c" "if ( r_numentities == before + 1 )")
   require_text("${renderer_dir}/tr_scene.c" "RefEntityMotion_CopyOwned")
