@@ -164,6 +164,13 @@ def main():
                     assert f"PASS {label}" in result.stdout, result.stdout[-2400:]
                     print(f"PASS {label}")
                 assert "tactics actor=" not in result.stdout
+                probe = args + ["+log", "game.behavior.tactics", "debug", "+map", name,
+                                "+wait", "340", "+monsterprobe", "ambush", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=90, check=True)
+                assert "PASS concealed ambush" in result.stdout, result.stdout[-2400:]
+                assert "watch=200.0,1520.0" in result.stdout
+                print("PASS concealed ambush")
                 # Let the background Recast bake finish before comparing filters.
                 probe = args + ["+log", "game.behavior.tactics", "debug", "+map", name,
                                 "+wait", "340", "+monsterprobe", "stress", "+quit"]
