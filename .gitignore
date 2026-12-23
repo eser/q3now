@@ -20,12 +20,26 @@ src/engine/qcommon/wired/wired_build_stamp_gen.h
 .vs/*
 *.user
 
-# sensitive files
+# Local configuration and signing material
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.p12
+*.pfx
 *.key
 *.pem
 *.swp
 
-# Shared engine and tool output. App builds have their own ignore rules.
+# Imported game data and locally assembled archives
+*.sw3z
+*.sw3z.manifest.json
+*.pk3
+*.pak
+
+# Shared engine and tool output. Each distribution ignores its own build tree.
+/*.spv
 /build/
 dist/
 cmake-*
@@ -67,6 +81,7 @@ tools/visual-diff/vdiff
 .claude/worktrees/
 # Per-user agent settings (machine-local; also covered by some global ignores)
 .claude/settings.local.json
+/.claude/settings.json
 # clangd index cache
 .cache/
 
