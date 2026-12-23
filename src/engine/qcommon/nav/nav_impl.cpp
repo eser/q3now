@@ -1116,6 +1116,21 @@ static void wired_nav_finish_links( void )
      * per-load + cache-durable, the same shape as the finalize siblings above. */
     Nav_BuildTraversalTable();
 
+    // Tag after both cache loads and bakes. A bidirectional fall is a
+    // climb in reverse. A ground-only actor can use neither direction.
+    const dtNavMesh *mesh = nav.mesh;
+    for ( int i = 0; i < mesh->getMaxTiles(); ++i ) {
+        const dtMeshTile *tile = mesh->getTile( i );
+        if ( !tile || !tile->header ) continue;
+        for ( int j = 0; j < tile->header->offMeshConCount; ++j ) {
+            const dtOffMeshConnection &link = tile->offMeshCons[j];
+            if ( link.userId < NAV_MAX_TOTAL_OMC &&
+                 nav.omcTraversalMode[link.userId] == NAV_TM_WALK ) continue;
+            nav.mesh->setPolyFlags( mesh->getPolyRefBase( tile ) + link.poly,
+                                    tile->polys[link.poly].flags | NAVPOLY_SPECIAL_LINK );
+        }
+    }
+
     nav.ready = qtrue;
     Com_Log( SEV_INFO, LOG_CH(ch_nav), "[NAV] navmesh ready for '%s' (%s)\n",
                 nav.mapname, nav.fromCache ? "from cache" : "built" );
@@ -1294,7 +1309,7 @@ static void Nav_SnapGoalToFloor( const dtNavMeshQuery *query, const float *rGoal
 }
 
 int Nav_FindPath( const float *qOrigin, const float *qGoal,
-                  int /*agentType*/, navPath_t *out )
+                  int agentType, navPath_t *out )
 {
     if ( !nav.ready || !out ) { if ( out ) out->count = 0; return 0; }
 
@@ -1303,7 +1318,10 @@ int Nav_FindPath( const float *qOrigin, const float *qGoal,
     Nav_QuakeToRecast( qOrigin, rOrigin );
     Nav_QuakeToRecast( qGoal,   rGoal );
 
-    const dtQueryFilter *filter = GetFilter();
+    dtQueryFilter queryFilter = *GetFilter();
+    if ( agentType & NAV_QUERY_WALK_ONLY )
+        queryFilter.setExcludeFlags( queryFilter.getExcludeFlags() | NAVPOLY_SPECIAL_LINK );
+    const dtQueryFilter *filter = &queryFilter;
     float nearPt[3];
     dtPolyRef startRef = 0, endRef = 0;
     nav.query->findNearestPoly( rOrigin, kDefaultExtents, filter, &startRef, nearPt );

@@ -39,6 +39,9 @@ typedef enum {
  * — the reserved sizes stay defined and buildable on demand, just not at every load. */
 #define NAV_AGENT_LIVE_COUNT 1
 
+/* Per-query capability constraint, independent of mesh size. */
+#define NAV_QUERY_WALK_ONLY (1 << 16)
+
 /* Per-agent movement parameters used when querying path corridors. */
 typedef struct {
 	float radius;           /* capsule half-width in Q3 units */
@@ -183,6 +186,7 @@ typedef enum {
 	NAVPOLY_LOW_CEILING     = (1 << 8),  /* crouch required */
 	NAVPOLY_OPENABLE_CLOSED = (1 << 9),  /* closed door the bot can open: plan through at high cost */
 	NAVPOLY_BRIDGE          = (1 << 10), /* a crossing the door itself provides (a bridge): never entered while its door is closed */
+	NAVPOLY_SPECIAL_LINK    = (1 << 11), /* runtime: traversal requires more than a walking step */
 } navPolyFlags_t;
 
 #endif /* NAV_TYPES_H */
