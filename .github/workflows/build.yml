@@ -289,7 +289,7 @@ jobs:
         sudo ln -sf /opt/wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux /opt/wasi-sdk
 
     - name: Install Wails CLI
-      run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+      run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
 
     - name: Build and package
       env:
@@ -357,7 +357,7 @@ jobs:
         sudo ln -sf /opt/wasi-sdk-${WASI_SDK_VERSION}.0-arm64-macos /opt/wasi-sdk
 
     - name: Install Wails CLI
-      run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+      run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
 
     - name: Build and package
       env:
@@ -477,7 +477,7 @@ jobs:
         tar xzf $archive --strip-components=1 -C "$env:USERPROFILE\wasi-sdk"
 
     - name: Install Wails CLI
-      run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+      run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.4
 
     - name: Build and package
       shell: bash
