@@ -34,6 +34,8 @@ LOG_DECLARE_CHANNEL( ch_botnav_bridge, "botlib.nav.bridge" );
 LOG_DECLARE_CHANNEL( ch_botnav_follower, "botlib.nav.follower" );
 /* Corner-hold latch set/release; `log botlib.nav.corner debug` turns it on. */
 LOG_DECLARE_CHANNEL( ch_botnav_corner, "botlib.nav.corner" );
+/* Off-mesh flight trim; `log botlib.nav.air debug` turns it on. */
+LOG_DECLARE_CHANNEL( ch_botnav_air, "botlib.nav.air" );
 
 /* One nav state per client slot. */
 botNavState_t botNavStates[MAX_CLIENTS];
@@ -2537,7 +2539,11 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
     qboolean applySuppress = steer.suppressMove;   /* default = core's decision */
     qboolean requestJump   = qfalse;               /* CLIMB one-shot launch this frame */
     vec3_t   applyDir;
+    float    applySpeed    = 400.0f;
+    qboolean trimFlight    = qfalse;               /* WALK flight trim: the view keeps the core dir */
+    vec3_t   coreDir;
     VectorCopy( steer.movedir, applyDir );
+    VectorCopy( steer.movedir, coreDir );
     qboolean realClient = ( bs->client >= 0 && bs->client < MAX_CLIENTS &&
                             g_entities[bs->client].client != NULL );
     if ( realClient && steer.omcTransit ) {
@@ -2566,6 +2572,47 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
              * the golden. */
             if ( !onGround && steer.omcDest[2] < bs->origin[2] ) {
                 applySuppress = qtrue;   /* airborne toward a lower dest → gravity carries (FALL phase-B) */
+                /* CROSS-TRACK TRIM.  Gravity carries the drop, but nothing corrects the
+                 * heading the bot left the ground with.  Measured on e1m1's gap links
+                 * (342,491,57)<->(342,658,75): the far opening admits the box only from
+                 * x ~335, the dest is at x 342, and every falsified crossing arrived at
+                 * the far face at x 332.9-335.4 after a takeoff drift of -0.5..-2.6u per
+                 * think with zero input in flight; the completed ones arrived at 335.1-349.
+                 * Input ALONG the velocity is what overshoots the dest plane, and the
+                 * view (turning ~50 deg/s) is far off the dest in flight, so neither
+                 * forward-only air control nor a move toward the dest helps.  A move
+                 * PERPENDICULAR to the horizontal velocity changes only the lateral
+                 * velocity (+2u per think per think measured at 90 deg, any view; air
+                 * control's turn scales with dot^2 and is zero there).  Push sideways by
+                 * the lateral velocity that makes the velocity line meet the dest,
+                 * scaled to ~40 u/s per think at full input, while the dest is still more
+                 * than one arrival tolerance ahead; within 1u, or past it, gravity
+                 * alone as before.  Rollouts stop at a transit (BotNav_RollSteer), so
+                 * this needs no dry counterpart. */
+                {
+                    vec3_t vdir, toD;
+                    float  vh, along, miss;
+                    VectorSet( vdir, bs->cur_ps.velocity[0], bs->cur_ps.velocity[1], 0.0f );
+                    vh = VectorNormalize( vdir );
+                    VectorSubtract( steer.omcDest, bs->origin, toD );
+                    toD[2] = 0.0f;
+                    along = DotProduct( toD, vdir );
+                    miss  = vdir[0] * toD[1] - vdir[1] * toD[0];   /* + : dest left of the velocity line */
+                    if ( vh > 100.0f && along > BOT_NAV_OMC_ARRIVE_EPS && fabsf( miss ) > 1.0f ) {
+                        const float need = fabsf( miss ) * vh / along;   /* lateral u/s to meet the dest */
+                        const float sgn  = ( miss > 0.0f ) ? 1.0f : -1.0f;
+                        VectorSet( applyDir, -vdir[1] * sgn, vdir[0] * sgn, 0.0f );
+                        applySpeed    = ( need >= 40.0f ) ? 400.0f : 400.0f * need / 40.0f;
+                        applySuppress = qfalse;
+                        trimFlight    = qtrue;
+                        if ( !navDry )
+                            Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_air),
+                                "cl=%d t=%d WALK trim at (%.1f %.1f %.1f) dest (%.0f %.0f %.0f) vh=%.0f along=%.0f miss=%+.1f need=%.0f speed=%.0f\n",
+                                bs->client, level.time, bs->origin[0], bs->origin[1], bs->origin[2],
+                                steer.omcDest[0], steer.omcDest[1], steer.omcDest[2],
+                                vh, along, miss, need, applySpeed );
+                    }
+                }
             } else {
                 applySuppress = qfalse;
                 if ( haveDir ) VectorCopy( toDest, applyDir );
@@ -3221,7 +3268,7 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
          * steer: no off-mesh transit, no unwedge or per-mode move vector. */
         const qboolean walk = orbitWalk && !steer.omcTransit &&
                               VectorCompare( applyDir, steer.movedir );
-        trap_EA_Move( bs->client, applyDir, walk ? 200 : 400 );
+        trap_EA_Move( bs->client, applyDir, walk ? 200 : applySpeed );
     }
 
     /* CLIMB one-shot launch (real-client-gated inside the switch above). */
@@ -3267,8 +3314,9 @@ void BotNav_MoveToGoal( bot_state_t *bs, bot_goal_t *goal,
     if ( steer.crouch ) {
         trap_EA_Crouch( bs->client );
     }
-    /* the applied direction is what the yaw + result should reflect */
-    VectorCopy( applyDir, steer.movedir );
+    /* the applied direction is what the yaw + result should reflect (a flight trim
+     * pushes sideways; the view keeps the direction it had under the suppress) */
+    VectorCopy( trimFlight ? coreDir : applyDir, steer.movedir );
 
     /* Update ideal yaw toward waypoint -- unless the bot is fighting and the combat
      * code already claimed the view this think (BFL_IDEALVIEWSET).  A directive-

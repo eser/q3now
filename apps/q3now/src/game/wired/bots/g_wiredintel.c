@@ -4934,7 +4934,7 @@ void WiredIntel_DefensiveCombat( bot_state_t *bs ) {
        that died, despawned or went out of sight is dropped and the search is fresh. */
     {
         const int held = bs->enemy;
-        qboolean keep = qfalse;
+        qboolean keep = qfalse, alive = qfalse;
         if ( held >= 0 && held < level.num_entities && held != bs->entitynum ) {
             if ( held >= MAX_CLIENTS ) {
                 const gentity_t *m = &g_entities[held];
@@ -4944,6 +4944,7 @@ void WiredIntel_DefensiveCombat( bot_state_t *bs ) {
                 BotEntityInfo( held, &info );
                 keep = ( info.valid && !EntityIsDead( &info ) );
             }
+            alive = keep;
             if ( keep ) {
                 keep = BotEntityVisible( bs->entitynum, bs->eye, bs->viewangles, 360, held ) > 0;
             }
@@ -4951,9 +4952,26 @@ void WiredIntel_DefensiveCombat( bot_state_t *bs ) {
         if ( keep ) {
             BotFindEnemy( bs, held );   /* may switch to a better candidate; never re-stamps held */
         } else {
+            /* A held enemy that is alive but went out of sight, replaced by another
+               visible one in this same think, is a switch, not a first sighting: the
+               bot is mid-fight (id's chase node passes the held enemy as curenemy, and
+               a replacement gets sight_time - 2).  The fresh search below stamps now,
+               restarting BotCheckAttack's 1.0 s reaction gate on every hand-over.
+               Measured on e1m1 (9 unique lanes): the bot held 224 -> 225 -> 227 -> 228
+               continuously, 228 (1 hp) got a fresh 1.0 s gate, and in 4 lanes it walked
+               into the bot and held it at 34.30 s, 50 ms before the first shot.
+               Regaining the same enemy, or a first sighting, keeps the full gate. */
+            /* alive and held but not visible; a zeroed bot state holds enemy 0 that was
+               never sighted (enemysight_time 0), which is not a fight */
+            const qboolean droppedLive = ( alive && bs->enemysight_time > 0.0f ) ? qtrue : qfalse;
             bs->enemy = -1;
             if ( !BotFindEnemy( bs, -1 ) ) {
                 return;
+            }
+            if ( droppedLive && bs->enemy != held ) {
+                bs->enemysight_time = FloatTime() - 2;
+                Com_Log( SEV_DEBUG, LOG_CH(ch_botai), "cl=%d sight clock kept: enemy %d out of sight, next %d\n",
+                         bs->client, held, bs->enemy );
             }
         }
     }

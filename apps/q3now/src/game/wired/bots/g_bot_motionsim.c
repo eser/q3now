@@ -739,6 +739,23 @@ static void MS_Candidates( bot_state_t *bs, const bot_input_t *biRaw, int time, 
 		         entNum, entNum >= 0 && g_entities[entNum].classname ? g_entities[entNum].classname : "-", entMoving );
 	}
 	Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim), "cl=%d t=%d cand findpaths=%d\n", bs->client, time, navFindPaths - fp0 );
+	/* Measurement: the non-client bodies near the bot and their trajectory, so a
+	   rollout's entity model can be checked against where they actually went. */
+	{
+		int n;
+		for ( n = MAX_CLIENTS; n < level.num_entities; n++ ) {
+			const gentity_t *e = &g_entities[n];
+			if ( !e->inuse || e->client || !( e->r.contents & CONTENTS_BODY ) ) continue;
+			if ( Distance( e->r.currentOrigin, cl->ps.origin ) > 300.0f ) continue;
+			Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
+			         "cl=%d t=%d cand body n=%d hp=%d fol=%d tr=%d base=(%.1f %.1f %.1f) delta=(%.1f %.1f %.1f) trTime=%d cur=(%.1f %.1f %.1f) box=(%.0f %.0f %.0f)-(%.0f %.0f %.0f)\n",
+			         bs->client, time, n, e->health, e->navFollower ? 1 : 0, e->s.pos.trType,
+			         e->s.pos.trBase[0], e->s.pos.trBase[1], e->s.pos.trBase[2],
+			         e->s.pos.trDelta[0], e->s.pos.trDelta[1], e->s.pos.trDelta[2], e->s.pos.trTime,
+			         e->r.currentOrigin[0], e->r.currentOrigin[1], e->r.currentOrigin[2],
+			         e->r.mins[0], e->r.mins[1], e->r.mins[2], e->r.maxs[0], e->r.maxs[1], e->r.maxs[2] );
+		}
+	}
 
 	/* Rule R2: the real input's rollout must be valid; the best valid candidate
 	   (the jump program c5 stays shadow-only) must reach a route ETA at least
@@ -959,8 +976,8 @@ static void MS_SjRoll( bot_state_t *bs, const bot_input_t *biRaw, int time, int 
 			if ( o->stop ) {
 				o->stopF = f;
 				if ( trace ) Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
-					"cl=%d t=%d sjtr start=%d f=%d st=%d stop=%d pidx=%d\n",
-					bs->client, time, time, f, time + f * elapsed, o->stop, pidx );
+					"cl=%d t=%d sjtr%s start=%d f=%d st=%d stop=%d pidx=%d\n",
+					bs->client, time, trace == 2 ? "W" : "", time, f, time + f * elapsed, o->stop, pidx );
 				break;
 			}
 			speed = 400.0f;
@@ -1010,9 +1027,9 @@ static void MS_SjRoll( bot_state_t *bs, const bot_input_t *biRaw, int time, int 
 			/* Per-think trace of arm L, to align with the real think's INAUDIT row
 			   at st: the inputs the controller saw and what it decided. */
 			if ( trace ) Com_Log( SEV_DEBUG, LOG_CH(ch_botnav_sim),
-				"cl=%d t=%d sjtr start=%d f=%d st=%d org=(%.1f %.1f %.1f) vel=(%.0f %.0f %.0f) g=%d dir=(%.2f %.2f) "
+				"cl=%d t=%d sjtr%s start=%d f=%d st=%d org=(%.1f %.1f %.1f) vel=(%.0f %.0f %.0f) g=%d dir=(%.2f %.2f) "
 				"pidx=%d toLink=%.1f view=%.1f ideal=%.1f side=%d kind=%d flags=%x\n",
-				bs->client, time, time, f, time + f * elapsed, ps.origin[0], ps.origin[1], ps.origin[2],
+				bs->client, time, trace == 2 ? "W" : "", time, f, time + f * elapsed, ps.origin[0], ps.origin[1], ps.origin[2],
 				ps.velocity[0], ps.velocity[1], ps.velocity[2], ps.groundEntityNum, dir[0], dir[1],
 				pidx, BotNav_RollDistToNextLink( ps.origin ), ps.viewangles[YAW],
 				ms_bsScratch.ideal_viewangles[YAW], ms_bsScratch.strafejump_side, tk, flags );
@@ -1220,9 +1237,10 @@ static void MS_SjArms( bot_state_t *bs, const bot_input_t *biRaw, int time, int 
 
 	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_REAL, 1, 0, 1, pp, &ms_sjOut[0] );
 	MS_SjArmLog( bs, time, "L", kind, ctlSame, &ms_sjOut[0] );
-	/* W's prediction is kept only where W is applied (checked where it runs). */
+	/* W's prediction is kept only where W is applied (checked where it runs).
+	   Trace 2: per-think sjtrW rows of arm W (measurement only). */
 	pw = MS_SjPredAlloc( bs, time, elapsed, goal, 'W' );
-	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_NOJUMP, 0, 0, 0, pw, &ms_sjOut[1] );
+	MS_SjRoll( bs, biRaw, time, elapsed, last, goal, steer0, MS_SJF0_NOJUMP, 0, 0, 2, pw, &ms_sjOut[1] );
 	MS_SjArmLog( bs, time, "W", kind, ctlSame, &ms_sjOut[1] );
 	/* Hold arm H: no jump now, the controller back from frame 10 (ctl 11).  It
 	   shows whether walking for one short window suffices, or whether the
