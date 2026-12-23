@@ -227,7 +227,7 @@ jobs:
 
     - uses: actions/setup-go@v7
       with:
-        go-version: '1.26.1'
+        go-version: '1.26.12'
         cache-dependency-path: |
           distros/q3now/launcher/go.sum
           tools/quic-probe/go.sum
@@ -323,7 +323,7 @@ jobs:
 
     - uses: actions/setup-go@v7
       with:
-        go-version: '1.26.1'
+        go-version: '1.26.12'
         cache-dependency-path: |
           distros/q3now/launcher/go.sum
           tools/quic-probe/go.sum
@@ -395,7 +395,7 @@ jobs:
 
     - uses: actions/setup-go@v7
       with:
-        go-version: '1.26.1'
+        go-version: '1.26.12'
         # cache: false — GOCACHE stores cgo link flags computed under the old
         # MINGW64 prefix; the go.sum-derived key never changes, so the stale
         # -L/mingw64/lib kept resurrecting after the CLANG64 switch.

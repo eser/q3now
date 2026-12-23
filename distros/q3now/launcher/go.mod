@@ -1,6 +1,6 @@
 module github.com/eser/q3now/distros/q3now/launcher
 
-go 1.26.1
+go 1.26.12
 
 require (
 	github.com/spf13/cobra v1.10.2
