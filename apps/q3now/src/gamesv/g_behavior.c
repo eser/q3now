@@ -32,6 +32,18 @@ LOG_DECLARE_CHANNEL( ch_botai, "botlib.ai" );   /* shared bot-nav telemetry stre
  * each map. */
 static behaviorState_t behaviorPool[MAX_MONSTERS];
 static gentity_t      *behaviorOwners[MAX_MONSTERS];
+#if FEAT_RECAST_NAVMESH
+// Transient path validation, rebuilt on load. The FSM and goal remain
+// authoritative in the campaign save.
+typedef struct {
+	int health, spentHealth, deadline, nextCheck, plans, holdUntil, lastProgress;
+	float remaining;
+} wired_retreat_t;
+static wired_retreat_t retreats[MAX_MONSTERS];
+static wired_retreat_t *wired_retreat_for( gentity_t *ent ) {
+	return &retreats[ent->behaviorState - behaviorPool];
+}
+#endif
 
 #define Q1_AI_TICK_MS 100
 #include "g_q1_walk.inc"
@@ -74,6 +86,10 @@ qboolean Behavior_BindCharacter( gentity_t *ent, const char *name )
 		return qfalse;
 	}
 	monsterCharacters[number] = handle;
+#if FEAT_RECAST_NAVMESH
+	char value[32];
+	wired_retreat_for( ent )->health = Q1_WalkField( name, "stats.health", value ) ? atoi( value ) : 0;
+#endif
 	Q1_LoadWalk( ent, name );
 	Q1_LoadAttacks( ent, name );
 	bs->luaDecide = ( bound == 2 );
@@ -110,6 +126,9 @@ struct behaviorState_s *Behavior_AcquireState( gentity_t *ent )
 	for ( i = 0; i < MAX_MONSTERS; i++ ) {
 		if ( !behaviorOwners[i] ) {
 			behaviorOwners[i] = ent;
+#if FEAT_RECAST_NAVMESH
+			retreats[i] = (wired_retreat_t){0};
+#endif
 			memset( &behaviorPool[i], 0, sizeof( behaviorPool[i] ) );
 			behaviorPool[i].active = qtrue;
 			ent->behaviorState = &behaviorPool[i];
@@ -417,6 +436,10 @@ void wired_hear_event( wce_event_type_t type, int clientNum, const vec3_t origin
 void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t dir )
 {
 	if ( !wired_can_investigate( ent, attacker ) ) return;
+#if FEAT_RECAST_NAVMESH
+	// Being hit breaks the uninterrupted second needed for recovery.
+	wired_retreat_for( ent )->holdUntil = 0;
+#endif
 	behaviorState_t *bs = ent->behaviorState;
 	// Keep an ongoing fight intact. A hit during a stale pursuit can
 	// redirect the search even before the last sighting expires.
@@ -652,20 +675,10 @@ static qboolean Behavior_DriveToGoal( gentity_t *ent, const vec3_t goal )
 	return wired_action_run( action, &moveOps, ent, WIRED_ACTION_MOVE, 0 ) == ACTION_RUNNING;
 }
 
-// C and Lua share the same goal selection on state entry. Movement still
-// belongs to the action executor. Never send it a rejected ground goal.
+// Legacy steering outside ground navigation.
 static void wired_retreat_goal( gentity_t *ent, const vec3_t threat, int state )
 {
 	Behavior_StopNav( ent );
-#if FEAT_RECAST_NAVMESH
-	if ( ent->navMovement == NAVMOVE_GROUND && trap_Nav_IsReady() ) {
-		wired_tactical_result_t ranked;
-		wired_tactic_t tactic = state == BSTATE_FLEE ? WI_ESCAPE : WI_HIDE;
-		if ( wired_rank_points( ent, threat, tactic, NULL, 0, &ranked ) )
-			Behavior_DriveToGoal( ent, ranked.points[0].origin );
-		return;
-	}
-#endif
 	// Retain steering for flying/swimming actors and worlds without a mesh.
 	vec3_t goal, dir;
 	VectorSubtract( ent->r.currentOrigin, threat, dir );
@@ -708,11 +721,16 @@ static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newSta
 		(int)( ent - g_entities ),
 		Behavior_StateName( bs->state ), Behavior_StateName( newState ), why );
 
+#if FEAT_RECAST_NAVMESH
+	if ( newState != BSTATE_TAKECOVER && newState != BSTATE_FLEE )
+		wired_retreat_for( ent )->deadline = 0;
+#endif
 	bs->state        = newState;
 	bs->stateEntered = level.time;
 }
 
 #include "g_q1_attack.inc"
+#include "g_retreat.inc"
 
 /*
 =================
@@ -791,6 +809,12 @@ static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *e
 {
 	vec3_t goal;
 	qboolean entering = ( newState != bs->state );
+#if FEAT_RECAST_NAVMESH
+	if ( enemy && (newState == BSTATE_TAKECOVER || newState == BSTATE_FLEE) && wired_ground_nav( ent ) ) {
+		wired_run_retreat( ent, newState );
+		return;
+	}
+#endif
 
 	if ( entering ) {
 		Behavior_Transition( ent, bs, newState, "lua" );
@@ -987,6 +1011,12 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 		return;
 	}
 
+#if FEAT_RECAST_NAVMESH
+	if ( wired_needs_retreat( ent ) ) {
+		wired_run_retreat( ent, BSTATE_TAKECOVER );
+		return;
+	}
+#endif
 	// Pursue the last observation. A hidden target cannot steer the route.
 	if ( ( ent->flags & FL_Q1MONSTER ) && ent->navMovement == NAVMOVE_GROUND ) {
 		Behavior_Transition( ent, bs, canSee ? BSTATE_BATTLE : BSTATE_HUNT,
@@ -1035,7 +1065,11 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 
 	/* Rule 1 — low health outranks everything: take cover. */
 	// The generic cover threshold exceeds a healthy dog’s entire HP pool.
-	if ( !( ent->flags & FL_Q1MONSTER ) && ent->health <= BEHAVIOR_LOWHEALTH && bs->state != BSTATE_TAKECOVER ) {
+	if ( !( ent->flags & FL_Q1MONSTER ) && ent->health <= BEHAVIOR_LOWHEALTH &&
+#if FEAT_RECAST_NAVMESH
+	     !wired_ground_nav( ent ) &&
+#endif
+	     bs->state != BSTATE_TAKECOVER ) {
 		Behavior_Transition( ent, bs, BSTATE_TAKECOVER, "low health" );
 		wired_retreat_goal( ent, bs->observation.origin, BSTATE_TAKECOVER );
 		return;
@@ -1234,7 +1268,7 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 		break;
 	case BSTATE_TAKECOVER:
 	case BSTATE_FLEE:
-		code = MANIM_RUN;
+		code = ent->navFollower ? MANIM_RUN : MANIM_STAND;
 		break;
 	case BSTATE_BATTLE:
 		/* Closing on the enemy (out of melee, nav-driven) plays locomotion, not the
@@ -1337,7 +1371,14 @@ void G_RunBehavior( gentity_t *ent )
 			} else {
 				bs->nextThink = level.time + Behavior_ThinkInterval( bs );
 			}
-			if ( walker && Q1_AttackFrame( ent, Behavior_EnemyEnt( bs ) ) ) {
+			// Finish committed attack frames (including a leap landing), but
+			// never let a fresh attack preempt an injury response.
+			qboolean allowAttack = walker;
+#if FEAT_RECAST_NAVMESH
+			if ( walker && (!bs->action.kind || bs->action.kind == WIRED_ACTION_MOVE) &&
+			     wired_needs_retreat( ent ) ) allowAttack = qfalse;
+#endif
+			if ( allowAttack && Q1_AttackFrame( ent, Behavior_EnemyEnt( bs ) ) ) {
 				G_RunThink( ent );
 				return;
 			}

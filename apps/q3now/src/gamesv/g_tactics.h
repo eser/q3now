@@ -6,7 +6,7 @@
 #define WI_TACTICAL_POINTS 12
 #define WI_TACTICAL_TRACES 192
 
-typedef enum { WI_HIDE, WI_ESCAPE, WI_AMBUSH } wired_tactic_t;
+typedef enum { WI_HIDE, WI_ESCAPE, WI_AMBUSH, WI_RETREAT } wired_tactic_t;
 typedef enum {
 	WI_REACHABLE, WI_NO_FLOOR, WI_NO_ROOM, WI_NO_MESH, WI_NO_ROUTE, WI_WRONG_FLOOR,
 	WI_CLOSED, WI_TOO_LONG, WI_EXPOSED, WI_NO_GAIN, WI_NO_SHOT
@@ -17,7 +17,7 @@ typedef struct {
 	wired_rejection_t reason;
 	int flags, score;
 	float cost, gain, exposure, angle; // route units, separation gained, visible fraction, flank degrees
-	qboolean visible;
+	qboolean visible, escape;
 } wired_tactical_point_t;
 
 typedef struct {

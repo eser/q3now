@@ -115,6 +115,10 @@ static wired_rejection_t wired_evaluate_point( gentity_t *actor, const vec3_t th
 		     wired_open_ray( actor, shoulder, target, result ) ) lanes++;
 	}
 	p->exposure = (exposed + lanes) * 0.25f;
+	// Keep fallback routes in the same bounded pass. A covered point
+	// always sorts ahead of an exposed escape, regardless of path cost.
+	if ( tactic == WI_RETREAT ) tactic = exposed ? WI_ESCAPE : WI_HIDE;
+	p->escape = tactic == WI_ESCAPE;
 	if ( tactic != WI_ESCAPE && exposed ) return WI_EXPOSED;
 	if ( tactic == WI_ESCAPE && p->gain <= 0 ) return WI_NO_GAIN;
 	if ( tactic == WI_AMBUSH && !lanes ) return WI_NO_SHOT;
@@ -130,6 +134,7 @@ static wired_rejection_t wired_evaluate_point( gentity_t *actor, const vec3_t th
 
 static qboolean wired_precedes( const wired_tactical_point_t *a, const wired_tactical_point_t *b ) {
 	if ( a->reason != b->reason ) return a->reason < b->reason;
+	if ( a->escape != b->escape ) return !a->escape;
 	if ( a->score != b->score ) return a->score > b->score;
 	for ( int i = 0; i < 3; ++i )
 		if ( a->origin[i] != b->origin[i] ) return a->origin[i] < b->origin[i];
