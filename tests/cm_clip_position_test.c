@@ -275,12 +275,40 @@ void CM_GetBrushData(int i, int *contents, int *shader, const char **name,
 	VectorCopy(b->bounds[1],hi);
 }
 
+static void TestInlineShots( void ) {
+	cmodel_t loaded[2], solid[2];
+	vec3_t start = { -128, 0, 0 }, end = { 128, 0, 0 }, moved = { 0, 256, 0 };
+	trace_t tr;
+	const int shot = CONTENTS_SOLID | CONTENTS_BODY | CONTENTS_CORPSE;
+	BuildWorld( 1, 3 );
+	loaded[0] = loaded[1] = solid[1] = s_worldModel;
+	cm.numSubModels = 2;
+	cm.cmodels = loaded;
+	s_leafs[0].numLeafBrushes = s_leafs[1].numLeafBrushes = 0;
+	cbrush_t door = s_brush;
+	door.contents = CONTENTS_SOLID;
+	cm.world.brushes = &door;
+	CM_CurrentWorld()->canonical.hull0Models = solid;
+
+	CM_BoxTrace( &tr, start, end, NULL, NULL, 1, shot, qfalse );
+	Check( tr.fraction < 1 && tr.contents == CONTENTS_SOLID, "shot hits closed inline door" );
+	CM_BoxTrace( &tr, start, end, s_mins, s_maxs, 1, CONTENTS_SOLID | CONTENTS_PLAYERCLIP, qfalse );
+	Check( tr.fraction < 1 && (tr.contents & CONTENTS_PLAYERCLIP), "movement still uses hull 1" );
+	CM_TransformedBoxTrace( &tr, start, end, NULL, NULL, 1, shot, moved, vec3_origin, qfalse );
+	Check( tr.fraction == 1, "shot clears moved door" );
+	CM_BoxTrace( &tr, start, end, NULL, NULL, 0, shot, qfalse );
+	Check( tr.fraction == 1, "door is absent from stationary world" );
+	CM_CurrentWorld()->canonical.hull0Models = NULL;
+	BuildWorld( 0, 4 );
+}
+
 extern int wired_test_acoustic_world(void);
 int main( void ) {
 	/* the Q1 clip brush: padded bounds, real faces in sides 0..5 */
 	RunWorld( "q1-clip", 1 );
 	/* 5: Q3 guard: the same brush with exact bounds and the flag clear answers identically */
 	RunWorld( "q3", 0 );
+	TestInlineShots();
 	Check(wired_test_acoustic_world(), "moving acoustic door with a private CM world");
 
 	fflush( stdout );

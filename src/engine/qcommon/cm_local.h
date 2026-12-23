@@ -223,7 +223,7 @@ typedef struct {
 	// World-trace geometry source (model 0). On a Q3 map this aliases the loaded
 	// cm.* arrays. On a Q1 map, adopt-at-load installs the canonical(+clip) arrays
 	// here once at load — the world trace reads THESE, never the loaded cm.* hull-1
-	// arrays (which stay as the SUBMODEL source: doors/plats keep their original
+	// arrays (which stay as the inline movement source: doors/plats keep their original
 	// base-relative leafbrush offsets and raw side/plane pointers). Set once at
 	// load; never mutated per-trace (the old per-trace Canon_SwapIn/Out is retired).
 	struct {
@@ -237,8 +237,8 @@ typedef struct {
 } clipMap_t;
 
 // Per-trace geometry view + thread-local visit-marker context. The world trace
-// (model 0) points its arrays at cm.world; a submodel trace points them at the
-// loaded cm.* arrays. Visit-markers live in a thread-local epoch + per-thread
+// (model 0) and Q1 inline hull 0 use cm.world. Other models use loaded cm.*
+// arrays. Visit-markers live in a thread-local epoch + per-thread
 // marker arrays (NOT on the shared cbrush_t/cPatch_t), so concurrent traces from
 // different threads never write shared state — the trace path is thread-legal with
 // zero locks in the per-brush loop and an epoch-bump (not an array clear) reset.
@@ -259,8 +259,8 @@ typedef struct cmTraceCtx_s {
 #define	SURFACE_CLIP_EPSILON	(0.125)
 
 // Canonical collision model — the live Q1 world representation. Built at load and
-// swapped into cm.* by the live tracer (cmTracer_q1canon) for the duration of each
-// world query. All arrays Z_Malloc'd and released by CMQ1_FreeCanonicalModel
+// installed in cm.world for world and inline hull-0 queries.
+// All arrays Z_Malloc'd and released by CMQ1_FreeCanonicalModel
 // (called from CMQ1_FreeData).
 typedef struct {
 	qboolean   valid;
@@ -282,6 +282,11 @@ typedef struct {
 
 	int        numLeafBrushes;
 	int       *leafbrushes;
+
+	// The world owns the prefix. Each inline hull-0 model addresses only
+	// its own contiguous range in the remaining canonical brush pool.
+	int        numWorldBrushes;
+	cmodel_t  *hull0Models;
 
 	// stats (per map, reported by the build)
 	int        statSolidBrushes;
@@ -390,7 +395,7 @@ typedef struct {
 	qboolean	testLateralCollision;
 
 	// Geometry source for THIS trace (resolved once at entry): world traces read
-	// cm.world (canonical on Q1); submodel traces read the loaded cm.* arrays. The
+	// cm.world (canonical on Q1); inline hull 0 also uses cm.world. The
 	// hot loops read tw->leafbrushes/tw->brushes/... — same cost as the old global
 	// read, thread-safe because it never mutates a global.
 	cLeaf_t      *leafs;

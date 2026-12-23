@@ -4,6 +4,7 @@
 # Run from the repository root on macOS arm64 with Release, q3now and png2raw built.
 # Set RENDERER=metal or RENDERER=opengl to run the same checks on those native adapters.
 # Pass --lighting for an E1M1 camera sweep with switch activation and explosive damage.
+# Pass --doors to shoot both E1M1 split doors and the secret above the lift.
 # Both maps call a BSP-local texture plat_top1. CA_ACTIVE alone also passes
 # when the stale texture key rejects the second catalog and leaves a black frame.
 set -euo pipefail
@@ -29,8 +30,11 @@ if [[ $(uname -s) == Darwin ]]; then
     ln -s "$pack" "$install/Contents/MacOS"
 fi
 ln -s "$content/pax01.sw3z" "$content/materials" "$pack"/apps/q3now/*.sw3z "$home/base/"
-lighting=0
-if [[ ${1:-} == --lighting ]]; then lighting=1; set -- e1m1; fi
+mode=transition
+cheats=0
+case "${1:-}" in
+    --doors|--lighting) mode=${1#--}; cheats=1; set -- e1m1 ;;
+esac
 if (( $# == 0 )); then set -- e1m7 e1m1 e1m7; fi
 {
     echo 'wait 15'
@@ -40,7 +44,7 @@ if (( $# == 0 )); then set -- e1m7 e1m1 e1m7; fi
         printf 'map %s\nwaitForMap\nwait 40\nscreenshot world%d png silent\nwait 10\n' "$map" "$i"
         i=$((i+1))
     done
-    if (( lighting )); then
+    if [[ $mode == lighting ]]; then
         # Settle the spawn and camera before sampling. Keep the weapon
         # and the first muzzle flash outside the lighting measurements.
         echo 'cg_drawGun 0; team free; waitms 700; noclip; waitms 300'
@@ -64,6 +68,23 @@ if (( $# == 0 )); then set -- e1m7 e1m1 e1m7; fi
         done
         echo 'setviewpos 0 576 28 180 0; wait 16; noclip; +forward; waitms 450; -forward'
         echo 'noclip; setviewpos 24 576 21 180 0; waitms 650; screenshot pressed png silent; wait 10'
+    elif [[ $mode == doors ]]; then
+        # Fire from beyond the proximity triggers, then shoot the secret from the lift.
+        echo 'cg_drawGun 0; team free; waitms 700; noclip; waitms 300; cg_debugEvents 1; entitylist'
+        for door in entrance outer panel; do
+            case "$door" in
+                entrance) echo 'setviewpos 480 576 28 180 0' ;;
+                outer) echo 'setviewpos 128 1550 -180 90 0' ;;
+                panel)
+                    echo 'setviewpos 548 2016 -164 180 -31; wait 30; noclip; waitms 500'
+                    echo '+attack; waitms 135; -attack; waitms 1000; noclip; setviewpos 544 2138 -100 90 0' ;;
+            esac
+            echo "wait 40; noclip; waitms 400; screenshot ${door}closed png silent; wait 6"
+            echo "echo fire-$door"
+            echo '+attack; waitms 220; -attack; waitms 620'
+            if [[ $door == panel ]]; then echo 'waitms 2900'; fi
+            echo "screenshot ${door}open png silent; wait 10; noclip"
+        done
     fi
     echo quit
 } >"$home/base/transition.cfg"
@@ -71,7 +92,7 @@ WIRED_TEST_HIDDEN=1 SDL_MAC_BACKGROUND_APP=1 python3 tests/run-with-timeout.py \
     --timeout "$((30 + 30 * $#))" --kill-after 5 --cwd "$pack" --stdout "$root/log" -- "$engine" \
     +set fs_homepath "$home" +set fs_installpath "$install" +set cl_startApp q3now \
     +set com_automated 1 +set com_noHardReboot 1 +set com_maxfpsUnfocused 0 \
-    +set sv_cheats "$lighting" +set vm_game 1 +set vm_cgame 1 +set sv_pure 0 +set g_autoBots 0 +set g_minPlayers 0 \
+    +set sv_cheats "$cheats" +set vm_game 1 +set vm_cgame 1 +set sv_pure 0 +set g_autoBots 0 +set g_minPlayers 0 \
     +set s_initsound 0 +set s_volume 0 +set net_ip 127.0.0.1 +set net_port 0 \
     +set cl_renderer "$renderer" +set r_fullscreen 0 +set r_mode -1 +set r_customwidth 1280 +set r_customheight 720 \
     +set log_file_severity DEBUG +exec transition.cfg
@@ -83,7 +104,7 @@ fi
 if grep -E 'RAL frontend submission rejected|catalog material=|material catalog rejected|material resource rejected' "$root/log"; then
     exit 1
 fi
-python3 - "$root" "$lighting" "$@" <<'PY'
+python3 - "$root" "$mode" "$@" <<'PY'
 import pathlib, re, subprocess, sys
 root = pathlib.Path(sys.argv[1])
 loaded = re.findall(r"FIRST GAMEPLAY FRAME mapname=maps/(\w+)\.bsp", (root / "log").read_text(errors="replace"))
@@ -97,11 +118,30 @@ for i, name in enumerate(loaded):
     if sum(value > 8 for value in center) < len(center) // 20:
         sys.exit(f"Blank world in {shot}")
     print(f"PASS {i} {name}")
-if int(sys.argv[2]):
+if sys.argv[2] != "transition":
     def sample(tag):
         shot = root / f"home/base/screenshots/{tag}.png"
         data = subprocess.check_output(["tools/png2raw/png2raw", "--size", "320x180", shot])
         return [data[i:i+3] for i in range(0, len(data), 3)]
+
+    if sys.argv[2] == "doors":
+        log = (root / "log").read_text(errors="replace")
+        doors = re.findall(r"(\d+):ET_MOVER +q1_func_door health=0\s*$", log, re.M)
+        panels = re.findall(r"(\d+):ET_MOVER +q1_func_door_secret health=10000", log)
+        if len(doors) != 4 or len(panels) < 2:
+            sys.exit("Unexpected E1M1 split door or secret panel list")
+        for name, entity in zip(("entrance", "outer", "panel"), (doors[0], doors[2], panels[1])):
+            sounds = list(re.finditer(rf"ent:\s*{entity}\s+event:.*EV_GENERAL_SOUND", log))
+            fire = log.find(f"fire-{name}")
+            if len(sounds) < 2 or fire < 0 or "EV_FIRE_WEAPON_PRI" not in log[fire:sounds[0].start()]:
+                sys.exit(f"{name} did not start and finish travel after firing")
+            before, after = sample(name+"closed"), sample(name+"open")
+            changed = sum(max(abs(a-b) for a,b in zip(before[i], after[i])) > 20
+                          for y in range(65,115) for i in range(y*320+140,y*320+180))
+            if changed < 400:
+                sys.exit(f"{name} remained closed ({changed} changed pixels)")
+            print(f"PASS {name} opened ({changed} changed pixels)")
+        sys.exit(0)
 
     def red_mean(tag, x, y, width, height):
         pixels = sample(tag)

@@ -1137,6 +1137,31 @@ void CMQ1_BuildCanonicalModel( void ) {
 				"CMQ1_BuildCanonicalModel: clip-walk depth overflow on %d regions (dropped)\n", cw.overflow );
 	}
 
+	// The loaded inline brushes are hull 1 (PLAYERCLIP). Build hull 0
+	// separately for projectiles, including the actual angled door seams.
+	// These brushes move with their entity and must never enter world leaves.
+	cmCanon.numWorldBrushes = b.numBrushes;
+	if ( cm.q1.hull0Roots && cm.q1.numSubmodelRoots == cm.numSubModels ) {
+		cmCanon.hull0Models = Z_Malloc( cm.numSubModels * sizeof( cmodel_t ) );
+		for ( int model = 1; model < cm.numSubModels; ++model ) {
+			cmodel_t *out = &cmCanon.hull0Models[model];
+			const int first = b.numBrushes;
+			const int root = cm.q1.hull0Roots[model];
+			memset( out, 0, sizeof( *out ) );
+			if ( root <= 0 || root >= cm.numNodes ) continue;
+			VectorCopy( cm.cmodels[model].mins, out->mins );
+			VectorCopy( cm.cmodels[model].maxs, out->maxs );
+			VectorCopy( out->mins, w.worldMins );
+			VectorCopy( out->maxs, w.worldMaxs );
+			Canon_WalkNode( &w, root );
+			out->leaf.firstLeafBrush = b.numLeafBrushes;
+			out->leaf.numLeafBrushes = b.numBrushes - first;
+			Canon_GrowLeafBrushes( &b, out->leaf.numLeafBrushes );
+			for ( int i = first; i < b.numBrushes; ++i )
+				b.leafbrushes[b.numLeafBrushes++] = i;
+		}
+	}
+
 	// --- finalize: rebase side plane indices to real cplane_t* -------------
 	// The build stored plane INDICES in side->plane; convert to pointers into
 	// the final plane array, and set each brush's sides pointer + resolve the
@@ -1167,7 +1192,7 @@ void CMQ1_BuildCanonicalModel( void ) {
 		memset( lb.count, 0, numLeafs * sizeof(int) );
 		memset( lb.cap,   0, numLeafs * sizeof(int) );
 
-		for ( int bi = 0; bi < b.numBrushes; bi++ )
+		for ( int bi = 0; bi < cmCanon.numWorldBrushes; bi++ )
 			Canon_InsertBrushIntoTree( &lb, bi, b.brushes[bi].bounds[0], b.brushes[bi].bounds[1], 0 );
 
 		// Flatten buckets into a single leafbrushes[] array + set leaf ranges.
@@ -1212,7 +1237,7 @@ void CMQ1_BuildCanonicalModel( void ) {
 	// --- ADOPT-AT-LOAD: install the canonical arrays as the live WORLD-trace view.
 	// The world trace + PVS/area now read cm.world (these canonical arrays) directly,
 	// with no per-trace swap. The loaded cm.* arrays stay intact and untouched as the
-	// SUBMODEL view (doors/plats keep their base-relative leafbrush offsets and raw
+	// hull-1 view (doors/plats keep their base-relative leafbrush offsets and raw
 	// side/plane pointers valid). The canonical set is internally self-consistent
 	// (nodes->leafs->leafbrushes->brushes->brushsides->planes all canonical), so the
 	// world walk is closed over these arrays.
@@ -1240,7 +1265,7 @@ void CMQ1_BuildCanonicalModel( void ) {
 		cmCanon.statClipRedundant, cmCanon.statClipBrushes );
 
 	// --- Canonical model live: all Q1 collision runs on the generic brush engine
-	// over the canonical(+clip) model; submodels/special handles stay on the generic
+	// over the canonical(+clip) model; hull-1 traces and special handles stay on the generic
 	// engine over the live cm arrays. This is the only Q1 collision path. The Q1
 	// format already registered cmTracer_q1canon as its tracer at load; re-affirm it
 	// here (idempotent) so the dispatch pointer is unambiguously the canonical one
@@ -1251,6 +1276,7 @@ void CMQ1_BuildCanonicalModel( void ) {
 }
 
 void CMQ1_FreeCanonicalModel( void ) {
+	if ( cmCanon.hull0Models ) Z_Free( cmCanon.hull0Models );
 	if ( cmCanon.planes )      Z_Free( cmCanon.planes );
 	if ( cmCanon.brushsides )  Z_Free( cmCanon.brushsides );
 	if ( cmCanon.brushes )     Z_Free( cmCanon.brushes );
@@ -1586,7 +1612,7 @@ qboolean CM_BuildNavGeometry( float **outVerts, int *outNumVerts,
 	int numBrushes = 0;
 
 	if ( cmCanon.valid ) {           // Q1: canonical model (solids + liquids + clip)
-		brushes = cmCanon.brushes; numBrushes = cmCanon.numBrushes;
+		brushes = cmCanon.brushes; numBrushes = cmCanon.numWorldBrushes;
 	} else {                          // Q3 (or Q1 build failed): native brushes ARE canonical
 		brushes = cm.brushes; numBrushes = cm.numBrushes;
 	}
@@ -1670,7 +1696,7 @@ void CM_FreeNavGeometry( float *verts, int *tris, unsigned char *areas ) {
 //
 //  The ONLY Q1 collision path. Since adopt-at-load installed the canonical(+clip)
 //  arrays as cm.world, the generic engine (cm_trace.c / cm_test.c) traces the
-//  canonical world for model 0 and the loaded submodel arrays for model N — the
+//  canonical world and inline hull 0, or loaded inline hull 1 — the
 //  world/submodel view split lives in CM_Trace itself now. So this tracer is a
 //  plain pass-through to the generic engine: identical to the Q3 tracer, no
 //  per-trace field swap. (The former Canon_SwapIn/Out and the TraceStock/

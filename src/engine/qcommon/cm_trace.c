@@ -27,7 +27,7 @@ static cmTraceCtx_t *CM_ThreadTraceCtx( void ) {
 	cmTraceCtx_t *ctx = &tls_traceCtx;
 	// Size to the LARGER of the loaded (submodel) and world (canonical on Q1) brush
 	// counts: a world trace indexes by canonical brush number (up to
-	// cm.world.numBrushes, which on Q1 exceeds cm.numBrushes); a submodel trace by
+	// cm.world.numBrushes, which on Q1 exceeds cm.numBrushes); a hull-1 trace by
 	// loaded brush number. One marker array serves both views.
 	int maxBrush  = ( cm.world.numBrushes > cm.numBrushes ) ? cm.world.numBrushes : cm.numBrushes;
 	int needBrush = maxBrush + 1;          // +1: brush index range is [0..count)
@@ -62,7 +62,7 @@ static cmTraceCtx_t *CM_ThreadTraceCtx( void ) {
 }
 
 // Point a traceWork_t's geometry source at the WORLD arrays (cm.world — canonical
-// on Q1, the loaded arrays on Q3). Used for model-0 traces.
+// on Q1, the loaded arrays on Q3). Used for model 0 and Q1 inline hull 0.
 static void CM_TraceViewWorld( traceWork_t *tw ) {
 	tw->nodes        = cm.world.nodes;
 	tw->leafs        = cm.world.leafs;
@@ -73,7 +73,7 @@ static void CM_TraceViewWorld( traceWork_t *tw ) {
 }
 
 // Point a traceWork_t's geometry source at the LOADED cm.* arrays. Used for
-// submodel traces (doors/plats), whose leaf offsets and side/plane pointers were
+// Q3 submodels and Q1 hull 1, whose leaf offsets and side/plane pointers were
 // baked against these arrays at load and must not be repointed.
 static void CM_TraceViewLoaded( traceWork_t *tw ) {
 	tw->nodes        = cm.nodes;
@@ -1267,10 +1267,19 @@ void CM_Trace( trace_t *results, const vec3_t start, const vec3_t end, const vec
 
 	// Thread-local visit-marker context (replaces cm.checkcount++ / ->checkcount).
 	tw.ctx = CM_ThreadTraceCtx();
-	// Geometry source: model 0 = world (cm.world, canonical on Q1); any submodel =
-	// the loaded cm.* arrays its leaf offsets were baked against.
-	if ( model == 0 ) CM_TraceViewWorld( &tw );
-	else              CM_TraceViewLoaded( &tw );
+	// Inline Q1 hull 1 contains only PLAYERCLIP. For solid traces that
+	// exclude it (notably shots), use the model-local hull 0 leaf and the
+	// canonical pool its indices address. Keep movement and box handles intact.
+	if ( model == 0 ) {
+		CM_TraceViewWorld( &tw );
+	} else if ( model > 0 && model < cm.numSubModels &&
+	            ( brushmask & CONTENTS_SOLID ) && !( brushmask & CONTENTS_PLAYERCLIP ) &&
+	            CM_CurrentWorld()->canonical.hull0Models ) {
+		cmod = &CM_CurrentWorld()->canonical.hull0Models[model];
+		CM_TraceViewWorld( &tw );
+	} else {
+		CM_TraceViewLoaded( &tw );
+	}
 
 	if (!cm.numNodes) {
 		*results = tw.trace;
