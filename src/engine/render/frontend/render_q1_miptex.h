@@ -30,6 +30,9 @@ qboolean RenderQ1Miptex_IsReference( const char *name );
 qboolean RenderQ1Miptex_Find( const byte *bsp, size_t bspLength, const char *member,
 	const byte **outPixels, uint32_t *outWidth, uint32_t *outHeight );
 
+/* Validate the same top mip against an already loaded map, without reopening the BSP. */
+qboolean RenderQ1Miptex_HasPixels( const mapFile_t *map, const char *member );
+
 /* Expands indexed pixels to RGBA8. Fullbright indices keep their palette colour (the base layer must stand on its own); a `{` texture
  * (alpha cut-out) makes index 255 transparent. */
 void RenderQ1Miptex_ExpandRgba8( const char *member, const byte *indexed, uint32_t pixelCount, byte *outRgba );

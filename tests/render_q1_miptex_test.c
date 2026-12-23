@@ -69,6 +69,12 @@ int main( void ) {
 	CHECK( RenderQ1Miptex_MaterialImage( &map, "CARCH03", image ) && !strcmp( image, "maps/e1m5.bsp#carch03" ) );
 	CHECK( !RenderQ1Miptex_MaterialImage( &map, "textures/base_wall/concrete", image ) );
 
+	CHECK( RenderQ1Miptex_HasPixels( &map, "CARCH03" ) );
+	CHECK( !RenderQ1Miptex_HasPixels( &map, "missing" ) );
+	map.embeddedTexturesLength = (int)lumpLength - 1;
+	CHECK( RenderQ1Miptex_MaterialImage( &map, "{grate", image ) );
+	CHECK( !RenderQ1Miptex_HasPixels( &map, "{grate" ) );
+
 	if ( s_failures ) return 1;
 	printf( "render q1 miptex contract: PASS\n" );
 	return 0;

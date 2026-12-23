@@ -25,6 +25,7 @@ qboolean Asset_IsAvailable(const needed_asset_t *a,
                            const shader_index_t *idx)
 {
 	if ( !a ) return qfalse;
+	if ( a->embedded ) return qtrue;
 	switch ( a->kind ) {
 	case ASSET_KIND_SHADER:
 		// Shader hit in the index counts. Otherwise fall through to
@@ -53,7 +54,7 @@ qboolean Asset_IsAvailable(const needed_asset_t *a,
 static qboolean PathIsAvailableAs(asset_kind_t kind, const char *path,
                                   const shader_index_t *idx)
 {
-	needed_asset_t probe;
+	needed_asset_t probe = { 0 };
 	probe.kind = kind;
 	Q_strncpyz( probe.path, path, sizeof( probe.path ) );
 	return Asset_IsAvailable( &probe, idx );

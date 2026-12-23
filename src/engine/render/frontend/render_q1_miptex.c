@@ -122,12 +122,11 @@ static qboolean ValidExtent( uint32_t v ) {
 	return v >= 1u && v <= 4096u;
 }
 
-qboolean RenderQ1Miptex_Find( const byte *bsp, size_t bspLength, const char *member,
+static qboolean FindInLump( const byte *lump, uint32_t lumpLength, const char *member,
 		const byte **outPixels, uint32_t *outWidth, uint32_t *outHeight ) {
-	const byte *lump;
-	uint32_t lumpLength, count;
-	if ( !member || !member[0] || !outPixels || !outWidth || !outHeight
-			|| !TextureLump( bsp, bspLength, &lump, &lumpLength ) ) return qfalse;
+	uint32_t count;
+	if ( !lump || lumpLength < 4u || !member || !member[0] || !outPixels || !outWidth || !outHeight )
+		return qfalse;
 	count = ReadU32( lump );
 	if ( count > 4096u || 4u + (uint64_t)count * 4u > lumpLength ) return qfalse;
 	for ( uint32_t i = 0u; i < count; ++i ) {
@@ -146,6 +145,22 @@ qboolean RenderQ1Miptex_Find( const byte *bsp, size_t bspLength, const char *mem
 		return qtrue;
 	}
 	return qfalse;
+}
+
+qboolean RenderQ1Miptex_Find( const byte *bsp, size_t bspLength, const char *member,
+		const byte **outPixels, uint32_t *outWidth, uint32_t *outHeight ) {
+	const byte *lump;
+	uint32_t lumpLength;
+	return TextureLump( bsp, bspLength, &lump, &lumpLength )
+		&& FindInLump( lump, lumpLength, member, outPixels, outWidth, outHeight );
+}
+
+qboolean RenderQ1Miptex_HasPixels( const mapFile_t *map, const char *member ) {
+	const byte *pixels;
+	uint32_t width, height;
+	return map && map->embeddedTexturesLength > 0
+		&& FindInLump( map->embeddedTextures, (uint32_t)map->embeddedTexturesLength,
+			member, &pixels, &width, &height );
 }
 
 void RenderQ1Miptex_ExpandRgba8( const char *member, const byte *indexed, uint32_t pixelCount, byte *outRgba ) {

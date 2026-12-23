@@ -101,6 +101,7 @@ set(QCOMMON_TOOL_SRCS
 	# for textures. Mirrors R_FindImageFile's extension fallback
 	# without dragging the renderer's image loaders (tr_image_*.c).
 	${CMAKE_SOURCE_DIR}/src/engine/render/frontend/r_image_probe.c
+	${CMAKE_SOURCE_DIR}/src/engine/render/frontend/render_q1_miptex.c
 
 	# LZ4 (used by sw3z + frame compression)
 	${CMAKE_SOURCE_DIR}/src/libs/lz4/lz4.c

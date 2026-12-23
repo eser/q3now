@@ -55,6 +55,7 @@ typedef struct {
 	int maps;
 	int needed;
 	int available;
+	int embedded;
 	int missing;
 	int resolved;
 	int unresolved;
@@ -76,6 +77,7 @@ static int ProcessMap(const char *mapname, const char *out_dir,
 	int           res_count   = 0;
 	int           total       = inv.count;
 	int           available   = 0;
+	int           embedded    = 0;
 	int           missing     = 0;
 	int           resolved    = 0;
 	int           unresolved  = 0;
@@ -92,6 +94,7 @@ static int ProcessMap(const char *mapname, const char *out_dir,
 	for ( int i = 0; i < inv.count; i++ ) {
 		if ( Asset_IsAvailable( &inv.entries[i], idx ) ) {
 			available++;
+			if ( inv.entries[i].embedded ) embedded++;
 			continue;
 		}
 		missing++;
@@ -130,11 +133,15 @@ static int ProcessMap(const char *mapname, const char *out_dir,
 		fprintf( stderr, strict ? "\nstrict missing:\n" : "\nunresolved:\n" );
 		for ( int i = 0; i < res_count; i++ ) {
 			if ( strict || !resolutions[i].resolved ) {
-				fprintf( stderr, "  %-7s  %s%s%s\n",
+				const needed_asset_t *src = &resolutions[i].source;
+				qboolean tableOnly = !src->hasSurface && ( src->kind == ASSET_KIND_SHADER
+					|| src->kind == ASSET_KIND_TEXTURE );
+				fprintf( stderr, "  %-7s  %s%s%s%s\n",
 				         AssetKindName( resolutions[i].source.kind ),
 				         resolutions[i].source.path,
 				         resolutions[i].resolved ? " -> " : "",
-				         resolutions[i].resolved ? resolutions[i].replacement : "" );
+				         resolutions[i].resolved ? resolutions[i].replacement : "",
+				         tableOnly ? " [no BSP surface]" : "" );
 			}
 		}
 	}
@@ -148,6 +155,7 @@ static int ProcessMap(const char *mapname, const char *out_dir,
 		totals->maps++;
 		totals->needed += total;
 		totals->available += available;
+		totals->embedded += embedded;
 		totals->missing += missing;
 		totals->resolved += resolved;
 		totals->unresolved += unresolved;
@@ -225,6 +233,7 @@ int main(int argc, char **argv) {
 		fprintf( stderr, "  maps:       %d\n", totals.maps );
 		fprintf( stderr, "  needed:     %d\n", totals.needed );
 		fprintf( stderr, "  available:  %d\n", totals.available );
+		fprintf( stderr, "  embedded:   %d (included in available)\n", totals.embedded );
 		fprintf( stderr, "  missing:    %d\n", totals.missing );
 		fprintf( stderr, "  resolved:   %d\n", totals.resolved );
 		fprintf( stderr, "  unresolved: %d\n", totals.unresolved );

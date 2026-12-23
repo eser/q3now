@@ -14,22 +14,8 @@ Copyright (C) 2024-2026 Wired engine contributors. GPLv2.
 #include "qfiles.h"
 #include "maps/map_format_registry.h"
 #include "shader_index.h"
+#include "render_q1_miptex.h"
 #include "map_inventory.h"
-
-// Strip recognized sound-file extensions in place. Engine looks up
-// noise/music keys against any of these, so the asset key in the
-// inventory must be the bare base name.
-static void StripSoundExtension(char *path) {
-	const size_t n = strlen(path);
-	if ( n >= 4 ) {
-		const char *tail = path + n - 4;
-		if ( !Q_stricmp( tail, ".wav" )
-		  || !Q_stricmp( tail, ".ogg" )
-		  || !Q_stricmp( tail, ".mp3" ) ) {
-			path[ n - 4 ] = '\0';
-		}
-	}
-}
 
 static qboolean InventoryGrow(map_inventory_t *inv) {
 	const int newcap = ( inv->capacity == 0 ) ? 64 : inv->capacity * 2;
@@ -41,29 +27,23 @@ static qboolean InventoryGrow(map_inventory_t *inv) {
 	return qtrue;
 }
 
-static qboolean InventoryHas(const map_inventory_t *inv,
-                             asset_kind_t kind, const char *path) {
+// A shader or stage can be shared by drawn and unreferenced table entries.
+static void InventoryAdd( map_inventory_t *inv, asset_kind_t kind, const char *path,
+		qboolean embedded, qboolean hasSurface ) {
+	if ( !path || !*path ) return;
 	for ( int i = 0; i < inv->count; i++ ) {
-		if ( inv->entries[i].kind == kind
-		  && !Q_stricmp( inv->entries[i].path, path ) ) {
-			return qtrue;
+		needed_asset_t *entry = &inv->entries[i];
+		if ( entry->kind == kind && !Q_stricmp( entry->path, path ) ) {
+			if ( hasSurface ) entry->hasSurface = qtrue;
+			return;
 		}
 	}
-	return qfalse;
-}
-
-// Append an entry, dedup'd. Empty path or NULL skipped silently.
-static void InventoryAdd(map_inventory_t *inv,
-                         asset_kind_t kind, const char *path) {
-	if ( !path || !*path ) return;
-	if ( InventoryHas( inv, kind, path ) ) return;
-	if ( inv->count >= inv->capacity ) {
-		if ( !InventoryGrow( inv ) ) return;
-	}
-	inv->entries[ inv->count ].kind = kind;
-	Q_strncpyz( inv->entries[ inv->count ].path, path,
-	            sizeof( inv->entries[ inv->count ].path ) );
-	inv->count++;
+	if ( inv->count >= inv->capacity && !InventoryGrow( inv ) ) return;
+	needed_asset_t *entry = &inv->entries[inv->count++];
+	entry->kind = kind;
+	entry->embedded = embedded;
+	entry->hasSurface = hasSurface;
+	Q_strncpyz( entry->path, path, sizeof( entry->path ) );
 }
 
 // Walk the entity lump, collecting noise/music keys and worldspawn
@@ -92,7 +72,7 @@ static void ScanEntities(map_inventory_t *inv,
 
 		// Buffer interesting key/value pairs in a small fixed-size list;
 		// classname might appear after them, so resolve at end-of-block.
-		struct { char key[32]; char val[ MAX_QPATH ]; } pending[ 32 ];
+		struct { char key[32]; char val[ 2 * MAX_QPATH ]; } pending[ 32 ];
 		int                                              npending = 0;
 
 		while ( 1 ) {
@@ -123,8 +103,7 @@ static void ScanEntities(map_inventory_t *inv,
 		// Resolve pending keys against the classname.
 		for ( int i = 0; i < npending; i++ ) {
 			const char *k = pending[i].key;
-			char        v[ MAX_QPATH ];
-			Q_strncpyz( v, pending[i].val, sizeof( v ) );
+			const char *v = pending[i].val;
 
 			// noise / noise1..noise9
 			if ( !Q_stricmp( k, "noise" )
@@ -134,14 +113,19 @@ static void ScanEntities(map_inventory_t *inv,
 				// path. Engine resolves these via the player-model
 				// sound table; tool ignores them.
 				if ( v[0] == '*' ) continue;
-				StripSoundExtension( v );
-				InventoryAdd( inv, ASSET_KIND_SOUND, v );
+				InventoryAdd( inv, ASSET_KIND_SOUND, v, qfalse, qfalse );
 				continue;
 			}
 			// music — worldspawn only
 			if ( !Q_stricmp( k, "music" ) && !Q_stricmp( classname, "worldspawn" ) ) {
-				StripSoundExtension( v );
-				InventoryAdd( inv, ASSET_KIND_MUSIC, v );
+				// CG_StartMusic parses separate intro and loop qpaths. Preserve
+				// explicit extensions so only declared aliases can redirect them.
+				ComParser music = { 0 };
+				for ( int track = 0; track < 2; ++track ) {
+					const char *name = COM_Parse( &music, &v );
+					if ( !name || !*name ) break;
+					InventoryAdd( inv, ASSET_KIND_MUSIC, name, qfalse, qfalse );
+				}
 				continue;
 			}
 			// worldspawn message → meta longname
@@ -171,6 +155,17 @@ qboolean MapInventory_Build(const char *mapname,
 		return qfalse;
 	}
 
+	extern const mapFormat_t bspFormatQ1;
+	byte *used = bsp->numShaders > 0 ? calloc( (size_t)bsp->numShaders, 1 ) : NULL;
+	if ( bsp->numShaders > 0 && !used ) {
+		Map_Free( bsp );
+		return qfalse;
+	}
+	for ( int i = 0; i < bsp->numSurfaces; i++ ) {
+		int index = bsp->surfaces[i].shaderNum;
+		if ( index >= 0 && index < bsp->numShaders ) used[index] = 1;
+	}
+
 	// 1. Walk shader table. Each dshader_t.shader becomes:
 	//    - the shader entry itself,
 	//    - all of its stage_maps (if the shader is in our index), or
@@ -183,7 +178,16 @@ qboolean MapInventory_Build(const char *mapname,
 		// load time, so neither the shader entry nor a bare-shader
 		// texture fallback should land in the inventory.
 		if ( !Q_stricmp( sname, "noshader" ) ) continue;
-		InventoryAdd( out, ASSET_KIND_SHADER, sname );
+		if ( bsp->format == &bspFormatQ1 && ( bsp->shaders[i].surfaceFlags & SURF_NODRAW )
+				&& ( !Q_stricmp( sname, "*q1_hull1_clip" ) || !Q_stricmp( sname, "*q1_water" )
+				|| !Q_stricmp( sname, "*q1_slime" ) || !Q_stricmp( sname, "*q1_lava" ) ) ) {
+			continue; // Collision and liquid markers synthesized by the Q1 adapter.
+		}
+		char image[MAX_QPATH];
+		qboolean embedded = RenderQ1Miptex_MaterialImage( bsp, sname, image )
+			&& RenderQ1Miptex_HasPixels( bsp, sname );
+		InventoryAdd( out, ASSET_KIND_SHADER, sname, embedded, used[i] );
+		if ( embedded ) continue;
 
 		// Stage-map paths from a known shader become TEXTURE entries.
 		// The bare-shader → same-named-image fallback is NOT mirrored
@@ -200,10 +204,12 @@ qboolean MapInventory_Build(const char *mapname,
 				// are exact under the VFS contract and may resolve only through
 				// a declared fs-alias; stripping here hid broken imported shader
 				// references from the offline audit.
-				InventoryAdd( out, ASSET_KIND_TEXTURE, def->stage_maps[s] );
+				InventoryAdd( out, ASSET_KIND_TEXTURE, def->stage_maps[s], qfalse, used[i] );
 			}
 		}
 	}
+
+	free( used );
 
 	// 2. Copy entity string out before Map_Free reclaims it.
 	if ( bsp->entityStringLength > 0 && bsp->entityString ) {

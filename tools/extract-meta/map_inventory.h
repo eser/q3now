@@ -35,6 +35,8 @@ typedef enum {
 typedef struct {
 	asset_kind_t kind;
 	char         path[MAX_QPATH];
+	qboolean     embedded;    // validated top mip in this BSP
+	qboolean     hasSurface;  // at least one BSP surface uses this shader or stage
 } needed_asset_t;
 
 typedef struct {
