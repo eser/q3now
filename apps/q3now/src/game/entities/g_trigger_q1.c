@@ -218,6 +218,9 @@ static void q1_trigger_secret_touch( gentity_t *self, gentity_t *other, trace_t 
 }
 
 void SP_q1_trigger_secret( gentity_t *ent ) {
+	/* The BSP loader handles worldspawn separately. Count the triggers that
+	   survive campaign/skill filtering, even without a q1_worldspawn think. */
+	level.q1_total_secrets++;
 	ent->touch = q1_trigger_secret_touch;
 
 	Q3_InitTrigger( ent );

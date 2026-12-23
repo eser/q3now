@@ -103,7 +103,7 @@ centerprint + debounce) or opens the door.
 =================
 */
 static void Q1_Door_Touch( gentity_t *ent, gentity_t *other, trace_t *trace ) {
-	if ( !other->client ) return;
+	if ( !other->client || ent->moverState == MOVER_1TO2 ) return;
 
 	if ( ent->spawnflags & DOOR_SILVER_KEY ) {
 		if ( !( other->client->ps.stats[STAT_HOLDABLE_BITS] & BG_HOLDABLE_BIT( HI_KEY_SILVER ) ) ) {
@@ -268,19 +268,7 @@ void SP_q1_func_door( gentity_t *ent ) {
 
 	Q3_InitMover( ent );
 	ent->use = Q1_Door_Use;
-
-	/* Install key-check touch if door requires a key */
-	if ( ent->spawnflags & ( DOOR_SILVER_KEY | DOOR_GOLD_KEY ) ) {
-		ent->touch = Q1_Door_Touch;
-	}
-
-	if ( !ent->targetname || !ent->targetname[0] ) {
-		/* Q1 canonical: only un-targeted doors get an auto-spawned proximity trigger.
-		 * Targeted doors rely on Q1_Door_Use fired by target chains (set unconditionally above).
-		 */
-		ent->nextthink = level.time + FRAMETIME;
-		ent->think     = Q3_Think_SpawnNewDoorTrigger;
-	}
+	/* Q1_LinkDoors resolves activation after all leaves have spawned. */
 }
 
 /* forward decl — defined after Q1_SecretDoor_StartClose */
@@ -905,6 +893,33 @@ void Q1_LinkDoors( void ) {
 				}
 			}
 		} while ( found );
+	}
+
+	/* A target or key on either leaf gates the entire door. The Q3 proximity
+	   helper also enables damage on every leaf, so only free doors may use it.
+	   Include single leaves with DOOR_DONT_LINK and explicit map teams. */
+	for ( i = 0; i < level.num_entities; i++ ) {
+		int keys = 0;
+		qboolean targeted = qfalse;
+		ent = &g_entities[i];
+		if ( !ent->inuse || !ent->classname || ( ent->flags & FL_TEAMMEMBER ) ||
+		     Q_stricmp( ent->classname, "q1_func_door" ) ) continue;
+		for ( member = ent; member; member = member->teamchain ) {
+			keys |= member->spawnflags & ( DOOR_SILVER_KEY | DOOR_GOLD_KEY );
+			if ( member->targetname && member->targetname[0] ) targeted = qtrue;
+		}
+		if ( !keys && !targeted ) {
+			ent->nextthink = level.time + FRAMETIME;
+			ent->think = Q3_Think_SpawnNewDoorTrigger;
+			continue;
+		}
+		for ( member = ent; member; member = member->teamchain ) {
+			member->takedamage = qfalse;
+			if ( keys && !targeted ) {
+				member->spawnflags |= keys;
+				member->touch = Q1_Door_Touch;
+			}
+		}
 	}
 
 	Com_Log( SEV_INFO, LOG_CH(ch_game), "Q1_LinkDoors: %d doors, %d teams formed\n", doorCount, teamCount );
