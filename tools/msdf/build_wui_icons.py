@@ -8,7 +8,7 @@ Reads monochrome SVG glyphs from assets/_sources/fonts/wui-icons/<name>.svg,
 assigns each a PUA codepoint (U+E000+i in deterministic name order), assembles
 them into assets/fonts/wui_icons.ttf, writes the matching charset file at
 assets/fonts/wui_icons_charset.txt, and invokes the vendored
-tools/msdf-atlas-gen build to produce resources/fonts/wui_icons.{png,json}.
+tools/msdf-atlas-gen build to produce assets/runtime/fonts/wui_icons.{png,json}.
 
 The PUA codepoint chart is sourced from
 docs/wui-authoring-guide.md §5.3 — adding a new SVG requires bumping that
@@ -34,8 +34,8 @@ REPO_ROOT       = Path(__file__).resolve().parents[2]
 SVG_DIR         = REPO_ROOT / "assets/_sources/fonts/wui-icons"
 TTF_OUT         = REPO_ROOT / "assets/fonts/wui_icons.ttf"
 CHARSET_OUT     = REPO_ROOT / "assets/fonts/wui_icons_charset.txt"
-ATLAS_PNG_OUT   = REPO_ROOT / "resources/fonts/wui_icons.png"
-ATLAS_JSON_OUT  = REPO_ROOT / "resources/fonts/wui_icons.json"
+ATLAS_PNG_OUT   = REPO_ROOT / "assets/runtime/fonts/wui_icons.png"
+ATLAS_JSON_OUT  = REPO_ROOT / "assets/runtime/fonts/wui_icons.json"
 MSDF_ATLAS_BIN  = REPO_ROOT / "tools/msdf-atlas-gen/build/bin/msdf-atlas-gen.exe"
 
 # Canonical icon chart — must match docs/wui-authoring-guide.md §5.3.

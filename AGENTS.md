@@ -5,7 +5,7 @@
 - The **engine is "Wired"**. Engine code lives in `src/engine/qcommon`, `src/engine/client`, `src/engine/server`, `src/engine/render`, `src/engine/sdl`, `src/engine/unix`, `src/engine/macosx`, `src/engine/win32`, `src/engine/botlib`. Built into `wired` (client) and `wired-headless` (headless server) binaries; renderer DLLs ship as `wired_<api>.{dll,so,dylib}`. Display name is `Wired`; version macro is `WIRED_ENGINE_VERSION`.
 - **q3now is the game** that runs on Wired. Game code lives in `apps/q3now/src/gamesv`, `apps/q3now/src/gamecl`. Game content lives under `apps/q3now/content/`. `base/` is an installation path.
 
-- **Canvas Probe** owns `apps/canvasprobe/content/`. Keep app descriptors and packaging rules in `apps/<id>/`. Shared runtime resources belong in `resources/` and shell defaults in `src/engine/system/`. See [ADR 003](docs/decisions/003-repository-layout.md) before relocating native sources.
+- **Canvas Probe** owns `apps/canvasprobe/content/`. Keep app descriptors and packaging rules in `apps/<id>/`. Shared runtime resources belong in `assets/runtime/` and shell defaults in `src/engine/system/`. See [ADR 003](docs/decisions/003-repository-layout.md) before relocating native sources.
 
 ## Hard architectural rule
 
@@ -129,7 +129,7 @@ describe the shape of the armour.
   runtime skin and shader registration in `src/engine/client/cl_character_registry.inc`.
   Check the embedded animation count and resolved skin in the browser log.
 
-- Keep converted player assets under the ignored `Visor-IQM/` or `build/`
+- Keep converted player assets under the ignored `assets/_sources/Visor-IQM/` or `build/`
   tree. Keep them out of `apps/q3now/content/`, commits and release packages. Preserve
   the original installation and MD3 backup until the owner requests removal.
 - For the default Visor test, stage `characters/visor/models/visor_natural.iqm`

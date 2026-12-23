@@ -23,7 +23,7 @@ PNG2RAW="${PNG2RAW:-$REPO_ROOT/tools/png2raw/png2raw}"
 [ -x "$ENGINE" ] || { echo "FAIL: engine not executable: $ENGINE"; exit 1; }
 [ -x "$PNG2RAW" ] || { echo "FAIL: png2raw not executable: $PNG2RAW"; exit 1; }
 
-if rg -n '^\s*rect\b|\bposition\s+absolute\b' "$REPO_ROOT/apps/q3now/content/ui" "$REPO_ROOT/resources/ui" --glob '*.wui'; then
+if rg -n '^\s*rect\b|\bposition\s+absolute\b' "$REPO_ROOT/apps/q3now/content/ui" "$REPO_ROOT/assets/runtime/ui" --glob '*.wui'; then
   echo "FAIL: WiredUI source still contains viewport-position literals"
   exit 1
 fi

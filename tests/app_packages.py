@@ -41,8 +41,8 @@ def check_content(archive, *directories, descriptor=None):
             assert actual[key].read_bytes() == path.read_bytes(), (archive, key)
 
 
-check_content(root.parent / 'system/pax01.sw3z', 'resources', 'src/engine/system')
-check_content(root / 'q3now/pax21.sw3z', 'resources', 'apps/q3now/content',
+check_content(root.parent / 'system/pax01.sw3z', 'assets/runtime', 'src/engine/system')
+check_content(root / 'q3now/pax21.sw3z', 'assets/runtime', 'apps/q3now/content',
               descriptor='apps/q3now/app.json')
 check_content(root / 'canvasprobe/pax01.sw3z', 'apps/canvasprobe/content',
               descriptor='apps/canvasprobe/app.json')

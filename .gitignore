@@ -75,5 +75,5 @@ tools/visual-diff/vdiff
 .cache/
 
 # Local player model conversions derived from installed game data
-/Visor-IQM/
+/assets/_sources/Visor-IQM/
 visor-*.delta

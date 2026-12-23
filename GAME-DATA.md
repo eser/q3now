@@ -20,7 +20,7 @@ install resource directory first, then the home path.
 
 | Pack | Contents | Produced by | Lands in |
 |---|---|---|---|
-| `pax21.sw3z` | `default.cfg`, `ui/`, `scripts/`, fonts | `make create-packs` (from `apps/q3now/content/` and `resources/`) | `<app>/Contents/Resources/base/` (macOS) · `base/` next to the binary elsewhere |
+| `pax21.sw3z` | `default.cfg`, `ui/`, `scripts/`, fonts | `make create-packs` (from `apps/q3now/content/` and `assets/runtime/`) | `<app>/Contents/Resources/base/` (macOS) · `base/` next to the binary elsewhere |
 | `pax21-client.sw3z`, `pax21-server.sw3z` | `vm/gamecl.wasm`, `vm/gamesv.wasm` respectively | `make create-packs` | alongside `pax21.sw3z` |
 | `pax01.sw3z` | art, maps, sounds | the launcher, from the redistributable bundle | `~/wired/q3now-preview/base/` |
 

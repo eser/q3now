@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
-const uiRoots = ["resources/ui", "apps/q3now/content/ui"].map(dir => join(root, dir));
+const uiRoots = ["assets/runtime/ui", "apps/q3now/content/ui"].map(dir => join(root, dir));
 const extensions = /\.(?:wui|wmenu|whud)$/;
 
 function walk(dir) {

@@ -54,7 +54,7 @@ $(PAK_OUT): Makefile apps/q3now/Makefile apps/q3now/app.json $(WIRED_RESOURCES) 
 	@echo "==> Staging shared pak contents..."
 	rm -rf $(PAK_SHARED_STAGING)
 	mkdir -p $(PAK_SHARED_STAGING) $(BUILD_DIR)/base
-	cp -R resources/. $(Q3NOW_CONTENT)/. $(PAK_SHARED_STAGING)/
+	cp -R assets/runtime/. $(Q3NOW_CONTENT)/. $(PAK_SHARED_STAGING)/
 	cp apps/q3now/app.json $(PAK_SHARED_STAGING)/app.json
 	@echo "==> Creating $(PAK_OUT)..."
 	$(SW3Z_BIN) a -x "**/.DS_Store" -x ".DS_Store" "$(PAK_OUT)" $(PAK_SHARED_STAGING)

@@ -166,7 +166,7 @@ static void SCR_DrawScreenField( stereoFrame_t stereoFrame ) {
 	 * Packets) that used to fire here are now WUI_LAYER_DEBUG_OVERLAY
 	 * custom-draw handlers (src/engine/client/wired/ui/elements/debug_overlay.c),
 	 * dispatched under the compositor walk via the declarative panels
-	 * resources/ui/debug_graph.wui + debug_netstats.wui. This body is now just
+	 * assets/runtime/ui/debug_graph.wui + debug_netstats.wui. This body is now just
 	 * re.BeginFrame + WiredUI_RenderFrame + the profiling bookkeeping. */
 	CL_PROF(wui, WiredUI_RenderFrame());
 #else

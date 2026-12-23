@@ -152,7 +152,7 @@ and tables with their matching launchers.
    home="$HOME/wired/q3now-preview"
    export BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
    tools/visor_build.sh "$home/downloaded/id-quakepack/demoq3/pak0.pk3" \
-     Visor-IQM/Visor-Editable.blend build/visor/revision-02
+     assets/_sources/Visor-IQM/Visor-Editable.blend build/visor/revision-02
    ```
 
 3. The script exports GLB, invokes the shared IQM compiler, adds the

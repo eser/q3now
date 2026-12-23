@@ -47,7 +47,7 @@ $(SYSTEM_ARCHIVE): Makefile src/engine/Makefile $(SW3Z_BIN) $(WIRED_RESOURCES) $
 	@mkdir -p "$(@D)"
 	@set -eu; stage=$$(mktemp -d "$(@D)/stage.XXXXXX"); \
 	trap 'rm -rf "$$stage"' EXIT; \
-	cp -R resources/. src/engine/system/. "$$stage/"; \
+	cp -R assets/runtime/. src/engine/system/. "$$stage/"; \
 	$(SW3Z_BIN) a -x "**/.DS_Store" -x ".DS_Store" "$@" "$$stage"
 
 standalone-system: package-system

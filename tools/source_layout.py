@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def inventory(build):
     paths = subprocess.check_output([
         "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard",
-        "--", "src/engine", "apps", "resources", "tools/profile_imgui",
+        "--", "src/engine", "apps", "assets/runtime", "tools/profile_imgui",
         "tools/shader_xlate",
     ], cwd=ROOT).decode().split("\0")
     for path in paths:

@@ -22,13 +22,13 @@ practice. If you need a widget-macro's embedded colour, add a plain
 `itemDef` mirror with a `name` tag, or preprocess the file with `cpp`
 first and point this parser at the expanded output.
 
-Default macros path: <repo>/resources/ui/wmenumacros.h (the .wmenu source
+Default macros path: <repo>/assets/runtime/ui/wmenumacros.h (the .wmenu source
 tree lives in apps/q3now/content/ui/, *not* base/ui/ — build/pak-staging/ui/
 holds the post-build staged copies).
 
 CLI:
     python wmenu_parser.py apps/q3now/content/ui/main.wmenu
-    python wmenu_parser.py apps/q3now/content/ui/main.wmenu --macros resources/ui/wmenumacros.h --json
+    python wmenu_parser.py apps/q3now/content/ui/main.wmenu --macros assets/runtime/ui/wmenumacros.h --json
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ import sys
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.abspath(os.path.join(_THIS_DIR, "..", ".."))
-DEFAULT_MACROS = os.path.join(_REPO_ROOT, "resources", "ui", "wmenumacros.h")
+DEFAULT_MACROS = os.path.join(_REPO_ROOT, "assets/runtime", "ui", "wmenumacros.h")
 
 # A token is: a quoted string, a {, a }, or a run of non-space/non-brace chars.
 _TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|[{}]|[^\s{}]+')

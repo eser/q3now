@@ -7,7 +7,7 @@
  *
  * V-20 (2026-05-25): relocated from src/engine/client/wired/ui/panels/console.c.
  * Dispatched by the compositor's WUI_LAYER_CONSOLE walk via the
- * `type console_view` itemDef in resources/ui/console_panel.wui. Data model
+ * `type console_view` itemDef in assets/runtime/ui/console_panel.wui. Data model
  * (ring buffer, search/mark state, Con_PrintSeverity) lives in
  * src/engine/qcommon/wired/core/console/con_buffer.c (WCE-tier, presentation-
  * agnostic, joins the headless build).

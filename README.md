@@ -12,7 +12,7 @@ q3now server and client modules live in `apps/q3now/src/gamesv/` and `apps/q3now
 
 | Component | Package command | Runtime content |
 |---|---|---|
-| Wired | `make -C src/engine package` | `src/engine/system/` and `resources/` |
+| Wired | `make -C src/engine package` | `src/engine/system/` and `assets/runtime/` |
 | q3now | `make -C apps/q3now package` | `apps/q3now/content/`, shared resources and role-specific VMs |
 | Canvas Probe | `make -C apps/canvasprobe package` | `apps/canvasprobe/content/` |
 

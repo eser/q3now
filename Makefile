@@ -324,7 +324,7 @@ all: create-packs
 # Keep one dependency graph for parallel builds and component entry points.
 WIRED_ROOT_BUILD := 1
 APP_ROOT := $(BUILD_DIR)/apps
-WIRED_RESOURCES := $(shell find resources ! -name .DS_Store)
+WIRED_RESOURCES := $(shell find assets/runtime ! -name .DS_Store)
 include src/engine/Makefile
 include apps/q3now/Makefile
 include apps/canvasprobe/Makefile
@@ -555,7 +555,7 @@ package-content-tool: $(SW3Z_BIN)
 MSDF_ATLAS_GEN_DIR = tools/msdf-atlas-gen
 MSDF_ATLAS_GEN     = $(MSDF_ATLAS_GEN_DIR)/build/bin/msdf-atlas-gen
 FONT_SRC           = assets/fonts
-FONT_OUT           = resources/fonts
+FONT_OUT           = assets/runtime/fonts
 
 $(MSDF_ATLAS_GEN):
 	cd $(MSDF_ATLAS_GEN_DIR) && cmake -B build -DCMAKE_BUILD_TYPE=$(BUILD_CFG) -DMSDF_ATLAS_BUILD_STANDALONE=ON -DMSDF_ATLAS_USE_VCPKG=OFF -DMSDF_ATLAS_USE_SKIA=OFF && cmake --build build --config $(BUILD_CFG)
@@ -593,7 +593,7 @@ build-fonts: $(MSDF_ATLAS_GEN)
 #
 # Sources : assets/_sources/fonts/wui-icons/<name>.svg (8 canonical icons,
 #           PUA-mapped per docs/wui-authoring-guide.md §5.3)
-# Outputs : resources/fonts/wui_icons.png + resources/fonts/wui_icons.json
+# Outputs : assets/runtime/fonts/wui_icons.png + assets/runtime/fonts/wui_icons.json
 #           assets/fonts/wui_icons.ttf + assets/fonts/wui_icons_charset.txt
 #
 # Dependencies: $(MSDF_ATLAS_GEN) (vendored submodule, built into
@@ -612,7 +612,7 @@ wui-icons-atlas: $(MSDF_ATLAS_GEN)
 	else \
 	  python tools/msdf/build_wui_icons.py; \
 	fi
-	@echo "==> wui_icons atlas ready: resources/fonts/wui_icons.{png,json}"
+	@echo "==> wui_icons atlas ready: assets/runtime/fonts/wui_icons.{png,json}"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # COPY TARGETS — assemble .app at Q3DIR

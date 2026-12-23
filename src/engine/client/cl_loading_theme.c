@@ -96,7 +96,7 @@ typedef struct {
 } archetypePalette_t;
 
 /* Fallbacks used only when the token table is not yet populated. Baked from the
- * dark-mode + amber-accent boot defaults in resources/ui/_tokens.wui, so a
+ * dark-mode + amber-accent boot defaults in assets/runtime/ui/_tokens.wui, so a
  * pre-token-load draw degrades to the shipped theme rather than to v1 cyan.
  *   $ink #0a0908 · $panel #14110e · $line #2a2520
  *   $accent #f4a03a · $accentSoft #c87a2a · $accentDim #8a6230 · $boneDim #8a7560
