@@ -46,12 +46,23 @@ read_required("src/engine/render/ral/backends/vulkan/renderer/vk_ral_textures.c"
 
 require_text("${flags}" "IMGFLAG_STREAM_ASSET_CHUNK"
 	"decoded-page streaming must be explicit")
-string(REGEX MATCHALL "IMGFLAG_STREAM_ASSET_CHUNK" stream_sites "${map_source}")
-list(LENGTH stream_sites stream_site_count)
-if(stream_site_count LESS 4)
-	message(FATAL_ERROR
-		"world, merged, styled and prop lightmap producers must all stream")
-endif()
+# Mutable world atlases stay graphics-owned for light-cache updates.
+require_text("${map_source}" "ri.Cvar_Get( \"r_lightCache\", \"0\", CVAR_TEMP )->value > 0 ? 0 : IMGFLAG_STREAM_ASSET_CHUNK"
+	"only immutable world lightmaps may stream")
+foreach(producer IN ITEMS "tr.lightmaps[ i ]" "tr.lightmaps[i]" "tr.lightmapsStyle[k-1][i]" "tr.propLightmaps[ firstIdx + i ]")
+	string(FIND "${map_source}" "${producer} = R_CreateImage(" start)
+	if(start LESS 0)
+		message(FATAL_ERROR "missing lightmap producer ${producer}")
+	endif()
+	string(SUBSTRING "${map_source}" ${start} -1 tail)
+	string(FIND "${tail}" ";" end)
+	string(SUBSTRING "${tail}" 0 ${end} call)
+	if(producer MATCHES "Style|prop")
+		require_text("${call}" "IMGFLAG_STREAM_ASSET_CHUNK" "${producer} must stream")
+	else()
+		require_text("${call}" "wired_lightmap_upload_flags()" "${producer} must respect mutable atlas ownership")
+	endif()
+endforeach()
 require_text("${image_source}" "vk_ral_queue_asset_chunk_image"
 	"R_CreateImage must route opted-in decoded pages to the scheduler owner")
 if(map_source MATCHES "vk_upload_image_data[ \\t\\r\\n]*\\([ \\t\\r\\n]*tr\\.lightmaps")

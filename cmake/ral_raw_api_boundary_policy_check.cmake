@@ -761,6 +761,15 @@ foreach(path IN LISTS production_sources)
 		continue()
 	endif()
 
+	# The macOS compositor presents CPU surfaces with a Metal blit.
+	if(rel STREQUAL "src/engine/macosx/wired_surface.mm")
+		require_text("${code}" "blitCommandEncoder" "macOS surface presentation")
+		if(code MATCHES "MTL(Render|Compute)|renderCommandEncoder|computeCommandEncoder|draw(Indexed)?Primitives")
+			message(FATAL_ERROR "macOS surface presentation must stay blit-only")
+		endif()
+		continue()
+	endif()
+
 	if(rel MATCHES "^src/engine/render/ral/backends/(vulkan|opengl|metal|webgpu)/"
 		OR rel MATCHES "^src/engine/render/ral/backends/vulkan/include/vulkan/"
 		OR rel STREQUAL "src/engine/sdl/sdl_glimp.c"

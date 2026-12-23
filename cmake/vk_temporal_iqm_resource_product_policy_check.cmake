@@ -263,7 +263,7 @@ require_text("${MOTION_SEAL}" "vk_temporal_iqm_primary_clear();" "candidate life
 require_text("${IQM_MODEL}" "R_IqmOrdinaryImageForShader( tess.shader )" "ordinary material helper consumer")
 require_text("${IQM_SCAN}" "R_IqmOrdinaryImageForShader( shader )" "pre-scan material helper consumer")
 extract_span("${IQM_MODEL}" "\t\tvk_draw_iqm_gpu("
-	"\t\t\tmvp );" ORDINARY_IQM_DRAW)
+	"mvp, data->bounds ? data->bounds + 6 * normalizedFrame : NULL );" ORDINARY_IQM_DRAW)
 require_text("${ORDINARY_IQM_DRAW}"
     "data->num_poses,\n\t\t\t\tordinaryImage->ralDescriptor,\n"
     "ordinary IQM draw exact texture bind-group argument")

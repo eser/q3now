@@ -47,7 +47,7 @@ require_text(VKC "if ( temporalCapacityRequested\n\t\t\t&& !vk_entmat_ensure_tem
 require_text(VKC "if ( !temporalCapacityRequested )\n\t\tvk_entmat_ensure_buffer( 1024u );" "ordinary OFF current-slot ensure")
 require_text(VKC "temporal entity-matrix cohort unavailable; using ordinary set-3 path"
 	"failed temporal cohort ordinary fallback receipt")
-require_text(VKC "if ( !ri.CL_IsMinimized() && !vk.cmd->swapchain_image_acquired )" "acquire follows ensure")
+require_text(VKC "if ( !vk.cmd->offscreen_only && !ri.CL_IsMinimized() && !vk.cmd->swapchain_image_acquired )" "acquire follows ensure")
 require_text(VKC "vk_ral_begin_command_exact( vk.cmd->ral_cmd, \"vk_begin_frame\" );" "exact RAL command begin follows ensure")
 require_text(VKC "replacingOwner" "first-slot retention guard")
 require_text(VKC "vk_temporal_entmat_release_after_idle( \"shadow-ring-materialize\" );" "aggregate child release before ring shadow replacement")

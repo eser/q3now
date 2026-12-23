@@ -343,7 +343,7 @@ extract_between("${PRODUCT_TEXT}"
 	"// r_dlightShadowProfile:" DLIGHT_SAMPLE_HANDOFF_TEXT)
 foreach(REQUIRED IN ITEMS
 	"vk_publish_shadow_sample_handoff( vk.shadowMap.ral_image"
-	"SHADOWMAP_MAX_CASCADES"
+	"WIRED_CSM_COUNT"
 	"CSM portable sample handoff failed")
 	string(FIND "${CSM_SAMPLE_HANDOFF_TEXT}" "${REQUIRED}" POSITION)
 	if(POSITION EQUAL -1)

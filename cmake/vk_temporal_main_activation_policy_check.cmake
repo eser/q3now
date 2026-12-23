@@ -257,7 +257,7 @@ math(EXPR transition_length "${transition_end} - ${transition_start}")
 string(SUBSTRING "${BACKENDT}" ${transition_start} ${transition_length} transition_body)
 string(FIND "${transition_body}" "vk_temporal_motion_seal_primary();" seal_pos)
 string(FIND "${transition_body}" "vk_temporal_recursive_record();" recursive_pos)
-string(FIND "${transition_body}" "if ( r_bloom->integer )" bloom_pos)
+string(FIND "${transition_body}" "vk_bloom();" bloom_pos)
 if(seal_pos EQUAL -1 OR recursive_pos LESS_EQUAL seal_pos
 		OR bloom_pos LESS_EQUAL recursive_pos)
 	message(FATAL_ERROR "UI path must seal then run the shared H4 transaction before bloom")
