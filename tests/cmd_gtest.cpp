@@ -304,6 +304,26 @@ TEST_F( CmdRegistry, ReRegisteringKeepsTheFirstHandler ) {
 	EXPECT_EQ( 0, g_betaCalls );
 }
 
+TEST_F( CmdRegistry, NativeRegistrationReleasesScriptBindingAndCompletion ) {
+	static int releases;
+	releases = 0;
+	wired_cmd_binding_t binding = { "Test help", []( wired_cmd_binding_t * ) { ++releases; } };
+	unsigned revision = wired_command_revision();
+	wired_cmd_publish( "gtest_alpha", AlphaHandler, []( const char *, int ) {}, &binding );
+	EXPECT_NE( revision, wired_command_revision() );
+	EXPECT_EQ( &binding, wired_cmd_binding( "GTEST_ALPHA" ) );
+	EXPECT_NE( nullptr, Cmd_GetCommandCompletionFunc( "gtest_alpha" ) );
+	revision = wired_command_revision();
+	Cmd_AddCommand( "gtest_alpha", BetaHandler );
+	EXPECT_NE( revision, wired_command_revision() );
+	EXPECT_EQ( nullptr, wired_cmd_binding( "gtest_alpha" ) );
+	EXPECT_EQ( nullptr, Cmd_GetCommandCompletionFunc( "gtest_alpha" ) );
+	Cmd_ExecuteString( "gtest_alpha" );
+	EXPECT_EQ( 1, g_betaCalls );
+	Cmd_RemoveCommand( "gtest_alpha" );
+	EXPECT_EQ( 1, releases );
+}
+
 TEST_F( CmdRegistry, RemoveThenAddDoesSwapTheHandler ) {
 	// The supported way to replace a handler, given the policy above.
 	Cmd_AddCommand( "gtest_alpha", AlphaHandler );
