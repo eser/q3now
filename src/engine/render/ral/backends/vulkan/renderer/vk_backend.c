@@ -1407,7 +1407,7 @@ static void RB_RenderForwardPlusUnion( void )
 	oldShader = NULL;
 	oldSort = MAX_UINT;
 
-	wired_forwardplus_bias( qtrue );
+	wired_additive_light_bias( qtrue );
 	tess.forwardPlusPass = qtrue;
 
 	for ( i = 0; i < tr.refdef.numFpUnionSurfs; i++ ) {
@@ -1464,7 +1464,7 @@ static void RB_RenderForwardPlusUnion( void )
 		RB_EndSurface();
 	R_FogOff();
 
-	wired_forwardplus_bias( qfalse );
+	wired_additive_light_bias( qfalse );
 	tess.forwardPlusPass = qfalse;
 	backEnd.refdef.floatTime = originalTime;
 

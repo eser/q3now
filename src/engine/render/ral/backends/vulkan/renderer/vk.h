@@ -834,7 +834,7 @@ void vk_bind_lighting( int stage, int bundle );
 // bindless draw's item. Defined in tr_shade.c alongside VK_PushUniform.
 uint32_t VK_PushUniformScratch( void );
 void vk_draw_geometry( Vk_Depth_Range depth_range, qboolean indexed );
-void wired_forwardplus_bias( qboolean active );
+void wired_additive_light_bias( qboolean active );
 void vk_draw_forwardplus( Vk_Depth_Range depth_range );
 
 void vk_read_pixels( byte* buffer, uint32_t width, uint32_t height ); // screenshots

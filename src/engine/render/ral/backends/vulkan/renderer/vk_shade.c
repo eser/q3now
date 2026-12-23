@@ -1699,7 +1699,13 @@ void VK_LightingPass( void )
 	vk_bind_pipeline( pipeline );
 	vk_bind_index();
 	vk_bind_lighting( tess.shader->lightingStage, tess.shader->lightingBundle );
+#ifdef __APPLE__
+	if ( !tess.shader->polygonOffset ) wired_additive_light_bias( qtrue );
+#endif
 	vk_draw_geometry( tess.depthRange, qtrue );
+#ifdef __APPLE__
+	if ( !tess.shader->polygonOffset ) wired_additive_light_bias( qfalse );
+#endif
 }
 
 /*

@@ -14606,12 +14606,20 @@ static void vk_alloc_persistent_pipelines( void )
 		}
 
 #ifdef USE_PMLIGHT
-		def.state_bits = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHFUNC_EQUAL;
-		//def.shader_type = TYPE_SINGLE_TEXTURE_LIGHTING;
 		for (i = 0; i < 3; i++) { // cullType
 			def.face_culling = i;
 			for ( j = 0; j < 2; j++ ) { // polygonOffset
+				def.state_bits = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE | GLS_DEPTHFUNC_EQUAL;
 				def.polygon_offset = polygon_offset[j];
+#ifdef __APPLE__
+				// MoltenVK can round the receiver depth differently on the second
+				// draw. Match Forward+ for ordinary surfaces. Decals already have
+				// an authored offset and must still match their own base pass.
+				if ( !def.polygon_offset ) {
+					def.state_bits &= ~GLS_DEPTHFUNC_EQUAL;
+					def.polygon_offset = qtrue;
+				}
+#endif
 				for ( k = 0; k < 2; k++ ) {
 					def.fog_stage = k; // fogStage
 					for ( l = 0; l < 2; l++ ) {
@@ -31890,9 +31898,9 @@ void vk_draw_geometry( Vk_Depth_Range depth_range, qboolean indexed ) {
 }
 
 
-// Match the coplanar base to within eight depth units and 1/500 of the
-// depth slope across a pixel. Restore the ordinary polygon offset afterwards.
-void wired_forwardplus_bias( qboolean active ) {
+// Allow small depth differences on coplanar light receivers. Restore the
+// ordinary polygon offset before drawing other surfaces.
+void wired_additive_light_bias( qboolean active ) {
 	if ( active ) {
 #ifdef __APPLE__
 		// MoltenVK can reject coplanar floor triangles during camera turns.
