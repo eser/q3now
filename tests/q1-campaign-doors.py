@@ -156,6 +156,14 @@ def main():
                                         text=True, errors="replace", timeout=90, check=True)
                 assert "PASS agent orders" in result.stdout, result.stdout[-2400:]
                 print("PASS agent orders")
+                # Exercise retreat with the normal log floor before enabling per-point traces.
+                probe = args + ["+map", name, "+wait", "340", "+monsterprobe", "retreat", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=90, check=True)
+                for label in ("cover in two rooms", "escape and door replan", "dead end recovery"):
+                    assert f"PASS {label}" in result.stdout, result.stdout[-2400:]
+                    print(f"PASS {label}")
+                assert "tactics actor=" not in result.stdout
                 # Let the background Recast bake finish before comparing filters.
                 probe = args + ["+log", "game.behavior.tactics", "debug", "+map", name,
                                 "+wait", "340", "+monsterprobe", "stress", "+quit"]

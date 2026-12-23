@@ -37,6 +37,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_agent_orders.inc"
 #include "q1_blackboard.inc"
 #include "q1_tactics.inc"
+#include "q1_retreat.inc"
 #undef SPAWN
 #undef CHECK
 
@@ -78,6 +79,8 @@ qboolean ConsoleCommand(void) {
 			wired_test_investigation();
 		} else if (!strcmp(cmd, "orders")) {
 			wired_test_agent_orders();
+		} else if (!strcmp(cmd, "retreat")) {
+			wired_test_retreat();
 		} else if (!strcmp(cmd, "tactics")) {
 			wired_test_tactics();
 		} else if (!strcmp(cmd, "stress")) {
