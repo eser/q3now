@@ -136,6 +136,12 @@ def main():
                 for label in ("monster shotgun and refire", "monster bite and leap"):
                     assert f"PASS {label}" in result.stdout, result.stdout[-2400:]
                     print(f"PASS {label}")
+                probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20",
+                                "+monsterprobe", "leapsave", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                assert "PASS monster leap save" in result.stdout, result.stdout[-2400:]
+                print("PASS monster leap save")
                 # Let the background Recast bake finish before comparing filters.
                 probe = args + ["+map", name, "+wait", "340", "+monsterprobe", "stress", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
