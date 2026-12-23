@@ -87,7 +87,9 @@ static void wired_test_monster_lifecycle(void) {
 	G_RunBehavior(guard);
 	CHECK(guard->behaviorState->enemy == ENTITYNUM_NONE && !guard->navFollower);
 	G_RunBehavior(peer);
-	CHECK(peer->behaviorState->enemy == 0);
+	CHECK(peer->behaviorState->enemy == 0 && peer->behaviorState->state == BSTATE_QUERY);
+	CHECK(wired_observation_source(&peer->behaviorState->observation) == WI_OBS_ALERT);
+	CHECK(VectorCompare(peer->behaviorState->observation.origin, m->r.currentOrigin));
 	G_SetOrigin(player, guard->r.currentOrigin);
 	trap_LinkEntity(player);
 	guard->behaviorState->nextThink = level.time;

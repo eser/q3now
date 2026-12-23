@@ -73,6 +73,8 @@ qboolean ConsoleCommand(void) {
 			wired_test_leap_save();
 		} else if (!strcmp(cmd, "memory")) {
 			wired_test_blackboard();
+		} else if (!strcmp(cmd, "investigate")) {
+			wired_test_investigation();
 		} else if (!strcmp(cmd, "orders")) {
 			wired_test_agent_orders();
 		} else if (!strcmp(cmd, "stress")) {

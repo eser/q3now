@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-static void wired_test_blackboard(void) {
-	CHECK(level.maxclients == 1 && sizeof(wired_observation_t) == 20);
+static gentity_t *wired_test_observer_player(void) {
 	g_cheats.integer = 1;
 	gentity_t *player = &g_entities[0];
 	player->inuse = player->takedamage = qtrue;
@@ -16,6 +15,96 @@ static void wired_test_blackboard(void) {
 	VectorSet(player->r.maxs, 15, 15, 32);
 	player->health = player->client->ps.stats[STAT_HEALTH] = 1000;
 	wired_attack_target(player, 210);
+	return player;
+}
+
+void ClientEvents(gentity_t *ent, int oldEventSequence);
+
+static void wired_test_investigation(void) {
+	gentity_t *player = wired_test_observer_player();
+	gentity_t *m = SPAWN("targetname", "listener", "classname", "q1_monster_army",
+	                     "origin", "80 554 24.125");
+	gentity_t *guard = SPAWN("targetname", "sentry", "classname", "q1_monster_army",
+	                         "origin", "35 526 24.125", "spawnflags", "1");
+	CHECK(m && guard);
+	behaviorState_t *a = m->behaviorState, *b = guard->behaviorState;
+	// Verify that E1M1 itself blocks the eye trace at the sound source.
+	wired_attack_target(player, 240);
+	trace_t trace;
+	vec3_t eye = {80, 554, 49}, target = {240, 554, 49};
+	trap_Trace(&trace, eye, NULL, NULL, target, m->s.number, MASK_SOLID);
+	CHECK(trace.fraction < 1 && !trace.startsolid);
+	CHECK(!Q_stricmp(g_entities[trace.entityNum].classname, "q1_func_door"));
+	G_RunBehavior(m);
+	G_RunBehavior(guard);
+	CHECK(!a->observation.stamp && !b->observation.stamp);
+
+	vec3_t distant = {4096, 554, 24};
+	trap_WCE_EmitEvent(WCE_PLAYER_FOOTSTEP, 0, 0, distant, 0, 0, 0, NULL);
+	CHECK(!a->observation.stamp && !b->observation.stamp);
+
+	// Emit a real movement event. Neither listener sees the player move.
+	playerState_t *ps = &player->client->ps;
+	int seq = ps->eventSequence++;
+	ps->events[seq & (MAX_PS_EVENTS - 1)] = EV_FOOTSTEP;
+	ClientEvents(player, seq);
+	int heard = level.time;
+	wired_attack_target(player, 250);
+	level.time += 100;
+	G_RunBehavior(m);
+	G_RunBehavior(guard);
+	CHECK(a->state == BSTATE_QUERY && m->navFollower && m->navGoal[0] == 240);
+	CHECK(wired_observation_source(&a->observation) == WI_OBS_SOUND && a->observation.observedAt == heard);
+	CHECK(b->enemy == ENTITYNUM_NONE && !b->observation.stamp);
+
+	// Damage bypasses the decision timer but conveys only a bearing.
+	level.time += 10;
+	vec3_t hit = {-1, 0, 0};
+	G_Damage(guard, player, player, hit, NULL, 1, 0, MOD_MACHINEGUN);
+	CHECK(b->state == BSTATE_QUERY && b->nextThink == level.time);
+	CHECK(wired_observation_source(&b->observation) == WI_OBS_DAMAGE);
+	CHECK(b->observation.origin[0] > 35 && b->observation.origin[0] <= 163);
+	G_RunBehavior(guard);
+	CHECK(b->state == BSTATE_QUERY && !b->bbInt[BB_LAST_ATTACK]);
+	level.time = heard + WI_CUE_MEMORY_MS;
+	G_RunBehavior(m);
+	CHECK(!a->observation.stamp && !m->navFollower && a->enemy == ENTITYNUM_NONE);
+	CHECK(wired_confidence(&b->observation, 0, level.time) > 0);
+	level.time += 110;
+	G_RunBehavior(guard);
+	CHECK(!b->observation.stamp && !guard->navFollower && b->enemy == ENTITYNUM_NONE);
+
+	trap_WCE_EmitEvent(WCE_PLAYER_ATTACK_PRIMARY, 0, 0, ps->origin, WP_MACHINEGUN, 0, 0, NULL);
+	G_RunBehavior(m);
+	CHECK(a->state == BSTATE_QUERY && m->navGoal[0] == 250);
+
+	wired_attack_target(player, 185);
+	level.time += 100;
+	G_RunBehavior(m);
+	G_RunBehavior(guard);
+	CHECK(a->state == BSTATE_BATTLE && b->state == BSTATE_BATTLE);
+	CHECK(wired_observation_source(&a->observation) == WI_OBS_SIGHT);
+	CHECK(wired_observation_source(&b->observation) == WI_OBS_SIGHT);
+
+	wired_attack_target(player, 250);
+	level.time += 100;
+	G_RunBehavior(m);
+	G_RunBehavior(guard);
+	CHECK(a->state == BSTATE_HUNT && b->state == BSTATE_HUNT);
+	CHECK(m->navGoal[0] == 185 && guard->navGoal[0] == 185);
+	G_Damage(guard, player, player, hit, NULL, 1, 0, MOD_MACHINEGUN);
+	CHECK(a->state == BSTATE_HUNT && b->state == BSTATE_QUERY);
+	CHECK(wired_observation_source(&b->observation) == WI_OBS_DAMAGE);
+	level.time += WI_SIGHT_MEMORY_MS;
+	G_RunBehavior(m);
+	G_RunBehavior(guard);
+	CHECK(!a->observation.stamp && !b->observation.stamp && !m->navFollower && !guard->navFollower);
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "PASS independent investigations\n");
+}
+
+static void wired_test_blackboard(void) {
+	CHECK(level.maxclients == 1 && sizeof(wired_observation_t) == 20);
+	gentity_t *player = wired_test_observer_player();
 	gentity_t *m = SPAWN("targetname", "observer", "classname", "q1_monster_army",
 	                     "origin", "80 554 24.125");
 	CHECK(m);
