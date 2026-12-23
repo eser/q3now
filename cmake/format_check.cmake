@@ -14,9 +14,9 @@ ENDIF()
 
 SET(_dirs
     code/botlib
-    code/cgame
+    apps/q3now/src/cgame
     code/client
-    code/game
+    apps/q3now/src/game
     code/qcommon
     code/renderer
     code/renderer2

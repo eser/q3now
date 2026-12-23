@@ -3,7 +3,7 @@
 //
 // sg_savefile_test.c -- Phase-3 file-primitive round-trip gate.
 //
-// Compiles the REAL codec (code/game/g_save_codec.c) — the game-type-free half of
+// Compiles the REAL codec (apps/q3now/src/game/g_save_codec.c) — the game-type-free half of
 // the file primitive — and exercises it end-to-end: the version header
 // (init/validate + strict magic/version rejection) and the zero-run RLE codec
 // (round-trip over every shape, capacity guards, malformed-input rejection).
@@ -21,7 +21,7 @@
 #include <string.h>
 #include <stdint.h>
 
-#include "../code/game/g_save_file.h"
+#include "../apps/q3now/src/game/g_save_file.h"
 
 static int failures = 0;
 

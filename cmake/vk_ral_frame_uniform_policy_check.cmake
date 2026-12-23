@@ -87,7 +87,8 @@ ENDFOREACH()
 
 # Product authority is narrow: the atmospheric compatibility wrapper and the
 # single renderer owner TU may consume the generic transaction.
-FILE(GLOB_RECURSE _shipping_sources "${SOURCE_ROOT}/code/*.c" "${SOURCE_ROOT}/code/*.h")
+FILE(GLOB_RECURSE _shipping_sources "${SOURCE_ROOT}/code/*.c" "${SOURCE_ROOT}/code/*.h"
+	"${SOURCE_ROOT}/apps/q3now/src/*.c" "${SOURCE_ROOT}/apps/q3now/src/*.h")
 FOREACH(_path IN LISTS _shipping_sources)
 	IF(_path STREQUAL _core_path OR _path STREQUAL _header_path
 			OR _path STREQUAL _wrapper_path OR _path STREQUAL _product_path)

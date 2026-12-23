@@ -6,15 +6,16 @@ import math
 import re
 from pathlib import Path
 
-CODE = Path(__file__).resolve().parents[2] / "code"
+ROOT = Path(__file__).resolve().parents[2]
+GAME = ROOT / "apps/q3now/src/game"
 FIELD = re.compile(r'^\s*(FIELD|VOLUME_FIELD|LIGHT_FIELD)\(\s*(\d+)u,\s*"(\w+)",'
                    r'\s*[\w.]+,\s*WIRED_METADATA_(\w+),\s*"([^"]*)"\s*\)', re.M)
 
 
 def metadata():
     fields = {}
-    for path in ("game/g_entity_metadata.c", "render/frontend/render_lighting_metadata.c"):
-        text = (CODE / path).read_text()
+    for path in (GAME / "g_entity_metadata.c", ROOT / "code/render/frontend/render_lighting_metadata.c"):
+        text = path.read_text()
         rows = FIELD.findall(text)
         if not rows or len(rows) != len(re.findall(r'^\s*(?:FIELD|VOLUME_FIELD|LIGHT_FIELD)\(', text, re.M)):
             raise ValueError(f"Unsupported metadata declaration in {path}")
@@ -25,9 +26,9 @@ def metadata():
     for key, kind, owner in (("light", "FLOAT", "light"), ("_color", "VEC3", "light"),
                              ("gridsize", "VEC3", "worldspawn"), ("music", "STRING", "worldspawn")):
         fields.setdefault(key, dict(type=kind, default="", owner=owner))
-    spawn = (CODE / "game/entities/g_spawn.c").read_text().split("spawns[] = {")[1].split("};")[0]
+    spawn = (GAME / "entities/g_spawn.c").read_text().split("spawns[] = {")[1].split("};")[0]
     names = set(re.findall(r'^\s*\{\s*"(\w+)"\s*,\s*SP_', spawn, re.M))
-    items = (CODE / "game/bg_misc.c").read_text().split("bg_itemlist[]")[1].split("};")[0]
+    items = (GAME / "bg_misc.c").read_text().split("bg_itemlist[]")[1].split("};")[0]
     names.update(re.findall(r'^\s*\{\s*"(\w+)"\s*,', items, re.M))
     names.update(("worldspawn", "wired_probe_volume"))
     return dict(fields=fields, entities=sorted(names))

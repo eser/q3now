@@ -2382,10 +2382,10 @@ UPSTREAM_REF ?= ecd5fa41
 
 diff-api:
 	@echo "==> API header diff (wired vs upstream $(UPSTREAM_REF))"
-	@echo "--- g_public.h ---"
-	@git diff $(UPSTREAM_REF) -- code/game/g_public.h
-	@echo "--- cg_public.h ---"
-	@git diff $(UPSTREAM_REF) -- code/cgame/cg_public.h
+	@set -e; for header in game/g_public.h cgame/cg_public.h; do \
+	  git cat-file -e "$(UPSTREAM_REF):code/$$header"; \
+	  git show "$(UPSTREAM_REF):code/$$header" | git diff --no-index - "apps/q3now/src/$$header" || test $$? -eq 1; \
+	done
 
 # ── lint ─────────────────────────────────────────────────────────────────────
 # Static analysis via clang-tidy.  Requires a compile_commands.json — run
@@ -2418,11 +2418,11 @@ lint: $(BUILD_DIR)/CMakeCache.txt
 	  $(RUN_CLANG_TIDY) -p $(BUILD_DIR) -j $(LINT_JOBS) \
 	    -clang-tidy-binary $(CLANG_TIDY) \
 	    -extra-arg='-isysroot$(shell xcrun --show-sdk-path 2>/dev/null)' \
-	    -header-filter='^code/.*' \
-	    'code/.*\.c$$'; \
+	    -header-filter='(^|/)(code|apps/q3now/src)/.*' \
+	    '(code|apps/q3now/src)/.*\.c$$'; \
 	else \
 	  echo "==> clang-tidy (sequential — install run-clang-tidy for parallel)"; \
-	  find code -name '*.c' -not -path '*/asm/*' | sort | while read -r f; do \
+	  find code apps/q3now/src -name '*.c' -not -path '*/asm/*' | sort | while read -r f; do \
 	    echo "  $$f"; \
 	    $(CLANG_TIDY) -p $(BUILD_DIR) $(LINT_EXTRA_ARGS) "$$f" || true; \
 	  done; \

@@ -11,8 +11,11 @@ ENDIF()
 STRING(CONCAT _retired "FEAT_" "RAL")
 FILE(GLOB_RECURSE _policy_files
 	"${SOURCE_ROOT}/code/*.c"
+	"${SOURCE_ROOT}/apps/q3now/src/*.c"
 	"${SOURCE_ROOT}/code/*.h"
+	"${SOURCE_ROOT}/apps/q3now/src/*.h"
 	"${SOURCE_ROOT}/code/*.md"
+	"${SOURCE_ROOT}/apps/q3now/src/*.md"
 	"${SOURCE_ROOT}/tools/*.mjs"
 )
 LIST(APPEND _policy_files

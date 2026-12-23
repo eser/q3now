@@ -731,8 +731,11 @@ endforeach()
 # exempt: its cap is zero and the retired-entry inventory rejects recurrence.
 file(GLOB_RECURSE production_sources
 	"${SOURCE_ROOT}/code/*.c" "${SOURCE_ROOT}/code/*.h"
+	"${SOURCE_ROOT}/apps/q3now/src/*.c" "${SOURCE_ROOT}/apps/q3now/src/*.h"
 	"${SOURCE_ROOT}/code/*.cpp" "${SOURCE_ROOT}/code/*.hpp"
-	"${SOURCE_ROOT}/code/*.m" "${SOURCE_ROOT}/code/*.mm")
+	"${SOURCE_ROOT}/apps/q3now/src/*.cpp" "${SOURCE_ROOT}/apps/q3now/src/*.hpp"
+	"${SOURCE_ROOT}/code/*.m" "${SOURCE_ROOT}/code/*.mm"
+	"${SOURCE_ROOT}/apps/q3now/src/*.m" "${SOURCE_ROOT}/apps/q3now/src/*.mm")
 set(vk_type_count 0)
 set(vk_macro_count 0)
 set(qvk_call_count 0)

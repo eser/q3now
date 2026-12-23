@@ -23,7 +23,8 @@ foreach(path IN LISTS RENDERERS)
 endforeach()
 
 file(GLOB_RECURSE SOURCES
-	"${ROOT}/code/*.c" "${ROOT}/code/*.h" "${ROOT}/code/*.mm" "${ROOT}/code/*.m" "${ROOT}/code/*.cpp" "${ROOT}/code/*.mjs")
+	"${ROOT}/code/*.c" "${ROOT}/code/*.h" "${ROOT}/code/*.mm" "${ROOT}/code/*.m" "${ROOT}/code/*.cpp" "${ROOT}/code/*.mjs"
+	"${ROOT}/apps/q3now/src/*.c" "${ROOT}/apps/q3now/src/*.h" "${ROOT}/apps/q3now/src/*.mm" "${ROOT}/apps/q3now/src/*.m" "${ROOT}/apps/q3now/src/*.cpp" "${ROOT}/apps/q3now/src/*.mjs")
 foreach(path IN LISTS SOURCES)
 	file(READ "${path}" TEXT)
 	foreach(name "\"r_smaa\"" "\"r_smaa_threshold\"")

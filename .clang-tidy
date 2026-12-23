@@ -109,7 +109,7 @@ WarningsAsErrors: >
   bugprone-macro-repeated-side-effects,
   bugprone-suspicious-memset-usage
 
-HeaderFilterRegex: '^code/.*'
+HeaderFilterRegex: '^(code|apps/q3now/src)/.*'
 
 CheckOptions:
   - key: bugprone-signed-char-misuse.CharTypdefsToIgnore

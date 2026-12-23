@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // Test-only bridge. No game headers enter the engine build.
 #include "../code/client/client.h"
-#include "../code/game/bg_public.h"
+#include "../apps/q3now/src/game/bg_public.h"
 
 static void (*move)( pmove_t * );
 static void (*box)( trace_t *, const vec3_t, const vec3_t, const vec3_t, const vec3_t, int, int );

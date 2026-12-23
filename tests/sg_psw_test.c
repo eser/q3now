@@ -26,9 +26,9 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#include "../code/game/g_save.h"
-#include "../code/game/g_save_serialize.h"
-#include "../code/game/g_save_file.h"   // sgFileHeader_t + SG_HeaderValidate (version-reject)
+#include "../apps/q3now/src/game/g_save.h"
+#include "../apps/q3now/src/game/g_save_serialize.h"
+#include "../apps/q3now/src/game/g_save_file.h"   // sgFileHeader_t + SG_HeaderValidate (version-reject)
 
 static int failures = 0;
 #define CHECK( cond, msg ) do { \
