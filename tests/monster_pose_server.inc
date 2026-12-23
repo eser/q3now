@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+#include "g_behavior.h"
+void G_SpawnGEntityFromSpawnVars(void);
+
+static gentity_t *gunner;
+static int probeStart, attackStart, previousFrame;
+
+static void wired_probe_start(void) {
+	if (gunner) {
+		if (level.time - probeStart > 7000 || (attackStart && level.time - attackStart > 960))
+			trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
+		return;
+	}
+	if (!trap_Cvar_VariableIntegerValue("pose_probe")) return;
+	gentity_t *player = &g_entities[0];
+	if (!player->inuse || !player->client || player->client->sess.sessionTeam == TEAM_SPECTATOR) return;
+	vec3_t at = {144,554,24.125f}, angles = {15,180,0};
+	G_SetOrigin(player, at);
+	VectorCopy(at, player->client->ps.origin);
+	VectorClear(player->client->ps.velocity);
+	SetClientViewAngle(player, angles);
+	player->client->ps.stats[STAT_ARMOR] = 0;
+	player->client->ps.powerups[PW_BATTLESUIT] = 0;
+	player->health = player->client->ps.stats[STAT_HEALTH] = 100;
+	trap_LinkEntity(player);
+	level.spawning = qtrue;
+	level.numSpawnVars = 3;
+	level.spawnVars[0][0] = "targetname"; level.spawnVars[0][1] = "comparison";
+	level.spawnVars[1][0] = "classname"; level.spawnVars[1][1] = "q1_monster_army";
+	level.spawnVars[2][0] = "origin"; level.spawnVars[2][1] = "80 554 24.125";
+	G_SpawnGEntityFromSpawnVars();
+	level.spawning = qfalse;
+	level.numSpawnVars = 0;
+	gunner = G_Find(NULL, FOFS(targetname), "comparison");
+	if (!gunner) { trap_SendConsoleCommand(EXEC_APPEND, "quit\n"); return; }
+	gunner->behaviorState->difficultySkill = 3;
+	gunner->behaviorState->enemy = 0;
+	probeStart = level.time;
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "POSE spawn %d\n", gunner->s.number);
+}
+
+static int wired_probe_sounds(void) {
+	int n = 0;
+	for (int i = MAX_CLIENTS; i < level.num_entities; i++)
+		if (g_entities[i].inuse && g_entities[i].s.eType == ET_EVENTS + EV_GENERAL_SOUND) n++;
+	return n;
+}
+
+static void wired_probe_behavior(gentity_t *ent) {
+	if (!gunner) { G_RunBehavior(ent); return; }
+	if (ent != gunner) { trap_UnlinkEntity(ent); return; }
+	if (level.time - probeStart < 600) return;
+	int hp = g_entities[0].health, sounds = wired_probe_sounds(), light = ent->s.constantLight;
+	G_RunBehavior(ent);
+	if ((ent->s.legsAnim & ~ANIM_TOGGLEBIT) != MANIM_ATTACK || !ent->s.time2) return;
+	if (!attackStart) attackStart = level.time;
+	int damage = hp - g_entities[0].health, sound = wired_probe_sounds() - sounds;
+	if (previousFrame == ent->s.frame && !damage && !sound && light == ent->s.constantLight) return;
+	previousFrame = ent->s.frame;
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "POSE server %d %d %d %d %d\n",
+	        level.time - attackStart, ent->s.frame, damage, sound, !light && !!ent->s.constantLight);
+}

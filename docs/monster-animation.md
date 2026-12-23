@@ -94,3 +94,36 @@ replay, record the same pose from the side (XZ) and front (YZ). Measure
 displacement between consecutive stance samples in world units before
 projection to pixels. Check the lowest boot vertices against the floor
 separately. An ankle marker alone can miss a toe crossing a stair edge.
+
+## In-game Soldier comparison
+
+On macOS arm64, build the native Vulkan renderer and run
+`make package-q3now`. The test uses the local Q1 import and cooked materials
+under `$WIRED_CONTENT_ROOT/base` (default `~/wired/q3now-preview/base`).
+Set `WIRED_TEST_BASTION` to a private Bastion character directory containing
+`main.lua`, `models/bastion_natural.iqm` and its textures. The default is
+`build/base/characters/bastion`. Run `python3 tests/monster-poses.py`.
+
+The test links private copies of the server frame loop and creature draw
+code into a temporary installation under `build/poses-*`. It places a
+Soldier at (80, 554, 24.125) and the player at (144, 554, 24.125) in E1M1.
+Other monsters are unlinked during measurement. After 600 ms for model
+loading, the real behavior loop selects the attack. Time zero is the
+first frame of that attack. Both runs use the Soldier manifest, behavior,
+bounding box and shotgun. The IQM run substitutes the client model and
+renames the private copy's six-frame `TORSO_ATTACK` clip to `shoot`.
+
+Inspect `mdl/base/screenshots/shot81.png` through `shot89.png` beside their
+IQM counterparts. The server rows in `traces.json` contain elapsed game
+milliseconds, source frame, damage, sound count and muzzle light onset.
+Client rows contain entity number, source frame, segmented flag, old and
+new pose, backlerp and milliseconds since the source tick. The screenshot
+command is queued on the first draw of each frame. Use the trace for
+timing, since a screenshot can land on a subsequent render frame.
+
+In the TASK-5.11.7 Vulkan run the nine server rows matched. Row five
+was `[400, 85, 16, 1, 1]`. At 15 ms into that tick MDL sampled 85 toward
+86 and Bastion held pose 137. Both showed the light pulse and recovery.
+Soldier carries an embedded weapon. Bastion demonstrates the upper-body
+motion without an attached weapon. The sound event was counted with
+audio disabled. Keep captures, imports and test binaries out of releases.
