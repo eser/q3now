@@ -64,6 +64,186 @@ class MacLatency(unittest.TestCase):
             )
         return report(self.path, 1)
 
+    def test_cold_press_keeps_command_cost_without_display(self):
+        self.rows[2][6:9] = [2, 123000002, 123000003]
+        self.display.pop()
+        result = self.check_rows()
+        self.assertEqual(result["first_press_cmd_to_submit_ms"], 123)
+        self.assertEqual(result["first_press_interval_ms"], 4)
+        self.assertEqual(result["first_press"]["lost"], {"no_display": 1})
+
+    def test_windowed_requires_matching_window_state(self):
+        with (self.path / "client.log").open("a") as log:
+            log.write("\nTASK280 activation=prohibited\nTASK280 profile=windowed\n")
+        with self.assertRaisesRegex(ValueError, "focus"):
+            self.check_rows()
+        for row in self.rows:
+            row[9] = 3
+        result = self.check_rows()
+        self.assertEqual(result["profile"], "windowed")
+        self.assertEqual(result["press"]["n"], 1)
+        self.assertEqual(result["move"]["n"], 1)
+        self.rows[0][9] = 2
+        with self.assertRaisesRegex(ValueError, "focus"):
+            self.check_rows()
+
+    def test_fullscreen_requires_focus_and_settled_pixel_extent(self):
+        with (self.path / "client.log").open("a") as log:
+            log.write("\nclient-ui-resolution generation=4 logical=1800x1130 ui=3600x2260 dpi=2.000"
+                      "\nTASK280 profile=fullscreen pixels=3600x2260\n")
+        with self.assertRaisesRegex(ValueError, "focus"):
+            self.check_rows()
+        for row in self.rows:
+            row[9] = 4
+        result = self.check_rows()
+        self.assertEqual(result["profile"], "fullscreen")
+        self.assertEqual(result["frames_per_second"], [3])
+        with (self.path / "client.log").open("a") as log:
+            log.write("client-ui-resolution generation=5 logical=1800x1169 ui=3600x2338 dpi=2.000\n")
+        with self.assertRaisesRegex(ValueError, "drawable"):
+            self.check_rows()
+
+    def test_gpu_end_join_uses_frame_not_record_order(self):
+        (self.path / "gpu-end.bin").write_bytes(b"".join(
+            struct.pack("<2Q", *row) for row in [
+                (3, 1011000000),  # after reported presentation
+                (2, 1006000000),
+                (1, 999500000),   # work finished before the request
+                (99, 1000000000), # unrelated callback
+            ]))
+        result = self.check_rows()
+        self.assertEqual(result["receipts"]["inconsistent_gpu_time"], 1)
+        self.assertEqual(result["stages"]["request_to_gpu_end"]["mean"], .75)
+        self.assertEqual(result["stages"]["gpu_end_to_display"]["mean"], 1.75)
+
+        split = result["move"]["pipeline_ms"]
+        self.assertEqual(split["mean"], dict(n=1, total=5, event_to_request=1,
+                                             request_to_gpu_end=2, gpu_end_to_display=2))
+        self.assertEqual(split["mean"], split["slowest_percent"])
+        self.assertNotIn("pipeline_ms", result["press"])
+
+    def test_metal_completion_needs_immediate_predecessor(self):
+        from mac_results import metal_completion_windows
+        shown = {2: (1, 1000000, 4000000), 3: (2, 4000000, 7000000)}
+        ends = {1: 2000000, 2: 3000000, 3: 6000000}
+        q = metal_completion_windows(shown, {2: ends[2], 3: ends[3]}, ends)
+        self.assertEqual(q["previous_outstanding"]["mean"], .5)
+        self.assertEqual(q["after_previous"]["mean"], 1.5)
+        self.assertFalse(metal_completion_windows(shown, {3: ends[3]}, {1: ends[1]}))
+
+    def test_metal_queue_clips_overlapping_and_disjoint_buffers(self):
+        from mac_results import metal_queue
+        trace = self.path / "metal-commands.bin"
+        rows = [
+            (2, 7, 8, 15, 11, 13, 17),
+            (1, 1, 2, 9, 4, 9, 12),
+            (3, 16, 18, 20, 19, 21, 23),
+        ]
+        trace.write_bytes(b"".join(struct.pack("<7Q", f, *(x * 10**6 for x in times))
+                                    for f, *times in rows))
+        shown = {2: (1, 10000000, 18000000), 3: (2, 17000000, 24000000)}
+        q = metal_queue(trace, shown, {2: 17000000, 3: 23000000})
+        self.assertEqual(q["request_to_end"]["mean"], 6.5)
+        self.assertEqual(q["outside_commands"]["mean"], 1)
+        self.assertEqual(q["overlapping_previous"]["mean"], 1)
+        self.assertEqual(q["current_without_previous"]["mean"], 4.5)
+        self.assertEqual(q["scene_output_overlap"]["mean"], 1)
+        self.assertEqual(q["request_to_first_start"]["mean"], .5)
+        self.assertEqual(q["gap_between_commands"]["mean"], .5)
+        self.assertNotIn("isolated_request_to_end", q)
+        trace.write_bytes(trace.read_bytes() + struct.pack(
+            "<7Q", 4, *(x * 10**6 for x in (24, 26, 29, 26, 27, 31))))
+        isolated = []
+        solo = metal_queue(trace, {4: (3, 25000000, 32000000)}, {4: 31000000}, isolated)
+        self.assertEqual(isolated, [(24000000, 31000000, 5)])
+        self.assertEqual(solo["isolated_request_to_end"]["mean"], 6)
+        self.assertEqual(solo["isolated_command_span"]["mean"], 5)
+        self.assertFalse(metal_queue(trace, shown, {2: 18000000, 1: 12000000}))
+
+    def test_gpu_clock_uses_whole_commands_and_complete_intervals(self):
+        from mac_gpu_clock import intervals
+
+        second = 10**9
+        rows = [dict(ns=i * second, mhz=500 + i) for i in range(5)]
+        isolated = [(second * 2, second * 2 + 1, 3.9),
+                    (second - 1, second + 1, 1),
+                    (second, second + 1, 4),
+                    (second * 2 - 1, second * 2 + 1, 8)]
+        self.assertEqual(list(intervals(rows, second, second * 3, isolated)),
+                         [(rows[2], [4]), (rows[3], [3.9])])
+        with self.assertRaisesRegex(ValueError, "Non-monotonic"):
+            list(intervals(rows + rows, 0, second * 4, isolated))
+
+    def test_metal_frequency_comparison(self):
+        from mac_gpu_clock import matched
+
+        def sample(mhz, thermal=0, off=10):
+            return dict(mhz=mhz, thermal=thermal, off=off), [4.2]
+
+        control = [sample(1000), sample(1001)]
+        candidate = [sample(1000, thermal=1), sample(1000, off=16), sample(1012),
+                     sample(1002), (sample(1000)[0], [])]
+        self.assertEqual(list(matched(control, candidate)), [(control[1], candidate[3])])
+
+    def test_controller_groups_keep_unavailable_samples_out(self):
+        from mac_gpu_clock import controller_groups
+
+        row = dict(fast_die="0", slow_cltm="0", discrete="0", ppm_full="100")
+        samples = [(row, [4]), ({}, [3]), (dict(row, fast_die="83"), [5]),
+                   (dict(row, slow_cltm="90"), [7]), (dict(row, discrete="40"), [6])]
+        groups = controller_groups(samples)
+        self.assertEqual(list(groups), ["none", "fast_die", "slow_cltm", "mixed"])
+        with self.assertRaises(ValueError):
+            controller_groups([(dict(row, fast_die="101"), [5])])
+
+    def test_metal_bloom_groups_require_four_verified_paths(self):
+        from mac_gpu_clock import quartets
+
+        frames = {i: i * 0.5 for i in range(4, 16)}
+        modes = {i: int(i % 4 in (1, 2)) for i in frames}
+        del frames[9]
+        modes[14] = 0
+        self.assertEqual(list(quartets(frames, modes)), [((2, 3.5), (2.5, 3))])
+
+    def test_presentation_floor_without_gpu_trace(self):
+        self.display[1][3] = 1011000000
+        result = self.check_rows()
+        self.assertEqual(result["move"]["request_to_display"]["over"], 1)
+        self.assertEqual(result["move"]["request_to_display"]["mean"], 7)
+        self.assertEqual(result["press"]["request_to_display"]["over"], 0)
+        self.assertNotIn("pipeline_ms", result["move"])
+
+    def test_negative_gpu_offset_stays_in_the_matched_total(self):
+        (self.path / "gpu-end.bin").write_bytes(struct.pack("<2Q", 2, 1003500000))
+        split = self.check_rows()["move"]["pipeline_ms"]["mean"]
+        self.assertEqual(split, dict(n=1, total=5, event_to_request=1,
+                                     request_to_gpu_end=-.5, gpu_end_to_display=4.5))
+
+    def test_runtime_limits(self):
+        from argparse import Namespace
+        from mac_benchmark import runtime_failures, trials
+        args = Namespace(profile="windowed", phase="runtime", compare=None, api="vulkan")
+        self.assertEqual(trials(args), [("vulkan", 4, 15, 250, 0)])
+        args.profile = "fullscreen"
+        args.seconds = 30
+        self.assertEqual(trials(args), [("vulkan", 4, 30, 250, 0)])
+        args.phase = "screen"
+        with self.assertRaisesRegex(ValueError, "requires runtime"):
+            trials(args)
+        args.phase = "passes"
+        with self.assertRaisesRegex(ValueError, "Metal passes"):
+            trials(args)
+        args.api, args.seconds = "metal", 15
+        self.assertEqual(trials(args), [("metal", 4, 15, 250, 0)])
+        stats = dict(n=95, scheduled=100, mean=4, p99=5.999)
+        result = dict(profile="windowed", fps=250, displayed=120, move=stats, press=stats)
+        self.assertFalse(runtime_failures(result))
+        self.assertFalse(runtime_failures(dict(result, profile="fullscreen")))
+        for change in (dict(fps=249), dict(displayed=0), dict(profile="background"),
+                       dict(move=dict(stats, n=94)), dict(press=dict(stats, p99=6)),
+                       dict(move=dict(stats, mean=6))):
+            self.assertTrue(runtime_failures(dict(result, **change)))
+
     def test_hidden_is_not_display_evidence(self):
         with (self.path / "client.log").open("a") as log:
             log.write("\nTASK280 activation=prohibited\nTASK280 profile=background\n")
@@ -116,9 +296,27 @@ class MacLatency(unittest.TestCase):
         self.assertFalse(gains(a, dict(a, fps=130, p99=10.4)))
 
     def test_exact_frame_and_clock(self):
+        (self.path / "stages.bin").write_bytes(b"".join(
+            struct.pack("<7Q", row[0], 0, 0, 10, 2000010, 0, 1100000)
+            for row in self.rows
+        ))
         d = self.check_rows()
+        self.assertEqual(d["stages"]["acquire_wait"]["mean"], 2)
+        self.assertEqual(d["first_press"]["mean"], 3)
         self.assertEqual((d["move"]["p99"], d["press"]["mean"]), (5, 3))
         self.assertTrue(d["eligible"])
+
+    def test_visible_stage_cost_requires_submission(self):
+        (self.path / "stages.bin").write_bytes(b"".join(
+            struct.pack("<7Q", row[0], 0, 0, 0, 0, 0, 0 if i == 0 else 1000)
+            for i, row in enumerate(self.rows)
+        ))
+        with self.assertRaisesRegex(ValueError, "Mismatched CPU evidence"):
+            self.check_rows()
+        self.rows[0][7] = 0
+        result = self.check_rows()
+        self.assertEqual(result["stages"]["thread_cpu"]["n"], 2)
+        self.assertEqual(result["receipts"]["incomplete"], 1)
 
     def test_sensor_interval(self):
         from mac_frequency import windows

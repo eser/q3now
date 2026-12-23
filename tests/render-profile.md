@@ -48,22 +48,58 @@ Rebuild the client and renderer modules together for REF_API_VERSION 40.
   outstanding older slot, 0 when ready and -1 when unavailable. WebGPU
   reports outstanding canvas work at callback entry. `deferred_us` is the
   native catch-up adjustment in microseconds.
-- `cl_frameAdmission` defaults to 1 on Windows and 0 elsewhere.
-  Set it to 0 to disable both admission and sparse mouse pacing.
-  `admission_us` reports the additional requested interval in the main
-  limiter on the predictive path, including Vulkan. The renderer reports elapsed display
-  time per request across up to eight coalesced receipts. Under sustained
-  pressure the limiter tracks that cadence in steps of at most 1/64 of
-  the target period. The extension is capped at three quarters of the period.
-  The client limiter adds no fence wait before mouse sampling.
-- On macOS with the loadable Metal renderer, `cl_frameAdmission 1` polls
-  the older command slot after normal pacing and before final event dispatch.
-  The poll replaces predictive admission, so `admission_us` stays zero.
-  The interval from limiter entry to input includes both normal pacing and
-  slot polling. Polling ends at the first available slot or when the frame
-  reaches its deadline plus at most two periods (capped at 8 ms). Network
-  and event handling continue. Uncapped, unfocused, demo and menu frames
-  skip the additional polling.
+- `cl_frameAdmission` defaults to 1 on Windows and macOS and 0 elsewhere.
+  Setting it to 0 disables admission and sparse mouse pacing. The separate
+  mouse wake and motion pacing options still default to 0 on macOS.
+  On the predictive path, `admission_us` reports the additional interval
+  in the main limiter. The renderer reports elapsed display time per
+  request across up to eight coalesced receipts. Under sustained pressure
+  the limiter tracks cadence in steps of at most 1/64 of the target period.
+  The extension is capped at three quarters of the period.
+- Metal and Vulkan on macOS default to `r_highDpi 1`. Setting
+  `r_highDpi 0` and running `vid_restart` requests one pixel per
+  logical point for the whole SDL window, including UI and scene.
+  This can reduce GPU cost on Retina displays at the expense of detail.
+  The display mode and desktop settings stay unchanged.
+  Vulkan's `r_ext_supersample 1` with `r_fbo 1` doubles both dimensions
+  of the internal 3D target. The window, UI and capture keep their
+  presentation dimensions. Disabling supersampling keeps Retina density.
+- The macOS client polls loadable Metal and Vulkan modules before final
+  event dispatch for game periods from 1 to 16 ms. This works in a
+  visible unfocused game window without enabling mouse wake or late
+  sampling. Minimized windows, menus, demos and uncapped frames bypass
+  the extra poll. Network and event processing continue during the poll.
+  The interval from limiter entry to input includes pacing and polling.
+  `admission_us` stays zero because the poll replaces prediction.
+  Metal allows up to half a period (8 ms maximum) for the pending
+  drawable. Overshoot carried by the limiter reduces that allowance.
+  Metal can recover up to a quarter period while encoding the next scene.
+  On macOS, `cl_frameAdmission 2` prioritizes lower Metal latency. It
+  retains the original interval plan, polls up to three quarters of a
+  period (8 ms maximum) and can reduce throughput. Vulkan uses the
+  same policy for values 1 and 2. The setting resets on restart.
+  Use `cl_frameAdmission 3` to prioritize the client rate when the
+  display falls behind. The macOS limiter keeps up to three periods of
+  overshoot and recovers up to a quarter period per frame. Gaps of
+  four periods or longer clear the balance. With three unsynced Metal
+  drawables and a busy reuse slot, the client polls before sampling input
+  for up to two additional periods (8 ms maximum under normal load).
+  When the slot is busy on consecutive frames and the last interval
+  reached that budget, the poll can use one additional measured interval
+  up to 20 ms total. Gaps of 50 ms or more discard this extension.
+  Polling ends as soon as that slot frees up. The newer submission can
+  still be running.
+  With two unsynced drawables Metal polls for up to a quarter period.
+  When the next image is still unavailable, a scene with
+  unchanged controls can be superseded by the next scene. Captures
+  retain their image. Automatic MoltenVK deferral preserves frames
+  carrying changed controls. Neither policy guarantees that a compositor
+  will show every submitted frame. Record client FPS and presentation
+  counts separately. Leave experimental drawable overrides unset.
+  The default borrowed two-image unsynced layer requests
+  its next drawable asynchronously. In modes 0–2, if still pending at output,
+  the renderer completes that request and keeps the frame. Set
+  `WIRED_METAL_ASYNC_DRAWABLE=0` for direct acquisition.
   `WIRED_METAL_ASYNC_DRAWABLE=1` prefetches one drawable on an immediate
   borrowed layer. Mode `2` also counts a pending drawable as backpressure
   in the backlog poll. In that mode the client also waits for the newest
@@ -74,8 +110,13 @@ Rebuild the client and renderer modules together for REF_API_VERSION 40.
   While at least two recent requests are still unshown it polls until
   display feedback catches up, the newest GPU command completes or the
   normal admission budget expires. A stale or missing callback cannot
-  hold the poll open. These modes are launch-time experiments. Leave the variable
-  unset for synchronous acquisition. See [Metal measurements](TASK-280-metal.md).
+  hold the poll open. These overrides are launch-time experiments. See [Metal measurements](TASK-280-metal.md).
+- With automatic immediate presentation, MoltenVK checks the newer
+  submission only when the oldest reuse slot is free. If the newer fence
+  is busy, the client polls for up to one eighth of a period (500 µs at
+  250 FPS). With a free reuse slot it can recover up to a quarter period.
+  A busy oldest fence suppresses catch-up and gets no extra poll.
+  Only the renderer consumes the fence at reuse.
 - Metal and MoltenVK can limit outstanding work after submission on
   unsynchronized swapchains with more than two images. Two consecutive
   delays of at least 1 ms and one third of the reference interval arm

@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 """Host-only checks for the fixed-camera benchmark's timing and presentation accounting."""
+import json
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 
 benchmark = runpy.run_path(str(Path(__file__).with_name("ral-gpu-benchmark.py")))
@@ -11,6 +13,30 @@ vulkan_slot_wait = benchmark["vulkan_slot_wait"]
 
 
 class PresentationTest(unittest.TestCase):
+    def test_saved_webgpu_regression(self):
+        def capture(root, intervals):
+            meta = {}
+            for scene in ("fx/webgpu", "static/webgpu"):
+                path = root / scene
+                path.mkdir(parents=True, exist_ok=True)
+                meta[scene] = dict(samples=201, fps_limit=250, presentations=201, dropped_events=0)
+                (path / "timestamps.json").write_text(json.dumps(dict(adapter={}, intervalsMs=intervals)))
+            (root / "gpu.json").write_text(json.dumps(meta))
+
+        compare = benchmark["compare_webgpu"]
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp) / "before", Path(tmp) / "after"
+            capture(a, [10] * 200)
+            capture(b, [10.05] * 200)
+            self.assertFalse(compare(a, b))
+            capture(b, [10.2] * 200)
+            self.assertTrue(compare(a, b))
+            capture(b, [10] * 197 + [11] * 3)
+            self.assertTrue(compare(a, b))
+            capture(b, [10] * 199)
+            with self.assertRaises(ValueError):
+                compare(a, b)
+
     def test_windowed_feedback(self):
         def event(ts, pid=1, name="SwapEndToPresentationCompositorFrame"):
             return dict(ts=ts, pid=pid, name=name)
@@ -21,6 +47,8 @@ class PresentationTest(unittest.TestCase):
         result = benchmark["webgpu_presentation"](events[::-1])
         self.assertEqual(result["presentations"], 4)
         self.assertEqual(result["presented_fps"], 80)
+        self.assertAlmostEqual(result["mean_present_ms"], 40 / 3)
+        self.assertAlmostEqual(result["p99_present_ms"], 19.8)
         self.assertEqual(result["long_intervals"], 1)
         self.assertEqual(result["max_present_ms"], 20)
         for incomplete in [events[1:], events[:2], events + [events[0]]]:

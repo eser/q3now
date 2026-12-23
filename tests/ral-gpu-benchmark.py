@@ -4,6 +4,7 @@
 """Opt-in Arena17 GPU benchmark. Build wired, its renderers and build-web-client first."""
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -189,8 +190,10 @@ def webgpu_presentation(events):
         raise RuntimeError("Insufficient compositor presentation feedback")
     gaps = [(b - a) / 1000 for a, b in zip(times, times[1:])]
     median = statistics.median(gaps)
+    percentiles = statistics.quantiles(gaps, n=100, method="inclusive")
     return dict(presentations=len(times), presented_fps=len(times) * 1e6 / (last - first),
-                median_present_ms=median, p95_present_ms=statistics.quantiles(gaps, n=100, method="inclusive")[94],
+                mean_present_ms=statistics.mean(gaps), median_present_ms=median,
+                p95_present_ms=percentiles[94], p99_present_ms=percentiles[98],
                 max_present_ms=max(gaps), long_intervals=sum(g > 1.5 * median for g in gaps))
 
 
@@ -285,6 +288,38 @@ def browser(args, api, out, settings, actions):
     return [(200, statistics.mean(ns[i:i+200]) / 1e6) for i in range(0, len(ns), 200)], result["fps"]
 
 
+def webgpu_intervals(values, samples):
+    if len(values) != samples - 1 or samples < 3 or any(not math.isfinite(v) or v <= 0 for v in values):
+        raise ValueError("Incomplete WebGPU frame intervals")
+    return dict(mean_interval_ms=statistics.mean(values),
+                p99_interval_ms=statistics.quantiles(values, n=100, method="inclusive")[98])
+
+
+def compare_webgpu(before, after):
+    """Apply TASK-283.6 limits to archived windowed Arena17 captures."""
+    if before.resolve() == after.resolve():
+        raise ValueError("Need independent captures")
+    failed = False
+    for scene in ("fx", "static"):
+        rows = []
+        for root in (before, after):
+            key = scene + "/webgpu"
+            meta = json.loads((root / "gpu.json").read_text())[key]
+            path = root / key
+            timing = json.loads((path / "timestamps.json").read_text())
+            if meta["dropped_events"] or not meta.get("presentations"):
+                raise ValueError(f"Invalid windowed capture in {path}")
+            config = meta["samples"], meta["fps_limit"], timing["adapter"]
+            rows.append((config, webgpu_intervals(timing["intervalsMs"], meta["samples"])))
+        if rows[0][0] != rows[1][0]:
+            raise ValueError(f"Incompatible {scene} captures")
+        for metric, limit in (("mean_interval_ms", 1.01), ("p99_interval_ms", 1.03)):
+            old, new = (row[metric] for _, row in rows)
+            print(scene, metric, f"{old:.4f} -> {new:.4f} ({new / old - 1:+.2%})")
+            failed |= new > old * limit
+    return failed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--engine", type=Path, default=BUILD / "wired.arm64")
@@ -304,7 +339,11 @@ def main():
     parser.add_argument("--frames", type=int, default=600)
     parser.add_argument("--apis", nargs="+", choices=["metal", "vulkan", "webgpu"], default=["metal", "vulkan", "webgpu"])
     parser.add_argument("--out", type=Path, default=BUILD / "ral-gpu-benchmark")
+    parser.add_argument("--compare-webgpu", nargs=2, type=Path, metavar=("BEFORE", "AFTER"),
+                        help="Compare two saved windowed Arena17 runs without launching a browser")
     args = parser.parse_args()
+    if args.compare_webgpu:
+        sys.exit(int(compare_webgpu(*args.compare_webgpu)))
     if args.webgpu_windowed and "headless-shell" in Path(args.chrome).name:
         parser.error("--webgpu-windowed requires --chrome pointing to a desktop Chromium browser")
     if args.webgpu_fps_limit < 0:
@@ -381,6 +420,7 @@ def main():
                 else:
                     entry["animation_callbacks"] = timing["callbacks"]
                 entry["client_to_submit_ms"] = statistics.mean(timing["clientToSubmitMs"])
+                entry.update(webgpu_intervals(timing["intervalsMs"], samples))
                 entry["p95_interval_ms"] = statistics.quantiles(timing["intervalsMs"], n=100)[94]
                 entry["tick_to_submit_ms"] = statistics.mean(timing["tickToSubmitMs"])
                 entry["timestamp_readback_ms"] = statistics.mean(timing["readbackMs"])

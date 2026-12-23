@@ -76,7 +76,8 @@ static void wired_finish_probe(void) {
 extern SDL_Window *SDL_window;
 
 int wired_synthetic(unsigned device) {
-	return producer && device >= 10000 && device - 10000 < count && getenv("WIRED_TEST_HIDDEN");
+	return producer && device >= 10000 && device - 10000 < count &&
+		(getenv("WIRED_TEST_HIDDEN") || getenv("WIRED_TEST_WINDOWED"));
 }
 
 static void wired_trial(wired_ral_frame_t *f, int focused, int ready) {
@@ -93,6 +94,12 @@ static void wired_trial(wired_ral_frame_t *f, int focused, int ready) {
 			Cvar_VariableIntegerValue("cl_inputWakeSpread"),Cvar_VariableIntegerValue("com_maxfps"),
 			Cvar_VariableIntegerValue("cg_drawHUD"),Cvar_VariableIntegerValue("cg_drawGun"));
 		if (getenv("WIRED_TEST_HIDDEN")) fprintf(stderr,"TASK280 profile=background\n");
+		if (getenv("WIRED_TEST_WINDOWED")) fprintf(stderr,"TASK280 profile=windowed\n");
+		if (getenv("WIRED_TEST_FULLSCREEN")) {
+			int width = 0, height = 0;
+			SDL_GetWindowSizeInPixels(SDL_window, &width, &height);
+			fprintf(stderr, "TASK280 profile=fullscreen pixels=%dx%d\n", width, height);
+		}
 		start = wired_now()+500000000;
 		refill = start;
 		producer = SDL_CreateThread(wired_produce,"aim",NULL);
@@ -105,6 +112,11 @@ static void wired_trial(wired_ral_frame_t *f, int focused, int ready) {
 	const SDL_WindowFlags flags = SDL_window ? SDL_GetWindowFlags(SDL_window) : 0;
 	const int state = !ready ? 0 : getenv("WIRED_TEST_HIDDEN")
 		? ((flags & SDL_WINDOW_HIDDEN) && !(flags & SDL_WINDOW_INPUT_FOCUS) ? 2 : 0)
+		: getenv("WIRED_TEST_WINDOWED")
+		? ((flags & SDL_WINDOW_NOT_FOCUSABLE) && !(flags & (SDL_WINDOW_INPUT_FOCUS | SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) ? 3 : 0)
+		: getenv("WIRED_TEST_FULLSCREEN")
+		? (focused && (flags & SDL_WINDOW_FULLSCREEN) && (flags & SDL_WINDOW_INPUT_FOCUS) &&
+			!(flags & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED)) ? 4 : 0)
 		: focused;
 	wired_tick_t row[] = {f->id, a, s, b, motion, press, f->commandNs, f->submitNs,
 		f->presentNs, state, f->limiterNs, f->inputNs, f->backlog+1, cmd->buttons, cmd->weapon, cmd->angles[1]};

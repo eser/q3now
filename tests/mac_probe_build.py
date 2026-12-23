@@ -19,6 +19,12 @@ def edit(source, before, after):
 
 
 def instrument(name, src):
+    serial = os.getenv("WIRED_TEST_METAL_SERIAL") == "1"
+    bloom_abba = os.getenv("WIRED_TEST_BLOOM_ABBA") == "1"
+    if bloom_abba and not serial:
+        raise ValueError("Bloom comparison requires WIRED_TEST_METAL_SERIAL=1")
+    if serial and os.getenv("WIRED_TEST_METAL_QUEUE") != "1":
+        raise ValueError("Metal serialization requires WIRED_TEST_METAL_QUEUE=1")
     if name == "nav_impl.cpp":
         # Force a real in-flight worker at map teardown even on fast machines.
         src = edit(src, "void *cached = Nav_Cache_Load( mapname, checksum );",
@@ -72,12 +78,15 @@ void wired_probe_level_retired( void ) {
         call = next(line for line in after.splitlines() if "CM_TransformedBoxTrace(" in line)
         return before + marker + edit(after, call, call + '\n#include "client_live_trace_probe.h"')
     if name == "cl_main.c":
+        if serial:
+            src = edit(src, "wired_ral_triple_budget_us( periodUs, backlog, pollSlots, prev, now )",
+                       "20000")
         if os.getenv("WIRED_TEST_VIEWS") == "1":
             marker = "static void wired_view_lifecycle_f( void ) {"
             src = edit(src, marker, '#include "client_instance_probe.h"\n' + marker)
             marker = 'Cmd_AddCommand ("app_eval", wired_app_script_f);'
             src = edit(src, marker, marker + '\n    Cmd_AddCommand("test_instance", wired_instance_probe);')
-            timing = "CL_PROF(cgtime,  CL_SetCGameTime( clientActiveApp ));"
+            timing = "CL_PROF(cgtime, CL_SetCGameTime( clientActiveApp ));"
             src = edit(src, timing, timing + """
     {
         static int64_t last;
@@ -151,6 +160,19 @@ void wired_probe_level_retired( void ) {
             """motion = moving ? motionEventNs : 0;
         press = primaryPressed && click >= 0 ? wired_button_stamp() : 0;""",
         )
+        # In a visible non-focusable window the production late pump stays
+        # disabled. Read the normal SDL queue stamps at command sampling
+        # without enabling foreground pacing or injecting another event.
+        marker = "if ( activeFrame ) activeFrame->inputNs = Sys_NanoTime();"
+        src = edit(src, marker, """if (!gw_active && activeFrame && getenv("WIRED_TEST_WINDOWED")) {
+            const int index = clientActiveApp->cl.mouseIndex;
+            uint64_t stamp = 0;
+            if (clientActiveApp->cl.mouseDx[index] || clientActiveApp->cl.mouseDy[index])
+                wired_take_motion_age_ns(&stamp);
+            motion = stamp;
+            press = primaryPressed && wired_take_primary_age_ns() >= 0 ? wired_button_stamp() : 0;
+        }
+        """ + marker)
         return edit(
             src,
             "if ( activeFrame ) activeFrame->endNs = Sys_NanoTime();",
@@ -161,7 +183,7 @@ void wired_probe_level_retired( void ) {
         )
     if name == "sdl_glimp.c":
         # Require NSApplicationActivationPolicyProhibited before window creation.
-        src = edit(src, "if ( !sdlInitOk )", """if (sdlInitOk && getenv("WIRED_TEST_HIDDEN")) {
+        src = edit(src, "if ( !sdlInitOk )", """if (sdlInitOk && (getenv("WIRED_TEST_HIDDEN") || getenv("WIRED_TEST_WINDOWED"))) {
             id app = GLimp_MacSend((id)objc_getClass("NSApplication"), "sharedApplication");
             if (!app) abort();
             ((BOOL (*)(id, SEL, long))objc_msgSend)(app, sel_registerName("setActivationPolicy:"), 2L);
@@ -175,7 +197,8 @@ void wired_probe_level_retired( void ) {
         src = edit(
             src, "SDL_CreateWindow( cl_title, config->vidWidth, config->vidHeight, flags )",
             """SDL_CreateWindow( cl_title, config->vidWidth, config->vidHeight,
-                flags | (getenv("WIRED_TEST_HIDDEN") ? SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE : 0) )""",
+                flags | (getenv("WIRED_TEST_HIDDEN") ? SDL_WINDOW_HIDDEN | SDL_WINDOW_NOT_FOCUSABLE :
+                         getenv("WIRED_TEST_WINDOWED") ? SDL_WINDOW_NOT_FOCUSABLE : 0) )""",
         )
         return src.replace("if ( info->requestVisible &&", 'if ( !getenv("WIRED_TEST_HIDDEN") && info->requestVisible &&')
     if name == "sdl_input.c":
@@ -278,8 +301,46 @@ void wired_probe_level_retired( void ) {
         src = edit(
             src,
             "[present->drawable addPresentedHandler:",
-            "const uint64_t frame = wired_current(); [present->drawable addPresentedHandler:",
+            """const uint64_t frame = wired_current();
+            [command addCompletedHandler:^(id<MTLCommandBuffer> done) {
+                if (frame < 500000 && done.status == MTLCommandBufferStatusCompleted)
+                    __atomic_store_n(&wired_gpu_end[frame], (uint64_t)(done.GPUEndTime*1e9), __ATOMIC_RELEASE);
+            }];
+            [present->drawable addPresentedHandler:""",
         )
+        if os.getenv("WIRED_TEST_METAL_QUEUE") == "1":
+            if serial:
+                # Diagnostic only. Even with the extended poll, verify isolation
+                # from GPU end times because the deadline can expire.
+                marker = "if ( !prior ) return present->frameCompleted"
+                src = edit(src, marker, """
+                auto latest = present->frameCommands[present->nextFrameCommand ^ 1u];
+                if (latest && latest.status < MTLCommandBufferStatusCompleted) return 1;
+                """ + marker)
+            if bloom_abba:
+                marker = "const bool fuseBloom = "
+                src = edit(src, marker, marker + "((wired_current() + 1u) & 2u) && ")
+                marker = "if ( present->bloomSettings.enabled ) {"
+                src = edit(src, marker, """
+                if (present->bloomSettings.enabled && present->bloomToneMapPipeline &&
+                    !present->exposureSettings.enabled && !present->smaaQuality)
+                    fprintf(stderr, "BLOOM_ABBA %llu %d\\n",
+                        (unsigned long long)wired_current(), int(fuseBloom));
+                """ + marker)
+            src = "#define WIRED_METAL_QUEUE_PROBE 1\n" + src
+            for part, marker in enumerate((
+                "[command commit];\n\t\t\t\twired_publish_simulation();\n\t\t\t\tcommand = output;",
+                "[command commit];\n\t\tif ( traceSubmit ) lateAcquire->commitEnd",
+            )):
+                src = edit(src, marker, f"""
+                const uint64_t commandFrame{part} = wired_current();
+                const uint64_t commitNs{part} = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                [command addCompletedHandler:^(id<MTLCommandBuffer> done) {{
+                    if (done.status == MTLCommandBufferStatusCompleted)
+                        wired_command_times(commandFrame{part}, {part}, commitNs{part},
+                            (uint64_t)(done.GPUStartTime*1e9), (uint64_t)(done.GPUEndTime*1e9));
+                }}];
+                """ + marker)
         return edit(
             src,
             "if ( drawable.presentedTime > 0 )",
@@ -301,27 +362,50 @@ void wired_probe_level_retired( void ) {
             "static void vk_gpu_ts_frame_begin( void )\n{",
             """static uint64_t wired_query_frame[NUM_COMMAND_BUFFERS];
 extern uint64_t wired_gpu_span[500000];
+extern uint64_t wired_gpu_end[500000];
 static void vk_gpu_ts_frame_begin( void )
 {""",
         )
-        src = edit(
-            src,
-            "sampleLanes = vk_gpu_ts_inflight[ slot ].count - 1;",
-            """sampleLanes = vk_gpu_ts_inflight[ slot ].count - 1;
+        marker = "uint32_t previous = 0;\n\t\t\tsampleLanes = 0;"
+        src = edit(src, marker, marker + """
             uint64_t origin = wired_query_frame[slot];
-            if (origin && origin < 500000 && results[sampleLanes] > results[0])
-                wired_gpu_span[origin] = (uint64_t)((results[sampleLanes]-results[0]) * (double)vk.timestampPeriodNs);
-            wired_query_frame[slot] = 0;""",
-        )
+            uint32_t last = vk_gpu_ts_inflight[slot].count - 1;
+            if (origin && origin < 500000 && results[last] > results[0]) {
+                __atomic_store_n(&wired_gpu_end[origin], (uint64_t)(results[last] * (double)vk.timestampPeriodNs), __ATOMIC_RELEASE);
+                wired_gpu_span[origin] = (uint64_t)((results[last]-results[0]) * (double)vk.timestampPeriodNs);
+            }
+            wired_query_frame[slot] = 0;""")
+        if os.getenv("WIRED_TEST_VULKAN_ONLY") == "1":
+            marker = "static uint64_t wired_query_frame[NUM_COMMAND_BUFFERS];"
+            src = edit(src, marker, marker + '\n#include "vulkan_slot_probe.h"')
+            marker = "submitResult = Ral_Submit( vk_ral_get_backend(), RAL_QUEUE_GRAPHICS, &ralSubmit );"
+            src = edit(src, marker, """
+        uint64_t submitting = ri.FrameStage(0, WIRED_FRAME_CURRENT);
+        if (submitting < ARRAY_LEN(wired_trace))
+            wired_trace[submitting].submit = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        """ + marker)
+            marker = "if ( traceStages ) ri.FrameStage( 0, WIRED_FRAME_SLOT_BEGIN );"
+            src = edit(src, marker, marker + """
+            uint64_t waitStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);""")
+            marker = "if ( traceStages ) ri.FrameStage( 0, WIRED_FRAME_SLOT_READY );"
+            src = edit(src, marker, marker + r"""
+                uint64_t owner = wired_query_frame[vk.cmd_index];
+                if (owner < ARRAY_LEN(wired_trace)) {
+                    wired_trace[owner].ready = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+                    wired_trace[owner].reuse = ri.FrameStage(0, WIRED_FRAME_CURRENT);
+                    wired_trace[owner].begin = waitStart;
+                }""")
+            marker = "uint32_t last = vk_gpu_ts_inflight[slot].count - 1;"
+            src = edit(src, marker, marker + r"""
+                if (origin < ARRAY_LEN(wired_trace)) {
+                    wired_trace[origin].first = results[0];
+                    wired_trace[origin].last = results[last];
+                    wired_trace[origin].scale = vk.timestampPeriodNs;
+                }""")
         src = edit(
             src,
             "if ( ri.FrameStage ) ri.FrameStage( 0, WIRED_FRAME_SUBMITTED );",
             "if (ri.FrameStage) wired_query_frame[vk.cmd_index] = ri.FrameStage(0, WIRED_FRAME_SUBMITTED);",
-        )
-        src = edit(
-            src,
-            "const qboolean traceStages = ri.FrameStage && (vk_diag_attempt_active ||\n\t\t(r_gpuSpeeds && r_gpuSpeeds->integer));",
-            "const qboolean traceStages = ri.FrameStage != NULL;",
         )
         return edit(
             src,
@@ -336,6 +420,9 @@ static void vk_gpu_ts_frame_begin( void )
             "void Ral_DestroySwapchain( ralSwapchain_t *sc ) {",
             "void Ral_DestroySwapchain( ralSwapchain_t *sc ) { wired_dump_display();",
         )
+        if os.getenv("WIRED_TEST_VULKAN_ONLY") == "1":
+            src = edit(src, "wired_dump_display();",
+                       "extern void wired_dump_slots(void); wired_dump_slots(); wired_dump_display();")
         src = (
             '#include "mac_display.h"\nuint64_t wired_images[64];\nstatic uint64_t ids[32];\n'
             + src
@@ -357,12 +444,14 @@ static void vk_gpu_ts_frame_begin( void )
 
 
 def build():
-    OUT.mkdir(exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
     for target, files in [
         ("wired.arm64", ["cl_main.c", "sdl_input.c", "sdl_glimp.c"]),
         ("wired_metal_arm64.dylib", ["ral_metal_module.mm", "ral_metal_present.mm"]),
         ("wired_vulkan_arm64.dylib", ["vk.c", "ral_vulkan_swapchain.c"]),
     ]:
+        if os.getenv("WIRED_TEST_VULKAN_ONLY") == "1" and target != "wired_vulkan_arm64.dylib":
+            continue
         if os.getenv("WIRED_TEST_CLIENT_ONLY") == "1" and target != "wired.arm64":
             continue
         if (
