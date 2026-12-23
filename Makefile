@@ -76,8 +76,8 @@ BUILD_DIR := build
 ifeq ($(DEV),1)
   BUILD_CFG := Debug
 
-  ifeq ($(MAKECMDGOALS),release)
-  	$(error 'make release' requires DEV=0 (Release build))
+  ifneq ($(filter release release-%,$(MAKECMDGOALS)),)
+    $(error Release targets require DEV=0 (Release build))
   endif
 else
   BUILD_CFG := Release
@@ -123,6 +123,11 @@ else
 endif
 # GAME_ARCH mirrors ARCH_STRING from q_platform.h, without the separator.
 GAME_ARCH := $(patsubst _%,%,$(RENDEXT))
+# A release should never inherit files from a developer's installed app.
+ifneq ($(filter release release-q3now,$(MAKECMDGOALS)),)
+  Q3DIR ?= $(abspath $(BUILD_DIR))/release/q3now/$(APP_NAME)$(if $(filter Darwin,$(UNAME_S)),.app)
+  export Q3DIR
+endif
 ifeq ($(UNAME_S),Darwin)
   JOBS      ?= $(shell sysctl -n hw.ncpu 2>/dev/null || echo 4)
   # The app skeleton can lag behind targeted builds. Install every runtime
@@ -200,49 +205,6 @@ BUILD_DATE      := $(shell date +%Y%m%d)
 BUILD_DATE_ISO  := $(shell date +%Y-%m-%d)
 VERSION         := $(BUILD_DATE)-$(SOURCE_VERSION)
 
-# DMG packaging (macOS only)
-DMG_NAME    := $(APP_NAME)-$(VERSION)-$(UNAME_M)
-DMG_STAGING := $(BUILD_DIR)/dmg-staging
-DMG_OUT     := $(BUILD_DIR)/$(DMG_NAME).dmg
-
-# tar.gz packaging (Linux)
-TAR_NAME    := $(APP_NAME)-$(VERSION)-linux-$(UNAME_M)
-TAR_STAGING := $(BUILD_DIR)/tar-staging
-TAR_OUT     := $(BUILD_DIR)/$(TAR_NAME).tar.gz
-
-# zip packaging (Windows)
-ZIP_NAME    := $(APP_NAME)-$(VERSION)-windows-x86_64
-ZIP_STAGING := $(BUILD_DIR)/zip-staging
-ZIP_OUT     := $(BUILD_DIR)/$(ZIP_NAME).zip
-
-# Launcher (Go/Wails)
-LAUNCHER_DIR := apps/q3now/launcher
-ifeq ($(UNAME_S),Darwin)
-  LAUNCHER_BIN     := $(LAUNCHER_DIR)/build/bin/q3now.app/Contents/MacOS/q3now-launcher
-  # Self-contained launcher build dir layout (post create-launcher).
-  # paths.GameBinaryPath() = filepath.Dir(os.Executable())/<engine name>;
-  # the launcher binary lives in Contents/MacOS/ so the engine binary
-  # colocates there. Game modules + paks go under Contents/Resources/base
-  # because post-engine-Phase-1 the basegame scan reaches only the resource
-  # path on macOS (mirrors the Q3DATADIR collapse for the install layout).
-  # Bundle name is the GAME (q3now) per Wired-vs-game branding boundary —
-  # the engine binaries (wired.x64, wired_<api>_<arch>.dylib) live INSIDE the
-  # game's .app wrapper. Wails emits this bundle name from apps/q3now/launcher/wails.json
-  # ("name": "q3now"); align consumer paths here so Linux / Windows / macOS
-  # all key off the same launcher artifact.
-  LAUNCHER_DSTBIN  := $(LAUNCHER_DIR)/build/bin/q3now.app/Contents/MacOS
-  LAUNCHER_DSTDATA := $(LAUNCHER_DIR)/build/bin/q3now.app/Contents/Resources/base
-else ifdef IS_WINDOWS
-  LAUNCHER_BIN     := $(LAUNCHER_DIR)/build/bin/q3now-launcher.exe
-  LAUNCHER_DSTBIN  := $(LAUNCHER_DIR)/build/bin
-  LAUNCHER_DSTDATA := $(LAUNCHER_DIR)/build/bin/base
-else
-  LAUNCHER_BIN     := $(LAUNCHER_DIR)/build/bin/q3now-launcher
-  LAUNCHER_DSTBIN  := $(LAUNCHER_DIR)/build/bin
-  LAUNCHER_DSTDATA := $(LAUNCHER_DIR)/build/bin/base
-endif
-WAILS_TAGS   ?=
-
 # SW3Z archiver
 SW3Z_DIR := tools/sw3z-archiver
 SW3Z_BIN := $(SW3Z_DIR)/cmd/sw3z/sw3z
@@ -273,12 +235,10 @@ SENTRY_HANDLER_BIN := $(BUILD_DIR)/src/libs/sentry-native/sentry-crash$(EXEEXT)
 
 .PHONY: all configure build build-webgpu-browser test-webgpu-browser-module \
 		build-web-client test-web-client \
-        _build-stamp clean clean-launcher clean-all rebuild shaders \
-		create-launcher create-packs package-content-tool build-fonts \
-        _wails-build \
-        copy-libs copy-build copy-packs copy-all \
-        bundle-codesign bundle-dmg bundle-tar bundle-zip bundle-docker test-ral-sky-fixture-goldens \
-        run-launcher run-q3now run-game run-headless release \
+        _build-stamp clean clean-all rebuild shaders \
+		create-packs package-content-tool build-fonts \
+        test-ral-sky-fixture-goldens \
+        run-q3now run-game run-headless release \
         check smoke test-wiredui-menu-functional test-wiredui-external-actions \
         test-wiredui-external-actions-self test-wiredui-bot-actions \
         test-wiredui-bot-actions-self test-wiredui-connect-action \
@@ -320,6 +280,7 @@ SENTRY_HANDLER_BIN := $(BUILD_DIR)/src/libs/sentry-native/sentry-crash$(EXEEXT)
 # `make build` explicitly (create-packs, copy-*, run-* all depend on `build`,
 # not on `all`, so this does not make them repack twice).
 all: create-packs
+release: release-q3now
 
 # Keep one dependency graph for parallel builds and component entry points.
 WIRED_ROOT_BUILD := 1
@@ -457,11 +418,6 @@ _build-stamp:
 clean:
 	rm -rf $(BUILD_DIR)
 
-# clean-launcher: nuke wails build output. Preserves frontend/node_modules
-# and Go module cache (rebuilding those takes minutes).
-clean-launcher:
-	rm -rf $(LAUNCHER_DIR)/build/bin
-
 clean-all: clean clean-launcher
 
 # Regenerate the committed shader SPIR-V (src/engine/render/ral/backends/vulkan/renderer/shaders/spirv/shader_data.c)
@@ -489,35 +445,6 @@ rebuild: clean shaders
 # ══════════════════════════════════════════════════════════════════════════════
 # GENERATION TARGETS — produce artifacts
 # ══════════════════════════════════════════════════════════════════════════════
-
-# ── create-launcher ──────────────────────────────────────────────────────────
-# Builds the Go/Wails launcher AND populates its build directory with the
-# engine, ded server, renderer/dependency libs, game modules, and q3now pack.
-#
-# After this target the launcher build dir is a self-contained mini-install:
-# running apps/q3now/launcher/build/bin/q3now-launcher{,.exe,.app/Contents/MacOS/...}
-# works without copy-build / Q3DIR. The structural assumption in
-# apps/q3now/launcher/internal/config/paths.go (engine binary lives next to launcher
-# binary) holds on every platform.
-#
-# Requires: go, node, wails CLI for the launcher; cmake for the engine.
-
-create-launcher: build create-packs _wails-build
-	$(call install_engine,$(LAUNCHER_DSTBIN),$(LAUNCHER_DSTDATA))
-	$(call install_libs,$(LAUNCHER_DSTBIN))
-	$(call install_pack,$(LAUNCHER_DSTDATA))
-	@echo "==> Launcher ready (self-contained): $(LAUNCHER_BIN)"
-
-# _wails-build: internal step. Runs wails build and asserts the output exists
-# before downstream _install-* helpers populate the build dir. Split from
-# create-launcher's recipe so the helpers can run as ordered prerequisites.
-_wails-build:
-	@echo "==> Building launcher (wails)..."
-	cd $(LAUNCHER_DIR) && PATH="$$HOME/go/bin:$$PATH" wails build \
-	  $(WAILS_TAGS) -ldflags "-X main.version=$(VERSION) -X github.com/eser/q3now/apps/q3now/launcher/internal/config.channelSuffix=$(CHANNEL_SUFFIX)"
-	@test -f "$(LAUNCHER_BIN)" || { \
-	  echo "ERROR: wails build did not produce $(LAUNCHER_BIN)"; \
-	  exit 1; }
 
 $(SW3Z_BIN): $(SW3Z_SRC)
 	cd $(SW3Z_DIR) && go build -o $(CURDIR)/$(SW3Z_BIN) ./cmd/sw3z
@@ -550,409 +477,8 @@ package-content-tool: $(SW3Z_BIN)
 	@echo "==> $(CONTENT_TOOL_OUT) + manifest ready"
 
 # ══════════════════════════════════════════════════════════════════════════════
-# COPY TARGETS — assemble .app at Q3DIR
-# ══════════════════════════════════════════════════════════════════════════════
-
-# ── Shared copy logic ────────────────────────────────────────────────────────
-# Match VM_LoadDll and cmake/basegame.cmake, including the architecture separator.
-_GAME_MODULE_ARCH := $(GAME_ARCH)
-ifdef IS_WINDOWS
-  ifneq ($(filter arm64 ARM64 aarch64,$(UNAME_M)),)
-    _GAME_MODULE_ARCH := arm64
-  else ifneq ($(filter arm% ARM%,$(UNAME_M)),)
-    _GAME_MODULE_ARCH := arm32
-  else ifneq ($(filter i%86 x86,$(UNAME_M)),)
-    _GAME_MODULE_ARCH := x86
-  endif
-else ifneq ($(filter i%86 x86,$(UNAME_M)),)
-  _GAME_MODULE_ARCH := i386
-else ifneq ($(filter arm64 aarch64,$(UNAME_M)),)
-  _GAME_MODULE_ARCH := $(if $(filter Darwin,$(UNAME_S)),arm64,aarch64)
-else ifneq ($(filter arm%,$(UNAME_M)),)
-  _GAME_MODULE_ARCH := arm
-else ifeq ($(_GAME_MODULE_ARCH),)
-  _GAME_MODULE_ARCH := $(UNAME_M)
-endif
-_GAME_MODULE_EXT := _$(_GAME_MODULE_ARCH).$(SYSTEM_EXT)
-
-# ── Install helpers (parameterized via $(call ...) macros) ───────────────────
-# These four helpers are invoked from create-launcher / copy-build / copy-libs
-# / copy-packs.  Same engine artifacts can land in Q3DIR (production install)
-# or apps/q3now/launcher/build/bin/ (self-contained launcher dev dir) without
-# duplicating the copy logic.
-#
-# Why macros, not phony targets: phony targets dedup per Make invocation, so
-# `make run-launcher` (which depends on both create-launcher and copy-build)
-# would build _install-engine ONCE, with whichever caller's target-specific
-# vars were resolved first — silently skipping the other caller's install.
-# Macros expand inline at the call site with explicit args, no dedup.
-#
-# Across all four callers, _BDIR/_CFG/_APP/_DED were invariant globals
-# (BUILD_DIR/BUILD_CFG/BUILT_APP/BUILT_DED); only _DSTBIN/_DSTDATA varied.
-# The macros take only the varying values as arguments and reference the
-# rest of the globals directly.
-
-# install_sentry_handler — copies the out-of-process crash daemon next to the
-# engine binary. ONE definition for every platform: sentry is the single
-# minidump producer everywhere, so "where does the daemon go" must have exactly
-# one answer. It previously had two — a copy inside the macOS bundle step and
-# nothing at all for Windows and Linux — and the gap went unnoticed because
-# Crash_SentryInstall is fail-soft: no daemon means no dumps, quietly.
-#
-# $(1) is the directory holding the engine binary. The only platform-specific
-# part is the ad-hoc signature macOS needs to let the daemon run, applied when
-# codesign exists rather than under an ifeq, so this stays a single rule.
-define install_sentry_handler
-	@if test -f "$(SENTRY_HANDLER_BIN)"; then \
-	  cp "$(SENTRY_HANDLER_BIN)" "$(1)/sentry-crash$(EXEEXT)"; \
-	  command -v codesign >/dev/null 2>&1 && codesign --force --options runtime \
-	    --sign "-" "$(1)/sentry-crash$(EXEEXT)" >/dev/null 2>&1 || true; \
-	fi
-endef
-
-# install_engine($(1)=dstbin, $(2)=dstdata) — copies engine + ded binaries and
-# game modules from the linker output. The macOS installed headless binary
-# drops the architecture suffix.
-define install_engine
-	@echo "==> Installing engine + game modules into $(1) ..."
-	@mkdir -p "$(1)" "$(2)"
-	cp "$(ENGINE_BIN)" "$(1)/$(INSTALLED_ENGINE)"
-	@test -f "$(BUILT_DED)" && cp "$(BUILT_DED)" "$(1)/$(INSTALLED_HEADLESS)" || true
-	cp "$(MODULE_DIR)/gamecl$(_GAME_MODULE_EXT)"  "$(2)/"
-	cp "$(MODULE_DIR)/gamesv$(_GAME_MODULE_EXT)" "$(2)/"
-	$(call install_sentry_handler,$(1))
-endef
-
-# install_app_skeleton — installs the launcher binary into Q3DIR.  macOS
-# rsyncs the engine .app skeleton (Contents/Info.plist, Resources/, etc.)
-# and overlays the launcher binary, rewriting CFBundleExecutable so
-# double-click runs the launcher.  Windows copies the launcher .exe into
-# Q3DIR.  Linux is a no-op — Q3DIR-installed launcher isn't part of the
-# Linux flow; users run apps/q3now/launcher/build/bin/q3now-launcher directly.
-ifeq ($(UNAME_S),Darwin)
-define install_app_skeleton
-	@echo "==> Installing .app skeleton to $(Q3DIR) ..."
-	@# --delete purges stale skeleton files, but the install dir also holds
-	@# artifacts OTHER targets own — renderer/dependency dylibs (copy-libs),
-	@# the q3now pack under Resources/base (copy-packs), and the launcher
-	@# binary. Runtime gates may also leave a noncanonical MacOS/base tree or
-	@# JSONL diagnostics in the CMake app; hide those on the sender only so
-	@# --delete removes stale copies from a reused release destination.
-	@# Without the owner excludes, a standalone `make copy-build` silently
-	@# stripped separately-installed artifacts and left an unbootable bundle.
-	rsync -a --checksum --delete \
-	  --exclude='/Contents/MacOS/$(INSTALLED_ENGINE)' \
-	  --exclude='/Contents/MacOS/$(INSTALLED_HEADLESS)' \
-	  --filter='H /Contents/MacOS/$(CMAKE_APP_NAME)-headless$(BINEXT)' \
-	  --filter='H /Contents/MacOS/base/' \
-	  --filter='H /Contents/MacOS/*.jsonl' \
-	  --exclude='libSDL3*' --exclude='libMoltenVK*' --exclude='libcrypto*' \
-	  --exclude='$(CMAKE_APP_NAME)_*$(RENDEXT).dylib' \
-	  --exclude='Resources/base/' \
-	  --exclude='q3now-launcher' \
-	  --exclude='sentry-crash' \
-	  "$(BUILT_APP)/" "$(Q3DIR)/"
-	@# sentry-crash — the out-of-process crash handler. Built only when
-	@# USE_SENTRY_CRASH=ON, and it lands under the sentry-native build dir rather
-	@# than in the app skeleton, so it needs the same own-then-restore treatment
-	@# as the launcher below. Without the --exclude above, --delete removed it on
-	@# every copy; the engine then logged "handler not found" and fell back to the
-	@# platform handler. That fallback is soft by design, which is precisely why
-	@# the missing file would otherwise go unnoticed.
-	$(call install_sentry_handler,$(Q3DIR)/Contents/MacOS)
-	@test ! -e "$(Q3DIR)/Contents/MacOS/base" || { \
-	  echo "ERROR: runtime base directory leaked into release MacOS staging"; exit 1; }
-	@set -- "$(Q3DIR)"/Contents/MacOS/*.jsonl; [ ! -e "$$1" ] || { \
-	  echo "ERROR: runtime JSONL diagnostic leaked into release MacOS staging: $$1"; exit 1; }
-	@# CFBundleExecutable must point at something that exists: the launcher
-	@# when present, the engine binary otherwise — the old unconditional
-	@# rewrite left a clean-clone bundle pointing at a missing launcher.
-	@if test -f "$(LAUNCHER_BIN)"; then \
-	  cp "$(LAUNCHER_BIN)" "$(Q3DIR)/Contents/MacOS/q3now-launcher"; \
-	  /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable q3now-launcher" \
-	    "$(Q3DIR)/Contents/Info.plist"; \
-	elif test -f "$(Q3DIR)/Contents/MacOS/q3now-launcher"; then \
-	  echo "  NOTE: launcher not rebuilt — keeping installed copy"; \
-	  /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable q3now-launcher" \
-	    "$(Q3DIR)/Contents/Info.plist"; \
-	else \
-	  echo "  NOTE: launcher not built (run make create-launcher) — bundle opens the engine"; \
-	  /usr/libexec/PlistBuddy -c "Set :CFBundleExecutable $(CMAKE_APP_NAME)$(BINEXT)" \
-	    "$(Q3DIR)/Contents/Info.plist"; \
-	fi
-endef
-else ifdef IS_WINDOWS
-define install_app_skeleton
-	@mkdir -p "$(Q3DIR)"
-	@test -f "$(LAUNCHER_BIN)" && \
-	  cp "$(LAUNCHER_BIN)" "$(Q3DIR)/q3now-launcher.exe" || \
-	  echo "  NOTE: launcher not built (run make create-launcher)"
-endef
-else
-define install_app_skeleton
-	@true
-endef
-endif
-
-# install_libs($(1)=dstbin) — copies renderer plug-ins (and macOS third-party
-# deps) into $(1).  On macOS, otool -L discovers each binary's exact linked
-# library path and rewrites it to @executable_path/ — handles Homebrew
-# symlink vs real path mismatches (e.g. /opt/homebrew/opt/sdl3/lib/... vs
-# /opt/homebrew/lib/...).
-ifeq ($(UNAME_S),Darwin)
-define install_libs
-	@mkdir -p "$(1)"
-	$(call remove_retired_renderers,$(1))
-	@echo "==> Installing renderer + dependency dylibs into $(1) ..."
-	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dylib" "$(1)/"
-	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" "$(1)/"
-	cp "$(BUILD_DIR)/$(CMAKE_APP_NAME)_metal$(RENDEXT).dylib" "$(1)/"
-	@# libcrypto is in this list because picoquic's TLS links it: without the
-	@# copy+rewrite the shipped bundle references the absolute Homebrew path
-	@# and cannot launch on a machine without `brew install openssl@3`.
-	@set -e; for LIBNAME in libSDL3 libMoltenVK libcrypto; do \
-	  if [ "$$LIBNAME" = libMoltenVK ]; then \
-	    DYLIB=$$(find /opt/homebrew/lib /opt/homebrew/opt/*/lib /usr/local/lib \
-	      2>/dev/null -name "libMoltenVK.dylib" -not -type l -maxdepth 1 | head -1); \
-	  else \
-	    DYLIB=$$(otool -L "$(ENGINE_BIN)" | awk -v lib="/$$LIBNAME" 'index($$1,lib) {print $$1; exit}'); \
-	    [ -n "$$DYLIB" ] || continue; \
-	  fi; \
-	  if [ -n "$$DYLIB" ]; then \
-	    BASENAME=$$(basename "$$DYLIB"); \
-	    echo "  $$LIBNAME: $$DYLIB → $$BASENAME"; \
-	    rm -f "$(1)/$$BASENAME"; \
-	    cp "$$DYLIB" "$(1)/"; \
-	    for BIN in "$(1)/$(CMAKE_APP_NAME)$(BINEXT)" \
-	              "$(1)/$(CMAKE_APP_NAME)-headless" \
-	              "$(1)/$(CMAKE_APP_NAME)-headless$(BINEXT)" \
-	              "$(1)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dylib" \
-	              "$(1)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" \
-	              "$(1)/$(CMAKE_APP_NAME)_metal$(RENDEXT).dylib"; do \
-	      [ -f "$$BIN" ] || continue; \
-	      LINKED=$$(otool -L "$$BIN" 2>/dev/null | awk -v lib="/$$LIBNAME" 'index($$1,lib) {print $$1; exit}'); \
-	      if [ -n "$$LINKED" ] && [ "$$LINKED" != "@executable_path/$$BASENAME" ]; then \
-	        test "$${LINKED##*/}" = "$$BASENAME" || { echo "Conflicting dependency $$LINKED in $$BIN"; exit 1; }; \
-	        install_name_tool -change "$$LINKED" "@executable_path/$$BASENAME" "$$BIN"; \
-	        echo "    Rewrite: $$LINKED → @executable_path/$$BASENAME (in $$(basename $$BIN))"; \
-	      fi; \
-	    done; \
-	  else \
-	    echo "  WARNING: $$LIBNAME not found — run: brew install $$(echo $$LIBNAME | sed 's/lib//' | tr '[:upper:]' '[:lower:]')"; \
-	  fi; \
-	done
-endef
-else ifdef IS_WINDOWS
-define install_libs
-	@mkdir -p "$(1)"
-	$(call remove_retired_renderers,$(1))
-	@echo "==> Installing renderer DLLs into $(1) ..."
-	@for dll in "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dll" \
-	            "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dll"; do \
-	  [ -f "$$dll" ] && cp "$$dll" "$(1)/" || true; \
-	done
-endef
-else
-define install_libs
-	@mkdir -p "$(1)"
-	$(call remove_retired_renderers,$(1))
-	@echo "==> Installing renderer shared objects into $(1) ..."
-	@for so in "$(BUILD_DIR)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).so" \
-	           "$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).so"; do \
-	  [ -f "$$so" ] && cp "$$so" "$(1)/" || true; \
-	done
-endef
-endif
-
-# install_pack($(1)=dstdata) — copies the role-split package set into $(1).
-define install_pack
-	@echo "==> Installing role-split q3now packages into $(1) ..."
-	@mkdir -p "$(1)"
-	cp $(PAK_OUTPUTS) "$(1)/"
-	cp $(PAK_MANIFESTS) "$(1)/"
-endef
-
-# ── copy-build ───────────────────────────────────────────────────────────────
-# Build Release engine, install engine + game modules into Q3DIR. On macOS
-# also rsyncs the .app skeleton; on Windows also copies the launcher .exe.
-# (The launcher binary is sourced from $(LAUNCHER_BIN), produced earlier by
-# make create-launcher.)
-
-# Private macOS staging only. Never collect arbitrary files from the cache.
-ifeq ($(UNAME_S),Darwin)
-.PHONY: stage-character-patches
-stage-character-patches:
-	@test -n "$(WIRED_CHARACTER_PATCH_DIR)" || exit 1
-	@set -eu; dest="$(Q3DIR)/Contents/Resources/patches"; \
-	  for actor in visor bastion; do \
-	    table="$(LAUNCHER_DIR)/internal/pipeline/$${actor}_targets.go"; \
-	    name=$$(awk '/^const .*DeltaName = / {print $$4}' "$$table" | tr -d '"'); \
-	    hash=$$(awk '/^const .*DeltaSHA256 = / {print $$4}' "$$table" | tr -d '"'); \
-	    test -n "$$name" && test -n "$$hash" || exit 1; \
-	    (cd "$(WIRED_CHARACTER_PATCH_DIR)" && printf '%s  %s\n' "$$hash" "$$name" | shasum -a 256 -c -); \
-	    mkdir -p "$$dest"; \
-	    cp "$(WIRED_CHARACTER_PATCH_DIR)/$$name" "$$dest/$$name"; \
-	  done
-endif
-
-copy-build: build
-	$(call install_app_skeleton)
-ifeq ($(UNAME_S),Darwin)
-ifneq ($(strip $(WIRED_CHARACTER_PATCH_DIR)),)
-	$(MAKE) stage-character-patches Q3DIR="$(Q3DIR)"
-endif
-endif
-	$(call install_engine,$(Q3BINDIR),$(Q3DATADIR))
-ifeq ($(UNAME_S),Darwin)
-	$(call install_libs,$(Q3BINDIR))
-
-# Never replace just one side of GetRefAPI. Order install_name_tool after
-# the client copy even when copy-all runs under parallel make.
-copy-libs: copy-build
-else
-copy-libs: build
-	$(call install_libs,$(Q3BINDIR))
-endif
-
-# ── copy-packs ────────────────────────────────────────────────────────────────
-# Copies the q3now pack into Q3DATADIR. Removes stale format.
-
-ifeq ($(WITH_CANVASPROBE),1)
-copy-packs: package-canvasprobe
-endif
-copy-packs: create-packs
-	$(call install_pack,$(Q3DATADIR))
-ifeq ($(WITH_CANVASPROBE),1)
-	mkdir -p "$(dir $(Q3DATADIR))apps/canvasprobe"
-	cp "$(CANVASPROBE_ARCHIVE)" "$(CANVASPROBE_ARCHIVE).manifest.json" "$(dir $(Q3DATADIR))apps/canvasprobe/"
-endif
-
-# ── Composite helpers ────────────────────────────────────────────────────────
-
-copy-all:       copy-build copy-libs copy-packs
-
-# ══════════════════════════════════════════════════════════════════════════════
-# BUNDLING TARGETS — codesign, package for distribution
-# ══════════════════════════════════════════════════════════════════════════════
-
-# ── bundle-codesign ──────────────────────────────────────────────────────────
-# Code signs the fully assembled .app bundle (macOS only).
-# Ad-hoc by default; set CODESIGN_IDENTITY for distribution signing.
-# Depends on copy-all so the bundle it seals is the freshly-deployed one —
-# standalone invocations used to sign whatever happened to be installed.
-
-bundle-codesign: copy-all
-ifeq ($(UNAME_S),Darwin)
-	@echo "==> Code signing..."
-	@for dylib in "$(Q3DIR)/Contents/MacOS/"*.dylib \
-	              "$(Q3DATADIR)/"*$(_GAME_MODULE_EXT); do \
-	  [ -f "$$dylib" ] && codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" "$$dylib" 2>/dev/null; \
-	done
-	codesign --force --options runtime --entitlements assets/packaging/macos/wired.entitlements \
-	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)$(BINEXT)"
-	codesign --force --options runtime \
-	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/q3now-launcher"
-	@test -f "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)-headless" && \
-	  codesign --force --options runtime --entitlements assets/packaging/macos/wired.entitlements \
-	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)-headless" || true
-	@# Sign the bundle as a whole (--deep re-signs all subcomponents).
-	@# Non-code data (.sw3z) lives in Contents/Resources/, not Contents/MacOS/,
-	@# so codesign handles the bundle cleanly.
-	codesign --force --deep --options runtime --entitlements assets/packaging/macos/wired.entitlements \
-	  --sign "$(CODESIGN_IDENTITY)" "$(Q3DIR)"
-else
-	@echo "bundle-codesign: macOS only, skipping"
-endif
-
-# ── bundle-dmg ───────────────────────────────────────────────────────────────
-# Creates a styled, version-stamped DMG with background + drag-to-Applications.
-
-bundle-dmg: bundle-codesign
-ifeq ($(UNAME_S),Darwin)
-	@echo "==> Creating $(DMG_NAME).dmg..."
-	rm -rf $(DMG_STAGING) "$(DMG_OUT)"
-	mkdir -p $(DMG_STAGING)
-	cp -R "$(Q3DIR)" "$(DMG_STAGING)/"
-	chmod -R u+w "$(DMG_STAGING)/$(APP_NAME).app/"
-	xattr -cr "$(DMG_STAGING)/$(APP_NAME).app/"
-	assets/packaging/macos/create-styled-dmg.sh "$(DMG_STAGING)" assets/packaging/macos/dmg-background.png "$(DMG_OUT)" "$(APP_NAME)"
-	rm -rf $(DMG_STAGING)
-	@echo "==> $(DMG_OUT) ready ($$(du -h "$(DMG_OUT)" | cut -f1))"
-else
-	@echo "DMG creation requires macOS"
-endif
-
-# ── bundle-tar ───────────────────────────────────────────────────────────────
-# Creates a version-stamped tar.gz for Linux distribution.
-
-bundle-tar:
-ifeq ($(UNAME_S),Linux)
-	@echo "==> Creating $(TAR_NAME).tar.gz..."
-	rm -rf $(TAR_STAGING) "$(TAR_OUT)"
-	mkdir -p $(TAR_STAGING)/base
-	cp "$(Q3DIR)/$(CMAKE_APP_NAME)$(BINEXT)" "$(TAR_STAGING)/"
-	@test -f "$(Q3DIR)/$(CMAKE_APP_NAME)-headless$(BINEXT)" && \
-	  cp "$(Q3DIR)/$(CMAKE_APP_NAME)-headless$(BINEXT)" "$(TAR_STAGING)/" || true
-	cp "$(LAUNCHER_BIN)" "$(TAR_STAGING)/q3now-launcher" 2>/dev/null || true
-	cp -R "$(Q3DATADIR)/." "$(TAR_STAGING)/base/"
-	cp README.md LICENSE THIRD_PARTY_LICENSES.md "$(TAR_STAGING)/"
-	cp -R LICENSES "$(TAR_STAGING)/LICENSES"
-	tar czf "$(TAR_OUT)" -C $(TAR_STAGING) .
-	rm -rf $(TAR_STAGING)
-	@echo "==> $(TAR_OUT) ready ($$(du -h "$(TAR_OUT)" | cut -f1))"
-else
-	@echo "tar packaging is for Linux — use 'make bundle-dmg' on macOS"
-endif
-
-# ── bundle-zip ──────────────────────────────────────────────────────────
-# Creates a version-stamped zip for Windows distribution.
-
-bundle-zip:
-ifdef IS_WINDOWS
-	@echo "==> Creating $(ZIP_NAME).zip..."
-	rm -rf $(ZIP_STAGING) "$(ZIP_OUT)"
-	mkdir -p $(ZIP_STAGING)/base
-	cp "$(Q3DIR)/$(CMAKE_APP_NAME)$(BINEXT)$(EXEEXT)" "$(ZIP_STAGING)/"
-	@test -f "$(Q3DIR)/$(CMAKE_APP_NAME)-headless$(BINEXT)$(EXEEXT)" && \
-	  cp "$(Q3DIR)/$(CMAKE_APP_NAME)-headless$(BINEXT)$(EXEEXT)" "$(ZIP_STAGING)/" || true
-	cp "$(Q3DIR)/q3now-launcher.exe" "$(ZIP_STAGING)/" 2>/dev/null || true
-	@for dll in "$(Q3DIR)/$(CMAKE_APP_NAME)_opengl$(RENDEXT).dll" \
-	            "$(Q3DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dll"; do \
-	  [ -f "$$dll" ] && cp "$$dll" "$(ZIP_STAGING)/" || true; \
-	done
-	cp -R "$(Q3DATADIR)/." "$(ZIP_STAGING)/base/"
-	cp README.md LICENSE THIRD_PARTY_LICENSES.md "$(ZIP_STAGING)/"
-	cp -R LICENSES "$(ZIP_STAGING)/LICENSES"
-	cd $(ZIP_STAGING) && powershell -Command "Compress-Archive -Path '*' -DestinationPath '$(CURDIR)/$(ZIP_OUT)' -Force"
-	rm -rf $(ZIP_STAGING)
-	@echo "==> $(ZIP_OUT) ready"
-else
-	@echo "zip packaging is for Windows — use 'make bundle-dmg' on macOS or 'make bundle-tar' on Linux"
-endif
-
-# ── bundle-docker ────────────────────────────────────────────────────────
-# Builds a Docker image for the headless server (Linux x86_64).
-
-DOCKER_IMAGE ?= eserozvataf/q3now
-DOCKER_TAG   ?= $(VERSION)
-
-bundle-docker:
-	docker build -t "$(DOCKER_IMAGE):$(DOCKER_TAG)" -t "$(DOCKER_IMAGE):latest" .
-	@echo "==> Docker image ready: $(DOCKER_IMAGE):$(DOCKER_TAG)"
-
-# ══════════════════════════════════════════════════════════════════════════════
 # FLOW TARGETS — composable workflows
 # ══════════════════════════════════════════════════════════════════════════════
-
-# ── run-launcher ─────────────────────────────────────────────────────────────
-# Build launcher + engine + paks, assemble .app, codesign, open launcher.
-
-run-launcher: create-launcher copy-all bundle-codesign
-ifeq ($(UNAME_S),Darwin)
-	open "$(Q3DIR)"
-else
-	"$(Q3DIR)/q3now-launcher$(EXEEXT)"
-endif
 
 # ── run-q3now ─────────────────────────────────────────────────────────────────
 # Build engine + paks, assemble .app, run engine directly.
@@ -992,36 +518,6 @@ else
 	"$(Q3DIR)/$(CMAKE_APP_NAME)-headless$(BINEXT)$(EXEEXT)" $(_RUN_HEADLESS_ARGS)
 endif
 
-
-# ── release ──────────────────────────────────────────────────────────────────
-# Verify outputs, build launcher + engine + paks, assemble .app, codesign,
-# package DMG (macOS) or tar.gz (Linux).
-
-release: check create-launcher copy-all bundle-codesign
-ifeq ($(UNAME_S),Darwin)
-	$(MAKE) bundle-dmg VERSION="$(VERSION)" SOURCE_VERSION="$(SOURCE_VERSION)" BUILD_DATE_ISO="$(BUILD_DATE_ISO)"
-	@test -f "$(DMG_OUT)" || { echo "ERROR: expected release artifact missing: $(DMG_OUT)"; exit 1; }
-else ifdef IS_WINDOWS
-	$(MAKE) bundle-zip VERSION="$(VERSION)" SOURCE_VERSION="$(SOURCE_VERSION)" BUILD_DATE_ISO="$(BUILD_DATE_ISO)"
-	@test -f "$(ZIP_OUT)" || { echo "ERROR: expected release artifact missing: $(ZIP_OUT)"; exit 1; }
-else
-	$(MAKE) bundle-tar VERSION="$(VERSION)" SOURCE_VERSION="$(SOURCE_VERSION)" BUILD_DATE_ISO="$(BUILD_DATE_ISO)"
-	@test -f "$(TAR_OUT)" || { echo "ERROR: expected release artifact missing: $(TAR_OUT)"; exit 1; }
-endif
-	@echo ""
-	@echo "  ┌─────────────────────────────────────┐"
-	@echo "  │  Wired release ready                 │"
-	@echo "  ├─────────────────────────────────────┤"
-ifeq ($(UNAME_S),Darwin)
-	@echo "  │  DMG: $(DMG_OUT)"
-	@echo "  │  Size: $$(du -h "$(DMG_OUT)" | cut -f1)"
-else ifdef IS_WINDOWS
-	@echo "  │  ZIP: $(ZIP_OUT)"
-else
-	@echo "  │  TAR: $(TAR_OUT)"
-	@echo "  │  Size: $$(du -h "$(TAR_OUT)" | cut -f1)"
-endif
-	@echo "  └─────────────────────────────────────┘"
 
 # ══════════════════════════════════════════════════════════════════════════════
 # VERIFICATION & TESTING

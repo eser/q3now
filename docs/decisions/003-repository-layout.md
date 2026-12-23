@@ -21,6 +21,7 @@ describes how it is loaded. Changing one does not require changing the other.
 | `assets/runtime/` | Shared runtime files, including font shaders, UI tokens, shell, console and debug panels |
 | `assets/_sources/` | Authoring inputs, including fonts and glyph lists. [Generated atlases](../../tools/msdf/README.md) go in `build/generated/fonts/`. Font intermediates go in `build/fonts/`. Local `assets/_sources/Visor-IQM/` stays out of Git and runtime packages. |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
+| `apps/q3now/launcher/` | q3now Go/Wails launcher, frontend, game data imports and installer resources |
 | `apps/q3now/src/{gamesv,gamecl}/` | q3now server, client and shared game sources for native, WASI and browser modules |
 | `src/libs/` | Vendored dependencies |
 | `cmake/`, `tools/`, `tests/` | Shared build logic, developer tools and tests |
