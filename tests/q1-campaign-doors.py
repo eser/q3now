@@ -107,8 +107,11 @@ def main():
         (root / "Contents/MacOS").mkdir()
         (root / "system").symlink_to(BUILD / "system")
         (base / "pax01.sw3z").symlink_to((CONTENT / "base/pax01.sw3z").resolve(strict=True))
+        retail = CONTENT / "base/pax05.sw3z"
+        if retail.is_file():
+            (base / retail.name).symlink_to(retail.resolve())
         for package in (BUILD / "base").glob("pax21*.sw3z"):
-            (base / package.name).symlink_to(package)
+            shutil.copy2(package, base / package.name)
         engine = root / "Contents/MacOS/wired-headless.arm64"
         shutil.copy2(BUILD / engine.name, engine)
         build_probe(root, base)
@@ -136,6 +139,12 @@ def main():
                     if expected == 23:
                         assert "PASS monster lifecycle and ambush" in log, log[-1600:]
                     print(f"PASS {name} skill {skill} campaign {campaign} monsters {expected}")
+                probe = args + ["+map", name, "+wait", "20", "+monsterprobe", "hknight", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                label = "Hell Knight combat" if retail.is_file() else "Hell Knight absent"
+                assert f"PASS {label}" in result.stdout, result.stdout[-2200:]
+                print(f"PASS {label}")
                 cheat = args + ["+set", "sv_cheats", "1"]
                 probe = cheat + ["+map", name, "+wait", "20", "+savegame", "lift", "+loadgame", "lift",
                                  "+monsterprobe", "movers", "+quit"]

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-"""Compare Soldier, Dog and Knight attack frames on Metal and Vulkan (macOS arm64).
+"""Compare Soldier, Dog, Knight and optional Hell Knight attack frames on Metal and Vulkan (macOS arm64).
 
 Run python3 tests/monster-poses.py from a configured Ninja checkout. Set
 WIRED_CONTENT_ROOT to a local profile containing base/pax01.sw3z and cooked
-materials. WIRED_TEST_BASTION points at the unpacked Bastion character.
+materials. The optional base/pax05.sw3z enables Hell Knight tests.
+WIRED_TEST_BASTION points at the unpacked Bastion character.
 The IQM run uses Bastion as a stand-in for Soldier. Only private copies under
 build/poses-*/ are modified. Keep those files, captures and traces local.
 """
@@ -56,8 +57,13 @@ def prepare(root):
     (root / "system").symlink_to(BUILD / "system")
     for file in [BUILD / "libMoltenVK.dylib", *BUILD.glob("wired_*_arm64.dylib")]:
         (exe.parent / file.name).symlink_to(file)
-    for path in [CONTENT / "pax01.sw3z", CONTENT / "materials", *(BUILD / "base").glob("pax21*.sw3z")]:
+    for path in [CONTENT / "pax01.sw3z", CONTENT / "materials"]:
         (base / path.name).symlink_to(path.resolve(strict=True))
+    # A concurrent package build can rewrite the archive under a running VFS.
+    for package in (BUILD / "base").glob("pax21*.sw3z"):
+        shutil.copy2(package, base / package.name)
+    if (CONTENT / "pax05.sw3z").is_file():
+        (base / "pax05.sw3z").symlink_to(CONTENT / "pax05.sw3z")
     fixture = base / "characters/poseiqm"
     shutil.copytree(BASTION, fixture)
     manifest = fixture / "main.lua"
@@ -123,11 +129,12 @@ def check_soldier_light(home):
 
 
 def run(root, exe, renderer, mode):
+    hell = {"slice": 1, "volley": 2}.get(mode, 0)
     knight = {"swing": 1, "flyby": 2}.get(mode, 0)
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -151,7 +158,19 @@ def run(root, exe, renderer, mode):
     assert "model rejected" not in log and "present failure" not in log
     dog = mode == "dog"
     first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
-    if knight:
+    if hell:
+        first, count, label = (112, 10, "slice") if hell == 1 else (155, 11, "magicc")
+        assert f"POSE range {label} {first} {count}\n" in log, (mode, server)
+        assert len(server) == count, server
+        if hell == 1:
+            assert all(1 <= server[i][2] <= 9 for i in range(4, 9)), server
+            expected = [[i*100, first+i, server[i][2] if 4 <= i <= 8 else 0, int(i == 0), 0]
+                        for i in range(count)]
+            contact = 4
+        else:
+            expected = [[i*100, first+i, 0, int(i >= 5), 0] for i in range(count)]
+            contact = 5
+    elif knight:
         first, count, label, strikes = ((42, 10, "attackb", range(5, 8)) if knight == 1
                                          else (17, 11, "runattack", range(4, 9)))
         # The MDL contains an unused attackb11 after knight_atk10.
@@ -194,9 +213,10 @@ if __name__ == "__main__":
     root = Path(tempfile.mkdtemp(prefix="poses-", dir=BUILD))
     print(root, flush=True)
     exe = prepare(root)
-    traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in ("swing", "flyby", "dog", "mdl", "iqm")}
+    retail = ("slice", "volley") if (CONTENT / "pax05.sw3z").is_file() else ()
+    traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in retail + ("swing", "flyby", "dog", "mdl", "iqm")}
               for renderer in ("metal", "vulkan")}
-    for mode in ("dog", "swing", "flyby"):
+    for mode in retail + ("dog", "swing", "flyby"):
         assert traces["metal"][mode]["server"] == traces["vulkan"][mode]["server"]
     for runs in traces.values():
         assert runs["mdl"]["server"] == runs["iqm"]["server"] == traces["metal"]["mdl"]["server"]

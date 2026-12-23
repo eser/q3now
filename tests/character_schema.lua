@@ -38,6 +38,11 @@ assert(dog["chains.leap.2.event"] == "launch" and dog["chains.bite.4.event"] == 
 assert(dog["sounds.sight"] == "sound/dog/dsight.opus")
 assert(fields.ogre.combat_style == "mixed" and fields.wizard.allow_pathfind == "0")
 
+local hell = fields.hknight
+assert(hell["stats.health"] == "250" and hell.gib_below == "-40")
+assert(hell["chains.magic.6.event"] == "spike" and hell["chains.magic.11.event"] == "spike")
+assert(hell["attacks.5.projectile"] == "progs/k_spike.mdl" and hell["attacks.5.min_offset"] == "-2")
+assert(hell["chains.combo.19.event"] == "strike" and hell["chains.rush.6.event"] == "strike")
 local knight = fields.knight
 assert(knight.gib_below == "-40" and knight.pain_chance == "85" and knight.pain_cooldown_ms == "1000")
 assert(knight["chains.swing.6.event"] == "strike" and knight["chains.flyby.9.event"] == "strike")
@@ -48,6 +53,21 @@ local base = wired.load("characters/_archetypes/_base/main")
 local arch = {stats = {speed = 123}, model = {parts = {"head", "upper"}}}
 local function resolve(spec)
     return schema.resolve(base, arch, spec, "dog", wired.print)
+end
+local function resolveHell(spec)
+    return schema.resolve(base, arch, spec, "hknight", wired.print)
+end
+assert(resolveHell(wired.load("characters/hknight/main")))
+for _, mutate in ipairs({
+    function(t) table.remove(t.attacks, 2) end,
+    function(t) t.attacks[5].projectile = "progs/../bad.mdl" end,
+    function(t) t.attacks[5].near_chance = 101 end,
+    function(t) t.attacks[5].min_offset = -181 end,
+    function(t) t.gib_head = "../head.mdl" end,
+}) do
+    local bad = wired.load("characters/hknight/main")
+    mutate(bad)
+    assert(not pcall(resolveHell, bad))
 end
 local spec = wired.load("characters/dog/main")
 local profile, snapshot = resolve(spec)

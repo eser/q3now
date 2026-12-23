@@ -177,3 +177,54 @@ with a maximum of 512 per chain. The server rebuilds the offsets after load.
 The campaign test saves and restores the behaviour slot just after the
 first hit and checks the remaining contacts. Run `python3 tests/monster-poses.py`
 to compare the 21 rendered poses and server events on Metal and Vulkan.
+
+## Hell Knight (TASK-41.7)
+
+The demo profile lacks the Hell Knight model. With the launcher built from
+this checkout, run the following command against your own Quake installation.
+
+```sh
+q3now-launcher assets import-q1 /path/to/id1/PAK1.PAK
+```
+
+The launcher writes `base/pax05.sw3z` in the active profile. This package
+is reserved for the local import. Repeating the command replaces it after
+all entries pass validation and conversion. Restart the game to mount it.
+Keep this package private and out of release archives.
+
+The allowlist includes the body (166 MDL frames), severed head, spike and
+seven WAV sounds converted to Opus. The impact sound already ships in
+the player's demo import. The command does not install maps. Without
+the body, the server logs a warning and skips the map entity.
+
+`monster_hell_knight` resolves to `characters/hknight/main.lua`. The actor
+starts with 250 HP. The following steps are one-based and last 100 ms each.
+The server uses the active chains from `monsters/hknight.qc` and attack
+selection from `fight.qc`. The dormant magic A/B and looping charge B
+animations remain unused.
+
+| Chain | MDL frames | Server events |
+| --- | --- | --- |
+| Slice | 112–121 | Strike on steps 5–9 |
+| Smash | 122–132 | Strike on steps 5–9 |
+| Combo | 133–154 | Strike on steps 4–6, 10–12 and 17–19 |
+| Charge | 63–78 | Strike on steps 6–11 |
+| Magic C | 155–165 | Aim for five steps and fire on steps 6–11 |
+| Pain | 37–41 | One second cooldown, guaranteed flinch after five seconds off cooldown |
+| Death | 42–53 or 54–62 | Release the hull on step 3. Gib below −40 HP. |
+
+The map shares one melee rotation across Hell Knights. A committed swing
+advances the rotation. Scoring a possible attack leaves it unchanged.
+Each strike checks 60 units of reach. A running Hell Knight can charge
+a visible target at least 80 units away with at most 20 units of elevation
+difference. Charge sets a two-second ranged cooldown. A volley aims each
+spike separately with yaw offsets of −12°, −6°, 0°, 6°, 12° and 18°.
+The normal spike travels at 300 units per second and inflicts 9 damage.
+The implementation uses the shared q3now collision and damage paths.
+Rerelease-only infected and Bloody Nightmare variants are outside this profile.
+
+After `make package-q3now`, run `python3 tests/q1-campaign-doors.py` to
+check melee rotation, charge, projectile impacts, mid-volley slot restore,
+pain and death. Without the import the test checks the missing-body guard.
+Run `python3 tests/monster-poses.py` with the import to compare all 21
+slice and volley poses and server events on Metal and Vulkan.
