@@ -154,7 +154,7 @@ static void wired_test_monster_lifecycle(void) {
 	CHECK(bs->bbInt[BB_LAST_ATTACK] == 0 && bs->nextThink == start + 1000);
 	level.time++;
 	G_RunBehavior(guard);
-	CHECK(bs->bbInt[BB_LAST_ATTACK] == level.time);
+	CHECK(bs->bbInt[BB_LAST_ATTACK] == 0 && bs->nextThink == level.time + 100);
 	player->squad = 1;
 	G_RunBehavior(guard);
 	CHECK(bs->enemy == ENTITYNUM_NONE && !guard->navFollower);

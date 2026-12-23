@@ -32,6 +32,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_trigger_chains.inc"
 #include "q1_monster_spawn.inc"
 #include "q1_monster_motion.inc"
+#include "q1_monster_attack.inc"
 #undef SPAWN
 #undef CHECK
 
@@ -63,7 +64,9 @@ qboolean ConsoleCommand(void) {
 	if (!strcmp(cmd, "monsterprobe")) {
 		wired_test_monster_census();
 		trap_Argv(1, cmd, sizeof(cmd));
-		if (!strcmp(cmd, "stress")) {
+		if (!strcmp(cmd, "attacks")) {
+			wired_test_monster_attacks();
+		} else if (!strcmp(cmd, "stress")) {
 			wired_test_monster_routes();
 			wired_test_monster_steps();
 			wired_test_monster_stairs();
