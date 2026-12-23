@@ -83,6 +83,28 @@ def prepare(root):
     return exe
 
 
+def check_soldier_light(home):
+    # Sample the fixed E1M1 camera at a common size on Retina and 1x displays.
+    decoder = TESTS.parent / "tools/png2raw/png2raw"
+    if not decoder.is_file():
+        subprocess.run(["make", "png2raw"], cwd=TESTS.parent, check=True)
+
+    def capture(frame):
+        image = home / "base/screenshots" / f"shot{frame}.png"
+        return subprocess.check_output([decoder, "--size", "512x288", image])
+
+    before, shot = capture(84), capture(85)
+    # The muzzle is a fullbright patch in the MDL skin, independent of scene lights.
+    muzzle = [shot[3*(512*y+x)] for y in range(155, 159) for x in range(236, 240)]
+    assert min(muzzle) > 160, (home, "dark muzzle", muzzle)
+    # Coplanar depth rejection leaves unlit tiles. Check coverage on the left
+    # wall and both sides of the floor, allowing texture and shading differences.
+    for x, y, w, h in ((26, 142, 65, 64), (166, 239, 67, 30), (292, 239, 58, 30)):
+        offsets = (3*(512*j+i) for j in range(y, y+h) for i in range(x, x+w))
+        lit = sum(shot[k] - before[k] > 10 for k in offsets) / (w*h)
+        assert lit > 0.90, (home, "incomplete light coverage", x, y, lit)
+
+
 def run(root, exe, renderer, mode):
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
@@ -129,6 +151,8 @@ def run(root, exe, renderer, mode):
             assert old == frame and new == min(frame + 1, first+count-1), client[i]
         elif i <= contact:
             assert old == client[0][3] + i, client[i]
+    if mode == "mdl":
+        check_soldier_light(home)
     print(renderer, mode, "PASS", len(client), "poses, contact", server[contact], flush=True)
     return {"server": server, "client": client}
 
