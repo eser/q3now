@@ -23,7 +23,7 @@ def commands(target):
 
 
 def web_module(output, tmp, missionpack):
-    args = shlex.split(commands("browser-content/gamesvwasm32.wasm")[-1].split("&&")[-1])
+    args = shlex.split(commands("browser-content/gamesv_wasm32.wasm")[-1].split("&&")[-1])
     rsp = BUILD / "wired_web_gamesv_sources.rsp"
     sources = rsp.read_text().splitlines()
     sources[sources.index(str(ROOT / "apps/q3now/src/gamesv/g_items.c"))] = str(SOURCE)

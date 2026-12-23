@@ -39,7 +39,7 @@ endforeach()
 file(READ "${ROOT}/src/engine/web/wired_web_content.mjs" CONTENT)
 foreach(NEEDLE IN ITEMS "manifest-download" "manifest-verified" "asset-download"
 		"asset-verified" "asset-cache-invalid" "mounting" "wiredWebContentReceipt"
-		"/base/gameclwasm32.wasm" "/base/gamesvwasm32.wasm")
+		"/base/gamecl_wasm32.wasm" "/base/gamesv_wasm32.wasm")
 	string(FIND "${CONTENT}" "${NEEDLE}" POSITION)
 	if(POSITION EQUAL -1)
 		message(FATAL_ERROR "browser content bootstrap misses production contract: ${NEEDLE}")
@@ -140,7 +140,7 @@ file(READ "${ROOT}/src/engine/web/web_main.c" MAIN)
 foreach(NEEDLE IN ITEMS "Com_Init( commandLine )" "wired_client_frame_limit()" "Com_Frame( qtrue )" "Com_Shutdown()"
 		"RalWebGpu_BrowserModuleBorrow" "WiredWeb_PublishPresentationResolution"
 		"WiredDisplay_PublishResolutionReceipt" "WiredWeb_ClientPresentationChanged"
-		"WiredWeb_ContentProbe" "gameclwasm32.wasm" "gamesvwasm32.wasm"
+		"WiredWeb_ContentProbe" "gamecl_wasm32.wasm" "gamesv_wasm32.wasm"
 		"maps/arena17.bsp" "1280u" "720u")
 	string(FIND "${MAIN}" "${NEEDLE}" POSITION)
 	if(POSITION EQUAL -1)

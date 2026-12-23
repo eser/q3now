@@ -535,7 +535,11 @@ TTimo: added some verbosity in debug
 */
 static void * QDECL VM_LoadDll( const char *name, vmMainFunc_t *entryPoint, dllSyscall_t systemcalls, char *outPath, int outLen ) {
 	char filename[ MAX_QPATH ];
+#ifdef __EMSCRIPTEN__
+	Com_sprintf( filename, sizeof( filename ), "%s_" ARCH_STRING DLL_EXT, name );
+#else
 	Com_sprintf( filename, sizeof( filename ), "%s" ARCH_STRING DLL_EXT, name );
+#endif
 
 	void *libHandle = FS_LoadLibrary( filename, outPath, outLen );
 

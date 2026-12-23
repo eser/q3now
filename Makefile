@@ -373,8 +373,8 @@ build-web-client: create-packs
 	cmake -DOUT_DIR="$(abspath $(WEB_CONTENT_OUT))" \
 		-DPAX01="$(abspath $(WEB_BASE_CONTENT))" \
 		-DPAX21="$(abspath $(PAK_OUT))" \
-		-DGAMECL="$(abspath $(WEB_CONTENT_OUT))/gameclwasm32.wasm" \
-		-DGAMESV="$(abspath $(WEB_CONTENT_OUT))/gamesvwasm32.wasm" \
+		-DGAMECL="$(abspath $(WEB_CONTENT_OUT))/gamecl_wasm32.wasm" \
+		-DGAMESV="$(abspath $(WEB_CONTENT_OUT))/gamesv_wasm32.wasm" \
 		-DCONFIG="$(abspath $(PAK_SHARED_STAGING))/default.cfg" \
 		-DAUTHORED_CONTENT="$(abspath $(WEB_AUTHORED_CONTENT))" \
 		-DFONT_DIR="$(abspath $(PAK_SHARED_STAGING))/fonts" \

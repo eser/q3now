@@ -10,8 +10,8 @@ file(MAKE_DIRECTORY "${OUT_DIR}")
 set(ASSETS
 	"pax01|${PAX01}|pax01.sw3z|/base/pax01.sw3z"
 	"pax21|${PAX21}|pax21.sw3z|/base/pax21.sw3z"
-	"gamecl|${GAMECL}|gameclwasm32.wasm|/base/gameclwasm32.wasm"
-	"gamesv|${GAMESV}|gamesvwasm32.wasm|/base/gamesvwasm32.wasm"
+	"gamecl|${GAMECL}|gamecl_wasm32.wasm|/base/gamecl_wasm32.wasm"
+	"gamesv|${GAMESV}|gamesv_wasm32.wasm|/base/gamesv_wasm32.wasm"
 	"config|${CONFIG}|default.cfg|/base/default.cfg"
 	"authored-content|${AUTHORED_CONTENT}|authored-content.wac|/base/web/authored-content.wac")
 

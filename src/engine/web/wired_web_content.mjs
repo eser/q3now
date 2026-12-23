@@ -7,8 +7,8 @@ const cachePrefix = "wired-web-content-v1-";
 const requiredAssets = Object.freeze({
   pax01: "/base/pax01.sw3z",
   pax21: "/base/pax21.sw3z",
-  gamecl: "/base/gameclwasm32.wasm",
-  gamesv: "/base/gamesvwasm32.wasm",
+  gamecl: "/base/gamecl_wasm32.wasm",
+  gamesv: "/base/gamesv_wasm32.wasm",
   config: "/base/default.cfg",
   "authored-content": "/base/web/authored-content.wac"
 });

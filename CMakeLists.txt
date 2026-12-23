@@ -9170,7 +9170,7 @@ IF(BUILD_GAME_LIBRARIES)
 				LIST(APPEND _wired_web_game_include_flags -I${_wired_web_game_include})
 			ENDFOREACH()
 			SET(_wired_web_game_output
-				${WIRED_WEB_GAME_MODULE_DIR}/${_wired_web_game_module}wasm32.wasm)
+				${WIRED_WEB_GAME_MODULE_DIR}/${_wired_web_game_module}_wasm32.wasm)
 			ADD_CUSTOM_COMMAND(OUTPUT ${_wired_web_game_output}
 				COMMAND ${CMAKE_COMMAND} -E make_directory ${WIRED_WEB_GAME_MODULE_DIR}
 				COMMAND ${CMAKE_COMMAND} -E env EM_CACHE=${CMAKE_BINARY_DIR}/emscripten-cache
@@ -9182,7 +9182,7 @@ IF(BUILD_GAME_LIBRARIES)
 					-Wl,--export=vmMain -Wl,--export=dllEntry
 					-o ${_wired_web_game_output}
 				DEPENDS ${_wired_web_game_sources}
-				COMMENT "Linking browser game module: ${_wired_web_game_module}wasm32.wasm"
+				COMMENT "Linking browser game module: ${_wired_web_game_module}_wasm32.wasm"
 				VERBATIM)
 			LIST(APPEND WIRED_WEB_GAME_MODULE_OUTPUTS ${_wired_web_game_output})
 		ENDFOREACH()

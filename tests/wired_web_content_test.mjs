@@ -22,8 +22,8 @@ const uiFiles = ["_tokens.wui", "assets.wui", "main.wui", "classic.wui", "perspe
 const payloads = new Map([
   ["https://content.test/pax01.sw3z", encoder.encode("arena17-bsp")],
   ["https://content.test/pax21.sw3z", encoder.encode("wired-assets")],
-  ["https://content.test/gameclwasm32.wasm", encoder.encode("gamecl-browser-module")],
-  ["https://content.test/gamesvwasm32.wasm", encoder.encode("gamesv-browser-module")],
+  ["https://content.test/gamecl_wasm32.wasm", encoder.encode("gamecl-browser-module")],
+  ["https://content.test/gamesv_wasm32.wasm", encoder.encode("gamesv-browser-module")],
   ["https://content.test/default.cfg", encoder.encode("seta r_mode -1")],
   ["https://content.test/authored-content.wac", encoder.encode("WAC1|compiled-authored-content")]
 ]);
@@ -34,8 +34,8 @@ for (const file of uiFiles)
 const digest = async (bytes) => Buffer.from(await webcrypto.subtle.digest("SHA-256", bytes)).toString("hex");
 const ids = ["pax01", "pax21", "gamecl", "gamesv", "config", "authored-content",
   ...fontFiles.map(file => `font-${file}`), ...uiFiles.map(file => `ui-${file}`)];
-const paths = ["/base/pax01.sw3z", "/base/pax21.sw3z", "/base/gameclwasm32.wasm",
-  "/base/gamesvwasm32.wasm", "/base/default.cfg",
+const paths = ["/base/pax01.sw3z", "/base/pax21.sw3z", "/base/gamecl_wasm32.wasm",
+  "/base/gamesv_wasm32.wasm", "/base/default.cfg",
   "/base/web/authored-content.wac",
   ...fontFiles.map(file => `/base/fonts/${file}`), ...uiFiles.map(file => `/base/ui/${file}`)];
 const expectedAssetCount = paths.length;

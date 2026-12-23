@@ -86,8 +86,8 @@ int WiredDisplay_PublishResolutionReceipt(
 }
 qboolean Sys_GetFileStats( const char *path, fileOffset_t *size,
 		fileTime_t *mtime, fileTime_t *ctime ) {
-	if ( !strcmp( path, "/base/gameclwasm32.wasm" )
-			|| !strcmp( path, "/base/gamesvwasm32.wasm" ) ) {
+	if ( !strcmp( path, "/base/gamecl_wasm32.wasm" )
+			|| !strcmp( path, "/base/gamesv_wasm32.wasm" ) ) {
 		*size = 4096; *mtime = 1; *ctime = 1;
 		return qtrue;
 	}

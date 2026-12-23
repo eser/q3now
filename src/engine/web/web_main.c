@@ -227,9 +227,9 @@ EMSCRIPTEN_KEEPALIVE uint32_t WiredWeb_ContentProbe( void ) {
 	// This receipt must be observational: opening and closing Emscripten side
 	// modules here invalidates dynamic-linker function-table ownership before
 	// the VM loader performs the authoritative dlopen/dlsym sequence.
-	if ( WiredWeb_ContentFileReady( "/base/gameclwasm32.wasm" ) )
+	if ( WiredWeb_ContentFileReady( "/base/gamecl_wasm32.wasm" ) )
 		flags |= WIRED_WEB_GAMECL_MODULE_READY;
-	if ( WiredWeb_ContentFileReady( "/base/gamesvwasm32.wasm" ) )
+	if ( WiredWeb_ContentFileReady( "/base/gamesv_wasm32.wasm" ) )
 		flags |= WIRED_WEB_GAMESV_MODULE_READY;
 	if ( FS_ReadFile( "maps/arena17.bsp", NULL ) > 0 )
 		flags |= WIRED_WEB_ARENA17_CONTENT_READY;

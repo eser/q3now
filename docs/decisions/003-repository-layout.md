@@ -57,6 +57,11 @@ as `qcommon/q_shared.h` from the engine include root. The existing MCP
 integration still compiles `bg_weapons.c`, `bg_misc.c` and `bg_gametypes.c`
 in `qcommon_engine_shared`. Separating that integration is follow-up work.
 
+The packaged WASI modules are `vm/gamecl.wasm` and `vm/gamesv.wasm`.
+The browser loads Emscripten side modules under `/base/gamecl_wasm32.wasm`
+and `/base/gamesv_wasm32.wasm`. The underscore separates the module name
+from the architecture in browser builds only.
+
 ## Wired source migration
 
 The first engine move put `qcommon`, `client` and `server` together under
