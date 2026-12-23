@@ -40,11 +40,12 @@ local function keys(names)
     return set
 end
 
-local top = keys([[bot name display_name nicknames bio role archetype model sounds stats selectable
+local top = keys([[bot name display_name nicknames bio role archetype model sounds stats personality selectable
     bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks]])
 local model = keys("root parts icon headoffset skins bbox")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
     falling1 gasp1 drown1 fall1 taunt1 sight idle pain death attack]])
+local personality = keys("courage aggression discipline loyalty curiosity stability variation")
 local stats = keys("health speed")
 local chainKeys = keys("first count ai distances overrides events next")
 local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed")
@@ -114,6 +115,12 @@ local function validate(spec, name, warn)
     if spec.combat_style ~= nil then
         check(styles[spec.combat_style], "combat_style")
         out.combat_style = spec.combat_style
+    end
+    known(spec.personality, personality, "personality.")
+    for k in pairs(personality) do
+        local v = spec.personality[k]
+        check(integer(v, 0, 100), "personality." .. k)
+        out["personality." .. k] = tostring(v)
     end
     for k in pairs(stats) do
         local v = spec.stats[k]
@@ -218,7 +225,7 @@ end
 -- Only named containers inherit members. A list or a complete chain set
 -- replaces its predecessor, including when the new list is empty.
 local bot = { traits = {}, aim = {}, chats = {} }
-local containers = { model = {}, sounds = {}, stats = {}, bot = bot }
+local containers = { model = {}, sounds = {}, stats = {}, personality = {}, bot = bot }
 local function merge(fields, ...)
     local result = {}
     for _, layer in ipairs({...}) do

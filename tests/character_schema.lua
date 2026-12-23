@@ -52,7 +52,22 @@ assert(snapshot["stats.health"] == "25")
 local bot = schema.merge_bot({traits = {a = 1, b = 2}}, {traits = {b = 3}}, {traits = {c = 4}})
 assert(bot.traits.a == 1 and bot.traits.b == 3 and bot.traits.c == 4)
 
+assert(soldier["personality.variation"] == "25" and dog["personality.loyalty"] == "85")
+local neutral, defaults = resolve({name = "dog", display_name = "Dog"})
+assert(defaults["personality.variation"] == "0")
+for _, key in ipairs({"courage", "aggression", "discipline", "loyalty", "curiosity", "stability"}) do
+    assert(neutral.personality[key] == 50)
+end
+local extreme = resolve({name = "dog", display_name = "Dog", personality = {courage = 0, variation = 100}})
+assert(extreme.personality.courage == 0 and extreme.personality.discipline == 50)
+assert(neutral.personality.courage == 50)
+
 for _, mutate in ipairs({
+    function(t) t.personality = false end,
+    function(t) t.personality.courage = -1 end,
+    function(t) t.personality.variation = 101 end,
+    function(t) t.personality.loyalty = 0.5 end,
+    function(t) t.personality.stability = "50" end,
     function(t) t.stats.health = 0 end,
     function(t) t.combat_style = "unknown" end,
     function(t) t.allow_pathfind = 1 end,

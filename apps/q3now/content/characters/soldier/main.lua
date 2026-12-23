@@ -24,6 +24,10 @@ return {
     -- to selectable = true.
     selectable   = false,
 
+    personality = {
+        courage = 50, aggression = 50, discipline = 75,
+        loyalty = 70, curiosity = 45, stability = 55, variation = 25,
+    },
     stats = { health = 30 },
     combat_style = "ranged",
     allow_pathfind = true,

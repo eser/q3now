@@ -19,6 +19,11 @@ return {
     gender = "male",
   },
 
+  -- Percent points. Variation is the maximum individual offset per trait.
+  personality = {
+    courage = 50, aggression = 50, discipline = 50,
+    loyalty = 50, curiosity = 50, stability = 50, variation = 0,
+  },
   stats = {
     health = 100,
     speed  = 320,

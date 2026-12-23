@@ -25,6 +25,10 @@ return {
     -- player character-select screen.
     selectable   = false,
 
+    personality = {
+        courage = 100, aggression = 90, discipline = 80,
+        loyalty = 20, curiosity = 40, stability = 100, variation = 0,
+    },
     stats = { health = 3 },
     combat_style = "ranged",
     allow_pathfind = false,
