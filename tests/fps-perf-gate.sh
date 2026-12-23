@@ -313,9 +313,9 @@ fi
 # portable VM artifacts, not platform dylibs/DLLs.
 native_module_count=0
 for native_module in \
-    "$PACK_ROOT"/base/gamecl*.dylib "$PACK_ROOT"/base/gamesv*.dylib \
-    "$PACK_ROOT"/base/gamecl*.so "$PACK_ROOT"/base/gamesv*.so \
-    "$PACK_ROOT"/base/gamecl*.dll "$PACK_ROOT"/base/gamesv*.dll; do
+    "$PACK_ROOT"/base/gamecl_*.dylib "$PACK_ROOT"/base/gamesv_*.dylib \
+    "$PACK_ROOT"/base/gamecl_*.so "$PACK_ROOT"/base/gamesv_*.so \
+    "$PACK_ROOT"/base/gamecl_*.dll "$PACK_ROOT"/base/gamesv_*.dll; do
     [ -f "$native_module" ] || continue
     cp "$native_module" "$HOME_DIR/base/"
     native_module_count=$((native_module_count + 1))

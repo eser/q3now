@@ -246,8 +246,8 @@ WIRED="$(cd "$(dirname "$WIRED")" && pwd)/$(basename "$WIRED")"
 WD="$(dirname "$WIRED")"
 find_required() { local name="$1" candidate; shift; for candidate in "$@"; do [ -f "$candidate/$name" ] && { printf '%s\n' "$candidate/$name"; return 0; }; done; return 1; }
 RENDERER="$(find_required wired_vulkan_arm64.dylib "$WD" "$WD/../MacOS")" || { echo "SKIP: current Vulkan renderer unavailable"; exit 77; }
-GAMECL="$(find_required gameclarm64.dylib "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: current native gamecl unavailable"; exit 77; }
-GAMESV="$(find_required gamesvarm64.dylib "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: current native gamesv unavailable"; exit 77; }
+GAMECL="$(find_required gamecl_arm64.dylib "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: current native gamecl unavailable"; exit 77; }
+GAMESV="$(find_required gamesv_arm64.dylib "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: current native gamesv unavailable"; exit 77; }
 PAX21="$(find_required pax21.sw3z "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: current pax21 unavailable"; exit 77; }
 CONTENT="${WIRED_CONTENT_ROOT:-}"
 [ -f "$CONTENT/base/pax01.sw3z" ] || { echo "SKIP: set WIRED_CONTENT_ROOT to current base content"; exit 77; }

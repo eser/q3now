@@ -44,7 +44,7 @@ def build_probe(root, base):
     source = str(Path(__file__).with_name("q1_campaign_doors.c").resolve())
     subprocess.run(compile_args[:compile_args.index("-MD")] + ["-o", obj, "-c", source],
                    cwd=BUILD, check=True)
-    lib = "base/gamesvarm64.dylib"
+    lib = "base/gamesv_arm64.dylib"
     link = shlex.split(next(c for c in commands if "-o " + lib in c).split("&&")[1])
     link[link.index(old)] = obj
     link[link.index(lib)] = str(base / Path(lib).name)

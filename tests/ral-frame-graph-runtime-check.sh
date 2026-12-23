@@ -123,8 +123,8 @@ WIRED="${1:-}";[ -n "$WIRED" ] && [ -x "$WIRED" ] || { echo "usage: $0 /absolute
 WIRED="$(cd "$(dirname "$WIRED")" && pwd)/$(basename "$WIRED")";WD="$(dirname "$WIRED")"
 find_required(){ local name="$1" candidate;shift;for candidate in "$@";do [ -f "$candidate/$name" ] && { printf '%s\n' "$candidate/$name";return 0;};done;return 1;}
 RENDERER="$(find_required wired_vulkan_arm64.dylib "$WD" "$WD/Contents/MacOS" "$WD/q3now-preview.arm64.app/Contents/MacOS" "$WD/../MacOS")" || { echo "SKIP: current Vulkan renderer unavailable";exit 77; }
-GAMECL="${WIRED_GAMECL:-}";[ -f "$GAMECL" ] || GAMECL="$(find_required gameclarm64.dylib "$WD/base" "$WD/Contents/Resources/base" "$WD/q3now-preview.arm64.app/Contents/Resources/base")" || { echo "SKIP: set WIRED_GAMECL to current gameclarm64.dylib";exit 77; }
-GAMESV="${WIRED_GAMESV:-}";[ -f "$GAMESV" ] || GAMESV="$(find_required gamesvarm64.dylib "$WD/base" "$WD/Contents/Resources/base" "$WD/q3now-preview.arm64.app/Contents/Resources/base")" || { echo "SKIP: set WIRED_GAMESV to current gamesvarm64.dylib";exit 77; }
+GAMECL="${WIRED_GAMECL:-}";[ -f "$GAMECL" ] || GAMECL="$(find_required gamecl_arm64.dylib "$WD/base" "$WD/Contents/Resources/base" "$WD/q3now-preview.arm64.app/Contents/Resources/base")" || { echo "SKIP: set WIRED_GAMECL to current gamecl_arm64.dylib";exit 77; }
+GAMESV="${WIRED_GAMESV:-}";[ -f "$GAMESV" ] || GAMESV="$(find_required gamesv_arm64.dylib "$WD/base" "$WD/Contents/Resources/base" "$WD/q3now-preview.arm64.app/Contents/Resources/base")" || { echo "SKIP: set WIRED_GAMESV to current gamesv_arm64.dylib";exit 77; }
 MOLTEN="$(find_required libMoltenVK.dylib "$WD" "$WD/Contents/MacOS" "$WD/q3now-preview.arm64.app/Contents/MacOS" "$WD/../MacOS" /opt/homebrew/opt/molten-vk/lib /usr/local/lib)" || { echo "SKIP: current MoltenVK unavailable";exit 77; }
 CONTENT="${WIRED_CONTENT_ROOT:-}";PACK=""
 if [ -n "$CONTENT" ] && [ -f "$CONTENT/base/pax21.sw3z" ];then PACK="$(cd "$CONTENT" && pwd)";else
@@ -136,7 +136,7 @@ CONTENT="${CONTENT:-$PACK}";if [ -f "$CONTENT/base/pax01.sw3z" ];then BASE="$CON
 run_map() {
 	local MAP="$1" ROOT HOME_DIR RUN BOOT MANIFEST QCONSOLE STDOUT RC TIMEOUT FORCED=0 dep candidate
 	ROOT="$(mktemp -d -t "ral-frame-graph-$MAP-XXXXXX" 2>/dev/null || mktemp -d)";HOME_DIR="$ROOT/home";RUN="$ROOT/runtime"
-	mkdir -p "$HOME_DIR/base" "$RUN/Contents/MacOS";cp "$PACK/base/pax21.sw3z" "$HOME_DIR/base/" || return 1;cp "$BASE" "$HOME_DIR/base/" || return 1;cp "$GAMECL" "$HOME_DIR/base/gameclarm64.dylib" || return 1;cp "$GAMESV" "$HOME_DIR/base/gamesvarm64.dylib" || return 1;cp "$WIRED" "$RUN/wired" || return 1;chmod +x "$RUN/wired";cp "$RENDERER" "$MOLTEN" "$RUN/Contents/MacOS/" || return 1
+	mkdir -p "$HOME_DIR/base" "$RUN/Contents/MacOS";cp "$PACK/base/pax21.sw3z" "$HOME_DIR/base/" || return 1;cp "$BASE" "$HOME_DIR/base/" || return 1;cp "$GAMECL" "$HOME_DIR/base/gamecl_arm64.dylib" || return 1;cp "$GAMESV" "$HOME_DIR/base/gamesv_arm64.dylib" || return 1;cp "$WIRED" "$RUN/wired" || return 1;chmod +x "$RUN/wired";cp "$RENDERER" "$MOLTEN" "$RUN/Contents/MacOS/" || return 1
 	if command -v otool >/dev/null 2>&1;then
 		otool -L "$WIRED" 2>/dev/null | sed -n 's|^[[:space:]]*@executable_path/\([^ ]*\).*|\1|p' | while read -r dep;do
 			[ -n "$dep" ] || continue

@@ -45,8 +45,8 @@ find_required() {
 	done
 	return 1
 }
-GAMECL="$(find_required gameclarm64.dylib "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || { echo "SKIP: gamecl unavailable"; exit 77; }
-GAMESV="$(find_required gamesvarm64.dylib "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || { echo "SKIP: gamesv unavailable"; exit 77; }
+GAMECL="$(find_required gamecl_arm64.dylib "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || { echo "SKIP: gamecl unavailable"; exit 77; }
+GAMESV="$(find_required gamesv_arm64.dylib "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || { echo "SKIP: gamesv unavailable"; exit 77; }
 PAX21="$(find_required pax21.sw3z "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || { echo "SKIP: pax21 unavailable"; exit 77; }
 [ -f "$WIRED_BASE/pax01.sw3z" ] || { echo "SKIP: licensed base content unavailable in $WIRED_BASE"; exit 77; }
 
@@ -63,8 +63,8 @@ trap 'exit 143' TERM
 mkdir -p "$HOME_DIR/base"
 wired_link_content_into_home "$HOME_DIR" "$WIRED_BASE" || exit 1
 ln -sfn "$PAX21" "$HOME_DIR/base/pax21.sw3z"
-ln -sfn "$GAMECL" "$HOME_DIR/base/gameclarm64.dylib"
-ln -sfn "$GAMESV" "$HOME_DIR/base/gamesvarm64.dylib"
+ln -sfn "$GAMECL" "$HOME_DIR/base/gamecl_arm64.dylib"
+ln -sfn "$GAMESV" "$HOME_DIR/base/gamesv_arm64.dylib"
 
 # Arms, run in a palindromic order and repeated. 0 none (r_aa 0), 1 SMAA (r_aa 2), 2 TAA (r_aa 1),
 # 3 the temporal gate's own "on" arm (r_aa 0 + r_temporalInputTest 1),

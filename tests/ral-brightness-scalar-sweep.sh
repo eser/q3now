@@ -20,8 +20,8 @@ WIRED="$(cd "$(dirname "$WIRED")" && pwd)/$(basename "$WIRED")"
 WD="$(dirname "$WIRED")"
 find_required() { local n="$1" d; shift; for d in "$@"; do [ -f "$d/$n" ] && { printf '%s\n' "$d/$n"; return 0; }; done; return 1; }
 RENDERER="$(find_required wired_vulkan_arm64.dylib "$WD" "$WD/../MacOS")" || { echo "SKIP: Vulkan renderer unavailable"; exit 77; }
-GAMECL="$(find_required gameclarm64.dylib "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: gamecl unavailable"; exit 77; }
-GAMESV="$(find_required gamesvarm64.dylib "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: gamesv unavailable"; exit 77; }
+GAMECL="$(find_required gamecl_arm64.dylib "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: gamecl unavailable"; exit 77; }
+GAMESV="$(find_required gamesv_arm64.dylib "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: gamesv unavailable"; exit 77; }
 PAX21="$(find_required pax21.sw3z "$WD/base" "$WD/../Resources/base" "$WD/../../../base")" || { echo "SKIP: pax21 unavailable"; exit 77; }
 
 ROOT="$(mktemp -d -t ral-brightness-sweep-XXXXXX 2>/dev/null || mktemp -d)"

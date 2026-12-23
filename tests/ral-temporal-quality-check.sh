@@ -352,9 +352,9 @@ find_required() {
 }
 RENDERER="$(find_required wired_vulkan_arm64.dylib "$WD" "$WD/../MacOS")" || {
 	echo "SKIP: current Vulkan renderer unavailable"; exit 77; }
-GAMECL="$(find_required gameclarm64.dylib "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || {
+GAMECL="$(find_required gamecl_arm64.dylib "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || {
 	echo "SKIP: current native gamecl unavailable"; exit 77; }
-GAMESV="$(find_required gamesvarm64.dylib "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || {
+GAMESV="$(find_required gamesv_arm64.dylib "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || {
 	echo "SKIP: current native gamesv unavailable"; exit 77; }
 PAX21="$(find_required pax21.sw3z "$WD/base" "$WD/../Resources/base" "$WIRED_SOURCE/build/base")" || {
 	echo "SKIP: current pax21 unavailable"; exit 77; }
@@ -384,8 +384,8 @@ SHOT_DIR="$HOME_DIR/base/screenshots"
 mkdir -p "$SHOT_DIR"
 wired_link_content_into_home "$HOME_DIR" "$WIRED_BASE" || return 1
 ln -sfn "$PAX21" "$HOME_DIR/base/pax21.sw3z"
-ln -sfn "$GAMECL" "$HOME_DIR/base/gameclarm64.dylib"
-ln -sfn "$GAMESV" "$HOME_DIR/base/gamesvarm64.dylib"
+ln -sfn "$GAMECL" "$HOME_DIR/base/gamecl_arm64.dylib"
+ln -sfn "$GAMESV" "$HOME_DIR/base/gamesv_arm64.dylib"
 
 # setviewpos spawns cgame's teleport-in effect (models/misc/telep.md3, 1200 ms) around the camera. r_pinFrameTime freezes cg.time,
 # so under the pin that local entity never expires; each setviewpos is therefore followed by a short unpinned stretch of fixed

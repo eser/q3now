@@ -59,8 +59,9 @@ in `qcommon_engine_shared`. Separating that integration is follow-up work.
 
 The packaged WASI modules are `vm/gamecl.wasm` and `vm/gamesv.wasm`.
 The browser loads Emscripten side modules under `/base/gamecl_wasm32.wasm`
-and `/base/gamesv_wasm32.wasm`. The underscore separates the module name
-from the architecture in browser builds only.
+and `/base/gamesv_wasm32.wasm`. Native libraries use the same
+`<module>_<architecture>.<extension>` convention, for example
+`gamecl_arm64.dylib`, `gamesv_x86_64.so` and `gamesv_x86_64.dll`.
 
 ## Wired source migration
 

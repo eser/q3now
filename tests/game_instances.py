@@ -29,7 +29,7 @@ def launch(name, port, *args):
     for f in [content / 'pax01.sw3z', content / 'materials', *(build / 'apps/q3now').glob('*.sw3z')]:
         (base / f.name).symlink_to(f)
     if name == 'client':
-        for lib in (build / 'base').glob('gamecl*.dylib'):
+        for lib in (build / 'base').glob('gamecl_*.dylib'):
             (base / lib.name).symlink_to(lib)
     binary = 'wired.arm64' if name == 'client' else 'wired-headless.arm64'
     with (root / (name + '.log')).open('w') as log:

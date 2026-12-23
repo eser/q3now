@@ -42,7 +42,7 @@ def native_module(root, base):
     old = args[args.index("-o") + 1]
     obj = str(root / "items.o")
     subprocess.run(args[:args.index("-MD")] + ["-o", obj, "-c", SOURCE], cwd=BUILD, check=True)
-    lib = "base/gamesvarm64.dylib"
+    lib = "base/gamesv_arm64.dylib"
     link = shlex.split(next(c for c in cmds if "-o " + lib in c).split("&&")[1])
     link[link.index(old)] = obj
     link[link.index(lib)] = str(base / Path(lib).name)

@@ -121,7 +121,7 @@ else
   RENDEXT :=
   EXEEXT  :=
 endif
-# GAME_ARCH mirrors ARCH_STRING from q_platform.h (vm.c appends it to dylib filenames)
+# GAME_ARCH mirrors ARCH_STRING from q_platform.h, without the separator.
 GAME_ARCH := $(patsubst _%,%,$(RENDEXT))
 ifeq ($(UNAME_S),Darwin)
   JOBS      ?= $(shell sysctl -n hw.ncpu 2>/dev/null || echo 4)
@@ -619,14 +619,26 @@ wui-icons-atlas: $(MSDF_ATLAS_GEN)
 # ══════════════════════════════════════════════════════════════════════════════
 
 # ── Shared copy logic ────────────────────────────────────────────────────────
-# Platform-specific game module extension (resolved at read time, used in macro)
-ifeq ($(UNAME_S),Darwin)
-  _GAME_MODULE_EXT = $(GAME_ARCH).dylib
-else ifdef IS_WINDOWS
-  _GAME_MODULE_EXT = $(GAME_ARCH).dll
-else
-  _GAME_MODULE_EXT = $(GAME_ARCH).so
+# Match VM_LoadDll and cmake/basegame.cmake, including the architecture separator.
+_GAME_MODULE_ARCH := $(GAME_ARCH)
+ifdef IS_WINDOWS
+  ifneq ($(filter arm64 ARM64 aarch64,$(UNAME_M)),)
+    _GAME_MODULE_ARCH := arm64
+  else ifneq ($(filter arm% ARM%,$(UNAME_M)),)
+    _GAME_MODULE_ARCH := arm32
+  else ifneq ($(filter i%86 x86,$(UNAME_M)),)
+    _GAME_MODULE_ARCH := x86
+  endif
+else ifneq ($(filter i%86 x86,$(UNAME_M)),)
+  _GAME_MODULE_ARCH := i386
+else ifneq ($(filter arm64 aarch64,$(UNAME_M)),)
+  _GAME_MODULE_ARCH := $(if $(filter Darwin,$(UNAME_S)),arm64,aarch64)
+else ifneq ($(filter arm%,$(UNAME_M)),)
+  _GAME_MODULE_ARCH := arm
+else ifeq ($(_GAME_MODULE_ARCH),)
+  _GAME_MODULE_ARCH := $(UNAME_M)
 endif
+_GAME_MODULE_EXT := _$(_GAME_MODULE_ARCH).$(SYSTEM_EXT)
 
 # ── Install helpers (parameterized via $(call ...) macros) ───────────────────
 # These four helpers are invoked from create-launcher / copy-build / copy-libs
@@ -898,7 +910,7 @@ bundle-codesign: copy-all
 ifeq ($(UNAME_S),Darwin)
 	@echo "==> Code signing..."
 	@for dylib in "$(Q3DIR)/Contents/MacOS/"*.dylib \
-	              "$(Q3DATADIR)/"*$(GAME_ARCH).dylib; do \
+	              "$(Q3DATADIR)/"*$(_GAME_MODULE_EXT); do \
 	  [ -f "$$dylib" ] && codesign --force --options runtime --sign "$(CODESIGN_IDENTITY)" "$$dylib" 2>/dev/null; \
 	done
 	codesign --force --options runtime --entitlements misc/macos/wired.entitlements \
@@ -1143,8 +1155,8 @@ check: create-packs test-sw3z-lifecycle $(if $(SKIP_HOST_TESTS),,test-host)
 	echo "==> Verifying build..."; \
 	if ls $(MODULE_DIR)/vm/gamecl.wasm  > /dev/null 2>&1; then echo "  gamecl VM:    OK"; else echo "  gamecl VM:    MISSING (wasi-sdk not found?)"; fail=1; fi; \
 	if ls $(MODULE_DIR)/vm/gamesv.wasm > /dev/null 2>&1; then echo "  gamesv VM:   OK"; else echo "  gamesv VM:   MISSING (wasi-sdk not found?)"; fail=1; fi; \
-	if ls $(MODULE_DIR)/gamecl$(GAME_ARCH).*    > /dev/null 2>&1; then echo "  gamecl native: OK"; else echo "  gamecl native: MISSING"; fail=1; fi; \
-	if ls $(MODULE_DIR)/gamesv$(GAME_ARCH).*  > /dev/null 2>&1; then echo "  gamesv native: OK"; else echo "  gamesv native: MISSING"; fail=1; fi; \
+	if test -f "$(MODULE_DIR)/gamecl$(_GAME_MODULE_EXT)"; then echo "  gamecl native: OK"; else echo "  gamecl native: MISSING"; fail=1; fi; \
+	if test -f "$(MODULE_DIR)/gamesv$(_GAME_MODULE_EXT)"; then echo "  gamesv native: OK"; else echo "  gamesv native: MISSING"; fail=1; fi; \
 	if test -f $(PAK_OUT); then echo "  mod pack:     OK"; else echo "  mod pack:     MISSING"; fail=1; fi; \
 	if [ "$(UNAME_S)" = "Darwin" ]; then \
 	  codesign --verify "$(Q3DIR)" 2>/dev/null && echo "  codesign:    OK" || echo "  codesign:    MISSING (run make bundle-codesign; advisory)"; \
@@ -1210,8 +1222,8 @@ ifeq ($(UNAME_S),Darwin)
 	@WIRED_CONTENT_ROOT="$(BUILD_DIR)" \
 	WIRED_BASE_CONTENT="$${WIRED_BASE_CONTENT:-$(HOME)/wired/$(APP_NAME)/base/pax01.sw3z}" \
 	WIRED_RENDERER="$(BUILD_DIR)/$(CMAKE_APP_NAME)_vulkan$(RENDEXT).dylib" \
-	WIRED_GAMECL="$(MODULE_DIR)/gamecl$(GAME_ARCH).dylib" \
-	WIRED_GAMESV="$(MODULE_DIR)/gamesv$(GAME_ARCH).dylib" \
+	WIRED_GAMECL="$(MODULE_DIR)/gamecl$(_GAME_MODULE_EXT)" \
+	WIRED_GAMESV="$(MODULE_DIR)/gamesv$(_GAME_MODULE_EXT)" \
 	bash tests/ral-readback-runtime-check.sh "$(BUILD_DIR)/$(CMAKE_APP_NAME)$(BINEXT)"
 else
 	@echo "SKIP: native RAL readback harness currently requires macOS/MoltenVK"

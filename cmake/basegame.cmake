@@ -153,9 +153,18 @@ if(BUILD_GAME_LIBRARIES)
     set(GAMECL_MODULE_BINARY_BASEGAME ${GAMECL_MODULE_BINARY}_${BASEGAME})
     set(GAMESV_MODULE_BINARY_BASEGAME ${GAMESV_MODULE_BINARY}_${BASEGAME})
 
-    # Derive ARCH_STRING (as used in q_platform.h / vm.c dylib filename lookup)
-    # from RENDEXT (e.g. "_aarch64") by stripping the leading underscore.
-    string(SUBSTRING "${RENDEXT}" 1 -1 _GAME_ARCH)
+    # VM_LoadDll uses "_" ARCH_STRING. The renderer suffix already
+    # includes the separator, but some targets use a different CPU name.
+    set(_GAME_SUFFIX "${RENDEXT}")
+    if(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64)$")
+        set(_GAME_SUFFIX _arm64)
+    elseif(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM|arm)")
+        set(_GAME_SUFFIX _arm32)
+    elseif(NOT WIN32 AND RENDEXT STREQUAL "_x86")
+        set(_GAME_SUFFIX _i386)
+    elseif(NOT RENDEXT)
+        set(_GAME_SUFFIX "_${CMAKE_SYSTEM_PROCESSOR}")
+    endif()
 
     add_library(                ${GAMECL_MODULE_BINARY_BASEGAME} SHARED ${CGAME_SOURCES_BASEGAME} ${CGAME_BINARY_SOURCES})
     target_compile_definitions( ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE CGAME)
@@ -166,7 +175,7 @@ if(BUILD_GAME_LIBRARIES)
     # `gamedate` is "unknown" engine-wide. Closing that is a separate quote-safe fix.)
     target_include_directories( ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/gamecl ${WIRED_ENGINE_SRC}/qcommon)
     target_link_libraries(      ${GAMECL_MODULE_BINARY_BASEGAME} PRIVATE ${COMMON_LIBRARIES})
-    set_target_properties(      ${GAMECL_MODULE_BINARY_BASEGAME} PROPERTIES OUTPUT_NAME "${GAMECL_MODULE_BINARY}${_GAME_ARCH}" PREFIX "")
+    set_target_properties(      ${GAMECL_MODULE_BINARY_BASEGAME} PROPERTIES OUTPUT_NAME "${GAMECL_MODULE_BINARY}${_GAME_SUFFIX}" PREFIX "")
     set_output_dirs(            ${GAMECL_MODULE_BINARY_BASEGAME} SUBDIRECTORY ${BASEGAME})
 
     add_library(                ${GAMESV_MODULE_BINARY_BASEGAME} SHARED ${GAME_SOURCES_BASEGAME} ${GAME_BINARY_SOURCES})
@@ -174,7 +183,7 @@ if(BUILD_GAME_LIBRARIES)
     # WIRED_BUILD_* via generated header; Q3NOW_GAMEDATE left as-is (see gamecl note).
     target_include_directories( ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE ${WIRED_ENGINE_SRC} ${Q3NOW_SRC}/gamesv ${WIRED_ENGINE_SRC}/botlib ${WIRED_ENGINE_SRC}/qcommon)
     target_link_libraries(      ${GAMESV_MODULE_BINARY_BASEGAME} PRIVATE ${COMMON_LIBRARIES})
-    set_target_properties(      ${GAMESV_MODULE_BINARY_BASEGAME} PROPERTIES OUTPUT_NAME "${GAMESV_MODULE_BINARY}${_GAME_ARCH}" PREFIX "")
+    set_target_properties(      ${GAMESV_MODULE_BINARY_BASEGAME} PROPERTIES OUTPUT_NAME "${GAMESV_MODULE_BINARY}${_GAME_SUFFIX}" PREFIX "")
     set_output_dirs(            ${GAMESV_MODULE_BINARY_BASEGAME} SUBDIRECTORY ${BASEGAME})
 
 endif()

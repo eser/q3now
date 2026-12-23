@@ -48,10 +48,10 @@ VULKAN="$(find_required wired_vulkan_arm64.dylib "$BIN_DIR" "$BIN_DIR/../MacOS")
 HEADLESS="$(find_required wired-headless.arm64 "$BIN_DIR" "$BIN_DIR/../MacOS")" || {
 	echo "SKIP: current headless binary unavailable"; exit 77;
 }
-GAMECL="$(find_required gameclarm64.dylib "$BIN_DIR/base" "$BIN_DIR/../Resources/base" "$BIN_DIR/../../../base")" || {
+GAMECL="$(find_required gamecl_arm64.dylib "$BIN_DIR/base" "$BIN_DIR/../Resources/base" "$BIN_DIR/../../../base")" || {
 	echo "SKIP: current native gamecl unavailable"; exit 77;
 }
-GAMESV="$(find_required gamesvarm64.dylib "$BIN_DIR/base" "$BIN_DIR/../Resources/base" "$BIN_DIR/../../../base")" || {
+GAMESV="$(find_required gamesv_arm64.dylib "$BIN_DIR/base" "$BIN_DIR/../Resources/base" "$BIN_DIR/../../../base")" || {
 	echo "SKIP: current native gamesv unavailable"; exit 77;
 }
 PAX21="$(find_required pax21.sw3z "$BIN_DIR/base" "$BIN_DIR/../Resources/base" "$BIN_DIR/../../../base")" || {

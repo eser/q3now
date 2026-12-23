@@ -254,8 +254,8 @@ WIRED="$(cd "$(dirname "$WIRED")" && pwd)/$(basename "$WIRED")";WD="$(dirname "$
 find_required(){ local name="$1" candidate;shift;for candidate in "$@";do [ -f "$candidate/$name" ] && { printf '%s\n' "$candidate/$name";return 0;};done;return 1;}
 RENDERER="${WIRED_RENDERER:-}"
 [ -f "$RENDERER" ] || RENDERER="$(find_required wired_vulkan_arm64.dylib "$WD" "$WD/Contents/MacOS" "$WD/q3now-preview.arm64.app/Contents/MacOS")" || { echo "SKIP: current Vulkan renderer unavailable";exit 77; }
-GAMECL="${WIRED_GAMECL:-}";[ -f "$GAMECL" ] || GAMECL="$(find_required gameclarm64.dylib "$WD/base")" || { echo "SKIP: current gameclarm64.dylib unavailable";exit 77; }
-GAMESV="${WIRED_GAMESV:-}";[ -f "$GAMESV" ] || GAMESV="$(find_required gamesvarm64.dylib "$WD/base")" || { echo "SKIP: current gamesvarm64.dylib unavailable";exit 77; }
+GAMECL="${WIRED_GAMECL:-}";[ -f "$GAMECL" ] || GAMECL="$(find_required gamecl_arm64.dylib "$WD/base")" || { echo "SKIP: current gamecl_arm64.dylib unavailable";exit 77; }
+GAMESV="${WIRED_GAMESV:-}";[ -f "$GAMESV" ] || GAMESV="$(find_required gamesv_arm64.dylib "$WD/base")" || { echo "SKIP: current gamesv_arm64.dylib unavailable";exit 77; }
 MOLTEN="$(find_required libMoltenVK.dylib "$WD" "$WD/Contents/MacOS" /opt/homebrew/opt/molten-vk/lib /usr/local/lib)" || { echo "SKIP: current MoltenVK unavailable";exit 77; }
 CONTENT="${WIRED_CONTENT_ROOT:-$HOME/wired/q3now-preview}";[ -f "$CONTENT/base/pax21.sw3z" ] || { echo "SKIP: set WIRED_CONTENT_ROOT to a current content root";exit 77; }
 BASE="";for candidate in "$CONTENT/base/pax01.sw3z" "$CONTENT/base/pak0.pk3" "$HOME/wired/q3now-preview/base/pax01.sw3z" "$HOME/wired/q3now-preview/base/pak0.pk3";do [ -f "$candidate" ] && { BASE="$candidate";break; };done
@@ -275,8 +275,8 @@ run_map() {
 	local map_name="$1" home_dir="$ROOT/home-$1" qconsole="$ROOT/$1.jsonl" stdout="$ROOT/$1.stdout.log" rc
 	mkdir -p "$home_dir/base"
 	cp "$CONTENT/base/pax21.sw3z" "$BASE" "$home_dir/base/" || return 1
-	cp "$GAMECL" "$home_dir/base/gameclarm64.dylib" || return 1
-	cp "$GAMESV" "$home_dir/base/gamesvarm64.dylib" || return 1
+	cp "$GAMECL" "$home_dir/base/gamecl_arm64.dylib" || return 1
+	cp "$GAMESV" "$home_dir/base/gamesv_arm64.dylib" || return 1
 	printf '%s\n' 'log renderer.ral info' 'set r_ralEffectsSmoke 1' \
 		'set r_particles 1' 'set r_gpuDecals 1' 'set r_atmosphericGPU 1' \
 		'set r_forwardPlus 1' 'set r_hdrAutoExposure 1' >"$home_dir/base/ral-effects-smoke.cfg"

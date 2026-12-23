@@ -258,13 +258,13 @@ RENDERER="${WIRED_RENDERER:-}"
 	exit 77
 }
 GAMECL="${WIRED_GAMECL:-}"
-[ -f "$GAMECL" ] || GAMECL="$(find_required gameclarm64.dylib \
+[ -f "$GAMECL" ] || GAMECL="$(find_required gamecl_arm64.dylib \
 	"$WD/base" "$WD/Contents/Resources/base")" || {
 	echo "SKIP: set WIRED_GAMECL to the current game module"
 	exit 77
 }
 GAMESV="${WIRED_GAMESV:-}"
-[ -f "$GAMESV" ] || GAMESV="$(find_required gamesvarm64.dylib \
+[ -f "$GAMESV" ] || GAMESV="$(find_required gamesv_arm64.dylib \
 	"$WD/base" "$WD/Contents/Resources/base")" || {
 	echo "SKIP: set WIRED_GAMESV to the current game module"
 	exit 77
@@ -313,8 +313,8 @@ cp "$BASE" "$HOME_DIR/base/" || exit 1
 mkdir -p "$HOME_DIR/base/ui"
 cp "$SCRIPT_DIR/fixtures/primitive_arena_thumb.wui" \
 	"$HOME_DIR/base/ui/main.wui" || exit 1
-cp "$GAMECL" "$HOME_DIR/base/gameclarm64.dylib" || exit 1
-cp "$GAMESV" "$HOME_DIR/base/gamesvarm64.dylib" || exit 1
+cp "$GAMECL" "$HOME_DIR/base/gamecl_arm64.dylib" || exit 1
+cp "$GAMESV" "$HOME_DIR/base/gamesv_arm64.dylib" || exit 1
 cp "$WIRED" "$RUN/wired" || exit 1
 chmod +x "$RUN/wired"
 cp "$RENDERER" "$RUN/Contents/MacOS/wired_vulkan_arm64.dylib" || exit 1
