@@ -109,6 +109,7 @@ type Progress struct {
 
 // SourceGroup identifies a set of archives from a specific game origin.
 type SourceGroup struct {
-	Origin string // inventory ID: "q3_base", "q1_base", etc.
-	Dir    string // absolute path to the directory containing pak files
+	Origin  string // inventory ID: "q3_base", "q1_base", etc.
+	Dir     string // absolute path to the directory containing pak files
+	Archive string // optional single archive name within Dir
 }

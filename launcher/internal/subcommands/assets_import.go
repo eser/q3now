@@ -15,8 +15,8 @@ var assetsImportCmd = &cobra.Command{
 producing pax01.sw3z in ~/wired${channelSuffix}/base/.
 
 When --q3path points at a full Quake III Arena install root (a directory
-containing base/pak0.pk3), the pipeline also produces pax02.sw3z from
-the full base PAKs and pax04.sw3z from missionpack/ if present.
+containing baseq3/pak0.pk3), the pipeline builds pax02.sw3z locally.
+An installed missionpack/pak0.pk3 adds pax04.sw3z.
 
 Prerequisite: the bundle must be downloaded first (` + "`q3now assets download`" + `).
 Asset conversion (TGA→PNG, WAV→Opus, SW3Z repack) runs synchronously and
@@ -45,8 +45,8 @@ EULA: same gate as ` + "`q3now assets download`" + `.`,
 
 func init() {
 	assetsImportCmd.Flags().String("q3path", "",
-		"Path to a full Quake III Arena install root (containing base/pak0.pk3). "+
-			"When set, pax02 and pax04 are produced alongside pax01. Optional.")
+		"Path to a full Quake III Arena install root (containing baseq3/pak0.pk3). "+
+			"Build local retail packs from installed pak0.pk3 files. Optional.")
 	assetsImportCmd.Flags().String("material-cook-dir", "",
 		"Engine-produced materials/cooked directory to snapshot into pax02. "+
 			"Requires --q3path; receipts are validated by the Release runtime.")

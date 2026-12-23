@@ -99,8 +99,7 @@ func RunDownload(ctx context.Context, paths *config.Paths, opts DownloadOpts, re
 // ImportOpts configures a RunImport invocation.
 type ImportOpts struct {
 	// Q3Path is the user's full-version Q3 install root, or empty for
-	// demo-only import. When non-empty, pax02 (baseq3) and pax04
-	// (missionpack) are processed alongside pax01 (id-quakepack).
+	// demo-only import. Each installed retail pak0 gets its own local output.
 	Q3Path string
 	// MaterialCookDir is an optional immutable snapshot produced by the
 	// engine's projectCookMaterials command. When set it is included only in
@@ -113,8 +112,65 @@ type paxJob struct {
 	name       string
 	output     string
 	sources    []SourceGroup
-	entries    map[string]ProcessorEntry
 	processors []Processor
+}
+
+// retailJobs reads only the user's selected installation. Validate the
+// archives before downloading patches or replacing any existing packages.
+func retailJobs(opts ImportOpts) ([]paxJob, error) {
+	if opts.Q3Path == "" {
+		if opts.MaterialCookDir != "" {
+			return nil, fmt.Errorf("material cook directory requires a full Q3 import via --q3path")
+		}
+		return nil, nil
+	}
+
+	var jobs []paxJob
+	for _, spec := range []struct {
+		dir, origin, name string
+		entries           map[string]ProcessorEntry
+	}{
+		{"baseq3", "q3_base", "pax02", Q3CopyPax02Entries},
+		{"missionpack", "q3_ta", "pax04", Q3CopyPax04Entries},
+	} {
+		dir := filepath.Join(opts.Q3Path, spec.dir)
+		path := filepath.Join(dir, "pak0.pk3")
+		info, err := os.Stat(path)
+		if os.IsNotExist(err) {
+			if spec.name == "pax02" && opts.MaterialCookDir != "" {
+				return nil, fmt.Errorf("material cook directory requires %s", path)
+			}
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("expected a regular PK3 file at %s", path)
+		}
+		reader, err := zip.OpenReader(path)
+		if err != nil {
+			return nil, fmt.Errorf("opening retail archive %s: %w", path, err)
+		}
+		reader.Close()
+		if len(reader.File) == 0 {
+			return nil, fmt.Errorf("empty retail archive %s", path)
+		}
+
+		processors := []Processor{&Q3CopyProcessor{Entries: spec.entries}}
+		if spec.name == "pax02" && opts.MaterialCookDir != "" {
+			processors = append(processors, &CookedMaterialIncludeProcessor{Root: opts.MaterialCookDir})
+		}
+		jobs = append(jobs, paxJob{
+			name: spec.name, output: spec.name + ".sw3z",
+			sources:    []SourceGroup{{Origin: spec.origin, Dir: dir, Archive: "pak0.pk3"}},
+			processors: processors,
+		})
+	}
+	if len(jobs) == 0 {
+		return nil, fmt.Errorf("no baseq3/pak0.pk3 or missionpack/pak0.pk3 under %s", opts.Q3Path)
+	}
+	return jobs, nil
 }
 
 // RunImport executes the multi-pass import pipeline:
@@ -125,8 +181,8 @@ type paxJob struct {
 // WailsReporter) and CLI (with StdoutReporter). Cancellation aborts the
 // in-progress pax pass and returns ctx.Err().
 func RunImport(ctx context.Context, paths *config.Paths, opts ImportOpts, reporter Reporter) error {
-	if opts.MaterialCookDir != "" && opts.Q3Path == "" {
-		err := fmt.Errorf("material cook directory requires a full Q3 import via --q3path")
+	retail, err := retailJobs(opts)
+	if err != nil {
 		reporter.Error(err)
 		return err
 	}
@@ -155,33 +211,7 @@ func RunImport(ctx context.Context, paths *config.Paths, opts ImportOpts, report
 		},
 	}
 
-	if opts.Q3Path != "" {
-		baseQ3Dir := filepath.Join(opts.Q3Path, "baseq3")
-		if fileExists(baseQ3Dir) {
-			processors := []Processor{&Q3CopyProcessor{Entries: Q3CopyPax02Entries}}
-			if opts.MaterialCookDir != "" {
-				processors = append(processors,
-					&CookedMaterialIncludeProcessor{Root: opts.MaterialCookDir})
-			}
-			jobs = append(jobs, paxJob{
-				name:       "pax02",
-				output:     "pax02.sw3z",
-				sources:    []SourceGroup{{Origin: "q3_base", Dir: baseQ3Dir}},
-				entries:    Q3CopyPax02Entries,
-				processors: processors,
-			})
-		}
-
-		missionpackDir := filepath.Join(opts.Q3Path, "missionpack")
-		if fileExists(missionpackDir) {
-			jobs = append(jobs, paxJob{
-				name:    "pax04",
-				output:  "pax04.sw3z",
-				sources: []SourceGroup{{Origin: "q3_ta", Dir: missionpackDir}},
-				entries: Q3CopyPax04Entries,
-			})
-		}
-	}
+	jobs = append(jobs, retail...)
 
 	reporter.Progress("scan", 1, 1, fmt.Sprintf("Preparing %d asset packs...", len(jobs)))
 
@@ -196,12 +226,8 @@ func RunImport(ctx context.Context, paths *config.Paths, opts ImportOpts, report
 		reporter.Progress("process", i, len(jobs),
 			fmt.Sprintf("Processing %s (%d/%d)...", job.name, i+1, len(jobs)))
 
-		processors := job.processors
-		if len(processors) == 0 {
-			processors = []Processor{&Q3CopyProcessor{Entries: job.entries}}
-		}
 		pip := New(paths, job.sources,
-			WithProcessors(processors...),
+			WithProcessors(job.processors...),
 			WithOutputName(job.output),
 		)
 

@@ -33,7 +33,7 @@ func (e *ExtractTransform) Run(ctx context.Context, progress chan<- Progress) ([
 
 	// First pass: count total archives for progress.
 	for _, src := range e.Sources {
-		files, err := findArchiveFiles(src.Dir)
+		files, err := src.archiveFiles()
 		if err != nil {
 			return nil, fmt.Errorf("extract: scanning %s: %w", src.Origin, err)
 		}
@@ -51,7 +51,7 @@ func (e *ExtractTransform) Run(ctx context.Context, progress chan<- Progress) ([
 		default:
 		}
 
-		files, err := findArchiveFiles(src.Dir)
+		files, err := src.archiveFiles()
 		if err != nil {
 			return nil, fmt.Errorf("extract: scanning %s: %w", src.Origin, err)
 		}
@@ -92,7 +92,14 @@ func (e *ExtractTransform) Run(ctx context.Context, progress chan<- Progress) ([
 	return allEntries, nil
 }
 
-// findArchiveFiles recursively finds sorted pak*.pk3 and pak*.pak files under dir.
+func (src SourceGroup) archiveFiles() ([]string, error) {
+	if src.Archive != "" {
+		return []string{filepath.Join(src.Dir, src.Archive)}, nil
+	}
+	return findArchiveFiles(src.Dir)
+}
+
+// findArchiveFiles recursively finds sorted .pk3 and .pak files under dir.
 // If both pakN.pk3 and pakN.pak exist in the same directory, PK3 is preferred.
 func findArchiveFiles(dir string) ([]string, error) {
 	var pk3s, paks []string
