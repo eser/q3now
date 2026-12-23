@@ -955,7 +955,7 @@ exhaustive enumeration of the runtime tree, run `npx license-checker
 ## 8. Shared Wired font assets
 
 Wired's `system/pax01.sw3z` and q3now's `pax21.sw3z` both include the
-shared atlases from `assets/runtime/fonts/`. The q3now archive combines
+shared atlases from `build/generated/fonts/`. The q3now archive combines
 `apps/q3now/content/` with `assets/runtime/` and is licensed under the project's GPL-2.0-or-later
 (see §2.6). The exception is the **MSDF font atlases**, which are
 signed-distance-field rasterisations of upstream third-party fonts; the
@@ -963,7 +963,7 @@ atlas outputs inherit each source font's license.
 
 - **Shaders, scripts, configs, q3now-original art** — q3now project code
   and assets, GPL-2.0-or-later, same license as the engine.
-- **MSDF font atlases** (`assets/runtime/fonts/*.json` + `*.png`) — these are
+- **MSDF font atlases** (`build/generated/fonts/*.json` + `*.png`) — these are
   signed-distance-field rasterisations of the source TrueType fonts listed
   below, baked at build time by `msdf-atlas-gen`. The atlas files
   themselves inherit the source font's license:

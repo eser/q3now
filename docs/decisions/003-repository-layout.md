@@ -18,8 +18,8 @@ describes how it is loaded. Changing one does not require changing the other.
 | `src/engine/render/` | Shared frontend, render abstraction layer (RAL) and backend implementations |
 | `docs/wired/` | Wired developer references, kept outside runtime packages |
 | `assets/packaging/` | Platform packaging, signing, installation and service files |
-| `assets/runtime/` | Shared runtime files, including font atlases, font shaders, UI tokens, shell, console and debug panels |
-| `assets/_sources/` | Authoring inputs, including fonts and glyph lists. Font intermediates go in `build/fonts/`. Local `assets/_sources/Visor-IQM/` stays out of Git and runtime packages. |
+| `assets/runtime/` | Shared runtime files, including font shaders, UI tokens, shell, console and debug panels |
+| `assets/_sources/` | Authoring inputs, including fonts and glyph lists. [Generated atlases](../../tools/msdf/README.md) go in `build/generated/fonts/`. Font intermediates go in `build/fonts/`. Local `assets/_sources/Visor-IQM/` stays out of Git and runtime packages. |
 | `apps/<id>/` | Application Makefile, `app.json` and app-specific VFS tree in `content/` |
 | `apps/q3now/src/{gamesv,gamecl}/` | q3now server, client and shared game sources for native, WASI and browser modules |
 | `src/libs/` | Vendored dependencies |
@@ -37,7 +37,7 @@ Each component Makefile exposes `build`, `package` and `run`. It reuses the
 root Makefile for tool discovery, CMake configuration and build paths.
 Run from the repository root with `make -C <component> package`.
 
-* `src/engine` combines `assets/runtime/` and `src/engine/system/` in
+* `src/engine` combines generated atlases, `assets/runtime/` and `src/engine/system/` in
   `system/pax01.sw3z`. Build native binaries separately before running.
 * `apps/canvasprobe` packs its descriptor and content in `apps/canvasprobe/pax01.sw3z`.
   It gets common resources from Wired and requires no q3now data.

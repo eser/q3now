@@ -8,11 +8,14 @@ After cloning, initialize submodules:
 git submodule update --init --recursive
 ```
 
-This pulls in all eight vendored libraries — `luajit`, `mpack`, `picoquic`, `picotls`, `zlib-ng`, `libjpeg-turbo`, `recastnavigation`, and `tools/msdf-atlas-gen`. Skip this and the build will fail with missing headers.
+This initializes the vendored libraries and the nested MSDF generator.
+Wired and q3now packages use generated fonts. Follow the
+[font setup guide](tools/msdf/README.md) and run `make check-fonts`.
+Windows builders can reuse verified host output with `FONT_PREBUILT=1`.
 
 Some of those submodules carry Wired-specific changes that are **not** upstream. They are kept as patch files under `patches/` and applied automatically at CMake configure time — you do not run anything by hand. If you ever need to edit a file under `src/libs/`, read [SUBMODULE-PATCHES.md](SUBMODULE-PATCHES.md) first: a superproject records only a submodule's *commit*, never its *content*, so edits made in place are invisible to `git add -A` and are lost on the next clone.
 
-Two toolchain pieces are needed beyond a C/C++ compiler on every platform:
+The native and WASM builds also require the following tools.
 
 * **CMake ≥ 3.25 and Ninja** — `make` is a thin wrapper around them, not a standalone build.
 * **wasi-sdk** — the deployable mod pack (`pax21.sw3z`) always ships the WASM game modules: `Makefile`'s `PAK_VM_MODULES` lists `gamesv.wasm` / `gamecl.wasm` as unconditional prerequisites. Without wasi-sdk every `make` target fails with `No rule to make target .../gamesv.wasm`.

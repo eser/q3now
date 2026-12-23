@@ -12,10 +12,11 @@ q3now server and client modules live in `apps/q3now/src/gamesv/` and `apps/q3now
 
 | Component | Package command | Runtime content |
 |---|---|---|
-| Wired | `make -C src/engine package` | `src/engine/system/` and `assets/runtime/` |
+| Wired | `make -C src/engine package` | `src/engine/system/`, `assets/runtime/` and generated fonts |
 | q3now | `make -C apps/q3now package` | `apps/q3now/content/`, shared resources and role-specific VMs |
 | Canvas Probe | `make -C apps/canvasprobe package` | `apps/canvasprobe/content/` |
 
+Run [the font setup and verification](tools/msdf/README.md) before packaging.
 Use `make -C src/engine build` for the native binaries and `make check-app-packages`
 to verify the archives after building the VMs. See [repository layout](docs/decisions/003-repository-layout.md)
 for current C/C++ paths and the migration plan.
