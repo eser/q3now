@@ -35,12 +35,13 @@ def check_content(archive, *directories, descriptor=None, stamped=False):
     with tempfile.TemporaryDirectory() as output:
         subprocess.run([tool, 'x', archive, output], stdout=subprocess.DEVNULL, check=True)
         actual = source_files(Path(output))
+        if stamped:
+            # The package recipe generates this from the release metadata.
+            assert 'description.txt' not in expected, 'description.txt must be generated'
+            assert actual.pop('description.txt').read_text().strip(), archive
         assert actual.keys() == expected.keys(), (archive, actual.keys() ^ expected.keys())
         for key, path in expected.items():
-            if stamped and key == 'description.txt':
-                assert actual[key].stat().st_size > 0
-            else:
-                assert actual[key].read_bytes() == path.read_bytes(), (archive, key)
+            assert actual[key].read_bytes() == path.read_bytes(), (archive, key)
 
 
 check_content(root.parent / 'system/pax01.sw3z', 'resources', 'src/engine/system')
