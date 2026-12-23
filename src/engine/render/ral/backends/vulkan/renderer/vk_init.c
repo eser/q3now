@@ -3459,6 +3459,23 @@ static qboolean FrontendUploadDirectionalLighting( void ) {
 		&s_frontendDirectionalLightingReceipt );
 }
 
+static qboolean s_frontendResetRegistrationAssets;
+
+static void wired_vk_begin_registration( glconfig_t *config )
+{
+	// Loading UI may still use the old handles between shutdown and registration.
+	// Once the last world is gone, retire their immutable BSP-local texture keys
+	// before R_Init registers any images for the next level.
+	if ( s_frontendResetRegistrationAssets ) {
+		if ( !RenderSubmission_ResetRegistrationAssets( &s_frontendSubmission ) ) {
+			FrontendDecline( qfalse, "registration-assets-reset" );
+			return;
+		}
+		s_frontendResetRegistrationAssets = qfalse;
+	}
+	RE_BeginRegistration( config );
+}
+
 static void FrontendShutdown( refShutdownCode_t code )
 {
 	wired_light_editor_detach( &s_frontendSubmission );
@@ -3472,6 +3489,7 @@ static void FrontendShutdown( refShutdownCode_t code )
 	RenderMaterialRuntimeOwner_Destroy( &s_frontendMaterialRuntimeOwner );
 	wired_light_cache_shutdown( &s_frontendSubmission );
 	RE_Shutdown( code );
+	s_frontendResetRegistrationAssets = ( code == REF_LEVEL_ONLY );
 	if ( code == REF_LEVEL_ONLY && !RenderSubmission_ResetEffectRegistries( &s_frontendSubmission ) )
 		R_LOG( rch_init, SEV_WARN, "RAL frontend effect registry reset failed during level shutdown\n" );
 	if ( code != REF_LEVEL_ONLY ) {
@@ -4924,7 +4942,7 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp )
 
 	re.Shutdown = FrontendShutdown;
 
-	re.BeginRegistration	   = RE_BeginRegistration;
+	re.BeginRegistration	   = wired_vk_begin_registration;
 	re.RegisterModel		   = FrontendRegisterModel;
 	re.RegisterSkin			   = FrontendRegisterSkin;
 	re.RegisterShader		   = FrontendRegisterShader;
