@@ -87,7 +87,7 @@ ENGINE_DIR="$(cd "$(dirname "$ENGINE")" && pwd)"
 # ABSOLUTE, not "./<name>". On macOS the engine locates its .app bundle — and so
 # its Resources/base paks, which hold default.cfg — from argv[0], and only the
 # RELEASE build repairs a relative launch via _NSGetExecutablePath; the debug build
-# keeps argv[0] verbatim on purpose, for symlinked dev setups (code/unix/unix_main.c
+# keeps argv[0] verbatim on purpose, for symlinked dev setups (src/engine/unix/unix_main.c
 # "Sys_BinName contract"). So "cd Contents/MacOS && ./wired.arm64" leaves
 # dirname(argv[0]) == "." under a debug binary, no install paks load, and boot dies
 # on "Couldn't load default.cfg" — which reads like missing game data rather than a

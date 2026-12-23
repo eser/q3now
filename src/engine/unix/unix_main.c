@@ -37,10 +37,10 @@
 // FIXME TTimo should we gard this? most *nix system should comply?
 #include <termios.h>
 
-#include "../../src/engine/qcommon/q_shared.h"
-#include "../../src/engine/qcommon/qcommon.h"
-#include "../../src/engine/qcommon/crash.h"
-#include "../render/frontend/tr_public.h"
+#include "../qcommon/q_shared.h"
+#include "../qcommon/qcommon.h"
+#include "../qcommon/crash.h"
+#include "../../../code/render/frontend/tr_public.h"
 
 #include "linux_local.h" // bk001204
 
@@ -48,7 +48,7 @@
 LOG_DECLARE_CHANNEL( ch_system, "system" );
 
 #ifndef HEADLESS
-#include "../../src/engine/client/client.h"
+#include "../client/client.h"
 #endif
 
 unsigned sys_frame_time;

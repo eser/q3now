@@ -75,7 +75,7 @@ CRASH_RE='Server crashed|Server fatal crashed'
 # SIGBUS the platform signal handler prints its own backtrace and funnels
 # through a DIFFERENT string — `Signal caught (N)`, at INFO severity, via
 # `----- Server Shutdown (Signal caught (10)) -----`:
-#   code/unix/linux_signals.c:72,88,92   (=== CRASH BACKTRACE / Received signal / Signal caught)
+#   src/engine/unix/linux_signals.c:72,88,92   (=== CRASH BACKTRACE / Received signal / Signal caught)
 #   code/win32/win_main.c:855            (Exception Code: <NAME>)
 # None of that is a FATAL record, none of it says "Server crashed", and every
 # map in the chain can already have logged its `Server:` line before the fault
@@ -587,7 +587,7 @@ PYEOF
         printf 'Server fatal crashed: Z_Free: freed a pointer without ZONEID\n' > "$out"
     fi
     # A hard fault writes its backtrace to STDERR only — the JSONL sink never
-    # sees it. Verbatim shape from code/unix/linux_signals.c:72-88.
+    # sees it. Verbatim shape from src/engine/unix/linux_signals.c:72-88.
     if [ "$mode" = "stdout-signal" ]; then
         printf '=== CRASH BACKTRACE (signal 10) ===\n0   wired-headless.arm64  0x0 CM_TraceThroughTree + 128\n=== crash log written to /tmp/wired_crash.txt ===\nReceived signal 10, exiting...\n' > "$out"
     fi
@@ -845,7 +845,7 @@ echo "    content: scratch assembly (build pax21 + launcher archives)"
 echo "    repeats: $REPEAT"
 
 # com_noHardReboot 1 keeps the watchdog from RELAUNCHING on a crash and masking
-# it (code/unix/unix_main.c:1087-1098). +wait, not +waitForMap (client-only).
+# it (src/engine/unix/unix_main.c:1087-1098). +wait, not +waitForMap (client-only).
 LOG="$ROOT/qconsole.jsonl"
 LAUNCH_ARGS=(
     +set fs_basepath "$HOME_DIR"

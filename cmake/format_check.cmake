@@ -24,7 +24,7 @@ SET(_dirs
     code/render/ral/backends/vulkan/renderer
     src/engine/sdl
     src/engine/server
-    code/unix
+    src/engine/unix
     code/win32
 )
 

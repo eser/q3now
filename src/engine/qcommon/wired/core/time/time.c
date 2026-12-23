@@ -8,7 +8,7 @@ wired/core/time/time.c — Wired engine time subsystem
 Sources:
   Sys_Microseconds      ← src/engine/qcommon/common.c
   Sys_NanoTime          ← src/engine/qcommon/common.c
-  Sys_Milliseconds      ← code/unix/unix_shared.c (POSIX) +
+  Sys_Milliseconds      ← src/engine/unix/unix_shared.c (POSIX) +
                           code/win32/win_shared.c (Win32), merged via #ifdef
   Com_RealTime          ← src/engine/qcommon/wired/core/logging/log.c
   Com_RealTimeMs        ← src/engine/qcommon/wired/core/logging/log.c (added Cephe B-0b)
@@ -128,7 +128,7 @@ int64_t Sys_NanoTime( void )
 // -------------------------------------------------------------------------
 // Sys_Milliseconds
 // -------------------------------------------------------------------------
-// Merged from code/unix/unix_shared.c (POSIX) and code/win32/win_shared.c.
+// Merged from src/engine/unix/unix_shared.c (POSIX) and code/win32/win_shared.c.
 // Both paths now derive from Sys_NanoTime (fixed in Cephe B-0a).
 // POSIX path also sets sys_timeBase once for Sys_XTimeToSysTime.
 int Sys_Milliseconds( void )

@@ -8179,8 +8179,8 @@ ENDIF()
 # common function, window system
 IF(UNIX)
 	SET (Q3_SRCS
-		code/unix/unix_main.c
-		code/unix/unix_shared.c)
+		src/engine/unix/unix_main.c
+		src/engine/unix/unix_shared.c)
 
 	# The window/input/surface backend is SDL3 on every platform (src/engine/sdl).
 	AUX_SOURCE_DIRECTORY(src/engine/sdl WINDOW_SYSTEM_SRCS)
@@ -9090,7 +9090,7 @@ IF(APPLE)
 			"$<TARGET_FILE:${DNAME}${BINEXT}>"
 			"${APP_BUNDLE_DIR}/Contents/MacOS/${DNAME}${BINEXT}"
 		COMMAND ${CMAKE_COMMAND} -E copy
-			"${CMAKE_SOURCE_DIR}/code/unix/quake3_flat.icns"
+			"${CMAKE_SOURCE_DIR}/src/engine/unix/quake3_flat.icns"
 			"${APP_BUNDLE_DIR}/Contents/Resources/quake3_flat.icns"
 		COMMAND ${CMAKE_COMMAND} -E copy
 			"${CMAKE_SOURCE_DIR}/LICENSE"
@@ -9108,7 +9108,7 @@ IF(APPLE)
 		DEPENDS ${CNAME}${BINEXT} ${DNAME}${BINEXT}
 			"$<TARGET_FILE:${CNAME}${BINEXT}>"
 			"$<TARGET_FILE:${DNAME}${BINEXT}>"
-			"${CMAKE_SOURCE_DIR}/code/unix/quake3_flat.icns"
+			"${CMAKE_SOURCE_DIR}/src/engine/unix/quake3_flat.icns"
 			"${CMAKE_SOURCE_DIR}/LICENSE"
 			"${CMAKE_SOURCE_DIR}/THIRD_PARTY_LICENSES.md"
 			${_BUNDLE_LICENSE_FILES}
