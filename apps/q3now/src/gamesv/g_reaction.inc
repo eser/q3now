@@ -92,7 +92,7 @@ static void wired_panic_move( gentity_t *ent ) {
 	behaviorState_t *bs = ent->behaviorState;
 #if FEAT_RECAST_NAVMESH
 	if ( wired_ground_nav( ent ) )
-		wired_run_retreat( ent, BSTATE_FLEE );
+		wired_run_retreat( ent, BSTATE_FLEE, NULL );
 	else
 #endif
 	if ( !ent->navFollower ) wired_retreat_goal( ent, bs->observation.origin, BSTATE_FLEE );

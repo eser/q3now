@@ -115,7 +115,9 @@ static qboolean Q1_ClearShot( gentity_t *ent, gentity_t *enemy ) {
 // Native attacks remain available for characters awaiting authored chains.
 enum { Q1_NATIVE_MELEE = -1, Q1_NATIVE_MISSILE = -2 };
 
-static int Q1_CheckAttack( gentity_t *ent, gentity_t *enemy ) {
+// Probing an alternative must not consume a combat roll or a cooldown.
+static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
+	*chance = 1;
 	behaviorState_t *bs = ent->behaviorState;
 	const q1Combat_t *combat = Q1_Combat( ent );
 	// The attack tick precedes perception. An unconfirmed cue cannot
@@ -133,9 +135,7 @@ static int Q1_CheckAttack( gentity_t *ent, gentity_t *enemy ) {
 	qboolean nearTarget = d < 500 * scale;
 	if ( !combat->authored ) {
 		if ( ent->attackMode == ATTACK_MELEE ) return melee ? Q1_NATIVE_MELEE : Q1_NO_ATTACK;
-		float chance = melee ? 0.9f : nearTarget ? 0.4f : 0.1f;
-		if ( bs->reaction.mode != WI_RAGE && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
-		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + (int)(2000 * Q1_Roll());
+		*chance = melee ? 0.9f : nearTarget ? 0.4f : 0.1f;
 		return Q1_NATIVE_MISSILE;
 	}
 	if ( melee && combat->attacks[Q1_BITE - 1].count ) return Q1_BITE;
@@ -150,13 +150,25 @@ static int Q1_CheckAttack( gentity_t *ent, gentity_t *enemy ) {
 		     horizontal >= leap->minRange && horizontal <= leap->range ) return Q1_LEAP;
 	}
 	if ( combat->attacks[Q1_SHOTGUN - 1].count ) {
-		float chance = melee ? 0.9f : nearTarget ? 0.4f : 0.05f;
-		if ( bs->reaction.mode == WI_RAGE || Q1_Roll() < chance ) {
-			bs->bbInt[BB_Q1_ATTACK_READY] = level.time + 1000 + (int)(1000 * Q1_Roll());
-			return Q1_SHOTGUN;
-		}
+		*chance = melee ? 0.9f : nearTarget ? 0.4f : 0.05f;
+		return Q1_SHOTGUN;
 	}
 	return Q1_NO_ATTACK;
+}
+
+static int Q1_CommitAttack( behaviorState_t *bs, int kind, float chance ) {
+	if ( kind == Q1_SHOTGUN || kind == Q1_NATIVE_MISSILE ) {
+		if ( bs->reaction.mode != WI_RAGE && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
+		int delay = kind == Q1_SHOTGUN ? 1000 + (int)(1000 * Q1_Roll()) : (int)(2000 * Q1_Roll());
+		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + delay;
+	}
+	return kind;
+}
+
+static int Q1_CheckAttack( gentity_t *ent, gentity_t *enemy ) {
+	float chance;
+	int kind = Q1_AttackOption( ent, enemy, &chance );
+	return Q1_CommitAttack( ent->behaviorState, kind, chance );
 }
 
 // monsters/soldier.qc:199-216, weapons.qc:267-288. Aim behind moving
@@ -379,11 +391,11 @@ static void Q1_ValidateAttack( gentity_t *ent, qboolean walker ) {
 }
 
 // Never replay skipped events in a burst after a server stall.
-static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy ) {
+static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy, int kind ) {
 	wired_action_t *action = &ent->behaviorState->action;
 	if ( !Q1_Combat( ent )->authored || !enemy ) return qfalse;
 	qboolean moving = action->kind == WIRED_ACTION_MOVE;
-	int kind = !action->kind || moving ? Q1_CheckAttack( ent, enemy ) : action->kind;
+	if ( action->kind && !moving ) kind = action->kind;
 	if ( kind <= 0 ) return qfalse;
 	if ( moving ) Behavior_StopNav( ent );
 	return wired_action_run( action, &q1AttackOps, ent, kind,

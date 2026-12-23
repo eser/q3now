@@ -62,7 +62,7 @@ static qboolean wired_ambush_pair( gentity_t *ent, wired_ambush_t *a ) {
 	return qfalse;
 }
 
-static qboolean wired_begin_ambush( gentity_t *ent ) {
+static qboolean wired_prepare_ambush( gentity_t *ent ) {
 	behaviorState_t *bs = ent->behaviorState;
 	const wired_observation_t *fact = &bs->observation;
 	// Classic map sentries (including the alternate zombie flag) keep
@@ -77,7 +77,12 @@ static qboolean wired_begin_ambush( gentity_t *ent ) {
 	VectorAdd( fact->origin, a->motion, a->watch );
 	if ( trap_PointContents( a->watch, ENTITYNUM_NONE ) & CONTENTS_SOLID )
 		VectorCopy( fact->origin, a->watch );
-	if ( !wired_ambush_pair( ent, a ) ) return qfalse;
+	return wired_ambush_pair( ent, a );
+}
+
+static qboolean wired_begin_ambush( gentity_t *ent ) {
+	behaviorState_t *bs = ent->behaviorState;
+	wired_ambush_t *a = wired_ambush_for( ent );
 	Behavior_StopNav( ent );
 	if ( !Behavior_DriveToGoal( ent, a->hide ) ) return qfalse;
 	a->enemy = bs->enemy;

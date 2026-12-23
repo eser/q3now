@@ -14,6 +14,7 @@ is set.
 
 #include "g_local.h"
 #include "g_behavior.h"
+#include "g_autonomous_brain.h"
 #include "wired/core/events/hearing.h"
 
 #if FEAT_MONSTER_AI
@@ -847,6 +848,7 @@ static void wired_record_sight( gentity_t *ent, gentity_t *enemy ) {
 #include "g_retreat.inc"
 #include "g_ambush.inc"
 #include "g_reaction.inc"
+#include "g_monster_goals.inc"
 
 /*
 =================
@@ -927,7 +929,7 @@ static void Behavior_ActState( gentity_t *ent, behaviorState_t *bs, gentity_t *e
 	qboolean entering = ( newState != bs->state );
 #if FEAT_RECAST_NAVMESH
 	if ( enemy && (newState == BSTATE_TAKECOVER || newState == BSTATE_FLEE) && wired_ground_nav( ent ) ) {
-		wired_run_retreat( ent, newState );
+		wired_run_retreat( ent, newState, NULL );
 		return;
 	}
 #endif
@@ -1054,7 +1056,7 @@ Only sight samples a live position. Noise investigation requires a dated cue. A 
 state selection; the pure-C FSM below is the default + the FPS floor.
 =================
 */
-static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
+static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs, qboolean canStart, qboolean *legacyAttack )
 {
 	gentity_t *enemy;
 	qboolean   canSee, canHear;
@@ -1126,27 +1128,36 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	 * fires once per BEHAVIOR_THINK_MS), so a Lua monster makes ~6.7 VM-calls/sec.
 	 * A declined/unknown key returns qfalse and falls through to the C FSM. */
 	if ( !bs->reaction.mode && bs->luaDecide && Behavior_LuaDecide( ent, bs, enemy, canSee, canHear, dist ) ) {
+		// A Lua battle order still uses the character's authored attack chain.
+		if ( canStart && canSee && bs->state == BSTATE_BATTLE && (ent->flags & FL_Q1MONSTER) &&
+		     !(ent->flags & FL_Q1_FIXED) && ent->navMovement == NAVMOVE_GROUND && Q1_Combat( ent )->authored )
+			Q1_AttackFrame( ent, enemy, Q1_CheckAttack( ent, enemy ) );
 		return;
+	}
+
+	if ( (ent->flags & FL_Q1MONSTER) && ent->navMovement == NAVMOVE_GROUND &&
+	     !(ent->flags & FL_Q1_FIXED) && !bs->reaction.mode ) {
+#if FEAT_RECAST_NAVMESH
+		if ( (bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE) && wired_ground_nav( ent ) ) {
+			wired_run_retreat( ent, BSTATE_TAKECOVER, NULL );
+			return;
+		}
+#endif
+		*legacyAttack = qfalse; // The scorer owns native attacks too. Never roll twice.
+		if ( wired_monster_goal( ent, enemy, canSee, canStart, dist ) ) return;
 	}
 
 	// An indirect cue alone cannot start combat or relay an alarm.
 	if ( acquiring && !canSee ) {
-		Behavior_Transition( ent, bs, BSTATE_QUERY, "investigate cue" );
-		if ( dist <= BEHAVIOR_QUERY_ARRIVE ) {
-			if ( ent->navFollower ) Behavior_StopNav( ent );
-		} else if ( !ent->navFollower || !VectorCompare( ent->navGoal, bs->observation.origin ) ) {
-			if ( ent->navFollower ) Behavior_StopNav( ent );
-			Behavior_DriveToGoal( ent, bs->observation.origin );
-		}
+		wired_investigate( ent, dist );
 		return;
 	}
 
 #if FEAT_RECAST_NAVMESH
-	if ( !bs->reaction.mode && wired_needs_retreat( ent ) ) {
-		wired_run_retreat( ent, BSTATE_TAKECOVER );
+	if ( !(ent->flags & FL_Q1MONSTER) && !bs->reaction.mode && wired_needs_retreat( ent ) ) {
+		wired_run_retreat( ent, BSTATE_TAKECOVER, NULL );
 		return;
 	}
-	if ( !bs->reaction.mode && !canSee && wired_begin_ambush( ent ) ) return;
 #endif
 	// Pursue the last observation. A hidden target cannot steer the route.
 	if ( ((ent->flags & FL_Q1MONSTER) || bs->reaction.mode) && ent->navMovement == NAVMOVE_GROUND ) {
@@ -1454,7 +1465,7 @@ void G_RunBehavior( gentity_t *ent )
 	if ( bs->reaction.mode || bs->reaction.latched ||
 	     (ent->health > 0 && (mapWalker || (mobile && wired_marker_order( ent )))) )
 		wired_update_reaction( ent );
-	qboolean decided = qfalse;
+	qboolean legacyAttack = qfalse;
 #if FEAT_RECAST_NAVMESH
 	if ( wired_ambushing( bs->state ) ) wired_check_ambush_order( ent );
 #endif
@@ -1519,25 +1530,30 @@ void G_RunBehavior( gentity_t *ent )
 			} else {
 				bs->nextThink = level.time + Behavior_ThinkInterval( bs );
 			}
-			// Finish committed attack frames (including a leap landing), but
-			// never let a fresh attack preempt an injury response.
-			qboolean allowAttack = walker;
-#if FEAT_RECAST_NAVMESH
-			if ( wired_ambushing( bs->state ) ) allowAttack = qfalse;
-			if ( walker && !bs->reaction.mode && (!bs->action.kind || bs->action.kind == WIRED_ACTION_MOVE) &&
-			     wired_needs_retreat( ent ) ) allowAttack = qfalse;
-#endif
+			// Continue committed frames before arbitration. Fresh attacks
+			// compete with the other goals unless rage owns this tick.
+			qboolean attacking = bs->action.kind && bs->action.kind != WIRED_ACTION_MOVE;
 			if ( bs->reaction.mode == WI_PANIC ) {
 				wired_panic_move( ent );
-			} else if ( allowAttack && Q1_AttackFrame( ent, Behavior_EnemyEnt( bs ) ) ) {
-				G_RunThink( ent );
-				return;
 			} else {
-				Behavior_Decide( ent, bs );
+				if ( walker && (attacking || bs->reaction.mode == WI_RAGE) ) {
+					gentity_t *target = Behavior_EnemyEnt( bs );
+					int kind = !attacking && target && Q1_Combat( ent )->authored
+					           ? Q1_CheckAttack( ent, target ) : Q1_NO_ATTACK;
+					if ( Q1_AttackFrame( ent, target, kind ) ) {
+						G_RunThink( ent );
+						return;
+					}
+				}
+				legacyAttack = qtrue;
+				Behavior_Decide( ent, bs, !attacking, &legacyAttack );
+				if ( bs->action.kind && bs->action.kind != WIRED_ACTION_MOVE ) {
+					G_RunThink( ent );
+					return;
+				}
 			}
 			if ( bs->reaction.mode && ent->navFollower )
 				VectorCopy( ent->navGoal, bs->reaction.route );
-			decided = qtrue;
 		} else if ( walker && bs->action.kind && bs->action.kind != WIRED_ACTION_MOVE ) {
 			G_RunThink( ent );
 			return;
@@ -1575,7 +1591,7 @@ void G_RunBehavior( gentity_t *ent )
 		if ( ( (ent->flags & FL_Q1MONSTER) && !bs->scripted ) || bs->reaction.mode ) {
 			// Authored attacks already dispatched their event above. Legacy
 			// actions must also roll only once per AI tick, never per server frame.
-			if ( decided && !Q1_Combat( ent )->authored &&
+			if ( legacyAttack && !Q1_Combat( ent )->authored &&
 			     level.time - bs->bbInt[BB_LAST_ATTACK] >= Behavior_AttackInterval( bs ) ) {
 				int attack = Q1_CheckAttack( ent, enemy );
 				if ( attack == Q1_NATIVE_MELEE ) Behavior_MeleeAttack( ent, bs, enemy );

@@ -12,17 +12,18 @@ static int wired_retreat_health( gentity_t *ent ) {
 	return (ent->flags & FL_Q1MONSTER) ? wired_retreat_for( ent )->health : BEHAVIOR_HEALTH_FULL;
 }
 
+static int wired_retreat_threshold( gentity_t *ent ) {
+	behaviorState_t *bs = ent->behaviorState;
+	return (ent->flags & FL_Q1MONSTER)
+		? wired_low_health( wired_trait( bs, WI_COURAGE ), wired_trait( bs, WI_AGGRESSION ) )
+		: BEHAVIOR_LOWHEALTH;
+}
+
 static qboolean wired_needs_retreat( gentity_t *ent ) {
 	behaviorState_t *bs = ent->behaviorState;
 	wired_retreat_t *r = wired_retreat_for( ent );
 	if ( bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE ) return wired_ground_nav( ent );
-	// Bold actors stay in combat longer. Keep a separate recovery threshold.
-	int threshold = BEHAVIOR_LOWHEALTH;
-	if ( ent->flags & FL_Q1MONSTER ) {
-		int resolve = 2 * wired_trait( bs, WI_COURAGE ) + wired_trait( bs, WI_AGGRESSION );
-		threshold += MAX( -5, MIN( 3, (150 - resolve) / 15 ) );
-	}
-	if ( ent->health > wired_retreat_health( ent ) * threshold / 100 ||
+	if ( ent->health > wired_retreat_health( ent ) * wired_retreat_threshold( ent ) / 100 ||
 	     (r->spentHealth && ent->health >= r->spentHealth) ) return qfalse;
 	return wired_observation_source( &bs->observation ) == WI_OBS_SIGHT && wired_ground_nav( ent );
 }
@@ -53,7 +54,7 @@ static qboolean wired_in_cover( gentity_t *ent, const vec3_t threat ) {
 	return !hit.startsolid && hit.fraction < 1;
 }
 
-static void wired_run_retreat( gentity_t *ent, int request ) {
+static void wired_run_retreat( gentity_t *ent, int request, const wired_tactical_point_t *goal ) {
 	behaviorState_t *bs = ent->behaviorState;
 	wired_retreat_t *r = wired_retreat_for( ent );
 	const float *threat = bs->observation.origin;
@@ -107,11 +108,11 @@ static void wired_run_retreat( gentity_t *ent, int request ) {
 	}
 	Behavior_StopNav( ent );
 	wired_tactic_t tactic = request == BSTATE_FLEE ? WI_ESCAPE : WI_RETREAT;
-	if ( r->plans >= 3 || !wired_rank_points( ent, threat, tactic, NULL, 0, &ranked ) ) {
+	if ( r->plans >= 3 || (!goal && !wired_rank_points( ent, threat, tactic, NULL, 0, &ranked )) ) {
 		wired_end_retreat( ent, "no safe route" );
 		return;
 	}
-	const wired_tactical_point_t *goal = &ranked.points[0];
+	if ( !goal ) goal = &ranked.points[0];
 	if ( !Behavior_DriveToGoal( ent, goal->origin ) ) {
 		wired_end_retreat( ent, "movement unavailable" );
 		return;
