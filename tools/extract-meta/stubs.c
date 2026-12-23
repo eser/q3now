@@ -121,8 +121,6 @@ void     CL_ShutdownAll             ( void ) { /* unreached */ }
 void     CL_ClearMemory             ( void ) { /* unreached */ }
 void     CL_FlushMemory             ( void ) { /* unreached */ }
 void     CL_StartHunkUsers          ( void ) { /* unreached */ }
-void     CL_SystemInfoChanged       ( struct clientApp_s *app, qboolean onlyGame ) { (void)app; (void)onlyGame; }
-qboolean CL_GameSwitch              ( struct clientApp_s *app ) { (void)app; return qfalse; }
 void     CL_ShutdownCGame           ( struct clientApp_s *app ) { (void)app; /* unreached */ }
 void     CL_ShutdownUI              ( void ) { /* unreached */ }
 void     CL_DownloadsComplete_Tick  ( void ) { /* unreached */ }

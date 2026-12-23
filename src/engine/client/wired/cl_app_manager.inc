@@ -121,6 +121,43 @@ static void wired_definitions( void (*emit)( const char *id ) ) {
 #endif
 }
 
+// Snapshot app_list on entry to the shell. Arrow keys never mount a package.
+static struct {
+	char (*ids)[MAX_QPATH];
+	int count, capacity, index;
+} wired_picker;
+
+static void wired_picker_clear( void ) {
+	if ( wired_picker.ids ) Z_Free( wired_picker.ids );
+	memset( &wired_picker, 0, sizeof(wired_picker) );
+}
+
+static void wired_picker_add( const char *id ) {
+	if ( wired_picker.count == wired_picker.capacity ) {
+		int capacity = wired_picker.capacity ? wired_picker.capacity * 2 : 8;
+		char (*ids)[MAX_QPATH] = Z_Malloc( capacity * sizeof(*ids) );
+		if ( wired_picker.ids ) {
+			memcpy( ids, wired_picker.ids, wired_picker.count * sizeof(*ids) );
+			Z_Free( wired_picker.ids );
+		}
+		wired_picker.ids = ids;
+		wired_picker.capacity = capacity;
+	}
+	Q_strncpyz( wired_picker.ids[wired_picker.count++], id, MAX_QPATH );
+}
+
+static void wired_picker_show( void ) {
+	Cvar_Set( "wired_shellSelection", wired_picker.count ?
+		va( "<  %s  >    %d / %d", wired_picker.ids[wired_picker.index],
+			wired_picker.index + 1, wired_picker.count ) : "No applications installed" );
+}
+
+static void wired_picker_refresh( void ) {
+	wired_picker.count = wired_picker.index = 0;
+	wired_definitions( wired_picker_add );
+	wired_picker_show();
+}
+
 // Keep the disconnected legacy cursor off the canvas. It has no generation,
 // VM or arenas until a game is published. Move only between frame callbacks.
 static void wired_game_cursor( clientApp_t *app ) {
@@ -141,6 +178,7 @@ void wired_select_ui( clientApp_t *app ) {
 	wired_reset_game_input( wired_input_app() );
 	Con_Close();
 	wired_foreground = wired_app_token( app, qfalse );
+	if ( !app ) wired_picker_refresh();
 #ifndef __EMSCRIPTEN__
 	wired_export_focus( app );
 #endif
@@ -167,6 +205,13 @@ void wired_shell_key( int key ) {
 	int slot = key - '1';
 	if ( (unsigned)slot < MAX_LOCAL_CGAME_VMS && clientApps[slot].appId[0] ) {
 		wired_select_ui( &clientApps[slot] );
+	} else if ( wired_picker.count && (key == K_LEFTARROW || key == K_RIGHTARROW) ) {
+		int delta = key == K_LEFTARROW ? -1 : 1;
+		wired_picker.index = (wired_picker.index + delta + wired_picker.count) % wired_picker.count;
+		wired_picker_show();
+	} else if ( wired_picker.count && (key == K_ENTER || key == K_KP_ENTER) ) {
+		// Only validated manager IDs enter the command buffer. Launch outside input dispatch.
+		Cbuf_ExecuteText( EXEC_INSERT, va( "app_open %s\n", wired_picker.ids[wired_picker.index] ) );
 	}
 }
 
@@ -367,6 +412,7 @@ static void wired_app_list_f( void ) {
 }
 
 static void wired_instances_boot( void ) {
+	Cvar_Get( "wired_shellSelection", "", CVAR_ROM );
 	Cvar_Get( "wired_shellApps", "", CVAR_ROM );
 	wired_shell_apps();
 	memset( &wired_shell_ui, 0, sizeof(wired_shell_ui) );
@@ -381,4 +427,5 @@ static void wired_instances_boot( void ) {
 	// Discovery makes the game available to app_open without launching it.
 	if ( *start && !wired_instance_open( start ) )
 		Com_Log( SEV_WARN, LOG_CH(ch_client), "Application startup rejected: %s\n", start );
+	if ( wired_shell_active() ) wired_picker_refresh();
 }

@@ -46,6 +46,11 @@ Each game owns its connection, cgame state, world and viewport. Focus
 selects the Lua exports and input destination without moving a connection.
 The integrated listen server and local map commands remain process-wide.
 
+The shell uses the same definition list as the console. Arrow keys select
+a definition and Enter queues an application launch. Number keys focus
+running instances. The VFS has no application directory selector. A server
+can still identify connection-scoped content with the protocol key `fs_game`.
+
 WiredNet assigns each outgoing QUIC connection a stable transport slot.
 Multiple instances can play on one server over the same UDP socket.
 The remote address narrows the candidates. Picoquic checks the destination

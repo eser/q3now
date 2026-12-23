@@ -48,7 +48,7 @@ start="${2:-q3now}"
 set -- +set cl_startApp "$start"
 case "$start" in
     shell) first=canvasprobe; game=0; canvas=1
-        set -- +wait 18 +app_list +app_ui +app_open q3now ;;
+        set -- +wait 18 +app_list +app_ui +wui_test_keydown 13 ;;
     q3now) first=canvasprobe; game=0; canvas=1 ;;
     canvasprobe) first=q3now; game=1; canvas=0 ;;
     *) exit 2 ;;

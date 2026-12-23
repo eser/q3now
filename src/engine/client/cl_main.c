@@ -2114,7 +2114,7 @@ void CL_ShutdownLevel( void ) {
 
 /*
 =====================
-Called by Com_GameRestart, CL_FlushMemory and engine quit / fatal error paths.
+Called by CL_FlushMemory and engine quit / fatal error paths.
 
 CL_ShutdownAll
 
@@ -2131,14 +2131,6 @@ void CL_ShutdownAll( void ) {
 
 	// shutdown remaining persistent VMs — Wired UI VM
 	CL_ShutdownUI();
-
-	// CL_ShutdownLevel already called re.Shutdown(REF_LEVEL_ONLY) to release
-	// map-scoped resources.  For a game-switch, also destroy the window and
-	// GL/Vk context entirely.  For the non-switch path, the REF_LEVEL_ONLY
-	// call from CL_ShutdownLevel is sufficient — don't call it again.
-	if ( re.Shutdown && CL_GameSwitch( clientActiveApp ) ) {
-		CL_ShutdownRef( REF_DESTROY_WINDOW );
-	}
 
 	cls.rendererStarted = qfalse;
 	cls.wiredUIStarted  = qfalse;
@@ -2176,7 +2168,7 @@ void CL_FlushMemory( void ) {
 		if ( clientApps[i].viewClient && (clientApps[i].clc.demoplaying ||
 			 (clientApps[i].runtime == WIRED_RUNTIME_GAME && clientApps[i].cgvm)) ) independent = qtrue;
 	}
-	if ( independent && !CL_GameSwitch( clientActiveApp ) )
+	if ( independent )
 		CL_ShutdownLevel();
 	else
 		CL_ShutdownAll();
@@ -2549,7 +2541,7 @@ static qboolean CL_MountContentLayers( clientApp_t *app, int slot ) {
 	if ( !app->contentGameDir[0] ) return qtrue;
 	installRoot = FS_GetInstallResourcePath();
 	homeRoot = FS_GetHomePath();
-	result = app->localMod || app != clientActiveApp
+	result = app != clientActiveApp
 		? wired_fs_mount_private( installRoot, app->contentGameDir, app->contentScopeId )
 		: FS_MountLayer( installRoot, app->contentGameDir, app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
 	if ( result != FS_MOUNT_OK ) {
@@ -2560,7 +2552,7 @@ static qboolean CL_MountContentLayers( clientApp_t *app, int slot ) {
 	}
 	app->contentScopeMounted = qtrue;
 	if ( Q_stricmp( installRoot, homeRoot ) ) {
-		result = app->localMod || app != clientActiveApp
+		result = app != clientActiveApp
 			? wired_fs_mount_private( homeRoot, app->contentGameDir, app->contentScopeId )
 			: FS_MountLayer( homeRoot, app->contentGameDir, app->contentScopeId, FS_MOUNT_ROLE_CLIENT );
 		if ( result != FS_MOUNT_OK ) {
@@ -2734,7 +2726,6 @@ static qboolean CL_ReleaseContentScope( clientApp_t *app ) {
 		"content-scope released scope=%u cvars=%u\n",
 		(unsigned)app->contentScopeId, removed );
 	app->contentScopeId = FS_MOUNT_SCOPE_GLOBAL;
-	app->localMod = qfalse;
 	app->contentGameDir[0] = '\0';
 	return qtrue;
 }
@@ -3693,9 +3684,9 @@ static void CL_Vid_Restart( refShutdownCode_t shutdownCode ) {
 	// clear pak references
 	FS_ClearPakReferences( FS_UI_REF | FS_CGAME_REF );
 
-	// reinitialize the filesystem if the game directory or checksum has changed
+	// Refresh pure checksums without retiring instance mounts.
 	if ( !clientActiveApp->clc.demoplaying ) // -EC-
-		FS_ConditionalRestart( clientActiveApp->clc.checksumFeed, qfalse );
+		FS_ApplyPureServerState( clientActiveApp->clc.checksumFeed );
 
 	cls.soundRegistered = qfalse;
 
@@ -5190,79 +5181,6 @@ qboolean wired_has_client_peers( void ) {
 	return qfalse;
 }
 
-// Local view mods share the server protocol and current world. Never change
-// process fs_game, the listen server, or the connection during publication.
-static wired_app_token_t wired_switch_target;
-static char wired_switch_dir[MAX_QPATH];
-
-static void wired_app_game_f( void ) {
-	const char *index = Cmd_Argv(1), *dir = Cmd_Argv(2);
-	if ( Cmd_Argc() != 3 || !index[0] || index[1] || index[0] < '0' ||
-			index[0] - '0' >= MAX_LOCAL_CGAME_VMS || !dir[0] || strlen(dir) >= MAX_QPATH ||
-			FS_InvalidGameDir(dir) ) {
-		Com_Log( SEV_INFO, LOG_CH(ch_client), "usage: app_game <local app slot> <mod directory>\n" );
-		return;
-	}
-	if ( wired_switch_target.generation ) {
-		Com_Log( SEV_INFO, LOG_CH(ch_client), "app_game: switch pending\n" );
-		return;
-	}
-	wired_switch_target = wired_level_token( &clientApps[index[0] - '0'] );
-	Q_strncpyz( wired_switch_dir, dir, sizeof(wired_switch_dir) );
-	if ( !wired_switch_target.generation ) Com_Log( SEV_INFO, LOG_CH(ch_client), "app_game: inactive view\n" );
-}
-
-static void wired_switch_mod( void ) {
-	clientApp_t *app = wired_app_resolve( wired_switch_target );
-	wired_switch_target.generation = 0;
-	if ( !app || ( app != clientActiveApp && !app->viewClient ) || app->state != CA_ACTIVE || !app->cgvm || app->cgvm->dllHandle ||
-			app->clc.demoplaying || cl_connectedToPureServer || !com_sv_running->integer ||
-			Cvar_VariableIntegerValue("sv_pure") || wired_fs_live_handles(app->contentScopeId) ) {
-		Com_Log( SEV_INFO, LOG_CH(ch_client), "app_game: requires an active, non-pure local WASM app without open files\n" );
-		return;
-	}
-	int slot = (int)(app - clientApps);
-	clientApp_t *stage = calloc( 1, sizeof(*stage) );
-	if ( !stage ) return;
-	stage->viewClient = qtrue;
-	stage->localMod = qtrue;
-	// A collision syscall can drop before restoring its caller's binding.
-	cmWorld_t *previous = CM_BindWorld( NULL );
-	cl_frameApp = stage;
-	volatile qboolean publish = qfalse;
-	if ( Q_setjmp( stage->appAbortFrame ) ) {
-		Com_ClearLastError();
-	} else {
-		wired_init_identity( stage );
-		stage->contentScopeId = CL_AllocateContentScopeId();
-		Q_strncpyz( stage->contentGameDir, wired_switch_dir, sizeof(stage->contentGameDir) );
-		publish = CL_MountContentLayers( stage, slot ) && wired_prepare_mod( app, stage );
-	}
-	cl_frameApp = clientActiveApp;
-	CM_BindWorld( previous );
-	wired_finish_mod( app, stage, publish );
-	if ( publish ) {
-#if FEAT_WIRED_UI && !defined(__EMSCRIPTEN__)
-		wired_export_publish( app, qfalse );
-#endif
-		wired_app_lua_close( &app->script );
-		Cvar_UnsetScope( app->preferenceScope );
-		CL_ReleaseContentScope( app );
-		app->localMod = qtrue;
-		app->generation = stage->generation;
-		app->preferenceScope = stage->preferenceScope;
-		app->fileProfile = stage->fileProfile;
-		app->contentScopeId = stage->contentScopeId;
-		app->contentScopeMounted = stage->contentScopeMounted;
-		Q_strncpyz( app->contentGameDir, stage->contentGameDir, sizeof(app->contentGameDir) );
-	} else {
-		CL_ReleaseContentScope( stage );
-		Cvar_UnsetScope( stage->preferenceScope );
-	}
-	free( stage );
-	Com_Log( SEV_INFO, LOG_CH(ch_client), "app_game %d %s %s\n", slot, wired_switch_dir, publish ? "published" : "rejected" );
-}
-
 /*
 ==================
 CL_Frame
@@ -5273,7 +5191,6 @@ void CL_Frame( int msec, int realMsec ) {
 		return;
 	}
 
-	if ( wired_switch_target.generation ) wired_switch_mod();
 	wired_frame_rate_sample( &cls.frameRate, com_frameTimeUsec );
 	CL_SyncPresentationResolution( qfalse );
 
@@ -7036,7 +6953,6 @@ void CL_Init( void ) {
 	Cmd_AddCommand ("app_eval", wired_app_script_f);
 	Cmd_AddCommand ("app_call", wired_app_script_f);
 	Cmd_AddCommand ("view_demo", CL_SpawnHeadlessApp_f);
-	Cmd_AddCommand ("app_game", wired_app_game_f);
 	Cmd_AddCommand ("spawn_view_client", CL_SpawnHeadlessApp_f);
 	Cmd_AddCommand ("close_view_client", wired_close_view_f);
 	Cmd_AddCommand ("focus_view_client", wired_focus_f);
@@ -7155,6 +7071,7 @@ void CL_Shutdown( const char *finalmsg, qboolean quit ) {
 #endif
 	Cmd_RemoveCommand( "app_ui" );
 	Cmd_RemoveCommand( "app_focus" );
+	wired_picker_clear();
 	Cmd_RemoveCommand( "app_list" );
 	Cmd_RemoveCommand( "app_open" );
 	Cmd_RemoveCommand( "app_close" );

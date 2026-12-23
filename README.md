@@ -187,13 +187,13 @@ git submodule update --init --recursive
 | `make`                     | Configure + build Release (native + VM modules)                |
 | `make build DEV=1`         | Reconfigure the shared build tree + build Debug                    |
 | `make create-launcher`     | Build the Go/Wails launcher                                    |
-| `make create-packs`        | Package apps/q3now/content/ + VM modules into mod pack                   |
+| `make create-packs`        | Package apps/q3now/content/ + VM modules into q3now pack                   |
 | `make run-launcher`        | Build + assemble + codesign + open launcher                    |
 | `make run-game`            | Build + assemble + run engine (main menu)                      |
 | `make run-game MAP=arena7` | Build + run + load map                                         |
 | `make run-game DEV=1`      | Debug build, native dylibs, developer mode                     |
 | `make run-game VM=1`       | VM game modules (sv_pure 1)                                    |
-| `make check`               | Verify VM modules, dylibs, mod pack, codesign, JIT entitlement |
+| `make check`               | Verify VM modules, dylibs, q3now pack, codesign, JIT entitlement |
 | `make release`             | Full pipeline: check + assemble + codesign + DMG/tar.gz        |
 | `make bundle-dmg`          | Package signed `q3now-<version>-<arch>.dmg` (macOS)            |
 | `make bundle-tar`          | Package `q3now-<version>-<arch>.tar.gz` (Linux)                |

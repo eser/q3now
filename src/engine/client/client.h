@@ -332,7 +332,7 @@ typedef struct {
 typedef struct {
 	// ---- clientStatic_t process-wide tier --------------------------------
 	// (server-client-decoupling): the per-connection "tail" that used
-	// to live here (state, gameSwitch, servername, cgameStarted, startCgame,
+	// to live here (state, servername, cgameStarted, startCgame,
 	// cgameBsp, captureWidth/Height, dlcomplete) has moved into clientApp_t
 	// (per-app-instance container). Everything that REMAINS here is a true
 	// process-wide singleton — one GPU/audio device, one global frame clock,
@@ -405,7 +405,7 @@ Holds everything that is logically scoped to ONE client app-instance
 (a connection + its cgame): the active gameplay state (cl), the
 connection/protocol state (clc), and the "tail" of per-connection
 fields that historically lived in the process-wide clientStatic_t
-(state, gameSwitch, servername, the cgame boot flags/BSP, video-capture
+(state, servername, the cgame boot flags/BSP, video-capture
 dimensions, and the async-download state machine).
 
 The game adapter owns the integrated connection. Additional view clients own
@@ -476,14 +476,12 @@ typedef struct clientApp_s {
 
 	// per-connection "tail" relocated out of clientStatic_t
 	connstate_t	state;			// connection status
-	qboolean	gameSwitch;		// legacy global restart guard; Step 6 retirement
 	char		servername[MAX_OSPATH];	// server from original connect (reconnect)
 	/* Connection-owned content receipt. The numeric mount/cvar scope is shared
 	 * deliberately: one teardown token retires both registries, while each
 	 * subsystem keeps its own typed API and storage. */
 	fsMountScopeId_t contentScopeId;
 	qboolean	contentScopeMounted;
-	qboolean	localMod; // Explicit local view override for this connection
 	char		contentGameDir[MAX_QPATH];
 	wiredPackageManifest_t *contentManifests;
 	size_t		contentManifestCount;
@@ -703,8 +701,7 @@ void CL_Crowd_AddToScene( clientApp_t *app, const refdef_t *fd );
 qboolean CL_ConnectBrowserServer( const char *target, const netadr_t *address,
 	const char *joinPassword, int selectionGeneration );
 const char *CL_ReconnectTarget( void );
-qboolean wired_prepare_mod( clientApp_t *target, clientApp_t *stage );
-void wired_finish_mod( clientApp_t *target, clientApp_t *stage, qboolean publish );
+void CL_SystemInfoChanged( clientApp_t *app );
 qboolean CL_ConfigureContentScope( clientApp_t *app, const char *gameDir );
 qboolean CL_RefreshContentScope( clientApp_t *app );
 

@@ -16,8 +16,11 @@ menuDef {
         backcolor 0.035 0.055 0.075 1
         visible 1
         itemDef { name "title" type 0 text "Wired" font "oxanium-medium" 64 forecolor 0.88 0.94 1 1 decoration visible 1 }
-        itemDef { name "running" type 0 text "APPLICATIONS" font "sharetechmono" 18 forecolor 0.38 0.83 0.93 1 decoration visible 1 }
+        itemDef { name "launch" type 0 text "OPEN APPLICATION" font "sharetechmono" 18 forecolor 0.38 0.83 0.93 1 decoration visible 1 }
+        itemDef { name "selection" type 0 cvar "wired_shellSelection" font "oxanium-medium" 30 forecolor 0.88 0.94 1 1 decoration visible 1 }
+        itemDef { name "launch_help" type 0 text "Use Left and Right to choose. Press Enter to open a new instance." font "oxanium" 20 forecolor 0.66 0.76 0.84 1 decoration visible 1 }
+        itemDef { name "running" type 0 text "RUNNING INSTANCES" font "sharetechmono" 18 forecolor 0.38 0.83 0.93 1 decoration visible 1 }
         itemDef { name "apps" type 0 cvar "wired_shellApps" font "oxanium-medium" 30 forecolor 0.88 0.94 1 1 decoration visible 1 }
-        itemDef { name "help" type 0 text "Press a number to switch. Open the console (~) to launch with app_open <id>." font "oxanium" 20 forecolor 0.66 0.76 0.84 1 decoration visible 1 }
+        itemDef { name "help" type 0 text "Press a number to switch." font "oxanium" 20 forecolor 0.66 0.76 0.84 1 decoration visible 1 }
     }
 }

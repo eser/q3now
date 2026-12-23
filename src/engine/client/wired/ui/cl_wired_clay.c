@@ -3834,7 +3834,7 @@ static void wui_clay_emit_item( const wiredMenuDef_t *panel,
 	/* ITEM_TYPE_LISTBOX feeder-driven render. Previously lived
 	 * inline in WiredUI_Refresh body; restored via compositor sole-source
 	 * Clay tree (see wui_clay_emit_listbox above). Affects 7 wmenus:
-	 * playersettings (characters + skins), servers, demos, mods,
+	 * playersettings (characters + skins), servers, demos,
 	 * startserver, serverinfo, removebots. Returns early — the listbox
 	 * encapsulates its own outer box / border / content. */
 	if ( item->type == ITEM_TYPE_LISTBOX && item->feeder != 0 ) {

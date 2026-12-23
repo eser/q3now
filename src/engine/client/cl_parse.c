@@ -329,7 +329,7 @@ new information out of it.  This will happen at every
 gamestate, and possibly during gameplay.
 ==================
 */
-void CL_SystemInfoChanged( clientApp_t *app, qboolean onlyGame ) {
+void CL_SystemInfoChanged( clientApp_t *app ) {
 	const char		*systemInfo;
 	const char		*s, *t;
 	char			key[BIG_INFO_KEY];
@@ -342,7 +342,6 @@ void CL_SystemInfoChanged( clientApp_t *app, qboolean onlyGame ) {
 	 * process filesystem, which the focused client already configured, so it must
 	 * read its own serverId/demo state but NEVER drive these globals. */
 	qboolean drivesGlobalState = ( app == clientActiveApp );
-	(void)onlyGame; /* retained for the Step-6 global restart caller ABI */
 
 	systemInfo = app->cl.gameState.stringData + app->cl.gameState.stringOffsets[ CS_SYSTEMINFO ];
 	// NOTE TTimo:
@@ -371,11 +370,6 @@ void CL_SystemInfoChanged( clientApp_t *app, qboolean onlyGame ) {
 	if ( FS_InvalidGameDir( s ) ) {
 		Com_Terminate( TERM_CLIENT_DROP, "Server sent invalid fs_game value %s", s );
 		return;
-	}
-	if ( app->localMod ) {
-		if ( atoi( Info_ValueForKey( systemInfo, "sv_pure" ) ) )
-			Com_Terminate( TERM_CLIENT_DROP, "Local view mods require a non-pure server" );
-		s = app->contentGameDir;
 	}
 	Q_strncpyz( gameDir, s, sizeof( gameDir ) );
 	if ( !CL_ConfigureContentScope( app, gameDir ) ) {
@@ -460,17 +454,6 @@ void CL_SystemInfoChanged( clientApp_t *app, qboolean onlyGame ) {
 		}
 	}
 	while ( *s != '\0' );
-}
-
-
-/*
-==================
-CL_GameSwitch
-==================
-*/
-qboolean CL_GameSwitch( clientApp_t *app )
-{
-	return (app->gameSwitch && !com_errorEntered);
 }
 
 
@@ -593,7 +576,7 @@ static void CL_ParseGamestate( clientApp_t *app, msg_t *msg ) {
 	// parse serverId and other cvars for this gamestate's client. The shared
 	// fs/pure globals are only driven when this is the input-focused client
 	// (gated inside CL_SystemInfoChanged on app == clientActiveApp).
-	CL_SystemInfoChanged( app, qtrue );
+	CL_SystemInfoChanged( app );
 
 	// Demo recording and pause remain focused-screen policy. Content selection
 	// was already applied to app->contentScope by CL_SystemInfoChanged.
@@ -1022,7 +1005,7 @@ static void CL_WiredNetBootstrapFinalize( clientApp_t *app, int clientNum, int c
 	app->clc.clientNum = clientNum;
 	app->clc.checksumFeed = checksumFeed;
 	CL_ParseServerInfo( app );
-	CL_SystemInfoChanged( app, qtrue );
+	CL_SystemInfoChanged( app );
 	if ( !CL_ApplyContentManifestReceipt( app ) ) {
 		Com_Terminate( TERM_CLIENT_DROP, "Server content manifest receipt failed" );
 		return;

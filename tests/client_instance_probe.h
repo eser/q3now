@@ -113,45 +113,6 @@ static void wired_instance_probe( void ) {
 		Com_Log(SEV_INFO, LOG_CH(ch_client), "grid verified\n");
 		return;
 	}
-	if ( phase == 11 ) {
-		clientApp_t *tmp = a;
-		a = b;
-		b = tmp;
-	}
-	if ( phase == 6 || phase == 11 ) {
-		static void *vm, *world, *collision, *viewWorld, *viewVM, *viewCollision;
-		static conn_handle_t network, viewNetwork;
-		static wired_app_token_t last;
-		const char *dir = Cmd_Argv(2);
-		if ( !vm ) {
-			vm = a->cgvm;
-			world = a->cgameBsp;
-			viewWorld = b->cgameBsp;
-			viewCollision = b->collision;
-			collision = a->collision;
-			network = a->clc.quic_conn;
-			viewNetwork = b->clc.quic_conn;
-			host = wired_app_token(a, qtrue);
-		}
-		if ( !vm || !world || !collision || !viewWorld || !b->cgvm ||
-			a->state != CA_ACTIVE || b->state != CA_ACTIVE ||
-			a->cgvm != vm || a->collision != collision || a->cgameBsp != world ||
-			b->cgameBsp != viewWorld || b->collision != viewCollision || network != a->clc.quic_conn ||
-			viewNetwork != b->clc.quic_conn || wired_app_resolve(host) != a ) return;
-		if ( *dir ) {
-			wired_app_fs_t fs = { b->contentScopeId, (int)(b-clientApps), b->fileProfile };
-			if ( (viewVM == b->cgvm) != (Cmd_Argc() == 4) || strcmp(dir, b->contentGameDir) || wired_fs_app_open(fs, "probe/local.dat", NULL, FS_READ) != 1 ||
-				( wired_app_resolve(last) == b ) != ( Cmd_Argc() == 4 ) ) return;
-		}
-		viewVM = b->cgvm;
-		last = wired_app_token(b, qtrue);
-		mach_task_basic_info_data_t stats;
-		mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
-		if ( task_info(mach_task_self(), MACH_TASK_BASIC_INFO, (task_info_t)&stats, &count) != KERN_SUCCESS ) return;
-		Com_Log(SEV_INFO, LOG_CH(ch_client), "MOD verified %s rss=%llu arena=%u\n",
-			b->contentGameDir, (unsigned long long)stats.resident_size, (unsigned)Arena_Used(b->memory.appArena));
-		return;
-	}
 	switch ( phase ) {
 	case 0: {
 		// Rotate only the level in a spare app, then only its connection.

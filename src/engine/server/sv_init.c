@@ -551,8 +551,7 @@ void SV_SpawnServer_Tick( void ) {
 		/* A map transition changes the pure challenge, not the mounted content
 		 * namespace. Rebuilding the entire VFS here retired the connected client's
 		 * App/connection scope between P1 and the new gamestate, leaving the second
-		 * map with stale scope ownership. Update every mounted archive in place;
-		 * operator fs_game changes remain the only full restart authority. */
+		 * map with stale scope ownership. Update every mounted archive in place. */
 		FS_SetPureChecksumFeed( sv.checksumFeed );
 
 		// Resolve per-map metadata BEFORE CM_LoadMap.

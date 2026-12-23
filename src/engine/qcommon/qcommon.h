@@ -875,9 +875,6 @@ qboolean wired_fs_app_bind( wired_app_fs_t app );
 int wired_fs_app_open( wired_app_fs_t app, const char *path, fileHandle_t *file, fsMode_t mode );
 qboolean wired_fs_app_owns( wired_app_fs_t app, fileHandle_t file );
 qboolean wired_fs_app_resolve( wired_app_fs_t app, const char *path, fsResolvedResource_t *out );
-unsigned wired_fs_live_handles( fsMountScopeId_t scope );
-vm_t *wired_vm_candidate( vm_t *current, fsMountScopeId_t scope );
-void wired_vm_finish_candidate( vm_t *current, qboolean publish );
 int wired_fs_manifest_open( fsMountScopeId_t scope, const char *path, fileHandle_t *file );
 qboolean wired_fs_scope_aliases( fsMountScopeId_t scope, wired_fs_alias_pair_t *pairs, size_t *count );
 
@@ -913,7 +910,7 @@ void FS_SetPureChecksumFeed( int checksumFeed );
 void	FS_InitFilesystem ( void );
 void	FS_Shutdown( qboolean closemfp );
 
-qboolean	FS_ConditionalRestart( int checksumFeed, qboolean clientRestart );
+void FS_ApplyPureServerState( int checksumFeed );
 
 void	FS_Restart( int checksumFeed );
 // shutdown and restart the filesystem so changes to fs_gamedir can take effect
@@ -1233,7 +1230,6 @@ void		QDECL Com_SetLastError( const char *fmt, ... ) __attribute__ ((format (pri
 const char	*Com_GetLastError( void );
 qboolean	Com_HasLastError( void );
 void		Com_ClearLastError( void );
-void		Com_GameRestart( int checksumFeed, qboolean clientRestart );
 
 int			Com_EventLoop( void );
 int			Com_Milliseconds( void );	// will be journaled properly
@@ -1602,9 +1598,7 @@ void S_ClearSoundBuffer( void );
 
 struct clientApp_s *CL_ActiveApp( void );
 int CL_ActiveCgameInstance( void );
-void CL_SystemInfoChanged( struct clientApp_s *app, qboolean onlyGame );
 qboolean wired_has_client_peers( void );
-qboolean CL_GameSwitch( struct clientApp_s *app );
 
 // Faulting-app cursor for the per-app recovery. CL_FrameApp
 // is the app currently being serviced (the target Com_Terminate disconnects on a

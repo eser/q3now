@@ -5,14 +5,14 @@
 #
 # GENERATION TARGETS
 #   make create-launcher     build Go/Wails launcher binary
-#   make create-packs        package q3now content + VM modules → mod pack
+#   make create-packs        package q3now content + VM modules → q3now pack
 #   make build-fonts         build MSDF font atlases from TTF sources
 #
 # COPY TARGETS (assemble .app at Q3DIR)
 #   make copy-libs           copy renderer + dependency dylibs into .app
 #   make copy-build          copy Release engine + game dylibs into .app
 #   make copy-build DEV=1    same with Debug build
-#   make copy-packs          copy mod pack into .app data directory
+#   make copy-packs          copy q3now pack into .app data directory
 #
 # BUNDLING TARGETS
 #   make bundle-codesign     codesign the .app bundle (macOS)
@@ -310,7 +310,7 @@ SENTRY_HANDLER_BIN := $(BUILD_DIR)/src/libs/sentry-native/sentry-crash$(EXEEXT)
 # `build` compiles the engine + native game DLLs + the WASM VM modules (the
 # gamecl_wasm/gamesv_wasm custom targets are ALL-targets, so they rebuild
 # whenever their sources change) into $(MODULE_DIR)/vm — but leaves the
-# deployed mod pack ($(PAK_OUT), i.e. build/base/pax21.sw3z) untouched.
+# deployed q3now pack ($(PAK_OUT), i.e. build/base/pax21.sw3z) untouched.
 # A bare `make build` therefore ships a FRESH engine over a STALE pak: the
 # server loads gamesv.wasm FROM the pak (sv_pure + vm_game=2), so game-side
 # edits silently do not take effect and measurements interrogate a stale
@@ -491,7 +491,7 @@ rebuild: clean shaders
 
 # ── create-launcher ──────────────────────────────────────────────────────────
 # Builds the Go/Wails launcher AND populates its build directory with the
-# engine, ded server, renderer/dependency libs, game modules, and mod pack.
+# engine, ded server, renderer/dependency libs, game modules, and q3now pack.
 #
 # After this target the launcher build dir is a self-contained mini-install:
 # running launcher/build/bin/q3now-launcher{,.exe,.app/Contents/MacOS/...}
@@ -522,7 +522,7 @@ $(SW3Z_BIN): $(SW3Z_SRC)
 	cd $(SW3Z_DIR) && go build -o $(CURDIR)/$(SW3Z_BIN) ./cmd/sw3z
 
 .PHONY: check-app-packages
-check-app-packages: package-system package-mod package-canvasprobe
+check-app-packages: package-system package-q3now package-canvasprobe
 	python3 tests/app_packages.py "$(SW3Z_BIN)" "$(APP_ROOT)"
 
 # Package q3map2 or another content compiler as a lifecycle-distinct toolchain
@@ -699,7 +699,7 @@ define install_app_skeleton
 	@echo "==> Installing .app skeleton to $(Q3DIR) ..."
 	@# --delete purges stale skeleton files, but the install dir also holds
 	@# artifacts OTHER targets own — renderer/dependency dylibs (copy-libs),
-	@# the mod pack under Resources/base (copy-packs), and the launcher
+	@# the q3now pack under Resources/base (copy-packs), and the launcher
 	@# binary. Runtime gates may also leave a noncanonical MacOS/base tree or
 	@# JSONL diagnostics in the CMake app; hide those on the sender only so
 	@# --delete removes stale copies from a reused release destination.
@@ -831,7 +831,7 @@ endif
 
 # install_pack($(1)=dstdata) — copies the role-split package set into $(1).
 define install_pack
-	@echo "==> Installing role-split mod packages into $(1) ..."
+	@echo "==> Installing role-split q3now packages into $(1) ..."
 	@mkdir -p "$(1)"
 	cp $(PAK_OUTPUTS) "$(1)/"
 	cp $(PAK_MANIFESTS) "$(1)/"
@@ -880,7 +880,7 @@ copy-libs: build
 endif
 
 # ── copy-packs ────────────────────────────────────────────────────────────────
-# Copies the mod pack into Q3DATADIR. Removes stale format.
+# Copies the q3now pack into Q3DATADIR. Removes stale format.
 
 ifeq ($(WITH_CANVASPROBE),1)
 copy-packs: package-canvasprobe
@@ -1157,7 +1157,7 @@ check: create-packs test-sw3z-lifecycle $(if $(SKIP_HOST_TESTS),,test-host)
 	if ls $(MODULE_DIR)/vm/gamesv.wasm > /dev/null 2>&1; then echo "  gamesv VM:   OK"; else echo "  gamesv VM:   MISSING (wasi-sdk not found?)"; fail=1; fi; \
 	if test -f "$(MODULE_DIR)/gamecl$(_GAME_MODULE_EXT)"; then echo "  gamecl native: OK"; else echo "  gamecl native: MISSING"; fail=1; fi; \
 	if test -f "$(MODULE_DIR)/gamesv$(_GAME_MODULE_EXT)"; then echo "  gamesv native: OK"; else echo "  gamesv native: MISSING"; fail=1; fi; \
-	if test -f $(PAK_OUT); then echo "  mod pack:     OK"; else echo "  mod pack:     MISSING"; fail=1; fi; \
+	if test -f $(PAK_OUT); then echo "  q3now pack:     OK"; else echo "  q3now pack:     MISSING"; fail=1; fi; \
 	if [ "$(UNAME_S)" = "Darwin" ]; then \
 	  codesign --verify "$(Q3DIR)" 2>/dev/null && echo "  codesign:    OK" || echo "  codesign:    MISSING (run make bundle-codesign; advisory)"; \
 	  codesign -d --entitlements - "$(Q3DIR)/Contents/MacOS/$(CMAKE_APP_NAME)$(BINEXT)" 2>/dev/null | grep -q "allow-jit" && echo "  JIT entitlement: OK" || echo "  JIT entitlement: MISSING (advisory)"; \
@@ -1554,10 +1554,8 @@ test-headless-map-transition-self:
 
 .PHONY: test-headless-map-transition test-headless-map-transition-self
 
-# External-data action gate.  Unlike the analyzer-only target, the product
-# target is fail-closed and requires an explicit assembled GUI binary; licensed
-# base content is supplied through WIRED_CONTENT_ROOT.
-test-wiredui-external-actions:
+# Exercise the shell with a system package and private application fixtures.
+test-wiredui-external-actions: package-system
 	@test -n "$${WIRED:-}" || { echo "ERROR: WIRED=<assembled-gui-binary> is required"; exit 2; }
 	@bash tests/wiredui-external-actions-check.sh "$${WIRED}"
 
@@ -2344,7 +2342,7 @@ help:
 	@echo "  Copy (assemble .app — pass DEV=1 to use Debug build):"
 	@echo "    make copy-build         engine + dylibs → .app"
 	@echo "    make copy-libs          renderer + deps → .app"
-	@echo "    make copy-packs          mod pack (.sw3z) → .app"
+	@echo "    make copy-packs          q3now pack (.sw3z) → .app"
 	@echo "    make copy-all           all of the above"
 	@echo ""
 	@echo "  Bundling:"

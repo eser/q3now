@@ -2061,93 +2061,6 @@ static void Com_ExecuteCfg( void )
 }
 
 
-/*
-==================
-Com_GameRestart
-
-Change to a new mod properly with cleaning up cvars before switching.
-==================
-*/
-void Com_GameRestart( int checksumFeed, qboolean clientRestart )
-{
-	static qboolean com_gameRestarting = qfalse;
-
-	// make sure no recursion can be triggered
-	if ( !com_gameRestarting && com_fullyInitialized )
-	{
-		com_gameRestarting = qtrue;
-#ifndef HEADLESS
-		if ( clientRestart )
-		{
-			CL_Disconnect( CL_ActiveApp(), qfalse );
-			CL_ShutdownAll();
-			CL_ClearMemory();
-		}
-#endif
-
-		// Kill server if we have one
-		if ( com_sv_running->integer )
-			SV_Shutdown( "Game directory changed" );
-
-		// Reset console command history
-		Con_ResetHistory();
-
-		// Shutdown FS early so Cvar_Restart will not reset old game cvars
-		Log_PauseFileSinkForRestart();
-		FS_Shutdown( qtrue );
-
-		// Clean out any user and VM created cvars
-		Cvar_Restart( qtrue );
-
-#ifndef HEADLESS
-		// Reparse pure paks and update cvars before FS startup (active client —
-		// this is the process-global game-switch path)
-		if ( CL_GameSwitch( CL_ActiveApp() ) )
-			CL_SystemInfoChanged( CL_ActiveApp(), qfalse );
-#endif
-
-		FS_Restart( checksumFeed );
-
-		// Load new configuration
-		Com_ExecuteCfg();
-
-#ifndef HEADLESS
-		if ( clientRestart )
-			CL_StartHunkUsers();
-#endif
-
-		com_gameRestarting = qfalse;
-	}
-}
-
-
-/*
-==================
-Com_GameRestart_f
-
-Expose possibility to change current running mod to the user
-==================
-*/
-static void Com_GameRestart_f( void )
-{
-#ifndef HEADLESS
-	if ( wired_has_client_peers() ) {
-		Com_Log( SEV_WARN, LOG_CH(ch_system), "game_restart: close peers or use app_game <slot> <mod>\n" );
-		return;
-	}
-#endif
-	/* With an argument this remains the explicit game-switch command.  Without
-	 * one, restart the already-selected fs_game; UI callers can set the CV_FSPATH
-	 * validated cvar directly and avoid interpolating a filesystem name into a
-	 * console command string. */
-	if ( Cmd_Argc() > 1 ) {
-		Cvar_Set( "fs_game", Cmd_Argv( 1 ) );
-	}
-
-	Com_GameRestart( 0, qtrue );
-}
-
-
 // TTimo: centralizing the cl_cdkey stuff after I discovered a buffer overflow problem with the headless server version
 //   not sure it's necessary to have different defaults for regular and dedicated, but I don't want to risk it
 //   https://zerowing.idsoftware.com/bugzilla/show_bug.cgi?id=470
@@ -2966,7 +2879,6 @@ void Com_Init( char *commandLine ) {
 	Cmd_AddCommand( "sysinfo", Com_Sysinfo_f );	// per-component build-stamp table (client + headless)
 	Cmd_AddCommand( "changeVectors", MSG_ReportChangeVectors_f );
 	// writeconfig registered in Cvar_Init (wired/cvar/cvar.c)
-	Cmd_AddCommand( "game_restart", Com_GameRestart_f );
 
 	Help_Init();
 

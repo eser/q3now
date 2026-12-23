@@ -16,8 +16,7 @@ foreach(SOURCE IN LISTS CLIENT_SOURCES)
 endforeach()
 
 foreach(NEEDLE IN ITEMS
-	"FS_SetPureChecksumFeed( sv.checksumFeed )"
-	"operator fs_game changes remain the only full restart authority")
+	"FS_SetPureChecksumFeed( sv.checksumFeed )")
 	string(FIND "${SERVER_INIT}" "${NEEDLE}" POS)
 	if(POS EQUAL -1)
 		message(FATAL_ERROR "map transition VFS generation invariant lost: ${NEEDLE}")
@@ -34,38 +33,23 @@ if(OPTIONAL_BACKDROP_GUARD EQUAL -1)
 endif()
 file(READ "${ROOT}/src/engine/client/wired/ui/cl_wired_ui.c" UI)
 
-foreach(NEEDLE IN ITEMS
-	"static void Com_GameRestart_f( void )"
-	"Cvar_Set( \"fs_game\", Cmd_Argv( 1 ) )"
-	"Com_GameRestart( 0, qtrue )"
-	"Cmd_AddCommand( \"game_restart\", Com_GameRestart_f )")
-	string(FIND "${COMMON}" "${NEEDLE}" POS)
-	if(POS EQUAL -1)
-		message(FATAL_ERROR "operator game-restart authority lost: ${NEEDLE}")
+file(READ "${ROOT}/src/engine/client/wired/ui/cl_wired_feeders.c" FEEDERS)
+file(READ "${ROOT}/src/engine/client/wired/cl_app_manager.inc" MANAGER)
+set(SOURCES "${UI}${FEEDERS}${VFS}${COMMON}${CLIENT}")
+foreach(NEEDLE IN ITEMS "Com_GameRestart(" "fs_gamedirvar" "FS_GetModList" "$modlist" "description.txt" "WiredScript_RunMod"
+	"FEEDER_MODS" "\"game_restart\"" "\"app_game\"")
+	string(FIND "${SOURCES}" "${NEEDLE}" POS)
+	if(NOT POS EQUAL -1)
+		message(FATAL_ERROR "Legacy directory switching returned: ${NEEDLE}")
 	endif()
 endforeach()
 
-foreach(NEEDLE IN ITEMS
-	"gamedirChanged = Q_stricmp( fs_gamedir, requestedGame ) != 0"
-	"if ( gamedirChanged )"
-	"Com_GameRestart( checksumFeed, clientRestart )")
-	string(FIND "${VFS}" "${NEEDLE}" POS)
+foreach(NEEDLE IN ITEMS "wired_definitions( wired_picker_add )" "wired_definitions( wired_list_definition )"
+	"app_open %s")
+	string(FIND "${MANAGER}" "${NEEDLE}" POS)
 	if(POS EQUAL -1)
-		message(FATAL_ERROR "global restart is not gated by an explicit fs_game change: ${NEEDLE}")
+		message(FATAL_ERROR "Shell must use the application manager: ${NEEDLE}")
 	endif()
 endforeach()
 
-string(FIND "${CLIENT}" "Com_GameRestart(" CLIENT_RESTART)
-if(NOT CLIENT_RESTART EQUAL -1)
-	message(FATAL_ERROR "client connection/runtime path regained direct Com_GameRestart authority")
-endif()
-
-foreach(NEEDLE IN ITEMS
-	"Cbuf_ExecuteText( EXEC_APPEND, \"game_restart\\n\" )")
-	string(FIND "${UI}" "${NEEDLE}" POS)
-	if(POS EQUAL -1)
-		message(FATAL_ERROR "explicit operator mod action lost: ${NEEDLE}")
-	endif()
-endforeach()
-
-message(STATUS "Operator-only global game-restart policy: PASS")
+message(STATUS "Application selection and connection scope policy passed")

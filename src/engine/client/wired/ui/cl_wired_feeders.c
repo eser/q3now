@@ -1109,77 +1109,6 @@ qboolean WiredFeeder_GetSelectedDemo( char *name, size_t nameSize ) {
 	return qtrue;
 }
 
-// ── mod feeder ────────────────────────────────────────────────────────
-// Data source: FS_GetFileList("$modlist", "")
-
-#define MAX_WIRED_MODS  64
-static char  wui_modList[MAX_WIRED_MODS][MAX_QPATH];
-static char  wui_modDesc[MAX_WIRED_MODS][256];
-static int   wui_modCount = 0;
-
-void WiredFeeder_LoadMods( void ) {
-	char listBuf[4096];
-
-	wui_modCount = 0;
-
-	// first entry is always the base game; description sources the product
-	// name from cl_gamename (set by the cgame at init via GAMENAME_FOR_MASTER).
-	// Engine code stays product-agnostic — falls back to "Wired" before init.
-	Q_strncpyz( wui_modList[0], BASEGAME, sizeof( wui_modList[0] ) );
-	{
-		const char *gamename = Cvar_VariableString( "cl_gamename" );
-		if ( gamename && *gamename ) {
-			Com_sprintf( wui_modDesc[0], sizeof( wui_modDesc[0] ), "%s (base game)", gamename );
-		} else {
-			Q_strncpyz( wui_modDesc[0], "Wired (base game)", sizeof( wui_modDesc[0] ) );
-		}
-	}
-	wui_modCount = 1;
-
-	int numDirs = FS_GetFileList( "$modlist", "", listBuf, sizeof( listBuf ) );
-
-	char *dirPtr = listBuf;
-	for ( int i = 0; i < numDirs && wui_modCount < MAX_WIRED_MODS; i++ ) {
-		char *descPtr = dirPtr + strlen( dirPtr ) + 1;
-
-		if ( dirPtr[0] && Q_stricmp( dirPtr, BASEGAME ) ) {
-			Q_strncpyz( wui_modList[wui_modCount], dirPtr, sizeof( wui_modList[0] ) );
-			// $modlist is a sequence of directory/description NUL pairs.  The
-			// description was already resolved by FS_GetModList, including its
-			// directory-name fallback, so consuming it directly also preserves the
-			// exact pairing contract when multiple mods are installed.
-			Q_strncpyz( wui_modDesc[wui_modCount], descPtr, sizeof( wui_modDesc[0] ) );
-			wui_modCount++;
-		}
-		dirPtr = descPtr + strlen( descPtr ) + 1;
-	}
-}
-
-static int WiredFeeder_ModCount( int feederID ) {
-	return wui_modCount;
-}
-
-static const char *WiredFeeder_ModItemText( int feederID, int index, int column ) {
-	if ( index < 0 || index >= wui_modCount ) return "";
-	switch ( column ) {
-		case 0:  return wui_modList[index];
-		case 1:  return wui_modDesc[index];
-		default: return wui_modList[index];
-	}
-}
-
-static int wui_selectedMod = -1;
-
-static void WiredFeeder_ModSelection( int feederID, int index ) {
-	wui_selectedMod = index;
-	if ( index >= 0 && index < wui_modCount ) {
-		WiredFeeder_StateSetString( "ui_selectedMod", wui_modList[index] );
-		Com_Log( SEV_DEBUG, LOG_CH(ch_ui),
-			"WiredUI: mod feeder selection row=%d dir=%s description=%s\n",
-			index, wui_modList[index], wui_modDesc[index] );
-	}
-}
-
 // ── map feeder ────────────────────────────────────────────────────────
 // Data source: .bsp scan + .arena cross-reference from scripts/ directory
 // Maps are filtered by game type bits
@@ -2002,8 +1931,6 @@ void WiredUI_RegisterCoreFeeders( void ) {
 		WiredFeeder_MapItemText, WiredFeeder_MapSelection );
 	WiredUI_RegisterFeeder( FEEDER_DEMOS, "demos", WiredFeeder_DemoCount,
 		WiredFeeder_DemoItemText, WiredFeeder_DemoSelection );
-	WiredUI_RegisterFeeder( FEEDER_MODS, "mods", WiredFeeder_ModCount,
-		WiredFeeder_ModItemText, WiredFeeder_ModSelection );
 	WiredUI_RegisterFeeder( FEEDER_SCOREBOARD, "scoreboard", WiredFeeder_ScoreCount,
 		WiredFeeder_ScoreItemText, WiredFeeder_ScoreSelection );
 	WiredUI_RegisterFeeder( FEEDER_REDTEAM_LIST, "players_red_team", WiredFeeder_ScoreCount,
@@ -2026,13 +1953,12 @@ void WiredUI_RegisterCoreFeeders( void ) {
 	// load initial data
 	WiredFeeder_LoadMaps();
 	WiredFeeder_LoadDemos();
-	WiredFeeder_LoadMods();
 	WiredFeeder_LoadCharacters();
 	WiredFeeder_ClearServerSelection();
 	WiredFeeder_ServerStatusCancel();
 
-	Com_Log( SEV_DEBUG, LOG_CH(ch_ui), "WiredUI: feeders registered (demos=%d, mods=%d)\n",
-		wui_demoCount, wui_modCount );
+	Com_Log( SEV_DEBUG, LOG_CH(ch_ui), "WiredUI: feeders registered (demos=%d)\n",
+		wui_demoCount );
 }
 
 #endif // FEAT_WIRED_UI

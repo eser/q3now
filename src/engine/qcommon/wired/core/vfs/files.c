@@ -57,22 +57,9 @@ The "home path" is the path used for all write access. On win32 systems we have 
 == "home path", but on *nix systems the base installation is usually read-only, and
 "home path" points to ~/.q3a or similar
 
-The user can also install custom mods and content in "home path", so it should be searched
-along with "home path" and "cd path" for game content.
-
-
-The "base game" is the directory under the paths where data comes from by default, and
-can be either "base".
-
-The "current game" may be the same as the base game, or it may be the name of another
-directory under the paths that should be searched for files before looking in the base game.
-This is the basis for addons.
-
-Clients automatically set the game directory after receiving a gamestate from a server,
-so only servers need to worry about +set fs_game.
-
-No other directories outside of the base game and current game will ever be referenced by
-filesystem functions.
+The system and game-v1 adapters select their installation roots at startup.
+Application Manager discovers application descriptors. A remote server may
+supply an fs_game directory scoped to its connection.
 
 To save disk space and speed loading, directory trees can be collapsed into zip files.
 The files use a ".pk3" extension to prevent users from unzipping them accidentally, but
@@ -104,12 +91,6 @@ test releases and to copy working sets over slow network links.
 File search order: when FS_FOpenFileRead gets called it will go through the fs_searchpaths
 structure and stop on the first successful hit. fs_searchpaths is built with successive
 calls to FS_AddGameDirectory
-
-Additionally, we search in several subdirectories:
-current game is the current mode
-base game is a variable to allow mods based on other mods
-(such as base + missionpack content combination in a mod for instance)
-BASEGAME is the hardcoded base game ("base")
 
 e.g. the qpath "sound/newstuff/test.opus" would be searched for in the following places:
 
@@ -248,7 +229,6 @@ static	cvar_t		*fs_homepath;
 static	cvar_t		*fs_installpath;
 static  cvar_t      *fs_basegame;
 static	cvar_t		*fs_copyfiles;
-static	cvar_t		*fs_gamedirvar;
 #ifndef USE_HANDLE_CACHE
 static	cvar_t		*fs_locked;
 #endif
@@ -382,7 +362,6 @@ static uint64_t fs_fileOpenAliasHits;
 static FILE*		missingFiles = NULL;
 #endif
 
-static int FS_GetModList( char *listbuf, int bufsize );
 static void FS_CheckIdPaks( void );
 static qboolean FS_SearchPathsUsePack( const pack_t *pak );
 static qboolean FS_ResolveResourceDirect( fsMountScopeId_t scope, const char *qpath,
@@ -4643,10 +4622,6 @@ int	FS_GetFileList( const char *path, const char *extension, char *listbuf, int 
 
 	*listbuf = '\0';
 
-	if (Q_stricmp(path, "$modlist") == 0) {
-		return FS_GetModList(listbuf, bufsize);
-	}
-
 	int nFiles = 0, nTotal = 0;
 	pFiles = FS_ListFiles(path, extension, &nFiles);
 
@@ -4666,107 +4641,6 @@ int	FS_GetFileList( const char *path, const char *extension, char *listbuf, int 
 	FS_FreeFileList(pFiles);
 
 	return nFiles;
-}
-
-
-/*
-=======================
-Sys_ConcatenateFileLists
-
-mkv: Naive implementation. Concatenates three lists into a
-     new list, and frees the old lists from the heap.
-bk001129 - from cvs1.17 (mkv)
-
-FIXME TTimo those two should move to common.c next to Sys_ListFiles
-=======================
- */
-static unsigned int Sys_CountFileList( char **list )
-{
-	int i = 0;
-
-	if ( list )
-	{
-		while ( *list )
-		{
-			list++;
-			i++;
-		}
-	}
-
-	return i;
-}
-
-
-static char** FS_ConcatenateFileLists( char **list0, char **list1 )
-{
-	int totalLength;
-	char **src, **dst, **cat;
-
-	totalLength = Sys_CountFileList( list0 );
-	totalLength += Sys_CountFileList( list1 );
-
-	/* Create new list. */
-	dst = cat = Z_Malloc( ( totalLength + 1 ) * sizeof( char* ) );
-
-	/* Copy over lists. */
-	if ( list0 )
-	{
-		for (src = list0; *src; src++, dst++)
-			*dst = *src;
-	}
-
-	if ( list1 )
-	{
-		for ( src = list1; *src; src++, dst++ )
-			*dst = *src;
-	}
-
-	// Terminate the list
-	*dst = NULL;
-
-	// Free our old lists.
-	// NOTE: not freeing their content, it's been merged in dst and still being used
-	if ( list0 ) Z_Free( list0 );
-	if ( list1 ) Z_Free( list1 );
-
-	return cat;
-}
-
-
-/*
-================
-FS_GetModDescription
-================
-*/
-static void FS_GetModDescription( const char *modDir, char *description, int descriptionLen ) {
-	fileHandle_t	descHandle;
-	char			descPath[MAX_QPATH];
-	int				nDescLen;
-
-	Com_sprintf( descPath, sizeof ( descPath ), "%s%cdescription.txt", modDir, PATH_SEP );
-	FS_ReplaceSeparators( descPath );
-	nDescLen = FS_SV_FOpenFileRead( descPath, &descHandle );
-
-	if ( descHandle != FS_INVALID_HANDLE ) {
-		if ( nDescLen > 0 ) {
-			if ( nDescLen > descriptionLen - 1 )
-				nDescLen = descriptionLen - 1;
-			nDescLen = FS_Read( description, nDescLen, descHandle );
-			if ( nDescLen >= 0 ) {
-				description[ nDescLen ] = '\0';
-				while ( nDescLen > 0 && description[ nDescLen - 1 ] == '\n' ) {
-					// strip ending newlines
-					description[ nDescLen - 1 ] = '\0';
-					nDescLen--;
-				}
-			}
-		} else {
-			Q_strncpyz( description, modDir, descriptionLen );
-		}
-		FS_FCloseFile( descHandle );
-	} else {
-		Q_strncpyz( description, modDir, descriptionLen );
-	}
 }
 
 
@@ -4856,126 +4730,6 @@ static void FS_SortFileList( char** list, int n ) {
 	while ( i <= j );
 	if ( j > 0 ) FS_SortFileList( list, j );
 	if ( n > i ) FS_SortFileList( list + i, n - i );
-}
-
-
-/*
-================
-FS_GetModList
-
-Returns a list of mod directory names
-A mod directory is a peer to base with a pk3 in it
-================
-*/
-static int FS_GetModList( char *listbuf, int bufsize ) {
-	int i, j, k;
-	int	nMods, nTotal, nLen, nPaks, nPotential, nDescLen;
-	int nDirs, nPakDirs;
-	char **pFiles = NULL;
-	char **pPaks = NULL;
-	char **pDirs = NULL;
-	const char *name, *path;
-	char description[ MAX_OSPATH ];
-
-	int dummy;
-	char **pFiles0 = NULL;
-	qboolean bDrop = qfalse;
-
-	// paths to search for mods
-	const char *paths[] = { FS_GetInstallPath(), FS_GetHomePath() };
-
-	*listbuf = '\0';
-	nMods = nTotal = 0;
-
-	// iterate through paths and get list of potential mods
-	for (i = 0; i < ARRAY_LEN( paths ); i++) {
-		if ( !paths[ i ] || !paths[ i ][0] )
-			continue;
-		pFiles0 = Sys_ListFiles( paths[ i ], "/", NULL, &dummy, 1 );
-		// Sys_ConcatenateFileLists frees the lists so Sys_FreeFileList isn't required
-		pFiles = FS_ConcatenateFileLists( pFiles, pFiles0 );
-	}
-
-	nPotential = Sys_CountFileList( pFiles );
-
-	if ( nPotential >= 2 ) {
-		FS_SortFileList( pFiles, nPotential - 1 );
-	}
-
-	for ( i = 0; i < nPotential; i++ ) {
-		// NOLINTNEXTLINE(clang-analyzer-core.NullDereference) — Sys_CountFileList(NULL) returns 0, so loop body is unreachable when pFiles is NULL
-		name = pFiles[i];
-		// NOTE: cleaner would involve more changes
-		// ignore duplicate mod directories
-		if ( i != 0 ) {
-			bDrop = qfalse;
-			for ( j = 0; j < i; j++ ) {
-				if ( Q_stricmp( pFiles[j], name ) == 0 ) {
-					// this one can be dropped
-					bDrop = qtrue;
-					break;
-				}
-			}
-		}
-
-		// we also drop BASEGAME, "." and ".."
-		if ( bDrop || strcmp(name, "." ) == 0 || strcmp( name, ".." ) == 0 ) {
-			continue;
-		}
-
-		if ( FS_IsBaseGame( name ) ) {
-			continue;
-		}
-
-		// in order to be a valid mod the directory must contain at least one .pk3
-		// we didn't keep the information when we merged the directory names, as to what OS Path it was found under
-		// so we will try each of them here
-		nPaks = nPakDirs = 0;
-		for ( j = 0; j < ARRAY_LEN( paths ); j++ ) {
-			if ( !paths[ j ] || !paths[ j ][0] )
-				break;
-			path = FS_BuildOSPath( paths[ j ], name, NULL );
-
-			nPaks = nDirs = nPakDirs = 0;
-			pPaks = Sys_ListFiles( path, ".pk3", NULL, &nPaks, 0 );
-			pDirs = Sys_ListFiles( path, "/", NULL, &nDirs, 0 );
-			for ( k = 0; k < nDirs; k++ ) {
-				// we only want to count directories ending with ".pk3dir"
-				if ( FS_IsExt( pDirs[k], ".pk3dir", strlen( pDirs[k] ) ) ) {
-					nPakDirs++;
-				}
-			}
-
-			// we only use Sys_ListFiles to check whether files are present
-			Sys_FreeFileList( pDirs );
-			Sys_FreeFileList( pPaks );
-			if ( nPaks > 0 || nPakDirs > 0 ) {
-				break;
-			}
-		}
-
-		if ( nPaks > 0 || nPakDirs > 0 ) {
-			nLen = strlen( name ) + 1;
-			// nLen is the length of the mod path
-			// we need to see if there is a description available
-			FS_GetModDescription( name, description, sizeof( description ) );
-			nDescLen = strlen( description ) + 1;
-
-			if ( nTotal + nLen + 1 + nDescLen + 1 < bufsize ) {
-				strcpy( listbuf, name );
-				listbuf += nLen;
-				strcpy( listbuf, description );
-				listbuf += nDescLen;
-				nTotal += nLen + nDescLen;
-				nMods++;
-			} else {
-				break;
-			}
-		}
-	}
-	Sys_FreeFileList( pFiles );
-
-	return nMods;
 }
 
 
@@ -5560,10 +5314,6 @@ static unsigned FS_CountScopeHandles( fsMountScopeId_t scopeId ) {
 		if ( fsh[i].name[0] && fsh[i].mountScopeId == scopeId ) count++;
 	}
 	return count;
-}
-
-unsigned wired_fs_live_handles( fsMountScopeId_t scope ) {
-	return FS_CountScopeHandles( scope );
 }
 
 typedef struct {
@@ -7178,7 +6928,7 @@ static void FS_DeduplicateArchives( void )
 #define WIRED_SYSTEM_DIR "system"
 
 #if !defined(HEADLESS) && !defined(__EMSCRIPTEN__)
-// Select the distribution before mounting any home or mod content. Keep
+// Select the distribution before mounting any home or connection content. Keep
 // that decision across restarts, including when cvars have been registered.
 static qboolean fs_systemOnly;
 
@@ -7187,8 +6937,7 @@ qboolean wired_system_only( void ) {
 }
 
 static qboolean wired_system_installed( void ) {
-	if ( fs_skipExecDefaults || Cvar_VariableString( "fs_basegame" )[0] ||
-			Cvar_VariableString( "fs_game" )[0] ) return qfalse;
+	if ( fs_skipExecDefaults || Cvar_VariableString( "fs_basegame" )[0] ) return qfalse;
 	FILE *archive = Sys_FOpen( FS_BuildOSPath( FS_GetInstallResourcePath(),
 		WIRED_SYSTEM_DIR, "pax01.sw3z" ), "rb" );
 	if ( !archive ) return qfalse;
@@ -7252,18 +7001,14 @@ static void FS_Startup( void ) {
 	fs_homepath = Cvar_Get( "fs_homepath", homePath, CVAR_INIT | CVAR_PROTECTED | CVAR_PRIVATE );
 	Cvar_SetDescription( fs_homepath, "Directory to store user configuration and downloaded files." );
 
-	fs_gamedirvar = Cvar_Get( "fs_game", "", wired_system_only() ? CVAR_ROM : CVAR_INIT | CVAR_SYSTEMINFO );
-	Cvar_CheckRange( fs_gamedirvar, NULL, NULL, CV_FSPATH );
-	Cvar_SetDescription( fs_gamedirvar, "Specify an alternate mod directory and run the game with this mod." );
-
-	if ( FS_IsBaseGame( fs_gamedirvar->string ) ) {
-		Cvar_ForceReset( "fs_game" );
-	}
+	// Reserve the protocol key so command-line values cannot select a directory.
+	Cvar_Get( "fs_game", "", CVAR_ROM );
+	Cvar_ForceReset( "fs_game" );
 
 	{
 		static const cvarDesc_t d = CVAR_STRING( "fs_excludeReference", "", CVAR_ARCHIVE | CVAR_NODEFAULT | CVAR_LATCH,
 			"Exclude specified pak files from download list on client side.\n"
-			"Format is <moddir>/<pakname> (without .pk3 suffix), you may list multiple entries separated by space." );
+			"Format is <directory>/<pakname> (without .pk3 suffix), you may list multiple entries separated by space." );
 		fs_excludeReference = Cvar_Register( &d );
 	}
 
@@ -7283,21 +7028,10 @@ static void FS_Startup( void ) {
 	}
 
 	// fs_homepath is somewhat particular to *nix systems, only add if relevant
-	// NOTE: same filtering below for mods and basegame
 	// Comparison guard intentionally reads the raw cvar (not an accessor)
 	// because it's a portability gate distinct from the FS scan target.
 	if ( fs_homepath->string[0] && Q_stricmp( fs_homepath->string, fs_installpath->string ) ) {
 		FS_AddGameDirectory( fs_homepath->string, fs_basegame->string );
-	}
-
-	// check for additional game folder for mods
-	if ( !wired_system_only() && fs_gamedirvar->string[0] && !FS_IsBaseGame( fs_gamedirvar->string ) ) {
-		if ( fs_installpath->string[0] != '\0' ) {
-			FS_AddGameDirectory( FS_GetInstallResourcePath(), fs_gamedirvar->string );
-		}
-		if ( fs_homepath->string[0] != '\0' && Q_stricmp( fs_homepath->string, fs_installpath->string ) ) {
-			FS_AddGameDirectory( fs_homepath->string, fs_gamedirvar->string );
-		}
 	}
 
 #if FEAT_FS_PRECEDENCE
@@ -7471,9 +7205,7 @@ static void FS_CheckIdPaks( void )
 			"the correct place and that every file\n"
 			"in the %s directory is present and readable.\n", BASEGAME);
 
-		if(!fs_gamedirvar->string[0]
-		|| !Q_stricmp( fs_gamedirvar->string, BASEGAME ))
-			Com_Terminate( TERM_UNRECOVERABLE, "\n*** you need to install Quake III Arena in order to play ***");
+		Com_Terminate( TERM_UNRECOVERABLE, "\n*** you need to install Quake III Arena in order to play ***");
 	}
 }
 
@@ -7735,7 +7467,7 @@ const char *FS_ReferencedPakNames( void ) {
 	const char *pakName;
 	qstring_t info_qs = QS_Wrap( info, sizeof( info ) );
 
-	// we want to return ALL pk3's from the fs_game path
+	// we want to return ALL pk3's from the active content root
 	// and referenced one's from base
 	for ( search = fs_searchpaths ; search ; search = search->next ) {
 		if ( !wired_fs_visible( search, FS_MOUNT_SCOPE_GLOBAL ) ) continue;
@@ -7947,7 +7679,6 @@ void FS_InitFilesystem( void ) {
 	// has already been initialized
 	Com_StartupVariable( "fs_installpath" );
 	Com_StartupVariable( "fs_homepath" );
-	Com_StartupVariable( "fs_game" );
 	Com_StartupVariable( "fs_basegame" );
 	Com_StartupVariable( "fs_copyfiles" );
 	Com_StartupVariable( "fs_restrict" );
@@ -7978,10 +7709,6 @@ FS_Restart
 */
 void FS_Restart( int checksumFeed ) {
 
-	// last valid game folder used
-	static char lastValidGame[MAX_OSPATH];
-
-	static qboolean execConfig = qfalse;
 	/* File handles belong to the current VFS generation.  Keeping the JSONL
 	 * sink registered across FS_Shutdown leaves it holding a stale handle; the
 	 * first intervening log record then fatals because the filesystem is down. */
@@ -8004,31 +7731,8 @@ void FS_Restart( int checksumFeed ) {
 	// future asset auditors) set fs_skipExecDefaults qtrue before
 	// FS_InitFilesystem to bypass this fatal check.
 	if ( !fs_skipExecDefaults && FS_ReadFile( "default.cfg", NULL ) <= 0 ) {
-		// this might happen when connecting to a pure server not using BASEGAME/pak0.pk3
-		// (for instance a TA demo server)
-		if (lastValidGame[0]) {
-			FS_PureServerSetLoadedPaks("", "");
-			Cvar_Set( "fs_game", lastValidGame );
-			lastValidGame[0] = '\0';
-			Cvar_Set( "fs_restrict", "0" );
-			execConfig = qtrue;
-			FS_Restart( checksumFeed );
-			Com_Terminate( TERM_CLIENT_DROP, "Invalid game folder" );
-			return;
-		}
 		Com_Terminate( TERM_UNRECOVERABLE, "Couldn't load default.cfg" );
 	}
-
-	// new check before safeMode
-	if ( Q_stricmp(fs_gamedirvar->string, lastValidGame) && execConfig ) {
-		// skip the config.cfg if "safe" is on the command line
-		if ( !Com_SafeMode() ) {
-			Cbuf_AddText( "exec " WIRED_CONFIG_CFG "\n" );
-		}
-	}
-	execConfig = qfalse;
-
-	Q_strncpyz( lastValidGame, fs_gamedirvar->string, sizeof( lastValidGame ) );
 
 	/* Initial startup reaches here before WiredCore/Lua exists. Later
 	 * FS_Restart calls atomically rebuild aliases against the new searchpath
@@ -8057,41 +7761,12 @@ void FS_Reload( void )
 }
 
 
-/*
-=================
-FS_ConditionalRestart
-restart if necessary
-=================
-*/
-qboolean FS_ConditionalRestart( int checksumFeed, qboolean clientRestart )
-{
-	const char *requestedGame = fs_gamedirvar->string;
-	qboolean gamedirChanged;
-
-	/* Compare desired state with the directory the live search path actually
-	 * loaded.  A lazy modification-count snapshot misses the first fs_game
-	 * change when FS_ConditionalRestart has not previously been called: it
-	 * seeds the snapshot after the change and the mod is never mounted. */
-	if ( !requestedGame[0] || FS_IsBaseGame( requestedGame ) ) {
-		requestedGame = fs_basegame->string;
-	}
-	gamedirChanged = Q_stricmp( fs_gamedir, requestedGame ) != 0;
-
-	if ( gamedirChanged )
-	{
-		Com_GameRestart( checksumFeed, clientRestart );
-		return qtrue;
-	}
-	if ( checksumFeed != fs_checksumFeed ) {
-		/* Pure challenge rotation does not change fs_game or mounted content.
-		 * Preserve App/connection scopes and update archive checksums in place. */
-		FS_SetPureChecksumFeed( checksumFeed );
-	}
+// Preserve all active application and connection mounts during a pure update.
+void FS_ApplyPureServerState( int checksumFeed ) {
+	FS_SetPureChecksumFeed( checksumFeed );
 	if ( fs_numServerPaks && !fs_reordered ) {
 		FS_ReorderPurePaks();
 	}
-
-	return qfalse;
 }
 
 
@@ -8445,9 +8120,6 @@ void FS_VM_CloseFiles( handleOwner_t owner, int appSlot )
 
 const char *FS_GetCurrentGameDir( void )
 {
-	if ( fs_gamedirvar->string[0] != '\0' )
-		return fs_gamedirvar->string;
-
 	return fs_basegame->string; // basegame
 }
 

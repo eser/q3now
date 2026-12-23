@@ -36,14 +36,13 @@ for backend in metal vulkan; do
   [ -f "$(dirname "$ENGINE")/$module" ] || { echo "FAIL: missing renderer: $module"; exit 1; }
 
   HOME_DIR="$(wired_isolated_home "wui-inspector-$backend")"
-  MOD_NAME="wui_reload_test"
-  MOD_DIR="$HOME_DIR/$MOD_NAME"
-  mkdir -p "$MOD_DIR/screenshots"
-  CFG="$MOD_DIR/wui-inspector.cfg"
+  CONTENT_DIR="$HOME_DIR/base"
+  mkdir -p "$CONTENT_DIR/screenshots"
+  CFG="$CONTENT_DIR/wui-inspector.cfg"
   LOG="$OUT/$backend.log"
   INSPECTOR_SRC="$(dirname "$ENGINE")/wiredui-inspector.jsonl"
   INJECTED="$HOME_DIR/malformed-injected"
-  rm -f "$INSPECTOR_SRC" "$INJECTED" "$MOD_DIR/screenshots/wui_reload_${backend}.png"
+  rm -f "$INSPECTOR_SRC" "$INJECTED" "$CONTENT_DIR/screenshots/wui_reload_${backend}.png"
 
   printf '%s\n' \
     'wait 90' \
@@ -65,8 +64,8 @@ for backend in metal vulkan; do
   (
     for _ in $(seq 1 500); do
       if [ -s "$INSPECTOR_SRC" ]; then
-        mkdir -p "$MOD_DIR/scripts"
-        printf '%s\n' 'this is deliberately invalid Lua !!!' >"$MOD_DIR/scripts/wui_reload_invalid.lua"
+        mkdir -p "$CONTENT_DIR/scripts"
+        printf '%s\n' 'this is deliberately invalid Lua !!!' >"$CONTENT_DIR/scripts/wui_reload_invalid.lua"
         : >"$INJECTED"
         exit 0
       fi
@@ -81,7 +80,7 @@ for backend in metal vulkan; do
     "$ENGINE" \
     +set fs_installpath "$Q3DIR" \
     +set fs_homepath "$HOME_DIR" \
-    +set fs_game "$MOD_NAME" \
+    +set cl_startApp q3now +set s_volume 0 \
     +set cl_renderer "$backend" \
     +set net_port 0 \
     +set com_automated 1 \
@@ -99,7 +98,7 @@ for backend in metal vulkan; do
     +exec wui-inspector.cfg
   wait "$injector_pid" || { echo "FAIL: $backend manifest injector did not run"; exit 1; }
 
-  SHOT="$MOD_DIR/screenshots/wui_reload_${backend}.png"
+  SHOT="$CONTENT_DIR/screenshots/wui_reload_${backend}.png"
   [ -e "$INJECTED" ] || { echo "FAIL: $backend malformed manifest was not injected"; exit 1; }
   [ -s "$SHOT" ] || { echo "FAIL: $backend fallback screenshot missing"; exit 1; }
   [ -s "$INSPECTOR_SRC" ] || { echo "FAIL: $backend fallback inspector output missing"; exit 1; }

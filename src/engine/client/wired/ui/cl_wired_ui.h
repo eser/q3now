@@ -998,7 +998,6 @@ void     wired_refresh_main_cards( void );
 void     WiredFeeder_LoadMaps( void );
 void     WiredFeeder_LoadDemos( void );
 qboolean WiredFeeder_GetSelectedDemo( char *name, size_t nameSize );
-void     WiredFeeder_LoadMods( void );
 void     WiredFeeder_RebuildServerDisplayList( void );
 qboolean WiredFeeder_ServerStatusBegin( void );
 qboolean WiredFeeder_ServerStatusBeginConnected( void );

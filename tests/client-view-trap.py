@@ -16,16 +16,6 @@ text = src.read_text()
 if text.count(marker) != 1:
     raise SystemExit('unexpected viewport dispatcher')
 fixture = out / 'cg_main.c'
-init = 'CG_Init( arg0, arg1, arg2 );'
-if text.count(init) != 1:
-    raise SystemExit('unexpected init dispatcher')
-text = text.replace(init, init + """
-        {
-            char dir[MAX_QPATH];
-            trap_Cvar_VariableStringBuffer("fs_game", dir, sizeof(dir));
-            if (!Q_stricmp(dir, "trapmod")) __builtin_trap();
-            if (!Q_stricmp(dir, "modb")) trap_Print("private modb initialized\\n");
-        }""")
 fault = """            char fault[16];
             trap_Cvar_VariableStringBuffer("test_appFault", fault, sizeof(fault));
             if (!Q_stricmp(fault,"drop")) __builtin_trap();

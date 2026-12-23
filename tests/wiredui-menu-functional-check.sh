@@ -176,10 +176,6 @@ inventory_steps = [
     ("demos list focus", r"focused item 'demolist'"),
     ("demos list input", r"wui_menu_nav: K_DOWNARROW dispatched"),
     ("demos return", r"WiredUI: pop menu \(depth 1\)"),
-    ("mods open", r"WiredUI: push menu 'mods' \(depth 2\)"),
-    ("mods list focus", r"focused item 'modlist'"),
-    ("mods list input", r"wui_menu_nav: K_DOWNARROW dispatched"),
-    ("mods return", r"WiredUI: pop menu \(depth 1\)"),
     ("serverinfo open", r"WiredUI: push menu 'serverinfo' \(depth 2\)"),
     ("serverinfo parent action", r"focused item 'btn_back'"),
     ("serverinfo close", r"WiredUI: pop menu \(depth 1\)"),
@@ -206,7 +202,6 @@ inventory_layout_steps = [
     ("addbots", "row_skill"),
     ("removebots", "botlist"),
     ("demos", "demolist"),
-    ("mods", "modlist"),
     ("serverinfo", "btn_back"),
     ("main", "menu_host"),
 ]
@@ -258,7 +253,6 @@ inventory_messages = [
     "WiredUI: push menu 'startserver' (depth 2)", "wui_menu_nav focus: focused item 'row_skill'", '"g_skill" is:"1"', "WiredUI: push menu 'addbots' (depth 3)", "wui_menu_nav focus: focused item 'row_skill'", '"g_skill" is:"2"', "WiredUI: pop menu (depth 2)", "WiredUI: pop menu (depth 1)",
     "WiredUI: push menu 'removebots' (depth 2)", "wui_menu_nav focus: focused item 'botlist'", "wui_menu_nav: K_DOWNARROW dispatched", "WiredUI: pop menu (depth 1)",
     "WiredUI: push menu 'demos' (depth 2)", "wui_menu_nav focus: focused item 'demolist'", "wui_menu_nav: K_DOWNARROW dispatched", "WiredUI: pop menu (depth 1)",
-    "WiredUI: push menu 'mods' (depth 2)", "wui_menu_nav focus: focused item 'modlist'", "wui_menu_nav: K_DOWNARROW dispatched", "WiredUI: pop menu (depth 1)",
     "WiredUI: push menu 'serverinfo' (depth 2)", "wui_menu_nav focus: focused item 'btn_back'", "WiredUI: pop menu (depth 1)", "WiredUI: push menu 'servers' (depth 2)", "WiredUI: pop menu (depth 1)",
     "WiredUI: pop menu (depth 0)", "WiredUI: push menu 'main' (depth 1)", "wui_menu_nav focus: focused item 'menu_host'", "WiredUI: pop menu (depth 0)",
 ]
@@ -270,7 +264,7 @@ layout_items = [
     ("playersettings", "charlist"), ("servers", "filter_showfull"),
     ("specifyserver", "ip_entry"), ("startserver", "row_skill"),
     ("addbots", "row_skill"), ("removebots", "botlist"),
-    ("demos", "demolist"), ("mods", "modlist"),
+    ("demos", "demolist"),
     ("serverinfo", "btn_back"), ("main", "menu_host"),
 ]
 
@@ -291,7 +285,7 @@ game_messages = [
 game_layout_items = [("main", "menu_host"), ("startserver", "maplist"), ("startserver", "btn_start")]
 
 if mode == "missing-menu":
-    inventory_messages.remove("WiredUI: push menu 'mods' (depth 2)")
+    inventory_messages.remove("WiredUI: push menu 'demos' (depth 2)")
 elif mode == "unchanged-binding":
     inventory_messages[inventory_messages.index('"DOWNARROW" = "+forward"')] = '"DOWNARROW" is not bound'
 elif mode == "missing-map-down":
@@ -319,7 +313,7 @@ elif mode == "fatal":
 elif mode == "error":
     pass
 elif mode == "missing-layout":
-    layout_items.remove(("mods", "modlist"))
+    layout_items.remove(("demos", "demolist"))
 elif mode == "missing-reopen":
     del inventory_messages[-3:]
 
@@ -597,15 +591,6 @@ wait 20
 wui_push demos
 wait 25
 wui_menu_nav focus demolist
-set r_layoutDump 1
-wait 2
-set r_layoutDump 0
-wui_menu_nav down
-wui_menu_nav back
-wait 20
-wui_push mods
-wait 25
-wui_menu_nav focus modlist
 set r_layoutDump 1
 wait 2
 set r_layoutDump 0

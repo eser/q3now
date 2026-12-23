@@ -182,40 +182,6 @@ wait 10
 quit
 CFG
     ;;
-mods|primary-mod)
-    timeout=240
-    python3 - "$home" "$pack/views/trap.wasm" "$scenario" <<'PYMOD'
-from pathlib import Path
-import sys, zipfile
-home = Path(sys.argv[1])
-module = (home / "base/vm/gamecl.aot").read_bytes()
-for name in ("moda", "modb", "broken", "trapmod"):
-    root = home / name
-    root.mkdir()
-    with zipfile.ZipFile(root / "probe.pk3", "w") as pak:
-        if name in ("modb", "trapmod"):
-            pak.write(sys.argv[2], "vm/gamecl.wasm")
-        else:
-            pak.writestr("vm/gamecl.aot", b"invalid module" if name == "broken" else module)
-        pak.writestr("probe/local.dat", name[-1])
-with (home / "base/appcheck.cfg").open("w") as cfg:
-    print("set attract_enabled 0\nset sv_maxclients 8\nmap arena1\nwaitForMap\nwait 20\nspawn_view_client\nwait 70\ngame_restart broken", file=cfg)
-    if sys.argv[3] == "primary-mod":
-        print("test_instance 11", file=cfg)
-        for name, expected in (("moda","moda"), ("trapmod","moda unchanged"), ("broken","moda unchanged"), ("modb","modb")):
-            print(f"app_game 0 {name}\nwait 8\ntest_instance 11 {expected}", file=cfg)
-        print("wait 10\nquit", file=cfg)
-        sys.exit()
-    print("test_instance 6", file=cfg)
-    for i in range(100):
-        name = "moda" if i % 2 == 0 else "modb"
-        print(f"app_game 1 {name}\nwait 3\ntest_instance 6 {name}", file=cfg)
-        if i == 0:
-            print("app_game 1 trapmod\nwait 3\ntest_instance 6 moda unchanged", file=cfg)
-            print("app_game 1 broken\nwait 3\ntest_instance 6 moda unchanged", file=cfg)
-    print("wait 10\nquit", file=cfg)
-PYMOD
-    ;;
 instances)
     python3 - "$home" <<'PYFIXTURE'
 from pathlib import Path
@@ -468,31 +434,6 @@ elif [[ $scenario == character ]]; then
 elif [[ $scenario == grid ]]; then
     if grep -E 'stage=inline-bsp|rejected material-runtime-catalog' "$root/stdout"; then exit 1; fi
     [[ $(grep -c "grid verified" "$root/stdout") == 4 ]]
-elif [[ $scenario == primary-mod ]]; then
-    grep -E 'app_game 0|MOD verified' "$root/stdout"
-    [[ $(grep -c "MOD verified" "$root/stdout") == 5 ]]
-    [[ $(grep -Ec 'app_game 0 (trapmod|broken) rejected' "$root/stdout") == 2 ]]
-    [[ $(grep -Ec 'app_game 0 mod[ab] published' "$root/stdout") == 2 ]]
-    for evidence in "probe viewport entered" "private modb initialized" "WASM: gamecl trap"; do
-        grep -q "$evidence" "$root/stdout"
-    done
-elif [[ $scenario == mods ]]; then
-    python3 - "$root/stdout" <<'PYMOD'
-from pathlib import Path
-import re, sys
-log = Path(sys.argv[1]).read_text(errors="replace")
-rows = re.findall(r"MOD verified (\w+) rss=(\d+) arena=(\d+)", log)
-if log.count("probe viewport entered") != 50:
-    sys.exit("replacement viewport did not render")
-if "game_restart: close peers" not in log or log.count("private modb initialized") != 50 or log.count("app_game 1 trapmod rejected") != 1 or "WASM: gamecl trap" not in log:
-    sys.exit("scoped interpreter or init rollback failed")
-if len(rows) != 103 or log.count("app_game 1 broken rejected") != 1 or len(re.findall("app_game 1 mod[ab] published", log)) != 100:
-    sys.exit(f"mod switch failure, verified {len(rows)} checkpoints")
-rss = [int(row[1]) for row in rows[10:]]
-if max(rss) - min(rss) > 64 * 1024 * 1024 or len(set(row[2] for row in rows)) != 1:
-    sys.exit("mod memory bound exceeded")
-print("100 switches and rollback passed, RSS range", max(rss)-min(rss), "app bytes", rows[-1][2])
-PYMOD
 elif [[ $scenario == instances ]]; then
     python3 - "$root/stdout" <<'PY'
 import re, sys

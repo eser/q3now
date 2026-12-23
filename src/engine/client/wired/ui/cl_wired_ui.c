@@ -170,7 +170,6 @@ static const wiredUiStateDefault_t wui_uiStateDefaults[] = {
 	{ "ui_favMapAction", "Favorite" },
 	{ "ui_favoriteMaps", "" },
 	{ "ui_selectedDemo", "" },
-	{ "ui_selectedMod", "" },
 	{ "ui_errorTitle", "Error" },
 	{ "ui_errorRetry", "0" },
 	{ "ui_selectedPlayerNum", "0" },
@@ -5962,29 +5961,6 @@ static void WiredScript_UpdateMapPreview( wiredMenuDef_t *menu, wiredItemDef_t *
 	}
 }
 
-static void WiredScript_RunMod( wiredMenuDef_t *menu, wiredItemDef_t *item, int numArgs, const char **args ) {
-	char modName[MAX_QPATH];
-
-	WiredUI_StateGetString( "ui_selectedMod", modName, sizeof( modName ) );
-	if ( !modName[0] ) {
-		COM_WARN( LOG_CH(ch_ui), "WiredUI: no mod selected\n" );
-		return;
-	}
-
-	WiredUI_CloseAllMenus();
-
-	// BASEGAME means return to base game — clear fs_game
-	if ( Q_stricmp( modName, BASEGAME ) == 0 ) {
-		Cvar_Set( "fs_game", "" );
-	} else {
-		Cvar_Set( "fs_game", modName );
-	}
-	/* Defer the full game-directory lifecycle until this UI action returns.
-	 * fs_game has already passed its CV_FSPATH validator, so the restart command
-	 * needs no externally sourced argument and opens no command-string surface. */
-	Cbuf_ExecuteText( EXEC_APPEND, "game_restart\n" );
-}
-
 static void WiredScript_RefreshServers( wiredMenuDef_t *menu, wiredItemDef_t *item, int numArgs, const char **args ) {
 	int source = WiredUI_StateGetInt( "ui_netSource" );
 	char command[128];
@@ -6256,15 +6232,12 @@ static const wiredUiScriptEntry_t wiredUiScripts[] = {
 	{ "connectspecified", WiredScript_ConnectSpecified },
 	{ "RunDemo",          WiredScript_RunDemo },
 	{ "rundemo",          WiredScript_RunDemo },
-	{ "RunMod",           WiredScript_RunMod },
-	{ "runmod",           WiredScript_RunMod },
 	{ "MainCards",        wired_main_cards },
 	{ "HostDaily",        wired_host_daily },
 	{ "HostPreview",      wired_preview_action },
 	{ "Campaign",         wired_campaign_menu },
 	{ "LeaveGame",        wired_leave_game },
 	{ "LoadDemos",        WiredScript_LoadDemos },
-	{ "LoadMods",         NULL },
 	{ "LoadMovies",       NULL },
 	{ "RefreshServers",   WiredScript_RefreshServers },
 	{ "RefreshFilter",    WiredScript_RefreshFilter },
@@ -6423,7 +6396,6 @@ static const wiredScriptCommand_t wiredScriptCommands[] = {
 	{ "cancelserverpassword", WiredScript_CancelServerPassword },
 	{ "connectspecified", WiredScript_ConnectSpecified },
 	{ "rundemo",          WiredScript_RunDemo },
-	{ "runmod",           WiredScript_RunMod },
 	{ "refreshservers",   WiredScript_RefreshServers },
 	{ "serverstatusopen", WiredScript_ServerStatusOpen },
 	{ "serverstatusopenconnected", WiredScript_ServerStatusOpenConnected },
