@@ -29,7 +29,7 @@ require_exact_count() {
 
 run_case() {
   local uname_s=$1 uname_m=$2 bundle_target=$3 artifact=$4 summary_label=$5
-  local output recursive_row pack_recursive_row artifact_row summary_row description_rows rsync_rows
+  local output recursive_row pack_recursive_row artifact_row summary_row rsync_rows
 
   output=$(
     "$MAKE_BIN" --no-print-directory --always-make -n -C "$ROOT" -f "$MAKEFILE_PATH" release \
@@ -47,11 +47,8 @@ run_case() {
   [[ $(grep -Fc "$pack_recursive_row" <<<"$output" || true) -ge 1 ]] \
     || fail "$uname_s recursive pack did not receive the exact frozen tuple"
 
-  description_rows=$(grep -F 'description.txt' <<<"$output" || true)
-  [[ -n $description_rows ]] || fail "$uname_s emitted no pack description recipe"
-  if grep -Fv "echo \"q3now-preview $PROBE_SOURCE ($PROBE_DATE)\" > build/pak-staging/shared/description.txt" \
-      <<<"$description_rows" >/dev/null; then
-    fail "$uname_s pack description recomputed or changed source provenance"
+  if grep -Fq 'description.txt' <<<"$output"; then
+    fail "$uname_s pack still generates a legacy description"
   fi
 
   artifact_row="test -f \"$artifact\" || { echo \"ERROR: expected release artifact missing: $artifact\"; exit 1; }"
@@ -104,7 +101,7 @@ if [[ $SELF_TEST == 1 ]]; then
 
   expect_reject missing-source-forward 's/ SOURCE_VERSION="$(SOURCE_VERSION)"//g'
   expect_reject missing-pack-source-forward '/$(MAKE) $(PAK_MANIFESTS)/s/ SOURCE_VERSION="$(SOURCE_VERSION)"//'
-  expect_reject stale-pack-stamp 's/echo "$(APP_NAME) $(SOURCE_VERSION) ($(BUILD_DATE_ISO))"/echo "$(APP_NAME) stale-source (stale-date)"/'
+  expect_reject legacy-description 's@/app.json$@/description.txt@'
   expect_reject missing-artifact-postcondition '/expected release artifact missing/d'
   expect_reject missing-macos-base-filter "/--filter='H \/Contents\/MacOS\/base\/'/d"
 

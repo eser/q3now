@@ -22,7 +22,7 @@ def source_files(directory):
     return files
 
 
-def check_content(archive, *directories, descriptor=None, stamped=False):
+def check_content(archive, *directories, descriptor=None):
     expected = {}
     for directory in directories:
         files = source_files(Path(directory))
@@ -35,10 +35,7 @@ def check_content(archive, *directories, descriptor=None, stamped=False):
     with tempfile.TemporaryDirectory() as output:
         subprocess.run([tool, 'x', archive, output], stdout=subprocess.DEVNULL, check=True)
         actual = source_files(Path(output))
-        if stamped:
-            # The package recipe generates this from the release metadata.
-            assert 'description.txt' not in expected, 'description.txt must be generated'
-            assert actual.pop('description.txt').read_text().strip(), archive
+        assert 'description.txt' not in actual, archive
         assert actual.keys() == expected.keys(), (archive, actual.keys() ^ expected.keys())
         for key, path in expected.items():
             assert actual[key].read_bytes() == path.read_bytes(), (archive, key)
@@ -46,7 +43,7 @@ def check_content(archive, *directories, descriptor=None, stamped=False):
 
 check_content(root.parent / 'system/pax01.sw3z', 'resources', 'src/engine/system')
 check_content(root / 'q3now/pax21.sw3z', 'resources', 'apps/q3now/content',
-              descriptor='apps/q3now/app.json', stamped=True)
+              descriptor='apps/q3now/app.json')
 check_content(root / 'canvasprobe/pax01.sw3z', 'apps/canvasprobe/content',
               descriptor='apps/canvasprobe/app.json')
 
