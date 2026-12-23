@@ -362,6 +362,8 @@ void Script_FireEvent( gentity_t *ent, const char *eventName, const char *param 
 		/* param match: empty block-param always matches; else string-equal */
 		if ( blk->param[0] && ( !param || Q_stricmp( blk->param, param ) != 0 ) ) continue;
 
+		// A new script block supersedes any suspended marker order.
+		if ( bs->reaction.mode ) bs->reaction.replaced = 1;
 		sc->activeBlock      = i;
 		bs->scriptCursor     = 0;
 		bs->scriptChangeTime = level.time;

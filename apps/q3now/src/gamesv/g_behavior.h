@@ -83,6 +83,14 @@ typedef struct {
 	byte fear, anger, stress, morale;
 } wired_emotions_t;
 
+enum { WI_COMPOSED, WI_PANIC, WI_RAGE };
+typedef struct {
+	int deadline, target;
+	byte mode, latched, resume, replaced;
+	vec3_t goal, route;
+	float speed;
+} wired_reaction_t;
+
 typedef struct behaviorState_s {
 	int      state;          /* current behaviorStateKey_t (a key, not a fn ptr) */
 	int      enemy;          /* current target entity number, or ENTITYNUM_NONE  */
@@ -125,8 +133,10 @@ typedef struct behaviorState_s {
 	// BHAV records end here. Keep the legacy prefix intact.
 	wired_personality_t personality;
 	wired_emotions_t emotions;
+	wired_reaction_t reaction;
 } behaviorState_t;
 
+#define WIRED_EMOTION_BEHAVIOR_BYTES offsetof( behaviorState_t, reaction )
 #define WIRED_PERSONALITY_BEHAVIOR_BYTES offsetof( behaviorState_t, emotions )
 #define WIRED_LEGACY_BEHAVIOR_BYTES offsetof( behaviorState_t, personality )
 

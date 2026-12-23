@@ -46,6 +46,7 @@ static byte sg_worldPayload[SG_WORLD_PAYLOAD_BYTES];
 #define SG_SEC_BEHAVIOR  0x42484156u  // 'BHAV'
 #define SG_SEC_BEHAVIOR_V2 0x42485632u // 'BHV2' adds personality
 #define SG_SEC_BEHAVIOR_V3 0x42485633u // 'BHV3' adds emotions
+#define SG_SEC_BEHAVIOR_V4 0x42485634u // 'BHV4' adds interrupted orders
 #define SG_SEC_END       0x454E4420u  // 'END '
 
 static size_t wired_behavior_bytes( sgStream_t *s ) {
@@ -55,10 +56,11 @@ static size_t wired_behavior_bytes( sgStream_t *s ) {
 #if FEAT_MONSTER_AI
 	if ( tag == SG_SEC_BEHAVIOR ) return WIRED_LEGACY_BEHAVIOR_BYTES;
 	if ( tag == SG_SEC_BEHAVIOR_V2 ) return WIRED_PERSONALITY_BEHAVIOR_BYTES;
-	return tag == SG_SEC_BEHAVIOR_V3 ? Behavior_SlotSize() : 0;
+	if ( tag == SG_SEC_BEHAVIOR_V3 ) return WIRED_EMOTION_BEHAVIOR_BYTES;
+	return tag == SG_SEC_BEHAVIOR_V4 ? Behavior_SlotSize() : 0;
 #else
 	// Only an empty list is accepted without monster AI.
-	return tag == SG_SEC_BEHAVIOR || tag == SG_SEC_BEHAVIOR_V2 || tag == SG_SEC_BEHAVIOR_V3;
+	return tag == SG_SEC_BEHAVIOR || tag == SG_SEC_BEHAVIOR_V2 || tag == SG_SEC_BEHAVIOR_V3 || tag == SG_SEC_BEHAVIOR_V4;
 #endif
 }
 
@@ -139,7 +141,7 @@ static size_t SG_WriteWorld( byte *payload, size_t cap, qboolean campaign ) {
 	// behaviorState is pure data (serialized verbatim); the slot<->entity link is
 	// rebuilt on load by re-acquiring. navState is NOT saved (rebuilt from navGoal
 	// in Phase-6). List ends at -1.
-	SG_PutTag( &s, SG_SEC_BEHAVIOR_V3 );
+	SG_PutTag( &s, SG_SEC_BEHAVIOR_V4 );
 #if FEAT_MONSTER_AI
 	{
 		byte   slot[sizeof( behaviorState_t )];
@@ -259,6 +261,15 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 			if ( ++count > MAX_MONSTERS ) return 0;
 			SG_StreamReadRaw( &s, &slot, slotSz );
 			if ( !s.overflow && slotSz == sizeof(slot) ) {
+				const wired_reaction_t *r = &slot.reaction;
+				if ( r->mode > WI_RAGE || r->latched > 1 || r->resume > 1 || r->replaced > 1 ||
+				     r->target < 0 || r->target >= MAX_CLIENTS || !isfinite(r->speed) ||
+				     (r->mode && (r->latched || r->deadline < 0 ||
+				      (long long)r->deadline > (long long)scratchLevel.time + 4000)) ) return 0;
+				for ( int j = 0; j < 3; ++j )
+					if ( !isfinite(r->goal[j]) || !isfinite(r->route[j]) ) return 0;
+			}
+			if ( !s.overflow && slotSz >= WIRED_EMOTION_BEHAVIOR_BYTES ) {
 				const wired_emotions_t *e = &slot.emotions;
 				if ( e->fear > 100 || e->anger > 100 || e->stress > 100 || e->morale > 100 ||
 				     e->lastUpdate < 0 || (long long)e->lastUpdate > (long long)scratchLevel.time + WIRED_CALM_DELAY_MS ) return 0;

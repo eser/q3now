@@ -234,7 +234,8 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 {
 	behaviorState_t *bs;
 
-	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_PERSONALITY_BEHAVIOR_BYTES &&
+	if ( !ent || (slotBytes != sizeof( behaviorState_t ) && slotBytes != WIRED_EMOTION_BEHAVIOR_BYTES &&
+	               slotBytes != WIRED_PERSONALITY_BEHAVIOR_BYTES &&
 	               slotBytes != WIRED_LEGACY_BEHAVIOR_BYTES) ) {
 		return 0;
 	}
@@ -263,10 +264,13 @@ int Behavior_LoadSlot( gentity_t *ent, const void *in, size_t slotBytes )
 	// retain the original individual even if the manifest has changed.
 	if ( slotBytes >= WIRED_PERSONALITY_BEHAVIOR_BYTES )
 		memcpy( &bs->personality, (const byte *)in + WIRED_LEGACY_BEHAVIOR_BYTES, sizeof(bs->personality) );
-	if ( slotBytes == sizeof(*bs) )
+	if ( slotBytes >= WIRED_EMOTION_BEHAVIOR_BYTES )
 		memcpy( &bs->emotions, (const byte *)in + WIRED_PERSONALITY_BEHAVIOR_BYTES, sizeof(bs->emotions) );
 	else
 		bs->emotions = (wired_emotions_t){ .morale = 50 };
+	bs->reaction = (wired_reaction_t){0};
+	if ( slotBytes == sizeof(*bs) )
+		memcpy( &bs->reaction, (const byte *)in + WIRED_EMOTION_BEHAVIOR_BYTES, sizeof(bs->reaction) );
 	Q1_RestoreAttack( ent );
 #if FEAT_RECAST_NAVMESH
 	// Revalidate transient positions against the restored world before use.
@@ -450,11 +454,19 @@ static void Behavior_Q1Wake( gentity_t *ent, gentity_t *player )
 
 static void Behavior_Transition( gentity_t *ent, behaviorState_t *bs, int newState, const char *why );
 
+// Script_SpawnDriven creates a generic actor even for a Q1 character.
+// A live marker order can be suspended. All other script verbs own the actor.
+static qboolean wired_marker_order( const gentity_t *ent ) {
+	const behaviorState_t *bs = ent->behaviorState;
+	return bs && bs->scripted && bs->state == BSTATE_HUNT && ent->navFollower;
+}
+
 static qboolean wired_can_investigate( gentity_t *ent, gentity_t *player )
 {
-	return ent->inuse && ent->health > 0 && ( ent->flags & FL_Q1MONSTER ) &&
-	       !( ent->flags & FL_Q1_FIXED ) && ent->aiThink && ent->behaviorState &&
-	       !ent->behaviorState->scripted && Behavior_Q1Player( ent, player );
+	const behaviorState_t *bs = ent->behaviorState;
+	return ent->inuse && ent->health > 0 && !(ent->flags & FL_Q1_FIXED) && ent->aiThink && bs &&
+	       ((!bs->scripted && (ent->flags & FL_Q1MONSTER)) || bs->reaction.mode || wired_marker_order( ent )) &&
+	       Behavior_Q1Player( ent, player );
 }
 
 // Listen at emission time. Unlike client bots, map actors have no client
@@ -475,6 +487,7 @@ void wired_hear_event( wce_event_type_t type, int clientNum, const vec3_t origin
 		qboolean confirmed = ( source == WI_OBS_SIGHT || source == WI_OBS_DAMAGE ) &&
 		                     wired_confidence( &bs->observation, bs->enemy, level.time );
 		qboolean fire = type == WCE_PLAYER_ATTACK_PRIMARY || type == WCE_PLAYER_ATTACK_SECONDARY;
+		if ( bs->scripted && !fire ) continue;
 		qboolean pressure = fire && (wired_shooter != player || !wired_hit[i]);
 		if ( confirmed && !pressure ) continue;
 		float distance = Distance( origin, ent->r.currentOrigin );
@@ -483,7 +496,9 @@ void wired_hear_event( wce_event_type_t type, int clientNum, const vec3_t origin
 		trap_Trace( &tr, origin, NULL, NULL, ent->r.currentOrigin, clientNum, MASK_OPAQUE );
 		if ( !wired_sound_level( volume, range, distance, tr.fraction < 1 ) ) continue;
 		if ( pressure ) wired_feel( ent, WI_PRESSURE );
-		if ( confirmed ) continue;
+		if ( confirmed || bs->reaction.mode ) continue;
+		if ( bs->scripted && bs->enemy != ENTITYNUM_NONE && bs->enemy != clientNum &&
+		     Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ) continue;
 		// A loyal listener follows a fresh ally alert over a competing sound.
 		if ( source == WI_OBS_ALERT && wired_confidence( &bs->observation, bs->enemy, level.time ) &&
 		     wired_trait( bs, WI_LOYALTY ) > wired_trait( bs, WI_CURIOSITY ) ) continue;
@@ -501,6 +516,7 @@ void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t d
 		if ( wired_shooter && attacker == wired_shooter ) wired_hit[slot] = 1;
 	}
 	if ( !wired_can_investigate( ent, attacker ) ) return;
+	if ( ent->behaviorState->reaction.mode ) return;
 #if FEAT_RECAST_NAVMESH
 	if ( wired_ambushing( ent->behaviorState->state ) )
 		wired_drop_ambush( ent, BSTATE_HUNT, "hit" );
@@ -524,6 +540,13 @@ void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t d
 			trap_Trace( &tr, ent->r.currentOrigin, NULL, NULL, point, ent->s.number, MASK_PLAYERSOLID );
 			VectorCopy( tr.endpos, point );
 		}
+	}
+	if ( bs->scripted ) {
+		if ( bs->enemy == ENTITYNUM_NONE || bs->enemy == attacker->s.number ) {
+			bs->enemy = attacker->s.number;
+			wired_observe( &bs->observation, bs->enemy, WI_OBS_DAMAGE, point, level.time );
+		}
+		return;
 	}
 	Behavior_Q1Wake( ent, attacker );
 	wired_observe( &bs->observation, bs->enemy, WI_OBS_DAMAGE, point, level.time );
@@ -691,7 +714,7 @@ static void Behavior_EndMove( void *actor, wired_action_result_t result )
 	(void)result;
 	if ( ent->navFollower ) {
 		ent->navFollower  = qfalse;
-		if ( ent->flags & FL_Q1MONSTER ) {
+		if ( (ent->flags & FL_Q1MONSTER) || (ent->behaviorState && ent->behaviorState->reaction.mode) ) {
 			VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
 			ent->s.time2 = 0;
 		}
@@ -705,7 +728,7 @@ static qboolean Behavior_CanMove( void *actor, byte kind )
 {
 	gentity_t *ent = actor;
 	return kind == WIRED_ACTION_MOVE && !(ent->flags & FL_Q1_FIXED) &&
-	       ent->health > 0 && !ent->behaviorState->scripted;
+	       ent->health > 0 && (!ent->behaviorState->scripted || ent->behaviorState->reaction.mode);
 }
 
 static wired_action_result_t Behavior_AdvanceMove( void *actor )
@@ -823,6 +846,7 @@ static void wired_record_sight( gentity_t *ent, gentity_t *enemy ) {
 #include "g_q1_attack.inc"
 #include "g_retreat.inc"
 #include "g_ambush.inc"
+#include "g_reaction.inc"
 
 /*
 =================
@@ -1101,7 +1125,7 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	 * the pure-C FSM below. Same throttled tick as the C FSM (this whole function
 	 * fires once per BEHAVIOR_THINK_MS), so a Lua monster makes ~6.7 VM-calls/sec.
 	 * A declined/unknown key returns qfalse and falls through to the C FSM. */
-	if ( bs->luaDecide && Behavior_LuaDecide( ent, bs, enemy, canSee, canHear, dist ) ) {
+	if ( !bs->reaction.mode && bs->luaDecide && Behavior_LuaDecide( ent, bs, enemy, canSee, canHear, dist ) ) {
 		return;
 	}
 
@@ -1118,14 +1142,14 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs )
 	}
 
 #if FEAT_RECAST_NAVMESH
-	if ( wired_needs_retreat( ent ) ) {
+	if ( !bs->reaction.mode && wired_needs_retreat( ent ) ) {
 		wired_run_retreat( ent, BSTATE_TAKECOVER );
 		return;
 	}
-	if ( !canSee && wired_begin_ambush( ent ) ) return;
+	if ( !bs->reaction.mode && !canSee && wired_begin_ambush( ent ) ) return;
 #endif
 	// Pursue the last observation. A hidden target cannot steer the route.
-	if ( ( ent->flags & FL_Q1MONSTER ) && ent->navMovement == NAVMOVE_GROUND ) {
+	if ( ((ent->flags & FL_Q1MONSTER) || bs->reaction.mode) && ent->navMovement == NAVMOVE_GROUND ) {
 		Behavior_Transition( ent, bs, canSee ? BSTATE_BATTLE : BSTATE_HUNT,
 		                     canSee ? "enemy visible" : "pursuing enemy" );
 		if ( canSee && dist <= BEHAVIOR_BATTLE_RANGE ) {
@@ -1425,6 +1449,11 @@ void G_RunBehavior( gentity_t *ent )
 	}
 
 	wired_settle( bs );
+	const qboolean mobile = !(ent->flags & FL_Q1_FIXED) && ent->navMovement == NAVMOVE_GROUND;
+	const qboolean mapWalker = mobile && (ent->flags & FL_Q1MONSTER);
+	if ( bs->reaction.mode || bs->reaction.latched ||
+	     (ent->health > 0 && (mapWalker || (mobile && wired_marker_order( ent )))) )
+		wired_update_reaction( ent );
 	qboolean decided = qfalse;
 #if FEAT_RECAST_NAVMESH
 	if ( wired_ambushing( bs->state ) ) wired_check_ambush_order( ent );
@@ -1440,9 +1469,7 @@ void G_RunBehavior( gentity_t *ent )
 		if ( bs->enemy == ENTITYNUM_NONE )
 			bs->nextThink = level.time + ((ent->flags & FL_Q1MONSTER) ? Q1_AI_TICK_MS : Behavior_ThinkInterval( bs ));
 	}
-	const qboolean ground = ( ent->flags & FL_Q1MONSTER ) && !( ent->flags & FL_Q1_FIXED ) &&
-	                         ent->navMovement == NAVMOVE_GROUND;
-	const qboolean walker = ground && !bs->scripted;
+	const qboolean walker = (mapWalker && !bs->scripted) || bs->reaction.mode;
 	if ( bs->action.kind == WIRED_ACTION_MOVE ) {
 		if ( !Behavior_CanMove( ent, WIRED_ACTION_MOVE ) )
 			Behavior_StopNav( ent );
@@ -1457,7 +1484,8 @@ void G_RunBehavior( gentity_t *ent )
 	}
 	// Flight owns movement through landing, even after script takeover or
 	// loss of the target. Cancel damage immediately, defer the next move.
-	if ( ground && ent->s.pos.trType == TR_GRAVITY ) {
+	if ( mobile && ent->s.pos.trType == TR_GRAVITY &&
+	     (mapWalker || bs->reaction.mode || bs->reaction.latched) ) {
 		Q1_FlyLeap( ent );
 		if ( !bs->action.kind ) {
 			G_RunThink( ent );
@@ -1469,10 +1497,10 @@ void G_RunBehavior( gentity_t *ent )
 	/* ── DECIDE (throttled) ─────────────────────────────────────────────── */
 	/* Scripted monsters run their dispatcher every frame. Autonomous Q1
 	 * monsters validate their target every frame and decide at 10 Hz. */
-	if ( bs->scripted ) {
+	if ( bs->scripted && !bs->reaction.mode ) {
 		G_RunScriptDispatcher( ent );
 	} else {
-		const qboolean q1 = ( ent->flags & FL_Q1MONSTER ) != 0;
+		const qboolean q1 = (ent->flags & FL_Q1MONSTER) || bs->reaction.mode;
 		// Allegiance and spectator status can change between decision ticks.
 		if ( q1 && bs->enemy != ENTITYNUM_NONE &&
 		     !Behavior_Q1Player( ent, Behavior_EnemyEnt( bs ) ) ) {
@@ -1496,14 +1524,19 @@ void G_RunBehavior( gentity_t *ent )
 			qboolean allowAttack = walker;
 #if FEAT_RECAST_NAVMESH
 			if ( wired_ambushing( bs->state ) ) allowAttack = qfalse;
-			if ( walker && (!bs->action.kind || bs->action.kind == WIRED_ACTION_MOVE) &&
+			if ( walker && !bs->reaction.mode && (!bs->action.kind || bs->action.kind == WIRED_ACTION_MOVE) &&
 			     wired_needs_retreat( ent ) ) allowAttack = qfalse;
 #endif
-			if ( allowAttack && Q1_AttackFrame( ent, Behavior_EnemyEnt( bs ) ) ) {
+			if ( bs->reaction.mode == WI_PANIC ) {
+				wired_panic_move( ent );
+			} else if ( allowAttack && Q1_AttackFrame( ent, Behavior_EnemyEnt( bs ) ) ) {
 				G_RunThink( ent );
 				return;
+			} else {
+				Behavior_Decide( ent, bs );
 			}
-			Behavior_Decide( ent, bs );
+			if ( bs->reaction.mode && ent->navFollower )
+				VectorCopy( ent->navGoal, bs->reaction.route );
 			decided = qtrue;
 		} else if ( walker && bs->action.kind && bs->action.kind != WIRED_ACTION_MOVE ) {
 			G_RunThink( ent );
@@ -1533,13 +1566,13 @@ void G_RunBehavior( gentity_t *ent )
 		return;   /* G_RunNavFollower already ran the think */
 	}
 
-	if ( bs->state == BSTATE_BATTLE && enemy && (bs->scripted || Behavior_CanSeeEnemy( ent, enemy )) ) {
+	if ( bs->state == BSTATE_BATTLE && enemy && ((bs->scripted && !bs->reaction.mode) || Behavior_CanSeeEnemy( ent, enemy )) ) {
 		/* face the enemy, then attack on the timer. A ranged monster lobs a projectile
 		 * from any distance (it does not need to close); a melee monster only swings once
 		 * it is in reach. The ranged branch is additive — a melee monster (attackMode 0)
 		 * takes the exact unchanged range-gated melee path. */
 		Behavior_FaceEnemy( ent, enemy );
-		if ( ( ent->flags & FL_Q1MONSTER ) && !bs->scripted ) {
+		if ( ( (ent->flags & FL_Q1MONSTER) && !bs->scripted ) || bs->reaction.mode ) {
 			// Authored attacks already dispatched their event above. Legacy
 			// actions must also roll only once per AI tick, never per server frame.
 			if ( decided && !Q1_Combat( ent )->authored &&

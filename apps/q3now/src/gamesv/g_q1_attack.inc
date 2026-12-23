@@ -134,7 +134,7 @@ static int Q1_CheckAttack( gentity_t *ent, gentity_t *enemy ) {
 	if ( !combat->authored ) {
 		if ( ent->attackMode == ATTACK_MELEE ) return melee ? Q1_NATIVE_MELEE : Q1_NO_ATTACK;
 		float chance = melee ? 0.9f : nearTarget ? 0.4f : 0.1f;
-		if ( Q1_Roll() >= chance ) return Q1_NO_ATTACK;
+		if ( bs->reaction.mode != WI_RAGE && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
 		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + (int)(2000 * Q1_Roll());
 		return Q1_NATIVE_MISSILE;
 	}
@@ -151,7 +151,7 @@ static int Q1_CheckAttack( gentity_t *ent, gentity_t *enemy ) {
 	}
 	if ( combat->attacks[Q1_SHOTGUN - 1].count ) {
 		float chance = melee ? 0.9f : nearTarget ? 0.4f : 0.05f;
-		if ( Q1_Roll() < chance ) {
+		if ( bs->reaction.mode == WI_RAGE || Q1_Roll() < chance ) {
 			bs->bbInt[BB_Q1_ATTACK_READY] = level.time + 1000 + (int)(1000 * Q1_Roll());
 			return Q1_SHOTGUN;
 		}
@@ -333,6 +333,7 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	}
 	switch ( a->event[frame] ) {
 	case Q1_FIRE:
+		if ( bs->reaction.mode == WI_RAGE && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
 		if ( combat->sound ) G_Sound( ent, CHAN_WEAPON, combat->sound );
 		ent->s.constantLight = 255 | (180 << 8) | (80 << 16) | (32 << 24);
