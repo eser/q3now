@@ -119,3 +119,31 @@ The campaign probe checks both variants, the gib boundary, the real ammo
 pickup and a save on Soldier's second death frame. Loading must fire the
 drop exactly once. Run `python3 tests/monster-poses.py` for Metal and Vulkan
 attack timing. Inspect movement in a live E1M1 client separately.
+
+## Platforms and buttons (TASK-41.6)
+
+The shared binary mover carries a map monster before its first navigation
+goal. During a walking step it translates both the linked hull and the
+trajectory base. A failed push restores their separate positions, the
+ground entity and any client origin and yaw change before dispatching the
+blocked callback. Fixed monsters keep their authored anchors.
+
+- Only a living player in the lift shaft starts a ride from the bottom or
+  delays departure at the top. The low trigger covers just the lowest
+  eight units. A targeted lift waits at the top for its first use.
+  A blocked lift deals one point of damage and reverses (plats.qc 36–144).
+- A monster can ride a floor button without pressing it by touch. A
+  shootable button accepts monster damage. The button resets its texture
+  and can activate again as soon as it starts returning. An obstruction
+  pauses its return without crush damage (buttons.qc 33–90).
+- A normal returning door damages its blocker and reverses. A train
+  applies its configured damage at most once per half second. Neither
+  handler deletes a monster (doors.qc 55 and plats.qc 238–244).
+
+Run `python3 tests/q1-campaign-doors.py` with the local campaign data.
+The E1M1 probe reloads a save before riding lift `*7` at x = −544 and
+y = 2645.4. In `build/q1-movers.log`, modes 0, 1 and 2 cover the player,
+an idle Soldier and a Soldier taking a step. Each must complete 152 units up
+and 152 units down without drift, obstruction or damage. The
+probe then adds a ceiling to force a reversal and reuses the inline brush
+for controlled button, targeted lift, door and train cases.

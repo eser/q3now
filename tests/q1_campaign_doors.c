@@ -31,6 +31,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 
 #include "q1_trigger_chains.inc"
 #include "q1_monster_spawn.inc"
+#include "q1_movers.inc"
 #include "q1_monster_idle.inc"
 #include "q1_monster_motion.inc"
 #include "q1_monster_attack.inc"
@@ -78,6 +79,7 @@ qboolean ConsoleCommand(void) {
 	trap_Argv(0, cmd, sizeof(cmd));
 	if (!strcmp(cmd, "monsterprobe")) {
 		trap_Argv(1, cmd, sizeof(cmd));
+		if (!strcmp(cmd, "movers")) { wired_test_movers(); return qtrue; }
 		if (!strcmp(cmd, "dying")) { wired_test_death_save(); return qtrue; }
 		if (!strcmp(cmd, "fallen")) { wired_test_death_resume(); return qtrue; }
 		if (!strcmp(cmd, "patrol")) { wired_test_patrol(); return qtrue; }

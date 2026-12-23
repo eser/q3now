@@ -137,6 +137,14 @@ def main():
                         assert "PASS monster lifecycle and ambush" in log, log[-1600:]
                     print(f"PASS {name} skill {skill} campaign {campaign} monsters {expected}")
                 cheat = args + ["+set", "sv_cheats", "1"]
+                probe = cheat + ["+map", name, "+wait", "20", "+savegame", "lift", "+loadgame", "lift",
+                                 "+monsterprobe", "movers", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                (BUILD / "q1-movers.log").write_text(result.stdout)
+                for label in ("loadgame: save/lift.svg RESUMED", "PASS Q1 mover interactions"):
+                    assert label in result.stdout, result.stdout[-2000:]
+                print("PASS Q1 lift rides, blocked movers and floor button after reload")
                 probe = cheat + ["+set", "g_suppressMonsters", "1", "+map", name, "+wait", "20",
                                  "+monsterprobe", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
