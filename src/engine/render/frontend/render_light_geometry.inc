@@ -3,14 +3,15 @@
 
 // Index zero retains the old grey response for unregistered geometry.
 static unsigned wired_page_material( const renderSubmissionState_t *state,
-		wiredLightCache_t *cache, qhandle_t handle, byte *resolved )
+		wiredLightCache_t *cache, qhandle_t handle )
 {
 	uint32_t index;
 	if ( !RenderSubmission_MaterialIndex( state, handle, &index ) ) return 0;
-	if ( resolved[index] ) return index+1;
-	resolved[index] = 1;
 	const renderMaterialRecord_t *record = &state->materials[index];
 	const renderMaterialSnapshot_t *m = &record->snapshot;
+	if ( m->generation && cache->materialGeneration[index] == m->generation ) return index+1;
+	cache->materialGeneration[index] = m->generation;
+	cache->diffuse[index+1].width = 0;
 	float *rgb = cache->reflectance[index+1];
 	VectorCopy( cache->reflectance[0], rgb );
 	if ( m->lighting.ready ) {
@@ -81,7 +82,6 @@ static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t
 static qboolean wired_page_geometry( const renderSubmissionState_t *state, wiredLightCache_t *cache, const renderWorldSnapshot_t *world )
 {
 	cache->world = world;
-	byte resolved[RENDER_SUBMISSION_MAX_MATERIALS] = {0};
 	VectorSet( cache->reflectance[0], .32f, .32f, .32f );
 	unsigned count = 0;
 	for ( unsigned i = 0; i < world->batchCount; ++i ) {
@@ -96,7 +96,7 @@ static qboolean wired_page_geometry( const renderSubmissionState_t *state, wired
 	for ( unsigned i = 0; i < world->batchCount; ++i ) {
 		const renderWorldBatch_t *b = world->batches+i;
 		if ( b->noDraw || b->sky || b->alphaMode != RENDER_ALPHA_OPAQUE || !b->depthWrite ) continue;
-		unsigned material = wired_page_material( state, cache, b->baseMaterial, resolved );
+		unsigned material = wired_page_material( state, cache, b->baseMaterial );
 		for ( unsigned j = 0; j+2 < b->indexCount; j+=3 ) {
 			wiredPageTri_t *tri = &tris[n++];
 			tri->material = material;

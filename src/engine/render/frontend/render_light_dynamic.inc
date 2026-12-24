@@ -172,11 +172,42 @@ static void wired_box_invalidate( renderSubmissionWorldSlot_t *slot, const wired
 	wired_light_invalidate_range(slot,center,radius+range);
 }
 
+// Resolve overrides on every sample tick. A skin can change while the
+// geometry and bone pose are unchanged. Reuse the world diffuse mip cache.
+static qboolean wired_model_albedo( const renderSubmissionState_t *state, wiredLightCache_t *cache,
+		const renderEntityCommand_t *cmd, wiredLightMesh_t *mesh )
+{
+	if ( !mesh->sampleCount ) return qfalse;
+	renderModelSnapshot_t model;
+	qboolean ready = state->lightModelSnapshot ? state->lightModelSnapshot(cmd->entity.hModel,&model) :
+		RenderSubmission_ModelSnapshot(state,cmd->entity.hModel,&model);
+	qboolean changed = qfalse;
+	for ( int i = 0; i < mesh->sampleCount; ++i ) {
+		wiredModelSample_t *s = mesh->samples+i;
+		float rgb[3] = {0};
+		if ( ready && cache->reflectModels && s->batch < model.batchCount ) {
+			const renderModelBatch_t *batch = model.batches+s->batch;
+			qhandle_t handle = RenderSubmission_EntityBatchMaterial(state,cmd,batch);
+			unsigned material = wired_page_material(state,cache,handle);
+			const wiredDiffuseMap_t *map = cache->diffuse+material;
+			if ( s->textured && map->width ) wired_diffuse_sample(map,s->uv,rgb);
+			else { VectorCopy(cache->reflectance[material],rgb); }
+		}
+		for ( int c = 0; c < 3; ++c ) rgb[c] = fminf(1,fmaxf(0,rgb[c]));
+		if ( memcmp(s->rho,rgb,sizeof(rgb)) ) {
+			VectorCopy(rgb,s->rho);
+			changed = qtrue;
+		}
+	}
+	return changed;
+}
+
 static qboolean wired_update_boxes( renderSubmissionState_t *state, renderSubmissionWorldSlot_t *slot )
 {
 	wiredLightCache_t *cache = slot->lightCache;
 	int count = 0, triangles = 0;
 	cache->meshWords = 0;
+	cache->reflectModels = !state->lightCacheModelBounce || state->lightCacheModelBounce->integer;
 	qboolean changed = qfalse;
 	if ( cache->links && (!state->lightCacheOcclusion || state->lightCacheOcclusion->integer) ) {
 		for ( unsigned i = 0; i < state->entityCount && count < WIRED_LIGHT_OCCLUDERS; ++i ) {
@@ -185,12 +216,13 @@ static qboolean wired_update_boxes( renderSubmissionState_t *state, renderSubmis
 			wiredLightPose_t previous = mesh->pose;
 			unsigned owner = mesh->owner;
 			if ( !wired_box_model(state,state->entities+i,&box,mesh,WIRED_LIGHT_TRIANGLES-triangles) ) continue;
+			qboolean materialChanged = wired_model_albedo(state,cache,state->entities+i,mesh);
 			mesh->owner = i+1;
 			if ( mesh->tree ) mesh->tree[1].v[3] = (float)mesh->owner;
 			triangles += mesh->triangles;
 			cache->meshWords += mesh->words;
 			wiredLightBox_t *old = cache->boxes+count;
-			if ( count >= cache->boxCount || owner != mesh->owner || memcmp(old,&box,sizeof(box)) ||
+			if ( materialChanged || count >= cache->boxCount || owner != mesh->owner || memcmp(old,&box,sizeof(box)) ||
 				memcmp(&previous,&mesh->pose,sizeof(previous)) ) {
 				if ( count < cache->boxCount ) wired_box_invalidate(slot,old);
 				wired_box_invalidate(slot,&box);
@@ -260,9 +292,13 @@ static void wired_light_dynamic( renderSubmissionState_t *state, renderSubmissio
 		*old = next[i];
 		moved = qtrue;
 	}
-	if ( moved || (occlusion && count) ) {
+	if ( moved || occlusion || (changed && cache->meshWords) ) {
 		cache->moverCount = count;
 		wired_moving_paths(cache);
+	}
+	if ( state->pageLog && cache->modelPatches && !cache->modelReported ) {
+		state->pageLog(SEV_INFO,"light-cache: model bounce patches=%d\n",cache->modelPatches);
+		cache->modelReported = qtrue;
 	}
 	if ( state->pageLog && ((changed && !cache->animationReported) || (count && !cache->dynamicReported)) ) {
 		state->pageLog(SEV_INFO,"light-cache: dynamic sources=%d animated samples=%d\n",count,changed);

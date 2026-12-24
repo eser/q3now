@@ -15,6 +15,7 @@ typedef struct {
 #define WIRED_LIGHT_MOVERS 16
 #define WIRED_LIGHT_OCCLUDERS 32
 #define WIRED_LIGHT_TRIANGLES 131072
+#define WIRED_LIGHT_MODEL_SAMPLES 8
 #define WIRED_LIGHT_PATHS 2
 #define WIRED_LIGHT_EDGE 128
 #define WIRED_LIGHT_PIXELS (WIRED_LIGHT_EDGE * WIRED_LIGHT_EDGE)
@@ -82,6 +83,14 @@ typedef struct {
 } wiredLightPose_t;
 
 typedef struct {
+	float position[3], normal[3], uv[2], area, rho[3];
+	unsigned batch;
+	qboolean textured;
+} wiredModelSample_t;
+
+typedef struct {
+	wiredModelSample_t samples[WIRED_LIGHT_MODEL_SAMPLES];
+	int sampleCount;
 	wiredLightPose_t pose;
 	wiredPageWord_t *tree;
 	int words, triangles;
@@ -90,7 +99,9 @@ typedef struct {
 
 typedef struct wiredLightCache_s {
 	wiredLightMesh_t meshes[WIRED_LIGHT_OCCLUDERS];
-	int meshWords;
+	int meshWords, modelPatches;
+	qboolean modelReported, reflectModels;
+	uint64_t materialGeneration[RENDER_SUBMISSION_MAX_MATERIALS];
 	wiredLightBox_t boxes[WIRED_LIGHT_OCCLUDERS];
 	int boxCount;
 	qboolean boxesReported;
@@ -167,6 +178,7 @@ void wired_light_cache_configure( renderSubmissionState_t *state,
 {
 	if ( !get || state->lightCacheMix ) return;
 	state->lightCacheMix = get( "r_lightCache", "0", CVAR_TEMP );
+	state->lightCacheModelBounce = get( "r_lightCacheModelBounce", "1", CVAR_TEMP );
 	state->lightCacheOcclusion = get( "r_lightCacheOcclusion", "1", CVAR_TEMP );
 	state->lightCacheEmissive = get( "r_lightCacheEmissive", "1", CVAR_TEMP );
 	state->lightCacheGather = get( "r_lightCacheGather", "16", CVAR_TEMP );
@@ -409,7 +421,10 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 		cache->bounces = 1;
 		links = 0;
 	}
-	int capacity = cache->bounceStart + 3*(emitters+seeds+seeds*WIRED_LIGHT_PATHS*(cache->bounces-1));
+	// Each posed surface can return flux on either side. Its descendants
+	// use the same branching limit, but never allocate temporal links.
+	int modelSeeds = 2*WIRED_LIGHT_MODEL_SAMPLES*WIRED_LIGHT_OCCLUDERS;
+	int capacity = cache->bounceStart + 3*(emitters+(seeds+modelSeeds)*(1+WIRED_LIGHT_PATHS*(cache->bounces-1)));
 	wiredPageWord_t *words = realloc( cache->words, capacity*sizeof(*words) );
 	if ( !words ) { free( cache->links ); free( cache->words ); free( cache ); return; }
 	cache->capacity = capacity;

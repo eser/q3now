@@ -275,7 +275,7 @@ typedef struct renderSubmissionState_s {
 	// Backends with placeholder pixels provide the original diffuse data.
 	qboolean (*lightModelSnapshot)( qhandle_t handle, renderModelSnapshot_t *model );
 	void (*lightModelBounds)( qhandle_t handle, vec3_t mins, vec3_t maxs );
-	cvar_t *lightCacheOcclusion;
+	cvar_t *lightCacheOcclusion, *lightCacheModelBounce;
 	qboolean (*lightDiffuse)( const char *name, float mean[3], struct wiredDiffuseMap_s *map );
 	qboolean retainPageLayers;
 	void *pageOwner;

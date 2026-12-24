@@ -393,7 +393,29 @@ The same 50 ms sampling interval and visible-page budget apply. Moving
 blockers attenuate light by cutting direct visibility and individual
 bounce segments. Static paths retain their unoccluded flux so removal
 restores lighting without restarting temporal accumulation. Baked probes
-are unchanged. The blockers do not themselves add reflected light.
+are unchanged.
+
+### Reflected light from moving models
+
+With dynamic occlusion enabled, `r_lightCacheModelBounce 1` (default)
+lets the same opaque triangles return diffuse light to the lightmap.
+Set it to 0 to keep moving shadows while disabling model colour bleeding.
+Bounds-only fallbacks have no surface material and cast shadows only.
+
+The frontend samples up to eight points per posed model, weighted by
+triangle area. Each point uses authored diffuse reflectance or the linear
+base texture sampled at its interpolated UV. Missing UVs use the image
+mean. Unresolved materials use neutral grey. Changing a skin can update
+the reflected colour without rebuilding the mesh hierarchy.
+
+Static points, surface emitters and moving lights illuminate each side
+separately. The frontend checks visibility to each source. A model skips
+its own emission. These samples count as the first bounce and can continue
+through static world surfaces up to `r_lightCacheBounces`. Receivers still
+use the shared gather budget. Look for `light-cache: model bounce patches`
+when the first illuminated model contributes. The submission test uses a
+black shelf to hide the direct source and checks red and blue returns,
+an absorbing override, motion, a bone pose change and light removal.
 
 ### Indirect light
 

@@ -110,6 +110,8 @@ static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterE
 	}
 }
 
+#include "render_light_model_bounce.inc"
+
 // Moving lights occupy a separate tail. Six faces approximate an isotropic
 // source without changing the shared area-patch format or point histories.
 static void wired_moving_paths( wiredLightCache_t *cache )
@@ -129,5 +131,9 @@ static void wired_moving_paths( wiredLightCache_t *cache )
 			cursor += 3;
 		}
 	}
-	wired_light_paths( cache, cache->staticEnd, cursor, cursor, qtrue );
+	// The area emitters occupy the first span. The posed returns already
+	// represent one bounce, so branch them only from depth two onward.
+	int emitterEnd = cursor;
+	cursor = wired_model_returns(cache,cursor);
+	wired_light_paths( cache, cache->staticEnd, emitterEnd, cursor, qtrue );
 }

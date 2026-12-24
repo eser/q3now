@@ -281,6 +281,7 @@ static refexport_t				 s_re;
 static renderSubmissionState_t	 s_frontendSubmission;
 static qhandle_t wired_vk_material_handles[MAX_SHADERS];
 static qhandle_t wired_vk_light_models[MAX_MOD_KNOWN];
+static renderModelBatch_t *wired_vk_light_batches[MAX_MOD_KNOWN];
 static const mapFile_t			*s_frontendLoadedWorld;
 /* The world whose materials are being registered (FrontendLoadWorld); a Quake 1 map supplies embedded miptex images. */
 static const mapFile_t			*s_frontendEmbeddedTextureWorld;
@@ -3463,6 +3464,7 @@ static void wired_vk_begin_registration( glconfig_t *config )
 		s_frontendResetRegistrationAssets = qfalse;
 	}
 	memset(wired_vk_light_models,0,sizeof(wired_vk_light_models));
+	memset(wired_vk_light_batches,0,sizeof(wired_vk_light_batches));
 	RE_BeginRegistration( config );
 }
 
@@ -3915,7 +3917,42 @@ static qboolean wired_vk_light_snapshot( qhandle_t handle, renderModelSnapshot_t
 	if ( handle <= 0 || handle >= MAX_MOD_KNOWN ) return qfalse;
 	model_t *model = R_GetModelByHandle(handle);
 	if ( !model || model->index != handle ) return qfalse;
-	return RenderSubmission_ModelSnapshot(&s_frontendSubmission,wired_vk_light_models[handle],out);
+	if ( !RenderSubmission_ModelSnapshot(&s_frontendSubmission,wired_vk_light_models[handle],out) ) {
+		return qfalse;
+	}
+	if ( wired_vk_light_batches[handle] ) out->batches = wired_vk_light_batches[handle];
+	return qtrue;
+}
+
+// Keep the frontend material handles separate from legacy shader indices.
+static void wired_vk_light_bind_batches( qhandle_t handle )
+{
+	renderModelSnapshot_t mesh;
+	if ( wired_vk_light_batches[handle] || !wired_vk_light_snapshot(handle,&mesh) ||
+		mesh.format == RENDER_MODEL_INLINE_BSP || !mesh.batches || !mesh.batchCount ||
+		mesh.batchCount > RENDER_SUBMISSION_MAX_MODEL_BATCHES ) return;
+	model_t *model = R_GetModelByHandle(handle);
+	renderModelBatch_t *batches = ri.RegistrationAlloc(mesh.batchCount*sizeof(*batches));
+	memcpy(batches,mesh.batches,mesh.batchCount*sizeof(*batches));
+	md3Surface_t *surface = model->type == MOD_MESH && model->md3[0] ?
+		(md3Surface_t *)((byte *)model->md3[0]+model->md3[0]->ofsSurfaces) : NULL;
+	for ( unsigned i = 0; i < mesh.batchCount; ++i ) {
+		const char *name = batches[i].materialName;
+		if ( surface && i < (unsigned)model->md3[0]->numSurfaces ) {
+			if ( surface->numShaders ) {
+				const md3Shader_t *shader = (const md3Shader_t *)((const byte *)surface+surface->ofsShaders);
+				if ( shader->shaderIndex > 0 && shader->shaderIndex < tr.numShaders )
+					name = tr.shaders[shader->shaderIndex]->name;
+			}
+			surface = (md3Surface_t *)((byte *)surface+surface->ofsEnd);
+		}
+		if ( !name[0] ) continue;
+		char base[MAX_QPATH];
+		COM_StripExtension(name,base,sizeof(base));
+		shader_t *shader = FrontendShaderByName(base,0);
+		if ( shader ) batches[i].material = FrontendEnsureMaterial(RENDER_ASSET_MATERIAL,shader->name,shader->index);
+	}
+	wired_vk_light_batches[handle] = batches;
 }
 
 static qhandle_t FrontendRegisterModel( const char *name )
@@ -3927,7 +3964,10 @@ static qhandle_t FrontendRegisterModel( const char *name )
 	renderSubmissionState_t *state = &s_frontendSubmission;
 	if ( handle > 0 && handle < MAX_MOD_KNOWN && state->lightCacheMix && state->lightCacheMix->value > 0 ) {
 		renderModelSnapshot_t existing;
-		if ( wired_vk_light_snapshot(handle,&existing) ) return handle;
+		if ( wired_vk_light_snapshot(handle,&existing) ) {
+			wired_vk_light_bind_batches(handle);
+			return handle;
+		}
 		if ( name[0] == '*' ) {
 			wired_vk_light_models[handle] = RenderSubmission_RegisterBspModel(state,name);
 		} else {
@@ -3936,6 +3976,7 @@ static qhandle_t FrontendRegisterModel( const char *name )
 			if ( bytes && length > 0 )
 				wired_vk_light_models[handle] = RenderSubmission_RegisterModelData(state,name,bytes,(uint32_t)length);
 			if ( bytes ) ri.FS_FreeFile(bytes);
+			wired_vk_light_bind_batches(handle);
 		}
 	}
 	return handle;

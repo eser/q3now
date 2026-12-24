@@ -1094,7 +1094,10 @@ static int TestLightPageCache( void )
 		0,-1,-2, 0,1,-2, 0,0,2
 	};
 	uint32_t panelIndices[] = {0,1,2, 3,4,5, 6,7,8};
-	renderModelBatch_t panel = {.vertexCount=9,.indexCount=9};
+	// Isolate visibility with a perfectly absorbing mesh.
+	renderModelBatch_t panel = {.vertexCount=9,.indexCount=9,
+		.material=RenderSubmission_MaterialHandle(&state,room[3].shader)};
+	CHECK( panel.material );
 	wired_iqm_matrix_t bones[4] = {0};
 	wired_iqm_weights_t weights[9] = {0};
 	for ( int i = 0; i < 4; ++i ) {
@@ -1175,6 +1178,69 @@ static int TestLightPageCache( void )
 		RenderSubmission_CancelFrame(&state);
 	}
 	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	// Only the posed side panel can return white light around the black
+	// shelf. UVs select the red half of a red/blue texture, not its mean.
+	char lampText[] = "{\"classname\" \"light\" \"origin\" \"0 0 16\" \"light\" \"800\"}";
+	world.entityString = lampText;
+	world.entityStringLength = sizeof(lampText);
+	world.numSurfaces = model.numSurfaces = 2;
+	world.numDrawVerts = world.numDrawIndexes = 6;
+	const byte panelPixels[] = {255,0,0,255, 0,0,255,255};
+	qhandle_t splitHandle = RenderSubmission_RegisterMaterialImage(&state,RENDER_ASSET_MATERIAL,
+		"textures/test/model-split",qfalse,panelPixels,2,1);
+	CHECK( splitHandle );
+	float panelUV[18] = {0};
+	boxModel->snapshot.texCoords = panelUV;
+	panel.firstIndex = 6;
+	panel.indexCount = 3;
+	qhandle_t absorber = panel.material;
+	panel.material = splitHandle;
+	for ( int j = 0; j < 3; ++j ) {
+		int v = 6+j;
+		VectorSet(positions+3*v,0,j == 0 ? -6 : j == 1 ? 6 : 0,j == 2 ? 8 : -4);
+		panelUV[2*v] = .25f;
+		panelUV[2*v+1] = .5f;
+	}
+	VectorSet(blocker.axis[0],1,0,0);
+	VectorSet(blocker.axis[2],0,0,1);
+	blocker.backlerp = .5f;
+	cvar_t returns = {0};
+	state.lightCacheModelBounce = &returns;
+	CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
+	for ( int step = 0; step < 13; ++step ) {
+		CHECK( RenderSubmission_BeginFrame(&state,290+step) );
+		view.time = step*100;
+		returns.integer = step != 4;
+		blocker.customShader = step == 2 ? absorber : 0;
+		VectorSet(blocker.origin,step == 3 ? 800 : 8,0,16);
+		if ( step == 1 ) {
+			for ( int v = 6; v < 9; ++v ) panelUV[2*v] = .75f;
+			++boxModel->snapshot.generation;
+		}
+		if ( step == 6 ) CHECK( wired_light_cache_set_power(&state,0,0,0) );
+		if ( step == 10 ) {
+			// Change just the child pose, keeping the model origin fixed.
+			bones[1].m[0][3] = 800;
+			blocker.backlerp = 0;
+			++boxModel->snapshot.generation;
+			CHECK( wired_light_cache_set_power(&state,0,0,800) );
+		}
+		if ( step >= 10 ) blocker.frame = step == 11 ? 0 : 1;
+		if ( step == 7 || step == 8 ) {
+			vec3_t point = {0,0,16};
+			CHECK( RenderSubmission_AddLight(&state,point,NULL,256,1,1,1) );
+		}
+		if ( step != 8 ) CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
+		wired_light_cache_update(&state,&view);
+		CHECK( RenderSubmission_MaterialSnapshot(&state,handles[0],&mat) );
+		if ( step == 0 ) CHECK( mat.rgba8[0] > mat.rgba8[2]+5 && mat.rgba8[1] == mat.rgba8[2] );
+		else if ( step == 1 || step == 5 || step == 7 || step == 10 || step == 12 )
+			CHECK( mat.rgba8[2] > mat.rgba8[0]+5 && mat.rgba8[0] == mat.rgba8[1] );
+		else CHECK( mat.rgba8[0] == mat.rgba8[1] && mat.rgba8[1] == mat.rgba8[2] );
+		RenderSubmission_CancelFrame(&state);
+	}
+	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	state.lightCacheModelBounce = NULL;
 	--state.modelCount;
 	world.lightmapStyles = 4;
 	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) && !state.worlds[0].lightCache );

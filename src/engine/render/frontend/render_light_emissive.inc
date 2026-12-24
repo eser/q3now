@@ -30,7 +30,6 @@ static float wired_emitter_triangle( const renderWorldSnapshot_t *world, unsigne
 static void wired_light_emitters( const renderSubmissionState_t *state, wiredLightCache_t *cache )
 {
 	const renderWorldSnapshot_t *world = cache->world;
-	byte resolved[RENDER_SUBMISSION_MAX_MATERIALS] = {0};
 	for ( unsigned i = 0; i < world->batchCount; ++i ) {
 		const renderWorldBatch_t *b = world->batches+i;
 		uint32_t index;
@@ -49,7 +48,7 @@ static void wired_light_emitters( const renderSubmissionState_t *state, wiredLig
 				emission[c] = lighting->emissionRadianceQ16[c]/(float)RAL_LIGHT_Q16_ONE;
 		} else if ( record->surfaceLight > 0 ) {
 			// Legacy intensity has no RGB. Use the linear base texture mean.
-			unsigned material = wired_page_material( state, cache, b->baseMaterial, resolved );
+			unsigned material = wired_page_material( state, cache, b->baseMaterial );
 			float scale = fminf(record->surfaceLight, 1e6f)/256.f;
 			if ( wired_emitter_frames( &record->snapshot ) ) {
 				VectorSet( emission, scale, scale, scale );
