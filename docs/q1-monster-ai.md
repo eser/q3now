@@ -602,3 +602,44 @@ calls the electrode and lightning use callbacks directly.
 `python3 tests/monster-poses.py` compares the Metal and Vulkan timelines
 and captures the rise, throws, shocks and death. The lava splash uses
 Wired particles to approximate the Quake palette effect.
+
+## Old One on END
+
+The source is the base game at `634eefa`, in `quakec/monsters/shub.qc`,
+`plats.qc` and `triggers.qc`. Shub-Niggurath has 40,000 health and no
+pain reaction, attacks or pursuit. Normal hits reduce health. A player
+arriving inside her hull deals 50,000 damage through the telefrag path.
+
+On END the first trigger starts the non-solid teleport train. It uses
+the Q1 train controller and the map's path corners. The player portal
+samples the marker trajectory at touch time. Missing the window sends
+the player to the current marker position without starting the finale.
+
+The finale removes the train and moves the players to the map's
+intermission camera. The idle loop continues through the teleport cue
+at one second. At three seconds the 10 Hz shake starts. The Lua manifest
+repeats shake1–15 three times, then plays shake16–20. The last step
+emits 50 fragments when blood and gibs are enabled. The model contains
+an unused shake21. A shared client fade follows the lightstyle letters
+across the whole view. It approximates Quake's lighting on renderers
+with baked style zero. The classic ending holds the camera with a short
+q3now epilogue. It does not start the rerelease credits or a CD track.
+
+### Local verification
+
+- Rebuild the launcher's PAK0 import for `progs/player.mdl` (the final
+  stand-in). Run `q3now-launcher assets import-q1 /path/to/id1/PAK1.PAK`
+  to refresh the optional `pax05.sw3z` with the boss, marker and sounds.
+  The importer deliberately excludes maps.
+- Set `WIRED_CONTENT_ROOT` to a private profile containing the local
+  packages and the player's own `base/maps/end.bsp`. Run
+  `python3 tests/q1-campaign-doors.py`. The END probe enters the trigger
+  volumes, saves and resumes the moving train, compares a miss and a
+  successful telefrag, then checks the camera, light sequence and burst.
+- `python3 tests/monster-poses.py` packages that BSP as the single member
+  `maps/end.bsp` in a temporary PK3. For Release, run `projectCookMaterials`
+  with a Debug client on END from a PK3 containing the same member and
+  retain its products in the profile's `base/materials/cooked`. A loose
+  BSP's resource identity includes the absolute path, so moving it between
+  temporary test roots invalidates the catalog. The test compares server
+  timelines and client poses on Metal and Vulkan and captures the finale.

@@ -110,6 +110,12 @@ def main():
         retail = CONTENT / "base/pax05.sw3z"
         if retail.is_file():
             (base / retail.name).symlink_to(retail.resolve())
+        end = CONTENT / "base/maps/end.bsp"
+        test_end = (end.is_file() and retail.is_file()
+                    and b"characters/oldone/models/body.mdl" in retail.read_bytes())
+        if test_end:
+            (base / "maps").mkdir()
+            (base / "maps/end.bsp").symlink_to(end.resolve())
         for package in (BUILD / "base").glob("pax21*.sw3z"):
             shutil.copy2(package, base / package.name)
         engine = root / "Contents/MacOS/wired-headless.arm64"
@@ -269,6 +275,13 @@ def main():
                     assert f"result={reason} " in result.stdout, result.stdout[-2400:]
                 print(next(line for line in result.stdout.splitlines() if "PASS tactical points" in line))
                 print(next(line for line in result.stdout.splitlines() if "MEASURE agents" in line))
+            if name == "e1m7" and test_end:
+                probe = args + ["+set", "sv_maxclients", "1", "+map", "end", "+wait", "20",
+                                "+monsterprobe", "oldone", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                assert "PASS Old One telefrag and finale" in result.stdout, result.stdout[-2200:]
+                print("PASS Old One telefrag and finale")
             if name == "e1m7":
                 for skill in (2, 3, 4, 5):
                     probe = args.copy()

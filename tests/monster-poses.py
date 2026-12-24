@@ -5,13 +5,15 @@
 
 Run python3 tests/monster-poses.py from a configured Ninja checkout. Set
 WIRED_CONTENT_ROOT to a local profile containing base/pax01.sw3z and cooked
-materials. The optional base/pax05.sw3z enables Hell Knight, Enforcer, Shalrath, Tarbaby and Rotfish tests.
+materials. The optional base/pax05.sw3z enables retail monsters. For Old One,
+also provide base/maps/end.bsp and the END catalog (see docs/q1-monster-ai.md).
 WIRED_TEST_BASTION points at the unpacked Bastion character.
 The IQM run uses Bastion as a stand-in for Soldier. Only private copies under
 build/poses-*/ are modified. Keep those files, captures and traces local.
 """
 import json
 import os
+import zipfile
 from pathlib import Path
 import re
 import shlex
@@ -64,6 +66,14 @@ def prepare(root):
         shutil.copy2(package, base / package.name)
     if (CONTENT / "pax05.sw3z").is_file():
         (base / "pax05.sw3z").symlink_to(CONTENT / "pax05.sw3z")
+    # Loose BSP resource IDs include the temporary directory. Use a stable
+    # member identity for the embedded textures in the cooked END catalog.
+    if (CONTENT / "maps/end.bsp").is_file():
+        with zipfile.ZipFile(base / "end-test.pk3", "w") as archive:
+            archive.write(CONTENT / "maps/end.bsp", "maps/end.bsp")
+    if (CONTENT / "progs/player.mdl").is_file():
+        (base / "progs").mkdir(exist_ok=True)
+        (base / "progs/player.mdl").symlink_to(CONTENT / "progs/player.mdl")
     fixture = base / "characters/poseiqm"
     shutil.copytree(BASTION, fixture)
     manifest = fixture / "main.lua"
@@ -130,7 +140,8 @@ def check_soldier_light(home):
 
 def run(root, exe, renderer, mode):
     chthon = mode == "chthon"
-    map_name = "e1m7" if chthon else "e1m1"
+    oldone = mode == "oldone"
+    map_name = "end" if oldone else "e1m7" if chthon else "e1m1"
     tarbaby = mode == "jump"
     shalrath = mode == "vore"
     enforcer = mode == "laser"
@@ -145,7 +156,7 @@ def run(root, exe, renderer, mode):
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_chthon {int(chthon)}\nset pose_tarbaby {int(tarbaby)}\nset pose_shalrath {int(shalrath)}\nset pose_enforcer {int(enforcer)}\nset pose_fish {int(fish)}\nset pose_demon {demon}\nset pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap {map_name}\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_oldone {int(oldone)}\nset pose_chthon {int(chthon)}\nset pose_tarbaby {int(tarbaby)}\nset pose_shalrath {int(shalrath)}\nset pose_enforcer {int(enforcer)}\nset pose_fish {int(fish)}\nset pose_demon {demon}\nset pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap {map_name}\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood {int(oldone)}\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -167,6 +178,21 @@ def run(root, exe, renderer, mode):
     client = [list(map(float, line.split())) for line in re.findall(r"POSE client ([^\n]+)", log)]
     assert f"Initializing {renderer.title()} display" in log
     assert "model rejected" not in log and "present failure" not in log
+    if oldone:
+        assert "cooked material catalog rejected" not in log, "Cook END from end-test.pk3 before the Release test"
+        timeline = [row[1] for row in server]
+        assert timeline[-49:] == list(range(46, 61)) * 3 + list(range(61, 65)), timeline
+        visible = [row for row in client if row[0] == actor]
+        # The setup tick relocates the camera. Its current idle pose may
+        # precede the first snapshot in the new visibility set.
+        frames = [row[1] for row in visible]
+        assert frames[-(len(timeline) - 1):] == timeline[1:], frames
+        assert set(range(46)).issubset(frames)
+        assert all(frame in (old, new) for _, frame, old, new in visible)
+        for shot in ("shot10", "shot49", "shot62", "burst"):
+            assert (home / "base/screenshots" / f"{shot}.png").stat().st_size > 10000
+        print(renderer, mode, "PASS", len(timeline) - 1, "poses after camera placement", flush=True)
+        return {"server": server}
     if chthon:
         timeline = [row[1] for row in server]
         assert timeline[:40] == list(range(17)) + list(range(57, 80)), server
@@ -341,6 +367,8 @@ if __name__ == "__main__":
         extra += ("slice", "volley")
         # Earlier imports contain only a subset of the retail monsters.
         retail = (CONTENT / "pax05.sw3z").read_bytes()
+        if b"characters/oldone/models/body.mdl" in retail and (CONTENT / "maps/end.bsp").is_file():
+            extra += ("oldone",)
         if b"characters/tarbaby/models/body.mdl" in retail:
             extra += ("jump",)
         if b"characters/shalrath/models/body.mdl" in retail:

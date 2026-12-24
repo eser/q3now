@@ -52,7 +52,49 @@ static void wired_probe_chthon(void) {
 	}
 }
 
+static void wired_probe_oldone(void) {
+	static gentity_t *train, *portal;
+	static int finished;
+	gentity_t *player = g_entities;
+	if (!gunner) {
+		if (!player->client || player->client->sess.sessionTeam == TEAM_SPECTATOR) return;
+		gunner = G_Find(NULL, FOFS(classname), "q1_monster_oldone");
+		train = G_Find(NULL, FOFS(targetname), "t33");
+		portal = G_Find(NULL, FOFS(target), "t33");
+		if (!gunner || !train || !portal) { trap_SendConsoleCommand(EXEC_APPEND, "quit\n"); return; }
+		if (!G_ClassnameIs(portal, "trigger_teleport")) portal = G_Find(portal, FOFS(target), "t33");
+		if (!portal || !portal->touch) { trap_SendConsoleCommand(EXEC_APPEND, "quit\n"); return; }
+		FindIntermissionPoint();
+		player->client->noclip = qtrue;
+		player->flags |= FL_GODMODE;
+		G_SetOrigin(player, level.intermission_origin);
+		VectorCopy(level.intermission_origin, player->client->ps.origin);
+		VectorClear(player->client->ps.velocity);
+		SetClientViewAngle(player, level.intermission_angle);
+		if (train->use) train->use(train, NULL, player);
+		probeStart = level.time;
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "POSE spawn %d\n", gunner->s.number);
+	}
+	if (!gunner->inuse || finished) {
+		if (!finished) finished = level.time;
+		if (level.time - finished == 300) trap_SendConsoleCommand(EXEC_APPEND, "screenshot burst png silent\n");
+		if (level.time - finished > 600) trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
+		return;
+	}
+	if (gunner->s.frame != previousFrame) {
+		previousFrame = gunner->s.frame;
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "POSE server %d %d %d\n",
+		        level.time - probeStart, previousFrame, gunner->health);
+	}
+	if (!level.q1Finale && Distance(train->r.currentOrigin, gunner->r.currentOrigin) < 115)
+		portal->touch(portal, player, NULL);
+}
+
 static void wired_probe_start(void) {
+	if (trap_Cvar_VariableIntegerValue("pose_oldone") && trap_Cvar_VariableIntegerValue("pose_probe")) {
+		wired_probe_oldone();
+		return;
+	}
 	if (trap_Cvar_VariableIntegerValue("pose_chthon") && trap_Cvar_VariableIntegerValue("pose_probe")) {
 		wired_probe_chthon();
 		return;
@@ -177,7 +219,7 @@ static int wired_probe_sounds(void) {
 static void wired_probe_behavior(gentity_t *ent) {
 	if (!gunner) { G_RunBehavior(ent); return; }
 	if (ent != gunner) { trap_UnlinkEntity(ent); return; }
-	if (trap_Cvar_VariableIntegerValue("pose_chthon")) { G_RunBehavior(ent); return; }
+	if (trap_Cvar_VariableIntegerValue("pose_chthon") || trap_Cvar_VariableIntegerValue("pose_oldone")) { G_RunBehavior(ent); return; }
 	if (level.time - probeStart < 600) return;
 	int hp = g_entities[0].health, sounds = wired_probe_sounds(), light = ent->s.constantLight;
 	// Pin pellet spread as well as melee rolls so both renderers

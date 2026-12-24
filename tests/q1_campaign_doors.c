@@ -34,6 +34,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_movers.inc"
 void G_TouchTriggers(gentity_t *ent);
 #include "q1_chthon.inc"
+#include "q1_oldone.inc"
 #include "q1_monster_idle.inc"
 #include "q1_monster_motion.inc"
 #include "q1_monster_attack.inc"
@@ -89,6 +90,7 @@ qboolean ConsoleCommand(void) {
 	trap_Argv(0, cmd, sizeof(cmd));
 	if (!strcmp(cmd, "monsterprobe")) {
 		trap_Argv(1, cmd, sizeof(cmd));
+		if (!strcmp(cmd, "oldone")) { wired_test_oldone(); return qtrue; }
 		if (!strcmp(cmd, "chthon")) { wired_test_chthon(); return qtrue; }
 		if (!strcmp(cmd, "ogre")) { wired_test_ogre(); return qtrue; }
 		if (!strcmp(cmd, "shambler")) { wired_test_shambler(); return qtrue; }

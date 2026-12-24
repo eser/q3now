@@ -11,6 +11,16 @@ static void wired_probe_capture(centity_t *cent, const clientInfo_t *ci, int old
 	const entityState_t *s = &cent->currentState;
 	static int last = -1, order;
 	char mode[8];
+	trap_Cvar_VariableStringBuffer("pose_oldone", mode, sizeof(mode));
+	if (mode[0] == '1') {
+		if (Q_stricmp(CG_ConfigString(CS_MODELS + s->modelindex2), "characters/oldone/tag")) return;
+		if (!s->time2 || last == s->frame) return;
+		last = s->frame;
+		Com_Log(SEV_INFO, LOG_CH(ch_cgame), "POSE client %d %d %d %d\n", s->number, last, old, frame);
+		if (last == 10 || last == 49 || last == 62)
+			trap_SendConsoleCommand(va("screenshot shot%d png silent\n", last));
+		return;
+	}
 	trap_Cvar_VariableStringBuffer("pose_chthon", mode, sizeof(mode));
 	if (mode[0] == '1') {
 		if (!s->time2 || last == s->frame) return;
