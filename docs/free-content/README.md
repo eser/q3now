@@ -68,6 +68,23 @@ six teammate markers, three flag markers, two keys and green armor.
 The test checks registration and selection. Listening tests and playing
 complete matches are separate checks.
 
+### TASK-287.3 · Original runestones
+
+[Source and rebuild instructions](../../assets/_sources/runes/README.md)
+cover the three original pickups in `pax21`. The campaign keeps the first
+rune from `pax01`. Bits 2, 4 and 8 select `models/runes/rune2.iqm`,
+`rune3.iqm` and `rune4.iqm` even with the optional archive mounted.
+The old optional inventory below records legacy file paths.
+
+The free campaign has no placements for those three bits. The package
+test stages a private copy of E1M7 with three sigils and cooks its changed
+checksum separately. Only the test home sees the fixture and catalog.
+The test checks the color of each inlay and collects the pickups in order,
+expecting campaign flags 0, 2, 6 and 14. Inspect
+`release/runes/metal/home/base/screenshots/runes.png`.
+The same probe passed on Metal and Vulkan both with and without pax05.
+This exercise does not require or redistribute the later episode maps.
+
 ### TASK-287.7 · Map and character audio
 
 The [q3now alias catalog](../../apps/q3now/content/fs-aliases.lua) records

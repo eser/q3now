@@ -139,7 +139,7 @@ def probe(root, app, debug_metal, index, name, cook, rotation=(), audio=False):
                sv_maxclients=1, g_minPlayers=0, g_autoBots=0, sv_pure=0)
 
 
-def run_client(work, bundle, index, commands, s_initsound=0, **overrides):
+def run_client(work, bundle, index, commands, s_initsound=0, renderer="metal", **overrides):
     home = work / "home"
     base = home / "base"
     base.mkdir(parents=True, exist_ok=True)
@@ -149,7 +149,7 @@ def run_client(work, bundle, index, commands, s_initsound=0, **overrides):
                     cl_startApp="q3now", bot_enable=0, **overrides,
                     com_automated=1, com_noHardReboot=1, s_initsound=s_initsound, s_volume=0,
                     s_musicVolume=0, net_ip="127.0.0.1", net_port=29821 + index,
-                    cl_renderer="metal", r_fullscreen=0, r_mode=-1,
+                    cl_renderer=renderer, r_fullscreen=0, r_mode=-1,
                     r_customwidth=1280, r_customheight=720)
     args = [binary / "wired.arm64"]
     for key, value in settings.items():
@@ -183,6 +183,69 @@ def check_pickup_pixels(path, keys, jacket):
     check("gold (upper)", 1200, 309, 33, (232, 185, 62), keys == 2)
     check("gold (lower)", 1200, 343, 33, (232, 185, 62), keys == 1)
     check("silver", 1200, 343, 33, (184, 203, 230), keys == 2)
+
+
+def verify_runes(root, bundle, renderer="metal"):
+    # E1 has no episode 2–4 pickups. Only the throwaway home gets this
+    # entity fixture and a material catalog for the changed BSP checksum.
+    work = root / "runes" / renderer
+    base = work / "home/base"
+    base.mkdir(parents=True)
+    maps = work / "fixture/maps"
+    maps.mkdir(parents=True)
+    bsp = bytearray((root / "data/maps/e1m7.bsp").read_bytes())
+    offset, size = struct.unpack_from("<II", bsp, 4)
+    entities = bsp[offset:offset+size]
+    entities = entities[:entities.index(b"}")+1]
+    entities += b'\n{\n"classname" "info_player_start"\n"origin" "-448 64 56"\n"angle" "0"\n}\n'
+    positions = ["-328 112 64", "-328 64 64", "-328 16 64"]
+    for bit, pos in zip((2, 4, 8), positions):
+        entities += (f'{{\n"classname" "item_sigil"\n"origin" "{pos}"\n'
+                     f'"spawnflags" "{bit}"\n}}\n').encode()
+    entities += b"\0"
+    struct.pack_into("<II", bsp, 4, len(bsp), len(entities))
+    (maps / "e1m7.bsp").write_bytes(bsp + entities)
+    subprocess.run([SW3Z, "a", base / "pax90.sw3z", maps.parent], check=True, stdout=subprocess.DEVNULL)
+
+    cook = work / "cook"
+    packages = cook / "Contents/Resources/base"
+    packages.mkdir(parents=True)
+    for pack in [base / "pax90.sw3z", *(bundle / "Contents/Resources/base").glob("*.sw3z")]:
+        os.link(pack, packages / pack.name)
+    out = work / "stage/materials/cooked"
+    out.mkdir(parents=True)
+    env = dict(os.environ, HOME=str(cook), WIRED_FS_INSTALLPATH=str(cook), WIRED_FS_HOMEPATH=str(cook))
+    with (work / "cook.log").open("w") as log:
+        subprocess.run([BUILD / "tools/extract-meta/cook-materials", out, "maps/e1m7.bsp"],
+                       cwd=cook, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+    subprocess.run([SW3Z, "a", base / "pax91.sw3z", work / "stage"], check=True, stdout=subprocess.DEVNULL)
+    commands = ["set attract_enabled 0", "wait 20", "map e1m7", "waitForMap", "wait 60",
+                "cg_drawGun 0", "cg_fov 75", "wait 90", "screenshot runes png silent",
+                "wait 20", "g_q1ServerFlags"]
+    for pos in positions:
+        commands += [f"cmd setviewpos {pos} 0", "wait 25", "g_q1ServerFlags"]
+    run_client(work, bundle, 155, commands + ["echo VERIFIED_e1m7", "quit"],
+               renderer=renderer, g_gameflags=1, sv_maxclients=1, g_minPlayers=0,
+               g_autoBots=0, sv_pure=0, sv_cheats=1, fixedtime=50)
+    log = (work / "test.log").read_text(errors="replace")
+    flags = re.findall(r'"g_q1ServerFlags" is:"(\d+)\^7"', log)
+    if flags != ["0", "2", "6", "14"] or material_failure(log) or "VERIFIED_e1m7" not in log:
+        raise ValueError(f"Rune pickup failure {flags} in {work}")
+    shot = base / "screenshots/runes.png"
+    rgb = subprocess.check_output([REPO / "tools/png2raw/png2raw", "--size", "1280x720", shot])
+    # The projected center of each face must show its own bright stone inlay.
+    for x, channel in [(370, 0), (640, 2), (900, 1)]:
+        hits = 0
+        for y in range(405, 510):
+            for col in range(x-36, x+36):
+                start = (y*1280 + col)*3
+                pixel = list(rgb[start:start+3])
+                low = pixel.pop(channel)
+                if min(pixel) > 165 and min(pixel) - low > 32:
+                    hits += 1
+        if hits < 220:
+            raise ValueError(f"Only {hits} rune pixels at x={x} in {shot}")
+    print(f"Rune visibility and pickup flags passed on {renderer}", flush=True)
 
 
 def verify_pickup_hud(root, bundle):
@@ -584,6 +647,7 @@ def verify_package(root, app, packages, free):
     modes = verify_free_assets(root, bundle, ARENAS, MAPS)
     verify_player_menu(root, bundle)
     verify_pickup_hud(root, bundle)
+    verify_runes(root, bundle)
     for label, mode in [("Campaign", None)] + [(label, int(n)) for label, n in modes]:
         menu_probe(root, bundle, mode)
         check_menu(root / ("campaign" if mode is None else f"host{mode}"), mode)
