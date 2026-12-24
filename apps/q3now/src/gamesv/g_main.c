@@ -1737,7 +1737,7 @@ void CheckExitRules( void ) {
 	// if at the intermission, wait for all non-bots to
 	// signal ready, then go to next level
 	if ( level.intermissiontime ) {
-		CheckIntermissionExit ();
+		if ( !level.q1Finale ) CheckIntermissionExit ();
 		return;
 	}
 

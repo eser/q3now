@@ -134,13 +134,16 @@ void CG_WiredHudPushState( void ) {
 	state.showScores    = ( cg.showScores || ( cg.snap->ps.persistant[PERS_TEAM] == TEAM_SPECTATOR &&
 		  ( cg.snap->ps.pm_flags & PMF_SCOREBOARD ) ) );
 	state.demoPlayback  = cg.demoPlayback;
-	state.intermission  = ( cg.snap->ps.pm_type == PM_INTERMISSION );
-	state.hudHidden     = (qboolean)( cg_drawHUD.integer == 0 );
+	const char *phase = CG_ConfigString( CS_INTERMISSION );
+	qboolean finale = cg.snap->ps.pm_type == PM_INTERMISSION && (cgs.gameflags & GF_CAMPAIGN) &&
+	                  (!strcmp( phase, WIRED_Q1_FINALE ) || !strcmp( phase, WIRED_Q1_EPILOGUE ));
+	state.intermission  = ( cg.snap->ps.pm_type == PM_INTERMISSION && !finale );
+	state.hudHidden     = (qboolean)( finale || cg_drawHUD.integer == 0 );
 	// cinematic director: hide the entire game HUD while a scene is playing with
 	// its HUD flag off (the default). Client-view-only — re-derived each frame,
 	// so the HUD returns automatically on scene-end (a 'hud' event can opt it back
 	// on mid-scene). This is the Wired-UI equivalent of the legacy 2D suppress.
-	state.sceneHudHidden = (qboolean)( cg.scenePlayback.active && !cg.scenePlayback.hudVisible );
+	state.sceneHudHidden = (qboolean)( finale || (cg.scenePlayback.active && !cg.scenePlayback.hudVisible) );
 
 	{
 		int cmdNum;

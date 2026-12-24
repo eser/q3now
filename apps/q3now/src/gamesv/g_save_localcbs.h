@@ -87,8 +87,10 @@
 	X( misc_lightstyle_use )        \
 	SG_LOCAL_CB_g_misc_q3_PORTAL( X )
 
-// ── apps/q3now/src/gamesv/entities/g_misc_q1.c (11, all unconditional) ────────────────────
+// ── apps/q3now/src/gamesv/entities/g_misc_q1.c (13, all unconditional) ────────────────────
 #define SG_LOCAL_CB_g_misc_q1( X ) \
+	X( wired_oldone_die )           \
+	X( wired_oldone_tick )          \
 	X( wired_chthon_awake )         \
 	X( wired_chthon_tick )          \
 	X( wired_electrode_use )        \

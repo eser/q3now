@@ -340,6 +340,7 @@ spawn_t	spawns[] = {
 	// Map-placed Q1 monsters — one adapter (SP_q1_monster) reads the character name from
 	// the classname suffix and spawns it via the shared name-driven path. Registering all
 	// shipped monsters lets a mapper place any of them; e1m7 uses q1_monster_boss (Chthon).
+	{"q1_monster_oldone",          SP_q1_monster},
 	{"q1_monster_boss",            SP_q1_monster},
 	{"q1_monster_army",            SP_q1_monster},   // Q1 grunt -> soldier
 	{"q1_monster_dog",             SP_q1_monster},

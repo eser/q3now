@@ -437,7 +437,12 @@ static void q1_trigger_teleport_touch( gentity_t *self, gentity_t *other, trace_
 	}
 
 	if ( other->client ) {
-		TeleportPlayer( other, dest->s.origin, dest->movedir, (int)self->speed );
+		vec3_t arrival;
+		if ( G_ClassnameIs( dest, "misc_teleporttrain" ) )
+			BG_EvaluateTrajectory( &dest->s.pos, level.time, arrival );
+		else
+			VectorCopy( dest->s.origin, arrival );
+		TeleportPlayer( other, arrival, dest->movedir, (int)self->speed );
 	} else {
 		// TeleportPlayer owns client prediction and hooks. Non-client actors
 		// only need a discontinuous origin change and a fresh navigation leg.

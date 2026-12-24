@@ -87,6 +87,10 @@ for _, mutate in ipairs({
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
 end
+local shub = fields.oldone
+assert(shub["stats.health"] == "40000" and shub["chains.idle.count"] == "46")
+assert(shub["chains.shake.31.pose"] == "1" and shub["chains.shake.46.pose"] == "16")
+assert(shub["chains.shake.49.event"] == "a" and shub["chains.shake.50.event"] == "burst")
 local boss = fields.boss
 assert(boss["chains.rise.count"] == "17" and boss["attacks.1.forward"] == "300")
 assert(boss["chains.attack.9.event"] == "right" and boss["chains.attack.20.event"] == "left")

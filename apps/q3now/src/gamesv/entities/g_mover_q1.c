@@ -1103,6 +1103,26 @@ static void Q1_Think_SetupTrain( gentity_t *ent ) {
 	}
 }
 
+// END's portal targets a rotating, non-solid alias model. Quake places
+// its model mins on the same path corners used by brush trains.
+void SP_q1_misc_teleporttrain( gentity_t *ent ) {
+	if ( !ent->target || trap_FS_FOpenFile( "progs/teleport.mdl", NULL, FS_READ ) <= 0 ) {
+		G_FreeEntity( ent );
+		return;
+	}
+	ent->s.eType = ET_MOVER;
+	ent->s.modelindex = G_ModelIndex( "progs/teleport.mdl" );
+	ent->speed = ent->speed > 0 ? ent->speed : 100;
+	VectorSet( ent->r.mins, -16, -16, -16 );
+	VectorSet( ent->r.maxs, 16, 16, 16 );
+	ent->s.apos.trType = TR_LINEAR;
+	ent->s.apos.trTime = level.time;
+	VectorSet( ent->s.apos.trDelta, 100, 200, 300 );
+	ent->reached = Q1_Reached_Train;
+	ent->think = Q1_Think_SetupTrain;
+	ent->nextthink = level.time + 100;
+}
+
 /*
 =================
 SP_q1_func_train

@@ -532,7 +532,9 @@ static void CG_ConfigStringModified( void ) {
 		bd->updateTime = cg.time;
 	} else if ( num >= CS_LIGHTSTYLES && num < CS_LIGHTSTYLES + CS_MAX_LIGHTSTYLES ) {
 		int style = num - CS_LIGHTSTYLES; /* 0-63 directly */
-		trap_R_SetLightstylePattern( style, str );
+		// The finale draws its global ramp in CG_DrawHUD, including the creatures.
+		if ( style || strcmp( CG_ConfigString( CS_INTERMISSION ), WIRED_Q1_FINALE ) )
+			trap_R_SetLightstylePattern( style, str );
 	} else if ( num == CS_OBJECTIVES ) {
 		CG_ParseObjectives( str );
 	}

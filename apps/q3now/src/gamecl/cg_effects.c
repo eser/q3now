@@ -1100,17 +1100,28 @@ void CG_Q1Gibs( const centity_t *cent ) {
 	float scale = s->eventParm < 50 ? 0.7f : s->eventParm < 200 ? 2 : 10;
 	qhandle_t head = s->modelindex > 0 && s->modelindex < MAX_MODELS ? cgs.gameModels[s->modelindex] : 0;
 	qhandle_t fallback[] = { cgs.media.gibSkull, cgs.media.gibAbdomen, cgs.media.gibIntestine, cgs.media.gibArm };
-	for ( int i = 0; i < ARRAY_LEN(fallback); ++i ) {
+	qboolean shub = s->generic1 == WIRED_Q1_SHUB;
+	if ( shub && !cg_gibs.integer ) return;
+	for ( int i = 0; i < (shub ? 50 : ARRAY_LEN(fallback)); ++i ) {
 		if ( i && !cg_gibs.integer ) break;
 		int gib = s->generic1 == WIRED_Q1_GIB1 ? 0 : s->generic1 == WIRED_Q1_GIB2 ? 1 : i-1;
-		qhandle_t model = i ? cgs.media.q1Gib[gib] : head;
+		vec3_t origin;
+		VectorCopy( cent->lerpOrigin, origin );
+		if ( shub ) {
+			origin[0] += (i / 5 % 5) * 32 - 64;
+			origin[1] += (i % 5) * 32 - 64;
+			origin[2] += (i / 25) * 96 + 16;
+			float r = Q_random( &seed );
+			gib = r < 0.3f ? 0 : r < 0.6f ? 1 : 2;
+		}
+		qhandle_t model = (i || shub) ? cgs.media.q1Gib[gib] : head;
 		vec3_t velocity;
 		velocity[0] = 100 * Q_crandom( &seed );
 		velocity[1] = 100 * Q_crandom( &seed );
 		velocity[2] = 200 + 100 * Q_random( &seed );
 		VectorScale( velocity, scale, velocity );
-		localEntity_t *le = CG_LaunchGib( cent->lerpOrigin, cent->lerpAngles, velocity,
-		                                  model ? model : fallback[i], &seed );
+		localEntity_t *le = CG_LaunchGib( origin, cent->lerpAngles, velocity,
+		                                  model ? model : fallback[shub ? gib+1 : i], &seed );
 		le->endTime = cg.time + 10000 + (int)(10000 * Q_random( &seed ));
 		for ( int j = 0; j < 3; ++j ) le->angles.trDelta[j] = 600 * Q_random( &seed );
 	}

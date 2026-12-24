@@ -502,6 +502,8 @@ static void CG_DrawIntermission( void ) {
 //	int key;
 
     if ( cgs.gameflags & GF_CAMPAIGN ) {
+		if ( !strcmp( CG_ConfigString( CS_INTERMISSION ), WIRED_Q1_EPILOGUE ) )
+			CG_CenterPrint( "Shub-Niggurath has fallen.\nThe realms are free.", 360, BIGCHAR_WIDTH );
 		CG_DrawCenterString();
 		return;
 	}
@@ -592,6 +594,18 @@ static void CG_DrawHUD(stereoFrame_t stereoFrame)
 	CG_WiredHudPushState();
 #endif
 
+	// END modulates the whole scene. Apply the same 10 Hz light ramp on
+	// backends that bake style zero and those with dynamic lightstyles.
+	if ( cg.snap->ps.pm_type == PM_INTERMISSION && !strcmp( CG_ConfigString( CS_INTERMISSION ), WIRED_Q1_FINALE ) ) {
+		const char *pattern = CG_ConfigString( CS_LIGHTSTYLES );
+		if ( pattern[0] >= 'a' && pattern[0] < 'm' && !pattern[1] ) {
+			vec4_t fade = { 0, 0, 0, ('m' - pattern[0]) / 12.0f };
+			trap_R_SetColor( fade );
+			trap_R_DrawStretchPicNorm( 0, 0, 1, 1, 0, 0, 0, 0, cgs.media.whiteShader );
+			trap_R_SetColor( NULL );
+		}
+		return;
+	}
 	if ( cg_drawHUD.integer == 0 ) {
 		return;
 	}

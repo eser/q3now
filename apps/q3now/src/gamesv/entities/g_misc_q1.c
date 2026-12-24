@@ -181,14 +181,14 @@ void SP_q1_info_intermission( gentity_t *ent ) {
 
 	VectorCopy( ent->s.origin, ent->r.currentOrigin );
 
-	/* Q1 uses "mangle" for camera pitch/roll/yaw (format: "pitch roll yaw").
+	/* Q1 uses "mangle" for camera pitch, yaw and roll.
 	   The standard spawn system only reads "angles" and "angle" keys; mangle
 	   must be parsed explicitly as a fallback when angles would be zero. */
 	if ( G_SpawnString( "mangle", "", &mangle ) && mangle[0] ) {
 		sscanf( mangle, "%f %f %f",
 		        &ent->s.angles[PITCH],
-		        &ent->s.angles[ROLL],
-		        &ent->s.angles[YAW] );
+		        &ent->s.angles[YAW],
+		        &ent->s.angles[ROLL] );
 	}
 
 	/* FindIntermissionPoint searches only for "info_player_intermission".
@@ -376,16 +376,6 @@ Q1 vanilla map-positioned bubble emitter. q3now uses player-driven CG_BubblePuff
 instead, so this entity is silently removed at spawn.
 */
 void SP_q1_air_bubbles( gentity_t *ent ) {
-	G_FreeEntity( ent );
-}
-
-/*QUAKED q1_misc_teleporttrain (1 .5 0) (-8 -8 -8) (8 8 8)
-DEFERRED — depends on Shub-Niggurath boss fight (not yet implemented).
-Q1 vanilla: spinning telefrag platform used in e4m8 to kill Shub-Niggurath.
-Follows path_corner waypoints; kills Shub when player rides it through her location.
-See docs/deferred_q1_workstreams.md.
-*/
-void SP_q1_misc_teleporttrain( gentity_t *ent ) {
 	G_FreeEntity( ent );
 }
 
@@ -760,6 +750,7 @@ static const char *Q1MonsterCharacter( const char *suffix ) {
 }
 
 #include "g_q1_chthon.inc"
+#include "g_q1_oldone.inc"
 
 void SP_q1_monster( gentity_t *ent ) {
 	const char *name;
@@ -782,7 +773,7 @@ void SP_q1_monster( gentity_t *ent ) {
 	name = Q1MonsterCharacter( ent->classname + 11 );
 	if ( !name[0] ) return;
 	if ( (!strcmp( name, "hknight" ) || !strcmp( name, "fish" ) || !strcmp( name, "enforcer" ) || !strcmp( name, "shalrath" ) ||
-	      !strcmp( name, "tarbaby" )) &&
+	      !strcmp( name, "tarbaby" ) || !strcmp( name, "oldone" )) &&
 	     trap_FS_FOpenFile( va( "characters/%s/models/body.mdl", name ), NULL, FS_READ ) <= 0 ) {
 		Com_Log( SEV_WARN, LOG_CH(ch_game), "%s needs local Quake data (assets import-q1)\n", name );
 		G_FreeEntity( ent );
@@ -790,7 +781,7 @@ void SP_q1_monster( gentity_t *ent ) {
 	}
 
 	// Chthon rises by script. Crucified and hanging zombies stay attached.
-	fixed = !Q_stricmp( name, "boss" ) ||
+	fixed = !Q_stricmp( name, "boss" ) || !strcmp( name, "oldone" ) ||
 	        ( !Q_stricmp( name, "zombie" ) && ( ent->spawnflags & ( 1 | 8388608 ) ) );
 	if ( !G_SpawnBehaviorMonster( ent, ent->s.origin, ENTITYNUM_NONE, ent->health, name ) ) return;
 	VectorCopy( ent->s.angles, ent->r.currentAngles );
@@ -798,7 +789,14 @@ void SP_q1_monster( gentity_t *ent ) {
 	G_SpawnInt( "squad", "0", &ent->squad );
 	if ( ent->squad < 0 ) ent->squad = 0;
 	if ( fixed ) ent->flags |= FL_Q1_FIXED;
-	if ( !strcmp( name, "boss" ) ) {
+	if ( !strcmp( name, "oldone" ) ) {
+		ent->classname = "q1_monster_oldone";
+		ent->die = wired_oldone_die;
+		ent->think = wired_oldone_tick;
+		ent->nextthink = level.time + 100;
+		ent->count = 0;
+		VectorCopy( ent->s.angles, ent->s.apos.trBase );
+	} else if ( !strcmp( name, "boss" ) ) {
 		ent->classname = "q1_monster_boss";
 		ent->use = wired_chthon_awake;
 		ent->takedamage = qfalse;

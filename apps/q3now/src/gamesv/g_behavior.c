@@ -1724,7 +1724,8 @@ static void wired_run_behavior( gentity_t *ent )
 // Never acquire a target for rendering or track an unseen player's live origin.
 void G_RunBehavior( gentity_t *ent ) {
 	// The map encounter owns even the zero-health shock and death ticks.
-	if ( (ent->flags & FL_Q1_FIXED) && G_ClassnameIs( ent, "monster_boss" ) ) {
+	if ( (ent->flags & FL_Q1_FIXED) &&
+	     (G_ClassnameIs( ent, "monster_boss" ) || G_ClassnameIs( ent, "monster_oldone" )) ) {
 		G_RunThink( ent );
 		return;
 	}

@@ -377,6 +377,13 @@ void G_MoverTeam( gentity_t *ent ) {
 		BG_EvaluateTrajectory( &part->s.apos, level.time, angles );
 		VectorSubtract( origin, part->r.currentOrigin, move );
 		VectorSubtract( angles, part->r.currentAngles, amove );
+		// A non-solid portal marker follows the train clock without pushing riders.
+		if ( !part->r.contents && G_ClassnameIs( part, "misc_teleporttrain" ) ) {
+			VectorCopy( origin, part->r.currentOrigin );
+			VectorCopy( angles, part->r.currentAngles );
+			trap_LinkEntity( part );
+			continue;
+		}
 		if ( !G_MoverPush( part, move, amove, &obstacle ) ) {
 			break;	// move was blocked
 		}

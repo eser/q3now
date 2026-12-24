@@ -646,6 +646,9 @@ void G_KillBox (gentity_t *ent) {
 			}
 			if ( !G_ClassnameIs( hit, "monster_behavior" ) ) continue;
 		} else if ( !hit->client ) {
+			// Q1 tdeath_touch. Its 50,000 damage defeats the 40,000 HP boss.
+			if ( G_ClassnameIs( hit, "monster_oldone" ) )
+				G_Damage( hit, ent, ent, NULL, NULL, 50000, DAMAGE_NO_PROTECTION, MOD_TELEFRAG );
 			continue;
 		}
 

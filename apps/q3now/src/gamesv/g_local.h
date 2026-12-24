@@ -666,6 +666,7 @@ typedef struct {
 										// actually going there so the last
 										// frag can be watched.  Disable future
 										// kills during this delay
+	qboolean	q1Finale;               // END holds the camera until the player leaves.
 	int			intermissiontime;		// time the intermission was started
 	char		*changemap;
 	qboolean	readyToExit;			// at least one client wants to exit

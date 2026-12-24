@@ -927,6 +927,10 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 	//
 	case EV_PLAYER_TELEPORT_IN:
 		DEBUGNAME("EV_PLAYER_TELEPORT_IN");
+		if ( es->generic1 == WIRED_Q1_SHUB ) {
+			CG_SpawnEffect( position, qtrue, -1 ); // Impact sound comes from the manifest.
+			break;
+		}
 		trap_S_StartSound (NULL, es->number, CHAN_AUTO, cgs.media.teleInSound );
 		CG_SpawnEffect( position, qtrue, es->clientNum );
 		break;
@@ -1324,6 +1328,10 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 
 	case EV_GIB_PLAYER:
 		DEBUGNAME("EV_GIB_PLAYER");
+		if ( es->number >= MAX_CLIENTS && es->generic1 == WIRED_Q1_SHUB ) {
+			CG_Q1Gibs( cent );
+			break;
+		}
 		if ( es->number >= MAX_CLIENTS && es->eType == ET_INVISIBLE && (es->generic1 == WIRED_Q1_GIB || es->generic1 == WIRED_Q1_GIB1 || es->generic1 == WIRED_Q1_GIB2) ) {
 			// The monster already emitted its own death sound.
 			CG_Q1Gibs( cent );
