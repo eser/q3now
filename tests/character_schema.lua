@@ -87,6 +87,22 @@ for _, mutate in ipairs({
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
 end
+local enforcer = fields.enforcer
+assert(enforcer["stats.health"] == "80" and enforcer.drop_cells == "5")
+assert(enforcer["attacks.1.kind"] == "laser" and enforcer["attacks.1.forward"] == "600")
+for _, i in ipairs({6, 10}) do
+    assert(enforcer["chains.shoot." .. i .. ".pose"] == "6")
+    assert(enforcer["chains.shoot." .. i .. ".event"] == "laser")
+end
+for _, mutate in ipairs({
+    function(spec) spec.drop_shells = 5 end,
+    function(spec) spec.attacks[1].projectile = "../laser.mdl" end,
+    function(spec) spec.chains.shoot.events[14] = nil end,
+}) do
+    local bad = wired.load("characters/enforcer/main")
+    mutate(bad)
+    assert(not pcall(schema.resolve, base, arch, bad, "enforcer", wired.print))
+end
 local fish = fields.fish
 assert(fish.movement == "swim" and fish["stats.health"] == "25")
 assert(fish["chains.run.stride"] == "2" and fish["chains.death.2.event"] == "nonsolid")

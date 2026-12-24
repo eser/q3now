@@ -935,6 +935,7 @@ gentity_t *fire_grenade (gentity_t *self, vec3_t start, vec3_t aimdir, int time,
 gentity_t *fire_rocket (gentity_t *self, vec3_t start, vec3_t dir);
 gentity_t *fire_grapple (gentity_t *self, vec3_t start, vec3_t dir);
 gentity_t *fire_q1_spike   (gentity_t *self, vec3_t start, vec3_t dir, int damage, int speed);
+gentity_t *wired_launch_q1_laser( gentity_t *self, vec3_t start, vec3_t dir, int speed, int damage, int lifetime );
 gentity_t *fire_q1_laser   (gentity_t *self, vec3_t start, vec3_t dir);
 gentity_t *fire_q1_lavaball(gentity_t *self, vec3_t start, vec3_t dir, float speed);
 

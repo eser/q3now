@@ -394,6 +394,15 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, vec3_t impactDir ) {
 	SnapVectorTowards( trace->endpos, ent->s.pos.trBase );	// save net bandwidth
 
 	G_SetOrigin( ent, trace->endpos );
+	if ( ent->s.pType == PROJ_LASER && ent->noise_index ) {
+		G_Sound( ent, CHAN_WEAPON, ent->noise_index );
+		// Laser_Touch places the impact effect eight units before contact.
+		vec3_t effect;
+		VectorMA( trace->endpos, -8, impactDir, effect );
+		G_SetOrigin( ent, effect );
+		ent->s.generic1 |= WIRED_MISSILE_EVENT_IMPACT_SOUND;
+		ent->s.modelindex = ent->s.constantLight = 0;
+	}
 	if ( ent->s.pType == PROJ_SPIKE && (ent->s.modelindex || ent->noise_index) ) {
 		if ( !other->takedamage && ent->noise_index ) G_Sound( ent, CHAN_AUTO, ent->noise_index );
 		ent->s.modelindex = ent->s.constantLight = 0;
@@ -1045,20 +1054,20 @@ gentity_t *fire_q1_spike( gentity_t *self, vec3_t start, vec3_t dir, int damage,
 
 /*
 =================
-fire_q1_laser
+wired_launch_q1_laser
 
 Q1 enforcer laser projectile.  Speed 600, 15 dmg (MOD_NAIL class).
 Q1 ref: rerelease monsters/enforcer.qc:93 LaunchLaser (vel = normalize*600).
 =================
 */
-gentity_t *fire_q1_laser( gentity_t *self, vec3_t start, vec3_t dir ) {
+gentity_t *wired_launch_q1_laser( gentity_t *self, vec3_t start, vec3_t dir, int speed, int damage, int lifetime ) {
 	gentity_t *bolt;
 
 	VectorNormalize( dir );
 
 	bolt = G_Spawn();
 	bolt->classname       = "q1_laser";
-	bolt->nextthink       = level.time + 6000;
+	bolt->nextthink       = level.time + lifetime;
 	bolt->think           = G_FreeEntity;
 	bolt->s.eType         = ET_MISSILE;
 	bolt->r.svFlags       = SVF_USE_CURRENT_ORIGIN;
@@ -1066,7 +1075,7 @@ gentity_t *fire_q1_laser( gentity_t *self, vec3_t start, vec3_t dir ) {
 	bolt->s.pType         = PROJ_LASER;
 	bolt->r.ownerNum      = self->s.number;
 	bolt->parent          = self;
-	bolt->damage          = 15;
+	bolt->damage          = damage;
 	bolt->splashDamage    = 0;
 	bolt->splashRadius    = 0;
 	bolt->methodOfDeath   = MOD_NAIL;
@@ -1074,12 +1083,19 @@ gentity_t *fire_q1_laser( gentity_t *self, vec3_t start, vec3_t dir ) {
 	bolt->target_ent      = NULL;
 
 	bolt->s.pos.trType = TR_LINEAR;
-	bolt->s.pos.trTime = level.time - MISSILE_PRESTEP_TIME;
+	bolt->s.pos.trTime = level.time;
 	VectorCopy( start, bolt->s.pos.trBase );
-	VectorScale( dir, 600.0f, bolt->s.pos.trDelta );
-	SnapVector( bolt->s.pos.trDelta );
+	VectorScale( dir, speed, bolt->s.pos.trDelta );
 	VectorCopy( start, bolt->r.currentOrigin );
 
+	return bolt;
+}
+
+// Preserve the existing map trap timing and network quantization.
+gentity_t *fire_q1_laser( gentity_t *self, vec3_t start, vec3_t dir ) {
+	gentity_t *bolt = wired_launch_q1_laser( self, start, dir, 600, 15, 6000 );
+	bolt->s.pos.trTime -= MISSILE_PRESTEP_TIME;
+	SnapVector( bolt->s.pos.trDelta );
 #if FEAT_UNLAGGED
 	G_SetMissileLaunchTime( self, bolt );		// backdate trTime to the shooter's fire instant (delag)
 #endif

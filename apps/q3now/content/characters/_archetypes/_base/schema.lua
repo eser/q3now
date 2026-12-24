@@ -41,7 +41,7 @@ local function keys(names)
 end
 
 local top = keys([[bot name display_name nicknames bio role archetype model sounds stats personality selectable
-    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells drop_rockets
+    bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells drop_rockets drop_cells
     gib_below gib_head gib_piece pain_on_attempt pain_chance pain_cooldown_ms pain_damage pain_reset_ms explosion_percent stagger_damage knockdown_damage prone_ms]])
 local model = keys("root parts icon headoffset skins bbox extension")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
@@ -53,7 +53,7 @@ local attackKeys = keys("kind chain pellets spread range min_range forward up da
 local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike",
     slice = "strike", smash = "strike", combo = "strike", rush = "strike", volley = "spike", saw = "saw", chop = "saw", grenade = "grenade",
     pound = "strike", claw_r = "strike", claw_l = "strike", lightning = "discharge",
-    flesh_a = "flesh", flesh_b = "flesh_repeat", flesh_c = "flesh", fast = "fast" }
+    flesh_a = "flesh", flesh_b = "flesh_repeat", flesh_c = "flesh", fast = "fast", laser = "laser" }
 local ai = keys("none stand walk run charge charge_side face pain painforward back forward")
 local styles = keys("ranged melee mixed")
 
@@ -116,6 +116,10 @@ local function validate(spec, name, warn)
         check(type(spec.gib_head) == "string" and #spec.gib_head < 64
             and spec.gib_head:match("^progs/h_[%w_]+%.mdl$"), "gib_head")
         out.gib_head = spec.gib_head
+    end
+    if spec.drop_cells ~= nil then
+        check(integer(spec.drop_cells, 1, 255) and not spec.drop_shells and not spec.drop_rockets, "drop_cells")
+        out.drop_cells = tostring(spec.drop_cells)
     end
     if spec.drop_rockets ~= nil then
         check(integer(spec.drop_rockets, 1, 255) and not spec.drop_shells, "drop_rockets")
@@ -261,7 +265,7 @@ local function validate(spec, name, warn)
                 check(frames <= 3 * 512, "attack frame budget")
                 local found = false
                 for _, e in pairs(chain.events or {}) do
-                    check(e == event or (attack.kind == "shotgun" and e == "check_refire")
+                    check(e == event or ((attack.kind == "shotgun" or event == "laser") and e == "check_refire")
                         or ((event == "strike" or event == "saw") and e == "swing")
                         or (event == "fast" and e == "recover")
                         or (attack.kind == "chop" and e == "saw_pause")
@@ -277,6 +281,13 @@ local function validate(spec, name, warn)
                 elseif event == "saw" then
                     check(integer(attack.rolls, 1, 32) and attack.range and attack.forward, prefix .. "saw")
                     if attack.kind == "chop" then check(attack.pause_ms, prefix .. "pause_ms") end
+                elseif event == "laser" then
+                    check(chain.poses and chain.events[chain.count] == "check_refire"
+                        and integer(attack.forward, 1, 65535) and integer(attack.fuse_ms, 1, 60000)
+                        and attack.reach and attack.side and attack.height and attack.cooldown_ms
+                        and integer(attack.melee_chance, 0, 100) and integer(attack.near_chance, 0, 100)
+                        and integer(attack.mid_chance, 0, 100) and type(attack.projectile) == "string"
+                        and #attack.projectile < 64 and attack.projectile:match("^progs/[%w_]+%.mdl$"), prefix .. "laser")
                 elseif event == "fast" then
                     check(spec.movement == "fly" and chain.poses and chain.events[1] == "fast"
                         and chain.events[chain.count] == "recover" and attack.forward and attack.spread
@@ -374,7 +385,13 @@ local function validate(spec, name, warn)
                 end
                 check(source > 0, path .. "marker")
             end
-            bindings[i] = { action = clip.action, first = chain.first, count = chain.count,
+            -- A timed chain can revisit poses without extending into the next MDL clip.
+            local sourceCount = chain.count
+            if chain.poses then
+                sourceCount = 0
+                for _, pose in ipairs(chain.poses) do sourceCount = math.max(sourceCount, pose) end
+            end
+            bindings[i] = { action = clip.action, first = chain.first, count = sourceCount,
                 clip = clip.iqm, fallback = clip.fallback, marker = source, pose = clip.pose or 0 }
         end
         spec.clips = bindings

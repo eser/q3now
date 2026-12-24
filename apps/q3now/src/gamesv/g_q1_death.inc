@@ -14,8 +14,9 @@ static void Q1_DeathStep( gentity_t *ent, const char *name, int index ) {
 		ent->r.contents = 0;
 		trap_LinkEntity( ent );
 		qboolean rockets = Q1_WalkField( name, "drop_rockets", value );
-		if ( rockets || Q1_WalkField( name, "drop_shells", value ) ) {
-			gitem_t *ammo = BG_FindItem( rockets ? "Rockets" : "Shells" );
+		qboolean cells = !rockets && Q1_WalkField( name, "drop_cells", value );
+		if ( rockets || cells || Q1_WalkField( name, "drop_shells", value ) ) {
+			gitem_t *ammo = BG_FindItem( rockets ? "Rockets" : cells ? "Lightning Cells" : "Shells" );
 			if ( ammo ) {
 				// Use ammo pickups so a backpack never grants a weapon.
 				gentity_t *pack = Drop_Item( ent, ammo, 0 );
@@ -89,9 +90,10 @@ static qboolean Q1_StartDeath( gentity_t *ent, const vec3_t fall ) {
 	if ( !gibOnly && !Q1_WalkField( name, "chains.death.first", value ) ) return qfalse;
 	if ( gibOnly || (ent->navMovement != NAVMOVE_SWIM && ent->health < Q1_Walker( ent )->gibBelow) ) {
 		int piece = Q1_WalkField( name, "gib_piece", value ) ? atoi( value ) : 0;
-		if ( gibOnly || piece ) Q1_Voice( ent, gibOnly ? "death" : "gib" );
+		qboolean fragments = gibOnly || piece || Q1_WalkField( name, "sounds.gib.count", value );
+		if ( fragments ) Q1_Voice( ent, gibOnly ? "death" : "gib" );
 		GibEntity( ent, ENTITYNUM_WORLD );
-		if ( gibOnly || piece ) {
+		if ( fragments ) {
 			ent->s.generic1 = piece == 2 ? WIRED_Q1_GIB2 : piece == 1 ? WIRED_Q1_GIB1 : WIRED_Q1_GIB;
 			ent->s.eventParm = MIN(255, MAX(0, -ent->health));
 		}

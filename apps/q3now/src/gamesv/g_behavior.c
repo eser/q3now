@@ -1715,7 +1715,7 @@ void G_RunBehavior( gentity_t *ent ) {
 	// A delayed shot can fire during pain, outside the attack frame loop.
 	if ( s->constantLight && ent->navMovement == NAVMOVE_FLY && (ent->flags & FL_Q1MONSTER) && level.time - bs->bbInt[BB_LAST_ATTACK] >= Q1_AI_TICK_MS )
 		s->constantLight = 0;
-	s->generic1 = bs->action.kind == Q1_FAST ? WIRED_NEXT_POSE : 0;
+	s->generic1 = (bs->action.kind == Q1_FAST || bs->action.kind == Q1_LASER) ? WIRED_NEXT_POSE : 0;
 	if ( bs->action.kind == Q1_LEAP && s->pos.trType == TR_GRAVITY &&
 	     (bs->action.cursor & Q1_FRAME_MASK) + 1 == Q1_Combat( ent )->leap.landPose )
 		s->generic1 |= WIRED_NEXT_POSE;

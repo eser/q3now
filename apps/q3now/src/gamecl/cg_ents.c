@@ -568,10 +568,11 @@ static void CG_Missile( centity_t *cent ) {
 		return;
 	}
 
-	qboolean spike = s1->pType == PROJ_SPIKE && s1->modelindex > 0 && s1->modelindex < MAX_MODELS;
-	ent.hModel = spike ? cgs.gameModels[s1->modelindex] : weapon->missileModel;
+	qboolean q1Model = (s1->pType == PROJ_SPIKE || s1->pType == PROJ_LASER) &&
+	                   s1->modelindex > 0 && s1->modelindex < MAX_MODELS;
+	ent.hModel = q1Model ? cgs.gameModels[s1->modelindex] : weapon->missileModel;
 	if ( !ent.hModel ) return;
-	ent.skinNum = spike ? 0 : cg.clientFrame & 1;
+	ent.skinNum = q1Model ? 0 : cg.clientFrame & 1;
 	ent.renderfx = weapon->missileRenderfx | RF_NOSHADOW;
 
 	// convert direction of travel into axis
@@ -579,8 +580,10 @@ static void CG_Missile( centity_t *cent ) {
 		ent.axis[0][2] = 1;
 	}
 
-	// spin as it moves
-	if ( s1->pos.trType != TR_STATIONARY ) {
+	// The Enforcer beam stays aligned with its trajectory.
+	if ( s1->pType == PROJ_LASER ) {
+		RotateAroundDirection( ent.axis, 0 );
+	} else if ( s1->pos.trType != TR_STATIONARY ) {
 #if FEAT_SCREENSHOT_TOOLS
 		if ( cg.stopTime ) {
 			RotateAroundDirection( ent.axis, cg.stopTime / 4 );

@@ -2407,6 +2407,9 @@ void CG_MissileHitWall( int pType, int clientNum, vec3_t origin, vec3_t dir, imp
 		shader = cgs.media.bulletExplosionShader;
 		mark = cgs.media.bulletMarkShader;
 		sfx = cgs.media.sfx_ric1;
+		if ( pType == PROJ_LASER && (unsigned)sourceEntityNum < MAX_GENTITIES &&
+		     (cg_entities[sourceEntityNum].currentState.generic1 & WIRED_MISSILE_EVENT_IMPACT_SOUND) )
+			sfx = 0;
 		radius = 4;
 		break;
 	case PROJ_LAVABALL:

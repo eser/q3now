@@ -142,7 +142,12 @@ void Behavior_Q1Pain( gentity_t *ent, int damage ) {
 		Q1_PainGait( w, 1 );
 	}
 	if ( w->soldier ) ent->pain_debounce_time = level.time + (variant ? 1100 : 600);
-	Q1_Voice( ent, w->soldier && variant ? "pain.2" : "pain" );
+	// Enforcer shares one roll between the pain chain and the voice.
+	char voices[32];
+	qboolean second = w->soldier && variant;
+	if ( w->painWeight[0] && Q1_WalkField( w->character, "sounds.pain.count", voices ) && atoi( voices ) == 2 )
+		second = roll >= 0.5f;
+	Q1_Voice( ent, second ? "pain.2" : "pain" );
 	bs->painChain = variant + 1;
 	bs->painFrame = 0;
 }
