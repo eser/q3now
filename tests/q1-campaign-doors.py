@@ -147,7 +147,7 @@ def main():
                 print(f"PASS {label}")
                 # Older private imports may contain only part of the roster.
                 directory = retail.read_bytes() if retail.is_file() else b""
-                for monster in ("fish", "enforcer"):
+                for monster in ("fish", "enforcer", "shalrath"):
                     probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20", "+monsterprobe", monster, "+quit"]
                     result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                             text=True, errors="replace", timeout=60, check=True)

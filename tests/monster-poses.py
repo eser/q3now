@@ -5,7 +5,7 @@
 
 Run python3 tests/monster-poses.py from a configured Ninja checkout. Set
 WIRED_CONTENT_ROOT to a local profile containing base/pax01.sw3z and cooked
-materials. The optional base/pax05.sw3z enables Hell Knight, Enforcer and Rotfish tests.
+materials. The optional base/pax05.sw3z enables Hell Knight, Enforcer, Shalrath and Rotfish tests.
 WIRED_TEST_BASTION points at the unpacked Bastion character.
 The IQM run uses Bastion as a stand-in for Soldier. Only private copies under
 build/poses-*/ are modified. Keep those files, captures and traces local.
@@ -129,6 +129,7 @@ def check_soldier_light(home):
 
 
 def run(root, exe, renderer, mode):
+    shalrath = mode == "vore"
     enforcer = mode == "laser"
     fish = mode == "fish"
     demon = {"attacka": 1, "leap": 2}.get(mode, 0)
@@ -141,7 +142,7 @@ def run(root, exe, renderer, mode):
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_enforcer {int(enforcer)}\nset pose_fish {int(fish)}\nset pose_demon {demon}\nset pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_shalrath {int(shalrath)}\nset pose_enforcer {int(enforcer)}\nset pose_fish {int(fish)}\nset pose_demon {demon}\nset pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -165,7 +166,11 @@ def run(root, exe, renderer, mode):
     assert "model rejected" not in log and "present failure" not in log
     dog = mode == "dog"
     first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
-    if enforcer:
+    if shalrath:
+        first, count, contact = 0, 11, 8
+        assert "POSE range attack 0 11\n" in log, server
+        expected = [[100*i, i, 0, int(i in (0, 8)), int(i == 8)] for i in range(count)]
+    elif enforcer:
         contact = 5
         frames = [31, 32, 33, 34, 35, 36, 37, 38, 35, 36, 37, 38, 39, 40]
         assert "POSE range attack 31 10\n" in log, server
@@ -310,6 +315,8 @@ if __name__ == "__main__":
         extra += ("slice", "volley")
         # Earlier imports contain only a subset of the retail monsters.
         retail = (CONTENT / "pax05.sw3z").read_bytes()
+        if b"characters/shalrath/models/body.mdl" in retail:
+            extra += ("vore",)
         if b"characters/enforcer/models/body.mdl" in retail:
             extra += ("laser",)
         if b"characters/fish/models/body.mdl" in retail:

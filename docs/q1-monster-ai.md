@@ -510,3 +510,37 @@ with the first laser in flight, a wall interrupting the second shot,
 refire, pain, death and ammo pickup. The client probe compares all 14
 poses and both flashes on Metal and Vulkan. With the local retail maps
 at `g_skill 3`, E2M1, E3M1 and E4M1 spawned 17, 17 and 14 Enforcers.
+
+## Shalrath / Vore (TASK-41.7)
+
+The reference is the base game in `quakec/monsters/vore.qc` at
+`quake-rerelease-qc` revision `634eefa`. Refresh the private package using
+`q3now-launcher assets import-q1 /path/to/id1/PAK1.PAK`. The launcher adds
+the 35-pose body, severed head, spinning spike and six sounds to
+`base/pax05.sw3z`. The explosion sound comes from the existing PAK0
+import. A profile without the body skips the map spawn.
+
+- The 400-health walker stands on walk1. Both movement loops begin on
+  walk2 and cover 35 units in 12 ticks. The first moving pose has a 20%
+  chance to play the idle voice. Pain occupies five poses with a three
+  second cooldown. Death immediately releases collision and plays seven
+  poses. Health below −90 triggers gibs.
+- The 11-pose attack starts with a warning. At 800 ms the ninth pose
+  launches a spike ten units above the origin at speed 400. Its initial
+  direction points from the shooter's origin to ten units above the
+  target. The first turn takes place after two milliseconds per unit
+  of initial separation, with a 100 ms minimum. Subsequent turns occur
+  every 200 ms at speed 250. The projectile tracks the original enemy
+  even after the shooter dies. A dead target cancels the next turn and
+  removes the projectile without an explosion.
+- Contact deals 40 base splash damage with one point of falloff per
+  two units from the blast to the victim's centre. Only a direct hit
+  on a Zombie adds 110 damage before the blast. The client uses the
+  imported spike, a purple trail and the shared explosion sprite.
+
+Use the Fish test commands above. The E1M1 probe checks patrol distances,
+a campaign reload before the first turn, a sidestep, shooter and target
+death, Zombie interception, pain and the gib threshold. The Metal and
+Vulkan probes compare the attack poses, sounds and flash. At `g_skill 3`
+the expected map populations are E2M6 (2), E3M6 (8), E3M7 (2), E4M2 (3),
+E4M5 (4), E4M6 (8), E4M7 (8), E4M8 (2) and END (6).

@@ -5,11 +5,12 @@
 void G_SpawnGEntityFromSpawnVars(void);
 
 static gentity_t *gunner;
-static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre, sham, zombie, wizard, demon, fish, enforcer;
+static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre, sham, zombie, wizard, demon, fish, enforcer, shalrath;
 
 static void wired_probe_start(void) {
 	if (gunner) {
 		int duration = dog ? 780 : knight == 2 || hell == 2 ? 1080 : knight || hell ? 980 : 960;
+		if (shalrath) duration = 1070;
 		if (enforcer) duration = 1370;
 		if (fish) duration = 1770;
 		if (demon) {
@@ -53,6 +54,7 @@ static void wired_probe_start(void) {
 	ogre = trap_Cvar_VariableIntegerValue("pose_ogre");
 	sham = trap_Cvar_VariableIntegerValue("pose_shambler");
 	if (sham < 0 || sham > 4) sham = 0;
+	shalrath = trap_Cvar_VariableIntegerValue("pose_shalrath");
 	enforcer = trap_Cvar_VariableIntegerValue("pose_enforcer");
 	fish = trap_Cvar_VariableIntegerValue("pose_fish");
 	demon = trap_Cvar_VariableIntegerValue("pose_demon");
@@ -65,7 +67,7 @@ static void wired_probe_start(void) {
 	}
 	if (demon) at[0] = 170;
 	if (sham || ogre || demon) angles[0] = 0;
-	if (hell == 2 || sham || ogre || zombie || wizard || enforcer) at[0] = 180; // Keep the player clear of the hazard at x=220.
+	if (hell == 2 || sham || ogre || zombie || wizard || enforcer || shalrath) at[0] = 180; // Keep the player clear of the hazard at x=220.
 	G_SetOrigin(player, at);
 	VectorCopy(at, player->client->ps.origin);
 	VectorClear(player->client->ps.velocity);
@@ -78,7 +80,8 @@ static void wired_probe_start(void) {
 	level.numSpawnVars = 3;
 	level.spawnVars[0][0] = "targetname"; level.spawnVars[0][1] = "comparison";
 	level.spawnVars[1][0] = "classname";
-	level.spawnVars[1][1] = enforcer ? "q1_monster_enforcer" : fish ? "q1_monster_fish" :
+	level.spawnVars[1][1] = shalrath ? "q1_monster_shalrath" :
+	                        enforcer ? "q1_monster_enforcer" : fish ? "q1_monster_fish" :
 	                        demon ? "q1_monster_demon1" : wizard ? "q1_monster_wizard" : zombie ? "q1_monster_zombie" :
 	                        sham ? "q1_monster_shambler" : ogre ? "q1_monster_ogre" :
 	                        hell ? "q1_monster_hell_knight" : dog ? "q1_monster_dog" :
@@ -115,7 +118,7 @@ static void wired_probe_behavior(gentity_t *ent) {
 	// receive the same knockback during the light coverage comparison.
 	wired_rng_seed_libc(419u + level.time - probeStart);
 	if (hell == 2 && !attackStart) wired_rng_seed_libc(2);
-	if ((wizard || enforcer) && !attackStart) wired_rng_seed_libc(1);
+	if ((wizard || enforcer || shalrath) && !attackStart) wired_rng_seed_libc(1);
 	if (zombie && !attackStart) {
 		const unsigned seed[] = {0,3,1,2};
 		if (zombie == 4) G_Damage(ent, NULL, NULL, NULL, NULL, 25, 0, MOD_SHOTGUN);
