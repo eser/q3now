@@ -1378,8 +1378,9 @@ static void S_OpenBackgroundStream( const char *filename ) {
 		return;
 	}
 
-	if( s_backgroundStream->info.channels != 2 || s_backgroundStream->info.rate != 48000 ) {
-		Com_Log( SEV_WARN, LOG_CH(ch_sound), "WARNING: music file %s is not 48kHz stereo\n", filename );
+	if ( ( s_backgroundStream->info.channels != 1 && s_backgroundStream->info.channels != 2 ) ||
+	     s_backgroundStream->info.rate != 48000 ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_sound), "WARNING: music file %s is not 48kHz mono or stereo\n", filename );
 	}
 }
 
