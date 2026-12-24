@@ -39,7 +39,17 @@ typedef struct {
 	qboolean busy, reuse, unlit, remix;
 } wiredPageFlight_t;
 
+// A patch stays at the original hit. Only its linear RGB flux changes.
+typedef struct {
+	float dir[3], distance, weight;
+	float mean[3], published[3];
+	unsigned material, word, attempts, accepted;
+} wiredBounceHistory_t;
+
 typedef struct wiredLightCache_s {
+	wiredBounceHistory_t *history;
+	unsigned historyCursor, historyPass;
+	uint64_t historyFrame;
 	wiredPageWord_t *words;
 	const renderWorldSnapshot_t *world;
 	unsigned rays, refined, uvHits;
@@ -77,6 +87,7 @@ void wired_light_cache_destroy( renderSubmissionWorldSlot_t *slot )
 	if ( !cache ) return;
 	for ( int i = 0; i < 4; ++i )
 		if ( cache->flights[i].job ) cache->compute( cache->owner, &cache->flights[i].job, NULL, 0, NULL );
+	free( cache->history );
 	free( cache->sidecar );
 	free( cache->words );
 	free( cache );
@@ -94,6 +105,7 @@ void wired_light_cache_configure( renderSubmissionState_t *state,
 {
 	if ( !get || state->lightCacheMix ) return;
 	state->lightCacheMix = get( "r_lightCache", "0", CVAR_TEMP );
+	state->lightCacheTemporal = get( "r_lightCacheTemporal", "1", CVAR_TEMP );
 	state->lightCacheBudget = get( "r_lightCacheBudget", "2", CVAR_TEMP );
 	state->pageProfile = get( "r_gpuSpeeds", "0", 0 );
 	state->uploadLightPage = upload;
@@ -306,6 +318,8 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	if ( !words ) { free( cache->words ); free( cache ); return; }
 	cache->capacity = capacity;
 	cache->words = words;
+	if ( state->lightCacheTemporal && state->lightCacheTemporal->integer )
+		cache->history = calloc( WIRED_LIGHT_LIMIT*WIRED_LIGHT_MAX_RAYS, sizeof(*cache->history) );
 	wired_page_bounces( cache );
 	cache->compute = state->computePage;
 	cache->owner = state->pageOwner;
@@ -313,6 +327,7 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 }
 
 #include "render_light_editor.inc"
+#include "render_light_temporal.inc"
 
 static void wired_light_complete( renderSubmissionState_t *state, wiredLightCache_t *cache, int index )
 {
@@ -398,7 +413,11 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 	unsigned budget = (unsigned)fminf(16, fmaxf(0, state->lightCacheBudget->integer));
 	if ( state->lightPagesThisFrame >= budget ) return;
 	if ( cache->inFlight ) wired_light_poll( state, cache, budget );
-	if ( !cache->pending || cache->inFlight == 4 ) return;
+	if ( cache->inFlight == 4 ) return;
+	if ( !cache->pending ) {
+		wired_light_accumulate( state, cache );
+		return;
+	}
 	for ( int i = 0; i < pages; ++i ) cache->pages[i].score = 0;
 	for ( uint32_t i = 0; i < slot->snapshot.batchCount; ++i ) {
 		const renderWorldBatch_t *b = &slot->snapshot.batches[i];
@@ -426,7 +445,11 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 				break;
 			}
 		}
-		if ( best < 0 ) break;
+		if ( best < 0 ) {
+			// Invisible dirty pages must not stall convergence in this view.
+			wired_light_accumulate( state, cache );
+			break;
+		}
 		cache->pages[best].score = 0;
 		if ( cache->compute && !cache->failed ) {
 			wiredPageTarget_t target = { .frontend=state, .handle=cache->pages[best].handle, .page=best };

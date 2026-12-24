@@ -306,6 +306,18 @@ For N active lights expect 6N to 14N rays and rays = 6N + refined.
 The render_submission_contract test moves a light across a two-colour wall
 behind a blocker and checks a second wall reachable only by a diagonal.
 
+With r_lightCache enabled, r_lightCacheTemporal defaults to 1. Set it to 0
+before loading a map to keep only the first estimate. A static bounce patch
+accumulates linear RGB flux from up to seven more rays around the initial
+hit. Rays that miss or disagree on material, normal or depth are rejected.
+The anchor position stays fixed. Direct light and baked data are unchanged.
+
+The frontend traces at most 64 additional rays per world per frame, between
+page jobs. It publishes running means after 2, 4 and 8 attempts, including
+the centre ray. Look for `light-cache: temporal pass=8` with renderer logging
+enabled. A light edit clears the history of that light. Other lights keep
+their estimates. Camera movement does not reset world-space history.
+
 The existing page budget controls when visible pages refresh. Measure
 file reads and bounce preparation separately from warm frame timings.
 

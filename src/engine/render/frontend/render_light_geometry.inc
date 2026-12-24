@@ -343,10 +343,21 @@ static qboolean wired_bounce_edge( const wiredBounceRay_t *a, const wiredBounceR
 	return qfalse;
 }
 
+static float wired_bounce_flux( const wiredStaticLight_t *light, const wiredBounceRay_t *ray,
+		float range, float area )
+{
+	float distance = range*ray->hit.t;
+	float incidence = fabsf(DotProduct(ray->hit.normal,ray->dir))/range;
+	return ray->weight*area*incidence*8.f*light->power*
+		(1.f/(distance*distance+256.f)-1.f/(range*range+256.f));
+}
+
 static void wired_page_bounces( wiredLightCache_t *cache )
 {
 	int cursor = cache->bounceStart;
 	cache->rays = cache->refined = cache->uvHits = 0;
+	cache->historyCursor = 0;
+	cache->historyPass = 1;
 	for ( int i = 0; i < cache->count; ++i ) {
 		const wiredStaticLight_t *light = cache->lights+i;
 		if ( light->power <= 0 ) continue;
@@ -379,17 +390,31 @@ static void wired_page_bounces( wiredLightCache_t *cache )
 			if ( !ray->valid ) continue;
 			const float *normal = ray->hit.normal;
 			float distance = range*ray->hit.t;
-			float incidence = fabsf(DotProduct(normal,ray->dir))/range;
 			float gap = fminf(.5f,distance*.1f);
 			float r2 = distance*distance;
 			float area = fminf(4096.f, (4.f/6.f)*r2);
-			float flux = ray->weight*area*incidence*8.f*light->power*
-				(1.f/(r2+256.f)-1.f/(range*range+256.f));
+			float flux = wired_bounce_flux( light, ray, range, area );
 			if ( flux <= 0 ) continue;
 			for ( int j = 0; j < 3; ++j ) {
 				cache->words[cursor].v[j] = light->pos[j]+ray->dir[j]*ray->hit.t+normal[j]*gap;
 				cache->words[cursor+1].v[j] = normal[j];
 				cache->words[cursor+2].v[j] = flux*light->color[j]*ray->rho[j];
+			}
+			if ( cache->history ) {
+				// The adaptive ray order is deterministic for an unchanged light.
+				// Repacking after edits may change the word offset of later lights.
+				wiredBounceHistory_t *h = cache->history + i*WIRED_LIGHT_MAX_RAYS + k;
+				h->word = cursor;
+				if ( !h->attempts ) {
+					h->material = ray->hit.material;
+					h->distance = distance;
+					h->weight = ray->weight;
+					h->accepted = h->attempts = 1;
+					VectorCopy( ray->dir, h->dir );
+					VectorCopy( cache->words[cursor+2].v, h->mean );
+					VectorCopy( h->mean, h->published );
+				}
+				VectorCopy( h->published, cache->words[cursor+2].v );
 			}
 			cache->words[cursor].v[3] = 1024.f + area;
 			cache->words[cursor+1].v[3] = cache->words[cursor+2].v[3] = 0;

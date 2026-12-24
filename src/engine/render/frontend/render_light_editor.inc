@@ -45,6 +45,9 @@ static qboolean wired_light_replace( renderSubmissionWorldSlot_t *slot, int id,
 	if ( id < cache->count && cache->deleted[id] == deleted &&
 		 !memcmp(prev,value,sizeof(*prev)) ) return qfalse;
 	if ( id < cache->count ) wired_light_invalidate( slot, prev );
+	if ( cache->history )
+		memset( cache->history + id*WIRED_LIGHT_MAX_RAYS, 0,
+			WIRED_LIGHT_MAX_RAYS*sizeof(*cache->history) );
 	cache->hasLighting = qtrue;
 	*prev = *value;
 	cache->deleted[id] = deleted;

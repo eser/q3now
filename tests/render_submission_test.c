@@ -632,6 +632,9 @@ static int TestLightPageCache( void )
 	vertices[7].st[0] = 3.25f;
 	qhandle_t splitWall = RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
 		materials[1].shader, qfalse, split, 2, 1 );
+	cvar_t temporal = {0};
+	temporal.integer = 1;
+	state.lightCacheTemporal = &temporal;
 	CHECK( splitWall && RenderSubmission_LoadWorld( &state, &world, 0 ) );
 	CHECK( wired_light_edit( &state, 0, 5, white ) );
 	const char *shift[] = {"move","0","0","2","16"};
@@ -650,6 +653,45 @@ static int TestLightPageCache( void )
 	}
 	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
 
+	// The centre ray is red. Neighbouring hit points introduce green
+	// as the linear radiance estimate converges over successive frames.
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( wired_light_edit( &state, 0, 5, white ) );
+	unsigned startPages = state.lightPagesPublished;
+	for ( int frame = 0; frame < 20; ++frame ) {
+		CHECK( RenderSubmission_BeginFrame( &state, 33+frame ) );
+		wired_light_cache_update( &state, &view );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		if ( !frame ) CHECK( mat.rgba8[0] == initial && mat.rgba8[1] == mat.rgba8[2] );
+		if ( frame == 15 ) previous = state.lightPagesPublished;
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( mat.rgba8[0] < initial && mat.rgba8[1] > mat.rgba8[2] );
+	CHECK( previous == state.lightPagesPublished && previous == startPages+8 );
+	// A moved light starts from its own green hit with no red history.
+	CHECK( wired_light_edit( &state, 0, 5, shift ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 53 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] == mat.rgba8[2] && mat.rgba8[1] > mat.rgba8[0]+15 );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// Move the blocker page out of range. The first fill still publishes
+	// both pages. Each subsequent refinement must update only the near one.
+	for ( int j = 3; j < 6; ++j ) vertices[j].xyz[0] += 2000;
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( wired_light_edit( &state, 0, 5, white ) );
+	startPages = state.lightPagesPublished;
+	for ( int frame = 0; frame < 20; ++frame ) {
+		CHECK( RenderSubmission_BeginFrame( &state, 54+frame ) );
+		wired_light_cache_update( &state, &view );
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( state.lightPagesPublished == startPages+5 );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	for ( int j = 3; j < 6; ++j ) vertices[j].xyz[0] -= 2000;
+	temporal.integer = 0;
+
 	// All cardinal rays miss the side wall. The downward ray hits the
 	// blocker, triggering a diagonal sample at (-8,8,8).
 	for ( int j = 0; j < 3; ++j ) {
@@ -659,7 +701,7 @@ static int TestLightPageCache( void )
 	}
 	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
 	CHECK( wired_light_edit( &state, 0, 5, white ) );
-	CHECK( RenderSubmission_BeginFrame( &state, 33 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 74 ) );
 	wired_light_cache_update( &state, &view );
 	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
 	CHECK( mat.rgba8[0] > mat.rgba8[1] && mat.rgba8[1] == mat.rgba8[2] );
@@ -691,7 +733,7 @@ static int TestLightPageCache( void )
 		}
 		CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
 		CHECK( wired_light_edit( &state, 0, 5, white ) );
-		CHECK( RenderSubmission_BeginFrame( &state, 34+pass ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 75+pass ) );
 		wired_light_cache_update( &state, &view );
 		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
 		if ( !pass ) {
