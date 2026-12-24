@@ -5,11 +5,12 @@
 void G_SpawnGEntityFromSpawnVars(void);
 
 static gentity_t *gunner;
-static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre, sham, zombie, wizard, demon;
+static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre, sham, zombie, wizard, demon, fish;
 
 static void wired_probe_start(void) {
 	if (gunner) {
 		int duration = dog ? 780 : knight == 2 || hell == 2 ? 1080 : knight || hell ? 980 : 960;
+		if (fish) duration = 1770;
 		if (demon) {
 			int last = demon == 1 ? 68 : 38;
 			duration = previousFrame == last ? gunner->s.time - attackStart + 70 : 7000;
@@ -51,10 +52,15 @@ static void wired_probe_start(void) {
 	ogre = trap_Cvar_VariableIntegerValue("pose_ogre");
 	sham = trap_Cvar_VariableIntegerValue("pose_shambler");
 	if (sham < 0 || sham > 4) sham = 0;
+	fish = trap_Cvar_VariableIntegerValue("pose_fish");
 	demon = trap_Cvar_VariableIntegerValue("pose_demon");
 	wizard = trap_Cvar_VariableIntegerValue("pose_wizard");
 	zombie = trap_Cvar_VariableIntegerValue("pose_zombie");
 	if (zombie < 0 || zombie > 4) zombie = 0;
+	if (fish) {
+		VectorSet(at, 618, 978, -342);
+		angles[0] = 26; // Look down toward the submerged bite.
+	}
 	if (demon) at[0] = 170;
 	if (sham || ogre || demon) angles[0] = 0;
 	if (hell == 2 || sham || ogre || zombie || wizard) at[0] = 180; // Keep the player clear of the hazard at x=220.
@@ -70,11 +76,14 @@ static void wired_probe_start(void) {
 	level.numSpawnVars = 3;
 	level.spawnVars[0][0] = "targetname"; level.spawnVars[0][1] = "comparison";
 	level.spawnVars[1][0] = "classname";
-	level.spawnVars[1][1] = demon ? "q1_monster_demon1" : wizard ? "q1_monster_wizard" : zombie ? "q1_monster_zombie" :
+	level.spawnVars[1][1] = fish ? "q1_monster_fish" :
+	                        demon ? "q1_monster_demon1" : wizard ? "q1_monster_wizard" : zombie ? "q1_monster_zombie" :
 	                        sham ? "q1_monster_shambler" : ogre ? "q1_monster_ogre" :
 	                        hell ? "q1_monster_hell_knight" : dog ? "q1_monster_dog" :
 	                        knight ? "q1_monster_knight" : "q1_monster_army";
-	level.spawnVars[2][0] = "origin"; level.spawnVars[2][1] = wizard ? "80 554 56.125" : hell == 2 || sham == 4 || ogre == 3 || demon == 2 ? "40 554 24.125" : "80 554 24.125";
+	level.spawnVars[2][0] = "origin";
+	level.spawnVars[2][1] = fish ? "552 978 -342" : wizard ? "80 554 56.125" :
+	                        hell == 2 || sham == 4 || ogre == 3 || demon == 2 ? "40 554 24.125" : "80 554 24.125";
 	G_SpawnGEntityFromSpawnVars();
 	level.spawning = qfalse;
 	level.numSpawnVars = 0;

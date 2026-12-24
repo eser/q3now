@@ -445,3 +445,39 @@ Metal and Vulkan. The short test lane produces a hit at 440 ms between
 two pose ticks, then landing poses at 820 and 920 ms. Physics resolves the impact
 independently of the pose clock. The PAK0 census at `g_skill 3`
 is one Fiend in E1M2, two in E1M3, five in E1M5 and one in E1M6.
+
+## Fish / Rotfish (TASK-41.7)
+
+The reference is `quakec/monsters/rotfish.qc` and `swimmonster_start_go`
+in `quakec/monsters.qc` at `quake-rerelease-qc` revision `634eefa`.
+The map entity `monster_fish` binds to the `fish` character. Its body
+has 66 MDL poses and its eye sits 10 units above the origin.
+
+Run the updated launcher's `assets import-q1 /path/to/id1/PAK1.PAK`
+command to refresh the private `base/pax05.sw3z` package. The import keeps
+the Hell Knight entries and adds the Fish body and three sounds (idle,
+bite and death). Maps stay in the original installation. A profile with
+no Fish model skips the spawn before incrementing the monster count.
+
+- The shared flight and swimming code sweeps the hull and tries a level
+  step when vertical adjustment fails. A swimmer's origin must stay in
+  water. Patrol advances eight units per tick through all 18 swim poses.
+  Pursuit advances twelve units and visits swim1, swim3 through swim17.
+  On the first pursuit pose the idle sound has a 50% chance to play.
+- The 18-tick attack advances ten units per charge tick. Ticks 3, 9 and
+  15 check reach again. Within 60 units a bite plays its sound and rolls
+  two random values scaled by three. A miss is silent. The game uses
+  its shared integer melee damage rule with a minimum of one on contact.
+- Pain starts a nine-pose recoil. The last eight ticks each retreat six
+  units. Even overkill plays all 21 death poses and releases collision
+  on death2. The normal spawn and death paths each update their own
+  counter once. The animation never updates campaign totals.
+
+Run `make package-q3now`, then `python3 tests/q1-campaign-doors.py` and
+`python3 tests/monster-poses.py` with `WIRED_CONTENT_ROOT` pointing to the
+profile that contains `base/`. The E1M1 pool tests surface limits, sight,
+patrol, pursuit, bite timing, a campaign reload after the first hit,
+recoil and kill accounting. Metal and Vulkan record the attack at 200,
+800 and 1400 ms. The local PAK1 census at `g_skill 3` is six in E2M3,
+three in E3M4, nine in E4M4, four in E4M5, two in E4M6, eight in E4M7
+and five in END.
