@@ -19,12 +19,50 @@ def edit(source, before, after):
 
 
 def instrument(name, src):
+    if os.getenv("WIRED_TEST_IMPACT") == "1":
+        from mac_impact_probe import instrument_impact
+        src = instrument_impact(name, src if name == "cl_wired_fx.c" else instrument_base(name, src), edit)
+        if name == "ral_metal_present.mm" and os.getenv("WIRED_TEST_HITCH_STACK") == "1":
+            from mac_impact_probe import instrument_stack
+            src = instrument_stack(src, edit)
+        return src
+    return instrument_base(name, src)
+
+
+def instrument_base(name, src):
     serial = os.getenv("WIRED_TEST_METAL_SERIAL") == "1"
     bloom_abba = os.getenv("WIRED_TEST_BLOOM_ABBA") == "1"
     if bloom_abba and not serial:
         raise ValueError("Bloom comparison requires WIRED_TEST_METAL_SERIAL=1")
     if serial and os.getenv("WIRED_TEST_METAL_QUEUE") != "1":
         raise ValueError("Metal serialization requires WIRED_TEST_METAL_QUEUE=1")
+    # Private A/B candidate. Report a pending drawable separately when
+    # the reuse slot is free. Keep polling before sampling, reserving the
+    # previous sample-to-submit duration for CPU work inside the budget.
+    if os.getenv("WIRED_TEST_METAL_LATE_INPUT") == "1":
+        if name == 'ral_metal_present.mm':
+            src = edit(src, '''if ( present->paceDrawable && present->drawablePending &&
+			dispatch_group_wait( present->drawableGroup, DISPATCH_TIME_NOW ) != 0 ) return 1;
+	id<MTLCommandBuffer> prior = present->frameCommands[present->nextFrameCommand];''','''id<MTLCommandBuffer> prior = present->frameCommands[present->nextFrameCommand];
+	if ( present->paceDrawable && present->drawablePending &&
+			dispatch_group_wait( present->drawableGroup, DISPATCH_TIME_NOW ) != 0 ) {
+		if ( present->keepDrawable && (prior ? prior.status == MTLCommandBufferStatusCompleted :
+				present->frameCompleted[present->nextFrameCommand]) ) return WIRED_FRAME_NEWER_BUSY;
+		return 1;
+	}''')
+        if name == 'cl_main.c':
+            src = edit(src, 'if ( newerBusy ) backlog = 0;', '''if ( newerBusy && wired_motion_renderer == WIRED_MOTION_METAL &&
+			(!interactive || cl_frameAdmission->integer != 1) ) backlog = 1;
+	else if ( newerBusy ) backlog = 0;''')
+            src = edit(src, 'if ( pollSlots ) usePrediction = 0;', '''if ( pollSlots && metal && newerBusy && !backlog ) {
+		wired_slot_budget = wired_ral_slot_budget_us( periodUs, 1, 1 );
+		if ( prev && prev->inputNs && prev->submitNs > prev->inputNs && prev->submitNs <= now &&
+				now - prev->inputNs <= (uint64_t)periodUs * 2000 ) {
+			const int cpuUs = (int)((prev->submitNs - prev->inputNs) / 1000);
+			wired_slot_budget = MAX( periodUs / 2, wired_slot_budget - cpuUs );
+		}
+	}
+	if ( pollSlots ) usePrediction = 0;''')
     if name == "nav_impl.cpp":
         # Force a real in-flight worker at map teardown even on fast machines.
         src = edit(src, "void *cached = Nav_Cache_Load( mapname, checksum );",
@@ -48,6 +86,30 @@ def instrument(name, src):
         return edit(src, marker, """if (getenv("WIRED_TEST_TRAP") && !strcmp(path, "vm/gamecl.wasm"))
         path = "vm/view_trap.wasm";
     """ + marker)
+    if name == "common.c" and os.getenv("WIRED_TEST_LIMITER") == "1":
+        marker = "void Com_Frame( qboolean noDelay ) {"
+        src = edit(src, marker, """#include <time.h>
+uint64_t wired_wait_trace[7];
+""" + marker)
+        marker = "// Frame limiter strategy, controlled by com_busyWait:"
+        src = edit(src, marker, """memset(wired_wait_trace, 0, sizeof(wired_wait_trace));
+        wired_wait_trace[0] = Sys_NanoTime();
+        wired_wait_trace[1] = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+        wired_wait_trace[2] = (com_frameTimeUsec + minUsec) * 1000;
+        """ + marker)
+        marker = "const int64_t late = wired_frame_clock_us() - start - wait;"
+        src = edit(src, marker, marker + """
+                    wired_wait_trace[3] += wait * 1000ULL;
+                    if (late > 0) wired_wait_trace[4] += late * 1000ULL;""")
+        marker = "// Wait before the last event pump, never after sampling the command."
+        src = edit(src, marker, """wired_wait_trace[5] = Sys_NanoTime();
+        """ + marker)
+        marker = "const uint64_t releasedNs = wired_perf_tracing() ? Sys_NanoTime() : 0;"
+        src = edit(src, marker, """wired_wait_trace[6] = Sys_NanoTime();
+        wired_wait_trace[1] = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - wired_wait_trace[1];
+        """ + marker)
+        if os.getenv("WIRED_TEST_LEVEL_RETIREMENT") != "1" and os.getenv("WIRED_TEST_NO_LEVEL_CLEAR") != "1":
+            return src
     if name == "common.c":
         # Observe the actual retirement boundary without changing allocator behavior.
         decl = "static void Com_Meminfo_f( void ) {"
@@ -78,6 +140,26 @@ void wired_probe_level_retired( void ) {
         call = next(line for line in after.splitlines() if "CM_TransformedBoxTrace(" in line)
         return before + marker + edit(after, call, call + '\n#include "client_live_trace_probe.h"')
     if name == "cl_main.c":
+        if os.getenv("WIRED_TEST_LIMITER") == "1":
+            src = "#define WIRED_LIMITER_PROBE 1\n" + src
+        # Use the shared RAL estimator in the private benchmark client only.
+        # "shared" spends part of the pre-input slot wait instead of extending it.
+        feedback = os.getenv("WIRED_TEST_METAL_FEEDBACK", "off")
+        if feedback not in ("off", "additive", "shared"):
+            raise ValueError("WIRED_TEST_METAL_FEEDBACK must be off, additive or shared")
+        if feedback != "off":
+            src = edit(src, "if ( pollSlots ) usePrediction = 0;",
+                       "if ( pollSlots ) usePrediction = metal && cl_frameAdmission->integer == 1;")
+        if feedback == "shared":
+            src = edit(src, "const int paced = wired_ral_admit_interval(",
+                       "int paced = wired_ral_admit_interval(")
+            marker = "activeFrame->deferredUs = base - intervalUs;"
+            src = edit(src, marker, """if ( pollSlots && usePrediction ) {
+        activeFrame->admissionUs = MIN( activeFrame->admissionUs, MIN( wired_slot_budget, periodUs / 8 ) );
+        wired_slot_budget -= activeFrame->admissionUs;
+        paced = base + activeFrame->admissionUs;
+    }
+    """ + marker)
         if serial:
             src = edit(src, "wired_ral_triple_budget_us( periodUs, backlog, pollSlots, prev, now )",
                        "20000")
@@ -154,12 +236,6 @@ void wired_probe_level_retired( void ) {
             "static wired_ral_frame_t *activeFrame;",
             '#include "mac_replay.h"\nstatic wired_ral_frame_t *activeFrame;',
         )
-        src = edit(
-            src,
-            "(void)click;",
-            """motion = moving ? motionEventNs : 0;
-        press = primaryPressed && click >= 0 ? wired_button_stamp() : 0;""",
-        )
         # In a visible non-focusable window the production late pump stays
         # disabled. Read the normal SDL queue stamps at command sampling
         # without enabling foreground pacing or injecting another event.
@@ -168,9 +244,9 @@ void wired_probe_level_retired( void ) {
             const int index = clientActiveApp->cl.mouseIndex;
             uint64_t stamp = 0;
             if (clientActiveApp->cl.mouseDx[index] || clientActiveApp->cl.mouseDy[index])
-                wired_take_motion_age_ns(&stamp);
-            motion = stamp;
-            press = primaryPressed && wired_take_primary_age_ns() >= 0 ? wired_button_stamp() : 0;
+                if (wired_take_motion_age_ns(&stamp) >= 0) activeFrame->motionStampNs = stamp;
+            if (wired_take_primary_age_ns(&stamp) >= 0 && primaryPressed)
+                activeFrame->primaryStampNs = stamp;
         }
         """ + marker)
         return edit(
@@ -211,15 +287,9 @@ void wired_probe_level_retired( void ) {
         src = edit(
             src,
             "static Uint64 wired_motion_timestamp, wired_primary_timestamp;",
-            """static Uint64 wired_motion_timestamp, wired_primary_timestamp, consumed;
+            """static Uint64 wired_motion_timestamp, wired_primary_timestamp;
         extern void wired_received(unsigned, Uint64);
-        extern int wired_synthetic(unsigned);
-        Uint64 wired_button_stamp(void) { return consumed; }""",
-        )
-        src = edit(
-            src,
-            "const Uint64 stamp = wired_primary_timestamp;",
-            "const Uint64 stamp = consumed = wired_primary_timestamp;",
+        extern int wired_synthetic(unsigned);""",
         )
         src = edit(
             src,
@@ -231,7 +301,14 @@ void wired_probe_level_retired( void ) {
             "if ( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button",
             "wired_received(e.button.which,e.button.timestamp); if ( e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button",
         )
+    two_images = os.getenv("WIRED_TEST_METAL_TWO_IMAGES") == "1"
     if name == "ral_metal_module.mm":
+        if os.getenv("WIRED_TEST_METAL_FULLSCREEN_PAIR") == "1":
+            src = "#include <stdlib.h>\n" + edit(src, "swapInterval == 0 && !adaptive && wired_metal_windowed()",
+                       'swapInterval == 0 && !adaptive && (wired_metal_windowed() || getenv("WIRED_TEST_FULLSCREEN"))')
+        elif two_images:
+            src = edit(src, "swapInterval == 0 && !adaptive && wired_metal_windowed()",
+                       "!adaptive && wired_metal_windowed()")
         src = edit(
             src,
             "timing && ri.FrameStage ? wired_metal_trace_acquire",
@@ -246,6 +323,8 @@ void wired_probe_level_retired( void ) {
     if name == "ral_metal_taa.mm":
         return src
     if name == "ral_metal_bloom.mm":
+        if os.getenv("WIRED_TEST_PASSES") == "native":
+            return src
         return '#include "ral_metal_pass_probe.h"\n' + edit(
             src,
             "id<MTLRenderCommandEncoder> e = [command renderCommandEncoderWithDescriptor:pd];",
@@ -254,12 +333,33 @@ void wired_probe_level_retired( void ) {
     id<MTLRenderCommandEncoder> e = [command renderCommandEncoderWithDescriptor:pd];""",
         )
     if name == "ral_metal_present.mm":
+        if os.getenv("WIRED_TEST_METAL_LINK") == "1":
+            src = edit(src, '#import <QuartzCore/CAMetalLayer.h>',
+                       '#import <QuartzCore/CAMetalLayer.h>\n#include "mac_metal_link.h"')
+            src = edit(src, "id<CAMetalDrawable> readyDrawable;",
+                       "id<CAMetalDrawable> readyDrawable; id probeLink;")
+            src = edit(src, "const wired_metal_drawable_mode_t mode = wired_metal_drawable_mode();",
+                       """if (@available(macOS 14.0, *)) {
+            if (!p->receipt.displaySyncEnabled && !getenv("WIRED_TEST_HIDDEN"))
+                p->probeLink = [[WiredProbeLink alloc] initWithSurface:p->layer];
+        }
+        const wired_metal_drawable_mode_t mode = wired_metal_drawable_mode();""")
+            join = "[wired_metal_take_drawable( present ) release];"
+            if src.count(join) != 2:
+                raise ValueError("Unexpected Metal teardown")
+            src = src.replace(join, join + """
+        [present->probeLink shutdown];
+        [present->probeLink release];
+        present->probeLink = nil;""")
+            for owner, layer in (("p", "layer"), ("present", "present->layer")):
+                take = f"[[{layer} nextDrawable] retain]"
+                src = edit(src, take, f"{owner}->probeLink ? [{owner}->probeLink take] : {take}")
+        # Record FIFO results in the probe only. Leave pacing feedback disabled for FIFO.
+        src = edit(src, "if ( lateAcquire && !layerReceipt->displaySyncEnabled ) {",
+                   "if ( lateAcquire ) {")
+        src = edit(src, "const uint32_t serial = ++present->displaySerial;",
+                   "const bool synced = layerReceipt->displaySyncEnabled; const uint32_t serial = ++present->displaySerial;")
         if os.getenv("WIRED_TEST_PASSES") == "1":
-            src = edit(
-                src,
-                'wired_metal_sample_fragment(command, pass, "world", 0);',
-                'wired_metal_sample_fragment(command, pass, "world", 0, true);',
-            )
             src = edit(
                 src,
                 "id<MTLRenderCommandEncoder> outputEncoder =",
@@ -329,7 +429,9 @@ void wired_probe_level_retired( void ) {
                 """ + marker)
             src = "#define WIRED_METAL_QUEUE_PROBE 1\n" + src
             for part, marker in enumerate((
-                "[command commit];\n\t\t\t\twired_publish_simulation();\n\t\t\t\tcommand = output;",
+                ("[command commit];\n\t\t\t\tif ( lateAcquire->measure )"
+                 if "[command commit];\n\t\t\t\tif ( lateAcquire->measure )" in src
+                 else "[command commit];\n\t\t\t\twired_publish_simulation();\n\t\t\t\tcommand = output;"),
                 "[command commit];\n\t\tif ( traceSubmit ) lateAcquire->commitEnd",
             )):
                 src = edit(src, marker, f"""
@@ -341,11 +443,75 @@ void wired_probe_level_retired( void ) {
                             (uint64_t)(done.GPUStartTime*1e9), (uint64_t)(done.GPUEndTime*1e9));
                 }}];
                 """ + marker)
+        if os.getenv("WIRED_TEST_METAL_SINGLE") == "1":
+            # With both hidden targets resident, there is no layer wait to
+            # overlap. The normal unsplit path still encodes the lens pass.
+            marker = "if ( lateAcquire ) {\n" + "\t" * 4 + "/* Allocate the tail"
+            src = edit(src, marker, marker.replace("lateAcquire )", "lateAcquire && !present->hiddenTrial )"))
+            src = edit(src, "const uint32_t serial = ++present->displaySerial;",
+                       'const uint32_t serial = ++present->displaySerial; if (serial == 200 && present->hiddenTrial) fprintf(stderr,"TASK280 commands=single\\n");')
+        # A hidden layer can still throttle nextDrawable to the display rate.
+        # Retain its two real render targets for this fixed-size trial, without
+        # submitting either to Core Animation or manufacturing display events.
+        src = edit(src, "unsigned nextFrameCommand;", """
+            unsigned nextFrameCommand;
+            id<CAMetalDrawable> hiddenTargets[2];
+            bool hiddenTrial;""")
+        configure = "static void wired_metal_configure_drawable_queue( ralMetalPresent_t *p ) {"
+        src = edit(src, configure, configure + '\n    p->hiddenTrial = getenv("WIRED_TEST_HIDDEN") != nullptr;')
+        # Keep the early guard as the control. In the overlap trial the
+        # same two-frame limit applies before either part can be committed.
+        marker = "maxRgb = layerReceipt->extendedDynamicRange == qtrue ? 16.0f : 1.0f;"
+        if os.getenv("WIRED_TEST_METAL_LATE_SLOT") == "1":
+            src = edit(src, marker, """
+    auto wired_hidden_slot_ready = [present]() -> bool {
+        if ( !present->hiddenTrial ) return true;
+        id<MTLCommandBuffer> oldest = present->frameCommands[present->nextFrameCommand];
+        if ( !oldest ) return true;
+        if ( oldest.status < MTLCommandBufferStatusCompleted )
+            [oldest waitUntilCompleted];
+        return oldest.status == MTLCommandBufferStatusCompleted;
+    };
+    """ + marker)
+            for prefix in ("", "!split.scene && "):
+                marker = "if ( " + prefix + "!encodeLens( command ) ) {"
+                src = edit(src, marker, "if ( " + prefix +
+                           "(!wired_hidden_slot_ready() || !encodeLens( command )) ) {")
+        else:
+            src = edit(src, marker, """
+    if ( present->hiddenTrial ) {
+        id<MTLCommandBuffer> oldest = present->frameCommands[present->nextFrameCommand];
+        if ( oldest && oldest.status < MTLCommandBufferStatusCompleted )
+            [oldest waitUntilCompleted];
+        if ( oldest && oldest.status == MTLCommandBufferStatusError )
+            return PresentFailure( "hidden-frame-completion" );
+    }
+    """ + marker)
+        src = edit(src, "if ( !p->drawableGroup || p->drawablePending",
+                   'if ( p->hiddenTrial || !p->drawableGroup || p->drawablePending')
+        src = edit(src, "if ( present->drawablePending ) {\n\t\tdrawable =", """
+    if ( present->hiddenTrial ) {
+        const unsigned slot = acquireGeneration & 1u;
+        id<CAMetalDrawable> &target = present->hiddenTargets[slot];
+        if ( !target ) {
+            @autoreleasepool { target = [[present->layer nextDrawable] retain]; }
+            if ( target && !slot ) fprintf(stderr, "TASK280 output=unpresented\\n");
+        }
+        drawable = [target retain];
+    } else if ( present->drawablePending ) {
+        drawable =""")
+        src = edit(src, "[present->drawable release];\n", """[present->drawable release];
+    for ( auto target : present->hiddenTargets ) [target release];
+""")
+        src = edit(src, "[present->drawable addPresentedHandler:",
+                   "if ( !present->hiddenTrial ) [present->drawable addPresentedHandler:")
+        src = edit(src, "[command presentDrawable:present->drawable];",
+                   "if ( !present->hiddenTrial ) [command presentDrawable:present->drawable];")
         return edit(
             src,
             "if ( drawable.presentedTime > 0 )",
             """wired_shown(frame,serial,requestNs,(uint64_t)(drawable.presentedTime*1e9));
-                    if ( drawable.presentedTime > 0 )""",
+                    if ( !synced && drawable.presentedTime > 0 )""",
         )
     if name == "vk.c":
         src = edit(
@@ -444,6 +610,11 @@ static void vk_gpu_ts_frame_begin( void )
 
 
 def build():
+    # Native counters keep tone mapping and UI in their normal encoder.
+    pass_flag = {
+        "1": "-DWIRED_METAL_PASS_PROBE=1",
+        "native": "-DWIRED_GPU_PASS_PROBE=1",
+    }.get(os.getenv("WIRED_TEST_PASSES"))
     OUT.mkdir(parents=True, exist_ok=True)
     for target, files in [
         ("wired.arm64", ["cl_main.c", "sdl_input.c", "sdl_glimp.c"]),
@@ -454,10 +625,7 @@ def build():
             continue
         if os.getenv("WIRED_TEST_CLIENT_ONLY") == "1" and target != "wired.arm64":
             continue
-        if (
-            target == "wired_metal_arm64.dylib"
-            and os.getenv("WIRED_TEST_PASSES") == "1"
-        ):
+        if target == "wired_metal_arm64.dylib" and pass_flag:
             files += ["ral_metal_taa.mm", "ral_metal_bloom.mm"]
         lines = subprocess.check_output(
             ["ninja", "-t", "commands", target], text=True
@@ -476,6 +644,10 @@ def build():
             if (os.getenv("WIRED_TEST_LEVEL_RETIREMENT") == "1" or
                     os.getenv("WIRED_TEST_NO_LEVEL_CLEAR") == "1"):
                 files.extend(["common.c", "cm_load.c", "sv_init.c"])
+            if os.getenv("WIRED_TEST_IMPACT") == "1":
+                files.append("cl_wired_fx.c")
+            if os.getenv("WIRED_TEST_LIMITER") == "1" and "common.c" not in files:
+                files.append("common.c")
             sdl = shlex.split(next(c for c in lines if c.endswith("/sdl_input.c")))
             includes = [arg for arg in sdl if arg.startswith("-I")]
         for name in files:
@@ -486,11 +658,7 @@ def build():
             subprocess.run(
                 args[: args.index("-MD")]
                 + includes
-                + (
-                    ["-DWIRED_METAL_PASS_PROBE=1"]
-                    if os.getenv("WIRED_TEST_PASSES") == "1" and name.endswith(".mm")
-                    else []
-                )
+                + ([pass_flag] if pass_flag and name.endswith(".mm") else [])
                 + [
                     "-iquote",
                     str(src.parent),

@@ -56,10 +56,11 @@ def actions(seconds, rates):
         yield offset + ms, {"move": dx, "down": 100, "up": 101}[kind]
 
 
-def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False, profile="background", split=0, trace=False, logical_pixels=False):
+def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False, profile="background", split=0, trace=False, logical_pixels=False, focused_runtime=False):
     folder = folder.resolve()
     if profile not in ("foreground", "background", "windowed", "fullscreen"):
         raise ValueError(profile)
+    focused_metal = focused_runtime and profile in ("foreground", "fullscreen") and api == "metal"
     hidden = profile == "background"
     env = os.environ.copy()
     env.pop("WIRED_TEST_HIDDEN", None)
@@ -72,19 +73,26 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False,
     windowed = profile == "windowed"
     if windowed:
         env.update(WIRED_TEST_WINDOWED="1", SDL_MAC_BACKGROUND_APP="1")
+        # The non-activating window can be behind another application even
+        # when AppKit considers a sliver visible. Allow an explicit A/B control.
+        env.setdefault("WIRED_TEST_ORDER_FRONT", "1")
     if hidden:
         env.update(WIRED_TEST_HIDDEN="1", SDL_MAC_BACKGROUND_APP="1")
     base = folder / "home/base"
     base.mkdir(parents=True)
     install = BIN / "install"
     content = BIN / "base"
-    if windowed or fullscreen:
+    if windowed or fullscreen or focused_metal:
         # Use the current packages and private probe modules in a fresh bundle.
         content = Path(os.getenv("WIRED_CONTENT_ROOT", Path.home() / "wired/q3now-preview")) / "base"
         install = folder / "fixture.app"
         (install / "Contents").mkdir(parents=True)
         (install / "Contents/MacOS").symlink_to(BIN)
-        (install / "Contents/Resources").symlink_to(Path.cwd())
+        # Resolve modules and cooked packages from the same installation.
+        pack = BIN if (BIN / "base/pax21.sw3z").is_file() else Path.cwd()
+        (install / "Contents/Resources").symlink_to(pack)
+        for package in (pack / "base").glob("pax21*.sw3z"):
+            (base / package.name).symlink_to(package.resolve(strict=True))
     for name in ("materials", "pax01.sw3z"):
         (base / name).symlink_to((content / name).resolve(strict=True))
     (folder / "schedule.txt").write_text(
@@ -121,7 +129,15 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False,
         )
     )
     cfg = "".join(f"set {k} {v}\n" for k, v in config.items())
-    cfg += "bind MOUSE1 +attack\nmap arena1\nwaitForMap\nwait 260\nviewpos\nwait 500\n"
+    if focused_metal:
+        cfg += "set attract_enabled 0\nset g_gameflags 0\n"
+    cfg += "bind MOUSE1 +attack\nmap arena1\nwaitForMap\n"
+    if focused_metal:
+        cfg += ("wait 120\nchar visor/default\nwait 80\nwait 60\nviewpos\n"
+                "screenshot checklive png silent\ncl_paused\nsv_paused\ng_gameflags\ncl_freelook\ncg_draw2D\n")
+    else:
+        cfg += "wait 260\n"
+    cfg += "viewpos\nwait 500\n"
     cfg += f"set r_dlightShadowProfile 0\nlog renderer.ral warn\nset wired_trial {seconds}\n"
     (base / "trial.cfg").write_text(cfg)
     opts = {
@@ -150,10 +166,12 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False,
         "r_lightCache": 1,
         "r_shadowModels": 0,
     }
+    if windowed and api == "metal" and env.get("WIRED_TEST_METAL_SYNC") == "1":
+        opts["r_swapInterval"] = 1
     if logical_pixels:
         opts["r_highDpi"] = 0
-    if windowed or fullscreen:
-        opts.update(fs_basegame="base", cl_startApp="q3now", vm_game=1, vm_cgame=1, net_ip="127.0.0.1", net_port=0)
+    if windowed or fullscreen or focused_metal:
+        opts.update(fs_basegame="base", cl_startApp="q3now", vm_game=1, vm_cgame=0 if focused_metal else 1, net_ip="127.0.0.1", net_port=0)
     elif api == "vulkan":
         opts.update(r_asyncPresent=async_mode, r_vkSplitPresent=split, r_presentHz=0)
     # The engine counts the initial segment and the final +exec.
@@ -184,12 +202,13 @@ def run(folder, api, switches, seconds, cap, rates, async_mode, gpu_trace=False,
                     raise RuntimeError("Client exited before trace attachment")
                 with (folder / "trace.log").open("w") as trace_log:
                     subprocess.run(["xcrun", "xctrace", "record", "--template",
-                                    "Metal System Trace", "--attach", str(proc.pid),
+                                    "System Trace" if trace == "scheduler" else "Metal System Trace",
+                                    "--attach", str(proc.pid),
                                     "--time-limit", "4s", "--output", str(folder / "capture.trace")],
                                    stdout=trace_log, stderr=subprocess.STDOUT, check=True, timeout=120)
             else:
                 time.sleep(1.4)
-            if profile == "foreground" and proc.poll() is None:
+            if (profile == "foreground" or focused_metal) and proc.poll() is None:
                 subprocess.run(
                     [
                         "osascript",
@@ -294,6 +313,8 @@ def check_gain(baseline, candidate, api):
 
 
 def trials(args):
+    if args.profile == "foreground" and args.phase == "runtime" and args.api == "metal" and not args.compare:
+        return [("metal", 4, args.seconds, 250, 0)]
     if args.profile in ("windowed", "fullscreen"):
         diagnostic = args.phase == "passes" and args.api == "metal"
         if (args.phase != "runtime" and not diagnostic) or args.compare:
@@ -318,8 +339,10 @@ def trials(args):
 def runtime_failures(result):
     """TASK-283.6 uses real display receipts even for synthetic SDL events."""
     failures = []
-    if result["profile"] not in ("windowed", "fullscreen") or not result.get("displayed"):
+    if result["profile"] not in ("windowed", "fullscreen", "foreground") or not result.get("displayed"):
         return ["missing visible presentation evidence"]
+    if result.get("occluded_frames"):
+        failures.append("window occluded during measurement")
     if result["fps"] < 250:
         failures.append("client below 250 FPS")
     for key in ("move", "press"):
@@ -343,7 +366,7 @@ def main():
     parser.add_argument("--prioritize-input", action="store_true",
                         help="exercise cl_frameAdmission 3 with the normal runtime gates")
     parser.add_argument("--logical-pixels", action="store_true", help="request 1x fullscreen backing")
-    parser.add_argument("--seconds", type=int, choices=(15, 30, 60), default=15)
+    parser.add_argument("--seconds", type=int, choices=(8, 15, 30, 60), default=15)
     args = parser.parse_args()
     if args.logical_pixels and args.profile != "fullscreen":
         parser.error("--logical-pixels requires fullscreen")
@@ -390,7 +413,8 @@ def main():
             with on_ac(path.with_suffix(".power")):
                 run(path, api, switches, seconds, cap, rates,
                     mode_for_trial(phase, n), phase == "gpu", args.profile,
-                    split=n if phase == "guard" else 0, logical_pixels=args.logical_pixels)
+                    split=n if phase == "guard" else 0, logical_pixels=args.logical_pixels,
+                    focused_runtime=phase == "runtime")
         finally:
             if monitor:
                 monitor.terminate()

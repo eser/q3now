@@ -2509,3 +2509,621 @@ threshold. Hot 1440 input improved from 9.282 to 9.117 ms but FPS fell
 from 219.47 to 214.94 and P99.9 rose from 11.09 to 11.74 ms. Reversing
 shadow face order moved vertex P95 from face 0 to face 11 without
 improving total P99.9 (2.593 vs 2.616 ms). Keep the original order.
+
+### Metal fullscreen on battery · world shadow branch and temporal filter loops
+
+Arena1 at 3600×2338, three unsynced images, 250 FPS cap, HUD and weapon
+enabled, 4 × 8 s focused ABBA. Both builds used the bounded oldest-slot
+poll. The candidate skipped shell and direct lighting at exactly zero
+opaque PCF visibility and requested full unrolling of the five- and
+four-tap Metal history filters. Both edits were reverted together.
+The test cannot attribute a change to either edit independently.
+
+Apple M4 Max, 120 Hz. Despite the AC label from pmset, AppleSmartBattery
+reported ExternalConnected=No and IsCharging=No, with falling capacity.
+Treat these as battery results. The first A and B runs missed the 95%
+input coverage threshold. The last B and A runs each matched 294 of 300
+movements and all 12 presses to drawable presentedTime. Match full sensor
+intervals inside the replay by thermal state and nearest active frequency
+within 3%, without reuse. Three pairs survived in those two eligible runs.
+
+|Build|MHz|Render FPS|Command ms/frame|Move ms (n)|Fire ms (n)|
+|---|---:|---:|---:|---:|---:|
+|A|1141.3|206.50|8.073|12.589 (160)|12.794 (6)|
+|B|1142.9|205.43|8.136|12.643 (159)|12.981 (6)|
+
+Command time merges scene and output intervals within each frame.
+Intervals overlap across frames and include stalls. GPU command coverage
+over the two complete eligible runs was 999.91 and 999.38 ms/s respectively.
+Neither the 250 FPS nor the 6 ms target was met. The small differences do
+not establish a speedup. The static 900×700 crop at (2020,700) had SSIM
+0.9966–0.9971. Animated elements differed in phase.
+
+### Metal world depth reuse in TAA
+
+The CMake option `WIRED_METAL_FUSED_MOTION` now defaults to ON. Use OFF for the separate motion baseline or history replay probe.
+It reuses the resolve tile's world depth for camera motion and reads the
+object mask directly. It retains the RG16F velocity and R8 trust rounding.
+At 3600×2338 this removes 40.13 MiB of full-size intermediates and one
+depth traversal. Cache behavior and additional neighbor mask reads affect
+actual bandwidth. No DRAM byte counter was sampled. Opaque rasterization
+and material shading are unchanged. Use the separate path for history replay.
+
+Foreground fullscreen ABBA, 8 seconds per leg, 250 cap, HUD and gun on,
+three drawables, 120 Hz, battery discharging. A1/B1 ran at 239.90/225.98
+client FPS and both missed the input coverage threshold (258/300 moves,
+10/12 presses). B2/A2 ran at 206.18/204.29 FPS. Only the latter two passed.
+Five complete one-second pairs matched within 3% GPU frequency and the same
+thermal state without reuse. Means below use those pairs and pooled events
+matched to drawable presentedTime.
+
+| Path | MHz | Client FPS | GPU command ms/frame | Motion ms (n) | Press ms (n) |
+|---|---:|---:|---:|---:|---:|
+| Separate | 1108.84 | 201.84 | 8.456 | 12.813 (263) | 12.653 (10) |
+| Fused | 1109.54 | 206.14 | 8.193 | 12.520 (255) | 13.123 (10) |
+
+GPU spans include stalls and overlap across frames. Full A2/B2 command
+coverage was 999.98/999.59 ms/s. Static 900×700 crops at (2020,700)
+scored SSIM 0.99819 and 0.99843. This does not establish temporal parity.
+The measured prototype retained two unused 1×1 bindings. Both final builds
+passed TAA, material GPU and both presentation policy contracts after those
+bindings were removed. Repeat on stable power before enabling by default.
+Neither target was met.
+
+### Default fused motion and hidden pacing check
+
+Metal now defaults to inline reprojection. Reconfigure an existing OFF
+build with `-DWIRED_METAL_FUSED_MOTION=ON`. The standalone history replay
+diagnostic still requires OFF. No change to foreground presentation.
+
+AC power, arena1, 2560×1440, 250 cap, hidden unpresented two-target
+output, 4 × 8 s ABBA. Pooled client frame intervals exclude run boundaries.
+GPU work merges scene and output intervals per frame. Coverage counts
+overlap across frames once. Both include stalls.
+
+| TAA | FPS | P95 ms | P99 ms | P99.9 ms | Max ms | ≥8 ms | GPU ms/frame | Coverage ms/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Separate | 248.25 | 4.243 | 5.268 | 12.515 | 15.175 | 13 | 2.338 | 579.04 |
+| Fused | 248.05 | 4.223 | 4.897 | 13.777 | 22.995 | 13 | 2.129 | 526.98 |
+
+Eight one-second pairs within 3% GPU frequency and matching thermal state
+averaged 1322/1329 MHz, 249.84/250.04 FPS and 2.179/2.086 GPU ms/frame.
+Full-image SSIM was 0.99990 and 0.99507 for the two screenshot pairs.
+Hidden output provides no input-to-display evidence.
+
+All 26 hitches occurred in A1/B1. Seven had scene commit-to-GPU-start
+delays above 4 ms even though the preceding output command had finished
+before commit. The longest B1 interval included 11.836 ms before input,
+3.043 ms through submit and 8.116 ms until the next limiter marker.
+The 8.139 ms GPU queue delay overlaps host work. Only two of B1's 13
+hitches had GPU command work above 4 ms. Inspect scheduler and Metal queue
+traces together before attributing these events to OS contention or TAA.
+
+### Hidden Metal submission and limiter timing
+
+Build the private probe with `WIRED_TEST_LIMITER=1 WIRED_TEST_METAL_QUEUE=1`
+for both variants. Add `WIRED_TEST_METAL_SINGLE=1` only to B. Keep the
+same fused TAA build. The single command experiment skips the scene/output
+split for hidden runs only. It reuses the existing unsplit lens path.
+The result parser accepts an output-only interval only with explicit
+hidden single-command evidence. No displayed timestamps were generated.
+
+Arena1, 2560×1440, AC power, 250 cap, 4 × 8 s, HUD and weapon on.
+All 7,998 measured frames had command timestamps. No interval reached
+8 ms. Full-image SSIM was 1.000000 (rounded) and 0.999698.
+
+| Sample | Client FPS | P95 ms | P99 ms | P99.9 ms | GPU ms/frame | GPU coverage ms/s |
+|---|---:|---:|---:|---:|---:|---:|
+| Split, all | 249.95 | 4.142 | 4.300 | 5.078 | 2.120 | 529.48 |
+| Single, all | 249.99 | 4.126 | 4.250 | 4.517 | 1.904 | 475.86 |
+| Split, matched | 249.89 | 4.132 | 4.247 | 4.431 | 1.942 | 485.23 |
+| Single, matched | 249.93 | 4.129 | 4.276 | 4.678 | 1.918 | 478.85 |
+
+Matched 10 full sensor intervals per variant without reuse, same thermal
+state, within 3% frequency (1398 vs 1416 MHz). Pooled client intervals
+start in their selected windows. GPU coverage counts overlapping command
+intervals once and includes stalls. The smaller matched GPU difference
+and mixed tail results do not justify changing the default split.
+
+Matched P99 deadline overrun was 0 ms, P99.9 0.005 ms in both groups.
+First command commit-to-start P99 was 0.607/0.613 ms. The largest interval
+in each run occurred 1.177–1.189 s into replay following the 1.103 s
+press. In the 7.687 ms frame the limiter met its deadline. Command to
+submit took 4.569 ms with 2.727 ms thread CPU. The difference includes
+blocking and descheduling. GPU work lasted 2.662 ms and may overlap CPU
+work. No evidence isolates the OS scheduler or a specific impact effect.
+Next capture server, effect creation and render encoding around first
+impact with a shifted press to separate time-based and input-based work.
+
+### First bullet impact in hidden Metal replays
+
+Build the client and Metal probe with WIRED_TEST_IMPACT=1 and
+WIRED_TEST_METAL_QUEUE=1. Run a short background replay and use
+`python3 tests/mac_impact_probe.py <run-directory>` on the resulting
+frames, events and impact files. Stay below 32768 frame IDs including
+loading. The press is the attack bit in the replay. In this single-shooter
+scene the first following WiredFX decal identifies the impact frame.
+This proxy is unsuitable for simultaneous shooters. Dispatch and encoding
+values measure host elapsed time, including possible descheduling. The GPU
+measurements cover the entire frame, not individual effect actions.
+
+Two hidden ABBA blocks, 8 seconds per leg, 2560×1440, cap 250, HUD and gun
+enabled, no drawable presentation, AC power. A used lazy particle creation.
+B prepared the HDR pipelines and particle pools on first class registration
+and stored atmosphere uniforms at an aligned offset in the existing upload.
+The draw still checks the target format. This brings memory use forward even
+when an app registers particles and never draws them.
+
+| Run | Press frame ms | Impact frame ms | Impact setup ms | Registration setup ms |
+|---|---:|---:|---:|---:|
+| FA25 | 7.027 | 11.846 | 4.469 | 0 |
+| FB25 | 7.687 | 8.282 | 0 | 5.317 |
+| FB26 | 6.336 | 6.209 | 0 | 2.551 |
+| FA26 | 22.699 | 128.413 | 5.604 | 0 |
+| FA27 | 11.170 | 11.713 | 4.220 | 0 |
+| FB27 | 30.853 | 74.990 | 0 | 3.008 |
+| FB28 | 7.271 | 13.469 | 0 | 2.608 |
+| FA28 | 6.296 | 12.064 | 3.268 | 0 |
+
+Within each block, match complete sensor intervals by nearest GPU clock
+within 3% and identical thermal state without replacement. Nine pairs
+survived. FPS and GPU columns average the interval measurements. Percentiles
+pool frame intervals by start time. GPU span combines scene and output
+command intervals per frame without counting their overlap twice. Coverage
+unions intervals across frames too. Neither measures exclusive GPU work.
+
+| Variant | MHz | Frames | FPS | P95 ms | P99 ms | P99.9 ms | GPU span ms/frame | Coverage ms/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | 454.34 | 1223 | 134.98 | 11.183 | 18.701 | 44.925 | 25.248 | 889.08 |
+| B | 453.91 | 1202 | 132.72 | 13.244 | 26.390 | 67.419 | 26.567 | 815.39 |
+
+Setup moved out of all four B impacts. Overall pacing remains unresolved.
+Mean first-command queue wait was 35.88/93.00 ms. Clock matching alone did
+not control queue pressure. Short tails and alternating run winners make
+these results unsuitable for a throughput claim. Check outstanding command
+count and completion backlog before changing the limiter. Each replay had
+12 attacks, 36 particle dispatches and 12 decals. Pre-shot SSIM ranged
+from 0.900 to 0.968 across A/B captures at different times. These images
+cannot verify impact shading. Use synchronized impact captures for that.
+
+### Bounded hidden Metal submission
+
+The hidden benchmark retained two drawables and skipped presentation.
+Alternating the two texture references did not enforce the layer's normal
+limit on pending work. Counting earlier frames at first commit in the old
+FA27 trace found 31 still outstanding throughout the measured window.
+The two-slot bookkeeping alone replaced references without enforcing a
+completion boundary. Only the hidden probe now waits for the older slot
+before encoding the next frame. The final output command follows the scene
+on the same queue. No shipping code or quality setting changed.
+
+AC power, same 2560×1440 scene, HUD, weapon and replay, four 8 s legs.
+QB31/QC31/QC32/QB32 used the same particle prewarm and TAA. QB is the
+control. QC includes the bound. Within this block nine sensor intervals
+paired without reuse at equal thermal state and within 3% GPU frequency.
+FPS and GPU figures average those windows. Frame percentiles pool intervals.
+
+| Probe | MHz | FPS | P95 ms | P99 ms | P99.9 ms | GPU span ms/frame | Coverage ms/s | First queue ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| QB | 1359 | 249.83 | 4.183 | 4.317 | 4.897 | 2.042 | 509.68 | 0.331 |
+| QC | 1370 | 250.00 | 4.223 | 4.416 | 4.746 | 2.088 | 521.26 | 0.294 |
+
+Both variants had at most one prior frame at 250 FPS. The previous low
+clock backlog did not recur in the control. Across complete legs QB/QC
+averaged 249.91/249.69 FPS with P99.9 of 5.079/6.308 ms. QC32 had three
+intervals over 8 ms, two with first queue time above 5 ms and one with
+7.589 ms before input. QB had none. Pre-shot SSIM was 0.9997 and 0.9889.
+Both probes issued 12 attacks per run. Five-second 500 FPS checks returned
+498.61/499.57 FPS with at most one earlier frame each.
+
+A separate five-second uncapped stress pair UB31/UC31 reproduced saturation.
+Across 1619/1482 recorded frames, maximum prior frames fell from 31 to 1,
+mean commit-to-GPU-start from 84.081 to 0.093 ms and P99 from 103.387
+to 0.898 ms. Client throughput was 323.61/296.42 FPS. This pair did not
+control clock frequency. Backpressure can move waiting to the CPU before
+commit. This validates bounded depth, not a display latency or speed gain.
+
+### Metal scene vertex fetch and temporal motion
+
+The world, entity, sky and TAA vertex descriptors now fetch three floats
+for each position and normal. Their shaders use xyz. The stride falls from
+80 to 68 bytes without changing UVs, colour precision or index order.
+Discarded a 56-byte experiment after both screenshots showed coloured
+rectangles over the sky. Beam endpoints need four floating-point colours.
+A two-slot upload cache retains previous object positions until scene
+completion. The fused resolve reads the native half mask, bypasses camera
+reprojection on zero trust and uses stored velocity directly for objects.
+The history, colour and depth formats and sample counts are unchanged.
+
+Hidden arena1, AC, 2560×1440, HUD and gun enabled, 250 FPS cap, four
+8 s legs per block with 12 attacks each. WC is the bounded control.
+WD43/WC43/WC44/WD44 measured vertex and upload changes only. Nine matched
+sensor pairs at 1057/1062 MHz gave 2.480/2.465 ms per frame. The final
+WC45/WD45/WD46/WC46 block includes the fused mask changes. Match complete
+sensor intervals once within 3% GPU clock at equal thermal state. Five
+such pairs included all legs. Use pooled frame intervals for percentiles
+and interval means for matched throughput and Metal command times.
+
+| Selection | MHz | Client FPS | P95 ms | P99 ms | P99.9 ms | GPU span ms/frame | Coverage ms/s |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Matched WC | 1184 | 250.09 | 4.261 | 4.412 | 4.749 | 2.418 | 603.95 |
+| Matched WD | 1182 | 249.88 | 4.229 | 4.391 | 5.029 | 2.400 | 599.09 |
+| Full WC | 1258 | 249.82 | 4.261 | 4.464 | 5.822 | 2.315 | 577.94 |
+| Full WD | 1200 | 249.95 | 4.223 | 4.355 | 4.927 | 2.369 | 591.89 |
+
+Neither full group had intervals at or above 8 ms. The matched GPU span
+fell in three of five pairs. The sign reverses on unfiltered runs, as
+does P99.9. No reliable throughput gain or per-pass attribution follows
+from these short command traces. Pre-shot full image SSIM was 0.99767
+and 0.99883. The native TAA test covers fractional trust and nonzero
+object motion. Still images alone cannot establish temporal equivalence.
+
+### Hidden Metal encoder sampling and plain BSP trial
+
+Set `WIRED_TEST_PASSES=native` when building with `tests/mac_probe_build.py`
+to sample the original encoder layout, including combined tonemap/HUD.
+Value `1` retains the split-UI experiment. Omit the variable for throughput.
+Use `python3 tests/mac_pass_cost.py RUN_DIRECTORY 8` with the adjacent
+sensor CSV. World vertex and fragment samples share a pass. Encoder
+spans can overlap, so do not sum them to estimate frame cost.
+
+Arena1, hidden unpresented 2560×1440, 250 cap, HUD and weapon on,
+12 attack edges per 8-second run, AC power. The candidate specialized
+plain BSP vertex projection and skipped point PCF for exact zero light
+contributions. The diagnostic ABBA matched nine one-second pairs at
+705.3 vs 705.5 MHz. Median / P95 GPU times in ms follow.
+
+| Stage | Control | Candidate |
+|---|---:|---:|
+| World fragment | 1.278 / 1.776 | 1.134 / 2.349 |
+| World vertex | 0.069 / 0.139 | 0.059 / 0.126 |
+| TAA resolve | 1.003 / 2.078 | 0.953 / 1.245 |
+| TAA trust | 0.311 / 0.597 | 0.294 / 0.385 |
+| Effects | 0.332 / 0.504 | 0.290 / 0.644 |
+| Bloom composite | 0.101 / 0.223 | 0.100 / 0.221 |
+| Tonemap and HUD | 0.088 / 0.190 | 0.089 / 0.191 |
+
+No shadow-face sample landed in those intervals. Receiver filtering
+is included in world shading. TAA code stayed fixed across both arms.
+
+Two separate ABBA blocks without encoder counters yielded only two
+matching pairs each within block. Pooling across blocks and matching
+each one-second window once by thermal state and frequency within 3%
+gave nine pairs. FPS and GPU command span per frame are window means.
+Percentiles pool client frame intervals in ms.
+
+| Arm | MHz | Frames | FPS | P95 | P99 | P99.9 | GPU ms/frame | GPU coverage ms/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Control | 724.2 | 1948 | 214.98 | 6.875 | 13.746 | 23.485 | 4.848 | 832.2 |
+| Candidate | 727.8 | 1955 | 215.76 | 7.028 | 11.316 | 21.670 | 5.260 | 837.9 |
+
+Full block FPS went from 210.43 to 163.85 and from 231.09 to 232.47.
+System load varied substantially. Command spans include stalls and
+can overlap across frames. Pre-shot SSIM ranged from 0.9125 to 0.9993
+with unsynchronized effects. Neither visual parity nor consistent GPU
+savings were established. Reverted both shader experiments and retained
+only the diagnostic changes. This profile cannot measure display latency.
+
+### Metal resolve halo reuse and motion overdraw
+
+The resolve dispatch now covers 8×16 pixels with a 10×18 shared tile.
+Two former 8×8 groups read 200 colour/depth pairs, the new group reads
+180. At 2560×1440 that saves 576,000 logical pairs (6.59 MiB/frame).
+Cache reuse and compression affect physical bandwidth, which was not
+measured. Bootstrap and separate motion keep their original dispatch.
+Object velocity draws share colour-pass face culling, including two-sided
+and model-preview exceptions. BSP order and depth writes are unchanged.
+
+Hidden Metal arena1 ABBA, AC, 2560×1440, HUD and weapon enabled, 12
+attack edges per eight-second leg, 250 cap. Pooled frame percentiles
+are milliseconds. GPU spans include stalls. Full results include a
+slower final control leg. Five one-second pairs matched within 3% MHz
+and thermal state without reuse. All five candidate spans were lower,
+but candidate clocks were also higher in all five.
+
+| Run | MHz | FPS | P95 | P99 | P99.9 | GPU ms/frame |
+|---|---:|---:|---:|---:|---:|---:|
+| A1 | 1268 | 248.80 | 4.513 | 5.682 | 15.409 | 2.277 |
+| B1 | 1360 | 249.93 | 4.234 | 4.393 | 5.507 | 2.139 |
+| B2 | 1031 | 249.14 | 4.418 | 5.241 | 9.929 | 2.673 |
+| A2 | 937 | 226.25 | 6.852 | 9.026 | 17.185 | 3.976 |
+| A matched | 1316 | 248.59 | 4.343 | 5.189 | 7.146 | 2.246 |
+| B matched | 1335 | 249.47 | 4.236 | 4.451 | 5.507 | 2.144 |
+
+A separate counter ABBA experienced high system load (last control
+87.44 FPS). Resolve medians 0.9324/0.9332 ms and trust 0.2710/0.2762
+do not establish a per-pass gain. No input-to-display measurement.
+
+The native test now spans 17×19. A private nonuniform eight-frame HDR
+fixture with edge lines, motion, trust and history changes produced
+identical RGBA16F bytes (20,672) for both resolve kernels. Game SSIM
+was 0.98943/0.91363 full-frame and 0.99824/0.99694 on the static wall
+(640×360 at 1800,500). Animated scenes were not frame-locked. This
+does not prove equal coverage for all moving geometry.
+
+### Opaque world coverage specialization on Metal
+
+The plain solid pipelines already compile out fragment discard. Constant
+24 extends that guarantee to otherwise general opaque materials with
+LEQUAL depth writes and no alpha-tested stage, plus opaque sky where a
+failed cloud test skips a layer. It leaves drawing order, depth, material
+evaluation, blending, TAA and resolution unchanged. An unavailable
+specialization falls back to the original pipeline.
+
+Arena1, 2560×1440, AC, hidden unpresented, HUD and weapon on, 250 cap,
+12 attack edges per 8 s leg. Full ABBA client FPS was 199.64, 235.36,
+227.26, 216.38. One command sample was missing in the final control leg
+outside the complete sensor intervals. Eight one-second pairs matched
+within 3% MHz and thermal state without reuse, with complete GPU samples.
+Frame interval percentiles pool the matched frames. GPU is the mean
+per-frame union of scene and output command spans, including stalls.
+
+| Arm | MHz | Frames | Client FPS | P95 ms | P99 ms | P99.9 ms | GPU ms/frame | Coverage ms/s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Control | 786.1 | 1695 | 210.20 | 7.587 | 10.979 | 35.922 | 3.431 | 709.0 |
+| Specialized | 788.3 | 1847 | 229.19 | 6.586 | 9.084 | 15.011 | 2.975 | 677.0 |
+
+GPU spans fell in all eight pairs. Excluding the pair containing the
+87.602 ms control hitch gave 216.81 vs 227.53 FPS and 3.435 vs 2.983 ms.
+Scheduling varied. Treat the tail as descriptive for this run only.
+
+Separate timestamp ABBA, five pairs at 714/720 MHz. World fragment
+median/P95 fell from 1.332/1.759 ms (63 samples) to 0.840/1.416 (59).
+Matched diagnostic throughput went from 211.75 to 200.67 FPS with
+counters active. The device exposed only timestamps, so the number
+of fragments avoided is unknown. The diagnostic build observed the
+new pipeline for both sky and non-sky batches.
+
+Separate fixed 4 ms simulation step image checks yielded full-frame SSIM
+0.999913 before firing, 0.975371 during firing (visible casing position
+difference), and 0.999911 afterwards. Live screenshots were unsynchronized
+(0.91451 and 0.93425 full-frame, 0.99591 and 0.99713 on the static wall).
+No display latency is measured by this profile.
+
+### Hidden Metal hitch 1077 and scheduling experiment
+
+Reprocessed WH62 with the same frame boundaries as the FPS report.
+Frame 1077 took 87.602 ms. Limiter entry to input took 7.612 ms,
+input to command 0.001, command to submit 79.729 and post-submit 0.260.
+The limiter trace shows 0.054 ms from begin to release with no sleep.
+Thread CPU during command to submit was 3.052 ms, leaving 76.677 ms
+of blocking or descheduling. Acquire began 79.663 ms after command
+sampling and took 0.008 ms. GPU work for this frame was 3.148 ms and
+queue delay 5.125 ms. Do not add these to host frame time. No deferred
+particle pipeline creation was recorded. The original trace cannot
+identify the wait site or distinguish scheduler delays from blocking.
+
+New hidden reports include worst_client_frame_ms in summary.json. With
+WIRED_TEST_IMPACT=1, the short Metal probe buffers monotonic and thread
+CPU timestamps at nine boundaries and dumps impact-phases.bin at shutdown.
+metal_host reports only adjacent valid spans. Its timestamps use elapsed
+differences, never absolute comparisons against Sys_NanoTime. The first
+world cohort is isolated. Further cohorts fall into effects_post.
+The 32768 ID limit includes loading. Missing markers stay absent.
+This instrumentation is diagnostic only. No binary traces ship.
+
+Short ABBA at arena1, AC, hidden unpresented 2560×1440, HUD and weapon
+on, 12 attack edges per 8 s leg, cap 250. Both variants used the same
+render code and private wall-clock markers. B requested NSProcessInfo
+latency-critical user-initiated activity allowing idle sleep. Six pairs
+matched within 3% GPU clock in the same thermal state without reuse.
+Client intervals and mean GPU command spans are in ms.
+
+| Arm | MHz | FPS | P95 | P99 | P99.9 | Max | GPU ms/frame |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A matched | 1253 | 249.90 | 4.238 | 4.322 | 4.453 | 4.512 | 1.949 |
+| B matched | 1260 | 249.84 | 4.224 | 4.301 | 4.407 | 4.415 | 1.945 |
+| A1 | 1171 | 249.97 | 4.252 | 4.369 | 4.863 | 5.074 | 2.108 |
+| B1 | 1221 | 249.96 | 4.243 | 4.375 | 4.546 | 5.052 | 2.089 |
+| B2 | 883 | 249.78 | 4.234 | 4.376 | 5.889 | 9.436 | 2.710 |
+| A2 | 1180 | 249.96 | 4.226 | 4.342 | 4.512 | 5.071 | 2.045 |
+
+No control interval reached 8 ms. The sole B2 hitch spent 2.912 ms
+from command to submit and did not reproduce the previous stall.
+Do not enable B. The original 810 MHz interval was outside this matched
+range. A separate diagnostic run with the final phase probe reached
+249.962 FPS with a 6.352 ms maximum. No confirmed root cause or runtime
+fix for WH62. Recheck under comparable contention if it recurs.
+
+### WH62 follow-up under contention
+
+AC, arena1, 2560×1440, hidden unpresented Metal, 250 cap, identical
+HUD, weapon, 12 attacks per 8 s leg. A uses the existing policy and B
+adds latency-critical user-initiated activity only in the lab binary.
+No rendering changes. Client intervals and mean GPU command span per
+frame in ms. Spans can overlap. No display latency evidence.
+
+| Series / arm | MHz | FPS | P95 | P99 | P99.9 | Max | GPU ms/frame |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Added utility load A, matched | 638 | 242.33 | 5.272 | 6.170 | 7.756 | 7.756 | 4.496 |
+| Added utility load B, matched | 638 | 244.28 | 5.480 | 6.820 | 9.816 | 9.816 | 3.900 |
+| External load A, matched | 622 | 188.28 | 8.091 | 13.552 | 22.821 | 22.821 | 5.701 |
+| External load B, matched | 621 | 171.14 | 11.383 | 15.930 | 21.989 | 21.989 | 5.491 |
+| Final A1 | 771 | 244.39 | 4.967 | 7.133 | 10.423 | 11.382 | 2.922 |
+| Final B1 | 775 | 237.82 | 5.634 | 8.263 | 12.059 | 16.555 | 3.065 |
+| Final B2 | 699 | 239.63 | 5.595 | 6.998 | 7.557 | 7.575 | 3.953 |
+| Final A2 | missing | 249.91 | 4.217 | 4.331 | 4.854 | 5.167 | 2.976 |
+
+First two series match 4 and 5 one-second pairs respectively within
+3% clock and the same thermal state, no reuse. With additional limits
+of 10 percentage points CPU busy and 6 load-average units only 0 and 2
+pairs survive. Tail estimates are sparse. Final series shows entire legs,
+including A2 with no clock evidence. A1 and B1 differ in thermal state.
+Reject B. No causal performance claim.
+
+A second A leg under external load (WQ79 frame 1920) reached 57.245 ms,
+49.573 ms off CPU between command and submit, 0.007 ms acquire.
+Only 2.944 ms elapsed between first world preparation marker and the
+post-submit replay stamp. At least 46.629 ms off CPU therefore preceded
+that marker. WS73 frame 2322 instead spent 23.878 ms off CPU in world
+encoding. The separate scheduler sampling run peaked at 8.472 ms.
+No observation distinguishes blocking from preemption during either
+long stall. WH62's 87.602 ms remains unresolved. Capture thread states
+and stacks during a future recurrence before changing queue policy.
+
+The private impact report now lists individual consecutive intervals
+at least 8 ms within phase storage. The lab clock includes host CPU busy
+and one-minute load, skips transient incomplete counters and fails on
+three consecutive incomplete samples. Exclude gaps from matching.
+
+### Hidden Metal main-thread samples and queue admission
+
+Build the private Apple Silicon probe with WIRED_TEST_IMPACT=1 and
+WIRED_TEST_HITCH_STACK=1. The observer starts only in the hidden profile.
+It checks for a 5 ms submission gap, samples Mach state and a best-effort
+frame-pointer chain without suspending the main thread, and resolves
+symbols at shutdown. The last 4096 samples go to hitch-stacks.tsv.
+Stacks are bracketed by adjacent raw replay timestamps, so an observation
+can include the previous frame's tail. Missing samples do not imply idle
+time. Keep the observer out of performance runs.
+
+WT87 frame 2377 took 16.962 ms with 15.027 ms off CPU. Twelve waiting
+samples agreed on __psynch_cvwait → MTLCommandBuffer waitUntilCompleted
+→ RenderAndSubmit. The return site minus four (image offset 0xd344 in
+that build) resolves to the private two-frame guard. World preparation
+followed the older GPU tail by 0.155 ms. WH62 frame 1075 had already
+finished on GPU approximately 12.5 ms before frame 1077's command start.
+GPU execution of that predecessor alone cannot explain the historical
+87.602 ms interval. No stack was available for WH62.
+
+AC, hidden arena1, 2560×1440, 250 cap, HUD and gun, 12 attacks per
+8 s leg. B (WIRED_TEST_METAL_LATE_SLOT=1) overlaps CPU encoding with
+the old frame and checks the same two-frame limit before the first
+commit. A keeps the original early guard. Observer off. One-second
+pairs within 3% MHz at equal thermal state, no reuse. GPU column is
+mean command work per frame in ms. Client percentiles in ms.
+
+| ABBA | Arm | MHz | FPS | P95 | P99 | P99.9 | Max | GPU |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 11 pairs | A | 953 | 249.89 | 4.158 | 4.391 | 5.266 | 5.644 | 2.474 |
+| 11 pairs | B | 963 | 249.89 | 4.182 | 4.357 | 5.757 | 6.277 | 2.500 |
+| 9 pairs, utility load | A | 721 | 249.80 | 4.110 | 4.312 | 5.167 | 5.444 | 3.081 |
+| 9 pairs, utility load | B | 728 | 249.98 | 4.105 | 4.288 | 5.227 | 5.584 | 3.053 |
+
+All eight full legs stayed below 8 ms. No repeatable gain, so retain
+the early guard by default. Keep the late guard experimental. Neither
+changes the shipping renderer. The rare original stall remains open.
+
+### WH62 follow-up with stack sampling and material publication reuse
+
+A 24 s private hidden stack run (WW94) reached 247.894 FPS, 13 intervals
+at least 8 ms, max 10.901 ms. The main thread was sampled rebuilding
+a cooked plan through SelectWorld → RalMetal_PresentSetMaterialRuntimeCatalog
+→ RenderMaterialRuntimeCatalog_ResolveTexture → Ral_MaterialRuntimePlanValid.
+The repeated work is removable. This observation does not explain WH62.
+
+Reprocessing the original raw replay stamps found 37.903 ms of maximum
+synthetic producer lateness between adjacent stamps around WH62 #1077.
+WQ79 #1920 had 26.793 ms, WT87 #2377 only 0.001 ms. The replay producer
+uses a separate thread. A delayed event can reflect a previous blocked
+push or scheduling, so this does not establish an OS cause. The hidden
+report now exposes replay_schedule_slip_ms and replay_slip_between_stamps.
+Neither is display latency.
+
+A starts with the existing Metal path, B reuses a successful catalog
+publication while world index, owner, lifecycle, manifest and material
+revision agree. The revision is recorded after publishing factors.
+The resident-world check still runs. The final fast path additionally
+checks the catalog schema, entries and count. No shader or quality changes.
+
+Arena1, AC, hidden unpresented 2560×1440, 250 cap, HUD and gun, 12
+attacks per 8 s leg. Stack observer disabled. Ten pairs of one-second
+windows from ABBA under utility load matched within 3% GPU clock in
+the same thermal state, without reuse. Durations in ms.
+
+| Arm | MHz | FPS | P95 | P99 | P99.9 | Max | GPU/frame | Command-to-submit CPU |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | 838 | 249.80 | 4.260 | 4.497 | 5.490 | 6.290 | 2.862 | 1.182 |
+| B | 851 | 249.37 | 4.318 | 5.104 | 7.967 | 10.453 | 2.791 | 0.988 |
+
+Full legs had zero A and two B hitches. Reverse BAAB without injected
+load only matched one second per arm due to GPU clock drift (498–942
+MHz leg means). Whole-leg CPU time still dropped from 1.311 to 1.026 ms.
+P99 was 6.341 vs 6.093 ms, with one hitch each. No repeatable tail or
+GPU improvement established. Fixed-time RGB PSNR before firing was
+87.93 and 59.78 dB, after firing 58.96 and 65.51 dB. Firing itself
+varied across runs (26.40 and 25.76 dB across builds, 26.66 and 25.55
+dB within builds). Do not treat those frames as pixel-identical.
+
+### Runnable stalls under CPU contention
+
+With the cache enabled and the stack observer active, WY101 #1121 took
+81.970 ms. Command to submit consumed 79.707 ms wall time, 2.607 ms
+thread CPU and 77.101 ms off CPU. Acquire was 0.009 ms. The older
+tracked GPU command had already finished. The sampler found 27
+consecutive observations over 25.93 ms at Cvar_Validate via BeginFrame,
+then 35 over 36.52 ms at __sincos_stret via VM_Call. In each span Mach
+reported TH_STATE_RUNNING with unchanged CPU time. Both stacks showed
+runnable starvation, not expensive execution inside those functions.
+Summing same-CPU runnable sample gaps up to 2 ms gives 65.38 ms in
+this replay bracket versus zero on WT87 #2377. The synthetic producer
+was late by at most 0.428 ms here. The older WH62 event lacks stack
+evidence, so the exact cause there remains unconfirmed.
+
+The report adds sampled_runnable_without_cpu_ms to distinguish this
+signature from GPU waits. Sampling cannot prove uninterrupted thread
+state between observations. No real-time policy or global priority
+change was applied.
+
+Final hidden ABBA repeated the 8 s workload with the catalog fast path
+and reuse of live light-control handles in BeginFrame. No stack sampler
+during ABBA. Five one-second pairs matched within 3% GPU clock and same
+thermal state. Mean CPU and GPU times and client interval tails in ms.
+
+| Arm | MHz | FPS | P95 | P99 | P99.9 | Max | GPU/frame | Command-to-submit CPU |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A | 952 | 246.06 | 4.898 | 5.778 | 11.494 | 16.707 | 4.179 | 1.478 |
+| B | 973 | 246.85 | 4.893 | 5.957 | 12.635 | 18.082 | 3.539 | 1.250 |
+
+Full runs A/B had 3/23 intervals at least 8 ms with CPU busy
+54.9/78.6/76.2/81.4% in ABBA order. No stable pacing win. Both runtime
+experiments were removed and Metal rebuilt. Preserve diagnostics only.
+For a subsequent occurrence, correlate the runnable spans with scheduler
+switches, effective thread priority and thermal constraints in a system
+trace. Do not infer a lock from a stationary instruction pointer.
+
+### Hidden Metal scheduling and priority
+
+WQ104 used an 8 s System Trace attachment in a separate 24 s trial.
+Use mac_benchmark.run with trace="scheduler" for a 4 s capture. Export
+/trace-toc/run[@number="1"]/data/table[@schema="thread-state"] with
+xctrace export --xpath and pass the XML and probe PID to
+tests/mac_scheduler_trace.py. Ignore the first 500 ms of attach.
+The stack observer now records current/base Mach priority per sample
+when available. W5A110 verified main QoS 33 and pri=31/31 on device.
+
+23,825 of 23,853 running intervals used priority 31. Maximum preemption
+was 7.163 ms at a browser display-link switch, followed by 6.541 ms
+at a virtual CPU switch. Runnable and blocked maxima were 3.385 and
+7.945 ms. These are independent intervals. The incoming thread need
+not occupy the entire gap. The trace peak frame was 12.741 ms.
+Neither the earlier 87.602 ms nor 81.970 ms event was captured here.
+
+Two hidden 4 × 8 s ABBA blocks on battery, arena1, 2560×1440, cap 250,
+HUD and gun on, 12 attacks per leg. No trace or stack sampling in ABBA.
+A was unchanged. B scoped NSActivityUserInitiatedAllowingIdleSystemSleep
+plus NSActivityLatencyCritical to hidden Metal lifetime. A separate
+pthread QoS reassertion succeeded but also left base priority at 31.
+Frame percentiles pool intervals per arm. GPU is command work per frame.
+Host CPU busy averaged 53–60% per leg, below the previous worst load.
+
+| Utility workers | Arm | MHz | FPS | P95 | P99 | P99.9 | Max | GPU ms | ≥8 ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 14 | A | 738 | 249.977 | 4.116 | 4.296 | 5.253 | 5.417 | 3.017 | 0 |
+| 14 | B | 743 | 249.972 | 4.130 | 4.315 | 5.149 | 5.548 | 3.007 | 0 |
+| 12 | A | 733 | 249.962 | 4.133 | 4.309 | 5.147 | 5.746 | 3.041 | 0 |
+| 12 | B | 728 | 249.966 | 4.125 | 4.279 | 4.995 | 5.817 | 3.054 | 0 |
+
+No consistent P95/P99 or GPU gain. Both maxima increased slightly.
+Keep runtime scheduling unchanged. This does not establish a fix for
+rare starvation or measure displayed FPS. No rendering settings changed.
+
+### TASK-280.1 · Deferred macOS Metal stall investigation
+
+Resume on recurrence of the 87.602 ms WH62 stall. Keep the current
+scheduling policy. Capture main-thread stacks and effective/base priorities
+under comparable CPU contention, recording power, thermal state and GPU
+clocks. Correlate scheduler switches, replay timing, limiter and GPU waits
+with the affected frame. Verify any fix with unchanged hidden 2560×1440
+arena1 ABBA at 250 FPS, including FPS, P95/P99/P99.9, maximum frame time,
+hitch count and GPU work. Clean short runs alone cannot close this issue.

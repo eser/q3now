@@ -64,6 +64,52 @@ class MacLatency(unittest.TestCase):
             )
         return report(self.path, 1)
 
+    def test_occluded_replay_is_ineligible(self):
+        trace = self.path / "occluded.bin"
+        trace.write_bytes(bytes([0, 1, 0, 1]))
+        result = self.check_rows()
+        self.assertEqual(result["occluded_frames"], 1)
+        self.assertFalse(result["eligible"])
+        trace.write_bytes(bytes([0]))
+        with self.assertRaisesRegex(ValueError, "Mismatched occlusion"):
+            self.check_rows()
+
+    def test_missing_callback_is_not_zero(self):
+        self.display[0][3] = 0
+        self.display.pop()
+        (self.path / "gpu-end.bin").write_bytes(struct.pack("<2Q", 1, 1000900000))
+        result = self.check_rows()
+        self.assertEqual(result["metal_callbacks"], dict(total=2, zero=1,
+                         zero_gpu_complete=1, longest_zero_run=1, valid=1))
+        self.assertEqual(result["receipts"]["missing"], 1)
+
+    def test_admission_evidence(self):
+        trace = self.path / "admission.bin"
+        rows = [(1, 6000, 0), (2, 0, 125), (3, 0, 0), (4, 8100, 500)]
+        trace.write_bytes(b"".join(struct.pack("<3Q", *row) for row in rows))
+        evidence = self.check_rows()["admission"]
+        self.assertEqual(evidence["receipts"], 1)
+        self.assertEqual(evidence["adjustment_ms"]["n"], 1)
+        self.assertEqual(evidence["adjustment_ms"]["mean"], .125)
+        trace.write_bytes(trace.read_bytes()[24:])
+        with self.assertRaisesRegex(ValueError, "Mismatched admission"):
+            self.check_rows()
+
+    def test_unique_receipt_export(self):
+        self.check_rows()
+        lines = (self.path / "input-display.csv").read_text().splitlines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[1], "2,move,13000000,1003000000,92,1004000000,1008000000,5000000")
+        self.display.append(self.display[1])
+        with self.assertRaisesRegex(ValueError, "Duplicate display"):
+            self.check_rows()
+
+    def test_reject_failed_replay(self):
+        with (self.path / "client.log").open("a") as f:
+            f.write("\ncooked material catalog rejected")
+        with self.assertRaisesRegex(ValueError, "Renderer failed"):
+            self.check_rows()
+
     def test_cold_press_keeps_command_cost_without_display(self):
         self.rows[2][6:9] = [2, 123000002, 123000003]
         self.display.pop()
@@ -122,6 +168,18 @@ class MacLatency(unittest.TestCase):
         self.assertEqual(split["mean"], split["slowest_percent"])
         self.assertNotIn("pipeline_ms", result["press"])
 
+    def test_metal_display_tail_requires_exact_successor(self):
+        from mac_results import metal_display_tail
+
+        completed = {i: i * 10**7 for i in (1, 3, 5, 7)}
+        shown = {i: (i, end - 1, end + i * 10**6) for i, end in completed.items()}
+        ends = {**completed, 2: 11000000, 4: 34000000, 8: 69000000}
+        tail = metal_display_tail(shown, completed, ends)
+        self.assertEqual(tail["next_done"]["mean"], 1)
+        self.assertEqual(tail["next_pending"]["mean"], 3)
+        self.assertEqual(tail["unknown"]["n"], 2)
+        self.assertEqual(tail["unknown"]["mean"], 6)
+
     def test_metal_completion_needs_immediate_predecessor(self):
         from mac_results import metal_completion_windows
         shown = {2: (1, 1000000, 4000000), 3: (2, 4000000, 7000000)}
@@ -142,7 +200,13 @@ class MacLatency(unittest.TestCase):
         trace.write_bytes(b"".join(struct.pack("<7Q", f, *(x * 10**6 for x in times))
                                     for f, *times in rows))
         shown = {2: (1, 10000000, 18000000), 3: (2, 17000000, 24000000)}
-        q = metal_queue(trace, shown, {2: 17000000, 3: 23000000})
+        q = metal_queue(trace, shown, {2: 17000000, 3: 23000000}, measured={1, 2, 3},
+                        window=(3000000, 22000000))
+        self.assertEqual(q["command_coverage"]["mean"], 17)
+        self.assertEqual(q["prior_frames"]["mean"], 0.6667)
+        self.assertEqual(metal_queue(trace, {}, {}, measured={2})["prior_frames"]["max"], 1)
+        self.assertEqual(q["frame_work"]["n"], 3)
+        self.assertEqual(q["frame_work"]["mean"], round((10 + 9 + 4) / 3, 4))
         self.assertEqual(q["request_to_end"]["mean"], 6.5)
         self.assertEqual(q["outside_commands"]["mean"], 1)
         self.assertEqual(q["overlapping_previous"]["mean"], 1)
@@ -171,6 +235,8 @@ class MacLatency(unittest.TestCase):
                     (second * 2 - 1, second * 2 + 1, 8)]
         self.assertEqual(list(intervals(rows, second, second * 3, isolated)),
                          [(rows[2], [4]), (rows[3], [3.9])])
+        self.assertEqual(list(intervals([rows[0], rows[2], rows[3]], 0, second * 3, isolated)),
+                         [(rows[3], [3.9])])
         with self.assertRaisesRegex(ValueError, "Non-monotonic"):
             list(intervals(rows + rows, 0, second * 4, isolated))
 
@@ -235,14 +301,117 @@ class MacLatency(unittest.TestCase):
             trials(args)
         args.api, args.seconds = "metal", 15
         self.assertEqual(trials(args), [("metal", 4, 15, 250, 0)])
+        args.phase, args.profile, args.seconds = "runtime", "foreground", 8
+        self.assertEqual(trials(args), [("metal", 4, 8, 250, 0)])
         stats = dict(n=95, scheduled=100, mean=4, p99=5.999)
         result = dict(profile="windowed", fps=250, displayed=120, move=stats, press=stats)
         self.assertFalse(runtime_failures(result))
         self.assertFalse(runtime_failures(dict(result, profile="fullscreen")))
-        for change in (dict(fps=249), dict(displayed=0), dict(profile="background"),
+        self.assertFalse(runtime_failures(dict(result, profile="foreground")))
+        for change in (dict(occluded_frames=1), dict(fps=249), dict(displayed=0), dict(profile="background"),
                        dict(move=dict(stats, n=94)), dict(press=dict(stats, p99=6)),
                        dict(move=dict(stats, mean=6))):
             self.assertTrue(runtime_failures(dict(result, **change)))
+
+    def test_limiter_waits(self):
+        trace = self.path / "limiter.bin"
+        trace.write_bytes(b"".join(
+            struct.pack("<8Q", row[0], 1000000, 150000, 1800000, 600000,
+                        100000, 1820000, 1830000) for row in self.rows))
+        waits = self.check_rows()["limiter_ms"]
+        self.assertEqual(waits["wall"]["mean"], 0.83)
+        self.assertEqual(waits["deadline_overrun"]["mean"], 0.02)
+        self.assertEqual(waits["admission"]["mean"], 0.01)
+        trace.write_bytes(trace.read_bytes()[:-64])
+        with self.assertRaisesRegex(ValueError, "Missing limiter evidence"):
+            self.check_rows()
+
+    def test_single_command_requires_explicit_mode(self):
+        from mac_results import metal_queue
+        trace = self.path / "metal-commands.bin"
+        trace.write_bytes(struct.pack("<7Q", 1, 0, 0, 0, 1000000, 1250000, 3250000))
+        self.assertFalse(metal_queue(trace, {}, {}, measured={1}))
+        q = metal_queue(trace, {}, {}, measured={1}, single=True)
+        self.assertEqual(q["frame_work"]["mean"], 2)
+        self.assertEqual(q["first_queue"]["mean"], 0.25)
+        self.assertEqual(q["prior_frames"]["max"], 0)
+
+    def test_hitch_stack_uses_raw_replay_bracket(self):
+        from mac_results import hitch_stacks
+
+        trace = self.path / "hitch-stacks.tsv"
+        trace.write_text(
+            "98\t101\t3\t4\tstraddles\n"
+            "115\t120\t3\t4\twait\tcaller\n"
+            "123\t130\t3\t4\twait\tcaller\n"
+            "201\t202\t1\t5\tmissing-frame\n"
+        )
+        hits = [dict(frame=2), dict(frame=4)]
+        hitch_stacks(trace, [(1, 100), (2, 200), (4, 300)], hits)
+        self.assertEqual(hits[0]["stacks_before_replay_stamp"],
+                         [dict(state=3, samples=2, stack=("wait", "caller"))])
+        self.assertEqual(hits[1]["stacks_before_replay_stamp"], [])
+
+    def test_runnable_samples_exclude_waits_gaps_and_cpu_progress(self):
+        from mac_results import hitch_stacks
+
+        trace = self.path / "hitch-stacks.tsv"
+        samples = [(1, 1, 10), (2, 1, 10), (3, 1, 20), (4, 3, 20),
+                   (5, 1, 20), (10, 1, 20), (11, 1, 20)]
+        trace.write_text("".join(
+            f"{t*1000000}\t{t*1000000+1}\t{state}\t{cpu}\tpri=31/31\tpc\n"
+            for t, state, cpu in samples
+        ))
+        hits = [dict(frame=2)]
+        hitch_stacks(trace, [(1, 0), (2, 12000000)], hits)
+        self.assertEqual(hits[0]["current_base_priority_samples"], {"31/31": 7})
+        self.assertEqual(hits[0]["stacks_before_replay_stamp"][0]["stack"], ("pc",))
+        self.assertEqual(hits[0]["sampled_runnable_without_cpu_ms"], 2)
+
+    def test_worst_frame_uses_starting_id_and_separate_clocks(self):
+        from mac_results import worst_client_frame
+        from mac_impact_probe import METAL_PHASES
+
+        rows = [r.copy() for r in self.rows]
+        for row, begin in zip(rows, (10, 14, 101, 105)):
+            row[10] = begin * 1000000
+            row[11] = row[10] + 7000000
+            row[6] = row[11]
+            row[7] = row[6] + 79000000
+        stages = [(row[0], 0, 0, row[7]-20000, row[7]-12000, 0, 3000000) for row in rows]
+        def worst():
+            return worst_client_frame(self.path, rows, stages, 0, 2000000000)
+
+        result = worst()
+        self.assertEqual(result["frame"], 2)
+        self.assertEqual(result["interval"], 87)
+        self.assertEqual(result["off_cpu"], 76)
+        self.assertEqual(result["acquire"], 0.008)
+        self.assertNotIn("metal_host", result)
+        trace = self.path / "impact-phases.bin"
+        with trace.open("wb") as f:
+            f.seek(2 * 16 * len(METAL_PHASES))
+            f.write(struct.pack("<4Q", 9000000000, 10, 9003000000, 1000010))
+            f.write(bytes(16 * (len(METAL_PHASES) - 2)))
+        self.assertEqual(worst()["metal_host"], {
+            "world_prepare": {"wall": 3, "thread_cpu": 1, "off_cpu": 2}
+        })
+        from mac_results import client_hitches
+        hits = client_hitches(self.path, rows, stages, 0, 2000000000)
+        self.assertEqual([hit["frame"] for hit in hits], [2])
+        self.assertEqual(hits[0]["unattributed_off_cpu"], 74)
+        self.assertNotIn("pre_world_off_cpu_min", hits[0])
+        with trace.open("r+b") as f:
+            f.seek(2 * 16 * len(METAL_PHASES))
+            f.write(struct.pack("<4Q", rows[1][1] - 3000000, 10, rows[1][1], 1000010))
+        self.assertEqual(worst()["pre_world_off_cpu_min"], 73)
+        self.assertEqual(client_hitches(self.path, rows, stages, 0, rows[2][1]), [])
+        rows[2][0] += 1
+        self.assertEqual(client_hitches(self.path, rows, stages, 0, 2000000000), [])
+        rows[2][0] -= 1
+        trace.write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "Incomplete Metal phase"):
+            worst()
 
     def test_hidden_is_not_display_evidence(self):
         with (self.path / "client.log").open("a") as log:
@@ -256,9 +425,29 @@ class MacLatency(unittest.TestCase):
         result = self.check_rows()
         self.assertEqual(result["profile"], "background")
         self.assertEqual(result["stages"]["thread_cpu"]["mean"], 1.1)
+        self.assertEqual(result["replay_schedule_slip_ms"]["n"], 3)
+        self.assertEqual(result["replay_schedule_slip_ms"]["max"], 0)
         self.assertFalse(result["eligible"])
         for field in ("move", "press", "displayed", "receipts"):
             self.assertNotIn(field, result)
+        with (self.path / "client.log").open("a") as log:
+            log.write("TASK280 output=unpresented\n")
+        with self.assertRaisesRegex(ValueError, "Unexpected display callbacks"):
+            self.check_rows()
+        self.display = []
+        (self.path / "metal-commands.bin").write_bytes(b"".join(
+            struct.pack("<7Q", row[0], *(row[1] + t * 100000 for t in (0, 1, 8, 7, 8, 11)))
+            for row in self.rows
+        ))
+        result = self.check_rows()
+        self.assertEqual(result["output"], "unpresented")
+        self.assertEqual(result["metal_prior_frames_at_commit"]["n"], 3)
+        self.assertNotIn("prior_frames", result["metal_queue_ms"])
+        self.assertEqual(result["metal_queue_ms"]["frame_work"]["mean"], 1.0)
+        self.assertEqual(result["metal_command_coverage_ms_per_second"], 3.0)
+        self.assertFalse(result["eligible"])
+        self.assertNotIn("displayed", result)
+        self.assertNotIn("move", result)
         from mac_frequency import windows
         self.path.with_suffix(".power").write_text("AC Power")
         self.path.with_suffix(".csv").write_text(
