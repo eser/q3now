@@ -17,7 +17,7 @@ func TestImportQ1(t *testing.T) {
 	dir := t.TempDir()
 	pak := filepath.Join(dir, "PAK1.PAK")
 	files := map[string][]byte{"maps/private.bsp": []byte("excluded")}
-	for _, f := range hellKnightFiles {
+	for _, f := range q1RetailFiles {
 		if f.frames > 0 {
 			data := make([]byte, 84)
 			copy(data, "IDPO")
@@ -38,10 +38,10 @@ func TestImportQ1(t *testing.T) {
 		t.Fatal(err)
 	}
 	hdr, err := sw3z.ReadHeader(bytes.NewReader(before))
-	if err != nil || hdr.EntryCount != 10 || bytes.Contains(before, []byte("maps/private.bsp")) {
+	if err != nil || hdr.EntryCount != 14 || bytes.Contains(before, []byte("maps/private.bsp")) {
 		t.Fatal("unexpected package", err)
 	}
-	for _, bad := range []string{"sound/hknight/idle.wav", "progs/hknight.mdl", "progs/k_spike.mdl"} {
+	for _, bad := range []string{"sound/fish/bite.wav", "progs/fish.mdl", "sound/hknight/idle.wav", "progs/hknight.mdl", "progs/k_spike.mdl"} {
 		old := files[bad]
 		files[bad] = []byte("broken")
 		if bad == "progs/k_spike.mdl" {

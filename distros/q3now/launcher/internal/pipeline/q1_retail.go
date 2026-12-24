@@ -15,10 +15,14 @@ import (
 
 // Only these player-owned entries belong in the optional profile package.
 // hknight/hit.wav and the Knight sword sounds already come from pak0.
-var hellKnightFiles = []struct {
+var q1RetailFiles = []struct {
 	src, dst string
 	frames   uint32
 }{
+	{"progs/fish.mdl", "characters/fish/models/body.mdl", 66},
+	{"sound/fish/bite.wav", "sound/fish/bite.opus", 0},
+	{"sound/fish/death.wav", "sound/fish/death.opus", 0},
+	{"sound/fish/idle.wav", "sound/fish/idle.opus", 0},
 	{"progs/hknight.mdl", "characters/hknight/models/body.mdl", 166},
 	{"progs/h_hellkn.mdl", "progs/h_hellkn.mdl", 1},
 	{"progs/k_spike.mdl", "progs/k_spike.mdl", 1},
@@ -41,7 +45,7 @@ func ImportQ1(ctx context.Context, pak, base string) error {
 	}
 	defer r.Close()
 	var output []OutputEntry
-	for _, file := range hellKnightFiles {
+	for _, file := range q1RetailFiles {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
