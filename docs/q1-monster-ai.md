@@ -148,6 +148,24 @@ and 152 units down without drift, obstruction or damage. The
 probe then adds a ceiling to force a reversal and reuses the inline brush
 for controlled button, targeted lift, door and train cases.
 
+## Bot and campaign regression tests (TASK-41)
+
+Run `python3 tests/q1-match.py` on macOS arm64 after building the native
+client, Metal renderer, headless server and `make package-q3now` with Ninja.
+Set `WIRED_CONTENT_ROOT` to the local profile containing `base/pax01.sw3z`
+and cooked materials. Pass `arena6` or `e1m1` to run one case. The runner
+links an observer into a temporary gamesv module and samples every 100 ms.
+
+- Arena6 requests four bots during a cold Recast bake. All four must join,
+  move, acquire opponents and hit them. Telefrags do not count as combat
+  kills. Warmup is disabled so the queued map restart cannot block the test.
+- E1M1 warms the mesh in a private profile and starts a muted Metal listen
+  server with a local player and Visor. The script uses ordinary movement
+  and fire commands and places both actors near the first Soldier. It
+  checks simultaneous proximity, monster reactions and bot combat. This
+  is free-for-all with campaign encounters enabled. The bot can also
+  attack the player. The test does not cover physical controls or co-op.
+
 ## Monster jump triggers (TASK-41)
 
 The reference is `quakec/triggers.qc` lines 661–696 at `634eefa`.
