@@ -23,6 +23,13 @@ The native and WASM builds also require the following tools.
   pinned version and install locations. The empty Wired shell builds
   with WASM disabled.
 
+q3now packaging needs the launcher's free `pax01.sw3z` on the build host.
+The default is `~/wired/q3now-preview/base/pax01.sw3z` for preview.
+Set `Q3NOW_FREE_PACK=/absolute/path/to/pax01.sw3z` for another profile or CI.
+The build compiles all free material catalogs into `pax21.sw3z`.
+See [free content packaging and tests](docs/free-content/README.md#task-2874--build-and-test-the-free-package)
+for host tool requirements and the clean install check.
+
 ### Root commands
 
 Run `make` or `make help` to list public targets without starting a build.

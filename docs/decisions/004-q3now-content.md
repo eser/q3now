@@ -51,7 +51,7 @@ All paths below are relative to q3now's `base/`. Wired's
 | `pax03.sw3z` | Unused. The launcher includes selected Team Arena demo assets in `pax01`. |
 | `pax04.sw3z` | Optional local Team Arena retail import from `missionpack/pak0.pk3`. |
 | `pax05.sw3z` | Optional local Q1 retail import from `PAK1.PAK`. Includes E2–E4, END, three rune models and additional monster assets. |
-| `pax21.sw3z` | The q3now build packages the app descriptor, UI, Lua manifests, scripts, aliases, game assets and shared runtime resources. |
+| `pax21.sw3z` | The q3now build packages the app descriptor, UI, Lua manifests, scripts, aliases, game assets, shared runtime resources and free material catalogs compiled against the launcher’s pax01. |
 | `pax21-client.sw3z` | `vm/gamecl.wasm` |
 | `pax21-server.sw3z` | `vm/gamesv.wasm` |
 

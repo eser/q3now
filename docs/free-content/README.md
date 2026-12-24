@@ -2,6 +2,54 @@
 
 [ADR-004](../decisions/004-q3now-content.md) · TASK-287.1 · 2026-12-24
 
+## TASK-287.4 · Build and test the free package
+
+`make -C apps/q3now package` builds the WASM modules and packages the free
+catalogs in `build/apps/q3now/pax21.sw3z`. Supply the launcher-generated
+`base/pax01.sw3z` on the build machine. The default follows the channel.
+`Q3NOW_FREE_PACK` overrides `WIRED_BASE_CONTENT` and `WEB_BASE_CONTENT`.
+A missing input stops packaging. Keep private data and generated files out
+of Git. Publishing any derived content still requires a rights review.
+
+The native `cook-materials` target uses Wired's VFS, image decoders and RAL
+project compiler without opening a window. Build it with Lua and the
+`ral_opengl` library enabled. For cross builds and prebuilt runners, set
+`Q3NOW_MATERIAL_COOK` to a compatible executable built for the host.
+CI must provision both the free file and a host build or compiler.
+
+[The packaging script](../../apps/q3now/tools/free_materials.py) mounts a
+copy of pax01 and a temporary uncooked pax21 under an empty home. It
+checks the map list, excluding the b_explob brush model, and rejects
+pre-existing catalogs. A SHA-256 stamp tracks the compiler and free pack
+even when timestamps go backwards. Source changes also rebuild the shared
+archive. Only a successful cook replaces pax21. The normal manifest step
+then hashes the finished archive.
+
+### Offline installation check
+
+On macOS arm64 use a matching Release app with the launcher, a preview
+profile with the user's existing demo EULA acceptance, and the cached
+id-quakepack.zip and verified Visor and Bastion WVD2 patches.
+
+```sh
+make test-q3now-free-content Q3NOW_TEST_APP=/path/to/q3now-preview.app
+```
+
+The test uses a new directory under `build/free-content.*`. It replays
+launcher setup from those three inputs, forces a fresh cook, then stages
+only the app binaries, four archives and three manifests. Each rotation
+starts with an empty home and no loose materials. The test checks WiredUI
+startup, WASM loading, the first gameplay frame and a completion marker
+for every map, renderer failures and clean shutdown. Inspect
+`release/{arena1,start}/rotation/test.log` for failures. Map changes use
+console commands. This checks loading, not every menu action or objective.
+
+The 2026-12-24 Metal run passed all 22 arenas and start plus E1M1–E1M8,
+including returns to arena1 and start. The 2,080 material products, 31
+packages and 31 references matched the in-game compiler byte for byte.
+Players still need the free data prepared by setup. No retail installation,
+external material directory or Debug renderer is required to play.
+
 ## TASK-287.2 · Free arena results
 
 [After the changes](maps-after.csv), all 22 arenas and all nine Q1 maps
@@ -63,10 +111,9 @@ pax01 and no loose material catalog. It loads all arenas in one process
 and returns to arena1. The test checks the ordered frame and completion
 markers and rejects renderer failures even after a first gameplay frame.
 
-This is a local packaging test. Normal app packaging does not yet run the
-Metal cook or include these generated products. Keep the temporary app,
-working data and catalogs out of Git. TASK-287.4 covers automation for a
-fresh install. HUD icons and audio remain under TASK-287.6 and TASK-287.7.
+This older test isolates the arena cook for diagnostics. Use the package
+test above for a clean installation. HUD icons and audio remain under
+TASK-287.6 and TASK-287.7.
 
 ## TASK-287.1 · Original inventory
 
