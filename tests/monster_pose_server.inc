@@ -5,11 +5,15 @@
 void G_SpawnGEntityFromSpawnVars(void);
 
 static gentity_t *gunner;
-static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre;
+static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre, sham;
 
 static void wired_probe_start(void) {
 	if (gunner) {
 		int duration = dog ? 780 : knight == 2 || hell == 2 ? 1080 : knight || hell ? 980 : 960;
+		if (sham) {
+			const int last[] = {0,46,55,64,76};
+			duration = previousFrame == last[sham] ? gunner->s.time - attackStart + 70 : 7000;
+		}
 		if (ogre) {
 			// The smash recovery pause varies. Wait for the actual last pose.
 			int last = ogre == 1 ? 46 : ogre == 2 ? 60 : 66;
@@ -29,8 +33,10 @@ static void wired_probe_start(void) {
 	if (knight == 2) at[0] = 180;
 	hell = trap_Cvar_VariableIntegerValue("pose_hell");
 	ogre = trap_Cvar_VariableIntegerValue("pose_ogre");
-	if (ogre) angles[0] = 0;
-	if (hell == 2 || ogre) at[0] = 180; // Keep the player clear of the hazard at x=220.
+	sham = trap_Cvar_VariableIntegerValue("pose_shambler");
+	if (sham < 0 || sham > 4) sham = 0;
+	if (sham || ogre) angles[0] = 0;
+	if (hell == 2 || sham || ogre) at[0] = 180; // Keep the player clear of the hazard at x=220.
 	G_SetOrigin(player, at);
 	VectorCopy(at, player->client->ps.origin);
 	VectorClear(player->client->ps.velocity);
@@ -42,13 +48,17 @@ static void wired_probe_start(void) {
 	level.spawning = qtrue;
 	level.numSpawnVars = 3;
 	level.spawnVars[0][0] = "targetname"; level.spawnVars[0][1] = "comparison";
-	level.spawnVars[1][0] = "classname"; level.spawnVars[1][1] = ogre ? "q1_monster_ogre" : hell ? "q1_monster_hell_knight" : dog ? "q1_monster_dog" : knight ? "q1_monster_knight" : "q1_monster_army";
-	level.spawnVars[2][0] = "origin"; level.spawnVars[2][1] = hell == 2 || ogre == 3 ? "40 554 24.125" : "80 554 24.125";
+	level.spawnVars[1][0] = "classname";
+	level.spawnVars[1][1] = sham ? "q1_monster_shambler" : ogre ? "q1_monster_ogre" :
+	                        hell ? "q1_monster_hell_knight" : dog ? "q1_monster_dog" :
+	                        knight ? "q1_monster_knight" : "q1_monster_army";
+	level.spawnVars[2][0] = "origin"; level.spawnVars[2][1] = hell == 2 || sham == 4 || ogre == 3 ? "40 554 24.125" : "80 554 24.125";
 	G_SpawnGEntityFromSpawnVars();
 	level.spawning = qfalse;
 	level.numSpawnVars = 0;
 	gunner = G_Find(NULL, FOFS(targetname), "comparison");
 	if (!gunner) { trap_SendConsoleCommand(EXEC_APPEND, "quit\n"); return; }
+	if (sham == 2 || sham == 3) gunner->health--;
 	gunner->behaviorState->difficultySkill = 3;
 	gunner->behaviorState->enemy = 0;
 	probeStart = level.time;
@@ -71,6 +81,7 @@ static void wired_probe_behavior(gentity_t *ent) {
 	// receive the same knockback during the light coverage comparison.
 	wired_rng_seed_libc(419u + level.time - probeStart);
 	if (hell == 2 && !attackStart) wired_rng_seed_libc(2);
+	if (sham && !attackStart) wired_rng_seed_libc(sham == 3 ? 2 : 1);
 	if (ogre && !attackStart) wired_rng_seed_libc(ogre == 1 ? 2 : 1);
 	G_RunBehavior(ent);
 	if ((ent->s.legsAnim & ~ANIM_TOGGLEBIT) != MANIM_ATTACK || !ent->s.time2) return;

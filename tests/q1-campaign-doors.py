@@ -145,11 +145,12 @@ def main():
                 label = "Hell Knight combat" if retail.is_file() else "Hell Knight absent"
                 assert f"PASS {label}" in result.stdout, result.stdout[-2200:]
                 print(f"PASS {label}")
-                probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20", "+monsterprobe", "ogre", "+quit"]
-                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        text=True, errors="replace", timeout=60, check=True)
-                assert "PASS Ogre combat" in result.stdout, result.stdout[-2200:]
-                print("PASS Ogre combat")
+                for monster in ("ogre", "shambler"):
+                    probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20", "+monsterprobe", monster, "+quit"]
+                    result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, errors="replace", timeout=60, check=True)
+                    assert f"PASS {monster.title()} combat" in result.stdout, result.stdout[-2200:]
+                    print(f"PASS {monster.title()} combat")
                 cheat = args + ["+set", "sv_cheats", "1"]
                 probe = cheat + ["+map", name, "+wait", "20", "+savegame", "lift", "+loadgame", "lift",
                                  "+monsterprobe", "movers", "+quit"]
@@ -177,7 +178,9 @@ def main():
                               "loadgame: save/death.svg RESUMED", "PASS restored death drop"):
                     assert label in result.stdout, result.stdout[-2000:]
                 print("PASS monster suppression, patrol, pain and savegame resume")
-                probe = args + ["+map", name, "+wait", "20", "+monsterprobe", "attacks", "+quit"]
+                # A saved single-player profile may still have sv_maxclients=1.
+                probe = args + ["+set", "sv_maxclients", "4", "+map", name, "+wait", "20",
+                                "+monsterprobe", "attacks", "+quit"]
                 result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                         text=True, errors="replace", timeout=60, check=True)
                 for label in ("monster shotgun and refire", "monster death chains", "monster bite and leap",

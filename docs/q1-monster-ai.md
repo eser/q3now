@@ -269,6 +269,57 @@ Run `python3 tests/q1-campaign-doors.py` after `make package-q3now` for
 the E1M1 combat, bounce, ammo, pain and restore checks. A full campaign
 reload during the throw must preserve the grenade, owner and fuse. Run
 `python3 tests/monster-poses.py` for the 34 attack poses per renderer.
-The last three four-bit action IDs (13–15) now belong to the two saw
-attacks and the throw. Extend the save encoding or reuse existing attack
-kinds before adding more IDs.
+The last three four-bit action IDs (13–15) belong to the two saw
+attacks and the throw.
+
+## Shambler (TASK-41.7)
+
+Use the base game in `quake-rerelease-qc` at `634eefa`, under `quakec/`.
+The references are `monsters/shambler.qc`, `ShamCheckAttack` in `fight.qc`,
+`LightningDamage` in `weapons.qc` and the radius damage rule in `combat.qc`.
+The expansion-specific Nightmare melee counter in `quakec_mg3` is outside
+this profile. The Lua character owns the gait distances, events, clips,
+sounds, damage, reach and timing. The shared walker handles hull sweeps.
+
+| Chain | Zero-based MDL frames | Contact after start | Damage |
+| --- | --- | --- | --- |
+| smash | 35–46 | 900 ms | Three rolls × 40 |
+| swingr | 47–55 | 600 ms | Three rolls × 20 |
+| swingl | 56–64 | 600 ms | Three rolls × 20 |
+| magic | 65–70, 73–76 | 700, 800 and 900 ms | 10 per pulse |
+
+At full health (600 HP) the first melee choice is always smash. A wounded
+Shambler chooses smash, right or left with probabilities of 40%, 30% and
+30%. Each claw can chain immediately into the opposite swing with a 50%
+chance. Melee takes priority inside 120 units even during missile cooldown.
+Contact requires a clear path and a target within 100 units. The shared
+damage path uses whole hit points and checks obstructions for both claws.
+
+Lightning requires a clear eye trace within 600 units and has a 2–4 second
+cooldown from commitment. The third pose holds for an extra 200 ms.
+The first pulse jumps over magic7 and magic8. Each pulse aims again and
+clips the beam against the world. The centre trace and two parallel traces
+16 units to either side can hit each victim once per pulse. Squad safety
+still applies. A stagger, death or lost target clears the charge effect.
+Pain probability is damage divided by 400 with a two-second stagger
+cooldown. Explosions deal half damage. Death releases the hull on frame
+three and gibbing requires health strictly below −60.
+
+The launcher imports `progs/s_light.mdl` and `progs/h_shams.mdl` from the
+player's local PAK0 into pax01. Reimport with the updated launcher to
+enable both models on an older installation. The charge light and the
+existing q3now lightning beam work without the extra models. The hand
+effect follows the creature transform and uses its three authored poses.
+No additional server entity needs to survive a save or an interruption.
+
+Action IDs 16–19 use the high bit of the serialized kind byte as a tag.
+The remaining seven bits hold the ID. Existing versioned IDs 1–15 and
+legacy untagged saves retain their decoding. The four-byte slot still
+holds the target and next frame. Saving after magic6 must resume at magic9.
+
+After `make package-q3now`, run `python3 tests/q1-campaign-doors.py` for
+the isolated E1M1 combat probe, including the mid-volley campaign reload,
+blocked shots, interruption, sound events and death boundaries. Run
+`python3 tests/monster-poses.py` to compare all 40 attack poses and server
+events on Metal and Vulkan. The local demo census at `g_skill 3` is zero
+in E1M3, one each in E1M5, E1M6 and E1M8, and twelve in E1M7.
