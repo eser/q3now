@@ -75,6 +75,7 @@ static void wired_light_accumulate( renderSubmissionState_t *state, wiredLightCa
 	if ( state->pageLog ) state->pageLog( SEV_INFO,
 		"light-cache: temporal pass=%u changed=%u\n", pass, changed );
 	if ( !changed ) return;
+	wired_light_propagate( cache );
 	// Live edits usually refine one source. Invalidate only its influence
 	// volume. For a world-wide sweep avoid rescanning all batches per light.
 	if ( firstLight == lastLight ) {

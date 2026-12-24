@@ -306,6 +306,28 @@ For N active lights expect 6N to 14N rays and rays = 6N + refined.
 The render_submission_contract test moves a light across a two-colour wall
 behind a blocker and checks a second wall reachable only by a diagonal.
 
+Set `r_lightCacheBounces` before loading the world. The default is 2 and
+values are clamped to 1–4. Use 1 to compare against the original single
+diffuse bounce. The first GPU page log lists patch counts in bounce order.
+For a four-bounce check, run the arena1 commands above with
+`set r_lightCacheBounces 4` before `map arena1`. Confirm four populated
+generations, edit a light, then check that the temporal passes finish again.
+
+Each first hit sends two rays into its hemisphere, one along the normal
+and one at 45 degrees. Later generations continue each path with one
+oblique ray. Each segment has a 256-unit range. A miss loses its share.
+The transfer uses both surface cosines, distance falloff and the next
+surface's linear albedo. Each generation receives only its parent's
+contribution. Temporal updates reuse the traced paths and replace the
+propagated flux. Light edits rebuild paths and expand the affected radius
+by the maximum travel distance. The four strongest candidate patches per
+receiver still share the same four slots across all generations.
+
+The render_submission_contract fixture places a shelf between the light
+and a receiver. The tilted red reflector is also hidden from the receiver.
+A second white wall returns red light around the shelf. Switching that wall
+to black or turning the light off must remove the red contribution.
+
 With r_lightCache enabled, r_lightCacheTemporal defaults to 1. Set it to 0
 before loading a map to keep only the first estimate. A static bounce patch
 accumulates linear RGB flux from up to seven more rays around the initial

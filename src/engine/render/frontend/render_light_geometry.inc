@@ -308,13 +308,9 @@ typedef struct {
 	qboolean valid;
 } wiredBounceRay_t;
 
-static void wired_bounce_trace( wiredLightCache_t *cache, const wiredStaticLight_t *light,
-		wiredBounceRay_t *ray )
+static void wired_bounce_albedo( const wiredLightCache_t *cache, wiredBounceRay_t *ray )
 {
-	wiredPageHit_t *hit = &ray->hit;
-	cache->rays++;
-	ray->valid = wired_page_trace( cache, light->pos, ray->dir, hit );
-	if ( !ray->valid ) return;
+	const wiredPageHit_t *hit = &ray->hit;
 	VectorCopy( cache->reflectance[hit->material], ray->rho );
 	const wiredDiffuseMap_t *map = &cache->diffuse[hit->material];
 	if ( !map->width ) return;
@@ -328,8 +324,19 @@ static void wired_bounce_trace( wiredLightCache_t *cache, const wiredStaticLight
 		if ( !isfinite(uv[j]) ) return;
 	}
 	wired_diffuse_sample( map, uv, ray->rho );
-	cache->uvHits++;
 }
+
+static void wired_bounce_trace( wiredLightCache_t *cache, const wiredStaticLight_t *light,
+		wiredBounceRay_t *ray )
+{
+	cache->rays++;
+	ray->valid = wired_page_trace( cache, light->pos, ray->dir, &ray->hit );
+	if ( !ray->valid ) return;
+	wired_bounce_albedo( cache, ray );
+	if ( cache->diffuse[ray->hit.material].width ) cache->uvHits++;
+}
+
+#include "render_light_multibounce.inc"
 
 // Compare adjacent cardinal samples in each octant. Resolve silhouettes,
 // depth jumps and diffuse colour boundaries with one extra diagonal.
@@ -421,7 +428,7 @@ static void wired_page_bounces( wiredLightCache_t *cache )
 			cursor += 3;
 		}
 	}
-	cache->receiverStart = cursor;
+	wired_light_paths( cache, cursor );
 }
 
 // Keep the four strongest nearby patches per surface. The second segment

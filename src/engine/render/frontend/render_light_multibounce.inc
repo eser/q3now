@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+
+// The first generation already contains the light's RGB flux. Each later
+// generation only consumes its immediate predecessor. Re-evaluating after
+// temporal publication overwrites every child rather than adding old energy.
+static void wired_light_propagate( wiredLightCache_t *cache )
+{
+	for ( int i = cache->secondaryStart; i < cache->receiverStart; i += 3 ) {
+		const wiredBounceLink_t *link = cache->links+(i-cache->secondaryStart)/3;
+		const float *source = cache->words[link->parent+2].v;
+		for ( int c = 0; c < 3; ++c )
+			cache->words[i+2].v[c] = source[c]*link->transfer[c];
+	}
+}
+
+// Split each seed into a normal and an oblique ray. Continue each path
+// with a single ray on subsequent bounces to keep storage linear in depth.
+// Derive the azimuth from the anchor, independent of other lights' offsets.
+static void wired_light_path_direction( const wiredPageWord_t *parent, int depth,
+		int branch, float direction[3] )
+{
+	const float *n = parent[1].v;
+	if ( depth == 2 && !branch ) {
+		VectorScale( n, 256.f, direction );
+		return;
+	}
+	uint32_t seed = (uint32_t)depth;
+	for ( int j = 0; j < 3; ++j ) {
+		uint32_t bits;
+		memcpy( &bits, &parent->v[j], sizeof(bits) );
+		seed = (seed ^ bits)*16777619u;
+	}
+	float phi = (seed >> 8)*(6.283185307f/16777216.f);
+	float tangent[3], bitangent[3], reference[3] = {0};
+	reference[fabsf(n[2]) > .9f ? 1 : 2] = 1;
+	CrossProduct( n, reference, tangent );
+	float inv = 1.f/sqrtf(DotProduct(tangent,tangent));
+	VectorScale( tangent, inv, tangent );
+	CrossProduct( n, tangent, bitangent );
+	float x = cosf(phi), y = sinf(phi);
+	for ( int j = 0; j < 3; ++j )
+		direction[j] = (256.f/sqrtf(2.f))*(n[j]+x*tangent[j]+y*bitangent[j]);
+}
+
+static void wired_light_paths( wiredLightCache_t *cache, int cursor )
+{
+	int start = cache->bounceStart;
+	cache->secondaryStart = cursor;
+	memset( cache->patchCount, 0, sizeof(cache->patchCount) );
+	cache->patchCount[0] = (cursor-start)/3;
+	for ( int depth = 2; depth <= cache->bounces; ++depth ) {
+		int end = cursor;
+		int branches = depth == 2 ? WIRED_LIGHT_PATHS : 1;
+		for ( int i = start; i < end; i += 3 ) {
+			const wiredPageWord_t *parent = cache->words+i;
+			for ( int branch = 0; branch < branches; ++branch ) {
+				wiredBounceRay_t ray = {0};
+				wired_light_path_direction( parent, depth, branch, ray.dir );
+				if ( !wired_page_trace( cache, parent->v, ray.dir, &ray.hit ) ) continue;
+				wired_bounce_albedo( cache, &ray );
+				const float *normal = ray.hit.normal;
+				float distance = 256.f*ray.hit.t;
+				float gap = fminf(.5f,distance*.1f);
+				float outgoing = DotProduct(parent[1].v,ray.dir)/256.f;
+				float incoming = -DotProduct(normal,ray.dir)/256.f;
+				// Bound total reflected flux by the parent flux even on white
+				// walls. A missed ray loses its share. Fade to zero at 256.
+				float gain = outgoing*incoming*(1-ray.hit.t*ray.hit.t)/branches;
+				if ( gain <= 0 || !(ray.rho[0]+ray.rho[1]+ray.rho[2] > 0) ) continue;
+				wiredBounceLink_t *link = cache->links+(cursor-cache->secondaryStart)/3;
+				link->parent = i;
+				wiredPageWord_t *child = cache->words+cursor;
+				for ( int c = 0; c < 3; ++c ) {
+					child[0].v[c] = parent->v[c]+ray.dir[c]*ray.hit.t+normal[c]*gap;
+					child[1].v[c] = normal[c];
+					link->transfer[c] = fminf(1.f/branches,gain)*ray.rho[c];
+				}
+				child[0].v[3] = parent[0].v[3];
+				child[1].v[3] = child[2].v[3] = 0;
+				cursor += 3;
+			}
+		}
+		cache->patchCount[depth-1] = (cursor-end)/3;
+		start = end;
+	}
+	cache->receiverStart = cursor;
+	wired_light_propagate( cache );
+}

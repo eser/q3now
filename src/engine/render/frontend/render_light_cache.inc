@@ -4,6 +4,8 @@
 // Page producers for static worlds with a valid UV2 atlas. Never edit the map cache (also owned by collision and server).
 #include "render_diffuse_mean.h"
 #define WIRED_LIGHT_MAX_RAYS 14
+#define WIRED_LIGHT_MAX_BOUNCES 4
+#define WIRED_LIGHT_PATHS 2
 #define WIRED_LIGHT_EDGE 128
 #define WIRED_LIGHT_PIXELS (WIRED_LIGHT_EDGE * WIRED_LIGHT_EDGE)
 
@@ -46,7 +48,15 @@ typedef struct {
 	unsigned material, word, attempts, accepted;
 } wiredBounceHistory_t;
 
+typedef struct {
+	int parent;
+	float transfer[3];
+} wiredBounceLink_t;
+
 typedef struct wiredLightCache_s {
+	int bounces, secondaryStart;
+	int patchCount[WIRED_LIGHT_MAX_BOUNCES];
+	wiredBounceLink_t *links;
 	wiredBounceHistory_t *history;
 	unsigned historyCursor, historyPass;
 	uint64_t historyFrame;
@@ -87,6 +97,7 @@ void wired_light_cache_destroy( renderSubmissionWorldSlot_t *slot )
 	if ( !cache ) return;
 	for ( int i = 0; i < 4; ++i )
 		if ( cache->flights[i].job ) cache->compute( cache->owner, &cache->flights[i].job, NULL, 0, NULL );
+	free( cache->links );
 	free( cache->history );
 	free( cache->sidecar );
 	free( cache->words );
@@ -105,6 +116,7 @@ void wired_light_cache_configure( renderSubmissionState_t *state,
 {
 	if ( !get || state->lightCacheMix ) return;
 	state->lightCacheMix = get( "r_lightCache", "0", CVAR_TEMP );
+	state->lightCacheBounces = get( "r_lightCacheBounces", "2", CVAR_TEMP );
 	state->lightCacheTemporal = get( "r_lightCacheTemporal", "1", CVAR_TEMP );
 	state->lightCacheBudget = get( "r_lightCacheBudget", "2", CVAR_TEMP );
 	state->pageProfile = get( "r_gpuSpeeds", "0", 0 );
@@ -313,9 +325,18 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	cache->map = map;
 	wired_page_prepare_grid( cache );
 	cache->bounceStart = cache->receiverStart;
-	int capacity = cache->bounceStart + 3*WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT;
+	int depth = state->lightCacheBounces ? state->lightCacheBounces->integer : 1;
+	cache->bounces = depth < 1 ? 1 : depth > WIRED_LIGHT_MAX_BOUNCES ? WIRED_LIGHT_MAX_BOUNCES : depth;
+	int seeds = WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT;
+	int links = seeds*WIRED_LIGHT_PATHS*(cache->bounces-1);
+	if ( links ) cache->links = calloc( links, sizeof(*cache->links) );
+	if ( !cache->links ) {
+		cache->bounces = 1;
+		links = 0;
+	}
+	int capacity = cache->bounceStart + 3*(seeds+links);
 	wiredPageWord_t *words = realloc( cache->words, capacity*sizeof(*words) );
-	if ( !words ) { free( cache->words ); free( cache ); return; }
+	if ( !words ) { free( cache->links ); free( cache->words ); free( cache ); return; }
 	cache->capacity = capacity;
 	cache->words = words;
 	if ( state->lightCacheTemporal && state->lightCacheTemporal->integer )
@@ -376,6 +397,10 @@ static void wired_light_poll( renderSubmissionState_t *state, wiredLightCache_t 
 			state->pageLog( state->pointShadows.profile && state->pointShadows.profile->integer ?
 				SEV_WARN : SEV_INFO, "light-cache: GPU page ready (%d static lights) rays=%u refined=%u uvHits=%u\n",
 				cache->count, cache->rays, cache->refined, cache->uvHits );
+		if ( !cache->reported && state->pageLog )
+			state->pageLog( SEV_INFO, "light-cache: bounces=%d patches=%d,%d,%d,%d\n",
+				cache->bounces, cache->patchCount[0], cache->patchCount[1],
+				cache->patchCount[2], cache->patchCount[3] );
 		cache->reported = qtrue;
 		if ( !cache->inFlight && state->retainPageLayers && state->pageLog &&
 			state->pointShadows.profile && state->pointShadows.profile->integer )

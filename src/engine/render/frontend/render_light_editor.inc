@@ -10,8 +10,8 @@ static void wired_light_invalidate( renderSubmissionWorldSlot_t *slot, const wir
 {
 	if ( !light->power ) return;
 	wiredLightCache_t *cache = slot->lightCache;
-	// Include the secondary patch and its normal bias.
-	float radius = sqrtf(1024 * light->power) + 257;
+	// Each extra segment can reach 256 units plus its surface bias.
+	float radius = sqrtf(1024 * light->power) + 257*cache->bounces;
 	for ( unsigned i = 0; i < slot->snapshot.batchCount; ++i ) {
 		const renderWorldBatch_t *b = slot->snapshot.batches+i;
 		int index = b->lightmapIndex;

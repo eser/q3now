@@ -368,9 +368,9 @@ static int TestLightPageCache( void )
 		"{\"classname\" \"light\" \"origin\" \"0 0 16\" \"style\" \"2\"}"
 		"{\"classname\" \"light\" \"origin\" \"0 0 16\" \"targetname\" \"switch\"}";
 	mapFile_t world = { 0 };
-	dsurface_t surfaces[3] = { 0 };
-	drawVert_t vertices[9] = { 0 };
-	int indices[9] = { 0, 1, 2, 0, 1, 2, 0, 1, 2 };
+	dsurface_t surfaces[4] = { 0 };
+	drawVert_t vertices[12] = { 0 };
+	int indices[12] = { 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2 };
 	dshader_t shader = { 0 };
 	cvar_t mix = { 0 }, budget = { 0 };
 	refdef_t view = { 0 };
@@ -745,6 +745,60 @@ static int TestLightPageCache( void )
 			CHECK( mat.rgba8[0] == mat.rgba8[1] && mat.rgba8[1] == mat.rgba8[2] );
 			CHECK( pass == 2 ? mat.rgba8[0] == reflected : mat.rgba8[0]+15 < reflected );
 		}
+		RenderSubmission_CancelFrame( &state );
+		CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	}
+	// Light (0,0,16) -> tilted red wall (-8,0,16) -> white wall
+	// (8,0,24) -> receiver at the origin. The black shelf hides the
+	// source and first hit from the receiver. No seed ray hits wall two.
+	cvar_t depth = {0};
+	state.lightCacheBounces = &depth;
+	dshader_t room[4] = {shader};
+	strcpy( room[1].shader, "textures/reflector" );
+	strcpy( room[2].shader, "textures/white_wall" );
+	strcpy( room[3].shader, "textures/black_shelf" );
+	const byte paper[] = {255,255,255,255}, black[] = {0,0,0,255};
+	CHECK( RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
+		room[2].shader, qfalse, paper, 1, 1 ) );
+	CHECK( RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
+		room[3].shader, qfalse, black, 1, 1 ) );
+	world.numShaders = 4;
+	world.shaders = room;
+	world.numSurfaces = model.numSurfaces = 4;
+	world.numDrawVerts = world.numDrawIndexes = 12;
+	surfaces[1].shaderNum = 3;
+	surfaces[3] = surfaces[2];
+	surfaces[3].firstIndex = surfaces[3].firstVert = 9;
+	for ( int j = 0; j < 3; ++j ) {
+		vertices[3+j].xyz[0] = j == 1 ? 4 : -10;
+		vertices[3+j].xyz[1] = j == 2 ? 6 : -2;
+		vertices[6+j].xyz[0] = -.5f*vertices[6+j].xyz[2];
+		vertices[6+j].st[0] = .25f;
+		vertices[9+j].xyz[0] = 8;
+		vertices[9+j].xyz[1] = j == 1 ? 12 : -4;
+		vertices[9+j].xyz[2] = j == 2 ? 36 : 20;
+		vertices[9+j].normal[0] = -1;
+	}
+	for ( int pass = 0; pass < 4; ++pass ) {
+		depth.integer = pass == 0 ? 1 : pass == 3 ? 4 : 2;
+		surfaces[3].shaderNum = pass == 2 ? 3 : 2;
+		temporal.integer = pass == 3;
+		CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+		CHECK( wired_light_edit( &state, 0, 5, white ) );
+		for ( int frame = 0; frame < (pass == 3 ? 20 : 1); ++frame ) {
+			CHECK( RenderSubmission_BeginFrame( &state, 80+pass*24+frame ) );
+			wired_light_cache_update( &state, &view );
+			CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+			CHECK( mat.rgba8[1] == mat.rgba8[2] );
+			if ( pass == 1 || pass == 3 ) CHECK( mat.rgba8[0] > mat.rgba8[1]+5 );
+			else CHECK( mat.rgba8[0] == mat.rgba8[1] );
+			RenderSubmission_CancelFrame( &state );
+		}
+		CHECK( wired_light_cache_set_power( &state, 0, 0, 0 ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 100+pass*24 ) );
+		wired_light_cache_update( &state, &view );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		CHECK( mat.rgba8[0] == mat.rgba8[1] );
 		RenderSubmission_CancelFrame( &state );
 		CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
 	}
