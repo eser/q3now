@@ -66,7 +66,6 @@ def probe(root, app, debug_metal, index, name, cook, rotation=()):
         shutil.copy2(BUILD / "wired.arm64", binary / "wired.arm64")
     else:
         bundle = app
-        binary = bundle / "Contents/MacOS"
         materials = root / f"cook{index}/home/base/materials"
         if not rotation and materials.exists():
             (base / "materials").symlink_to(materials)
@@ -78,10 +77,18 @@ def probe(root, app, debug_metal, index, name, cook, rotation=()):
     for next_map in rotation:
         commands.extend([f"map {next_map}", "waitForMap", "wait 40", f"echo VERIFIED_{next_map}"])
     commands.append("quit")
+    run_client(work, bundle, index, commands, g_gameflags=int(not name.startswith("arena")),
+               sv_maxclients=1, g_minPlayers=0, g_autoBots=0, sv_pure=0)
+
+
+def run_client(work, bundle, index, commands, **overrides):
+    home = work / "home"
+    base = home / "base"
+    base.mkdir(parents=True, exist_ok=True)
+    binary = bundle / "Contents/MacOS"
     (base / "check.cfg").write_text("\n".join(commands) + "\n")
     settings = dict(fs_homepath=home, fs_installpath=bundle, fs_basepath=bundle,
-                    cl_startApp="q3now", g_gameflags=int(not name.startswith("arena")),
-                    bot_enable=0, sv_maxclients=1, g_minPlayers=0, g_autoBots=0, sv_pure=0,
+                    cl_startApp="q3now", bot_enable=0, **overrides,
                     com_automated=1, com_noHardReboot=1, s_initsound=0, s_volume=0,
                     s_musicVolume=0, net_ip="127.0.0.1", net_port=29821 + index,
                     cl_renderer="metal", r_fullscreen=0, r_mode=-1,
@@ -93,6 +100,144 @@ def probe(root, app, debug_metal, index, name, cook, rotation=()):
         subprocess.run(args + ["+exec", "check.cfg"], cwd=work, timeout=450, check=True,
                        env=dict(os.environ, WIRED_TEST_HIDDEN="1", SDL_MAC_BACKGROUND_APP="1",
                                 HOME=str(home)), stdout=log, stderr=subprocess.STDOUT)
+
+
+def verify_player_menu(root, bundle):
+    work = root / "players"
+    skins = {"bastion": {"default", "neutral"}, "grunt": {"default"},
+             "visor": {"default", "neutral", "original", "deadlight", "shade"}}
+    focus = "wui_menu_nav focus "
+    up, down = "wui_menu_nav up", "wui_menu_nav down"
+    commands = ["set attract_enabled 0", "wait 20", "wui_push playersettings", "wait 30",
+                focus + "charlist", *([up] * len(skins))]
+    for i, variants in enumerate(skins.values()):
+        if i:
+            commands += [focus + "charlist", down, "wait 12"]
+        commands += [focus + "skinlist", *([up] * len(variants))]
+        for j in range(len(variants)):
+            if j:
+                commands.append(down)
+            commands += ["wait 18", "char", "skin"]
+    run_client(work, bundle, 85, commands + ["quit"])
+    log = read_log(work / "test.log")
+    pairs = re.findall(r"char is set to (\w+)\n[^\n]*skin is set to (\w+)", log)
+    expected = {(name, skin) for name in skins for skin in skins[name]}
+    if (set(pairs) != expected or material_failure(log)
+            or "WiredCore/Scripting: shutdown" not in log):
+        raise ValueError(f"Check {work}/test.log: {expected ^ set(pairs)}, {material_failure(log)}")
+    print(f"Player menu passed: {len(pairs)} character and skin combinations", flush=True)
+
+
+def menu_probe(root, bundle, mode):
+    work = root / ("campaign" if mode is None else f"host{mode}")
+    commands = ["set attract_enabled 0", "wait 20", "wui_push main", "wait 20"]
+    nav = "wui_menu_nav "
+    enter = nav + "enter"
+    if mode is None:
+        commands += [nav + "focus menu_campaign", enter, "wait 30", nav + "focus btn_new"]
+    else:
+        commands += [nav + "focus menu_host", enter, "wait 30"]
+        if mode in (5, 6):
+            commands += [nav + "focus btn_pool", enter, "wait 5"]
+        commands += [nav + "focus row_gametype", enter, *([nav + "down"] * mode), enter, "wait 10",
+                     "wui_store_get ui_netGameType", "wui_store_get ui_selectedMap",
+                     nav + "focus btn_start"]
+    commands += [enter, "wait 30", "waitForMap", "wait 60", "g_gameflags", "g_gametype"]
+    if mode in (5, 6):
+        commands += ["g_maprotation", "entitylist"]
+    commands += ["mapname", "echo MENU_COMPLETE", "quit"]
+    run_client(work, bundle, 50 + (mode if mode is not None else 7), commands)
+
+
+def check_menu(work, mode):
+    path = work / "test.log"
+    log = read_log(path)
+    name = "e1m1" if mode is None else "arenam3" if mode in (5, 6) else "arena1"
+    required = ["FS startup: 0 cached pak(s)", "WiredUI: initialized", "vm/gamecl.wasm loaded",
+                "vm/gamesv.wasm loaded", "MENU_COMPLETE", "WiredCore/Scripting: shutdown",
+                f'"g_gameflags" is:"{int(mode is None)}^7"', f'"g_gametype" is:"{mode or 0}^7"']
+    if mode is not None:
+        required.append(f"WiredUI: host launch handoff gt={mode} ")
+        if not re.search(rf'key:\s+ui_selectedMap\n[^\n]*text:\s+"{name}"', log):
+            raise ValueError(f"Host preview does not match {name} in {path}")
+    missing = [marker for marker in required if marker not in log]
+    frames = re.findall(r"FIRST GAMEPLAY FRAME mapname=maps/(\w+)\.bsp", log)
+    if missing or frames != [name] or material_failure(log):
+        raise ValueError(f"{path}: expected {name}, got {frames}, missing {missing}, {material_failure(log)}")
+    if mode in (5, 6):
+        required_pool = "WiredUI: ToggleMapPool 'arena1'"
+        if required_pool not in log or '"g_maprotation" is:"^7"' not in log:
+            raise ValueError(f"Incompatible map pool after switching mode in {path}")
+        flags = sorted(re.findall(r"ET_ITEM\s+team_CTF_(\w+)flag\b", log))
+        expected = ["blue", "red"] if mode == 5 else ["blue", "neutral", "red"]
+        if flags != expected:
+            raise ValueError(f"Flag entities on {name} in {path}: {flags}, expected {expected}")
+
+
+def verify_free_assets(root, bundle, arenas, maps):
+    # Keep extraction and diagnostics outside the game search path.
+    base = bundle / "Contents/Resources/base"
+    data = root / "data"
+    for pack in ("pax01.sw3z", "pax21.sw3z"):
+        subprocess.run([SW3Z, "x", base / pack, data], check=True, stdout=subprocess.DEVNULL)
+    for actor, count in (("visor", 7), ("bastion", 8)):
+        targets = (PIPELINE / f"{actor}_targets.go").read_text()
+        entries = re.findall(r'\{"(characters/[^"]+)", (\d+), "([0-9a-f]{64})"\}', targets)
+        if len(entries) != count:
+            raise ValueError(f"Check patch inventory for {actor}")
+        for name, size, digest in entries:
+            raw = (data / name).read_bytes()
+            if len(raw) != int(size) or hashlib.sha256(raw).hexdigest() != digest:
+                raise ValueError(f"Patch output mismatch for {name}")
+    for name in (*arenas, "e1m1"):
+        if not any((data / f"levelshots/{name}.{ext}").is_file() for ext in ("png", "jpg")):
+            raise ValueError(f"Missing levelshots/{name}")
+    q1_inventory(data, root)
+    for row in csv.DictReader((root / "monsters.csv").read_text().splitlines()):
+        if row["maps"] and (row["body_present"] != "1" or row["absent_paths"]):
+            raise ValueError(f"Missing monster assets: {row}")
+    for name in ("progs/end1.mdl", "sound/misc/runekey.opus"):
+        if not (data / name).is_file():
+            raise ValueError(f"Missing E1 rune dependency {name}")
+
+    home = root / "audit-home"
+    home.mkdir()
+    path = root / "strict.log"
+    with path.open("w") as log:
+        result = subprocess.run(
+            [BUILD / "tools/extract-meta/extract-meta", "--strict", "--audit-only", "--all-maps"],
+            cwd=bundle, env=dict(os.environ, HOME=str(home)), stdout=log, stderr=subprocess.STDOUT)
+    if result.returncode not in (0, 1):
+        raise RuntimeError(f"extract-meta failed, see {path}")
+    blocks = re.split(r"^extract-meta: (\w+)$", read_log(path), flags=re.M)
+    expected = {Path(p).stem for p in maps} | {"b_explob"}
+    if set(blocks[1::2]) != expected:
+        raise ValueError(f"Unexpected audit maps in {path}: {expected ^ set(blocks[1::2])}")
+    # TASK-287.7 owns the known optional soundtrack and silent ambient cues.
+    baseline = REPO / "docs/free-content/references.csv"
+    known = {(row["kind"], row["path"], row["substitute"], name)
+             for row in csv.DictReader(baseline.read_text().splitlines())
+             if row["kind"] in ("music", "sound") for name in row["maps"].split()}
+    audio = set()
+    for name, block in zip(blocks[1::2], blocks[2::2]):
+        refs = re.findall(r"^  (shader|texture|sound|music)\s+(.+)$", block, re.M)
+        if len(refs) != int(re.search(r"missing:\s+(\d+)", block)[1]):
+            raise ValueError(f"Unclassified dependency on {name} in {path}")
+        for kind, raw in refs:
+            if kind in ("shader", "texture") and raw.endswith(" [no BSP surface]"):
+                continue
+            asset, _, fallback = raw.partition(" -> ")
+            key = kind, asset.replace("\\", "/").lower(), fallback, name
+            if key not in known:
+                raise ValueError(f"Missing {kind} on {name}: {raw}")
+            audio.add(key[:2])
+    print(f"Free asset audit passed. {len(audio)} known audio paths tracked by TASK-287.7", flush=True)
+    menu = (data / "ui/startserver.wui").read_text()
+    options = re.search(r'cvar "ui_netGameType"\s+cvarFloatList\s*\{([^}]+)\}', menu)[1]
+    modes = re.findall(r'"([^"]+)"\s+(\d+)', options)
+    if [int(n) for _, n in modes] != list(range(7)):
+        raise ValueError(f"Review the advertised game modes: {modes}")
+    return modes
 
 
 def read_log(path, name=None):
@@ -121,7 +266,7 @@ def material_failure(log):
         return "world rejected"
     if "FATAL" in log or "lifecycle failure" in log or "[ERROR]" in log or "model rejected path=" in log:
         return "runtime failure"
-    if re.search(r"unresolved material name=(textures|models)/\S+ .*noDraw=0", log):
+    if re.search(r"unresolved material name=(textures|models|icons|sprites)/\S+ .*noDraw=0", log):
         return "unresolved surface"
     return ""
 
@@ -330,11 +475,12 @@ def verify_package(root, app, packages, free):
             shutil.copyfile(packages / manifest, base / manifest)
     subprocess.run([SW3Z, "manifest", "validate", *sorted(base.glob("*.manifest.json"))], check=True)
     check_content(SW3Z, base / "pax01.sw3z")
-    listing = subprocess.check_output([SW3Z, "l", base / "pax01.sw3z"], text=True)
-    for character in ("bastion", "visor"):
-        model = f"characters/{character}/models/{character}_natural.iqm"
-        if model not in listing:
-            raise ValueError(f"Missing {model}")
+    modes = verify_free_assets(root, bundle, ARENAS, MAPS)
+    verify_player_menu(root, bundle)
+    for label, mode in [("Campaign", None)] + [(label, int(n)) for label, n in modes]:
+        menu_probe(root, bundle, mode)
+        check_menu(root / ("campaign" if mode is None else f"host{mode}"), mode)
+        print(f"Menu passed: {label}", flush=True)
     listing = subprocess.check_output([SW3Z, "l", base / "pax21.sw3z"], text=True)
     for ext in ("wrmatref", "wrmatpkg"):
         if len(re.findall(rf"^materials/cooked/\S+\.{ext}\s", listing, re.M)) != len(MAPS):

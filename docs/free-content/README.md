@@ -37,12 +37,37 @@ make test-q3now-free-content Q3NOW_TEST_APP=/path/to/q3now-preview.app
 
 The test uses a new directory under `build/free-content.*`. It replays
 launcher setup from those three inputs, forces a fresh cook, then stages
-only the app binaries, four archives and three manifests. Each rotation
-starts with an empty home and no loose materials. The test checks WiredUI
-startup, WASM loading, the first gameplay frame and a completion marker
-for every map, renderer failures and clean shutdown. Inspect
-`release/{arena1,start}/rotation/test.log` for failures. Map changes use
-console commands. This checks loading, not every menu action or objective.
+only the app binaries, four archives and three manifests. Every run has
+a fresh home. Use a Release binary built with the current map feeder.
+The test reads the mode list from the packaged host form and drives
+WiredUI focus, dropdown and button events. It checks the server mode,
+selected map, WASM loading, first gameplay frame and clean shutdown.
+
+| Menu route | Verified result on macOS arm64 Metal |
+| --- | --- |
+| Campaign → New Game | E1M1 with campaign flags enabled |
+| Host → Deathmatch, Duel, King of the Hill, Last Man Standing, Team Deathmatch | arena1 with the selected game type |
+| Host → Capture the Flag | arenam3 with red and blue flag entities |
+| Host → One Flag CTF | arenam3 with red, blue and neutral flag entities |
+| Player settings | Two Bastion skins, one Grunt skin and five Visor skins |
+
+The free map sidecars declare supported modes. Both flag tests add arena1
+to the pool before changing modes and check that it leaves the rotation.
+Campaign maps and the explosive brush model stay out of the host list.
+The separate map rotations use console commands to check all 31 worlds.
+Inspect `release/{campaign,host0…host6,players}/test.log` for menu runs
+and `release/{arena1,start}/rotation/test.log` for transitions.
+
+The audit checks the 15 pinned character patch outputs, arena and E1M1
+previews, first rune, nine encountered monster models and 66 manifest
+sound references. It runs extract-meta on the same archives and fails on
+new missing surface dependencies or audio paths outside the recorded
+map-specific exceptions in [references.csv](references.csv). The eight
+music paths and 27 silent sound substitutions remain under TASK-287.7.
+[The indicator generator](../../apps/q3now/tools/indicators.py) supplies
+six teammate markers, three flag markers, two keys and green armor.
+The test checks registration and selection. Visual HUD review, listening
+tests and playing complete matches are separate checks.
 
 The 2026-12-24 Metal run passed all 22 arenas and start plus E1M1–E1M8,
 including returns to arena1 and start. The 2,080 material products, 31
@@ -223,4 +248,4 @@ private workspace under build. Commit only reviewed metadata.
 This measures startup through 35 frames after waitForMap with bots and
 audio disabled. It does not certify menu visibility, visual fidelity,
 every skill, combat, objectives, transitions, patch installation or other
-renderers. TASK-287.4 tracks ongoing installation and gameplay checks.
+renderers. See the offline installation check above for current coverage.
