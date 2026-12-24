@@ -61,13 +61,40 @@ and `release/{arena1,start}/rotation/test.log` for transitions.
 The audit checks the 15 pinned character patch outputs, arena and E1M1
 previews, first rune, nine encountered monster models and 66 manifest
 sound references. It runs extract-meta on the same archives and fails on
-new missing surface dependencies or audio paths outside the recorded
-map-specific exceptions in [references.csv](references.csv). The eight
-music paths and 27 silent sound substitutions remain under TASK-287.7.
+missing surface, music or sound dependencies. The exceptions recorded
+in [references.csv](references.csv) describe the original inventory only.
 [The indicator generator](../../apps/q3now/tools/indicators.py) supplies
 six teammate markers, three flag markers, two keys and green armor.
 The test checks registration and selection. Listening tests and playing
 complete matches are separate checks.
+
+### TASK-287.7 · Map and character audio
+
+The [q3now alias catalog](../../apps/q3now/content/fs-aliases.lua) records
+each source and selected clip. No retail archives or additional recordings
+are required. No missing cue was intentionally left silent.
+
+- All eight soundtrack paths use the complete 60-second Vault mix from
+  pax21. Intro and loop names select the same track. These maps share a
+  soundtrack. The Campaign stem alone would omit the base arrangement.
+- The 26 world cues reuse machinery, electrical, fire, water, wind and
+  other effects in pax01. The misspelled thunder path points to the
+  actual Phantgothic thunder clip.
+- Nine monster taunts use their encounter calls, including the Zombie's
+  idle call. Bastion and Grunt share Visor's taunt. With sound disabled,
+  registration returned zero even for existing clips, which inflated
+  the original inventory of character fallbacks.
+
+The [launcher recipe](../../distros/q3now/launcher/internal/pipeline/proc_q3copy_entries_pax01.go)
+accounts for all 38 effect and character routes. Counting repeated targets,
+22 come from id1/pak0.pak, 12 from demoq3/pak0.pk3, three from demota/pak0.pk3
+and one from map_phantq3dm4/phantq3dm4.pk3.
+
+The package test enables miniaudio for both map rotations with master and
+music volumes at zero. After returning to arena1 it opens all eight music
+streams individually and checks the resolved clip and decoded frame count
+for every effect and taunt. This checks loading and playback registration.
+It does not assess the mix by ear.
 
 ### TASK-287.6 · Pickup icons
 
@@ -154,7 +181,7 @@ and returns to arena1. The test checks the ordered frame and completion
 markers and rejects renderer failures even after a first gameplay frame.
 
 This older test isolates the arena cook for diagnostics. Use the package
-test above for a clean installation. TASK-287.7 tracks audio.
+test above for a clean installation.
 
 ## TASK-287.1 · Original inventory
 
@@ -222,7 +249,7 @@ runtime resolution nor permission to distribute a file.
   `icons/iconr_green`, `icons/key_gold` and `icons/key_silver` from the item
   definitions. E1M5 exercises all three. The green armor icon is also
   missing on arenax5. See TASK-287.6.
-- TASK-287.7 covers music, silent substitutions and 21 generic sound
+- The original probe reported 21 generic sound
   lookup patterns per character for eight characters. Some patterns
   represent multiple footsteps. The client reports using defaults.
   No audio was played. Visor also reports unmapped Q3 animation enums

@@ -47,7 +47,60 @@ def prepare(root, app, profile):
                        cwd=root, check=True, stdout=subprocess.DEVNULL)
 
 
-def probe(root, app, debug_metal, index, name, cook, rotation=()):
+def audio_routes():
+    # Exercise each historical map spelling, even dormant entity keys and
+    # second tracks which a short rotation cannot reach through natural EOF.
+    refs = REPO / "docs/free-content/references.csv"
+    paths = [row["path"] for row in csv.DictReader(refs.read_text().splitlines())
+             if row["kind"] in ("music", "sound")]
+    paths.extend(f"characters/{name}/sounds/taunt1.opus" for name in (
+        "boss", "demon", "dog", "knight", "ogre", "shambler", "soldier",
+        "wizard", "zombie", "bastion", "grunt"))
+    return paths
+
+
+def audio_commands():
+    # Pace long ambient samples so the 16 one-shot voices can recycle.
+    commands = ["s_stop", "s_volume", "s_musicVolume", "com_maxfps 40"]
+    for path in audio_routes():
+        commands.append(f"echo AUDIO_PATH_{path}")
+        if path.startswith("music/"):
+            commands += [f"music {path}", "s_info", "stopmusic"]
+        else:
+            commands += [f"s_enginePlay {path}", "wait 24"]
+    return commands + ["echo AUDIO_END", "wait 20", "s_engineLevels"]
+
+
+def check_audio(log, data, check_routes):
+    for marker in ("Sound initialization successful.", "Using miniaudio-engine subsystem",
+                   '"s_volume" is:"0^7"', '"s_musicVolume" is:"0^7"',
+                   "s_engineLevels: peak=0.00000 last=0.00000"):
+        if marker not in log:
+            raise ValueError(f"Missing audio marker: {marker}")
+    for line in log.splitlines():
+        if any(error in line for error in ("default beep", "not found, using default",
+                                          "did not play", "WARNING: music file")):
+            raise ValueError(line)
+    if not check_routes:
+        return
+    catalog = (data / "fs-aliases.lua").read_text()
+    aliases = dict(re.findall(r'\["([^"]+)"\]\s*=\s*"([^"]+)"', catalog))
+    blocks = re.split(r"AUDIO_PATH_(\S+)", log.partition("AUDIO_END")[0])
+    if blocks[1::2] != audio_routes() or "AUDIO_END" not in log:
+        raise ValueError("Incomplete free audio probe")
+    for source, block in zip(blocks[1::2], blocks[2::2]):
+        target = aliases.get(source, "")
+        if not target.endswith(".opus") or "misc/null" in target or not (data / target).is_file():
+            raise ValueError(f"Missing free audio target for {source}: {target}")
+        if source.startswith("music/"):
+            if target != "ui/sounds/vault.opus" or f"Background file: {source}" not in block:
+                raise ValueError(f"Missing background stream for {source}")
+        elif not re.search(rf"S_EnginePlaySfx: {re.escape(target)} \([1-9]\d* frames, [12] ch\) played", block):
+            raise ValueError(f"Could not play {source} as {target}")
+    print(f"Checked {len(audio_routes())} free audio paths", flush=True)
+
+
+def probe(root, app, debug_metal, index, name, cook, rotation=(), audio=False):
     work = root / "rotation" if rotation else root / (("cook" if cook else "release") + str(index))
     home = work / "home"
     base = home / "base"
@@ -76,12 +129,17 @@ def probe(root, app, debug_metal, index, name, cook, rotation=()):
     commands.extend(["wait 5", f"echo VERIFIED_{name}"])
     for next_map in rotation:
         commands.extend([f"map {next_map}", "waitForMap", "wait 40", f"echo VERIFIED_{next_map}"])
+    if audio:
+        if name.startswith("arena"):
+            commands += audio_commands()
+        else:
+            commands += ["s_volume", "s_musicVolume", "s_engineLevels"]
     commands.append("quit")
-    run_client(work, bundle, index, commands, g_gameflags=int(not name.startswith("arena")),
+    run_client(work, bundle, index, commands, s_initsound=int(audio), g_gameflags=int(not name.startswith("arena")),
                sv_maxclients=1, g_minPlayers=0, g_autoBots=0, sv_pure=0)
 
 
-def run_client(work, bundle, index, commands, **overrides):
+def run_client(work, bundle, index, commands, s_initsound=0, **overrides):
     home = work / "home"
     base = home / "base"
     base.mkdir(parents=True, exist_ok=True)
@@ -89,7 +147,7 @@ def run_client(work, bundle, index, commands, **overrides):
     (base / "check.cfg").write_text("\n".join(commands) + "\n")
     settings = dict(fs_homepath=home, fs_installpath=bundle, fs_basepath=bundle,
                     cl_startApp="q3now", bot_enable=0, **overrides,
-                    com_automated=1, com_noHardReboot=1, s_initsound=0, s_volume=0,
+                    com_automated=1, com_noHardReboot=1, s_initsound=s_initsound, s_volume=0,
                     s_musicVolume=0, net_ip="127.0.0.1", net_port=29821 + index,
                     cl_renderer="metal", r_fullscreen=0, r_mode=-1,
                     r_customwidth=1280, r_customheight=720)
@@ -271,12 +329,6 @@ def verify_free_assets(root, bundle, arenas, maps):
     expected = {Path(p).stem for p in maps} | {"b_explob"}
     if set(blocks[1::2]) != expected:
         raise ValueError(f"Unexpected audit maps in {path}: {expected ^ set(blocks[1::2])}")
-    # TASK-287.7 owns the known optional soundtrack and silent ambient cues.
-    baseline = REPO / "docs/free-content/references.csv"
-    known = {(row["kind"], row["path"], row["substitute"], name)
-             for row in csv.DictReader(baseline.read_text().splitlines())
-             if row["kind"] in ("music", "sound") for name in row["maps"].split()}
-    audio = set()
     for name, block in zip(blocks[1::2], blocks[2::2]):
         refs = re.findall(r"^  (shader|texture|sound|music)\s+(.+)$", block, re.M)
         if len(refs) != int(re.search(r"missing:\s+(\d+)", block)[1]):
@@ -284,12 +336,8 @@ def verify_free_assets(root, bundle, arenas, maps):
         for kind, raw in refs:
             if kind in ("shader", "texture") and raw.endswith(" [no BSP surface]"):
                 continue
-            asset, _, fallback = raw.partition(" -> ")
-            key = kind, asset.replace("\\", "/").lower(), fallback, name
-            if key not in known:
-                raise ValueError(f"Missing {kind} on {name}: {raw}")
-            audio.add(key[:2])
-    print(f"Free asset audit passed. {len(audio)} known audio paths tracked by TASK-287.7", flush=True)
+            raise ValueError(f"Missing {kind} on {name}: {raw}")
+    print("Free asset audit passed, including all map audio", flush=True)
     menu = (data / "ui/startserver.wui").read_text()
     options = re.search(r'cvar "ui_netGameType"\s+cvarFloatList\s*\{([^}]+)\}', menu)[1]
     modes = re.findall(r'"([^"]+)"\s+(\d+)', options)
@@ -547,9 +595,10 @@ def verify_package(root, app, packages, free):
     for i, names in enumerate((ARENAS, CAMPAIGN)):
         run = root / names[0]
         expected = list(names + names[:1])
-        probe(run, bundle, None, i, names[0], False, expected[1:])
+        probe(run, bundle, None, i, names[0], False, expected[1:], audio=True)
         path = run / "rotation/test.log"
         log = read_log(path, names[0])
+        check_audio(log, root / "data", names == ARENAS)
         frames = re.findall(r"FIRST GAMEPLAY FRAME mapname=maps/(\w+)\.bsp", log)
         completed = re.findall(r"VERIFIED_(\w+)", log)
         pending = expected[len(completed):len(completed) + 1]
