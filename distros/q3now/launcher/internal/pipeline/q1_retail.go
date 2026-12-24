@@ -15,10 +15,15 @@ import (
 
 // Only these player-owned entries belong in the optional profile package.
 // hknight/hit.wav and the Knight sword sounds already come from pak0.
-var q1RetailFiles = []struct {
+type q1RetailEntry struct {
 	src, dst string
 	frames   uint32
-}{
+}
+
+var q1RetailFiles = []q1RetailEntry{
+	{"progs/end2.mdl", "progs/end2.mdl", 1},
+	{"progs/end3.mdl", "progs/end3.mdl", 1},
+	{"progs/end4.mdl", "progs/end4.mdl", 1},
 	{"progs/oldone.mdl", "characters/oldone/models/body.mdl", 67},
 	{"progs/teleport.mdl", "progs/teleport.mdl", 1},
 	{"sound/boss2/death.wav", "sound/boss2/death.opus", 0},
@@ -68,6 +73,17 @@ var q1RetailFiles = []struct {
 	{"sound/hknight/grunt.wav", "sound/hknight/grunt.opus", 0},
 }
 
+func q1CampaignFiles() []q1RetailEntry {
+	files := append([]q1RetailEntry(nil), q1RetailFiles...)
+	for episode, count := range []int{7, 7, 8} {
+		for number := 1; number <= count; number++ {
+			path := fmt.Sprintf("maps/e%dm%d.bsp", episode+2, number)
+			files = append(files, q1RetailEntry{path, path, 0})
+		}
+	}
+	return append(files, q1RetailEntry{"maps/end.bsp", "maps/end.bsp", 0})
+}
+
 func ImportQ1(ctx context.Context, pak, base string) error {
 	if !strings.EqualFold(filepath.Ext(pak), ".pak") {
 		return fmt.Errorf("expected Quake id1/pak1.pak")
@@ -78,7 +94,7 @@ func ImportQ1(ctx context.Context, pak, base string) error {
 	}
 	defer r.Close()
 	var output []OutputEntry
-	for _, file := range q1RetailFiles {
+	for _, file := range q1CampaignFiles() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -99,7 +115,18 @@ func ImportQ1(ctx context.Context, pak, base string) error {
 		if err != nil {
 			return err
 		}
-		if file.frames != 0 {
+		if strings.HasSuffix(file.src, ".bsp") {
+			if len(data) < 4+15*8 || binary.LittleEndian.Uint32(data) != 29 {
+				return fmt.Errorf("unexpected Quake map in %s", file.src)
+			}
+			for off := 4; off < 4+15*8; off += 8 {
+				start := uint64(binary.LittleEndian.Uint32(data[off:]))
+				size := uint64(binary.LittleEndian.Uint32(data[off+4:]))
+				if start+size > uint64(len(data)) {
+					return fmt.Errorf("invalid Quake map lump in %s", file.src)
+				}
+			}
+		} else if file.frames != 0 {
 			if len(data) < 84 || string(data[:4]) != "IDPO" || binary.LittleEndian.Uint32(data[4:]) != 6 || binary.LittleEndian.Uint32(data[68:]) != file.frames {
 				return fmt.Errorf("unexpected Quake model or frame count in %s", file.src)
 			}
