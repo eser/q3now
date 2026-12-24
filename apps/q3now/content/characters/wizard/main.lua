@@ -2,17 +2,7 @@
 -- SPDX-FileCopyrightText: 1996-2022 id Software LLC
 -- SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
--- Gameplay data from quake-rerelease-qc @634eefa, quakec_mg3/monsters/wizard.qc.
--- wizard — the Q1 scrag (flying spellcaster), rendered as a character. Like the ground
--- monsters, a single-mesh `body` part points at the Q1 wizard .mdl (re-homed to
--- characters/wizard/models/body.mdl by the import pipeline), registered MD3-shaped — no
--- mesh conversion. Its animation comes from the .mdl's own derived frame ranges:
--- hover(idle)/fly(cruise)/magatt(attack)/pain/death, all mapped by the monster alias
--- table. Skins are empty: the .mdl carries its embedded skin.
---
--- movement = "fly": the scrag has no ground path — it steers in a straight 3D line toward
--- its enemy (rising/descending to the player's height) and is never ground-clamped. Its
--- fly frames animate the cruise via the fly->WALK alias.
+-- Gameplay data from quake-rerelease-qc @634eefa, quakec/monsters/scrag.qc.
 return {
     archetype    = "mechanized_male",
     name         = "wizard",
@@ -33,17 +23,46 @@ return {
     combat_style = "ranged",
     allow_pathfind = false,
 
-    -- Flying movement: 3D straight-line steer, no ground clamp.
-    movement     = "fly",
+    movement = "fly", attack = "ranged",
+    gib_below = -40, gib_head = "progs/h_wizard.mdl",
+    pain_damage = 70, pain_chance = 100,
+    sounds = {
+        idle = { "sound/wizard/widle1.opus", "sound/wizard/widle2.opus" },
+        sight = "sound/wizard/wsight.opus", pain = "sound/wizard/wpain.opus",
+        death = "sound/wizard/wdeath.opus", gib = "sound/player/udeath.opus",
+        missile = "sound/wizard/wattack.opus", impact = "sound/wizard/hit.opus",
+    },
+    attacks = {
+        { kind = "fast", chain = "magatt", damage = 9, forward = 600, projectile = "progs/w_spike.mdl",
+          side = 14, height = 30, reach = 14, spread = 13, left_ms = 300, right_ms = 800,
+          melee_chance = 90, near_chance = 60, mid_chance = 20, cooldown_ms = 2000 },
+    },
+    chains = {
+        -- Only the first eight hover poses are used in the base game.
+        stand = { first = 0, count = 8, ai = "stand", next = "stand" },
+        walk = { first = 0, count = 8, ai = "walk", next = "walk",
+            distances = { 8, 8, 8, 8, 8, 8, 8, 8 }, events = { "fly_idle" } },
+        run = { first = 15, count = 14, ai = "run", next = "run",
+            distances = { 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16, 16 }, events = { "fly_idle" } },
+        magatt = { first = 29, count = 10, ai = "face", next = "run",
+            poses = { 1, 2, 3, 4, 5, 6, 5, 4, 3, 2 }, events = { "fast", [10] = "recover" } },
+        pain = { first = 42, count = 4, ai = "none", next = "run" },
+        death = { first = 46, count = 8, ai = "none", next = "hold", events = { [3] = "nonsolid" } },
+    },
+    clips = {
+        { action = "stand", chain = "stand", iqm = "hover", fallback = "idle" },
+        { action = "walk", chain = "walk", iqm = "hover", fallback = "walk" },
+        { action = "run", chain = "run", iqm = "fly", fallback = "run" },
+        { action = "attack", chain = "magatt", iqm = "magatt", fallback = "attack" },
+    },
 
     model = {
         parts = { "body" },
         extension = "mdl",
         skins = {},
-        -- quakec_mg3 StartMonster applies MONSTER_SIZE_SMALL.
         bbox  = {
             mins = { -16, -16, -24 },
-            maxs = {  16,  16,  32 },
+            maxs = {  16,  16,  40 },
         },
     },
 }

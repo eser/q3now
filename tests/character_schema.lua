@@ -87,6 +87,22 @@ for _, mutate in ipairs({
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
 end
+local function resolveWizard(spec)
+    return schema.resolve(base, arch, spec, "wizard", wired.print)
+end
+local wizard = fields.wizard
+assert(wizard["chains.magatt.7.pose"] == "5" and wizard["chains.magatt.10.event"] == "recover")
+assert(wizard["attacks.1.left_ms"] == "300" and wizard["attacks.1.right_ms"] == "800")
+for _, mutate in ipairs({
+    function(t) t.chains.magatt.poses[1] = 0 end,
+    function(t) table.remove(t.chains.magatt.poses) end,
+    function(t) t.attacks[1].right_ms = 300 end,
+    function(t) t.attacks[1].projectile = "../w_spike.mdl" end,
+}) do
+    local bad = wired.load("characters/wizard/main")
+    mutate(bad)
+    assert(not pcall(resolveWizard, bad))
+end
 local function resolveZombie(spec)
     return schema.resolve(base, arch, spec, "zombie", wired.print)
 end

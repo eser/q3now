@@ -8,7 +8,7 @@
 
 typedef struct {
 	int first, count, idleFrame, dragFrame, runFrame;
-	int fallFrame, downFrame, proneFrame, riseFrame;
+	int fallFrame, downFrame, proneFrame, riseFrame, flyIdleFrame;
 	float distance[Q1_CHAIN_MAX];
 } q1Gait_t;
 
@@ -84,6 +84,7 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 		for ( int i = 1; i <= count; i++ ) {
 			Com_sprintf( field, sizeof(field), "chains.%s.%d.event", chain, i );
 			if ( !Q1_WalkField( name, field, value ) ) continue;
+			if ( !strcmp( value, "fly_idle" ) ) gait->flyIdleFrame = i;
 			if ( !strcmp( value, "idle_run_chance" ) ) gait->runFrame = gait->idleFrame = i;
 			if ( !strcmp( value, "idle_chance" ) ) gait->idleFrame = i;
 			if ( !strcmp( value, "drag_chance" ) ) gait->dragFrame = i;
@@ -131,6 +132,11 @@ static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
 		if ( !strcmp( value, "mixed" ) ) w->directRange = 1000;
 		if ( !strcmp( value, "ranged" ) ) w->directRange = 0; // direct at any visible range
 	}
+}
+
+static qboolean Q1_Flying( gentity_t *ent ) {
+	return ent->navMovement == NAVMOVE_FLY && (ent->flags & FL_Q1MONSTER) &&
+	       ent->behaviorState && Q1_Walker( ent )->run.count;
 }
 
 // quakec_mg3/ai.qc:919-951. Ask Detour for the next turn only when
@@ -243,6 +249,11 @@ static void Q1_PlayStep( gentity_t *ent ) {
 			return;
 		}
 	}
+	if ( Q1_Flying( ent ) ) {
+		G_SetOrigin( ent, ent->r.currentOrigin );
+		trap_LinkEntity( ent );
+		return;
+	}
 	vec3_t down;
 	trace_t floor;
 	VectorCopy( ent->r.currentOrigin, down );
@@ -256,6 +267,43 @@ static void Q1_PlayStep( gentity_t *ent ) {
 	VectorClear( ent->s.pos.trDelta );
 	ent->s.pos.trType = TR_STATIONARY;
 	trap_LinkEntity( ent );
+}
+
+// Quake SV_movestep tries a vertical adjustment first, then the same
+// horizontal move at the current height. ai_run_slide reverses on a wall.
+static void Q1_FlyStep( gentity_t *ent, const vec3_t goal, const vec3_t dir,
+                         float remaining, float distance ) {
+	qboolean slide = ent->behaviorState->state == BSTATE_BATTLE;
+	float dz = goal[2] - ent->r.currentOrigin[2];
+	float lift = ent->behaviorState->state == BSTATE_RELAXED ? Com_Clamp( -8, 8, dz ) :
+	             dz < -40 ? -8 : dz > -30 ? 8 : 0;
+	if ( remaining > 0 ) {
+		float yaw = ent->r.currentAngles[YAW];
+		yaw += Com_Clamp( -10, 10, AngleSubtract( vectoyaw( dir ), yaw ) );
+		ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
+	}
+	if ( !slide ) distance = MIN( remaining, distance );
+	if ( ent->count != 1 ) ent->count = -1;
+	for ( int pass = 0; pass < (slide ? 2 : 3); ++pass ) {
+		vec3_t delta, end;
+		if ( slide || pass ) {
+			float sign = slide ? ent->count : pass == 1 ? 1 : -1;
+			VectorSet( delta, -sign * dir[1], sign * dir[0], 0 );
+		} else VectorCopy( dir, delta );
+		VectorScale( delta, distance, delta );
+		for ( int retry = 0; retry <= (lift != 0); ++retry ) {
+			delta[2] = retry ? 0 : lift;
+			VectorAdd( ent->r.currentOrigin, delta, end );
+			if ( !Q1_ClearSweep( ent, ent->r.currentOrigin, end ) ) continue;
+			ent->s.groundEntityNum = ENTITYNUM_NONE;
+			ent->s.pos.trType = TR_LINEAR_STOP;
+			VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
+			VectorScale( delta, 1000.0f / Q1_AI_TICK_MS, ent->s.pos.trDelta );
+			trap_LinkEntity( ent );
+			return;
+		}
+		if ( slide ) ent->count = -ent->count;
+	}
 }
 
 static void Q1_StartStep( gentity_t *ent ) {
@@ -279,9 +327,19 @@ static void Q1_StartStep( gentity_t *ent ) {
 		ent->s.time2 = (index ? gait->first + index - 1 : gait->first + gait->count - 1) + 1;
 		ent->s.frame = gait->first + index;
 		distance = gait->distance[index];
+		if ( gait->flyIdleFrame == index + 1 && ent->fly_sound_debounce_time < level.time ) {
+			ent->fly_sound_debounce_time = level.time + 2000;
+			float roll = Q1_Roll();
+			if ( roll > 0.9f ) Q1_Voice( ent, "idle" );
+			else if ( roll < 0.3f ) Q1_Voice( ent, "idle.2" );
+		}
 		if ( gait->dragFrame == index + 1 && Q1_Roll() < 0.1f ) Q1_Voice( ent, "drag" );
 		if ( gait->runFrame == index + 1 && Q1_Roll() < 0.2f ) Q1_Voice( ent, "run" );
 		if ( gait->idleFrame == index + 1 && Q1_Roll() < 0.2f ) Q1_Voice( ent, "idle" );
+	}
+	if ( Q1_Flying( ent ) ) {
+		Q1_FlyStep( ent, goal, dir, remaining, distance );
+		return;
 	}
 	if ( remaining <= 1 ) {
 		ent->navFollower = qfalse;

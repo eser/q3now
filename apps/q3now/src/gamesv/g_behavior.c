@@ -707,6 +707,10 @@ static void Behavior_FaceEnemy( gentity_t *ent, gentity_t *enemy )
 	if ( VectorNormalize( dir ) < 0.001f ) return;
 
 	vectoangles( dir, ang );
+	if ( Q1_Flying( ent ) ) {
+		float yaw = ent->r.currentAngles[YAW];
+		ang[YAW] = yaw + Com_Clamp( -10, 10, AngleSubtract( ang[YAW], yaw ) );
+	}
 	ent->s.apos.trType = TR_STATIONARY;
 	VectorCopy( ang, ent->s.apos.trBase );
 	ent->s.angles[YAW] = ang[YAW];
@@ -1180,8 +1184,19 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs, qboolean canSt
 	if ( !bs->reaction.mode && bs->luaDecide && Behavior_LuaDecide( ent, bs, enemy, canSee, canHear, dist ) ) {
 		// A Lua battle order still uses the character's authored attack chain.
 		if ( canStart && canSee && bs->state == BSTATE_BATTLE && (ent->flags & FL_Q1MONSTER) &&
-		     !(ent->flags & FL_Q1_FIXED) && ent->navMovement == NAVMOVE_GROUND && Q1_Combat( ent )->authored )
+		     !(ent->flags & FL_Q1_FIXED) && (ent->navMovement == NAVMOVE_GROUND || Q1_Flying( ent )) && Q1_Combat( ent )->authored )
 			Q1_AttackFrame( ent, enemy, Q1_CheckAttack( ent, enemy ) );
+		return;
+	}
+
+	if ( Q1_Flying( ent ) ) {
+		*legacyAttack = qfalse;
+		if ( canStart && canSee && Q1_AttackFrame( ent, enemy, Q1_CheckAttack( ent, enemy ) ) ) return;
+		float scale = ent->spawnflags & Q1_SPAWNFLAG_NEARSIGHTED ? 0.8f : 1;
+		qboolean slide = canSee && dist < 500 * scale && Q1_ClearShot( ent, enemy );
+		Behavior_Transition( ent, bs, slide ? BSTATE_BATTLE : BSTATE_HUNT, "flight" );
+		if ( ent->navFollower ) VectorCopy( bs->observation.origin, ent->navGoal );
+		else Behavior_DriveToGoal( ent, bs->observation.origin );
 		return;
 	}
 
@@ -1472,7 +1487,7 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 		 * battling soldier that is still approaching the player translates its origin
 		 * (nav) while the legs hold the stationary ATTACK cycle — a frozen-feet slide.
 		 * In melee range nav is stopped (navFollower clear) → the ATTACK swing plays. */
-		code = ent->navFollower ? MANIM_RUN : MANIM_ATTACK;
+		code = ent->navFollower ? (Q1_Flying( ent ) ? MANIM_WALK : MANIM_RUN) : MANIM_ATTACK;
 		if ( !ent->navFollower && (ent->flags & FL_Q1MONSTER) && !bs->scripted && Q1_Combat( ent )->authored )
 			code = MANIM_STAND;
 		break;
@@ -1548,7 +1563,8 @@ static void wired_run_behavior( gentity_t *ent )
 		if ( bs->enemy == ENTITYNUM_NONE )
 			bs->nextThink = level.time + ((ent->flags & FL_Q1MONSTER) ? Q1_AI_TICK_MS : Behavior_ThinkInterval( bs ));
 	}
-	const qboolean walker = (mapWalker && !bs->scripted) || bs->reaction.mode;
+	const qboolean flyer = Q1_Flying( ent );
+	const qboolean walker = ((mapWalker || flyer) && !bs->scripted) || bs->reaction.mode;
 	if ( bs->action.kind == WIRED_ACTION_MOVE ) {
 		if ( !Behavior_CanMove( ent, WIRED_ACTION_MOVE ) )
 			Behavior_StopNav( ent );
@@ -1572,7 +1588,7 @@ static void wired_run_behavior( gentity_t *ent )
 		}
 	}
 	if ( walker && ( ent->navFollower || bs->action.kind || bs->painChain ) ) Q1_PlayStep( ent );
-	if ( mapWalker && Q1_PainFrame( ent, bs ) ) {
+	if ( (mapWalker || flyer) && Q1_PainFrame( ent, bs ) ) {
 		G_RunThink( ent );
 		return;
 	}
@@ -1644,7 +1660,7 @@ static void wired_run_behavior( gentity_t *ent )
 
 	if ( ent->navFollower ) {
 		if ( walker ) {
-			if ( level.time >= ent->navLegEnd && !Q1_TryRush( ent, enemy ) ) Q1_StartStep( ent );
+			if ( level.time >= ent->navLegEnd && (flyer || !Q1_TryRush( ent, enemy )) ) Q1_StartStep( ent );
 			G_RunThink( ent );
 			return;
 		}
@@ -1688,7 +1704,10 @@ void G_RunBehavior( gentity_t *ent ) {
 	const behaviorState_t *bs = ent->behaviorState;
 	if ( !ent->inuse || !ent->aiThink || !bs || !ent->s.modelindex2 || ent->health <= 0 ) return;
 	entityState_t *s = &ent->s;
-	s->generic1 = 0;
+	// A delayed shot can fire during pain, outside the attack frame loop.
+	if ( s->constantLight && Q1_Flying( ent ) && level.time - bs->bbInt[BB_LAST_ATTACK] >= Q1_AI_TICK_MS )
+		s->constantLight = 0;
+	s->generic1 = bs->action.kind == Q1_FAST ? WIRED_NEXT_POSE : 0;
 	VectorClear( s->angles2 );
 	if ( bs->action.kind == Q1_LEAP || s->pos.trType == TR_GRAVITY ) {
 		if ( !s->origin2[WIRED_LEAP_AT] ) s->origin2[WIRED_LEAP_AT] = level.time;

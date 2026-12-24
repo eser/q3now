@@ -1086,7 +1086,7 @@ void CG_Q1Gibs( const centity_t *cent ) {
 	qhandle_t fallback[] = { cgs.media.gibSkull, cgs.media.gibAbdomen, cgs.media.gibIntestine, cgs.media.gibArm };
 	for ( int i = 0; i < ARRAY_LEN(fallback); ++i ) {
 		if ( i && !cg_gibs.integer ) break;
-		qhandle_t model = i ? cgs.media.q1Gib[i-1] : head;
+		qhandle_t model = i ? cgs.media.q1Gib[s->generic1 == WIRED_Q1_GIB2 ? 1 : i-1] : head;
 		vec3_t velocity;
 		velocity[0] = 100 * Q_crandom( &seed );
 		velocity[1] = 100 * Q_crandom( &seed );

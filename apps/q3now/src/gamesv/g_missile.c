@@ -394,7 +394,7 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, vec3_t impactDir ) {
 	SnapVectorTowards( trace->endpos, ent->s.pos.trBase );	// save net bandwidth
 
 	G_SetOrigin( ent, trace->endpos );
-	if ( ent->s.pType == PROJ_SPIKE && ent->s.modelindex ) {
+	if ( ent->s.pType == PROJ_SPIKE && (ent->s.modelindex || ent->noise_index) ) {
 		if ( !other->takedamage && ent->noise_index ) G_Sound( ent, CHAN_AUTO, ent->noise_index );
 		ent->s.modelindex = ent->s.constantLight = 0;
 	}

@@ -413,6 +413,15 @@ qboolean wired_body_frame( centity_t *cent, const wired_body_anims_t *body, int 
 		if ( code == MANIM_ATTACK && (body->sourceFrames || clip->marker) ) {
 			int from = wired_body_pose( clip, es->frame );
 			int to = wired_body_pose( clip, MIN(es->frame + 1, clip->first + clip->count - 1) );
+			// A non-linear MDL sequence can reverse or repeat a pose.
+			if ( body->sourceFrames && (es->generic1 & WIRED_NEXT_POSE) &&
+			     (unsigned)es->torsoAnim < clip->count ) {
+				*old = from;
+				*frame = clip->first + es->torsoAnim;
+				*back = 1 - Com_Clamp( 0, 1, (cg.time - es->time) / 100.0f );
+				cent->pe.legs.animation = NULL;
+				return qtrue;
+			}
 			float offset = (to - from) * Com_Clamp( 0, 1, (cg.time - es->time) / 100.0f );
 			*old = from + (int)offset;
 			*frame = MIN( to, *old + 1 );
