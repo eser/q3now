@@ -4042,6 +4042,18 @@ int main( int argc, char **argv )
 		CHECK( RenderSubmission_RegisterParticleClass( &state, 1, &atmosphereParticleClass ) );
 		CHECK( RenderSubmission_RegisterAtmosphereEffectProfile( &state, 1u, &atmosphereProfile ) );
 	}
+	CHECK( RenderSubmission_BeginFrame( &state, 49u ) );
+	for ( unsigned i = 0; i < RENDER_SUBMISSION_MAX_EFFECT_BEAMS; ++i )
+		CHECK( RenderSubmission_AddEffectBeam( &state, &effectBeam ) );
+	CHECK( RenderSubmission_AddEffectBeam( &state, &effectBeam ) );
+	effectBeam.startWidth = 0.0f;
+	CHECK( !RenderSubmission_AddEffectBeam( &state, &effectBeam ) );
+	CHECK( RenderSubmission_EndFrame( &state, 49u, &receipt )
+		&& receipt.effectBeamCount == RENDER_SUBMISSION_MAX_EFFECT_BEAMS
+		&& receipt.effectPrimitiveDroppedCount == 2u );
+	CHECK( RenderSubmission_BeginFrame( &state, 50u )
+		&& RenderSubmission_EndFrame( &state, 50u, &receipt )
+		&& !receipt.effectBeamCount && !receipt.effectPrimitiveDroppedCount );
 	RenderSubmission_Reset( &state );
 	puts( "render frontend submission: PASS" );
 	return 0;

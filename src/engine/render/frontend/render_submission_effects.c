@@ -1487,7 +1487,6 @@ qboolean RenderSubmission_AddEffectBeam( renderSubmissionState_t *state,
 	beamDesc_t *target;
 	if ( !state || !state->initialized || !state->frameOpen || !beam
 			|| beam->shader <= 0
-			|| state->effectBeamCount >= RENDER_SUBMISSION_MAX_EFFECT_BEAMS
 			|| !EffectVectorFinite( beam->start, 3u )
 			|| !EffectVectorFinite( beam->end, 3u )
 			|| !EffectVectorFinite( beam->startOffset, 3u )
@@ -1501,6 +1500,14 @@ qboolean RenderSubmission_AddEffectBeam( renderSubmissionState_t *state,
 			|| !isfinite( beam->fadeIn ) || beam->fadeIn < 0.0f
 			|| !isfinite( beam->fadeOut ) || beam->fadeOut < 0.0f )
 		return EffectDrop( state );
+	/* Each visible flare may submit several layers. As in the persistent
+	 * beam pool, count excess valid layers without failing the renderer.
+	 * Malformed descriptors must still fail even when the pool is full. */
+	if ( state->effectBeamCount == RENDER_SUBMISSION_MAX_EFFECT_BEAMS ) {
+		EffectDrop( state );
+		return qtrue;
+	}
+	if ( state->effectBeamCount > RENDER_SUBMISSION_MAX_EFFECT_BEAMS ) return qfalse;
 	target = &state->effectBeams[state->effectBeamCount++];
 	*target = *beam;
 	if ( target->axialCopies < 1 ) target->axialCopies = 1;
