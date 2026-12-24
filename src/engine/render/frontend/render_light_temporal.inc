@@ -67,7 +67,11 @@ static void wired_light_accumulate( renderSubmissionState_t *state, wiredLightCa
 		wiredBounceHistory_t *h = cache->history+i;
 		if ( !h->word || h->attempts != pass || !memcmp(h->mean,h->published,sizeof(h->mean)) ) continue;
 		VectorCopy( h->mean, h->published );
-		VectorCopy( h->mean, cache->words[h->word+2].v );
+		if ( cache->links ) {
+			VectorCopy( h->mean, cache->links[(h->word-cache->emitterEnd)/3].transfer );
+		} else {
+			VectorCopy( h->mean, cache->words[h->word+2].v );
+		}
 		lastLight = i/WIRED_LIGHT_MAX_RAYS;
 		if ( !changed ) firstLight = lastLight;
 		++changed;

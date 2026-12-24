@@ -324,7 +324,7 @@ static int TestInlineSubmodelRegisters( void )
 }
 
 typedef struct {
-	unsigned next, published, calls, remixes;
+	unsigned next, published, calls, remixes, boxes;
 	int page;
 	qboolean bad;
 } stripProbe_t;
@@ -337,6 +337,12 @@ static int ProbeStrip( void *owner, void **job, const void *data, int bytes,
 	if ( !data ) {
 		*target->gpuNs = 350000;
 		return 1;
+	}
+	if ( bytes ) {
+		const float *words = data;
+		unsigned begin = (unsigned)words[10], end = (unsigned)words[11];
+		if ( begin > end || end*16 != (unsigned)bytes || (end-begin)%4 ) probe->bad = qtrue;
+		else probe->boxes = (end-begin)/4;
 	}
 	qboolean remix = bytes && ((const float *)data)[7] < 0;
 	if ( remix ) ++probe->remixes;
@@ -525,6 +531,15 @@ static int TestLightPageCache( void )
 	CHECK( mat.rgba8[0] == mat.rgba8[1] && mat.rgba8[2] >= 96 );
 	RenderSubmission_CancelFrame( &state );
 	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// Register fixture bounds without a renderer-specific mesh loader.
+	refEntity_t blocker = {0};
+	blocker.reType = RT_MODEL;
+	blocker.hModel = 4701;
+	for ( int j = 0; j < 3; ++j ) blocker.axis[j][j] = 1;
+	renderModelRecord_t *boxModel = state.models+state.modelCount++;
+	boxModel->snapshot.handle = blocker.hModel;
+	VectorSet( boxModel->bounds[0], -.5f, -5, -5 );
+	VectorSet( boxModel->bounds[1], .5f, 5, 5 );
 	// A revision change halfway through a strip chain must restart at row zero.
 	stripProbe_t probe = {0};
 	state.pageOwner = &probe;
@@ -535,6 +550,8 @@ static int TestLightPageCache( void )
 	unsigned published = state.lightPagesPublished;
 	for ( int n = 0; n < 7; ++n ) {
 		CHECK( RenderSubmission_BeginFrame( &state, 10+n ) );
+		blocker.origin[0] = 40+n;
+		CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
 		if ( n == 2 ) {
 			CHECK( probe.next == 64 );
 			probe.next = 0;
@@ -545,7 +562,7 @@ static int TestLightPageCache( void )
 		CHECK( state.lightPagesPublished == published + (n == 6) );
 		RenderSubmission_CancelFrame( &state );
 	}
-	CHECK( probe.published == 1 );
+	CHECK( probe.published == 1 && probe.boxes == 1 );
 	// Finish the second visible page, then reuse both unblended results.
 	for ( int n = 7; n <= 13; ++n ) {
 		CHECK( RenderSubmission_BeginFrame( &state, 10+n ) );
@@ -946,6 +963,32 @@ static int TestLightPageCache( void )
 	}
 	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
 	state.materials[emitterIndex].snapshot.stageCount = 0;
+	// An opaque model crosses the emitter-to-wall segment, then the
+	// wall-to-floor segment. Neither transition changes the static mesh.
+	cvar_t occlusion = {0};
+	state.lightCacheOcclusion = &occlusion;
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	for ( int step = 0; step < 9; ++step ) {
+		CHECK( RenderSubmission_BeginFrame( &state, 215+step ) );
+		view.time = step*100;
+		occlusion.integer = step != 5;
+		blocker.renderfx = step == 4 ? RF_NOSHADOW : 0;
+		VectorSet( blocker.origin, step == 2 ? 80 : 4, 0, step == 3 ? 8 : 16 );
+		if ( step == 7 ) {
+			// Rotate a thin slab away from the horizontal ray.
+			VectorSet( blocker.axis[0], 0, 1, 0 );
+			VectorSet( blocker.axis[1], -1, 0, 0 );
+			blocker.origin[1] = 4;
+		}
+		if ( step && step != 8 ) CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
+		wired_light_cache_update( &state, &view );
+		CHECK( RenderSubmission_MaterialSnapshot(&state,handles[0],&mat) );
+		if ( step == 1 || step == 3 || step == 6 ) CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		else CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	state.lightCacheOcclusion = NULL;
 	// A moving source must retire its old footprint, even on an otherwise
 	// unlit map. The last removal restores the original baked page.
 	world.numSurfaces = model.numSurfaces = 1;
@@ -957,7 +1000,7 @@ static int TestLightPageCache( void )
 	CHECK( RenderSubmission_SetMaterialLighting( &state, emitter, &lighting ) );
 	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
 	for ( int step = 0; step < 4; ++step ) {
-		CHECK( RenderSubmission_BeginFrame( &state, 220+step ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 225+step ) );
 		view.time = 100*step;
 		if ( step != 3 ) {
 			refEntity_t lamp = {0};
@@ -1008,6 +1051,33 @@ static int TestLightPageCache( void )
 		RenderSubmission_CancelFrame( &state );
 	}
 	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// Static point -> white wall -> floor. A small shelf blocks direct
+	// light. Keep accumulating while the first segment is obstructed.
+	world.entityString = entities;
+	world.entityStringLength = sizeof(entities);
+	world.numSurfaces = model.numSurfaces = 3;
+	world.numDrawVerts = world.numDrawIndexes = 9;
+	for ( int j = 0; j < 3; ++j )
+		VectorSet( vertices[3+j].xyz, j == 1 ? 3 : -1, j == 2 ? 3 : -1, 8 );
+	surfaces[1].shaderNum = 3;
+	inject.integer = 0;
+	temporal.integer = 1;
+	VectorSet( blocker.axis[0], 1, 0, 0 );
+	VectorSet( blocker.axis[1], 0, 1, 0 );
+	VectorSet( blocker.origin, 4, 0, 16 );
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	for ( int step = 0; step < 12; ++step ) {
+		CHECK( RenderSubmission_BeginFrame(&state,240+step) );
+		view.time = 100*step;
+		if ( step < 11 ) CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
+		wired_light_cache_update(&state,&view);
+		CHECK( RenderSubmission_MaterialSnapshot(&state,handles[0],&mat) );
+		if ( step < 11 ) CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		else CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
+		RenderSubmission_CancelFrame(&state);
+	}
+	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	--state.modelCount;
 	world.lightmapStyles = 4;
 	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) && !state.worlds[0].lightCache );
 	RenderSubmission_Reset( &state );

@@ -5,8 +5,19 @@
 // Re-evaluation overwrites every child, including first hits of area lights.
 static void wired_light_propagate( wiredLightCache_t *cache )
 {
-	for ( int i = cache->secondaryStart; cache->links && i < cache->staticEnd; i += 3 ) {
-		const wiredBounceLink_t *link = cache->links+(i-cache->secondaryStart)/3;
+	for ( int i = cache->emitterEnd; cache->links && i < cache->staticEnd; i += 3 ) {
+		const wiredBounceLink_t *link = cache->links+(i-cache->emitterEnd)/3;
+		// Negative parents store point-hit flux, including temporal refinement.
+		// Transient shadows must not enter the unoccluded history.
+		const float *parent = link->parent < 0 ? cache->lights[-1-link->parent].pos : cache->words[link->parent].v;
+		if ( wired_box_blocked(cache,cache->words[i].v,parent,qfalse) ) {
+			VectorClear( cache->words[i+2].v );
+			continue;
+		}
+		if ( link->parent < 0 ) {
+			VectorCopy( link->transfer, cache->words[i+2].v );
+			continue;
+		}
 		const float *source = cache->words[link->parent+2].v;
 		for ( int c = 0; c < 3; ++c )
 			cache->words[i+2].v[c] = source[c]*link->transfer[c];
@@ -44,7 +55,6 @@ static void wired_light_path_direction( const wiredPageWord_t *parent, int depth
 
 static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterEnd, int cursor, qboolean moving )
 {
-	if ( !moving ) cache->secondaryStart = cursor;
 	for ( int depth = 1; depth <= cache->bounces; ++depth ) {
 		// Point-light first hits are already packed after the area emitters.
 		int end = depth == 1 ? emitterEnd : cursor;
@@ -69,7 +79,7 @@ static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterE
 				if ( gain <= 0 || !(ray.rho[0]+ray.rho[1]+ray.rho[2] > 0) ) continue;
 				wiredBounceLink_t *link = NULL;
 				if ( !moving && cache->links ) {
-					link = cache->links+(cursor-cache->secondaryStart)/3;
+					link = cache->links+(cursor-cache->emitterEnd)/3;
 					link->parent = i;
 				}
 				wiredPageWord_t *child = cache->words+cursor;
@@ -80,6 +90,7 @@ static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterE
 					if ( link ) link->transfer[c] = transfer;
 					else child[2].v[c] = parent[2].v[c]*transfer;
 				}
+				if ( moving && wired_box_blocked(cache,child[0].v,parent->v,depth == 1) ) continue;
 				child[0].v[3] = parent[0].v[3];
 				child[1].v[3] = child[2].v[3] = 0;
 				cursor += 3;
@@ -110,7 +121,7 @@ static void wired_moving_paths( wiredLightCache_t *cache )
 			VectorCopy( m->flux, p[2].v );
 			p[0].v[3] = 1024.f+m->area;
 			p[1].v[3] = m->range*m->range;
-			p[2].v[3] = m->proxy ? -1.f : 0;
+			p[2].v[3] = m->proxy ? -1.f : 1.f;
 			cursor += 3;
 		}
 	}

@@ -3956,6 +3956,7 @@ static void FrontendLoadWorld( const mapFile_t *bsp, int worldIndex )
 	s_frontendEmbeddedTextureWorld = NULL;
 	s_frontendSubmission.computePage = wired_vk_page;
 	s_frontendSubmission.lightDiffuse = wired_vk_light_diffuse;
+	s_frontendSubmission.lightModelBounds = R_ModelBounds;
 	s_frontendSubmission.waveTimeOverride = r_pinShaderTime;
 	s_frontendSubmission.retainPageLayers = qtrue;
 	s_frontendSubmission.pageOwner = vk_ral_get_backend();

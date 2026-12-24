@@ -357,8 +357,7 @@ use an eight-unit radius. Mesh discovery requires a frontend model snapshot.
 Vulkan's legacy model path can use a custom shader or a submitted point light.
 Point lights contribute reflections only. Authored proxy commands, line
 lights and cones are skipped. Moving or removing a source invalidates its
-old footprint, and moving it also invalidates the new one. The static world
-remains the occluder. Set `r_lightCacheEmissive 0` before map load to
+old footprint, and moving it also invalidates the new one. Set `r_lightCacheEmissive 0` before map load to
 disable both surface and scene injection.
 
 Sampling uses original triangle areas, with up to four samples per emitting
@@ -366,6 +365,27 @@ side and 512 samples per world in batch order. Sky and nodraw batches are
 excluded. The direct term and reflected paths share the gather budget and
 visibility queries. Check the ceiling-only, blocked, range, backface and
 proxy cases in `render_submission_contract`.
+
+### Dynamic GI occlusion
+
+With the light cache active, `r_lightCacheOcclusion 1` (default) tests up
+to 32 submitted models in scene order. Toggle it to 0 to compare the same
+view without moving blockers. It works independently of surface injection.
+The first nonempty submission logs `light-cache: dynamic occluders`.
+
+Each blocker uses the model's local bounds transformed by the entity axes
+and origin. This captures translation, rotation and scale, and can fill
+openings or overestimate the silhouette of a posed mesh. First-person,
+depth-hacked, no-shadow and translucent overrides are excluded. The shared
+frontend checks for an opaque batch where available. Vulkan supplies legacy
+model bounds and has less information about individual surface materials.
+A moving source inside a box can emit out of it.
+
+The same 50 ms sampling interval and visible-page budget apply. Moving
+blockers attenuate light by cutting direct visibility and individual
+bounce segments. Static paths retain their unoccluded flux so removal
+restores lighting without restarting temporal accumulation. Baked probes
+are unchanged. The boxes do not themselves add reflected light.
 
 ### Indirect light
 

@@ -212,9 +212,13 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 			counts[i] = first;
 		}
 		// Footer holds the grid transform, blend and original page for uncovered texels.
-		if ( cursor > 4194304 - 4099 ) return 0;
+		if ( cursor > 4194304 - 4099 - 4*cache->boxCount ) return 0;
 		cache->words[0].v[3] = cursor;
 		cursor += 3 + WIRED_LIGHT_PIXELS/4;
+		// Tile 2 only uses xy. Its spare components index the mutable boxes.
+		cache->words[2].v[2] = cursor;
+		cursor += 4*cache->boxCount;
+		cache->words[2].v[3] = cursor;
 		if ( cursor > cache->capacity ) {
 			wiredPageWord_t *newWords = realloc( cache->words, cursor*sizeof(*newWords) );
 			if ( !newWords ) return 0;
@@ -227,6 +231,7 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 		cache->words[257+i*2] = (wiredPageWord_t){{ l->pos[0],l->pos[1],l->pos[2],l->power }};
 		cache->words[258+i*2] = (wiredPageWord_t){{ l->color[0],l->color[1],l->color[2],0 }};
 	}
+	memcpy( cache->words+(int)cache->words[2].v[2], cache->boxes, cache->boxCount*sizeof(*cache->boxes) );
 	cache->words[0].v[0] = 257 + 2*cache->count;
 	wiredPageWord_t *tail = cache->words + (int)cache->words[0].v[3];
 	for ( int axis = 0; axis < 3; ++axis ) {
@@ -299,7 +304,7 @@ static qboolean wired_page_trace( const wiredLightCache_t *cache,
 }
 
 static qboolean wired_page_blocked( const wiredLightCache_t *cache,
-	const float *pos, const float *normal, const float *delta, float length )
+	const float *pos, const float *normal, const float *delta, float length, qboolean movingSource )
 {
 	float start[3], dir[3];
 	float offset = fminf(.5f, length*.1f);
@@ -307,7 +312,9 @@ static qboolean wired_page_blocked( const wiredLightCache_t *cache,
 		start[j] = pos[j]+offset*normal[j];
 		dir[j] = delta[j]-offset*normal[j];
 	}
-	return wired_page_trace( cache, start, dir, NULL );
+	float end[3];
+	VectorAdd( pos, delta, end );
+	return wired_box_blocked(cache,start,end,movingSource) || wired_page_trace( cache, start, dir, NULL );
 }
 
 typedef struct {
@@ -431,6 +438,11 @@ static void wired_page_bounces( wiredLightCache_t *cache )
 					VectorCopy( h->mean, h->published );
 				}
 				VectorCopy( h->published, cache->words[cursor+2].v );
+			}
+			if ( cache->links ) {
+				wiredBounceLink_t *link = cache->links+(cursor-cache->emitterEnd)/3;
+				link->parent = -1-i;
+				VectorCopy( cache->words[cursor+2].v, link->transfer );
 			}
 			cache->words[cursor].v[3] = 1024.f + area;
 			cache->words[cursor+1].v[3] = cache->words[cursor+2].v[3] = 0;

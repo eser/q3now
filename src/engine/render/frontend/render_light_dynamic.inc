@@ -146,6 +146,59 @@ static int wired_scene_emitters( const renderSubmissionState_t *state, wiredLigh
 	return count;
 }
 
+// Only sources whose first segment reaches the box can cast a long
+// shadow. Subsequent diffuse segments are bounded by 257 units each.
+static void wired_box_invalidate( renderSubmissionWorldSlot_t *slot, const wiredLightBox_t *box )
+{
+	wiredLightCache_t *cache = slot->lightCache;
+	const float *center = box->center.v;
+	float radius = sqrtf(center[3]), range = 0;
+	for ( int i = 0; i < cache->count; ++i ) {
+		float d[3], reach = sqrtf(1024.f*cache->lights[i].power);
+		VectorSubtract( center, cache->lights[i].pos, d );
+		if ( DotProduct(d,d) <= (reach+radius)*(reach+radius) ) range = fmaxf(range,reach);
+	}
+	for ( int i = 0; i < cache->emitterCount; ++i ) {
+		const wiredPageWord_t *p = cache->words+cache->bounceStart+3*i;
+		float d[3], reach = sqrtf(p[1].v[3]);
+		VectorSubtract( center, p[0].v, d );
+		if ( DotProduct(d,d) <= (reach+radius)*(reach+radius) ) range = fmaxf(range,reach);
+	}
+	for ( int i = 0; i < cache->moverCount; ++i ) range = fmaxf(range,cache->movers[i].range);
+	wired_light_invalidate_range(slot,center,radius+range);
+}
+
+static qboolean wired_update_boxes( renderSubmissionState_t *state, renderSubmissionWorldSlot_t *slot )
+{
+	wiredLightCache_t *cache = slot->lightCache;
+	int count = 0;
+	qboolean changed = qfalse;
+	if ( cache->links && (!state->lightCacheOcclusion || state->lightCacheOcclusion->integer) ) {
+		for ( unsigned i = 0; i < state->entityCount && count < WIRED_LIGHT_OCCLUDERS; ++i ) {
+			wiredLightBox_t box;
+			if ( !wired_box_model(state,state->entities+i,&box) ) continue;
+			wiredLightBox_t *old = cache->boxes+count;
+			if ( count >= cache->boxCount || memcmp(old,&box,sizeof(box)) ) {
+				if ( count < cache->boxCount ) wired_box_invalidate(slot,old);
+				wired_box_invalidate(slot,&box);
+				*old = box;
+				changed = qtrue;
+			}
+			++count;
+		}
+	}
+	for ( int i = count; i < cache->boxCount; ++i ) {
+		wired_box_invalidate(slot,cache->boxes+i);
+		changed = qtrue;
+	}
+	cache->boxCount = count;
+	if ( count && state->pageLog && !cache->boxesReported ) {
+		state->pageLog(SEV_INFO,"light-cache: dynamic occluders=%d\n",count);
+		cache->boxesReported = qtrue;
+	}
+	return changed;
+}
+
 static void wired_light_dynamic( renderSubmissionState_t *state, renderSubmissionWorldSlot_t *slot, int time )
 {
 	wiredLightCache_t *cache = slot->lightCache;
@@ -176,12 +229,13 @@ static void wired_light_dynamic( renderSubmissionState_t *state, renderSubmissio
 		wired_light_invalidate_range(slot,p[0].v,sqrtf(p[1].v[3]));
 		++changed;
 	}
-	if ( changed ) {
+	qboolean occlusion = wired_update_boxes(state,slot);
+	if ( changed || occlusion ) {
 		if ( cache->links ) wired_light_propagate(cache);
 		else wired_page_bounces(cache);
 	}
 	wiredMovingLight_t next[WIRED_LIGHT_MOVERS] = {0};
-	int count = wired_scene_emitters(state,cache,seconds,next);
+	int count = cache->trackEmission ? wired_scene_emitters(state,cache,seconds,next) : 0;
 	qboolean moved = qfalse;
 	for ( int i = 0; i < count || i < cache->moverCount; ++i ) {
 		wiredMovingLight_t *old = cache->movers+i;
@@ -191,7 +245,7 @@ static void wired_light_dynamic( renderSubmissionState_t *state, renderSubmissio
 		*old = next[i];
 		moved = qtrue;
 	}
-	if ( moved ) {
+	if ( moved || (occlusion && count) ) {
 		cache->moverCount = count;
 		wired_moving_paths(cache);
 	}

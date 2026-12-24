@@ -13,6 +13,7 @@ typedef struct {
 #define WIRED_LIGHT_MAX_BOUNCES 4
 #define WIRED_LIGHT_EMITTER_LIMIT 512
 #define WIRED_LIGHT_MOVERS 16
+#define WIRED_LIGHT_OCCLUDERS 32
 #define WIRED_LIGHT_PATHS 2
 #define WIRED_LIGHT_EDGE 128
 #define WIRED_LIGHT_PIXELS (WIRED_LIGHT_EDGE * WIRED_LIGHT_EDGE)
@@ -66,7 +67,15 @@ typedef struct {
 	qboolean proxy;
 } wiredMovingLight_t;
 
+// Local box axes in world coordinates, with half extents in w.
+typedef struct {
+	wiredPageWord_t center, axis[3];
+} wiredLightBox_t;
+
 typedef struct wiredLightCache_s {
+	wiredLightBox_t boxes[WIRED_LIGHT_OCCLUDERS];
+	int boxCount;
+	qboolean boxesReported;
 	wiredMovingLight_t movers[WIRED_LIGHT_MOVERS];
 	int moverCount, staticEnd, dynamicTime;
 	qboolean sampled, trackEmission, dynamicReported, animationReported;
@@ -77,7 +86,7 @@ typedef struct wiredLightCache_s {
 		uint64_t generation;
 		float rgb[3];
 	} frameMeans[256];
-	int bounces, emitterEnd, emitterCount, secondaryStart, gatherLimit, gatherPeak;
+	int bounces, emitterEnd, emitterCount, gatherLimit, gatherPeak;
 	int patchCount[WIRED_LIGHT_MAX_BOUNCES];
 	wiredBounceLink_t *links;
 	wiredBounceHistory_t *history;
@@ -112,6 +121,7 @@ typedef struct wiredLightCache_s {
 	wiredLightPage_t pages[];
 } wiredLightCache_t;
 
+#include "render_light_occlusion.inc"
 #include "render_light_geometry.inc"
 
 void wired_light_cache_destroy( renderSubmissionWorldSlot_t *slot )
@@ -139,6 +149,7 @@ void wired_light_cache_configure( renderSubmissionState_t *state,
 {
 	if ( !get || state->lightCacheMix ) return;
 	state->lightCacheMix = get( "r_lightCache", "0", CVAR_TEMP );
+	state->lightCacheOcclusion = get( "r_lightCacheOcclusion", "1", CVAR_TEMP );
 	state->lightCacheEmissive = get( "r_lightCacheEmissive", "1", CVAR_TEMP );
 	state->lightCacheGather = get( "r_lightCacheGather", "16", CVAR_TEMP );
 	state->lightCacheBounces = get( "r_lightCacheBounces", "2", CVAR_TEMP );
@@ -253,7 +264,7 @@ static void wired_light_sample( wiredLightCache_t *cache, int pixel, const float
 				continue;
 			}
 			VectorSubtract( remaining, contribution, remaining );
-			if ( !wired_page_blocked( cache, pos, n, d, sqrtf(r2) ) ) {
+			if ( !wired_page_blocked( cache, pos, n, d, sqrtf(r2), cache->words[i+2].v[3] > 0 ) ) {
 				VectorAdd( gathered, contribution, gathered );
 			}
 			if ( remaining[0] <= .05f*gathered[0] && remaining[1] <= .05f*gathered[1] &&
@@ -267,7 +278,7 @@ static void wired_light_sample( wiredLightCache_t *cache, int pixel, const float
 		VectorSubtract( l->pos, pos, d );
 		float d2 = DotProduct(d,d), cosine = DotProduct(d,n);
 		if ( cosine <= 0 || d2 >= l->power * 1024 || d2 <= 0 ) continue;
-		if ( wired_page_blocked( cache, pos, n, d, sqrtf(d2) ) ) continue;
+		if ( wired_page_blocked( cache, pos, n, d, sqrtf(d2), qfalse ) ) continue;
 		float falloff = l->power / (d2 + 256) - l->power / (1024*l->power + 256);
 		float intensity = 8 * falloff * cosine / sqrtf(d2);
 		for ( int j = 0; j < 3; ++j ) rgb[j] += intensity * l->color[j];
@@ -374,7 +385,7 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	cache->bounces = depth < 1 ? 1 : depth > WIRED_LIGHT_MAX_BOUNCES ? WIRED_LIGHT_MAX_BOUNCES : depth;
 	int emitters = WIRED_LIGHT_EMITTER_LIMIT + 6*WIRED_LIGHT_MOVERS;
 	int seeds = WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT + WIRED_LIGHT_PATHS*emitters;
-	int links = WIRED_LIGHT_PATHS*emitters + seeds*WIRED_LIGHT_PATHS*(cache->bounces-1);
+	int links = seeds + seeds*WIRED_LIGHT_PATHS*(cache->bounces-1);
 	if ( links ) cache->links = calloc( links, sizeof(*cache->links) );
 	if ( !cache->links ) {
 		cache->bounces = 1;
@@ -472,7 +483,7 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 	memcpy(cache->view.origin,view->vieworg,sizeof(view->vieworg));
 	memcpy(cache->view.axis,view->viewaxis,sizeof(view->viewaxis));
 	wired_light_watch( state, slot );
-	if ( cache->trackEmission ) wired_light_dynamic( state, slot, view->time );
+	wired_light_dynamic( state, slot, view->time );
 	// Keep baked data intact on maps without emitters until the first edit.
 	if ( !cache->hasLighting && !cache->moverCount && !cache->target && !cache->pending && !cache->inFlight ) return;
 	float mix = fminf(1, fmaxf(0, state->lightCacheMix->value));

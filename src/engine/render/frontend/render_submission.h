@@ -273,6 +273,8 @@ typedef struct renderSubmissionState_s {
 	uint64_t                   lensSourceDigest;
 	wiredPageCompute_t computePage;
 	// Backends with placeholder pixels provide the original diffuse data.
+	void (*lightModelBounds)( qhandle_t handle, vec3_t mins, vec3_t maxs );
+	cvar_t *lightCacheOcclusion;
 	qboolean (*lightDiffuse)( const char *name, float mean[3], struct wiredDiffuseMap_s *map );
 	qboolean retainPageLayers;
 	void *pageOwner;
