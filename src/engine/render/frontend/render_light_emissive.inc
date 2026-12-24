@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+static qboolean wired_emitter_frames( const renderMaterialSnapshot_t *m )
+{
+	for ( unsigned i = 0; i < m->stageCount; ++i )
+		if ( m->stages[i].animationFrameCount > 1 ) return qtrue;
+	return qfalse;
+}
+
 // Static surface samples live before point-light patches. They never take
 // editable light IDs, and do not require a lightmap on the emitting surface.
 static float wired_emitter_triangle( const renderWorldSnapshot_t *world, unsigned first,
@@ -34,8 +41,8 @@ static void wired_light_emitters( const renderSubmissionState_t *state, wiredLig
 		float emission[3], range = 256.f;
 		qboolean proxy = qfalse;
 		if ( lighting->ready ) {
-			if ( !lighting->participatesInStaticBake ||
-				lighting->emissiveMobility == RAL_LIGHT_MOBILITY_DYNAMIC ) continue;
+			if ( !lighting->participatesInStaticBake &&
+				lighting->emissiveMobility != RAL_LIGHT_MOBILITY_DYNAMIC ) continue;
 			proxy = lighting->emissiveExplicitProxyAuthority;
 			range = lighting->emissiveInfluenceRangeQ16/(float)RAL_LIGHT_Q16_ONE;
 			for ( int c = 0; c < 3; ++c )
@@ -44,7 +51,11 @@ static void wired_light_emitters( const renderSubmissionState_t *state, wiredLig
 			// Legacy intensity has no RGB. Use the linear base texture mean.
 			unsigned material = wired_page_material( state, cache, b->baseMaterial, resolved );
 			float scale = fminf(record->surfaceLight, 1e6f)/256.f;
-			VectorScale( cache->reflectance[material], scale, emission );
+			if ( wired_emitter_frames( &record->snapshot ) ) {
+				VectorSet( emission, scale, scale, scale );
+			} else {
+				VectorScale( cache->reflectance[material], scale, emission );
+			}
 		} else continue;
 		if ( !(range > 0) || !(emission[0]+emission[1]+emission[2] > 0) ) continue;
 		float area = 0, normal[3];
@@ -73,11 +84,14 @@ static void wired_light_emitters( const renderSubmissionState_t *state, wiredLig
 				for ( int k = 0; k < 3; ++k )
 					VectorMA( position, weights[k], world->vertices[indices[k]].position, position );
 				for ( int side = 0; side < sides; ++side ) {
-					wiredPageWord_t *p = cache->words+cache->bounceStart+3*cache->emitterCount++;
+					int id = cache->emitterCount++;
+					cache->emitterMaterial[id] = index;
+					wiredPageWord_t *p = cache->words+cache->bounceStart+3*id;
 					float sign = side || b->cullMode == RENDER_CULL_FRONT ? -1.f : 1.f;
 					VectorScale( normal, sign, p[1].v );
 					VectorMA( position, fminf(.25f,range*.01f), p[1].v, p[0].v );
 					VectorScale( emission, share/3.14159265f, p[2].v );
+					VectorCopy( p[2].v, cache->emitterBase[id] );
 					p[0].v[3] = 1024.f+share;
 					p[1].v[3] = range*range;
 					p[2].v[3] = proxy ? -1.f : 0.f;

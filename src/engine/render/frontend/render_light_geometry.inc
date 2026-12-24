@@ -437,7 +437,8 @@ static void wired_page_bounces( wiredLightCache_t *cache )
 			cursor += 3;
 		}
 	}
-	wired_light_paths( cache, cursor );
+	wired_light_paths( cache, cache->bounceStart, cache->emitterEnd, cursor, qfalse );
+	wired_moving_paths( cache );
 }
 
 // Stable descending order keeps the strongest estimates first. The exact

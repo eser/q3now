@@ -12,6 +12,7 @@ typedef struct {
 } wiredLightGather_t;
 #define WIRED_LIGHT_MAX_BOUNCES 4
 #define WIRED_LIGHT_EMITTER_LIMIT 512
+#define WIRED_LIGHT_MOVERS 16
 #define WIRED_LIGHT_PATHS 2
 #define WIRED_LIGHT_EDGE 128
 #define WIRED_LIGHT_PIXELS (WIRED_LIGHT_EDGE * WIRED_LIGHT_EDGE)
@@ -60,7 +61,22 @@ typedef struct {
 	float transfer[3];
 } wiredBounceLink_t;
 
+typedef struct {
+	float position[3], flux[3], range, area;
+	qboolean proxy;
+} wiredMovingLight_t;
+
 typedef struct wiredLightCache_s {
+	wiredMovingLight_t movers[WIRED_LIGHT_MOVERS];
+	int moverCount, staticEnd, dynamicTime;
+	qboolean sampled, trackEmission, dynamicReported, animationReported;
+	unsigned emitterMaterial[WIRED_LIGHT_EMITTER_LIMIT];
+	float emitterBase[WIRED_LIGHT_EMITTER_LIMIT][3];
+	struct {
+		qhandle_t handle;
+		uint64_t generation;
+		float rgb[3];
+	} frameMeans[256];
 	int bounces, emitterEnd, emitterCount, secondaryStart, gatherLimit, gatherPeak;
 	int patchCount[WIRED_LIGHT_MAX_BOUNCES];
 	wiredBounceLink_t *links;
@@ -356,19 +372,21 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	cache->gatherLimit = limit < 1 ? 1 : limit > WIRED_LIGHT_GATHER_LIMIT ? WIRED_LIGHT_GATHER_LIMIT : limit;
 	int depth = state->lightCacheBounces ? state->lightCacheBounces->integer : 1;
 	cache->bounces = depth < 1 ? 1 : depth > WIRED_LIGHT_MAX_BOUNCES ? WIRED_LIGHT_MAX_BOUNCES : depth;
-	int seeds = WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT + WIRED_LIGHT_PATHS*WIRED_LIGHT_EMITTER_LIMIT;
-	int links = seeds*WIRED_LIGHT_PATHS*(cache->bounces-1);
+	int emitters = WIRED_LIGHT_EMITTER_LIMIT + 6*WIRED_LIGHT_MOVERS;
+	int seeds = WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT + WIRED_LIGHT_PATHS*emitters;
+	int links = WIRED_LIGHT_PATHS*emitters + seeds*WIRED_LIGHT_PATHS*(cache->bounces-1);
 	if ( links ) cache->links = calloc( links, sizeof(*cache->links) );
 	if ( !cache->links ) {
 		cache->bounces = 1;
 		links = 0;
 	}
-	int capacity = cache->bounceStart + 3*(WIRED_LIGHT_EMITTER_LIMIT+seeds+links);
+	int capacity = cache->bounceStart + 3*(emitters+seeds+seeds*WIRED_LIGHT_PATHS*(cache->bounces-1));
 	wiredPageWord_t *words = realloc( cache->words, capacity*sizeof(*words) );
 	if ( !words ) { free( cache->links ); free( cache->words ); free( cache ); return; }
 	cache->capacity = capacity;
 	cache->words = words;
-	if ( !state->lightCacheEmissive || state->lightCacheEmissive->integer )
+	cache->trackEmission = !state->lightCacheEmissive || state->lightCacheEmissive->integer;
+	if ( cache->trackEmission )
 		wired_light_emitters( state, cache );
 	cache->emitterEnd = cache->bounceStart + 3*cache->emitterCount;
 	if ( cache->emitterCount ) cache->hasLighting = qtrue;
@@ -382,6 +400,7 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 
 #include "render_light_editor.inc"
 #include "render_light_temporal.inc"
+#include "render_light_dynamic.inc"
 
 static void wired_light_complete( renderSubmissionState_t *state, wiredLightCache_t *cache, int index )
 {
@@ -453,9 +472,11 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 	memcpy(cache->view.origin,view->vieworg,sizeof(view->vieworg));
 	memcpy(cache->view.axis,view->viewaxis,sizeof(view->viewaxis));
 	wired_light_watch( state, slot );
+	if ( cache->trackEmission ) wired_light_dynamic( state, slot, view->time );
 	// Keep baked data intact on maps without emitters until the first edit.
-	if ( !cache->hasLighting ) return;
+	if ( !cache->hasLighting && !cache->moverCount && !cache->target && !cache->pending && !cache->inFlight ) return;
 	float mix = fminf(1, fmaxf(0, state->lightCacheMix->value));
+	if ( !cache->hasLighting && !cache->moverCount ) mix = 0;
 	int pages = slot->map->numLightmapPages;
 	if ( cache->target != mix ) {
 		cache->target = mix;

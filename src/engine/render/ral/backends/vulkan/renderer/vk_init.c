@@ -279,6 +279,7 @@ cvar_t *r_nocurves;
 // initFailed after BeginRegistration.
 static refexport_t				 s_re;
 static renderSubmissionState_t	 s_frontendSubmission;
+static qhandle_t wired_vk_material_handles[MAX_SHADERS];
 static const mapFile_t			*s_frontendLoadedWorld;
 /* The world whose materials are being registered (FrontendLoadWorld); a Quake 1 map supplies embedded miptex images. */
 static const mapFile_t			*s_frontendEmbeddedTextureWorld;
@@ -3730,8 +3731,8 @@ static qboolean FrontendPublishSkyStages( qhandle_t material,
 			frames += stages[i].animationFrameCount;
 			tcmods += stages[i].tcModCount;
 		}
-		R_LOG( rch_init, SEV_INFO, "sky material '%s': published stages=%u animation-frames=%u tcmods=%u\n",
-			scripted->name, scripted->stageCount, frames, tcmods );
+		R_LOG( rch_init, SEV_INFO, "%s material '%s': published stages=%u animation-frames=%u tcmods=%u\n",
+			scripted->sky ? "sky" : "emissive", scripted->name, scripted->stageCount, frames, tcmods );
 	}
 	return qtrue;
 }
@@ -3810,12 +3811,24 @@ static qhandle_t FrontendEnsureMaterial( renderAssetKind_t kind,
 					scripted.skyScroll ), "material-sky-projection" );
 			}
 			if ( scripted.hasLighting || scripted.surfaceLight > 0 ) {
+				// Share the resident animMap frames and wave operands with the GI producer.
+				if ( !scripted.sky ) {
+					for ( unsigned i = 0; i < scripted.stageCount; ++i ) {
+						const renderMaterialScriptStage_t *stage = scripted.stages+i;
+						if ( stage->animationFrameCount <= 1 && stage->rgbGen != RAL_MATERIAL_COLOR_WAVE &&
+							stage->alphaGen != RAL_MATERIAL_ALPHA_WAVE ) continue;
+						if ( !FrontendPublishSkyStages( material, legacyHandle, &scripted ) )
+							R_LOG( rch_init, SEV_WARN, "Using static emission for '%s'\n", name );
+						break;
+					}
+				}
 				// The shared light cache also needs the emitting sides of a surface.
 				FrontendDecline( RenderSubmission_SetMaterialCullMode(
 					&s_frontendSubmission, material, scripted.cullMode ), "material-lighting-cull" );
 				FrontendDecline( RenderMaterialScript_ApplyLighting(
 					&s_frontendMaterialScripts, name, &s_frontendSubmission,
 					material ), "material-lighting" );
+			}
 		}
 	}
 	if ( material ) {
@@ -3883,8 +3896,11 @@ static qhandle_t FrontendRegister( renderAssetKind_t kind, const char *name, qha
 {
 	if ( handle > 0 ) {
 		if ( kind == RENDER_ASSET_MATERIAL || kind == RENDER_ASSET_MSDF ||
-			 kind == RENDER_ASSET_PRIMITIVE_MATERIAL || kind == RENDER_ASSET_LIGHTMAP )
-			FrontendDecline( FrontendEnsureMaterial( kind, name, handle ) > 0, "material" );
+			 kind == RENDER_ASSET_PRIMITIVE_MATERIAL || kind == RENDER_ASSET_LIGHTMAP ) {
+			qhandle_t material = FrontendEnsureMaterial( kind, name, handle );
+			FrontendDecline( material > 0, "material" );
+			if ( handle < MAX_SHADERS ) wired_vk_material_handles[handle] = material;
+		}
 		else FrontendDecline( RenderSubmission_RecordAsset( &s_frontendSubmission,
 			kind, name, handle ), "asset" );
 	}
@@ -3940,6 +3956,7 @@ static void FrontendLoadWorld( const mapFile_t *bsp, int worldIndex )
 	s_frontendEmbeddedTextureWorld = NULL;
 	s_frontendSubmission.computePage = wired_vk_page;
 	s_frontendSubmission.lightDiffuse = wired_vk_light_diffuse;
+	s_frontendSubmission.waveTimeOverride = r_pinShaderTime;
 	s_frontendSubmission.retainPageLayers = qtrue;
 	s_frontendSubmission.pageOwner = vk_ral_get_backend();
 	s_frontendSubmission.pageLog = ri.Log;
@@ -4464,15 +4481,27 @@ static void FrontendBridgeEmissiveProxyLights( void )
 	}
 	s_frontendEmissiveProxiesBridged = qtrue;
 }
+// Vulkan raster commands retain legacy handles. The GI producer needs
+// the corresponding frontend material when a sprite or model overrides it.
+static void wired_vk_submit_entity( const refEntity_t *entity, const refEntityMotion_t *motion, qboolean milliseconds )
+{
+	if ( !entity ) return;
+	refEntity_t submitted = *entity;
+	if ( entity->customShader > 0 )
+		submitted.customShader = entity->customShader < MAX_SHADERS ? wired_vk_material_handles[entity->customShader] : 0;
+	if ( milliseconds ) submitted.shaderTime.f = entity->shaderTime.i*.001f;
+	FrontendDecline( RenderSubmission_AddEntity( &s_frontendSubmission, &submitted, motion ), "entity" );
+}
+
 static void FrontendAddEntity( const refEntity_t *entity, qboolean shaderTime )
 {
 	RE_AddRefEntityToScene( entity, shaderTime );
-	FrontendDecline( RenderSubmission_AddEntity( &s_frontendSubmission, entity, NULL ), "entity" );
+	wired_vk_submit_entity( entity, NULL, shaderTime );
 }
 static void FrontendAddEntityTemporal( const refEntity_t *entity, const refEntityMotion_t *motion )
 {
 	RE_AddRefEntityToSceneTemporal( entity, motion );
-	FrontendDecline( RenderSubmission_AddEntity( &s_frontendSubmission, entity, motion ), "temporal-entity" );
+	wired_vk_submit_entity( entity, motion, qfalse );
 }
 static void FrontendAddPoly( qhandle_t shader, int vertices, const polyVert_t *data, int count )
 {
@@ -4939,6 +4968,7 @@ refexport_t *GetRefAPI( int apiVersion, refimport_t *rimp )
 		RenderSubmission_Reset( &s_frontendSubmission );
 		return NULL;
 	}
+	memset( wired_vk_material_handles, 0, sizeof(wired_vk_material_handles) );
 	s_frontendFrameGeneration		= s_frontendModuleGeneration;
 	s_frontendLastLoggedWorldDigest = 0u;
 	memset( &s_frontendPublished, 0, sizeof( s_frontendPublished ) );

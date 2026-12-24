@@ -6,19 +6,18 @@ static renderSubmissionState_t *wired_editor;
 static const refimport_t *wired_editor_api;
 static cvar_t *wired_watch;
 
-static void wired_light_invalidate( renderSubmissionWorldSlot_t *slot, const wiredStaticLight_t *light )
+static void wired_light_invalidate_range( renderSubmissionWorldSlot_t *slot, const float position[3], float range )
 {
-	if ( !light->power ) return;
 	wiredLightCache_t *cache = slot->lightCache;
 	// Each extra segment can reach 256 units plus its surface bias.
-	float radius = sqrtf(1024 * light->power) + 257*cache->bounces;
+	float radius = range + 257*cache->bounces;
 	for ( unsigned i = 0; i < slot->snapshot.batchCount; ++i ) {
 		const renderWorldBatch_t *b = slot->snapshot.batches+i;
 		int index = b->lightmapIndex;
 		if ( index < 0 || index >= slot->map->numLightmapPages ) continue;
 		wiredLightPage_t *page = cache->pages+index;
 		float d[3], extent = radius + b->boundsRadius;
-		VectorSubtract( light->pos, b->boundsCenter, d );
+		VectorSubtract( position, b->boundsCenter, d );
 		if ( !page->used || DotProduct(d,d) > extent*extent ) continue;
 		for ( int j = 0; j < 4; ++j ) {
 			wiredPageFlight_t *f = cache->flights+j;
@@ -35,6 +34,11 @@ static void wired_light_invalidate( renderSubmissionWorldSlot_t *slot, const wir
 			++cache->pending;
 		}
 	}
+}
+
+static void wired_light_invalidate( renderSubmissionWorldSlot_t *slot, const wiredStaticLight_t *light )
+{
+	if ( light->power ) wired_light_invalidate_range( slot, light->pos, sqrtf(1024*light->power) );
 }
 
 static qboolean wired_light_replace( renderSubmissionWorldSlot_t *slot, int id,

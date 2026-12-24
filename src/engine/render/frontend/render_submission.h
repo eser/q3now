@@ -305,6 +305,7 @@ typedef struct renderSubmissionState_s {
 	uint32_t				   polyVertexCapacity;
 	uint32_t				   lightCapacity;
 	wiredFlashBloom_t flashBloom;
+	const cvar_t *waveTimeOverride;
 	renderWorldSnapshot_t	   worldSnapshot;
 	qboolean				   worldLoaded;
 	qboolean				   sceneRendered;

@@ -921,6 +921,93 @@ static int TestLightPageCache( void )
 		RenderSubmission_CancelFrame( &state );
 		CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
 	}
+	// Reuse the proxy-only wall path. A wave changes first-hit flux without
+	// retracing it. An independent point source reaches the same wall.
+	renderMaterialStageSnapshot_t *stage = state.materials[emitterIndex].snapshot.stages;
+	state.materials[emitterIndex].snapshot.stageCount = 1;
+	stage->rgbGen = RAL_MATERIAL_COLOR_WAVE;
+	stage->rgbWave.function = RAL_MATERIAL_WAVE_SQUARE;
+	stage->rgbWave.base = stage->rgbWave.amplitude = .5f;
+	stage->rgbWave.frequency = 1;
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	for ( int step = 0; step < 4; ++step ) {
+		CHECK( RenderSubmission_BeginFrame( &state, 210+step ) );
+		view.time = step ? 500+step*100 : 0;
+		if ( step == 2 ) {
+			vec3_t point = {2,0,16};
+			CHECK( RenderSubmission_AddLight(&state,point,NULL,256,0,1,0) );
+		}
+		wired_light_cache_update( &state, &view );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		if ( !step ) CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
+		else if ( step == 2 ) CHECK( mat.rgba8[1] > mat.rgba8[0]+10 );
+		else CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	state.materials[emitterIndex].snapshot.stageCount = 0;
+	// A moving source must retire its old footprint, even on an otherwise
+	// unlit map. The last removal restores the original baked page.
+	world.numSurfaces = model.numSurfaces = 1;
+	world.numDrawVerts = world.numDrawIndexes = 3;
+	lighting.sourceGeneration++;
+	lighting.emissiveExplicitProxyAuthority = qfalse;
+	lighting.emissiveMobility = RAL_LIGHT_MOBILITY_DYNAMIC;
+	lighting.participatesInStaticBake = qfalse;
+	CHECK( RenderSubmission_SetMaterialLighting( &state, emitter, &lighting ) );
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	for ( int step = 0; step < 4; ++step ) {
+		CHECK( RenderSubmission_BeginFrame( &state, 220+step ) );
+		view.time = 100*step;
+		if ( step != 3 ) {
+			refEntity_t lamp = {0};
+			lamp.reType = RT_SPRITE;
+			lamp.radius = 8;
+			lamp.customShader = emitter;
+			VectorSet( lamp.origin, step == 1 ? 800 : 0, 0, 16 );
+			CHECK( RenderSubmission_AddEntity( &state, &lamp, NULL ) );
+		}
+		unsigned before = state.lightPagesPublished;
+		wired_light_cache_update( &state, &view );
+		CHECK( state.lightPagesPublished == before+1 );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		if ( step == 0 || step == 2 ) CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
+		else if ( step == 1 ) CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		else CHECK( !memcmp(mat.rgba8,source[0],3) );
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+
+	// A black frame and a dark wave phase independently extinguish emission.
+	world.numSurfaces = model.numSurfaces = 2;
+	world.numDrawVerts = world.numDrawIndexes = 6;
+	for ( int j = 0; j < 3; ++j ) {
+		VectorSet( vertices[3+j].xyz, j == 1 ? 8 : -4, j == 2 ? 8 : -4, 16 );
+		VectorSet( vertices[3+j].normal, 0, 0, -1 );
+	}
+	const byte litPixel[] = {255,255,255,255}, darkPixel[] = {0,0,0,255};
+	state.materials[emitterIndex].snapshot.stageCount = 1;
+	stage->animationFrameCount = 2;
+	stage->animationLooping = qtrue;
+	stage->animationFrequency = 4;
+	stage->animationMaterials[0] = RenderSubmission_RegisterStageTexture( &state,
+		RENDER_ASSET_MATERIAL, "textures/test/lit", qfalse, litPixel, 1, 1 );
+	stage->animationMaterials[1] = RenderSubmission_RegisterStageTexture( &state,
+		RENDER_ASSET_MATERIAL, "textures/test/dark", qfalse, darkPixel, 1, 1 );
+	CHECK( stage->animationMaterials[0] && stage->animationMaterials[1] );
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	for ( int step = 0; step < 5; ++step ) {
+		CHECK( RenderSubmission_BeginFrame( &state, 230+step ) );
+		view.time = 250*step;
+		unsigned before = state.lightPagesPublished;
+		wired_light_cache_update( &state, &view );
+		CHECK( state.lightPagesPublished == before+(step <= 1 || step == 4) );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		if ( step == 0 || step == 4 ) CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
+		else CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
 	world.lightmapStyles = 4;
 	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) && !state.worlds[0].lightCache );
 	RenderSubmission_Reset( &state );

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-// The first generation already contains the light's RGB flux. Each later
-// generation only consumes its immediate predecessor. Re-evaluating after
-// temporal publication overwrites every child rather than adding old energy.
+// Static paths retain transfer factors from the emitter or point hit onward.
+// Re-evaluation overwrites every child, including first hits of area lights.
 static void wired_light_propagate( wiredLightCache_t *cache )
 {
-	for ( int i = cache->secondaryStart; i < cache->receiverStart; i += 3 ) {
+	for ( int i = cache->secondaryStart; cache->links && i < cache->staticEnd; i += 3 ) {
 		const wiredBounceLink_t *link = cache->links+(i-cache->secondaryStart)/3;
 		const float *source = cache->words[link->parent+2].v;
 		for ( int c = 0; c < 3; ++c )
@@ -43,13 +42,12 @@ static void wired_light_path_direction( const wiredPageWord_t *parent, int depth
 		direction[j] = (256.f/sqrtf(2.f))*(n[j]+x*tangent[j]+y*bitangent[j]);
 }
 
-static void wired_light_paths( wiredLightCache_t *cache, int cursor )
+static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterEnd, int cursor, qboolean moving )
 {
-	int start = cache->bounceStart;
-	memset( cache->patchCount, 0, sizeof(cache->patchCount) );
+	if ( !moving ) cache->secondaryStart = cursor;
 	for ( int depth = 1; depth <= cache->bounces; ++depth ) {
 		// Point-light first hits are already packed after the area emitters.
-		int end = depth == 1 ? cache->emitterEnd : cursor;
+		int end = depth == 1 ? emitterEnd : cursor;
 		int branches = depth <= 2 ? WIRED_LIGHT_PATHS : 1;
 		for ( int i = start; i < end; i += 3 ) {
 			const wiredPageWord_t *parent = cache->words+i;
@@ -70,7 +68,7 @@ static void wired_light_paths( wiredLightCache_t *cache, int cursor )
 				float gain = outgoing*incoming*(1-ray.hit.t*ray.hit.t)/branches;
 				if ( gain <= 0 || !(ray.rho[0]+ray.rho[1]+ray.rho[2] > 0) ) continue;
 				wiredBounceLink_t *link = NULL;
-				if ( depth > 1 ) {
+				if ( !moving && cache->links ) {
 					link = cache->links+(cursor-cache->secondaryStart)/3;
 					link->parent = i;
 				}
@@ -87,10 +85,34 @@ static void wired_light_paths( wiredLightCache_t *cache, int cursor )
 				cursor += 3;
 			}
 		}
-		if ( depth == 1 ) cache->secondaryStart = cursor;
-		cache->patchCount[depth-1] = (cursor-end)/3;
+		if ( !moving ) cache->patchCount[depth-1] = (cursor-end)/3;
 		start = end;
 	}
 	cache->receiverStart = cursor;
-	wired_light_propagate( cache );
+	if ( !moving ) {
+		cache->staticEnd = cursor;
+		wired_light_propagate( cache );
+	}
+}
+
+// Moving lights occupy a separate tail. Six faces approximate an isotropic
+// source without changing the shared area-patch format or point histories.
+static void wired_moving_paths( wiredLightCache_t *cache )
+{
+	int cursor = cache->staticEnd;
+	for ( int i = 0; i < cache->moverCount; ++i ) {
+		const wiredMovingLight_t *m = cache->movers+i;
+		for ( int face = 0; face < 6; ++face ) {
+			wiredPageWord_t *p = cache->words+cursor;
+			VectorCopy( m->position, p[0].v );
+			VectorClear( p[1].v );
+			p[1].v[face/2] = (face&1) ? -1.f : 1.f;
+			VectorCopy( m->flux, p[2].v );
+			p[0].v[3] = 1024.f+m->area;
+			p[1].v[3] = m->range*m->range;
+			p[2].v[3] = m->proxy ? -1.f : 0;
+			cursor += 3;
+		}
+	}
+	wired_light_paths( cache, cache->staticEnd, cursor, cursor, qtrue );
 }

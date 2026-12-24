@@ -328,14 +328,38 @@ wiredLighting {
 }
 ```
 
-The cache uses static and stationary declarations with staticBake enabled.
+The cache uses static and stationary world declarations with staticBake
+enabled. Dynamic declarations can emit at runtime with staticBake disabled.
 An explicit proxy owns direct light when `explicitProxyAuthority 1` is set.
 Reflected paths still receive the surface radiance. A wiredLighting block
 takes precedence over legacy `q3map_surfacelight`. For the legacy directive
 the engine multiplies the linear mean base colour by intensity / 256
 (intensity capped at one million) and uses a range of 256. Reload the world
-after changing materials. Animated texture stages and moving emitters do
-not update these map-load samples.
+after editing material definitions.
+
+The frontend samples live sources at most once per 50 ms of scene time.
+It waits for visible dirty pages and partial GPU strips to finish. The page
+budget and GPU latency can reduce the update rate and short flashes can be
+missed. The first change of each kind logs `light-cache: dynamic sources`
+and `animated samples`. The counts cover scene sources and changed world
+samples at that update.
+
+For animMap, the selected frame's linear RGB mean modulates explicit
+radiance or replaces the legacy base colour. rgbGen and alphaGen waves
+modulate the result. Multiple animated stages are averaged. This approximates
+brightness without compositing the raster passes. Static geometry reuses
+its bounce paths when only the flux changes.
+
+Up to 16 scene sources share the budget in submission order, entities first.
+Sprites and models with emitting materials use six faces at the sprite or
+override origin, or near the first emitting mesh batch's centre. Models
+use an eight-unit radius. Mesh discovery requires a frontend model snapshot.
+Vulkan's legacy model path can use a custom shader or a submitted point light.
+Point lights contribute reflections only. Authored proxy commands, line
+lights and cones are skipped. Moving or removing a source invalidates its
+old footprint, and moving it also invalidates the new one. The static world
+remains the occluder. Set `r_lightCacheEmissive 0` before map load to
+disable both surface and scene injection.
 
 Sampling uses original triangle areas, with up to four samples per emitting
 side and 512 samples per world in batch order. Sky and nodraw batches are
