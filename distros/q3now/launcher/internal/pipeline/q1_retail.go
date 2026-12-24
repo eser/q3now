@@ -19,6 +19,12 @@ var q1RetailFiles = []struct {
 	src, dst string
 	frames   uint32
 }{
+	{"progs/oldone.mdl", "characters/oldone/models/body.mdl", 67},
+	{"progs/teleport.mdl", "progs/teleport.mdl", 1},
+	{"sound/boss2/death.wav", "sound/boss2/death.opus", 0},
+	{"sound/boss2/idle.wav", "sound/boss2/idle.opus", 0},
+	{"sound/boss2/sight.wav", "sound/boss2/sight.opus", 0},
+	{"sound/boss2/pop2.wav", "sound/boss2/pop2.opus", 0},
 	{"progs/tarbaby.mdl", "characters/tarbaby/models/body.mdl", 61},
 	{"sound/blob/death1.wav", "sound/blob/death1.opus", 0},
 	{"sound/blob/hit1.wav", "sound/blob/hit1.opus", 0},
