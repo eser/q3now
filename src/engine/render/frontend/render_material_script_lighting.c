@@ -15,7 +15,14 @@ qboolean RenderMaterialScript_ApplyLighting(
 	const unsigned char *bytes;
 	size_t index;
 	if ( !catalog || !name || !submission || material <= 0 ||
-		!RenderMaterialScript_Lookup( catalog, name, &entry ) || !entry.hasLighting ) return qfalse;
+		!RenderMaterialScript_Lookup( catalog, name, &entry ) ) return qfalse;
+	if ( !entry.hasLighting ) {
+		uint32_t slot;
+		if ( !(entry.surfaceLight > 0) || !RenderSubmission_MaterialIndex( submission, material, &slot ) )
+			return qfalse;
+		submission->materials[slot].surfaceLight = entry.surfaceLight;
+		return qtrue;
+	}
 	for ( index = 0u; name[index]; ++index )
 		hash = ( hash ^ (unsigned char)name[index] ) * UINT64_C( 1099511628211 );
 	bytes = (const unsigned char *)&entry.lighting;

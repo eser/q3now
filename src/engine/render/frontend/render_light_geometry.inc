@@ -344,6 +344,7 @@ static void wired_bounce_trace( wiredLightCache_t *cache, const wiredStaticLight
 	if ( cache->diffuse[ray->hit.material].width ) cache->uvHits++;
 }
 
+#include "render_light_emissive.inc"
 #include "render_light_multibounce.inc"
 
 // Compare adjacent cardinal samples in each octant. Resolve silhouettes,
@@ -369,7 +370,7 @@ static float wired_bounce_flux( const wiredStaticLight_t *light, const wiredBoun
 
 static void wired_page_bounces( wiredLightCache_t *cache )
 {
-	int cursor = cache->bounceStart;
+	int cursor = cache->emitterEnd;
 	cache->rays = cache->refined = cache->uvHits = 0;
 	cache->historyCursor = 0;
 	cache->historyPass = 1;
@@ -449,10 +450,12 @@ static wiredLightGather_t wired_page_candidates( wiredLightCache_t *cache, const
 	const renderWorldVertex_t *vertex = world->vertices+world->indices[batch->firstIndex];
 	for ( int i = cache->bounceStart; i < cache->receiverStart; i += 3 ) {
 		const float *p = cache->words[i].v, *flux = cache->words[i+2].v;
+		if ( flux[3] < 0 ) continue; // Explicit proxy owns direct lighting.
 		float d[3];
 		VectorSubtract( batch->boundsCenter, p, d );
 		float facing = DotProduct(d,cache->words[i+1].v);
-		float r2 = DotProduct(d,d), radius = 256.f+batch->boundsRadius;
+		float range2 = cache->words[i+1].v[3];
+		float r2 = DotProduct(d,d), radius = (range2 ? sqrtf(range2) : 256.f)+batch->boundsRadius;
 		if ( r2 >= radius*radius || facing <= -batch->boundsRadius ) continue;
 		float receiver = 1.f;
 		if ( batch->surfaceType == RENDER_WORLD_SURFACE_PLANAR ) {

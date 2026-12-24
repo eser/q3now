@@ -3809,7 +3809,10 @@ static qhandle_t FrontendEnsureMaterial( renderAssetKind_t kind,
 					&s_frontendSubmission, material, scripted.skyScale,
 					scripted.skyScroll ), "material-sky-projection" );
 			}
-			if ( scripted.hasLighting )
+			if ( scripted.hasLighting || scripted.surfaceLight > 0 ) {
+				// The shared light cache also needs the emitting sides of a surface.
+				FrontendDecline( RenderSubmission_SetMaterialCullMode(
+					&s_frontendSubmission, material, scripted.cullMode ), "material-lighting-cull" );
 				FrontendDecline( RenderMaterialScript_ApplyLighting(
 					&s_frontendMaterialScripts, name, &s_frontendSubmission,
 					material ), "material-lighting" );

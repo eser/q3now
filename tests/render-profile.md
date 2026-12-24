@@ -306,6 +306,45 @@ For N active lights expect 6N to 14N rays and rays = 6N + refined.
 The render_submission_contract test moves a light across a two-colour wall
 behind a blocker and checks a second wall reachable only by a diagonal.
 
+### Emissive surfaces
+
+With `r_lightCache 1`, surface injection defaults to on. Set
+`r_lightCacheEmissive 0` before loading a map for a comparison without
+surface sources. The first GPU page log reports `emitters`, the number of
+area samples, including both sides of two-sided surfaces. They use no
+`lightEdit` IDs. Maps with only surface sources still need a supported
+lightmap atlas for receivers. The emitting surface needs no lightmap.
+
+Place this block at material scope in a shader declaration to specify
+linear RGB radiance and the first segment's range in world units.
+
+```text
+wiredLighting {
+    diffuse 0.4 0.2 0.1
+    emissive 4 0.6 0.1
+    mobility static
+    range 384
+    staticBake 1
+}
+```
+
+The cache uses static and stationary declarations with staticBake enabled.
+An explicit proxy owns direct light when `explicitProxyAuthority 1` is set.
+Reflected paths still receive the surface radiance. A wiredLighting block
+takes precedence over legacy `q3map_surfacelight`. For the legacy directive
+the engine multiplies the linear mean base colour by intensity / 256
+(intensity capped at one million) and uses a range of 256. Reload the world
+after changing materials. Animated texture stages and moving emitters do
+not update these map-load samples.
+
+Sampling uses original triangle areas, with up to four samples per emitting
+side and 512 samples per world in batch order. Sky and nodraw batches are
+excluded. The direct term and reflected paths share the gather budget and
+visibility queries. Check the ceiling-only, blocked, range, backface and
+proxy cases in `render_submission_contract`.
+
+### Indirect light
+
 Set `r_lightCacheBounces` before loading the world. The default is 2 and
 values are clamped to 1–4. Use 1 to compare against the original single
 diffuse bounce. The first GPU page log lists patch counts in bounce order.

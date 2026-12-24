@@ -408,7 +408,7 @@ static qhandle_t RegisterImageSource( renderAssetKind_t kind, const char *name, 
 			kind, name, qtrue, pixels, width, height );
 		ri.Free( pixels );
 		if ( !handle || !ApplyScriptedMaterial( kind, &scripted, handle ) ) return 0;
-		if ( scripted.hasLighting && !RenderMaterialScript_ApplyLighting(
+		if ( (scripted.hasLighting || scripted.surfaceLight > 0) && !RenderMaterialScript_ApplyLighting(
 				&s_module.materialScripts, name, &s_module.frontend, handle ) ) return 0;
 		return handle;
 	}
@@ -424,7 +424,7 @@ static qhandle_t RegisterImageSource( renderAssetKind_t kind, const char *name, 
 		ri.Free( pixels );
 		if ( handle && scripted.name[0]
 				&& !ApplyScriptedMaterial( kind, &scripted, handle ) ) return 0;
-		if ( handle && scripted.hasLighting &&
+		if ( handle && (scripted.hasLighting || scripted.surfaceLight > 0) &&
 			 !RenderMaterialScript_ApplyLighting( &s_module.materialScripts, name,
 				 &s_module.frontend, handle ) ) return 0;
 		return handle;

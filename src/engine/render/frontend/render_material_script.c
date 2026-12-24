@@ -493,6 +493,12 @@ static qboolean ParseFile( renderMaterialScriptCatalog_t *catalog,
 				if ( depth == 2 ) { selectedStage = -1; currentStage = -1; }
 				depth--; continue;
 			}
+			if ( depth == 1 && !strcasecmp( token, "q3map_surfacelight" ) ) {
+				float intensity;
+				if ( NextToken( &parser, value ) && ParseFloatToken( value, &intensity ) && intensity > 0 )
+					entry.surfaceLight = intensity;
+				continue;
+			}
 			if ( depth == 1 && !strcasecmp( token, "wiredLighting" ) ) {
 				if ( !ParseLightingBlock( &parser, &entry ) ) return qfalse;
 				continue;

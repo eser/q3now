@@ -503,7 +503,7 @@ static qboolean ApplyScriptedMaterial( renderAssetKind_t kind, const char *name,
 				|| !RenderSubmission_SetMaterialAuthoredSkyTextures(
 					&s_module.frontend, handle, skyOuterTextures,
 					skyInnerTextures ) ) ) return qfalse;
-	if ( scripted->hasLighting
+	if ( (scripted->hasLighting || scripted->surfaceLight > 0)
 			&& !RenderMaterialScript_ApplyLighting( &s_module.materialScripts,
 				name, &s_module.frontend, handle ) ) return qfalse;
 	return qtrue;

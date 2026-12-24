@@ -277,7 +277,7 @@ typedef struct renderSubmissionState_s {
 	qboolean retainPageLayers;
 	void *pageOwner;
 	void (QDECL *pageLog)( log_severity_t, const char *, ... );
-	cvar_t *lightCacheMix, *lightCacheBudget, *lightCacheTemporal, *lightCacheBounces, *lightCacheGather, *pageProfile;
+	cvar_t *lightCacheMix, *lightCacheBudget, *lightCacheTemporal, *lightCacheBounces, *lightCacheGather, *lightCacheEmissive, *pageProfile;
 	qboolean (*uploadLightPage)( int page, const byte *rgb );
 	uint32_t lightPagesThisFrame;
 	uint64_t deferredWorkNs;

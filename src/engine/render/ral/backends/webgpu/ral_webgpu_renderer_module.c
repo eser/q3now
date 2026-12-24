@@ -2174,7 +2174,7 @@ static qhandle_t RegisterMaterialSource( renderAssetKind_t kind, const char *nam
 #endif
 	if ( handle && scripted.name[0]
 			&& !ApplyScriptedMaterial( kind, &scripted, handle ) ) return 0;
-	if ( handle && scripted.hasLighting &&
+	if ( handle && (scripted.hasLighting || scripted.surfaceLight > 0) &&
 		 !RenderMaterialScript_ApplyLighting( &s_module.materialScripts, name,
 			&s_module.frontend, handle ) ) return 0;
 	return handle;

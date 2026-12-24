@@ -110,7 +110,7 @@ static int TestMaterialScriptLighting( void ) {
 		"models/test/streak { cull back { clampmap models/test/streak.tga tcGen environment "
 		"blendFunc GL_SRC_ALPHA GL_ONE "
 		"tcMod transform 1 0 0 48 0 -23.5 } }\n"
-		"textures/test/filter { cull front { map $lightmap } "
+		"textures/test/filter { cull front q3map_surfacelight 800 { map $lightmap } "
 		"{ map textures/test/filter_d blendFunc GL_DST_COLOR GL_ZERO } }\n";
 	static const char invalidScript[] =
 		"textures/test/bad { wiredLighting { emissive 1 2 } "
@@ -189,6 +189,12 @@ static int TestMaterialScriptLighting( void ) {
 		&& entry.stages[1].sourceBlend == RENDER_MATERIAL_BLEND_DST_COLOR
 		&& entry.stages[1].destinationBlend == RENDER_MATERIAL_BLEND_ZERO );
 	CHECK( RenderSubmission_Init( &submission, 1u ) );
+	CHECK( entry.surfaceLight == 800 && !entry.hasLighting );
+	qhandle_t legacy = RenderSubmission_RegisterAsset( &submission, RENDER_ASSET_MATERIAL, "textures/test/filter" );
+	CHECK( RenderMaterialScript_ApplyLighting( &catalog, "textures/test/filter", &submission, legacy ) );
+	uint32_t legacyIndex;
+	CHECK( RenderSubmission_MaterialIndex( &submission, legacy, &legacyIndex ) );
+	CHECK( submission.materials[legacyIndex].surfaceLight == 800 );
 	material = RenderSubmission_RegisterAsset( &submission,
 		RENDER_ASSET_MATERIAL, "textures/test/lava" );
 	CHECK( material > 0 );
@@ -838,6 +844,80 @@ static int TestLightPageCache( void )
 		wired_light_cache_update( &state, &view );
 		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
 		CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		RenderSubmission_CancelFrame( &state );
+		CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	}
+	// No light entities. A downward-facing, unlightmapped ceiling triangle
+	// alone must illuminate the floor. Its green legacy colour is superseded
+	// by explicit red radiance, independent of its black diffuse response.
+	world.entityString = NULL;
+	world.entityStringLength = 0;
+	world.numSurfaces = model.numSurfaces = 2;
+	world.numDrawVerts = world.numDrawIndexes = 6;
+	strcpy( room[1].shader, "textures/test/emitter" );
+	const byte green[] = {0,255,0,255};
+	qhandle_t emitter = RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
+		room[1].shader, qfalse, green, 1, 1 );
+	uint32_t emitterIndex;
+	CHECK( RenderSubmission_MaterialIndex( &state, emitter, &emitterIndex ) );
+	state.materials[emitterIndex].surfaceLight = 512;
+	surfaces[1].shaderNum = 1;
+	surfaces[1].lightmapNum = -1;
+	for ( int j = 0; j < 3; ++j ) {
+		drawVert_t *v = vertices+3+j;
+		VectorSet( v->xyz, j == 1 ? 8 : -4, j == 2 ? 8 : -4, 16 );
+		VectorSet( v->normal, 0, 0, -1 );
+	}
+	depth.integer = 1;
+	cvar_t inject = {0};
+	state.lightCacheEmissive = &inject;
+	lighting.emissiveMobility = RAL_LIGHT_MOBILITY_STATIC;
+	lighting.emissionRadianceQ16[0] = 4*RAL_LIGHT_Q16_ONE;
+	for ( int pass = 0; pass < 9; ++pass ) {
+		inject.integer = pass != 1;
+		if ( pass >= 2 ) {
+			lighting.sourceGeneration++;
+			lighting.emissiveInfluenceRangeQ16 = (pass == 3 ? 8 : 256)*RAL_LIGHT_Q16_ONE;
+			lighting.participatesInStaticBake = pass == 4 ? qfalse : qtrue;
+			lighting.emissiveExplicitProxyAuthority = (pass == 5 || pass == 8) ? qtrue : qfalse;
+			CHECK( RenderSubmission_SetMaterialLighting( &state, emitter, &lighting ) );
+		}
+		if ( pass == 6 ) {
+			for ( int j = 0; j < 3; ++j ) vertices[3+j].normal[2] = 1;
+		}
+		if ( pass == 7 ) {
+			world.numSurfaces = model.numSurfaces = 3;
+			world.numDrawVerts = world.numDrawIndexes = 9;
+			surfaces[2].shaderNum = 3;
+			for ( int j = 0; j < 3; ++j ) {
+				vertices[3+j].normal[2] = -1;
+				vertices[6+j] = vertices[3+j];
+				vertices[6+j].xyz[2] = 8;
+			}
+		}
+		if ( pass == 8 ) {
+			// The proxy owns direct light. Only the white wall's bounce
+			// can carry the red emitter to the floor.
+			surfaces[2].shaderNum = 2;
+			for ( int j = 0; j < 3; ++j ) {
+				VectorSet( vertices[3+j].xyz, 0, j == 1 ? 8 : -4, j == 2 ? 24 : 12 );
+				VectorSet( vertices[3+j].normal, 1, 0, 0 );
+				VectorSet( vertices[6+j].xyz, 8, j == 1 ? 12 : -4, j == 2 ? 28 : 12 );
+				VectorSet( vertices[6+j].normal, -1, 0, 0 );
+			}
+		}
+		unsigned before = state.lightPagesPublished;
+		CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 200+pass ) );
+		wired_light_cache_update( &state, &view );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		if ( pass == 1 || pass == 4 ) CHECK( state.lightPagesPublished == before );
+		else {
+			CHECK( state.lightPagesPublished == before+1 );
+			if ( pass == 0 ) CHECK( mat.rgba8[1] > mat.rgba8[0]+10 );
+			else if ( pass == 2 || pass == 8 ) CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
+			else CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		}
 		RenderSubmission_CancelFrame( &state );
 		CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
 	}

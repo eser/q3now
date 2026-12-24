@@ -120,6 +120,7 @@ typedef struct {
 	float secondarySkyScroll[2];
 	renderEmissiveMaterialAuthoring_t lighting;
 	qboolean hasLighting;
+	float surfaceLight; // Legacy q3map_surfacelight, resolved against the base image at world load.
 	char animationFrameNames[RENDER_MATERIAL_SCRIPT_MAX_ANIMATION_PATHS][MAX_QPATH];
 	uint32_t animationPathCount;
 	renderMaterialScriptStage_t stages[RENDER_MATERIAL_SCRIPT_MAX_STAGES];

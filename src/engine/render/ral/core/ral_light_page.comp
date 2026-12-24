@@ -70,8 +70,10 @@ vec3 shade(vec3 pos, vec3 normal, vec4 gatherInfo) {
             vec4 patchPos = data[j];
             vec3 d = patchPos.xyz-pos;
             float r = dot(d,d), a = dot(d,normal), b = -dot(d,data[j+1u].xyz);
-            if (r>=65536.0 || a<=0.0 || b<=0.0 || r<1e-6) continue;
-            vec3 contribution = data[j+2u].xyz*(a*b/r*(1.0-r/65536.0)/(r+patchPos.w));
+            float range2 = data[j+1u].w;
+            if (range2==0.0) range2 = 65536.0;
+            if (r>=range2 || a<=0.0 || b<=0.0 || r<1e-6) continue;
+            vec3 contribution = data[j+2u].xyz*(a*b/r*(1.0-r/range2)/(r+patchPos.w));
             if (passIndex==0u) {
                 remaining += contribution;
                 continue;

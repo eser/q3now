@@ -11,6 +11,7 @@ typedef struct {
 	int count;
 } wiredLightGather_t;
 #define WIRED_LIGHT_MAX_BOUNCES 4
+#define WIRED_LIGHT_EMITTER_LIMIT 512
 #define WIRED_LIGHT_PATHS 2
 #define WIRED_LIGHT_EDGE 128
 #define WIRED_LIGHT_PIXELS (WIRED_LIGHT_EDGE * WIRED_LIGHT_EDGE)
@@ -60,7 +61,7 @@ typedef struct {
 } wiredBounceLink_t;
 
 typedef struct wiredLightCache_s {
-	int bounces, secondaryStart, gatherLimit, gatherPeak;
+	int bounces, emitterEnd, emitterCount, secondaryStart, gatherLimit, gatherPeak;
 	int patchCount[WIRED_LIGHT_MAX_BOUNCES];
 	wiredBounceLink_t *links;
 	wiredBounceHistory_t *history;
@@ -122,6 +123,7 @@ void wired_light_cache_configure( renderSubmissionState_t *state,
 {
 	if ( !get || state->lightCacheMix ) return;
 	state->lightCacheMix = get( "r_lightCache", "0", CVAR_TEMP );
+	state->lightCacheEmissive = get( "r_lightCacheEmissive", "1", CVAR_TEMP );
 	state->lightCacheGather = get( "r_lightCacheGather", "16", CVAR_TEMP );
 	state->lightCacheBounces = get( "r_lightCacheBounces", "2", CVAR_TEMP );
 	state->lightCacheTemporal = get( "r_lightCacheTemporal", "1", CVAR_TEMP );
@@ -224,8 +226,10 @@ static void wired_light_sample( wiredLightCache_t *cache, int pixel, const float
 			float d[3];
 			VectorSubtract( p, pos, d );
 			float r2 = DotProduct(d,d), a = DotProduct(d,n), b = -DotProduct(d,cache->words[i+1].v);
-			if ( r2 >= 65536 || a <= 0 || b <= 0 || r2 < 1e-6f ) continue;
-			float weight = a*b/r2*(1-r2/65536.f)/(r2+p[3]);
+			float range2 = cache->words[i+1].v[3];
+			if ( !range2 ) range2 = 65536.f;
+			if ( r2 >= range2 || a <= 0 || b <= 0 || r2 < 1e-6f ) continue;
+			float weight = a*b/r2*(1-r2/range2)/(r2+p[3]);
 			float contribution[3];
 			VectorScale( cache->words[i+2].v, weight, contribution );
 			if ( !pass ) {
@@ -327,13 +331,14 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	renderSubmissionWorldSlot_t *slot = &state->worlds[worldIndex];
 	const mapFile_t *map = slot->map;
 	if ( !state->lightCacheMix || !(state->lightCacheMix->value > 0) ||
-		 !map || map->lightmapStyles || !map->lightmapData || !map->entityString ||
-		 map->entityStringLength <= 0 || map->lightmapPageSize != WIRED_LIGHT_PIXELS*3 ||
+		 !map || map->lightmapStyles || !map->lightmapData ||
+		 map->lightmapPageSize != WIRED_LIGHT_PIXELS*3 ||
 		 map->numLightmapPages <= 0 || map->numLightmapPages > 4096 ) return;
 	wiredLightCache_t *cache = calloc( 1, sizeof(*cache) +
 		map->numLightmapPages*sizeof(*cache->pages) );
 	if ( !cache ) return;
-	cache->count = wired_static_lights( map->entityString, map->entityStringLength, cache->lights, qfalse );
+	if ( map->entityString && map->entityStringLength > 0 )
+		cache->count = wired_static_lights( map->entityString, map->entityStringLength, cache->lights, qfalse );
 	if ( cache->count < 0 ) { free( cache ); return; }
 	cache->hasLighting = cache->count > 0;
 	for ( uint32_t i = 0; i < slot->snapshot.batchCount; ++i ) {
@@ -351,18 +356,22 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	cache->gatherLimit = limit < 1 ? 1 : limit > WIRED_LIGHT_GATHER_LIMIT ? WIRED_LIGHT_GATHER_LIMIT : limit;
 	int depth = state->lightCacheBounces ? state->lightCacheBounces->integer : 1;
 	cache->bounces = depth < 1 ? 1 : depth > WIRED_LIGHT_MAX_BOUNCES ? WIRED_LIGHT_MAX_BOUNCES : depth;
-	int seeds = WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT;
+	int seeds = WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT + WIRED_LIGHT_PATHS*WIRED_LIGHT_EMITTER_LIMIT;
 	int links = seeds*WIRED_LIGHT_PATHS*(cache->bounces-1);
 	if ( links ) cache->links = calloc( links, sizeof(*cache->links) );
 	if ( !cache->links ) {
 		cache->bounces = 1;
 		links = 0;
 	}
-	int capacity = cache->bounceStart + 3*(seeds+links);
+	int capacity = cache->bounceStart + 3*(WIRED_LIGHT_EMITTER_LIMIT+seeds+links);
 	wiredPageWord_t *words = realloc( cache->words, capacity*sizeof(*words) );
 	if ( !words ) { free( cache->links ); free( cache->words ); free( cache ); return; }
 	cache->capacity = capacity;
 	cache->words = words;
+	if ( !state->lightCacheEmissive || state->lightCacheEmissive->integer )
+		wired_light_emitters( state, cache );
+	cache->emitterEnd = cache->bounceStart + 3*cache->emitterCount;
+	if ( cache->emitterCount ) cache->hasLighting = qtrue;
 	if ( state->lightCacheTemporal && state->lightCacheTemporal->integer )
 		cache->history = calloc( WIRED_LIGHT_LIMIT*WIRED_LIGHT_MAX_RAYS, sizeof(*cache->history) );
 	wired_page_bounces( cache );
@@ -422,9 +431,9 @@ static void wired_light_poll( renderSubmissionState_t *state, wiredLightCache_t 
 				SEV_WARN : SEV_INFO, "light-cache: GPU page ready (%d static lights) rays=%u refined=%u uvHits=%u\n",
 				cache->count, cache->rays, cache->refined, cache->uvHits );
 		if ( !cache->reported && state->pageLog )
-			state->pageLog( SEV_INFO, "light-cache: bounces=%d patches=%d,%d,%d,%d gatherLimit=%d peakCandidates=%d\n",
+			state->pageLog( SEV_INFO, "light-cache: bounces=%d patches=%d,%d,%d,%d gatherLimit=%d peakCandidates=%d emitters=%d\n",
 				cache->bounces, cache->patchCount[0], cache->patchCount[1],
-				cache->patchCount[2], cache->patchCount[3], cache->gatherLimit, cache->gatherPeak );
+				cache->patchCount[2], cache->patchCount[3], cache->gatherLimit, cache->gatherPeak, cache->emitterCount );
 		cache->reported = qtrue;
 		if ( !cache->inFlight && state->retainPageLayers && state->pageLog &&
 			state->pointShadows.profile && state->pointShadows.profile->integer )

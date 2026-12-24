@@ -194,6 +194,7 @@ typedef struct {
 typedef struct {
 	renderMaterialSnapshot_t snapshot;
 	char name[MAX_QPATH];
+	float surfaceLight; // Legacy map lighting only, independent of the cooked PBR factors.
 	// Last alternate factor set on this record. Any other mutation advances
 	// snapshot.generation and invalidates the saved digest automatically.
 	uint64_t factorCacheGeneration;

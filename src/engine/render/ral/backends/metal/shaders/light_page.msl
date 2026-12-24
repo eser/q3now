@@ -23,7 +23,7 @@ constant uint3 gl_WorkGroupSize [[maybe_unused]] = uint3(8u, 8u, 1u);
 struct spvDescriptorSetBuffer0
 {
     device Inputs* m_51 [[id(0)]];
-    device OutputPage* m_782 [[id(1)]];
+    device OutputPage* m_793 [[id(1)]];
 };
 
 static inline __attribute__((always_inline))
@@ -152,11 +152,16 @@ float3 shade(thread const float3& pos, thread const float3& normal, thread const
             float r = dot(d, d);
             float a = dot(d, normal);
             float b = -dot(d, _51.data[j + 1u].xyz);
-            if ((((r >= 65536.0) || (a <= 0.0)) || (b <= 0.0)) || (r < 9.9999999747524270787835121154785e-07))
+            float range2 = ((device float*)&_51.data[j + 1u])[3u];
+            if (range2 == 0.0)
+            {
+                range2 = 65536.0;
+            }
+            if ((((r >= range2) || (a <= 0.0)) || (b <= 0.0)) || (r < 9.9999999747524270787835121154785e-07))
             {
                 continue;
             }
-            float3 contribution = _51.data[j + 2u].xyz * ((((a * b) / r) * (1.0 - (r / 65536.0))) / (r + patchPos.w));
+            float3 contribution = _51.data[j + 2u].xyz * ((((a * b) / r) * (1.0 - (r / range2))) / (r + patchPos.w));
             if (passIndex == 0u)
             {
                 remaining += contribution;
@@ -183,17 +188,17 @@ float3 shade(thread const float3& pos, thread const float3& normal, thread const
         float3 d_1 = l.xyz - pos;
         float r_1 = dot(d_1, d_1);
         float cosine = dot(d_1, normal);
-        bool _580 = cosine <= 0.0;
-        bool _590;
-        if (!_580)
+        bool _591 = cosine <= 0.0;
+        bool _601;
+        if (!_591)
         {
-            _590 = r_1 >= (l.w * 1024.0);
+            _601 = r_1 >= (l.w * 1024.0);
         }
         else
         {
-            _590 = _580;
+            _601 = _591;
         }
-        if (_590 || (r_1 <= 0.0))
+        if (_601 || (r_1 <= 0.0))
         {
             continue;
         }
@@ -212,7 +217,7 @@ float3 shade(thread const float3& pos, thread const float3& normal, thread const
     return floor((s * 255.0) + float3(0.5));
 }
 
-kernel void main0(device Inputs* m_51 [[buffer(0)]], device OutputPage* m_782 [[buffer(1)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+kernel void main0(device Inputs* m_51 [[buffer(0)]], device OutputPage* m_793 [[buffer(1)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
 {
     uint base = uint(((device float*)&(*m_51).data[0])[3u]);
     uint border = uint(((device float*)&(*m_51).data[base + 1u])[3u]);
@@ -234,15 +239,15 @@ kernel void main0(device Inputs* m_51 [[buffer(0)]], device OutputPage* m_782 [[
     float3 lit = color;
     if (raw < 0.0)
     {
-        uint cached = (*m_782).pixels[slot];
+        uint cached = (*m_793).pixels[slot];
         lit = float3(uint3(cached, cached >> 8u, cached >> 16u) & uint3(255u));
     }
     else
     {
         if (blend > 0.0)
         {
-            uint _804 = uint(tile.x);
-            for (uint k = _804; k < uint(tile.y); k++)
+            uint _815 = uint(tile.x);
+            for (uint k = _815; k < uint(tile.y); k++)
             {
                 uint i = uint(((device float*)&(*m_51).data[k])[0u]);
                 float4 a = (*m_51).data[i];
@@ -283,8 +288,8 @@ kernel void main0(device Inputs* m_51 [[buffer(0)]], device OutputPage* m_782 [[
     if (raw > 0.0)
     {
         uint3 rgb = uint3(lit);
-        (*m_782).pixels[slot] = (rgb.x | (rgb.y << 8u)) | (rgb.z << 16u);
+        (*m_793).pixels[slot] = (rgb.x | (rgb.y << 8u)) | (rgb.z << 16u);
     }
     uint3 c_1 = uint3(mix(color, lit, float3(blend)) + float3(0.5));
-    (*m_782).pixels[(uint(((device float*)&(*m_51).data[base + 2u])[3u]) + (dst.y * edge)) + dst.x] = ((c_1.x | (c_1.y << 8u)) | (c_1.z << 16u)) | 4278190080u;
+    (*m_793).pixels[(uint(((device float*)&(*m_51).data[base + 2u])[3u]) + (dst.y * edge)) + dst.x] = ((c_1.x | (c_1.y << 8u)) | (c_1.z << 16u)) | 4278190080u;
 }

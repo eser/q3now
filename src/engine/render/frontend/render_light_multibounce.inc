@@ -21,7 +21,7 @@ static void wired_light_path_direction( const wiredPageWord_t *parent, int depth
 		int branch, float direction[3] )
 {
 	const float *n = parent[1].v;
-	if ( depth == 2 && !branch ) {
+	if ( depth <= 2 && !branch ) {
 		VectorScale( n, 256.f, direction );
 		return;
 	}
@@ -46,41 +46,48 @@ static void wired_light_path_direction( const wiredPageWord_t *parent, int depth
 static void wired_light_paths( wiredLightCache_t *cache, int cursor )
 {
 	int start = cache->bounceStart;
-	cache->secondaryStart = cursor;
 	memset( cache->patchCount, 0, sizeof(cache->patchCount) );
-	cache->patchCount[0] = (cursor-start)/3;
-	for ( int depth = 2; depth <= cache->bounces; ++depth ) {
-		int end = cursor;
-		int branches = depth == 2 ? WIRED_LIGHT_PATHS : 1;
+	for ( int depth = 1; depth <= cache->bounces; ++depth ) {
+		// Point-light first hits are already packed after the area emitters.
+		int end = depth == 1 ? cache->emitterEnd : cursor;
+		int branches = depth <= 2 ? WIRED_LIGHT_PATHS : 1;
 		for ( int i = start; i < end; i += 3 ) {
 			const wiredPageWord_t *parent = cache->words+i;
 			for ( int branch = 0; branch < branches; ++branch ) {
 				wiredBounceRay_t ray = {0};
 				wired_light_path_direction( parent, depth, branch, ray.dir );
+				float range = depth == 1 ? sqrtf(parent[1].v[3]) : 256.f;
+				VectorScale( ray.dir, range/256.f, ray.dir );
 				if ( !wired_page_trace( cache, parent->v, ray.dir, &ray.hit ) ) continue;
 				wired_bounce_albedo( cache, &ray );
 				const float *normal = ray.hit.normal;
-				float distance = 256.f*ray.hit.t;
+				float distance = range*ray.hit.t;
 				float gap = fminf(.5f,distance*.1f);
-				float outgoing = DotProduct(parent[1].v,ray.dir)/256.f;
-				float incoming = -DotProduct(normal,ray.dir)/256.f;
+				float outgoing = DotProduct(parent[1].v,ray.dir)/range;
+				float incoming = -DotProduct(normal,ray.dir)/range;
 				// Bound total reflected flux by the parent flux even on white
-				// walls. A missed ray loses its share. Fade to zero at 256.
+				// walls. A missed ray loses its share. Fade to zero at range.
 				float gain = outgoing*incoming*(1-ray.hit.t*ray.hit.t)/branches;
 				if ( gain <= 0 || !(ray.rho[0]+ray.rho[1]+ray.rho[2] > 0) ) continue;
-				wiredBounceLink_t *link = cache->links+(cursor-cache->secondaryStart)/3;
-				link->parent = i;
+				wiredBounceLink_t *link = NULL;
+				if ( depth > 1 ) {
+					link = cache->links+(cursor-cache->secondaryStart)/3;
+					link->parent = i;
+				}
 				wiredPageWord_t *child = cache->words+cursor;
 				for ( int c = 0; c < 3; ++c ) {
 					child[0].v[c] = parent->v[c]+ray.dir[c]*ray.hit.t+normal[c]*gap;
 					child[1].v[c] = normal[c];
-					link->transfer[c] = fminf(1.f/branches,gain)*ray.rho[c];
+					float transfer = fminf(1.f/branches,gain)*ray.rho[c];
+					if ( link ) link->transfer[c] = transfer;
+					else child[2].v[c] = parent[2].v[c]*transfer;
 				}
 				child[0].v[3] = parent[0].v[3];
 				child[1].v[3] = child[2].v[3] = 0;
 				cursor += 3;
 			}
 		}
+		if ( depth == 1 ) cache->secondaryStart = cursor;
 		cache->patchCount[depth-1] = (cursor-end)/3;
 		start = end;
 	}
