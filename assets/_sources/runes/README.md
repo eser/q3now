@@ -8,16 +8,20 @@ Blender MCP built the scene from the pickup volume, procedural shapes
 and colors in [forge.py](forge.py). No imported meshes, fonts, reference
 textures or retail data were used.
 
-| Bit | Name | Mark | Height in game units |
-| --- | --- | --- | --- |
-| 2 | Tide | Turquoise fork | 37 |
-| 4 | Corona | Gold diamond | 35 |
-| 8 | Rift | Violet split | 39 |
+The three marks are freestanding castings. Each is 24 units high, 3.3 units
+thick and anchored at its foot, like the first campaign pickup. They share
+a weathered iron finish. No backing plate, emissive material or color code
+is needed to identify them.
 
-Edit the three named objects in `runestones.blend`. Keep the shaft as the
-connected component containing vertex zero and keep the four disconnected
-reliefs on their respective sides. The exporter centers each object and
-splits it into five surfaces for the Vulkan tessellation buffer. Keep each
+| Bit | Name | Silhouette |
+| --- | --- | --- |
+| 2 | Tide | Forked stem |
+| 4 | Corona | Pierced diamond |
+| 8 | Rift | Broken diagonal |
+
+Edit the three named objects in `runestones.blend` or adjust the outlines in
+`forge.py`. Each outline lies in the YZ plane. Inner loops form openings.
+The exporter places each mark at its local origin. Keep each surface
 below 1,000 vertices after UV and normal splits. Keep the geometry inside
 the pickup box from (-16, -16, -24) to (16, 16, 32).
 

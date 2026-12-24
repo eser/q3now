@@ -233,18 +233,24 @@ def verify_runes(root, bundle, renderer="metal"):
         raise ValueError(f"Rune pickup failure {flags} in {work}")
     shot = base / "screenshots/runes.png"
     rgb = subprocess.check_output([REPO / "tools/png2raw/png2raw", "--size", "1280x720", shot])
-    # The projected center of each face must show its own bright stone inlay.
-    for x, channel in [(370, 0), (640, 2), (900, 1)]:
-        hits = 0
-        for y in range(405, 510):
-            for col in range(x-36, x+36):
-                start = (y*1280 + col)*3
-                pixel = list(rgb[start:start+3])
-                low = pixel.pop(channel)
-                if min(pixel) > 165 and min(pixel) - low > 32:
-                    hits += 1
-        if hits < 220:
-            raise ValueError(f"Only {hits} rune pixels at x={x} in {shot}")
+    # Sample both the metal and the open space at the fixed E1M7 camera.
+    # A solid pedestal, a swapped glyph or a missing model must fail.
+    silhouettes = [
+        ("Tide", [(362, 366), (414, 366), (388, 430)], [(363, 405), (411, 405)]),
+        ("Corona", [(610, 382), (669, 382), (640, 415)], [(625, 382), (654, 382)]),
+        ("Rift", [(883, 347), (902, 373), (880, 391)], [(867, 362), (915, 353)]),
+    ]
+    for name, metal, gaps in silhouettes:
+        for x, y in metal + gaps:
+            hits = 0
+            for row in range(y-4, y+5):
+                for col in range(x-4, x+5):
+                    start = (row*1280 + col)*3
+                    red, green, blue = rgb[start:start+3]
+                    if red >= green >= blue > 70:
+                        hits += 1
+            if ((x, y) in metal and hits < 32) or ((x, y) in gaps and hits > 12):
+                raise ValueError(f"{name} silhouette at {x},{y}: {hits}/81 metal pixels in {shot}")
     print(f"Rune visibility and pickup flags passed on {renderer}", flush=True)
 
 

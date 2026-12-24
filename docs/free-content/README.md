@@ -79,7 +79,7 @@ The old optional inventory below records legacy file paths.
 The free campaign has no placements for those three bits. The package
 test stages a private copy of E1M7 with three sigils and cooks its changed
 checksum separately. Only the test home sees the fixture and catalog.
-The test checks the color of each inlay and collects the pickups in order,
+The test checks each iron silhouette and its openings, then collects the pickups in order,
 expecting campaign flags 0, 2, 6 and 14. Inspect
 `release/runes/metal/home/base/screenshots/runes.png`.
 The same probe passed on Metal and Vulkan both with and without pax05.
