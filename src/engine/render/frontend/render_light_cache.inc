@@ -39,6 +39,7 @@ typedef struct {
 
 typedef struct wiredLightCache_s {
 	wiredPageWord_t *words;
+	float reflectance[RENDER_SUBMISSION_MAX_MATERIALS + 1][3];
 	int treeEnd, bounceStart, receiverStart, capacity;
 	wiredPageCompute_t compute;
 	void *owner;
@@ -291,7 +292,7 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 			cache->pages[b->lightmapIndex].handle = b->lightmapMaterial;
 		}
 	}
-	if ( !wired_page_geometry( cache, &slot->snapshot ) ) { free( cache ); return; }
+	if ( !wired_page_geometry( state, cache, &slot->snapshot ) ) { free( cache ); return; }
 	cache->map = map;
 	wired_page_prepare_grid( cache );
 	cache->bounceStart = cache->receiverStart;

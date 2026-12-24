@@ -289,6 +289,15 @@ in the virtual filesystem. Disable watching and reload the map to restore
 the original BSP lights. The renderer writes no map data.
 
 Changed light volumes include old and new positions and one diffuse bounce.
+At world load, the cache takes linear RGB reflectance from material lighting
+metadata when available. Otherwise it estimates the opaque base texture's
+mean in linear space using up to 32 × 32 samples. Missing colour data uses
+the legacy 0.32 grey. Reload the map after editing a reflector. Light edits
+reuse those colours. Each bounce uses the material of the nearest triangle
+hit by the source ray, even on walls without a lightmap island. One colour
+covers the whole material, so texture details do not project onto receivers.
+The render_submission_contract test isolates this path behind a blocker.
+
 The existing page budget controls when visible pages refresh. Measure
 file reads and bounce preparation separately from warm frame timings.
 

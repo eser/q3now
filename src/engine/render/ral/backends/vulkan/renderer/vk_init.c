@@ -3651,6 +3651,14 @@ static image_t *FrontendMaterialBaseImage( const char *name,
 	return NULL;
 }
 
+static qboolean wired_vk_light_diffuse_mean( const char *name, float mean[3] )
+{
+	image_t *image = FrontendMaterialBaseImage( name, 0 );
+	if ( !image || !image->diffuseMeanReady ) return qfalse;
+	VectorCopy( image->diffuseMean, mean );
+	return qtrue;
+}
+
 static qhandle_t FrontendRegisterSkyTexture( image_t *image, qboolean clamp )
 {
 	byte *pixels = NULL;
@@ -3926,6 +3934,7 @@ static void FrontendLoadWorld( const mapFile_t *bsp, int worldIndex )
 				bsp->shaders[shaderIndex].shader, 0 ) > 0, "world-material" );
 	s_frontendEmbeddedTextureWorld = NULL;
 	s_frontendSubmission.computePage = wired_vk_page;
+	s_frontendSubmission.lightDiffuseMean = wired_vk_light_diffuse_mean;
 	s_frontendSubmission.retainPageLayers = qtrue;
 	s_frontendSubmission.pageOwner = vk_ral_get_backend();
 	s_frontendSubmission.pageLog = ri.Log;

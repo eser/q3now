@@ -683,6 +683,8 @@ typedef struct image_s {
 	ralTextureCacheKey_t ralTextureCacheKey;
 	ralMaterialRuntimeResource_t ralMaterialRuntimeResource;
 	qboolean ralTextureCacheKeyReady;
+	float diffuseMean[3];
+	qboolean diffuseMeanReady;
 	// Portable sampling view used by the bindless residency path. It currently
 	// spans the full mip chain (behavior-preserving); future coarse-parent
 	// fallback changes only this view range, never the bindless descriptor ABI.

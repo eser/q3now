@@ -1,9 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
+#include "render_diffuse_mean.h"
+
+// Index zero retains the old grey response for unregistered geometry.
+static unsigned wired_page_material( const renderSubmissionState_t *state,
+		wiredLightCache_t *cache, qhandle_t handle, byte *resolved )
+{
+	uint32_t index;
+	if ( !RenderSubmission_MaterialIndex( state, handle, &index ) ) return 0;
+	if ( resolved[index] ) return index+1;
+	resolved[index] = 1;
+	const renderMaterialRecord_t *record = &state->materials[index];
+	const renderMaterialSnapshot_t *m = &record->snapshot;
+	float *rgb = cache->reflectance[index+1];
+	VectorCopy( cache->reflectance[0], rgb );
+	if ( m->lighting.ready ) {
+		for ( int j = 0; j < 3; ++j )
+			rgb[j] = (float)m->lighting.diffuseReflectanceQ16[j]/RENDER_MATERIAL_LIGHTING_Q16_ONE;
+	} else if ( state->lightDiffuseMean ) {
+		if ( !state->lightDiffuseMean( record->name, rgb ) ) return 0;
+	} else if ( m->ready && m->rgba8 && m->width && m->height ) {
+		wired_diffuse_mean( m->rgba8, m->width, m->height, m->srgb, rgb );
+	}
+	return index+1;
+}
+
 // Same vec4 stream for CPU validation and all compute targets. Internal nodes
 // contain two bounds and an absolute escape index. Leaves store v0,e1,e2.
-typedef struct { const renderWorldVertex_t *v[3]; float center[3]; } wiredPageTri_t;
+typedef struct { const renderWorldVertex_t *v[3]; float center[3]; unsigned material; } wiredPageTri_t;
 
 static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t *tris, int n )
 {
@@ -33,6 +58,8 @@ static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t
 			memcpy( leaf->v, a, 3*sizeof(float) );
 			for ( int j = 1; j < 3; ++j )
 				VectorSubtract( tris[i].v[j]->position, a, leaf[j].v );
+			// Edge w is unused by GPU visibility queries.
+			leaf[1].v[3] = (float)tris[i].material;
 			*cursor += 3;
 		}
 	} else {
@@ -51,8 +78,10 @@ static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t
 	words[start].v[3] = (float)*cursor;
 }
 
-static qboolean wired_page_geometry( wiredLightCache_t *cache, const renderWorldSnapshot_t *world )
+static qboolean wired_page_geometry( const renderSubmissionState_t *state, wiredLightCache_t *cache, const renderWorldSnapshot_t *world )
 {
+	byte resolved[RENDER_SUBMISSION_MAX_MATERIALS] = {0};
+	VectorSet( cache->reflectance[0], .32f, .32f, .32f );
 	unsigned count = 0;
 	for ( unsigned i = 0; i < world->batchCount; ++i ) {
 		const renderWorldBatch_t *b = world->batches+i;
@@ -66,8 +95,10 @@ static qboolean wired_page_geometry( wiredLightCache_t *cache, const renderWorld
 	for ( unsigned i = 0; i < world->batchCount; ++i ) {
 		const renderWorldBatch_t *b = world->batches+i;
 		if ( b->noDraw || b->sky || b->alphaMode != RENDER_ALPHA_OPAQUE || !b->depthWrite ) continue;
+		unsigned material = wired_page_material( state, cache, b->baseMaterial, resolved );
 		for ( unsigned j = 0; j+2 < b->indexCount; j+=3 ) {
 			wiredPageTri_t *tri = &tris[n++];
+			tri->material = material;
 			for ( int k = 0; k < 3; ++k )
 				tri->v[k] = world->vertices + world->indices[b->firstIndex+j+k];
 			for ( int k = 0; k < 3; ++k )
@@ -206,7 +237,7 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 // Scalar reference for hosts without compute. The source and endpoint biases
 // match ral_light_page.comp so a fallback cannot light through a wall.
 static qboolean wired_page_trace( const wiredLightCache_t *cache,
-	const float *start, const float *dir, float *nearest, float *hitNormal )
+	const float *start, const float *dir, float *nearest, float *hitNormal, unsigned *material )
 {
 	float inv[3], limit = .99999f;
 	qboolean hit = qfalse;
@@ -237,6 +268,7 @@ static qboolean wired_page_trace( const wiredLightCache_t *cache,
 				if ( !nearest ) return qtrue;
 				hit = qtrue;
 				*nearest = limit = t;
+				*material = (unsigned)b[3];
 				CrossProduct( b, e, hitNormal );
 				float len = sqrtf(DotProduct(hitNormal,hitNormal));
 				float sign = DotProduct(hitNormal,dir) > 0 ? -1.f : 1.f;
@@ -256,7 +288,7 @@ static qboolean wired_page_blocked( const wiredLightCache_t *cache,
 		start[j] = pos[j]+offset*normal[j];
 		dir[j] = delta[j]-offset*normal[j];
 	}
-	return wired_page_trace( cache, start, dir, NULL, NULL );
+	return wired_page_trace( cache, start, dir, NULL, NULL, NULL );
 }
 
 // Six equal solid-angle samples per source. Trace only original emitters,
@@ -272,21 +304,23 @@ static void wired_page_bounces( wiredLightCache_t *cache )
 		for ( int k = 0; k < 6; ++k ) {
 			float dir[3] = {0}, normal[3], t;
 			dir[k/2] = (k&1) ? range : -range;
-			if ( !wired_page_trace( cache, light->pos, dir, &t, normal ) ) continue;
+			unsigned material;
+			if ( !wired_page_trace( cache, light->pos, dir, &t, normal, &material ) ) continue;
+			const float *rho = cache->reflectance[material];
 			float distance = range*t;
 			float incidence = fabsf(normal[k/2]);
 			float gap = fminf(.5f,distance*.1f);
-			// Lambertian grey reflector. Bound the projected patch area and
+			// Lambertian diffuse reflector. Bound the projected patch area and
 			// soften near-field singularities for this sparse quadrature.
 			float r2 = distance*distance;
 			float area = fminf(4096.f, (4.f/6.f)*r2);
-			float flux = .32f*area*incidence*8.f*light->power*
+			float flux = area*incidence*8.f*light->power*
 				(1.f/(r2+256.f)-1.f/(range*range+256.f));
 			if ( flux <= 0 ) continue;
 			for ( int j = 0; j < 3; ++j ) {
 				cache->words[cursor].v[j] = light->pos[j]+dir[j]*t+normal[j]*gap;
 				cache->words[cursor+1].v[j] = normal[j];
-				cache->words[cursor+2].v[j] = flux*light->color[j];
+				cache->words[cursor+2].v[j] = flux*light->color[j]*rho[j];
 			}
 			cache->words[cursor].v[3] = 1024.f + area;
 			cache->words[cursor+1].v[3] = cache->words[cursor+2].v[3] = 0;

@@ -271,6 +271,8 @@ typedef struct renderSubmissionState_s {
 	uint64_t                   effectPrimitiveDigest;
 	uint64_t                   lensSourceDigest;
 	wiredPageCompute_t computePage;
+	// Backends with placeholder pixels provide the original image mean.
+	qboolean (*lightDiffuseMean)( const char *name, float mean[3] );
 	qboolean retainPageLayers;
 	void *pageOwner;
 	void (QDECL *pageLog)( log_severity_t, const char *, ... );

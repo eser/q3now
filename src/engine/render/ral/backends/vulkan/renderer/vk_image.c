@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // vk_image.c  (renamed from tr_image.c: backend code, TASK-231)
 #include "vk_local.h"
+#include "../../../../frontend/render_diffuse_mean.h"
 #include "../../../../frontend/wired_fog_optics.h"
 #include "../../../../frontend/render_mipmap.h"
 #include "../../../../frontend/render_image_decode.h"
@@ -1349,6 +1350,11 @@ image_t *R_CreateImage( const char *name, const char *name2, byte *pic, int widt
 	image->ralBindlessSlot = -1;
 	image->bindlessSamplerSlot = -1;
 
+	// Capture before upload can modify the source pixels.
+	if ( pic && width > 0 && height > 0 && name[0] != '*' && !(flags & IMGFLAG_LIGHTMAP) ) {
+		wired_diffuse_mean( pic, width, height, image->colorDomain == CD_SRGB, image->diffuseMean );
+		image->diffuseMeanReady = qtrue;
+	}
 	upload_vk_image( image, pic );
 #else
 	if ( flags & IMGFLAG_RGB )

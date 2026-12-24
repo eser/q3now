@@ -597,6 +597,54 @@ static int TestLightPageCache( void )
 	CHECK( state.lightPagesPublished == previous );
 	RenderSubmission_CancelFrame(&state);
 	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	// White source behind the blocker. Only the unlightmapped side wall
+	// can transfer its colour to the first receiver.
+	dshader_t materials[2] = { shader, {0} };
+	strcpy( materials[1].shader, "textures/reflector" );
+	world.shaders = materials;
+	world.numShaders = 2;
+	surfaces[2].shaderNum = 1;
+	vertices[3].xyz[0] = vertices[5].xyz[0] = -1;
+	vertices[4].xyz[0] = 3;
+	for ( int j = 3; j < 6; ++j ) vertices[j].xyz[2] = 8;
+	world.numGridPoints = 0;
+	world.lightGridData = NULL;
+	const char *white[] = {"rgb","0","1","1","1"};
+	const byte red[] = {255,0,0,255, 0,0,0,255};
+	qhandle_t wall = RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
+		materials[1].shader, qfalse, red, 2, 1 );
+	CHECK( wall );
+	renderMaterialLighting_t lighting = {0};
+	lighting.schemaVersion = RENDER_MATERIAL_LIGHTING_SCHEMA_VERSION;
+	lighting.sourceGeneration = lighting.provenanceHash = 1;
+	lighting.ready = qtrue;
+	byte reflected = 0;
+	for ( int pass = 0; pass < 4; ++pass ) {
+		if ( pass ) {
+			// Explicit linear reflectance overrides the red texture.
+			lighting.diffuseReflectanceQ16[1] = pass == 3 ? 0 : RENDER_MATERIAL_LIGHTING_Q16_ONE/2;
+			lighting.diffuseReflectanceQ16[0] = lighting.diffuseReflectanceQ16[2] =
+				pass == 2 ? RENDER_MATERIAL_LIGHTING_Q16_ONE/2 : 0;
+			lighting.sourceGeneration++;
+			CHECK( RenderSubmission_SetMaterialLighting( &state, wall, &lighting ) );
+		}
+		CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+		CHECK( wired_light_edit( &state, 0, 5, white ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 30+pass ) );
+		wired_light_cache_update( &state, &view );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		if ( !pass ) {
+			CHECK( mat.rgba8[0] > mat.rgba8[1]+15 && mat.rgba8[1] == mat.rgba8[2] );
+			reflected = mat.rgba8[0];
+		} else if ( pass == 1 ) {
+			CHECK( mat.rgba8[1] == reflected && mat.rgba8[0] == mat.rgba8[2] );
+		} else {
+			CHECK( mat.rgba8[0] == mat.rgba8[1] && mat.rgba8[1] == mat.rgba8[2] );
+			CHECK( pass == 2 ? mat.rgba8[0] == reflected : mat.rgba8[0]+15 < reflected );
+		}
+		RenderSubmission_CancelFrame( &state );
+		CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	}
 	world.lightmapStyles = 4;
 	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) && !state.worlds[0].lightCache );
 	RenderSubmission_Reset( &state );
