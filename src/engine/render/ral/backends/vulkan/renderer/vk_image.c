@@ -1351,9 +1351,16 @@ image_t *R_CreateImage( const char *name, const char *name2, byte *pic, int widt
 	image->bindlessSamplerSlot = -1;
 
 	// Capture before upload can modify the source pixels.
+	image->diffuseMap = NULL;
+	image->diffuseMeanReady = qfalse;
 	if ( pic && width > 0 && height > 0 && name[0] != '*' && !(flags & IMGFLAG_LIGHTMAP) ) {
 		wired_diffuse_mean( pic, width, height, image->colorDomain == CD_SRGB, image->diffuseMean );
 		image->diffuseMeanReady = qtrue;
+		if ( ri.Cvar_Get( "r_lightCache", "0", CVAR_TEMP )->value > 0 ) {
+			image->diffuseMap = ri.RegistrationAlloc( sizeof(*image->diffuseMap) );
+			wired_diffuse_map( image->diffuseMap, pic, width, height,
+				image->colorDomain == CD_SRGB, flags & IMGFLAG_CLAMPTOEDGE );
+		}
 	}
 	upload_vk_image( image, pic );
 #else

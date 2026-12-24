@@ -12,6 +12,7 @@
 #include "maps/map_format_registry.h"
 #include "../../../../frontend/r_log.h" // rilog-channel-mechanism — R_LOG / R_LOG_DECLARE_CHANNEL
 #include "../../../../frontend/render_submission.h"
+#include "../../../../frontend/render_diffuse_mean.h"
 #include "../../../../frontend/render_sky_bindings.h"
 #include "../../../../frontend/render_lighting_project_cook.h"
 #include "../../../../frontend/render_material_project_cook.h"
@@ -3651,11 +3652,12 @@ static image_t *FrontendMaterialBaseImage( const char *name,
 	return NULL;
 }
 
-static qboolean wired_vk_light_diffuse_mean( const char *name, float mean[3] )
+static qboolean wired_vk_light_diffuse( const char *name, float mean[3], wiredDiffuseMap_t *map )
 {
 	image_t *image = FrontendMaterialBaseImage( name, 0 );
 	if ( !image || !image->diffuseMeanReady ) return qfalse;
 	VectorCopy( image->diffuseMean, mean );
+	if ( image->diffuseMap ) *map = *image->diffuseMap;
 	return qtrue;
 }
 
@@ -3934,7 +3936,7 @@ static void FrontendLoadWorld( const mapFile_t *bsp, int worldIndex )
 				bsp->shaders[shaderIndex].shader, 0 ) > 0, "world-material" );
 	s_frontendEmbeddedTextureWorld = NULL;
 	s_frontendSubmission.computePage = wired_vk_page;
-	s_frontendSubmission.lightDiffuseMean = wired_vk_light_diffuse_mean;
+	s_frontendSubmission.lightDiffuse = wired_vk_light_diffuse;
 	s_frontendSubmission.retainPageLayers = qtrue;
 	s_frontendSubmission.pageOwner = vk_ral_get_backend();
 	s_frontendSubmission.pageLog = ri.Log;

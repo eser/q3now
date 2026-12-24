@@ -684,6 +684,7 @@ typedef struct image_s {
 	ralMaterialRuntimeResource_t ralMaterialRuntimeResource;
 	qboolean ralTextureCacheKeyReady;
 	float diffuseMean[3];
+	struct wiredDiffuseMap_s *diffuseMap;
 	qboolean diffuseMeanReady;
 	// Portable sampling view used by the bindless residency path. It currently
 	// spans the full mip chain (behavior-preserving); future coarse-parent

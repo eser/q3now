@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 // Page producers for static worlds with a valid UV2 atlas. Never edit the map cache (also owned by collision and server).
+#include "render_diffuse_mean.h"
+#define WIRED_LIGHT_MAX_RAYS 14
 #define WIRED_LIGHT_EDGE 128
 #define WIRED_LIGHT_PIXELS (WIRED_LIGHT_EDGE * WIRED_LIGHT_EDGE)
 
@@ -39,6 +41,9 @@ typedef struct {
 
 typedef struct wiredLightCache_s {
 	wiredPageWord_t *words;
+	const renderWorldSnapshot_t *world;
+	unsigned rays, refined, uvHits;
+	wiredDiffuseMap_t diffuse[RENDER_SUBMISSION_MAX_MATERIALS + 1];
 	float reflectance[RENDER_SUBMISSION_MAX_MATERIALS + 1][3];
 	int treeEnd, bounceStart, receiverStart, capacity;
 	wiredPageCompute_t compute;
@@ -296,7 +301,7 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	cache->map = map;
 	wired_page_prepare_grid( cache );
 	cache->bounceStart = cache->receiverStart;
-	int capacity = cache->bounceStart + 18*WIRED_LIGHT_LIMIT;
+	int capacity = cache->bounceStart + 3*WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT;
 	wiredPageWord_t *words = realloc( cache->words, capacity*sizeof(*words) );
 	if ( !words ) { free( cache->words ); free( cache ); return; }
 	cache->capacity = capacity;
@@ -354,7 +359,8 @@ static void wired_light_poll( renderSubmissionState_t *state, wiredLightCache_t 
 		wired_light_complete( state, cache, f->page );
 		if ( !cache->reported && state->pageLog )
 			state->pageLog( state->pointShadows.profile && state->pointShadows.profile->integer ?
-				SEV_WARN : SEV_INFO, "light-cache: GPU page ready (%d static lights)\n", cache->count );
+				SEV_WARN : SEV_INFO, "light-cache: GPU page ready (%d static lights) rays=%u refined=%u uvHits=%u\n",
+				cache->count, cache->rays, cache->refined, cache->uvHits );
 		cache->reported = qtrue;
 		if ( !cache->inFlight && state->retainPageLayers && state->pageLog &&
 			state->pointShadows.profile && state->pointShadows.profile->integer )

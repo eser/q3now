@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
-#include "render_diffuse_mean.h"
-
 // Index zero retains the old grey response for unregistered geometry.
 static unsigned wired_page_material( const renderSubmissionState_t *state,
 		wiredLightCache_t *cache, qhandle_t handle, byte *resolved )
@@ -18,17 +16,18 @@ static unsigned wired_page_material( const renderSubmissionState_t *state,
 	if ( m->lighting.ready ) {
 		for ( int j = 0; j < 3; ++j )
 			rgb[j] = (float)m->lighting.diffuseReflectanceQ16[j]/RENDER_MATERIAL_LIGHTING_Q16_ONE;
-	} else if ( state->lightDiffuseMean ) {
-		if ( !state->lightDiffuseMean( record->name, rgb ) ) return 0;
+	} else if ( state->lightDiffuse ) {
+		if ( !state->lightDiffuse( record->name, rgb, &cache->diffuse[index+1] ) ) return 0;
 	} else if ( m->ready && m->rgba8 && m->width && m->height ) {
 		wired_diffuse_mean( m->rgba8, m->width, m->height, m->srgb, rgb );
+		wired_diffuse_map( &cache->diffuse[index+1], m->rgba8, m->width, m->height, m->srgb, m->clampToEdge );
 	}
 	return index+1;
 }
 
 // Same vec4 stream for CPU validation and all compute targets. Internal nodes
 // contain two bounds and an absolute escape index. Leaves store v0,e1,e2.
-typedef struct { const renderWorldVertex_t *v[3]; float center[3]; unsigned material; } wiredPageTri_t;
+typedef struct { const renderWorldVertex_t *v[3]; float center[3]; unsigned material, first; } wiredPageTri_t;
 
 static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t *tris, int n )
 {
@@ -60,6 +59,7 @@ static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t
 				VectorSubtract( tris[i].v[j]->position, a, leaf[j].v );
 			// Edge w is unused by GPU visibility queries.
 			leaf[1].v[3] = (float)tris[i].material;
+			leaf[2].v[3] = (float)tris[i].first;
 			*cursor += 3;
 		}
 	} else {
@@ -80,6 +80,7 @@ static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t
 
 static qboolean wired_page_geometry( const renderSubmissionState_t *state, wiredLightCache_t *cache, const renderWorldSnapshot_t *world )
 {
+	cache->world = world;
 	byte resolved[RENDER_SUBMISSION_MAX_MATERIALS] = {0};
 	VectorSet( cache->reflectance[0], .32f, .32f, .32f );
 	unsigned count = 0;
@@ -99,6 +100,7 @@ static qboolean wired_page_geometry( const renderSubmissionState_t *state, wired
 		for ( unsigned j = 0; j+2 < b->indexCount; j+=3 ) {
 			wiredPageTri_t *tri = &tris[n++];
 			tri->material = material;
+			tri->first = b->firstIndex+j;
 			for ( int k = 0; k < 3; ++k )
 				tri->v[k] = world->vertices + world->indices[b->firstIndex+j+k];
 			for ( int k = 0; k < 3; ++k )
@@ -236,8 +238,13 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 
 // Scalar reference for hosts without compute. The source and endpoint biases
 // match ral_light_page.comp so a fallback cannot light through a wall.
+typedef struct {
+	float normal[3], t, u, v;
+	unsigned material, first;
+} wiredPageHit_t;
+
 static qboolean wired_page_trace( const wiredLightCache_t *cache,
-	const float *start, const float *dir, float *nearest, float *hitNormal, unsigned *material )
+	const float *start, const float *dir, wiredPageHit_t *result )
 {
 	float inv[3], limit = .99999f;
 	qboolean hit = qfalse;
@@ -265,10 +272,14 @@ static qboolean wired_page_trace( const wiredLightCache_t *cache,
 			CrossProduct( s, b, q );
 			float u = DotProduct(s,p)/det, v = DotProduct(dir,q)/det, t = DotProduct(e,q)/det;
 			if ( u>=0 && v>=0 && u+v<=1 && t>.00001f && t<limit ) {
-				if ( !nearest ) return qtrue;
+				if ( !result ) return qtrue;
 				hit = qtrue;
-				*nearest = limit = t;
-				*material = (unsigned)b[3];
+				result->t = limit = t;
+				result->u = u;
+				result->v = v;
+				result->material = (unsigned)b[3];
+				result->first = (unsigned)e[3];
+				float *hitNormal = result->normal;
 				CrossProduct( b, e, hitNormal );
 				float len = sqrtf(DotProduct(hitNormal,hitNormal));
 				float sign = DotProduct(hitNormal,dir) > 0 ? -1.f : 1.f;
@@ -288,39 +299,97 @@ static qboolean wired_page_blocked( const wiredLightCache_t *cache,
 		start[j] = pos[j]+offset*normal[j];
 		dir[j] = delta[j]-offset*normal[j];
 	}
-	return wired_page_trace( cache, start, dir, NULL, NULL, NULL );
+	return wired_page_trace( cache, start, dir, NULL );
 }
 
-// Six equal solid-angle samples per source. Trace only original emitters,
-// so a reflected patch can never feed another patch. Positions are biased
-// into the source hemisphere to avoid hitting the reflector a second time.
+typedef struct {
+	wiredPageHit_t hit;
+	float dir[3], rho[3], weight;
+	qboolean valid;
+} wiredBounceRay_t;
+
+static void wired_bounce_trace( wiredLightCache_t *cache, const wiredStaticLight_t *light,
+		wiredBounceRay_t *ray )
+{
+	wiredPageHit_t *hit = &ray->hit;
+	cache->rays++;
+	ray->valid = wired_page_trace( cache, light->pos, ray->dir, hit );
+	if ( !ray->valid ) return;
+	VectorCopy( cache->reflectance[hit->material], ray->rho );
+	const wiredDiffuseMap_t *map = &cache->diffuse[hit->material];
+	if ( !map->width ) return;
+	const uint32_t *indices = cache->world->indices + hit->first;
+	const renderWorldVertex_t *vertices = cache->world->vertices;
+	float uv[2];
+	for ( int j = 0; j < 2; ++j ) {
+		// Interpolate unwrapped UVs before applying the texture's address mode.
+		uv[j] = (1-hit->u-hit->v)*vertices[indices[0]].texCoord[j]
+			+ hit->u*vertices[indices[1]].texCoord[j] + hit->v*vertices[indices[2]].texCoord[j];
+		if ( !isfinite(uv[j]) ) return;
+	}
+	wired_diffuse_sample( map, uv, ray->rho );
+	cache->uvHits++;
+}
+
+// Compare adjacent cardinal samples in each octant. Resolve silhouettes,
+// depth jumps and diffuse colour boundaries with one extra diagonal.
+static qboolean wired_bounce_edge( const wiredBounceRay_t *a, const wiredBounceRay_t *b )
+{
+	if ( a->valid != b->valid ) return qtrue;
+	if ( !a->valid ) return qfalse;
+	if ( fmaxf(a->hit.t,b->hit.t) > 2*fminf(a->hit.t,b->hit.t) ) return qtrue;
+	for ( int j = 0; j < 3; ++j )
+		if ( fabsf(a->rho[j]-b->rho[j]) > .2f ) return qtrue;
+	return qfalse;
+}
+
 static void wired_page_bounces( wiredLightCache_t *cache )
 {
 	int cursor = cache->bounceStart;
+	cache->rays = cache->refined = cache->uvHits = 0;
 	for ( int i = 0; i < cache->count; ++i ) {
 		const wiredStaticLight_t *light = cache->lights+i;
 		if ( light->power <= 0 ) continue;
 		float range = sqrtf(light->power*1024);
+		wiredBounceRay_t rays[WIRED_LIGHT_MAX_RAYS] = {0};
+		int count = 6;
 		for ( int k = 0; k < 6; ++k ) {
-			float dir[3] = {0}, normal[3], t;
-			dir[k/2] = (k&1) ? range : -range;
-			unsigned material;
-			if ( !wired_page_trace( cache, light->pos, dir, &t, normal, &material ) ) continue;
-			const float *rho = cache->reflectance[material];
-			float distance = range*t;
-			float incidence = fabsf(normal[k/2]);
+			rays[k].dir[k/2] = (k&1) ? range : -range;
+			rays[k].weight = 1;
+			wired_bounce_trace( cache, light, &rays[k] );
+		}
+		for ( int octant = 0; octant < 8; ++octant ) {
+			wiredBounceRay_t *axis[3];
+			for ( int j = 0; j < 3; ++j ) axis[j] = &rays[2*j+((octant>>j)&1)];
+			if ( !wired_bounce_edge(axis[0],axis[1]) && !wired_bounce_edge(axis[1],axis[2])
+				&& !wired_bounce_edge(axis[2],axis[0]) ) continue;
+			// Half of each axis's quarter-share goes to the diagonal.
+			// Misses keep their share of escaped light. Total weight stays six.
+			wiredBounceRay_t *extra = &rays[count++];
+			for ( int j = 0; j < 3; ++j ) {
+				extra->dir[j] = axis[j]->dir[j]/sqrtf(3.f);
+				axis[j]->weight -= .125f;
+			}
+			extra->weight = .375f;
+			wired_bounce_trace( cache, light, extra );
+			cache->refined++;
+		}
+		for ( int k = 0; k < count; ++k ) {
+			const wiredBounceRay_t *ray = &rays[k];
+			if ( !ray->valid ) continue;
+			const float *normal = ray->hit.normal;
+			float distance = range*ray->hit.t;
+			float incidence = fabsf(DotProduct(normal,ray->dir))/range;
 			float gap = fminf(.5f,distance*.1f);
-			// Lambertian diffuse reflector. Bound the projected patch area and
-			// soften near-field singularities for this sparse quadrature.
 			float r2 = distance*distance;
 			float area = fminf(4096.f, (4.f/6.f)*r2);
-			float flux = area*incidence*8.f*light->power*
+			float flux = ray->weight*area*incidence*8.f*light->power*
 				(1.f/(r2+256.f)-1.f/(range*range+256.f));
 			if ( flux <= 0 ) continue;
 			for ( int j = 0; j < 3; ++j ) {
-				cache->words[cursor].v[j] = light->pos[j]+dir[j]*t+normal[j]*gap;
+				cache->words[cursor].v[j] = light->pos[j]+ray->dir[j]*ray->hit.t+normal[j]*gap;
 				cache->words[cursor+1].v[j] = normal[j];
-				cache->words[cursor+2].v[j] = flux*light->color[j]*rho[j];
+				cache->words[cursor+2].v[j] = flux*light->color[j]*ray->rho[j];
 			}
 			cache->words[cursor].v[3] = 1024.f + area;
 			cache->words[cursor+1].v[3] = cache->words[cursor+2].v[3] = 0;

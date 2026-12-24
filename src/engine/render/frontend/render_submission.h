@@ -12,6 +12,7 @@
 #include "render_submission_world.h"
 #include "render_shadow_depth.h"
 #include "render_work_budget.h"
+struct wiredDiffuseMap_s;
 #include "render_submission_lighting.h"
 #include "render_submission_effects.h"
 #include "render_fog_light.h"
@@ -271,8 +272,8 @@ typedef struct renderSubmissionState_s {
 	uint64_t                   effectPrimitiveDigest;
 	uint64_t                   lensSourceDigest;
 	wiredPageCompute_t computePage;
-	// Backends with placeholder pixels provide the original image mean.
-	qboolean (*lightDiffuseMean)( const char *name, float mean[3] );
+	// Backends with placeholder pixels provide the original diffuse data.
+	qboolean (*lightDiffuse)( const char *name, float mean[3], struct wiredDiffuseMap_s *map );
 	qboolean retainPageLayers;
 	void *pageOwner;
 	void (QDECL *pageLog)( log_severity_t, const char *, ... );

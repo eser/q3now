@@ -290,13 +290,21 @@ the original BSP lights. The renderer writes no map data.
 
 Changed light volumes include old and new positions and one diffuse bounce.
 At world load, the cache takes linear RGB reflectance from material lighting
-metadata when available. Otherwise it estimates the opaque base texture's
-mean in linear space using up to 32 × 32 samples. Missing colour data uses
-the legacy 0.32 grey. Reload the map after editing a reflector. Light edits
-reuse those colours. Each bounce uses the material of the nearest triangle
-hit by the source ray, even on walls without a lightmap island. One colour
-covers the whole material, so texture details do not project onto receivers.
-The render_submission_contract test isolates this path behind a blocker.
+metadata when available. Otherwise each ray interpolates base UVs at its
+nearest triangle hit, including walls without lightmap islands. It samples
+a linear RGB8 copy of the opaque base texture (up to 32 × 32) with bilinear
+filtering and repeat or clamp addressing. Animated shader transforms are
+excluded. The material mean handles unavailable UVs or missing mip data.
+Missing colour data uses the legacy 0.32 grey. Reload after material changes.
+
+Each active point light starts with six axis rays. An octant gets a diagonal
+ray if its three axis rays disagree on hit visibility, differ in distance
+by more than a factor of two or differ by over 0.2 in a linear RGB channel.
+The extra ray takes one eighth of each axis sample's weight. The first GPU
+page log reports total rays, extra rays (refined) and textured hits (uvHits).
+For N active lights expect 6N to 14N rays and rays = 6N + refined.
+The render_submission_contract test moves a light across a two-colour wall
+behind a blocker and checks a second wall reachable only by a diagonal.
 
 The existing page budget controls when visible pages refresh. Measure
 file reads and bounce preparation separately from warm frame timings.

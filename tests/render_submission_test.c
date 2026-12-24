@@ -3,6 +3,7 @@
 
 #include "render_iqm_portable.h"
 #include "render_submission.h"
+#include "render_diffuse_mean.h"
 #include "render_additive_layers.h"
 #include "render_world_visibility.h"
 #include "wired_fog_optics.h"
@@ -347,6 +348,20 @@ static int ProbeStrip( void *owner, void **job, const void *data, int bytes,
 
 static int TestLightPageCache( void )
 {
+	// Address modes and linear filtering at the texel seam.
+	wiredDiffuseMap_t mip;
+	const byte texels[] = {128,0,0,255, 0,0,255,255};
+	float uv[2] = {-.25f, 1.5f}, sample[3];
+	wired_diffuse_map( &mip, texels, 2, 1, 1, 0 );
+	wired_diffuse_sample( &mip, uv, sample );
+	CHECK( sample[0] == 0 && sample[2] == 1 );
+	mip.clamp = 1;
+	wired_diffuse_sample( &mip, uv, sample );
+	CHECK( fabsf(sample[0]-.216f) < .002f && sample[2] == 0 );
+	uv[0] = .5f;
+	wired_diffuse_sample( &mip, uv, sample );
+	CHECK( fabsf(sample[0]-.108f) < .002f && sample[2] == .5f );
+
 	static renderSubmissionState_t state;
 	static byte source[2][128*128*3], rgba[128*128*4];
 	char entities[] = "{\"classname\" \"light\" \"origin\" \"0 0 16\" \"_color\" \"1 0 0\"}"
@@ -610,6 +625,52 @@ static int TestLightPageCache( void )
 	world.numGridPoints = 0;
 	world.lightGridData = NULL;
 	const char *white[] = {"rgb","0","1","1","1"};
+	// A repeating red/green texture. The source ray hits u=.25 at y=0
+	// and u=.75 at y=2, both inside the same triangle.
+	const byte split[] = {255,0,0,255, 0,255,0,255};
+	vertices[6].st[0] = vertices[8].st[0] = -.75f;
+	vertices[7].st[0] = 3.25f;
+	qhandle_t splitWall = RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
+		materials[1].shader, qfalse, split, 2, 1 );
+	CHECK( splitWall && RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( wired_light_edit( &state, 0, 5, white ) );
+	const char *shift[] = {"move","0","0","2","16"};
+	const char *restore[] = {"move","0","0","0","16"};
+	byte initial = 0;
+	for ( int step = 0; step < 3; ++step ) {
+		if ( step ) CHECK( wired_light_edit( &state, 0, 5, step == 1 ? shift : restore ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 30+step ) );
+		wired_light_cache_update( &state, &view );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		int channel = step == 1;
+		CHECK( mat.rgba8[channel] > mat.rgba8[2]+15 && mat.rgba8[1-channel] == mat.rgba8[2] );
+		if ( !step ) initial = mat.rgba8[0];
+		if ( step == 2 ) CHECK( mat.rgba8[0] == initial );
+		RenderSubmission_CancelFrame( &state );
+	}
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+
+	// All cardinal rays miss the side wall. The downward ray hits the
+	// blocker, triggering a diagonal sample at (-8,8,8).
+	for ( int j = 0; j < 3; ++j ) {
+		vertices[6+j].xyz[1] = j == 1 ? 14 : 6;
+		vertices[6+j].xyz[2] = j == 2 ? 14 : 6;
+		vertices[6+j].st[0] = -.75f;
+	}
+	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+	CHECK( wired_light_edit( &state, 0, 5, white ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 33 ) );
+	wired_light_cache_update( &state, &view );
+	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+	CHECK( mat.rgba8[0] > mat.rgba8[1] && mat.rgba8[1] == mat.rgba8[2] );
+	RenderSubmission_CancelFrame( &state );
+	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	for ( int j = 0; j < 3; ++j ) {
+		vertices[6+j].xyz[1] = j == 1 ? 12 : -4;
+		vertices[6+j].xyz[2] = j == 2 ? 28 : 12;
+		vertices[6+j].st[0] = 0;
+	}
+	strcpy( materials[1].shader, "textures/reflector_mean" );
 	const byte red[] = {255,0,0,255, 0,0,0,255};
 	qhandle_t wall = RenderSubmission_RegisterMaterialImage( &state, RENDER_ASSET_MATERIAL,
 		materials[1].shader, qfalse, red, 2, 1 );
@@ -630,7 +691,7 @@ static int TestLightPageCache( void )
 		}
 		CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
 		CHECK( wired_light_edit( &state, 0, 5, white ) );
-		CHECK( RenderSubmission_BeginFrame( &state, 30+pass ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 34+pass ) );
 		wired_light_cache_update( &state, &view );
 		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
 		if ( !pass ) {
