@@ -38,6 +38,11 @@ assert(dog["chains.leap.2.event"] == "launch" and dog["chains.bite.4.event"] == 
 assert(dog["sounds.sight"] == "sound/dog/dsight.opus")
 assert(fields.ogre.combat_style == "mixed" and fields.wizard.allow_pathfind == "0")
 
+local sham = fields.shambler
+assert(sham["stats.health"] == "600" and sham.gib_below == "-60" and sham.explosion_percent == "50")
+assert(sham["chains.magic.6.event"] == "discharge" and sham["chains.magic.9.event"] == "bolt")
+assert(sham["attacks.4.projectile"] == "progs/s_light.mdl" and sham["attacks.4.range"] == "600")
+assert(sham["sounds.thunder"] == "sound/shambler/sboom.opus" and sham["sounds.attack.2"] == "sound/shambler/melee2.opus")
 local ogre = fields.ogre
 assert(ogre["stats.health"] == "200" and ogre.gib_below == "-80" and ogre.drop_rockets == "2")
 assert(ogre["chains.shoot.2.event"] == "hold" and ogre["chains.shoot.3.event"] == "grenade")
@@ -75,6 +80,20 @@ for _, mutate in ipairs({
     local bad = wired.load("characters/ogre/main")
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
+end
+local function resolveShambler(spec)
+    return schema.resolve(base, arch, spec, "shambler", wired.print)
+end
+assert(resolveShambler(wired.load("characters/shambler/main")))
+for _, mutate in ipairs({
+    function(t) table.remove(t.attacks, 2) end,
+    function(t) t.attacks[4].projectile = "../s_light.mdl" end,
+    function(t) t.explosion_percent = 101 end,
+    function(t) t.chains.magic.events[6] = "bolt" end,
+}) do
+    local bad = wired.load("characters/shambler/main")
+    mutate(bad)
+    assert(not pcall(resolveShambler, bad))
 end
 local function resolveHell(spec)
     return schema.resolve(base, arch, spec, "hknight", wired.print)

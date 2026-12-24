@@ -1154,6 +1154,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		VectorNormalize(dir);
 	}
 
+	if ( (targ->flags & FL_Q1MONSTER) && ((dflags & DAMAGE_RADIUS) ||
+	     mod == MOD_ROCKET || mod == MOD_GRENADE || mod == MOD_ROCKET_MORTAR) )
+		damage = Behavior_Q1ExplosionDamage( targ, damage );
 	knockback = damage;
 
 	// no knockback cap: skip the 200 limit for extreme physics

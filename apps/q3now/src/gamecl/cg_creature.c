@@ -192,6 +192,20 @@ void CG_Creature( centity_t *cent ) {
 		frame, oldframe, backlerp, axis,
 		0 /*renderfx*/, 0 /*alpha*/, TEAM_FREE,
 		REF_ENTITY_MOTION_ROLE_CREATURE_BODY );
+
+	// Optional attack effect authored in the same coordinates as the MDL.
+	const entityState_t *s = &cent->currentState;
+	int model = s->otherEntityNum2;
+	if ( (s->legsAnim & ~ANIM_TOGGLEBIT) == MANIM_ATTACK && s->time2 &&
+	     model > 0 && model < MAX_MODELS && cgs.gameModels[model] ) {
+		refEntity_t effect = {0};
+		effect.hModel = cgs.gameModels[model];
+		effect.frame = effect.oldframe = s->torsoAnim;
+		VectorCopy( origin, effect.origin );
+		VectorCopy( origin, effect.oldorigin );
+		AxisCopy( axis, effect.axis );
+		trap_R_AddRefEntityToScene( &effect );
+	}
 }
 
 #endif // FEAT_IQM

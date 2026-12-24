@@ -84,10 +84,13 @@ void Behavior_Q1Pain( gentity_t *ent, int damage ) {
 	if ( bs->commitment.criticalHit || bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE ) {
 		return;
 	}
-	if ( ent->pain_debounce_time > level.time ) return;
 	q1Walk_t *w = Q1_Walker( ent );
+	if ( ent->pain_debounce_time > level.time ) {
+		if ( w->painDamage && !w->painReset ) Q1_Voice( ent, "pain" );
+		return;
+	}
 	if ( !w->pain.count || (w->soldier && bs->difficultySkill == 5 && Q1_Roll()*100 > damage) ) return;
-	if ( w->painDamage && level.time - ent->pain_debounce_time <= w->painReset &&
+	if ( w->painDamage && (!w->painReset || level.time - ent->pain_debounce_time <= w->painReset) &&
 	     Q1_Roll() * w->painDamage > damage ) {
 		Q1_Voice( ent, "pain" );
 		return;

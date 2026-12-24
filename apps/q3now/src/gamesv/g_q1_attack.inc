@@ -6,8 +6,8 @@
 // Stable save IDs. The low cursor bits point at the next authored frame.
 enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3,
        Q1_SWING = 6, Q1_FLYBY = 7, Q1_SLICE, Q1_SMASH, Q1_COMBO, Q1_RUSH, Q1_VOLLEY,
-       Q1_SAW, Q1_CHOP, Q1_GRENADE, Q1_ATTACK_COUNT };
-_Static_assert( Q1_ATTACK_COUNT - 1 <= WIRED_ACTION_ID_MASK, "Q1 save ID overflow" );
+       Q1_SAW, Q1_CHOP, Q1_GRENADE, Q1_POUND, Q1_CLAW_R, Q1_CLAW_L, Q1_LIGHTNING, Q1_ATTACK_COUNT };
+_Static_assert( Q1_ATTACK_COUNT - 1 < WIRED_ACTION_EXTENDED, "Q1 save ID overflow" );
 #define Q1_REFIRE_PASS 0x8000
 #define Q1_LEAP_LAUNCHED 0x4000
 #define Q1_LEAP_SPENT 0x2000
@@ -17,7 +17,7 @@ _Static_assert( Q1_ATTACK_COUNT - 1 <= WIRED_ACTION_ID_MASK, "Q1 save ID overflo
 #error Q1 action cursor overflow
 #endif
 enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH, Q1_SWING_SOUND, Q1_RANDOM_SWING, Q1_STRIKE, Q1_SPIKE,
-       Q1_SAW_HIT, Q1_SAW_PAUSE, Q1_HOLD, Q1_THROW };
+       Q1_SAW_HIT, Q1_SAW_PAUSE, Q1_HOLD, Q1_THROW, Q1_WINDUP, Q1_CHARGE, Q1_GLOW, Q1_DISCHARGE, Q1_BOLT };
 
 typedef struct {
 	int first, count, offset;
@@ -33,8 +33,9 @@ typedef struct {
 	float charge[3 * Q1_CHAIN_MAX];
 	int sound, alternateSound, gibHead;
 	int missileSound, impactSound, missileModel, firstSpike;
+	int thunderSound, chargePause;
 	int rushCooldown, volleyCooldown;
-	int grenadeCooldown, grenadeJitter, grenadeFuse, sawPause;
+	int missileCooldown, missileJitter, grenadeFuse, sawPause;
 	float sawYaw;
 	float maxRise, nearChance, midChance, yawStep, minOffset;
 	qboolean authored;
@@ -58,7 +59,8 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 	char value[32], chain[MAX_QPATH], key[2*MAX_QPATH + 32];
 	memset( combat, 0, sizeof(*combat) );
 	Com_sprintf( key, sizeof(key), "char:%s:gib_head", name );
-	if ( trap_GetValue( chain, sizeof(chain), key ) && chain[0] ) combat->gibHead = G_ModelIndex( chain );
+	if ( trap_GetValue( chain, sizeof(chain), key ) && chain[0] && trap_FS_FOpenFile( chain, NULL, FS_READ ) > 0 )
+		combat->gibHead = G_ModelIndex( chain );
 	if ( !Q1_WalkField( name, "attacks.count", value ) ) return;
 	int count = atoi( value ), used = 0;
 	for ( int i = 1; i <= count; ++i ) {
@@ -75,6 +77,10 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		           !strcmp( value, "volley" ) ? Q1_VOLLEY :
 		           !strcmp( value, "saw" ) ? Q1_SAW :
 		           !strcmp( value, "chop" ) ? Q1_CHOP :
+		           !strcmp( value, "pound" ) ? Q1_POUND :
+		           !strcmp( value, "claw_r" ) ? Q1_CLAW_R :
+		           !strcmp( value, "claw_l" ) ? Q1_CLAW_L :
+		           !strcmp( value, "lightning" ) ? Q1_LIGHTNING :
 		           !strcmp( value, "grenade" ) ? Q1_GRENADE : Q1_NO_ATTACK;
 		if ( !kind ) continue;
 		Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.chain", name, i );
@@ -108,18 +114,25 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		}
 		if ( kind == Q1_SAW ) combat->sawYaw = Q1_AttackNumber( name, i, "yaw_step" );
 		if ( kind == Q1_CHOP ) combat->sawPause = Q1_AttackNumber( name, i, "pause_ms" );
-		if ( kind == Q1_GRENADE ) {
-			combat->grenadeFuse = Q1_AttackNumber( name, i, "fuse_ms" );
-			combat->grenadeCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
-			combat->grenadeJitter = Q1_AttackNumber( name, i, "jitter_ms" );
+		if ( kind == Q1_GRENADE ) combat->grenadeFuse = Q1_AttackNumber( name, i, "fuse_ms" );
+		if ( kind == Q1_GRENADE || kind == Q1_LIGHTNING ) {
+			combat->missileCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
+			combat->missileJitter = Q1_AttackNumber( name, i, "jitter_ms" );
 		}
-		if ( kind == Q1_VOLLEY ) {
+		if ( kind == Q1_VOLLEY || kind == Q1_LIGHTNING ) {
 			char path[MAX_QPATH];
 			Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.projectile", name, i );
 			if ( !trap_GetValue( path, sizeof(path), key ) || !path[0] ) continue;
-			combat->missileModel = G_ModelIndex( path );
+			if ( kind == Q1_VOLLEY || trap_FS_FOpenFile( path, NULL, FS_READ ) > 0 )
+				combat->missileModel = G_ModelIndex( path );
 		}
-		if ( kind == Q1_VOLLEY || kind == Q1_GRENADE ) {
+		if ( kind == Q1_LIGHTNING ) {
+			char path[MAX_QPATH];
+			combat->chargePause = Q1_AttackNumber( name, i, "pause_ms" );
+			Com_sprintf( key, sizeof(key), "char:%s:sounds.thunder", name );
+			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->thunderSound = G_SoundIndex( path );
+		}
+		if ( kind == Q1_VOLLEY || kind == Q1_GRENADE || kind == Q1_LIGHTNING ) {
 			char path[MAX_QPATH];
 			Com_sprintf( key, sizeof(key), "char:%s:sounds.missile", name );
 			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->missileSound = G_SoundIndex( path );
@@ -151,6 +164,11 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			else if ( !strcmp( value, "saw" ) ) combat->event[used + j] = Q1_SAW_HIT;
 			else if ( !strcmp( value, "saw_pause" ) ) combat->event[used + j] = Q1_SAW_PAUSE;
 			else if ( !strcmp( value, "hold" ) ) combat->event[used + j] = Q1_HOLD;
+			else if ( !strcmp( value, "windup" ) ) combat->event[used + j] = Q1_WINDUP;
+			else if ( !strcmp( value, "charge" ) ) combat->event[used + j] = Q1_CHARGE;
+			else if ( !strcmp( value, "glow" ) ) combat->event[used + j] = Q1_GLOW;
+			else if ( !strcmp( value, "discharge" ) ) combat->event[used + j] = Q1_DISCHARGE;
+			else if ( !strcmp( value, "bolt" ) ) combat->event[used + j] = Q1_BOLT;
 			else if ( !strcmp( value, "grenade" ) ) combat->event[used + j] = Q1_THROW;
 			else if ( !strcmp( value, "strike" ) ) combat->event[used + j] = Q1_STRIKE;
 			else if ( !strcmp( value, "spike" ) ) {
@@ -215,7 +233,8 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	if ( bs->observation.stamp && wired_observation_source( &bs->observation ) != WI_OBS_SIGHT )
 		return Q1_NO_ATTACK;
 	qboolean cooling = level.time < bs->bbInt[BB_Q1_ATTACK_READY];
-	if ( cooling && !combat->attacks[Q1_SLICE].count && !combat->attacks[Q1_SAW].count ) return Q1_NO_ATTACK;
+	if ( cooling && !combat->attacks[Q1_SLICE].count && !combat->attacks[Q1_SAW].count &&
+	     !combat->attacks[Q1_POUND].count ) return Q1_NO_ATTACK;
 	vec3_t offset;
 	VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, offset );
 	offset[2] += enemy->client->ps.viewheight - 25;
@@ -226,6 +245,8 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	// computes a near/mid chance but never rolls it for a clear throw.
 	if ( melee && combat->attacks[Q1_SAW].count && CanDamage( enemy, ent->r.currentOrigin ) )
 		return Q1_SAW;
+	if ( melee && combat->attacks[Q1_POUND].count && CanDamage( enemy, ent->r.currentOrigin ) )
+		return Q1_POUND;
 	if ( d >= 1000 * scale || !Q1_ClearShot( ent, enemy ) ) return Q1_NO_ATTACK;
 	if ( combat->attacks[Q1_GRENADE].count && !cooling && !melee ) return Q1_GRENADE;
 	qboolean nearTarget = d < 500 * scale;
@@ -235,6 +256,8 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 		return Q1_SLICE + (cycle ? (unsigned)cycle->count % 3 : 0);
 	}
 	if ( cooling ) return Q1_NO_ATTACK;
+	if ( combat->attacks[Q1_LIGHTNING].count )
+		return d <= combat->attacks[Q1_LIGHTNING].range ? Q1_LIGHTNING : Q1_NO_ATTACK;
 	if ( combat->attacks[Q1_VOLLEY].count ) {
 		*chance = nearTarget ? combat->nearChance : combat->midChance;
 		return Q1_VOLLEY;
@@ -269,9 +292,9 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 
 static int Q1_CommitAttack( behaviorState_t *bs, int kind, float chance ) {
 	if ( kind == Q1_SAW ) return Q1_Roll() > 0.5f ? Q1_CHOP : Q1_SAW;
-	if ( kind == Q1_GRENADE ) {
+	if ( kind == Q1_GRENADE || kind == Q1_LIGHTNING ) {
 		const q1Combat_t *c = &q1Combat[bs - behaviorPool];
-		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + c->grenadeCooldown + (int)(c->grenadeJitter * Q1_Roll());
+		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + c->missileCooldown + (int)(c->missileJitter * Q1_Roll());
 	}
 	if ( kind == Q1_SHOTGUN || kind == Q1_NATIVE_MISSILE || kind == Q1_VOLLEY ) {
 		if ( bs->reaction.mode != WI_RAGE && chance < 1 && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
@@ -389,7 +412,12 @@ static void Q1_RestoreAttack( gentity_t *ent ) {
 	wired_action_t *action = &bs->action;
 	if ( !action->kind ) return;
 	int version = action->kind & ~WIRED_ACTION_ID_MASK;
-	action->kind &= WIRED_ACTION_ID_MASK;
+	if ( action->kind & WIRED_ACTION_EXTENDED ) {
+		action->kind &= ~WIRED_ACTION_EXTENDED;
+		version = action->kind > WIRED_ACTION_ID_MASK ? WIRED_ACTION_VERSION : -1;
+	} else {
+		action->kind &= WIRED_ACTION_ID_MASK;
+	}
 	if ( version == WIRED_ACTION_VERSION && action->kind == WIRED_ACTION_MOVE ) return;
 	if ( !version ) {
 		// Before target binding, byte two held the Nightmare refire latch.
@@ -415,7 +443,7 @@ static void Q1_RestoreAttack( gentity_t *ent ) {
 	     launched != airborne || (launched && action->kind != Q1_LEAP) ||
 	     (!launched && (action->cursor & Q1_LEAP_SPENT)) ) {
 		*action = (wired_action_t){0};
-		ent->s.time2 = ent->s.constantLight = 0;
+		ent->s.time2 = ent->s.constantLight = ent->s.otherEntityNum2 = 0;
 	}
 }
 
@@ -440,6 +468,7 @@ static void Q1_BeginAttack( void *actor ) {
 
 static void Q1_EndAttack( void *actor, wired_action_result_t result ) {
 	gentity_t *ent = actor;
+	ent->s.otherEntityNum2 = 0;
 	ent->s.constantLight = 0;
 	ent->s.time2 = 0;
 	if ( result != ACTION_CANCELLED ) return;
@@ -471,6 +500,40 @@ static void Q1_FireSpike( gentity_t *ent, gentity_t *enemy, int frame ) {
 	ent->behaviorState->bbInt[BB_LAST_ATTACK] = level.time;
 }
 
+// CastLightning aims anew for every pulse. The world clips the visible beam,
+// while three parallel traces can hit distinct actors across its width.
+static void Q1_CastLightning( gentity_t *ent, gentity_t *enemy, const q1AttackDef_t *a ) {
+	vec3_t start, dir, end, side, from, to;
+	trace_t tr;
+	VectorCopy( ent->r.currentOrigin, start );
+	start[2] += a->up;
+	VectorSubtract( enemy->r.currentOrigin, start, dir );
+	dir[2] += 16;
+	VectorNormalize( dir );
+	VectorMA( ent->r.currentOrigin, a->range, dir, end );
+	trap_Trace( &tr, start, NULL, NULL, end, ent->s.number, MASK_SOLID );
+	VectorCopy( tr.endpos, end );
+	gentity_t *beam = G_TempEntity( end, EV_LIGHTNINGBOLT );
+	VectorCopy( start, beam->s.origin2 );
+	beam->s.otherEntityNum = ent->s.number;
+	ent->behaviorState->bbInt[BB_LAST_ATTACK] = level.time;
+	VectorSet( side, -dir[1], dir[0], 0 );
+	VectorNormalize( side );
+	int hits[3];
+	for ( int i = 0; i < 3; ++i ) {
+		float offset = i == 0 ? 0 : i == 1 ? a->side : -a->side;
+		VectorMA( start, offset, side, from );
+		VectorMA( end, offset, side, to );
+		trap_Trace( &tr, from, NULL, NULL, to, ent->s.number, MASK_SHOT );
+		hits[i] = tr.entityNum;
+		if ( tr.startsolid || tr.entityNum >= ENTITYNUM_WORLD ||
+		     (i && hits[i] == hits[0]) || (i == 2 && hits[i] == hits[1]) ) continue;
+		gentity_t *victim = &g_entities[tr.entityNum];
+		if ( victim->takedamage && (!ent->squad || victim->squad != ent->squad) )
+			G_Damage( victim, ent, ent, NULL, tr.endpos, a->damage, 0, MOD_LIGHTNING );
+	}
+}
+
 static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	gentity_t *ent = actor;
 	gentity_t *enemy = Behavior_EnemyEnt( ent->behaviorState );
@@ -488,6 +551,7 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	ent->s.time2 = (ent->s.time2 ? ent->s.frame : a->first) + 1;
 	ent->s.frame = a->first + frame;
 	ent->s.time = level.time;
+	ent->s.otherEntityNum2 = 0;
 	ent->s.constantLight = 0;
 	if ( Behavior_CanSeeEnemy( ent, enemy ) ) {
 		wired_record_sight( ent, enemy );
@@ -496,7 +560,9 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	int event = combat->event[step];
 	qboolean sawing = event == Q1_SAW_HIT || event == Q1_SAW_PAUSE;
 	qboolean canSaw = sawing && CanDamage( enemy, ent->r.currentOrigin );
-	float distance = combat->charge[step] + (canSaw ? a->forward : 0);
+	qboolean claw = action->kind == Q1_CLAW_R || action->kind == Q1_CLAW_L;
+	qboolean lunge = canSaw || (claw && event == Q1_STRIKE);
+	float distance = combat->charge[step] + (lunge ? a->forward : 0);
 	if ( distance > 0 ) {
 		vec3_t dir, right;
 		float yaw = ent->r.currentAngles[YAW];
@@ -512,13 +578,41 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		ent->s.pos.trDuration = Q1_AI_TICK_MS;
 		ent->navLegEnd = level.time + Q1_AI_TICK_MS;
 		if ( Q1_WalkStep( ent, dir, distance ) ||
-		     (canSaw && combat->charge[step] > 0 && Q1_WalkStep( ent, dir, combat->charge[step] )) ) {
+		     (lunge && combat->charge[step] > 0 && Q1_WalkStep( ent, dir, combat->charge[step] )) ) {
 			if ( combat->face[step] == Q1_CHARGE_SIDE )
 				ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
 			trap_LinkEntity( ent );
 		}
 	}
 	switch ( event ) {
+	case Q1_WINDUP:
+		if ( combat->missileSound ) G_Sound( ent, CHAN_WEAPON, combat->missileSound );
+		break;
+	case Q1_CHARGE:
+		ent->s.torsoAnim = 0;
+		ent->s.time += combat->chargePause;
+		bs->nextThink += combat->chargePause;
+		// fall through
+	case Q1_GLOW:
+		// Creature attachment follows the body transform without a child
+		// entity that could outlive an interrupt or a campaign reload.
+		ent->s.otherEntityNum2 = combat->missileModel;
+		if ( event == Q1_GLOW ) ++ent->s.torsoAnim;
+		ent->s.constantLight = 160 | (200 << 8) | (255 << 16) | (48 << 24);
+		break;
+	case Q1_DISCHARGE:
+	case Q1_BOLT:
+		if ( ent->squad && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
+		if ( event == Q1_DISCHARGE ) {
+			// Advance to the next authored pulse, skipping unused MDL poses.
+			while ( action->cursor < a->count && !combat->event[a->offset + action->cursor] )
+				++action->cursor;
+			if ( action->cursor > frame + 1 ) ent->s.time += Q1_AI_TICK_MS;
+			if ( combat->thunderSound ) G_Sound( ent, CHAN_WEAPON, combat->thunderSound );
+		}
+		ent->s.constantLight = 200 | (220 << 8) | (255 << 16) | (64 << 24);
+		Q1_CastLightning( ent, enemy, a );
+		break;
 	case Q1_HOLD:
 		// Keep the same pose until interpolation resumes on the next tick.
 		ent->s.time += Q1_AI_TICK_MS;
@@ -564,10 +658,10 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		break;
 	case Q1_SWING_SOUND:
 	case Q1_RANDOM_SWING: {
-		int sound = combat->sound;
+		int sound = action->kind == Q1_CLAW_L ? combat->alternateSound : combat->sound;
 		if ( combat->event[step] == Q1_RANDOM_SWING && combat->alternateSound && Q1_Roll() > 0.5f )
 			sound = combat->alternateSound;
-		if ( sound ) G_Sound( ent, CHAN_WEAPON, sound );
+		if ( sound ) G_Sound( ent, (claw || action->kind == Q1_POUND) ? CHAN_VOICE : CHAN_WEAPON, sound );
 		break;
 	}
 	case Q1_SAW_HIT:
@@ -583,16 +677,18 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	case Q1_BITE_HIT:
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
 		if ( combat->event[step] == Q1_BITE_HIT && combat->sound ) G_Sound( ent, CHAN_VOICE, combat->sound );
-		// Quake measures reach after the chainsaw lunge. Our hull sweep
+		// Quake measures reach after the chainsaw or claw lunge. Our hull sweep
 		// commits its endpoint now and interpolates there over the tick.
 		vec3_t contact;
 		VectorCopy( ent->r.currentOrigin, contact );
-		if ( canSaw && ent->s.pos.trType == TR_LINEAR_STOP )
+		if ( lunge && ent->s.pos.trType == TR_LINEAR_STOP )
 			BG_EvaluateTrajectory( &ent->s.pos, ent->navLegEnd, contact );
 		if ( Distance( contact, enemy->r.currentOrigin ) <= a->range &&
 		     (canSaw || CanDamage( enemy, contact )) ) {
 			float damage = 0;
 			for ( int i = 0; i < a->rolls; ++i ) damage += a->damage * Q1_Roll();
+			if ( (claw || action->kind == Q1_POUND) && combat->impactSound )
+				G_Sound( ent, CHAN_VOICE, combat->impactSound );
 			G_Damage( enemy, ent, ent, NULL, NULL, MAX(1, (int)damage), 0, MOD_GAUNTLET );
 		}
 		break;
@@ -602,6 +698,10 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		Q1_Launch( ent, a );
 		if ( ent->s.pos.trType != TR_GRAVITY ) return ACTION_CANCELLED;
 		break;
+	}
+	if ( claw && action->cursor == a->count && Q1_Roll() < 0.5f ) {
+		action->kind = action->kind == Q1_CLAW_R ? Q1_CLAW_L : Q1_CLAW_R;
+		action->cursor = 0;
 	}
 	return ACTION_RUNNING;
 }
@@ -627,6 +727,10 @@ static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy, int kind ) {
 	qboolean moving = action->kind == WIRED_ACTION_MOVE;
 	if ( action->kind && !moving ) kind = action->kind;
 	if ( kind <= 0 ) return qfalse;
+	if ( kind == Q1_POUND && (!action->kind || moving) && ent->health != Q1_Walker( ent )->maxHealth ) {
+		float roll = Q1_Roll();
+		kind = roll > 0.6f ? Q1_POUND : roll > 0.3f ? Q1_CLAW_R : Q1_CLAW_L;
+	}
 	if ( moving ) Behavior_StopNav( ent );
 	return wired_action_run( action, &q1AttackOps, ent, kind,
 	                         ent->behaviorState->enemy + Q1_TARGET_BASE ) == ACTION_RUNNING;

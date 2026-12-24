@@ -14,9 +14,10 @@ typedef struct {
 
 // Wire format in the existing four-byte behavior slot. Version zero is
 // the original untagged Q1 chain. Keep zeroed idle slots byte-identical.
-enum { WIRED_ACTION_VERSION = 0x10, WIRED_ACTION_ID_MASK = 0x0f };
+enum { WIRED_ACTION_VERSION = 0x10, WIRED_ACTION_ID_MASK = 0x0f, WIRED_ACTION_EXTENDED = 0x80 };
 
-// IDs 1..3 and 6..15 are serialized Q1 attacks. Movement is shared by client
+// IDs above 15 use the high bit as a tag and seven bits for the ID.
+// IDs 1..3 and 6 onwards are serialized Q1 attacks. Movement is shared by client
 // brains and non-client followers. Order types are provider-local tags.
 enum { WIRED_ACTION_MOVE = 4, WIRED_ACTION_COMMAND = 5 };
 

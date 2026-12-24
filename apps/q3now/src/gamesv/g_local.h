@@ -1583,6 +1583,7 @@ qboolean Behavior_BindCharacter( gentity_t *ent, const char *name );
 void Q1_SettleMonsters( void );
 void wired_shot_begin( gentity_t *shooter );
 void wired_shot_end( void );
+int Behavior_Q1ExplosionDamage( gentity_t *ent, int damage );
 void Behavior_Q1Pain( gentity_t *ent, int damage );
 void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t dir );
 

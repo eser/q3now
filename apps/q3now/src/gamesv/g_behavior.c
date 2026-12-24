@@ -87,6 +87,12 @@ static int monsterCharacters[MAX_GENTITIES];
 static int q1SightEntity = ENTITYNUM_NONE;
 static int q1SightTime;
 
+int Behavior_Q1ExplosionDamage( gentity_t *ent, int damage ) {
+	if ( !ent->behaviorState || !monsterCharacters[ent->s.number] ) return damage;
+	int percent = Q1_Walker( ent )->explosionPercent;
+	return percent > 0 && percent < 100 ? damage * percent / 100 : damage;
+}
+
 static void Behavior_UnbindCharacter( int number )
 {
 	if ( q1SightEntity == number ) q1SightEntity = ENTITYNUM_NONE;
@@ -224,7 +230,8 @@ int Behavior_SaveSlot( gentity_t *ent, void *out, size_t slotBytes )
 	behaviorState_t saved = *ent->behaviorState;
 	if ( !wired_confidence( &saved.observation, saved.enemy, level.time ) )
 		saved.observation = (wired_observation_t){0};
-	if ( saved.action.kind ) saved.action.kind |= WIRED_ACTION_VERSION;
+	if ( saved.action.kind )
+		saved.action.kind |= saved.action.kind > WIRED_ACTION_ID_MASK ? WIRED_ACTION_EXTENDED : WIRED_ACTION_VERSION;
 	memcpy( out, &saved, sizeof(saved) );
 	return 1;
 }

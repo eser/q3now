@@ -22,7 +22,7 @@ typedef struct {
 	qboolean soldier;
 	qboolean pathfind;
 	float directRange;
-	int maxHealth, painChance, painCooldown, gibBelow, painDamage, painReset;
+	int maxHealth, painChance, painCooldown, gibBelow, painDamage, painReset, explosionPercent;
 } q1Walk_t;
 
 static q1Walk_t q1Walkers[MAX_MONSTERS];
@@ -100,6 +100,7 @@ static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
 	}
 	w->painChance = Q1_WalkField( name, "pain_chance", value ) ? atoi( value ) : -1;
 	w->painCooldown = Q1_WalkField( name, "pain_cooldown_ms", value ) ? atoi( value ) : 0;
+	w->explosionPercent = Q1_WalkField( name, "explosion_percent", value ) ? atoi( value ) : 100;
 	w->painDamage = Q1_WalkField( name, "pain_damage", value ) ? atoi( value ) : 0;
 	w->painReset = Q1_WalkField( name, "pain_reset_ms", value ) ? atoi( value ) : 0;
 	w->gibBelow = Q1_WalkField( name, "gib_below", value ) ? atoi( value ) : -35;
