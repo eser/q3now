@@ -224,15 +224,18 @@ static void wired_sigil_touch( gentity_t *self, gentity_t *other, trace_t *trace
 	if ( !other->client || other->health <= 0 || other->client->sess.sessionTeam == TEAM_SPECTATOR ) return;
 	self->touch = NULL;
 	self->r.contents = 0;
+	int flags = g_q1ServerFlags.integer | (self->spawnflags & WIRED_Q1_SIGILS);
+	trap_Cvar_Set( "g_q1ServerFlags", va( "%d", flags ) );
+	trap_Cvar_Update( &g_q1ServerFlags );
 	G_Sound( other, CHAN_ITEM, self->noise_index );
 	trap_SendServerCommand( other->s.number, "cp \"You got the rune!\"" );
 	G_UseTargets( self, other );
 	if ( self->inuse ) G_FreeEntity( self );
 }
 
-// Episode one's pickup wakes Chthon. Persistent hub gates are separate.
+// Keep the pickup on revisits. Its targets may wake Chthon or unlock the exit.
 void SP_q1_item_sigil( gentity_t *ent ) {
-	if ( !(g_gameflags.integer & GF_CAMPAIGN) || !(ent->spawnflags & 1) ) {
+	if ( !(g_gameflags.integer & GF_CAMPAIGN) || !(ent->spawnflags & WIRED_Q1_SIGILS) ) {
 		G_FreeEntity( ent );
 		return;
 	}
@@ -243,7 +246,11 @@ void SP_q1_item_sigil( gentity_t *ent ) {
 	ent->r.contents = CONTENTS_TRIGGER;
 	ent->touch = wired_sigil_touch;
 	ent->noise_index = G_SoundIndex( "sound/misc/runekey.opus" );
-	if ( trap_FS_FOpenFile( "progs/end1.mdl", NULL, FS_READ ) > 0 )
-		ent->s.modelindex = G_ModelIndex( "progs/end1.mdl" );
+	for ( int i = 3; i >= 0; --i ) {
+		if ( !(ent->spawnflags & (1 << i)) ) continue;
+		char *model = va( "progs/end%d.mdl", i + 1 );
+		if ( G_FileExists( model ) ) ent->s.modelindex = G_ModelIndex( model );
+		break;
+	}
 	trap_LinkEntity( ent );
 }

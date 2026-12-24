@@ -1194,24 +1194,25 @@ void SP_q1_func_rotating( gentity_t *ent ) {
 	}
 }
 
-/*QUAKED q1_func_episodegate (0 .5 .8) ?
-DEFERRED — depends on g_q1ServerFlags + sigil collection system (not yet implemented).
-Q1 vanilla: gate is solid only after the matching episode sigil is collected
-(spawnflag bit: E1=1, E2=2, E3=4, E4=8). Used in start.bsp hub progression.
-See docs/deferred_q1_workstreams.md.
-*/
+// Quake misc.qc builds stationary walls when entering the hub.
+void SP_q1_func_wall( gentity_t *ent );
+
 void SP_q1_func_episodegate( gentity_t *ent ) {
-	G_FreeEntity( ent );
+	if ( (g_gameflags.integer & GF_CAMPAIGN) &&
+	     (g_q1ServerFlags.integer & ent->spawnflags & WIRED_Q1_SIGILS) ) {
+		SP_q1_func_wall( ent );
+	} else {
+		G_FreeEntity( ent );
+	}
 }
 
-/*QUAKED q1_func_bossgate (0 .5 .8) ?
-DEFERRED — depends on g_q1ServerFlags + sigil collection system (not yet implemented).
-Q1 vanilla: gate is solid until all 4 episode sigils are collected
-((serverflags & 15) == 15), then opens for the Shub-Niggurath fight.
-See docs/deferred_q1_workstreams.md.
-*/
 void SP_q1_func_bossgate( gentity_t *ent ) {
-	G_FreeEntity( ent );
+	if ( (g_gameflags.integer & GF_CAMPAIGN) &&
+	     (g_q1ServerFlags.integer & WIRED_Q1_SIGILS) != WIRED_Q1_SIGILS ) {
+		SP_q1_func_wall( ent );
+	} else {
+		G_FreeEntity( ent );
+	}
 }
 
 // ── savegame callback registry — TIER 2 file-local sub-list ──────────────────

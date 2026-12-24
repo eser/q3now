@@ -574,9 +574,8 @@ void wired_q1_touch_jumps( gentity_t *ent ) {
 ===================
 q1_trigger_onlyregistered_touch / SP_q1_trigger_onlyregistered
 
-Fires targets only if the "registered" cvar is non-zero.
-In q3now (non-registered), shows the centerprint message and plays a
-talk sound instead, mirroring Q1 vanilla behaviour for unregistered copies.
+Detect the retail episode set in the mounted profile. Shareware only
+has the hub and episode one. Preserve the registered override for mods.
 
 Q1 ref: rerelease triggers.qc:546–580; FTEQW triggers.qc:491–523.
 ===================
@@ -587,7 +586,9 @@ static void q1_trigger_onlyregistered_touch( gentity_t *self, gentity_t *other, 
 	if ( self->pain_debounce_time > level.time ) return;
 	self->pain_debounce_time = level.time + 2000;
 
-	if ( trap_Cvar_VariableIntegerValue( "registered" ) ) {
+	if ( trap_Cvar_VariableIntegerValue( "registered" ) ||
+	     (G_FileExists( "maps/e2m1.bsp" ) && G_FileExists( "maps/e3m1.bsp" ) &&
+	      G_FileExists( "maps/e4m1.bsp" ) && G_FileExists( "maps/end.bsp" )) ) {
 		/* Registered: clear message, fire targets, remove self */
 		self->message = NULL;
 		G_UseTargets( self, other );

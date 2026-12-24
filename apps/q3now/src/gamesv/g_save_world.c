@@ -100,6 +100,18 @@ static int SG_ExpectTag( sgStream_t *s, uint32_t want ) {
 // spatial indices, but needs the original bounds, contents and mover origin.
 // Skip the unused entityState prefix of entityShared_t.
 #define WIRED_CAMPAIGN_TAG 0x43504731u // CPG1
+#define WIRED_CAMPAIGN_RUNES 0x43504732u // CPG2
+
+// Validate without mutating the running campaign. Older snapshots predate runes.
+static int wired_campaign_header( sgStream_t *stream, int *runes ) {
+	uint32_t tag;
+	SG_StreamReadRaw( stream, &tag, sizeof(tag) );
+	if ( stream->overflow || (tag != WIRED_CAMPAIGN_TAG && tag != WIRED_CAMPAIGN_RUNES) ) return 0;
+	if ( SG_StreamReadI32( stream ) != trap_Cvar_VariableIntegerValue( "sv_mapChecksum" ) ) return 0;
+	*runes = tag == WIRED_CAMPAIGN_RUNES ? SG_StreamReadI32( stream ) : 0;
+	return !stream->overflow && (unsigned)*runes <= WIRED_Q1_SIGILS;
+}
+
 #define WIRED_LINK_OFFSET offsetof( entityShared_t, linked )
 #define WIRED_LINK_BYTES ( sizeof( entityShared_t ) - WIRED_LINK_OFFSET )
 
@@ -141,8 +153,9 @@ static size_t SG_WriteWorld( byte *payload, size_t cap, qboolean campaign ) {
 
 	// ── entities: each inuse gentity as { index, fields }; list ends at -1 ──
 	if ( campaign ) {
-		SG_PutTag( &s, WIRED_CAMPAIGN_TAG );
+		SG_PutTag( &s, WIRED_CAMPAIGN_RUNES );
 		SG_StreamWriteI32( &s, trap_Cvar_VariableIntegerValue( "sv_mapChecksum" ) );
+		SG_StreamWriteI32( &s, g_q1ServerFlags.integer & WIRED_Q1_SIGILS );
 	}
 	SG_PutTag( &s, SG_SEC_LINKED_ENTITIES );
 	for ( i = 0; i < level.num_entities; i++ ) {
@@ -225,8 +238,8 @@ static int SG_ReadWorld( const byte *payload, size_t len, qboolean campaign ) {
 		return 0;
 	}
 	SG_StreamInitRead( &s, payload, len );
-	if ( campaign && ( !SG_ExpectTag( &s, WIRED_CAMPAIGN_TAG ) ||
-		SG_StreamReadI32( &s ) != trap_Cvar_VariableIntegerValue( "sv_mapChecksum" ) ) ) return 0;
+	int runes = 0;
+	if ( campaign && !wired_campaign_header( &s, &runes ) ) return 0;
 	SG_FillBases( &bases );
 
 	// ── entities ──
@@ -384,8 +397,8 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 		return 0;
 	}
 	SG_StreamInitRead( &s, payload, len );
-	if ( campaign && ( !SG_ExpectTag( &s, WIRED_CAMPAIGN_TAG ) ||
-		SG_StreamReadI32( &s ) != trap_Cvar_VariableIntegerValue( "sv_mapChecksum" ) ) ) return 0;
+	int runes = 0;
+	if ( campaign && !wired_campaign_header( &s, &runes ) ) return 0;
 	SG_FillBases( &bases );
 
 	for ( i = 0; i < level.num_entities; ++i ) {
@@ -523,7 +536,10 @@ static int SG_LoadWorld( const byte *payload, size_t len, qboolean campaign ) {
 		}
 	}
 #endif
-
+	if ( campaign ) {
+		trap_Cvar_Set( "g_q1ServerFlags", va( "%d", runes ) );
+		trap_Cvar_Update( &g_q1ServerFlags );
+	}
 	return 1;
 }
 

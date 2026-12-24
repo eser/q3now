@@ -31,6 +31,7 @@ qboolean	g_gametypeIsTeamGame;
 
 vmCvar_t	g_gametype;
 vmCvar_t	g_gameflags;
+vmCvar_t	g_q1ServerFlags;
 vmCvar_t	g_scorelimit;
 vmCvar_t	g_timelimit;
 vmCvar_t	g_overtime;
@@ -186,6 +187,7 @@ static cvarTable_t		gameCvarTable[] = {
 
 	// latched vars
 	{ &g_gametype, "g_gametype", "0", CVAR_SERVERINFO | CVAR_USERINFO | CVAR_LATCH, 0, qfalse  },
+	{ &g_q1ServerFlags, "g_q1ServerFlags", "0", CVAR_ARCHIVE, 0, qfalse },
 	{ &g_gameflags, "g_gameflags", "0", CVAR_SERVERINFO | CVAR_USERINFO | CVAR_LATCH, 0, qfalse },
 	// The one skill cvar (1-5).  Bot setup (ai_dmq3.c) registers it too, but only
 	// after the entity lump spawned: a fresh process then read 0 at spawn, so every

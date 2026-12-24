@@ -280,7 +280,8 @@ spawn_t	spawns[] = {
 
 	// Q1 entities (classnames prefixed at BSP parse time by BSP_Q1_PrefixClassnames)
 	{"q1_worldspawn",              SP_q1_worldspawn},
-	{"q1_info_player_start",       SP_info_player_start},
+	{"q1_info_player_start",       SP_info_player_deathmatch},
+	{"q1_info_player_start2",      SP_info_player_deathmatch},
 	{"q1_info_player_deathmatch",  SP_info_player_deathmatch},
 	{"q1_info_player_intermission",SP_info_player_intermission},
 	{"q1_func_plat",               SP_q1_func_plat},
@@ -882,6 +883,23 @@ void G_SpawnEntitiesFromString( void ) {
 	// parse ents
 	while( G_ParseSpawnVars() ) {
 		G_SpawnGEntityFromSpawnVars();
+	}
+
+	// Resolve the hub entrance after parsing both points, independent of BSP
+	// entity order. Keep the unused entrance out of the random spawn pool.
+	gentity_t *alternate = G_Find( NULL, FOFS(classname), "q1_info_player_start2" );
+	qboolean hub = alternate && (g_gameflags.integer & GF_CAMPAIGN);
+	qboolean returning = hub && (g_q1ServerFlags.integer & WIRED_Q1_SIGILS);
+	gentity_t *start = NULL;
+	while ( (start = G_Find( start, FOFS(classname), "q1_info_player_start" )) ) {
+		if ( !returning ) {
+			start->classname = "info_player_deathmatch";
+			if ( hub ) start->spawnflags |= 1; // initial spawn
+		}
+	}
+	if ( returning ) {
+		alternate->classname = "info_player_deathmatch";
+		alternate->spawnflags |= 1;
 	}
 
 	if ( g_missingSpawnCount > 0 ) {

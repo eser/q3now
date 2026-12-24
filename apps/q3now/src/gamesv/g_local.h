@@ -1190,6 +1190,8 @@ extern	qboolean	g_gametypeIsTeamGame;
 
 extern	vmCvar_t	g_gametype;
 extern	vmCvar_t	g_gameflags;
+extern	vmCvar_t	g_q1ServerFlags;
+#define WIRED_Q1_SIGILS 15
 extern	vmCvar_t	g_cheats;
 extern	vmCvar_t	g_maxclients;			// allow this many total, including spectators
 extern	vmCvar_t	g_maxGameClients;		// allow this many active
