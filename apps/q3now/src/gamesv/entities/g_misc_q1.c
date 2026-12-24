@@ -779,8 +779,9 @@ void SP_q1_monster( gentity_t *ent ) {
 
 	name = Q1MonsterCharacter( ent->classname + 11 );
 	if ( !name[0] ) return;
-	if ( !strcmp( name, "hknight" ) && trap_FS_FOpenFile( "characters/hknight/models/body.mdl", NULL, FS_READ ) <= 0 ) {
-		Com_Log( SEV_WARN, LOG_CH(ch_game), "Hell Knight needs local Quake data (assets import-q1)\n" );
+	if ( (!strcmp( name, "hknight" ) || !strcmp( name, "fish" )) &&
+	     trap_FS_FOpenFile( va( "characters/%s/models/body.mdl", name ), NULL, FS_READ ) <= 0 ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_game), "%s needs local Quake data (assets import-q1)\n", name );
 		G_FreeEntity( ent );
 		return;
 	}

@@ -87,6 +87,17 @@ for _, mutate in ipairs({
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
 end
+local fish = fields.fish
+assert(fish.movement == "swim" and fish["stats.health"] == "25")
+assert(fish["chains.run.stride"] == "2" and fish["chains.death.2.event"] == "nonsolid")
+for _, i in ipairs({3, 9, 15}) do
+    assert(fish["chains.bite." .. i .. ".event"] == "bite")
+end
+for _, stride in ipairs({0, 4, 19}) do
+    local bad = wired.load("characters/fish/main")
+    bad.chains.run.stride = stride
+    assert(not pcall(schema.resolve, base, arch, bad, "fish", wired.print))
+end
 local demon = fields.demon
 assert(demon["chains.attacka.5.event"] == "strike" and demon["chains.attacka.11.event"] == "strike")
 assert(demon["chains.leap.4.event"] == "launch" and demon["attacks.2.land_pose"] == "11")

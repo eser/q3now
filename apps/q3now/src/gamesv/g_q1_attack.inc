@@ -253,7 +253,7 @@ static qboolean Q1_ClearShot( gentity_t *ent, gentity_t *enemy ) {
 	vec3_t eye, target;
 	VectorCopy( ent->r.currentOrigin, eye );
 	VectorCopy( enemy->r.currentOrigin, target );
-	eye[2] += 25;
+	eye[2] += Q1_EyeHeight( ent );
 	target[2] += enemy->client->ps.viewheight;
 	return Q1_LineOfSight( ent, eye, target, enemy );
 }
@@ -288,7 +288,7 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	     !combat->attacks[Q1_POUND].count ) return Q1_NO_ATTACK;
 	vec3_t offset;
 	VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, offset );
-	offset[2] += enemy->client->ps.viewheight - 25;
+	offset[2] += enemy->client->ps.viewheight - Q1_EyeHeight( ent );
 	float d = VectorLength( offset );
 	float scale = ( ent->spawnflags & Q1_SPAWNFLAG_NEARSIGHTED ) ? 0.8f : 1;
 	qboolean melee = d < 120 * scale;
@@ -849,7 +849,7 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	case Q1_STRIKE:
 	case Q1_BITE_HIT:
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
-		if ( combat->event[step] == Q1_BITE_HIT && combat->sound ) G_Sound( ent, CHAN_VOICE, combat->sound );
+		if ( event == Q1_BITE_HIT && ent->navMovement != NAVMOVE_SWIM && combat->sound ) G_Sound( ent, CHAN_VOICE, combat->sound );
 		// Quake measures reach after the chainsaw or claw lunge. Our hull sweep
 		// commits its endpoint now and interpolates there over the tick.
 		vec3_t contact;
@@ -858,6 +858,8 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 			BG_EvaluateTrajectory( &ent->s.pos, ent->navLegEnd, contact );
 		if ( Distance( contact, enemy->r.currentOrigin ) <= a->range &&
 		     (canSaw || CanDamage( enemy, contact )) ) {
+			if ( event == Q1_BITE_HIT && ent->navMovement == NAVMOVE_SWIM && combat->sound )
+				G_Sound( ent, CHAN_VOICE, combat->sound );
 			float damage = slash ? a->damage + a->bonus * Q1_Roll() : 0;
 			if ( slash ) {
 				if ( combat->impactSound ) G_Sound( ent, CHAN_WEAPON, combat->impactSound );

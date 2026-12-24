@@ -7,7 +7,7 @@
 #define Q1_CHAIN_MAX 512 // characters/_archetypes/_base/schema.lua
 
 typedef struct {
-	int first, count, idleFrame, dragFrame, runFrame;
+	int first, count, stride, swimIdleFrame, idleFrame, dragFrame, runFrame;
 	int fallFrame, downFrame, proneFrame, riseFrame, flyIdleFrame;
 	float distance[Q1_CHAIN_MAX];
 } q1Gait_t;
@@ -81,10 +81,15 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 		}
 	}
 	gait->count = count;
+	gait->stride = 1;
 	if ( !strcmp( chain, "walk" ) || !strcmp( chain, "run" ) ) {
+		Com_sprintf( field, sizeof(field), "chains.%s.stride", chain );
+		if ( Q1_WalkField( name, field, value ) && atoi( value ) > 0 && atoi( value ) <= count )
+			gait->stride = atoi( value );
 		for ( int i = 1; i <= count; i++ ) {
 			Com_sprintf( field, sizeof(field), "chains.%s.%d.event", chain, i );
 			if ( !Q1_WalkField( name, field, value ) ) continue;
+			if ( !strcmp( value, "swim_idle" ) ) gait->swimIdleFrame = i;
 			if ( !strcmp( value, "fly_idle" ) ) gait->flyIdleFrame = i;
 			if ( !strcmp( value, "idle_run_chance" ) ) gait->runFrame = gait->idleFrame = i;
 			if ( !strcmp( value, "idle_chance" ) ) gait->idleFrame = i;
@@ -136,8 +141,8 @@ static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
 	}
 }
 
-static qboolean Q1_Flying( gentity_t *ent ) {
-	return ent->navMovement == NAVMOVE_FLY && (ent->flags & FL_Q1MONSTER) &&
+static qboolean Q1_FliesOrSwims( gentity_t *ent ) {
+	return (ent->navMovement == NAVMOVE_FLY || ent->navMovement == NAVMOVE_SWIM) && (ent->flags & FL_Q1MONSTER) &&
 	       ent->behaviorState && Q1_Walker( ent )->run.count;
 }
 
@@ -180,13 +185,52 @@ static qboolean Q1_Supported( gentity_t *ent, const vec3_t pos, int *traces ) {
 	return qtrue;
 }
 
+// Check the origin, like SV_movestep. The body may break the surface.
+static qboolean Q1_InWater( const vec3_t point ) {
+	return (trap_PointContents( point, ENTITYNUM_NONE ) & CONTENTS_WATER) != 0;
+}
+
 static qboolean Q1_ClearSweep( gentity_t *ent, const vec3_t from, const vec3_t to ) {
+	if ( ent->navMovement == NAVMOVE_SWIM ) {
+		vec3_t mid;
+		VectorAdd( from, to, mid );
+		VectorScale( mid, 0.5f, mid );
+		if ( !Q1_InWater( mid ) || !Q1_InWater( to ) ) return qfalse;
+	}
 	trace_t tr;
 	trap_Trace( &tr, from, ent->r.mins, ent->r.maxs, to, ent->s.number, MASK_PLAYERSOLID );
 	return !tr.startsolid && !tr.allsolid && tr.fraction == 1;
 }
 
+// Pursuit, bite charges and recoil all use the same submerged hull sweep.
+static qboolean Q1_FreeStep( gentity_t *ent, const vec3_t move, float lift ) {
+	vec3_t delta, end;
+	VectorCopy( move, delta );
+	for ( int retry = 0; retry <= (lift != 0); ++retry ) {
+		delta[2] = retry ? 0 : lift;
+		VectorAdd( ent->r.currentOrigin, delta, end );
+		if ( !Q1_ClearSweep( ent, ent->r.currentOrigin, end ) ) continue;
+		ent->s.groundEntityNum = ENTITYNUM_NONE;
+		ent->s.pos.trType = TR_LINEAR_STOP;
+		VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
+		VectorScale( delta, 1000.0f / Q1_AI_TICK_MS, ent->s.pos.trDelta );
+		trap_LinkEntity( ent );
+		return qtrue;
+	}
+	return qfalse;
+}
+
+static float Q1_AdjustHeight( float dz ) {
+	return dz < -40 ? -8 : dz > -30 ? 8 : 0;
+}
+
 static qboolean Q1_WalkStep( gentity_t *ent, const vec3_t dir, float distance ) {
+	if ( ent->navMovement == NAVMOVE_SWIM ) {
+		vec3_t delta;
+		const wired_observation_t *obs = &ent->behaviorState->observation;
+		VectorScale( dir, distance, delta );
+		return Q1_FreeStep( ent, delta, obs->stamp ? Q1_AdjustHeight( obs->origin[2] - ent->r.currentOrigin[2] ) : 0 );
+	}
 	vec3_t from, across, down;
 	trace_t floor;
 	VectorCopy( ent->r.currentOrigin, from );
@@ -251,7 +295,7 @@ static void Q1_PlayStep( gentity_t *ent ) {
 			return;
 		}
 	}
-	if ( Q1_Flying( ent ) ) {
+	if ( Q1_FliesOrSwims( ent ) ) {
 		G_SetOrigin( ent, ent->r.currentOrigin );
 		trap_LinkEntity( ent );
 		return;
@@ -273,37 +317,27 @@ static void Q1_PlayStep( gentity_t *ent ) {
 
 // Quake SV_movestep tries a vertical adjustment first, then the same
 // horizontal move at the current height. ai_run_slide reverses on a wall.
-static void Q1_FlyStep( gentity_t *ent, const vec3_t goal, const vec3_t dir,
-                         float remaining, float distance ) {
+static void Q1_FlyOrSwimStep( gentity_t *ent, const vec3_t goal, const vec3_t dir,
+                               float remaining, float distance ) {
 	qboolean slide = ent->behaviorState->state == BSTATE_BATTLE;
 	float dz = goal[2] - ent->r.currentOrigin[2];
 	float lift = ent->behaviorState->state == BSTATE_RELAXED ? Com_Clamp( -8, 8, dz ) :
-	             dz < -40 ? -8 : dz > -30 ? 8 : 0;
+	             Q1_AdjustHeight( dz );
 	if ( remaining > 0 ) {
 		float yaw = ent->r.currentAngles[YAW];
 		yaw += Com_Clamp( -10, 10, AngleSubtract( vectoyaw( dir ), yaw ) );
 		ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
 	}
 	if ( !slide ) distance = MIN( remaining, distance );
-	if ( ent->count != 1 ) ent->count = -1;
+	if ( slide && ent->count != 1 ) ent->count = -1;
 	for ( int pass = 0; pass < (slide ? 2 : 3); ++pass ) {
-		vec3_t delta, end;
+		vec3_t delta;
 		if ( slide || pass ) {
 			float sign = slide ? ent->count : pass == 1 ? 1 : -1;
 			VectorSet( delta, -sign * dir[1], sign * dir[0], 0 );
 		} else VectorCopy( dir, delta );
 		VectorScale( delta, distance, delta );
-		for ( int retry = 0; retry <= (lift != 0); ++retry ) {
-			delta[2] = retry ? 0 : lift;
-			VectorAdd( ent->r.currentOrigin, delta, end );
-			if ( !Q1_ClearSweep( ent, ent->r.currentOrigin, end ) ) continue;
-			ent->s.groundEntityNum = ENTITYNUM_NONE;
-			ent->s.pos.trType = TR_LINEAR_STOP;
-			VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
-			VectorScale( delta, 1000.0f / Q1_AI_TICK_MS, ent->s.pos.trDelta );
-			trap_LinkEntity( ent );
-			return;
-		}
+		if ( Q1_FreeStep( ent, delta, lift ) ) return;
 		if ( slide ) ent->count = -ent->count;
 	}
 }
@@ -324,11 +358,12 @@ static void Q1_StartStep( gentity_t *ent ) {
 	ent->s.pos.trDuration = Q1_AI_TICK_MS;
 	ent->navLegEnd = ent->s.pos.trTime + Q1_AI_TICK_MS;
 	if ( gait->count ) {
-		int index = ent->s.time2 ? ent->s.frame - gait->first + 1 : 0;
+		int index = ent->s.time2 ? ent->s.frame - gait->first + gait->stride : 0;
 		if ( index < 0 || index >= gait->count ) index = 0;
-		ent->s.time2 = (index ? gait->first + index - 1 : gait->first + gait->count - 1) + 1;
+		ent->s.time2 = gait->first + (index ? index : gait->count) - gait->stride + 1;
 		ent->s.frame = gait->first + index;
 		distance = gait->distance[index];
+		if ( gait->swimIdleFrame == index + 1 && Q1_Roll() < 0.5f ) Q1_Voice( ent, "idle" );
 		if ( gait->flyIdleFrame == index + 1 && ent->fly_sound_debounce_time < level.time ) {
 			ent->fly_sound_debounce_time = level.time + 2000;
 			float roll = Q1_Roll();
@@ -339,8 +374,8 @@ static void Q1_StartStep( gentity_t *ent ) {
 		if ( gait->runFrame == index + 1 && Q1_Roll() < 0.2f ) Q1_Voice( ent, "run" );
 		if ( gait->idleFrame == index + 1 && Q1_Roll() < 0.2f ) Q1_Voice( ent, "idle" );
 	}
-	if ( Q1_Flying( ent ) ) {
-		Q1_FlyStep( ent, goal, dir, remaining, distance );
+	if ( Q1_FliesOrSwims( ent ) ) {
+		Q1_FlyOrSwimStep( ent, goal, dir, remaining, distance );
 		return;
 	}
 	if ( remaining <= 1 ) {

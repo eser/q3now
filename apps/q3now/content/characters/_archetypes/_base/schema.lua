@@ -48,7 +48,7 @@ local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 
     falling1 gasp1 drown1 fall1 taunt1 sight idle run drag pain death attack missile impact thunder miss fall fixed gib]])
 local personality = keys("courage aggression discipline loyalty curiosity stability variation")
 local stats = keys("health speed")
-local chainKeys = keys("first count ai distances overrides events poses next weight cooldown_ms")
+local chainKeys = keys("first count ai distances overrides events poses stride next weight cooldown_ms")
 local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance fuse_ms jitter_ms pause_ms back left reach left_ms right_ms melee_chance far_chance land_pose retry_ms")
 local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike",
     slice = "strike", smash = "strike", combo = "strike", rush = "strike", volley = "spike", saw = "saw", chop = "saw", grenade = "grenade",
@@ -181,6 +181,11 @@ local function validate(spec, name, warn)
         known(chain, chainKeys, prefix)
         check(integer(chain.first, 0, 65535), prefix .. "first")
         check(integer(chain.count, 1, 512), prefix .. "count")
+        if chain.stride ~= nil then
+            check((id == "walk" or id == "run") and integer(chain.stride, 1, chain.count)
+                and chain.count % chain.stride == 0, prefix .. "stride")
+            out[prefix .. "stride"] = tostring(chain.stride)
+        end
         if chain.weight or chain.cooldown_ms then
             check(id:match("^pain[b-e]?$") and integer(chain.weight, 1, 100)
                 and integer(chain.cooldown_ms, 1, 60000), prefix .. "pain weights")

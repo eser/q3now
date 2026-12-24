@@ -16,7 +16,7 @@ static void Q1_Patrol( gentity_t *ent, behaviorState_t *bs ) {
 	if ( !bs->patrolCorner )
 		bs->patrolCorner = Q1_PatrolCorner( ent->target );
 	if ( bs->patrolCorner > 0 && bs->patrolCorner < level.num_entities &&
-	     !(ent->flags & FL_Q1_FIXED) && (ent->navMovement == NAVMOVE_GROUND || Q1_Flying( ent )) ) {
+	     !(ent->flags & FL_Q1_FIXED) && (ent->navMovement == NAVMOVE_GROUND || Q1_FliesOrSwims( ent )) ) {
 		gentity_t *corner = &g_entities[bs->patrolCorner];
 		if ( !corner->inuse || !G_ClassnameIs( corner, "path_corner" ) ) {
 			bs->patrolCorner = -1;
@@ -107,10 +107,10 @@ void Behavior_Q1Pain( gentity_t *ent, int damage ) {
 	}
 	behaviorState_t *bs = ent->behaviorState;
 	if ( !bs || !(ent->flags & FL_Q1MONSTER) || (ent->flags & FL_Q1_FIXED) ||
-	     (ent->navMovement != NAVMOVE_GROUND && !Q1_Flying( ent )) || bs->scripted || bs->reaction.mode ||
+	     (ent->navMovement != NAVMOVE_GROUND && !Q1_FliesOrSwims( ent )) || bs->scripted || bs->reaction.mode ||
 	     ent->health <= 0 || ent->s.pos.trType == TR_GRAVITY ) return;
 	// An urgent retreat must preempt even a stagger already in progress.
-	if ( !Q1_Flying( ent ) && (bs->commitment.criticalHit || bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE) ) {
+	if ( !Q1_FliesOrSwims( ent ) && (bs->commitment.criticalHit || bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE) ) {
 		return;
 	}
 	q1Walk_t *w = Q1_Walker( ent );

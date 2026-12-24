@@ -387,6 +387,11 @@ static gentity_t *Behavior_EnemyEnt( behaviorState_t *bs )
 	return enemy;
 }
 
+// swimmonster_start_go sets a lower view offset than walk/fly monsters.
+static float Q1_EyeHeight( const gentity_t *ent ) {
+	return ent->navMovement == NAVMOVE_SWIM ? 10 : 25;
+}
+
 /*
 =================
 Behavior_CanSeeEnemy — throttled line-of-sight test
@@ -404,7 +409,7 @@ static qboolean Behavior_CanSeeEnemy( gentity_t *ent, gentity_t *enemy )
 	     (enemy->client && enemy->client->ps.powerups[PW_INVIS] > level.time) ) return qfalse;
 
 	VectorCopy( ent->r.currentOrigin, eye );
-	eye[2] += ( ent->flags & FL_Q1MONSTER ) ? 25.0f : BEHAVIOR_EYE_HEIGHT;
+	eye[2] += ( ent->flags & FL_Q1MONSTER ) ? Q1_EyeHeight( ent ) : BEHAVIOR_EYE_HEIGHT;
 	return CanDamage( enemy, eye );
 }
 
@@ -446,8 +451,8 @@ static qboolean Behavior_Q1Visible( gentity_t *ent, gentity_t *other )
 	vec3_t eye, target, dir, forward;
 	VectorCopy( ent->r.currentOrigin, eye );
 	VectorCopy( other->r.currentOrigin, target );
-	eye[2] += 25;
-	target[2] += other->client ? other->client->ps.viewheight : 25;
+	eye[2] += Q1_EyeHeight( ent );
+	target[2] += other->client ? other->client->ps.viewheight : Q1_EyeHeight( other );
 	float distance = Distance( eye, target );
 	if ( distance >= ( nearsighted ? 340 : 1000 ) ) return qfalse;
 	if ( distance >= 120 && ( !hostile || distance >= ( nearsighted ? 300 : 500 ) ) ) {
@@ -707,7 +712,7 @@ static void Behavior_FaceEnemy( gentity_t *ent, gentity_t *enemy )
 	if ( VectorNormalize( dir ) < 0.001f ) return;
 
 	vectoangles( dir, ang );
-	if ( Q1_Flying( ent ) ) {
+	if ( Q1_FliesOrSwims( ent ) ) {
 		float yaw = ent->r.currentAngles[YAW];
 		ang[YAW] = yaw + Com_Clamp( -10, 10, AngleSubtract( ang[YAW], yaw ) );
 	}
@@ -1184,17 +1189,17 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs, qboolean canSt
 	if ( !bs->reaction.mode && bs->luaDecide && Behavior_LuaDecide( ent, bs, enemy, canSee, canHear, dist ) ) {
 		// A Lua battle order still uses the character's authored attack chain.
 		if ( canStart && canSee && bs->state == BSTATE_BATTLE && (ent->flags & FL_Q1MONSTER) &&
-		     !(ent->flags & FL_Q1_FIXED) && (ent->navMovement == NAVMOVE_GROUND || Q1_Flying( ent )) && Q1_Combat( ent )->authored )
+		     !(ent->flags & FL_Q1_FIXED) && (ent->navMovement == NAVMOVE_GROUND || Q1_FliesOrSwims( ent )) && Q1_Combat( ent )->authored )
 			Q1_AttackFrame( ent, enemy, Q1_CheckAttack( ent, enemy ) );
 		return;
 	}
 
-	if ( Q1_Flying( ent ) ) {
+	if ( Q1_FliesOrSwims( ent ) ) {
 		*legacyAttack = qfalse;
 		if ( canStart && canSee && Q1_AttackFrame( ent, enemy, Q1_CheckAttack( ent, enemy ) ) ) return;
 		float scale = ent->spawnflags & Q1_SPAWNFLAG_NEARSIGHTED ? 0.8f : 1;
-		qboolean slide = canSee && dist < 500 * scale && Q1_ClearShot( ent, enemy );
-		Behavior_Transition( ent, bs, slide ? BSTATE_BATTLE : BSTATE_HUNT, "flight" );
+		qboolean slide = ent->navMovement == NAVMOVE_FLY && canSee && dist < 500 * scale && Q1_ClearShot( ent, enemy );
+		Behavior_Transition( ent, bs, slide ? BSTATE_BATTLE : BSTATE_HUNT, ent->navMovement == NAVMOVE_SWIM ? "swim" : "flight" );
 		if ( ent->navFollower ) VectorCopy( bs->observation.origin, ent->navGoal );
 		else Behavior_DriveToGoal( ent, bs->observation.origin );
 		return;
@@ -1490,7 +1495,7 @@ static void Behavior_UpdateAnim( gentity_t *ent, const behaviorState_t *bs )
 		 * battling soldier that is still approaching the player translates its origin
 		 * (nav) while the legs hold the stationary ATTACK cycle — a frozen-feet slide.
 		 * In melee range nav is stopped (navFollower clear) → the ATTACK swing plays. */
-		code = ent->navFollower ? (Q1_Flying( ent ) ? MANIM_WALK : MANIM_RUN) : MANIM_ATTACK;
+		code = ent->navFollower ? (Q1_FliesOrSwims( ent ) ? MANIM_WALK : MANIM_RUN) : MANIM_ATTACK;
 		if ( !ent->navFollower && (ent->flags & FL_Q1MONSTER) && !bs->scripted && Q1_Combat( ent )->authored )
 			code = MANIM_STAND;
 		break;
@@ -1566,8 +1571,8 @@ static void wired_run_behavior( gentity_t *ent )
 		if ( bs->enemy == ENTITYNUM_NONE )
 			bs->nextThink = level.time + ((ent->flags & FL_Q1MONSTER) ? Q1_AI_TICK_MS : Behavior_ThinkInterval( bs ));
 	}
-	const qboolean flyer = Q1_Flying( ent );
-	const qboolean walker = ((mapWalker || flyer) && !bs->scripted) || bs->reaction.mode;
+	const qboolean fliesOrSwims = Q1_FliesOrSwims( ent );
+	const qboolean walker = ((mapWalker || fliesOrSwims) && !bs->scripted) || bs->reaction.mode;
 	if ( bs->action.kind == WIRED_ACTION_MOVE ) {
 		if ( !Behavior_CanMove( ent, WIRED_ACTION_MOVE ) )
 			Behavior_StopNav( ent );
@@ -1591,7 +1596,7 @@ static void wired_run_behavior( gentity_t *ent )
 		}
 	}
 	if ( walker && ( ent->navFollower || bs->action.kind || bs->painChain ) ) Q1_PlayStep( ent );
-	if ( (mapWalker || flyer) && Q1_PainFrame( ent, bs ) ) {
+	if ( (mapWalker || fliesOrSwims) && Q1_PainFrame( ent, bs ) ) {
 		G_RunThink( ent );
 		return;
 	}
@@ -1663,7 +1668,7 @@ static void wired_run_behavior( gentity_t *ent )
 
 	if ( ent->navFollower ) {
 		if ( walker ) {
-			if ( level.time >= ent->navLegEnd && (flyer || !Q1_TryRush( ent, enemy )) ) Q1_StartStep( ent );
+			if ( level.time >= ent->navLegEnd && (fliesOrSwims || !Q1_TryRush( ent, enemy )) ) Q1_StartStep( ent );
 			G_RunThink( ent );
 			return;
 		}
@@ -1708,7 +1713,7 @@ void G_RunBehavior( gentity_t *ent ) {
 	if ( !ent->inuse || !ent->aiThink || !bs || !ent->s.modelindex2 || ent->health <= 0 ) return;
 	entityState_t *s = &ent->s;
 	// A delayed shot can fire during pain, outside the attack frame loop.
-	if ( s->constantLight && Q1_Flying( ent ) && level.time - bs->bbInt[BB_LAST_ATTACK] >= Q1_AI_TICK_MS )
+	if ( s->constantLight && ent->navMovement == NAVMOVE_FLY && (ent->flags & FL_Q1MONSTER) && level.time - bs->bbInt[BB_LAST_ATTACK] >= Q1_AI_TICK_MS )
 		s->constantLight = 0;
 	s->generic1 = bs->action.kind == Q1_FAST ? WIRED_NEXT_POSE : 0;
 	if ( bs->action.kind == Q1_LEAP && s->pos.trType == TR_GRAVITY &&

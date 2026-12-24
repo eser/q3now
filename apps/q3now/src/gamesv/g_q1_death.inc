@@ -76,7 +76,8 @@ reap:
 	ent->r.contents = 0;
 	trap_LinkEntity( ent );
 	ent->think = G_FreeEntity;
-	ent->nextthink = MAX( level.time + 1, ent->timestamp );
+	// Long death chains (Rotfish has 21 frames) still need a full last pose.
+	ent->nextthink = MAX( level.time + Q1_AI_TICK_MS, ent->timestamp );
 }
 
 static qboolean Q1_StartDeath( gentity_t *ent, const vec3_t fall ) {
@@ -84,9 +85,9 @@ static qboolean Q1_StartDeath( gentity_t *ent, const vec3_t fall ) {
 	const char *name = Q1_Walker( ent )->character;
 	char value[32];
 	qboolean gibOnly = Behavior_Q1Revives( ent );
-	qboolean flying = Q1_Flying( ent );
+	qboolean flying = ent->navMovement == NAVMOVE_FLY && Q1_FliesOrSwims( ent );
 	if ( !gibOnly && !Q1_WalkField( name, "chains.death.first", value ) ) return qfalse;
-	if ( gibOnly || ent->health < Q1_Walker( ent )->gibBelow ) {
+	if ( gibOnly || (ent->navMovement != NAVMOVE_SWIM && ent->health < Q1_Walker( ent )->gibBelow) ) {
 		int piece = Q1_WalkField( name, "gib_piece", value ) ? atoi( value ) : 0;
 		if ( gibOnly || piece ) Q1_Voice( ent, gibOnly ? "death" : "gib" );
 		GibEntity( ent, ENTITYNUM_WORLD );
