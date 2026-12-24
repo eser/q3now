@@ -19,6 +19,19 @@ var q1RetailFiles = []struct {
 	src, dst string
 	frames   uint32
 }{
+	{"progs/enforcer.mdl", "characters/enforcer/models/body.mdl", 102},
+	{"progs/h_mega.mdl", "progs/h_mega.mdl", 1},
+	{"progs/laser.mdl", "progs/laser.mdl", 1},
+	{"sound/enforcer/death1.wav", "sound/enforcer/death1.opus", 0},
+	{"sound/enforcer/enfire.wav", "sound/enforcer/enfire.opus", 0},
+	{"sound/enforcer/enfstop.wav", "sound/enforcer/enfstop.opus", 0},
+	{"sound/enforcer/idle1.wav", "sound/enforcer/idle1.opus", 0},
+	{"sound/enforcer/pain1.wav", "sound/enforcer/pain1.opus", 0},
+	{"sound/enforcer/pain2.wav", "sound/enforcer/pain2.opus", 0},
+	{"sound/enforcer/sight1.wav", "sound/enforcer/sight1.opus", 0},
+	{"sound/enforcer/sight2.wav", "sound/enforcer/sight2.opus", 0},
+	{"sound/enforcer/sight3.wav", "sound/enforcer/sight3.opus", 0},
+	{"sound/enforcer/sight4.wav", "sound/enforcer/sight4.opus", 0},
 	{"progs/fish.mdl", "characters/fish/models/body.mdl", 66},
 	{"sound/fish/bite.wav", "sound/fish/bite.opus", 0},
 	{"sound/fish/death.wav", "sound/fish/death.opus", 0},

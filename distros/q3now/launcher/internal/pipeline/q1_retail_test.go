@@ -38,10 +38,10 @@ func TestImportQ1(t *testing.T) {
 		t.Fatal(err)
 	}
 	hdr, err := sw3z.ReadHeader(bytes.NewReader(before))
-	if err != nil || hdr.EntryCount != 14 || bytes.Contains(before, []byte("maps/private.bsp")) {
+	if err != nil || hdr.EntryCount != 27 || bytes.Contains(before, []byte("maps/private.bsp")) {
 		t.Fatal("unexpected package", err)
 	}
-	for _, bad := range []string{"sound/fish/bite.wav", "progs/fish.mdl", "sound/hknight/idle.wav", "progs/hknight.mdl", "progs/k_spike.mdl"} {
+	for _, bad := range []string{"progs/enforcer.mdl", "progs/laser.mdl", "sound/enforcer/enfire.wav", "sound/fish/bite.wav", "progs/fish.mdl", "sound/hknight/idle.wav", "progs/hknight.mdl", "progs/k_spike.mdl"} {
 		old := files[bad]
 		files[bad] = []byte("broken")
 		if bad == "progs/k_spike.mdl" {
