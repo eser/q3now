@@ -10,6 +10,19 @@ import (
 	"testing"
 )
 
+func TestChthonDemoModels(t *testing.T) {
+	for dest, source := range map[string]string{
+		"characters/boss/models/body.mdl": "progs/boss.mdl",
+		"progs/lavaball.mdl":              "progs/lavaball.mdl",
+		"progs/end1.mdl":                  "progs/end1.mdl",
+	} {
+		entry := Q3CopyPax01Entries[dest]
+		if entry.Pack != "id1/pak0.pak" || entry.PackIndex != source {
+			t.Errorf("%s must come from PAK0 %s", dest, source)
+		}
+	}
+}
+
 func TestRetailImportSources(t *testing.T) {
 	if jobs, err := retailJobs(ImportOpts{}); err != nil || len(jobs) != 0 {
 		t.Fatalf("demo requested retail jobs: %v, %v", jobs, err)

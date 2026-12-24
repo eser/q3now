@@ -2065,6 +2065,8 @@ var Q3CopyPax01Entries = map[string]ProcessorEntry{
 	"progs/w_spike.mdl":                   {Pack: "id1/pak0.pak", PackIndex: "progs/w_spike.mdl"},
 	"progs/h_wizard.mdl":                  {Pack: "id1/pak0.pak", PackIndex: "progs/h_wizard.mdl"},
 	"progs/h_demon.mdl":                   {Pack: "id1/pak0.pak", PackIndex: "progs/h_demon.mdl"},
+	"progs/lavaball.mdl":                  {Pack: "id1/pak0.pak", PackIndex: "progs/lavaball.mdl"},
+	"progs/end1.mdl":                      {Pack: "id1/pak0.pak", PackIndex: "progs/end1.mdl"},
 	"characters/boss/models/body.mdl":     {Pack: "id1/pak0.pak", PackIndex: "progs/boss.mdl"},
 	// WAV → Opus (Q1 8-bit 11025 Hz mono; converted via opus pipeline)
 	"sound/ambience/buzz1.opus":    {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/ambience/buzz1.wav"},
