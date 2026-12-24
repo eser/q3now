@@ -1,0 +1,296 @@
+diagnostic,path,image,maps
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/death1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/death2.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/death3.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/drown1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/fall1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/falling1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/metal{1,2,3,4}.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/normal{1,2,3,4}.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/splash{1,2,3,4}.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/gasp1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/gib_split1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/jump1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/land1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain100.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain25.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain50.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain75.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/taunt1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_in1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_out1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{demon,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_un1.opus",,e1m2 e1m3 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/death1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/death2.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/death3.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/drown1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/fall1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/falling1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/metal{1,2,3,4}.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/normal{1,2,3,4}.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/splash{1,2,3,4}.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/gasp1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/gib_split1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/jump1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/land1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain100.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain25.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain50.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain75.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/taunt1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_in1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_out1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{knight,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_un1.opus",,e1m2 e1m4 e1m5
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/death1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/death2.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/death3.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/drown1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/fall1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/falling1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/metal{1,2,3,4}.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/normal{1,2,3,4}.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/splash{1,2,3,4}.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/gasp1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/gib_split1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/jump1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/land1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain100.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain25.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain50.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain75.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/taunt1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_in1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_out1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{ogre,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_un1.opus",,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/death1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/death2.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/death3.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/drown1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/fall1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/falling1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/metal{1,2,3,4}.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/normal{1,2,3,4}.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/splash{1,2,3,4}.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/gasp1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/gib_split1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/jump1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/land1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain100.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain25.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain50.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain75.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/taunt1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_in1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_out1.opus",,e1m5 e1m8
+default sound,"characters/{shambler,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_un1.opus",,e1m5 e1m8
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/death1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/death2.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/death3.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/drown1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/fall1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/falling1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/metal{1,2,3,4}.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/normal{1,2,3,4}.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/splash{1,2,3,4}.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/gasp1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/gib_split1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/jump1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/land1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain100.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain25.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain50.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain75.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/taunt1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_in1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_out1.opus",,e1m2
+default sound,"characters/{soldier,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_un1.opus",,e1m2
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/death1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/death2.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/death3.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/drown1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/fall1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/falling1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/metal{1,2,3,4}.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/normal{1,2,3,4}.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/splash{1,2,3,4}.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/gasp1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/gib_split1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/jump1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/land1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain100.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain25.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain50.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain75.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/taunt1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_in1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_out1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{visor,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_un1.opus",,arena1 arena13 arena17 arena6 arena7 arena9 arenam3 arenat2 arenat4 arenat7 arenax1 arenax10 arenax11 arenax12 arenax2 arenax3 arenax4 arenax5 arenax6 arenax7 arenax8 arenax9 e1m1 e1m2 e1m3 e1m4 e1m5 e1m6 e1m7 e1m8 start
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/death1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/death2.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/death3.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/drown1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/fall1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/falling1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/metal{1,2,3,4}.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/normal{1,2,3,4}.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/splash{1,2,3,4}.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/gasp1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/gib_split1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/jump1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/land1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain100.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain25.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain50.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain75.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/taunt1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_in1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_out1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{wizard,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_un1.opus",,e1m3 e1m4 e1m5 e1m8
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/death1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/death2.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/death3.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/drown1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/fall1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/falling1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/metal{1,2,3,4}.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/normal{1,2,3,4}.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/footsteps/splash{1,2,3,4}.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/gasp1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/gib_split1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/jump1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/land1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain100.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain25.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain50.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/pain75.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/taunt1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_in1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_out1.opus",,e1m3 e1m6 start
+default sound,"characters/{zombie,_archetypes/mechanized_male,_archetypes/_base}/sounds/water_un1.opus",,e1m3 e1m6 start
+material,icons/iconr_green,icons/iconr_green,arenax5 e1m1 e1m2 e1m3 e1m5
+material,icons/key_gold,icons/key_gold,e1m3 e1m5 e1m6
+material,icons/key_silver,icons/key_silver,e1m2 e1m4 e1m5 e1m6 e1m8
+material,textures/13dawn/baseboard_trans,textures/13dawn/baseboard_trans,arenax1
+material,textures/13dawn/concrete_dark_trans,textures/13dawn/concrete_dark_trans,arenax1
+material,textures/13dawn/killblock_i4b,textures/13dawn/killblock_i4b,arenax1
+material,textures/13dawn/pitted_rust3_black_trans,textures/13dawn/pitted_rust3_black_trans,arenax1
+material,textures/13dawn/pitted_rust_trans,textures/13dawn/pitted_rust_trans,arenax1
+material,textures/13dawn/sky,textures/13dawn/sky,arenax1
+material,textures/base_door/xdm2_left_e7fin,textures/base_door/xdm2_left_e7fin,arenax1
+material,textures/base_door/xdm2_right_e7fin,textures/base_door/xdm2_right_e7fin,arenax1
+material,textures/base_floor/achtung_clang,textures/base_floor/achtung_clang,arenax10
+material,textures/base_floor/clang_floor2,textures/base_floor/clang_floor2,arenax4
+material,textures/base_floor/clangdark,textures/base_floor/clangdark.tga,arena6
+material,textures/base_floor/metalbridge06,textures/base_floor/metalbridge06,arena13 arenax1
+material,textures/base_floor/techfloor,textures/sfx/proto_zzztpink.tga,arenat7
+material,textures/base_light/ceil1_22a_8k,textures/base_light/ceil1_22a.tga,arenax1
+material,textures/base_light/ceil1_30_8k,textures/base_light/ceil1_30.tga,arenax2 arenax5 arenax6
+material,textures/base_light/ceil1_34,textures/base_light/ceil1_34.tga,arenax11
+material,textures/base_light/proto_light,textures/base_light/proto_light.tga,arenax4
+material,textures/base_light/proto_light_2k,textures/base_light/proto_light.tga,arenax9
+material,textures/base_light/wsupprt1_12,textures/base_light/wsupprt1_12.tga,arenat4
+material,textures/base_object/boxQ3_3,textures/base_object/boxQ3_3.tga,arenax3
+material,textures/base_object/boxq3_3b,textures/base_object/boxq3_3b,arenax3
+material,textures/base_object/boxq3_4,textures/base_object/boxq3_4.tga,arenax3
+material,textures/base_object/boxq3_4b,textures/base_object/boxq3_4b,arenax3
+material,textures/base_trim/border12,textures/base_trim/border12,arenax3
+material,textures/base_trim/dirty_pewter,textures/base_trim/dirty_pewter,arena6 arenax4
+material,textures/base_trim/dirty_pewter_big,textures/base_trim/dirty_pewter_big,arenax1
+material,textures/base_trim/pewter,textures/base_trim/pewter,arenax4
+material,textures/base_trim/pewter_nonsolid,textures/base_trim/dirty_pewter.tga,arenax1
+material,textures/base_trim/wires02,textures/base_trim/wires02.tga,arenax3
+material,textures/base_wall/concrete,textures/base_wall/concrete,arenat7 arenax9
+material,textures/base_wall/concrete_dark,textures/base_wall/concrete_dark,arenax1
+material,textures/base_wall/protobanner_ow,textures/base_wall/protobanner_ow.tga,arenax3
+material,textures/bst_tech/bst_trim_s3_2k,textures/bst_tech/bst_trim_s3_2k,arenax2
+material,textures/bst_tech/bst_trim_sml_2k,textures/bst_tech/bst_trim_sml_2k,arenax2
+material,textures/decker_sky/night_sky,textures/decker_sky/night_sky,arenax4
+material,textures/gothic_block/blocks11d,textures/gothic_block/blocks11d,arenax1
+material,textures/gothic_block/blocks15_c,textures/gothic_block/blocks15_c,arenat7 arenax3
+material,textures/gothic_block/blocks17j,textures/gothic_block/blocks17j,arenat7
+material,textures/gothic_block/blocks18cbloodhead,textures/gothic_block/blocks18cbloodhead,arena13
+material,textures/gothic_block/blocks19,textures/gothic_block/blocks19,arena13
+material,textures/gothic_block/dark_block,textures/gothic_block/dark_block,arena9
+material,textures/gothic_block/evil_e3window_dark,textures/gothic_block/windowevil2c_block18c.tga,arena9
+material,textures/gothic_block/gkc14b,textures/gothic_block/gkc14b,arena9
+material,textures/gothic_block/gkc14e,textures/gothic_block/gkc14e,arenax1
+material,textures/gothic_block/gkc15_big,textures/gothic_block/gkc15_big,arenax1 arenax7
+material,textures/gothic_block/gkc18b,textures/gothic_block/gkc18b,arena9
+material,textures/gothic_block/gkc19_wide_right,textures/gothic_block/gkc19_wide_right,arena9
+material,textures/gothic_block/gkc20_wide_right,textures/gothic_block/gkc20_wide_right,arena9
+material,textures/gothic_block/gkc_larg_left,textures/gothic_block/gkc_larg_left,arenax1 arenax7
+material,textures/gothic_block/gkc_large_right,textures/gothic_block/gkc_large_right,arenax1 arenax7
+material,textures/gothic_block/killblock_i2,textures/gothic_block/killblock_i2,arenax1
+material,textures/gothic_block/killblock_i3,textures/gothic_block/killblock_i3,arena13 arenax1
+material,textures/gothic_block/killblock_j2,textures/gothic_block/killblock_j2,arena13
+material,textures/gothic_block/x1blocks,textures/gothic_block/x1blocks,arena13
+material,textures/gothic_block/xgkc_lower,textures/gothic_block/xgkc_lower,arenat2 arenax1 arenax7
+material,textures/gothic_cath/graycathflesh1L,textures/gothic_cath/graycathflesh1L,arena9
+material,textures/gothic_cath/graycathflesh1R,textures/gothic_cath/graycathflesh1R,arena9
+material,textures/gothic_cath/graycathflesh3L,textures/gothic_cath/graycathflesh3L,arena9
+material,textures/gothic_cath/graycathflesh3R,textures/gothic_cath/graycathflesh3R,arena9
+material,textures/gothic_cath/graycathflesh4L,textures/gothic_cath/graycathflesh4L,arena9
+material,textures/gothic_cath/graycathflesh4R,textures/gothic_cath/graycathflesh4R,arena9
+material,textures/gothic_cath/graycathflesh5L,textures/gothic_cath/graycathflesh5L,arena9
+material,textures/gothic_cath/xiandm9doore2,textures/gothic_cath/xiandm9doore2,arena9
+material,textures/gothic_cath/xiandm9doore2_invert,textures/gothic_cath/xiandm9doore2_invert,arena9
+material,textures/gothic_ceiling/ceilingtech_big,textures/gothic_ceiling/ceilingtech_big,arena13
+material,textures/gothic_door/arch_tall2b,textures/gothic_door/arch_tall2b,arena9
+material,textures/gothic_door/archxiandm1b,textures/gothic_door/archxiandm1b,arenax1
+material,textures/gothic_floor/blocks17floor,textures/gothic_floor/blocks17floor,arenax7
+material,textures/gothic_floor/goopq1metal7_98d,textures/gothic_floor/goopq1metal7_98d,arenat7
+material,textures/gothic_floor/largeblock3b3broke,textures/gothic_floor/largeblock3b3broke,arenax3
+material,textures/gothic_floor/largerblock3b2,textures/gothic_floor/largerblock3b2,arena13
+material,textures/gothic_floor/largerblock3b3dim,textures/gothic_floor/largerblock3b3dim,arenax7
+material,textures/gothic_floor/metalbridge02,textures/gothic_floor/metalbridge02,arena9 arenat7
+material,textures/gothic_floor/xstairtop6,textures/gothic_floor/xstairtop6,arena9
+material,textures/gothic_light/ironcrossltbkgrd,textures/gothic_light/ironcrossltbkgrd,arenax12 arenax3 arenax7
+material,textures/gothic_light/skulllight01,textures/gothic_light/skulllight01,arenax12
+material,textures/gothic_trim/baseboard08_e,textures/gothic_trim/baseboard08_e,arena13
+material,textures/gothic_trim/baseboard09_c2b,textures/gothic_trim/baseboard09_c2b,arenax3
+material,textures/gothic_trim/baseboard09_i,textures/gothic_trim/baseboard09_i,arenat7
+material,textures/gothic_trim/baseboard09_p,textures/gothic_trim/baseboard09_p,arenax7
+material,textures/gothic_trim/baseboard10_h,textures/gothic_trim/baseboard10_h,arenax7
+material,textures/gothic_trim/km_arena1tower2,textures/gothic_trim/km_arena1tower2,arena9
+material,textures/gothic_trim/km_arena1tower6,textures/gothic_trim/km_arena1tower6,arena13 arena9
+material,textures/gothic_trim/metalbase03a_blocks18c2,textures/gothic_trim/metalbase03a_blocks18c2,arena6
+material,textures/gothic_trim/metalsupport4g,textures/gothic_trim/metalsupport4g,arena13 arena9
+material,textures/gothic_trim/metlsupport4i_shiney,textures/gothic_trim/xmetalsupport4i_alpha.tga,arenax3
+material,textures/gothic_trim/newskull,textures/gothic_trim/newskull,arena13
+material,textures/gothic_trim/pitted_roof,textures/gothic_trim/pitted_roof,arenax3
+material,textures/gothic_trim/pitted_rust3_black,textures/gothic_trim/pitted_rust3_black,arena13
+material,textures/gothic_trim/pitted_rust_small,textures/gothic_trim/pitted_rust_small,arenax11 arenax7
+material,textures/gothic_trim/pitted_rustblack,textures/gothic_trim/pitted_rustblack,arena6
+material,textures/gothic_trim/q_waste1,textures/gothic_trim/q_waste1,arena13 arenat7
+material,textures/gothic_trim/skullsvertgray02a,textures/gothic_trim/skullsvertgray02a,arenax12
+material,textures/gothic_trim/stucco7bord1,textures/gothic_trim/stucco7bord1,arenax1
+material,textures/gothic_wall/dm5_archifin,textures/gothic_wall/dm5_archifin,arenax1
+material,textures/gothic_wall/iron01_c3,textures/gothic_wall/iron01_c3,arena13
+material,textures/gothic_wall/oct20c,textures/gothic_wall/oct20c,arenax7
+material,textures/gothic_wall/skull2,textures/gothic_wall/skull2,arenat7
+material,textures/gothic_wall/streetbricks14,textures/gothic_wall/streetbricks14,arenax8
+material,textures/liquids/lavafloor,textures/liquids/lavafloor,arena13
+material,textures/mrcq3t6/fireportal,textures/mrcq3t6/fireportal,arenax7
+material,textures/mrcq3t6/mrc_t6_slight_1000,textures/mrcq3t6/mrc_t6_slight_1000,arenax7
+material,textures/mrcq3t6/mrc_t6_slight_2000,textures/mrcq3t6/mrc_t6_slight_2000,arenax7
+material,textures/mrcq3t6/mrc_t6_slight_3000,textures/mrcq3t6/mrc_t6_slight_3000,arenax7
+material,textures/mrcq3t6/mrc_t6_slight_4000,textures/mrcq3t6/mrc_t6_slight_4000,arenax7
+material,textures/mrcq3t6/mrc_t6_spot_100,textures/mrcq3t6/mrc_t6_spot_100,arenax7
+material,textures/mrcq3t6/sky1,textures/mrcq3t6/sky1,arenax7
+material,textures/organics/trainpart12C,textures/organics/trainpart12C,arena13
+material,textures/phantgothic/phantgothic_portal,textures/phantgothic/phantgothic_portal,arenax10
+material,textures/phantgothic/phantgothic_stainedglass_004,textures/phantgothic/phantgothic_stainedglass_004,arenax10
+material,textures/phantgothic/phantgothic_torchlight,textures/phantgothic/phantgothic_torchlight,arenax10
+material,textures/phantq3dm3/tp_base_light_10k,textures/phantq3dm3/tp_base_light_10k,arenax9
+material,textures/phantq3dm3/tp_fan_rusted_150,textures/phantq3dm3/tp_fan_rusted_150,arenax9
+material,textures/proto/rottblock,textures/proto/rottblock,arenat7
+material,textures/sfx/bounce_concrete,textures/sfx/bounce_concrete.tga,arenax1
+material,textures/sfx/bounce_largeblock3b,textures/sfx/bounce_largeblock3b.tga,arena6
+material,textures/sfx/bouncepad01_block17,textures/sfx/bouncepad01_block17.tga,arena9
+material,textures/sfx/largerblock3b3_pent,textures/sfx/largerblock3b3_pent.tga,arena6
+material,textures/sfx/launchpad_blocks17,textures/sfx/launchpad_blocks17.tga,arena9
+material,textures/skies/xtoxicskytim_q3dm5,textures/skies/bluedimclouds.tga,arena6 arenax8
+material,textures/skin/pjwal2k,textures/skin/pjwal2k,arenat7
+material,textures/skin/skin6move,textures/skin/skin6move.tga,arena13
+noDraw,textures/common/caulk,,arenax2
+noDraw,textures/sfx/fog_intel,,arena7

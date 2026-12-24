@@ -1,0 +1,16 @@
+character,maps,body_present,sound_paths,absent_paths
+boss,e1m7,1,6,
+demon,e1m2 e1m3 e1m4 e1m5 e1m6,1,7,
+dog,e1m1,1,5,
+enforcer,,0,11,sound/enforcer/death1.opus sound/enforcer/enfire.opus sound/enforcer/enfstop.opus sound/enforcer/idle1.opus sound/enforcer/pain1.opus sound/enforcer/pain2.opus sound/enforcer/sight1.opus sound/enforcer/sight2.opus sound/enforcer/sight3.opus sound/enforcer/sight4.opus
+fish,,0,3,sound/fish/bite.opus sound/fish/death.opus sound/fish/idle.opus
+hknight,,0,7,sound/hknight/attack1.opus sound/hknight/death1.opus sound/hknight/idle.opus sound/hknight/pain1.opus sound/hknight/sight1.opus sound/hknight/slash1.opus
+knight,e1m2 e1m4 e1m5,1,6,
+ogre,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8,1,9,
+oldone,,0,5,sound/boss2/death.opus sound/boss2/idle.opus sound/boss2/pop2.opus sound/boss2/sight.opus
+shalrath,,0,8,sound/shalrath/attack.opus sound/shalrath/attack2.opus sound/shalrath/death.opus sound/shalrath/idle.opus sound/shalrath/pain.opus sound/shalrath/sight.opus
+shambler,e1m3 e1m5 e1m6 e1m7 e1m8,1,9,
+soldier,e1m1 e1m2,1,6,
+tarbaby,,0,4,sound/blob/death1.opus sound/blob/hit1.opus sound/blob/land1.opus sound/blob/sight1.opus
+wizard,e1m2 e1m3 e1m4 e1m5 e1m6 e1m8,1,8,
+zombie,e1m3 e1m6 e1m7 start,1,10,

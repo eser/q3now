@@ -1,0 +1,32 @@
+map,shader,texture,unused,music,sound,cook,failed_shader,stage_image,release
+arena1,0,0,1,0,0,published,,,accepted
+arena13,30,8,2,2,2,failed,textures/gothic_block/killblock_i4b,textures/gothic_block/killblock_i4glow.tga,world rejected
+arena17,0,0,7,0,0,published,,,accepted
+arena6,27,31,4,1,0,failed,textures/skies/xtoxicskytim_q3dm5,textures/skies/topclouds.tga,world rejected
+arena7,0,0,7,0,0,published,,,accepted
+arena9,45,10,1,2,1,failed,textures/gothic_block/evil_e3window_dark,textures/gothic_block/evil2cglow.tga,world rejected
+arenam3,0,0,2,0,0,failed,textures/proto2/mpteam3_movie,,world rejected
+arenat2,1,0,4,0,0,failed,textures/gothic_block/xgkc_lower,,catalog rejected
+arenat4,21,64,7,1,5,failed,textures/base_light/wsupprt1_12,textures/base_light/wsupprt1_12.blend.tga,world rejected
+arenat7,25,10,10,0,1,failed,textures/base_floor/techfloor,textures/base_floor/techfloor2.tga,world rejected
+arenax1,66,7,6,1,8,failed,textures/base_light/ceil1_22a_8k,textures/base_light/ceil1_22a.blend.tga,world rejected
+arenax10,4,0,0,0,1,failed,textures/base_floor/achtung_clang,,catalog rejected
+arenax11,15,18,3,1,7,failed,textures/base_light/ceil1_34,textures/base_light/ceil1_34.blend.tga,world rejected
+arenax12,30,7,0,1,2,failed,textures/gothic_block/killblock_i4b,textures/gothic_block/killblock_i4glow.tga,world rejected
+arenax2,33,5,1,0,4,failed,textures/base_light/ceil1_30_8k,textures/base_light/ceil1_30.blend.tga,world rejected
+arenax3,15,13,1,1,3,failed,textures/gothic_block/blocks15cgeomtrn,textures/gothic_block/blocks15cgeomtrn.tga,world rejected
+arenax4,4,7,0,0,0,failed,textures/base_light/proto_light,textures/base_light/proto_lightmap.tga,world rejected
+arenax5,5,8,0,0,1,failed,textures/base_light/ceil1_30_8k,textures/base_light/ceil1_30.blend.tga,world rejected
+arenax6,11,7,5,0,0,failed,textures/base_light/ceil1_30_8k,textures/base_light/ceil1_30.blend.tga,world rejected
+arenax7,18,0,2,0,1,failed,textures/gothic_floor/largerblock3b3dim,,catalog rejected
+arenax8,12,22,1,0,0,failed,textures/skies/xtoxicskytim_q3dm5,textures/skies/topclouds.tga,world rejected
+arenax9,6,9,1,0,3,failed,textures/base_light/proto_light_2k,textures/base_light/proto_lightmap.tga,world rejected
+e1m1,0,0,0,0,0,published,,,accepted
+e1m2,0,0,0,0,0,published,,,accepted
+e1m3,0,0,0,0,0,published,,,accepted
+e1m4,0,0,0,0,0,published,,,accepted
+e1m5,0,0,0,0,0,published,,,accepted
+e1m6,0,0,0,0,0,published,,,accepted
+e1m7,0,0,0,0,0,published,,,accepted
+e1m8,0,0,0,0,0,published,,,accepted
+start,0,0,0,0,0,published,,,accepted

@@ -1,0 +1,236 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2024-present Wired Engine contributors
+"""Inventory a clean macOS arm64 Metal profile. See docs/free-content/README.md."""
+
+import argparse
+import csv
+import hashlib
+import os
+import re
+import shutil
+import struct
+import subprocess
+from collections import Counter, defaultdict
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+PIPELINE = REPO / "distros/q3now/launcher/internal/pipeline"
+PACKS = {"pax01.sw3z", "pax21.sw3z", "pax21-client.sw3z", "pax21-server.sw3z"}
+BUILD = REPO / "build"
+
+
+def prepare(root, app, profile):
+    root.mkdir(parents=True, exist_ok=False)
+    base = root / "Contents/Resources/base"
+    base.mkdir(parents=True)
+    resources = app / "Contents/Resources/base"
+    if {p.name for p in resources.glob("*.sw3z")} != PACKS - {"pax01.sw3z"}:
+        raise ValueError("Expected only pax21 and its two modules in the app")
+    for name in sorted(PACKS):
+        source = profile / "base" if name == "pax01.sw3z" else resources
+        shutil.copyfile(source / name, base / name)
+    home = root / "profile"
+    home.mkdir()
+    with (root / "strict.log").open("w") as log:
+        # A strict audit returns 1 when it reports missing references.
+        rc = subprocess.run(
+            [BUILD / "tools/extract-meta/extract-meta", "--strict", "--audit-only", "--all-maps"],
+            cwd=root, env=dict(os.environ, HOME=str(home)), stdout=log, stderr=subprocess.STDOUT
+        ).returncode
+        if rc not in (0, 1):
+            raise RuntimeError("extract-meta failed")
+    for name in ("pax01.sw3z", "pax21.sw3z"):
+        subprocess.run([REPO / "tools/sw3z-archiver/cmd/sw3z/sw3z", "x", base / name, "data"],
+                       cwd=root, check=True, stdout=subprocess.DEVNULL)
+
+
+def probe(root, app, debug_metal, index, name, cook):
+    work = root / (("cook" if cook else "release") + str(index))
+    home = work / "home"
+    base = home / "base"
+    base.mkdir(parents=True)
+    (base / "pax01.sw3z").symlink_to(root / "Contents/Resources/base/pax01.sw3z")
+    if cook:
+        bundle = work / "test.app"
+        binary = bundle / "Contents/MacOS"
+        binary.mkdir(parents=True)
+        (bundle / "Contents/Resources").symlink_to(app / "Contents/Resources")
+        for path in (app / "Contents/MacOS").iterdir():
+            if path.name != "wired.arm64":
+                (binary / path.name).symlink_to(
+                    debug_metal if path.name == "wired_metal_arm64.dylib" else path)
+        shutil.copy2(BUILD / "wired.arm64", binary / "wired.arm64")
+    else:
+        bundle = app
+        binary = bundle / "Contents/MacOS"
+        materials = root / f"cook{index}/home/base/materials"
+        if materials.exists():
+            (base / "materials").symlink_to(materials)
+    commands = ["set attract_enabled 0", "set g_q1ServerFlags 0", "wait 10",
+                f"map {name}", "waitForMap", "wait 35"]
+    if cook:
+        commands.append("projectCookMaterials")
+    commands.extend(["wait 5", f"echo VERIFIED_{name}", "quit"])
+    (base / "check.cfg").write_text("\n".join(commands) + "\n")
+    settings = dict(fs_homepath=home, fs_installpath=bundle, fs_basepath=bundle,
+                    cl_startApp="q3now", g_gameflags=int(not name.startswith("arena")),
+                    bot_enable=0, sv_maxclients=1, g_minPlayers=0, g_autoBots=0, sv_pure=0,
+                    com_automated=1, com_noHardReboot=1, s_initsound=0, s_volume=0,
+                    s_musicVolume=0, net_ip="127.0.0.1", net_port=29821 + index,
+                    cl_renderer="metal", r_fullscreen=0, r_mode=-1,
+                    r_customwidth=1280, r_customheight=720)
+    args = [binary / "wired.arm64"]
+    for key, value in settings.items():
+        args.extend(["+set", key, str(value)])
+    with (work / "test.log").open("w") as log:
+        subprocess.run(args + ["+exec", "check.cfg"], cwd=work, timeout=450, check=True,
+                       env=dict(os.environ, WIRED_TEST_HIDDEN="1", SDL_MAC_BACKGROUND_APP="1",
+                                HOME=str(home)), stdout=log, stderr=subprocess.STDOUT)
+
+
+def read_log(path, name=None):
+    log = path.read_text(errors="replace")
+    if "published alias generation" not in log:
+        raise ValueError(f"Missing VFS aliases in {path}")
+    if re.findall(r"FS startup: \d+ cached pak\(s\), \d+ files in (\d+) pak", log) != ["4"]:
+        raise ValueError(f"Unexpected package count in {path}")
+    if name:
+        markers = [f"FIRST GAMEPLAY FRAME mapname=maps/{name}.bsp", f"VERIFIED_{name}",
+                   "vm/gamecl.wasm loaded", "vm/gamesv.wasm loaded", "WiredCore/Scripting: shutdown"]
+        if "FATAL" in log or not all(marker in log for marker in markers):
+            raise ValueError(f"Incomplete probe for {name} in {path}")
+    return log
+
+
+def table(out, name, header, rows):
+    with (out / (name + ".csv")).open("w", newline="") as file:
+        writer = csv.writer(file, lineterminator="\n")
+        writer.writerow(header.split())
+        writer.writerows(rows)
+
+
+def q1_inventory(data, out):
+    actors = defaultdict(set)
+    for path in (data / "maps").glob("*.bsp"):
+        raw = path.read_bytes()
+        if raw[:4] != struct.pack("<i", 29):
+            continue
+        start, size = struct.unpack_from("<ii", raw, 4)
+        for entity in re.findall(rb'"classname"\s*"monster_(\w+)"', raw[start:start + size]):
+            name = entity.decode()
+            actors[{"army": "soldier", "demon1": "demon"}.get(name, name)].add(path.stem)
+    extras = ["progs/end1.mdl", "sound/misc/runekey.opus",
+              "characters/visor/models/visor_natural.iqm",
+              "characters/bastion/models/bastion_natural.iqm", "video/mpteam3.roq"]
+    table(out, "checks", "path present_in_free",
+          [(path, int((data / path).is_file())) for path in extras])
+    recipe = (PIPELINE / "q1_retail.go").read_text()
+    optional = re.findall(r'\{"[^"]+", "([^"]+)", \d+\}', recipe)
+    counts = re.search(r'range \[\]int\{([\d, ]+)\}', recipe)[1]
+    optional.extend(f"maps/e{e}m{m}.bsp" for e, count in enumerate(counts.split(","), 2)
+                    for m in range(1, int(count) + 1))
+    if len(set(optional)) != len(optional) or "maps/end.bsp" not in optional:
+        raise ValueError("Check the Q1 retail recipe")
+    table(out, "optional", "pax05_path present_in_free",
+          [(path, int((data / path).is_file())) for path in sorted(optional)])
+    rows = []
+    for name in sorted(set(actors) | {p.split("/")[1] for p in optional if p.startswith("characters/")}):
+        folder = data / "characters" / name
+        lua = re.sub(r"--.*", "", (folder / "main.lua").read_text())
+        sounds = set(re.findall(r'"(sound/[^"]+\.opus)"', lua))
+        absent = sorted(path for path in sounds if not (data / path).is_file())
+        rows.append([name, " ".join(sorted(actors[name])), int((folder / "models/body.mdl").is_file()),
+                     len(sounds), " ".join(absent)])
+    table(out, "monsters", "character maps body_present sound_paths absent_paths", rows)
+
+
+def stem(path):
+    return re.sub(r"\.(tga|jpg|jpeg|png|wav|opus|ogg)$", "", path.lower())
+
+
+def inventory(root, audit, maps):
+    out = root / "report"
+    out.mkdir(exist_ok=True)
+    inputs = []
+    for pack in sorted((root / "Contents/Resources/base").glob("*.sw3z")):
+        with pack.open("rb") as file:
+            inputs.append([pack.name, pack.stat().st_size, hashlib.file_digest(file, "sha256").hexdigest()])
+    if {row[0] for row in inputs} != PACKS:
+        raise ValueError("Unexpected input packages")
+    table(out, "inputs", "archive bytes sha256", inputs)
+    candidates = defaultdict(list)
+    for pack in ("pax02", "pax04"):
+        source = (PIPELINE / f"proc_q3copy_entries_{pack}.go").read_text()
+        for path in set(map(stem, re.findall(r'^\s*"([^"]+)":\s*\{', source, re.M))):
+            candidates[path].append(pack)
+    groups = defaultdict(list)
+    runtime = defaultdict(set)
+    rows = []
+    for i, (name, block) in enumerate(maps.items()):
+        counts = Counter()
+        for kind, raw in re.findall(r"^  (shader|texture|sound|music)\s+(.+)$", block, re.M):
+            path, _, substitute = raw.partition(" -> ")
+            path = path.removesuffix(" [no BSP surface]").replace("\\", "/").lower()
+            usage = "unused" if "[no BSP surface]" in raw else kind
+            counts[usage] += 1
+            groups[kind, path, usage, substitute, " ".join(candidates[stem(path)])].append(name)
+        if sum(counts.values()) != int(re.search(r"missing:\s+(\d+)", block)[1]):
+            raise ValueError(f"Unclassified references on {name}")
+        cook = read_log(root / f"cook{i}/test.log", name)
+        release = read_log(root / f"release{i}/test.log", name)
+        rejected = re.search(r"world material rejected map=\S+ shader=(\S+)", cook)
+        invalid = re.search(r"material project cook rejected: reason=\d+ shader=\d+ '([^']+)'", cook)
+        shader = (rejected or invalid)[1] if rejected or invalid else ""
+        images = re.findall(r"material '([^']+)': unresolved stage image '([^']+)'", cook)
+        status = "world rejected" if "world material rejected" in release else (
+            "catalog rejected" if "catalog rejected" in release else "accepted")
+        published = "projectCookMaterials: published" in cook
+        if not published and not shader:
+            raise ValueError(f"Unknown cook failure on {name}")
+        rows.append([name, *(counts[k] for k in ("shader", "texture", "unused", "music", "sound")),
+                     "published" if published else "failed", shader, dict(images).get(shader, ""), status])
+        for material, image, nodraw in re.findall(
+                r"unresolved material name=(\S+) image=(\S*) .*?noDraw=(\d)", release):
+            runtime["noDraw" if nodraw == "1" else "material", material, image].add(name)
+        for path in re.findall(r"(characters/\S+) not found, using default", release):
+            runtime["default sound", path, ""].add(name)
+    table(out, "maps", "map shader texture unused music sound cook failed_shader stage_image release", rows)
+    table(out, "references", "kind path usage substitute recipe_match maps",
+          [(*key, " ".join(names)) for key, names in sorted(groups.items())])
+    table(out, "runtime", "diagnostic path image maps",
+          [(*key, " ".join(sorted(names))) for key, names in sorted(runtime.items())])
+    q1_inventory(root / "data", out)
+    print(audit.split("extract-meta aggregate:")[-1].strip())
+    print(Counter(row[-1] for row in rows))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--app", type=Path, default=Path("/Applications/q3now-preview.app"))
+    parser.add_argument("--profile", type=Path, default=Path.home() / "wired/q3now-preview")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--metal-debug", type=Path)
+    mode.add_argument("--report-only", action="store_true")
+    args = parser.parse_args()
+    root, app = args.output.resolve(), args.app.resolve()
+    if not args.report_only:
+        if not args.metal_debug.is_file():
+            parser.error("Missing Debug Metal module")
+        prepare(root, app, args.profile.resolve())
+    audit = read_log(root / "strict.log")
+    blocks = re.split(r"^extract-meta: (\w+)$", audit, flags=re.M)
+    maps = dict(zip(blocks[1::2], blocks[2::2]))
+    if not maps or len(maps) != int(re.search(r"extract-meta aggregate:\s+maps:\s+(\d+)", audit)[1]):
+        raise ValueError("Incomplete map audit")
+    if "b_explob" in maps and not re.search(r"unresolved:\s+0\b", maps.pop("b_explob")):
+        raise ValueError("Check explosive brush model dependencies")
+    if not args.report_only:
+        for i, name in enumerate(maps):
+            for cook in (True, False):
+                probe(root, app, args.metal_debug.resolve(), i, name, cook)
+    inventory(root, audit, maps)
+
+
+if __name__ == "__main__":
+    main()

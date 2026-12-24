@@ -128,3 +128,6 @@ At adoption, 19 arena maps failed material generation in the preview profile
 without Q3 retail packages. Their presence in `pax01` does not establish
 playability. The [Q1 campaign checks](../q1-episode-validation.md) used
 `pax05` for the full campaign. They do not certify the free profile.
+
+See the [free profile inventory](../free-content/README.md) for the per-map
+Release results, missing paths and reproduction steps tracked in TASK-287.

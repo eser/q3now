@@ -1,0 +1,519 @@
+kind,path,usage,substitute,recipe_match,maps
+music,music/fla22k_01_intro.wav,music,,pax02,arena9
+music,music/fla22k_01_loop.wav,music,,pax02,arena9
+music,music/fla22k_02.wav,music,,pax02,arena6
+music,music/fla22k_03.wav,music,,pax02,arenax1 arenax11 arenax12
+music,music/fla22k_04_intro.wav,music,,pax02,arena13
+music,music/fla22k_04_loop.wav,music,,pax02,arena13
+music,music/fla22k_06.wav,music,,pax02,arenat4
+music,music/sonic6.wav,music,,pax02,arenax3
+shader,models/mapobjects/baph/bapho_lamp,shader,,pax02,arena9
+shader,models/mapobjects/gratelamp/gratelamp_b,shader,,pax02 pax04,arena6 arenax5 arenax6 arenax8
+shader,models/mapobjects/pj_lamp,shader,,pax02 pax04,arenax1
+shader,models/mapobjects/slamp/slamp,shader,,pax02 pax04,arena6 arenat7 arenax11
+shader,models/players/doom/doom_f_statue,shader,,pax02,arena9 arenax1
+shader,models/players/doom/doom_statue,shader,,pax02,arena9 arenax1
+shader,models/players/ranger/ranger_h_statue,shader,,pax02,arena9 arenax1
+shader,models/players/ranger/ranger_statue,shader,,pax02,arena9 arenax1
+shader,textures/13dawn/banner,shader,,,arenax1
+shader,textures/13dawn/baseboard_trans,shader,,,arenax1
+shader,textures/13dawn/bk_proto_rustygrate,shader,,,arenax1
+shader,textures/13dawn/bk_proto_rustygrate2,shader,,,arenax1
+shader,textures/13dawn/ceilingtech_big_trans,shader,,,arenax1
+shader,textures/13dawn/center2,shader,,,arenax1
+shader,textures/13dawn/concrete_dark_trans,shader,,,arenax1
+shader,textures/13dawn/flare,shader,,,arenax1
+shader,textures/13dawn/killblock_i4b,shader,,,arenax1
+shader,textures/13dawn/km_arena1tower4_a_trans,shader,,,arenax1
+shader,textures/13dawn/lava_800,shader,,,arenax1
+shader,textures/13dawn/lava_fall,shader,,,arenax1
+shader,textures/13dawn/lava_flat_400,shader,,,arenax1
+shader,textures/13dawn/lava_flat_alpha,shader,,,arenax1
+shader,textures/13dawn/lava_roll,shader,,,arenax1
+shader,textures/13dawn/lava_wave,shader,,,arenax1
+shader,textures/13dawn/lavacaulk,unused,,,arenax1
+shader,textures/13dawn/metal_clip,unused,,,arenax1
+shader,textures/13dawn/metal_weapclip,unused,,,arenax1
+shader,textures/13dawn/metalsupsolid_trans,shader,,,arenax1
+shader,textures/13dawn/pitted_rust3_black_trans,shader,,,arenax1
+shader,textures/13dawn/pitted_rust_trans,shader,,,arenax1
+shader,textures/13dawn/proto_rustygrate,shader,,,arenax1
+shader,textures/13dawn/proto_rustygrate2,shader,,,arenax1
+shader,textures/13dawn/sky,shader,,,arenax1
+shader,textures/13dawn/slick,unused,,,arenax1
+shader,textures/13dawn/spine,shader,,,arenax1
+shader,textures/13dawn/supportborder_blue_b_trans,shader,,,arenax1
+shader,textures/base_ceiling/metceil1d,shader,,pax02,arenat4
+shader,textures/base_door/c_ggrate8_b,shader,,pax02,arenat4
+shader,textures/base_door/quake3sign_outside,shader,,pax02,arenax3
+shader,textures/base_door/xdm2_left_e7fin,shader,,pax02,arenax1
+shader,textures/base_door/xdm2_right_e7fin,shader,,pax02,arenax1
+shader,textures/base_floor/achtung_clang,shader,,pax02,arenax10 arenax2
+shader,textures/base_floor/clang_floor2,shader,,pax02,arenax4
+shader,textures/base_floor/clang_floor3bstairtop,shader,,pax02,arenax11
+shader,textures/base_floor/clanggrate,shader,,pax02,arenax2
+shader,textures/base_floor/clanggrate2,shader,,pax02,arenax3
+shader,textures/base_floor/diamond2,shader,,pax02,arenat4
+shader,textures/base_floor/manhole,shader,,pax02,arenax3 arenax8
+shader,textures/base_floor/metalbridge04d,shader,,pax02,arenat4
+shader,textures/base_floor/metalbridge06,shader,,pax02 pax04,arena13 arenax1
+shader,textures/base_floor/metfloor1,shader,,pax02,arenat4
+shader,textures/base_floor/proto_grill,shader,,pax02 pax04,arenax11
+shader,textures/base_light/border7_ceil,unused,,,arena6
+shader,textures/base_object/boxq3_3b,shader,,pax02 pax04,arenax3
+shader,textures/base_object/boxq3_4b,shader,,pax02 pax04,arenax3
+shader,textures/base_support/aluminum,unused,,,arena17
+shader,textures/base_support/grate1_4_small,shader,,pax02,arenat4
+shader,textures/base_support/plate2_5,shader,,pax02 pax04,arenax3
+shader,textures/base_trim/border11,unused,,pax02,arenat4
+shader,textures/base_trim/border12,shader,,pax02 pax04,arenax3
+shader,textures/base_trim/dirty_pewter,shader,,pax02 pax04,arena13 arena6 arenax4
+shader,textures/base_trim/dirty_pewter_big,shader,,pax02 pax04,arenat4 arenat7 arenax1 arenax8
+shader,textures/base_trim/panel02,shader,,pax02,arenax8
+shader,textures/base_trim/pewter,shader,,pax02 pax04,arena6 arenat4 arenax4
+shader,textures/base_trim/proto_fence_nonsolid,shader,,,arenax2
+shader,textures/base_trim/slots1_1,shader,,pax02 pax04,arenat4
+shader,textures/base_trim/spiderbit2,shader,,pax02 pax04,arenax8
+shader,textures/base_trim/wire02_f1,shader,,pax02 pax04,arenat4
+shader,textures/base_trim/xspiderbit4,shader,,pax02 pax04,arenat4
+shader,textures/base_trim/xstepborder,unused,,,arena6
+shader,textures/base_trim/yellow_rustb,shader,,pax02 pax04,arenat4
+shader,textures/base_trim/yellow_rustb_v1,shader,,pax02 pax04,arenat4
+shader,textures/base_wall/atech1_d,unused,,pax02 pax04,arena17
+shader,textures/base_wall/concrete,shader,,pax02 pax04,arenat4 arenat7 arenax9
+shader,textures/base_wall/concrete_dark,shader,,pax02 pax04,arenax1
+shader,textures/base_wall/concrete_ow2,shader,,pax02,arenat4 arenat7
+shader,textures/base_wall/concretepipe01,shader,,pax02,arenat4
+shader,textures/base_wall/greenmet2b,shader,,pax02,arenat7
+shader,textures/base_wall/metaltech05final,unused,,,arena17
+shader,textures/base_wall/metaltech10final,shader,,pax02,arena9
+shader,textures/base_wall/patch10rusty5,shader,,pax02,arenat4
+shader,textures/base_wall/redpad,shader,,pax02,arenat4
+shader,textures/base_wall/shiny3,shader,,pax02,arenat4
+shader,textures/base_wall/steed1gg,unused,,,arenat4
+shader,textures/battleg/grit01_trans,shader,,,arenax11
+shader,textures/battleg/skin,shader,,,arenax11
+shader,textures/battleg/weapfloor_green,shader,,,arenax11
+shader,textures/bst_tech/bst_clangdark_bounce,shader,,,arenax2
+shader,textures/bst_tech/bst_item_ar_nm,shader,,,arenax2
+shader,textures/bst_tech/bst_item_mh_nm,shader,,,arenax2
+shader,textures/bst_tech/bst_striplight_1k,shader,,,arenax2
+shader,textures/bst_tech/bst_teleexit_nm,shader,,,arenax2
+shader,textures/bst_tech/bst_trim_s3_2k,shader,,,arenax2
+shader,textures/bst_tech/bst_trim_sml_2k,shader,,,arenax2
+shader,textures/bst_tech/bst_ventlight_1k,shader,,,arenax2
+shader,textures/bst_tech/bst_weap_gl_nm,shader,,,arenax2
+shader,textures/bst_tech/bst_weap_lg_nm,shader,,,arenax2
+shader,textures/bst_tech/bst_weap_pg_nm,shader,,,arenax2
+shader,textures/bst_tech/bst_weap_rg_nm,shader,,,arenax2
+shader,textures/bst_tech/bst_weap_rl_nm,shader,,,arenax2
+shader,textures/bst_tech/bst_weap_sg_nm,shader,,,arenax2
+shader,textures/bst_tech/greywall_dark_s,shader,,,arenax2
+shader,textures/bst_tech/kot1,shader,,,arenax2
+shader,textures/bst_tech/lunar1,shader,,,arenax2
+shader,textures/bst_tech/luxology1,shader,,,arenax2
+shader,textures/bst_tech/luxology2,shader,,,arenax2
+shader,textures/bst_tech/massacre1,shader,,,arenax2
+shader,textures/bst_tech/maverick1,shader,,,arenax2
+shader,textures/bst_tech/maverick2,shader,,,arenax2
+shader,textures/bst_tech/modo1,shader,,,arenax2
+shader,textures/bst_tech/rur1,shader,,,arenax2
+shader,textures/bst_tech/sapphire1,shader,,,arenax2
+shader,textures/bst_tech/sapphire2,shader,,,arenax2
+shader,textures/bst_tech/steelstorm1,shader,,,arenax2
+shader,textures/bst_tech/wacom1,shader,,,arenax2
+shader,textures/charon/charon_fogyellow,shader,,,arenax3
+shader,textures/common/alpha_0,unused,,,arenax1
+shader,textures/common/botclip,unused,,,arenax1 arenax11 arenax2
+shader,textures/decker_sky/night_sky,shader,,,arenax4
+shader,textures/dreadw/red_launchpad,shader,,,arenax11
+shader,textures/e2u3/floor1_2,unused,,,arena13
+shader,textures/gothic_block/blocks11d,shader,,pax02,arenax1
+shader,textures/gothic_block/blocks15_c,shader,,pax02,arenat7 arenax3
+shader,textures/gothic_block/blocks15_e,unused,,,arenat2
+shader,textures/gothic_block/blocks15_relief1,shader,,pax02 pax04,arenat7 arenax1
+shader,textures/gothic_block/blocks15_relief2,shader,,pax02,arenat7
+shader,textures/gothic_block/blocks17j,shader,,pax02,arenat7 arenax1
+shader,textures/gothic_block/blocks18cbloodhead,shader,,pax02,arena13
+shader,textures/gothic_block/blocks18cgeom,shader,,pax02,arena6
+shader,textures/gothic_block/blocks18d,unused,,pax02 pax04,arena6
+shader,textures/gothic_block/blocks19,shader,,pax02,arena13
+shader,textures/gothic_block/blocks19,unused,,pax02,arenax6
+shader,textures/gothic_block/dark_block,shader,,pax02,arena13 arena9 arenax1
+shader,textures/gothic_block/gkc10,shader,,pax02,arenax11 arenax6
+shader,textures/gothic_block/gkc14b,shader,,pax02,arena9 arenax1
+shader,textures/gothic_block/gkc14e,shader,,pax02,arena13 arenax1
+shader,textures/gothic_block/gkc15_big,shader,,pax02,arenax1 arenax7
+shader,textures/gothic_block/gkc15_big,unused,,pax02,arenax6
+shader,textures/gothic_block/gkc16b,unused,,pax02,arenax6
+shader,textures/gothic_block/gkc18b,shader,,pax02,arena13 arena9
+shader,textures/gothic_block/gkc19_wide_right,shader,,pax02,arena9
+shader,textures/gothic_block/gkc20_wide_right,shader,,pax02,arena9
+shader,textures/gothic_block/gkc_larg_left,shader,,pax02 pax04,arena9 arenax1 arenax7
+shader,textures/gothic_block/gkc_large_right,shader,,pax02 pax04,arena9 arenax1 arenax7
+shader,textures/gothic_block/killblock_i2,shader,,pax02,arena6 arenat7 arenax1 arenax12
+shader,textures/gothic_block/killblock_i3,shader,,pax02,arena13 arena9 arenat7 arenax1 arenax12
+shader,textures/gothic_block/killblock_j,shader,,pax02,arena9
+shader,textures/gothic_block/killblock_j,unused,,pax02,arenat7
+shader,textures/gothic_block/killblock_j2,shader,,pax02,arena13 arena6 arenat7 arenax8
+shader,textures/gothic_block/killblock_k,shader,,pax02,arenax12
+shader,textures/gothic_block/killblock_relief1,shader,,pax02 pax04,arenax1
+shader,textures/gothic_block/killtrim,shader,,pax02,arena13 arenax1
+shader,textures/gothic_block/smblk3b3dim_wall,shader,,pax02,arenax6
+shader,textures/gothic_block/x1blocks,shader,,pax02,arena13 arenat7
+shader,textures/gothic_block/xcurve_q3dm6,shader,,pax02,arena6 arenax12 arenax6
+shader,textures/gothic_block/xgkc15ba,shader,,pax02,arena9 arenat7
+shader,textures/gothic_block/xgkc_lower,shader,,pax02,arenat2 arenax1 arenax7
+shader,textures/gothic_cath/graycathflesh1l,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh1r,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh2l,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh2r,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh3l,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh3r,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh4l,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh4r,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh5l,shader,,pax02,arena9
+shader,textures/gothic_cath/graycathflesh5r,shader,,pax02,arena9
+shader,textures/gothic_cath/smalldoor_xiandm9a,shader,,pax02,arena6 arenax12
+shader,textures/gothic_cath/smalldoor_xiandm9f,shader,,pax02,arenax12
+shader,textures/gothic_cath/smalldoor_xiandm9i,shader,,pax02,arenax1
+shader,textures/gothic_cath/xiandm9doore2,shader,,pax02,arena9
+shader,textures/gothic_cath/xiandm9doore2_invert,shader,,pax02,arena9
+shader,textures/gothic_ceiling/ceilingtech_big,shader,,pax02,arena13 arena9
+shader,textures/gothic_ceiling/xstucco7top,shader,,pax02,arenax12
+shader,textures/gothic_door/arch_tall2a,shader,,pax02,arena9 arenax1
+shader,textures/gothic_door/arch_tall2b,shader,,pax02,arena9 arenax1
+shader,textures/gothic_door/archpart8,shader,,pax02,arena6 arena9
+shader,textures/gothic_door/archxiandm1b,shader,,pax02,arenax1
+shader,textures/gothic_door/door02_j3,unused,,,arena7
+shader,textures/gothic_door/km_arena1archfinalc_mid,unused,,pax02 pax04,arena1
+shader,textures/gothic_door/metal_door_a,shader,,pax02,arena9
+shader,textures/gothic_door/metal_door_b,shader,,pax02,arena9
+shader,textures/gothic_door/metal_door_c,shader,,pax02,arena9
+shader,textures/gothic_door/metal_door_d,shader,,pax02,arena9
+shader,textures/gothic_door/smalldoor_xiandm3a,shader,,pax02,arena6
+shader,textures/gothic_door/tim_dmarch01,shader,,pax02,arena13
+shader,textures/gothic_door/tim_dmarch02,shader,,pax02,arena13 arenax6
+shader,textures/gothic_door/tourneyarch_bottom2b,unused,,,arenat2
+shader,textures/gothic_door/xian_dm3arch,shader,,pax02,arena13 arena6
+shader,textures/gothic_door/xiandm3talldoor,shader,,pax02,arena6
+shader,textures/gothic_door/xiandm3talldoorinside,shader,,pax02 pax04,arena6
+shader,textures/gothic_door/xiandm3talldoorleft,shader,,pax02,arena6
+shader,textures/gothic_door/xiandm3talldoorright,shader,,pax02,arena6
+shader,textures/gothic_floor/blocks17floor,shader,,pax02 pax04,arenax7
+shader,textures/gothic_floor/goopq1metal7_98d,shader,,pax02,arenat7
+shader,textures/gothic_floor/largeblock3b3broke,shader,,pax02,arena6 arenax1 arenax12 arenax3 arenax8
+shader,textures/gothic_floor/largerblock3b2,shader,,pax02,arena13
+shader,textures/gothic_floor/largerblock3b3dim,shader,,pax02 pax04,arenax5 arenax7 arenax8
+shader,textures/gothic_floor/largerblock3b3x128,unused,,pax02 pax04,arenax6
+shader,textures/gothic_floor/metalbridge02,shader,,pax02 pax04,arena9 arenat7 arenax12
+shader,textures/gothic_floor/metalbridge06bbroke,shader,,pax02,arena6
+shader,textures/gothic_floor/q1metal7_98d_256x256,unused,,pax02,arenat7
+shader,textures/gothic_floor/xq1metalbig,shader,,pax02,arenax6
+shader,textures/gothic_floor/xq1metalbig,unused,,pax02,arenax8
+shader,textures/gothic_floor/xstairtop5,shader,,pax02,arenax12 arenax5 arenax6
+shader,textures/gothic_floor/xstairtop6,shader,,pax02 pax04,arena6 arena9
+shader,textures/gothic_floor/xstairtop6,unused,,pax02 pax04,arenat2
+shader,textures/gothic_light/ironcrossltbkgrd,shader,,pax02,arenax11 arenax12 arenax3 arenax5 arenax6 arenax7
+shader,textures/gothic_light/skulllight01,shader,,pax02 pax04,arenax12
+shader,textures/gothic_trim/baseboard01,shader,,pax02,arenax12
+shader,textures/gothic_trim/baseboard08,shader,,pax02,arenat7 arenax12
+shader,textures/gothic_trim/baseboard08_e,shader,,pax02,arena13
+shader,textures/gothic_trim/baseboard09_b,unused,,,arenat7
+shader,textures/gothic_trim/baseboard09_c,unused,,pax02 pax04,arena7
+shader,textures/gothic_trim/baseboard09_c2b,shader,,pax02 pax04,arenax12 arenax3
+shader,textures/gothic_trim/baseboard09_f,shader,,pax02,arenax6
+shader,textures/gothic_trim/baseboard09_h,shader,,pax02,arena9
+shader,textures/gothic_trim/baseboard09_i,shader,,pax02,arena9 arenat7
+shader,textures/gothic_trim/baseboard09_o,unused,,,arena7
+shader,textures/gothic_trim/baseboard09_p,shader,,pax02,arenax7 arenax8
+shader,textures/gothic_trim/baseboard09_red,shader,,pax02 pax04,arenax12
+shader,textures/gothic_trim/baseboard10_f,shader,,pax02,arenat7 arenax12
+shader,textures/gothic_trim/baseboard10_h,shader,,pax02 pax04,arenax1 arenax7
+shader,textures/gothic_trim/border2,shader,,pax02 pax04,arenat7
+shader,textures/gothic_trim/border7,shader,,pax02 pax04,arenat4 arenat7
+shader,textures/gothic_trim/borderconcrt,unused,,pax04,arenat7
+shader,textures/gothic_trim/demoniron01_e,unused,,,arena7
+shader,textures/gothic_trim/km_arena1tower2,shader,,pax02,arena13 arena9
+shader,textures/gothic_trim/km_arena1tower6,shader,,pax02,arena13 arena9
+shader,textures/gothic_trim/km_arena1tower6,unused,,pax02,arenat7
+shader,textures/gothic_trim/km_arena1tower7,shader,,pax02,arena13
+shader,textures/gothic_trim/metalbase03a_blocks18c2,shader,,pax02,arena6
+shader,textures/gothic_trim/metalsupport4,shader,,pax02,arena6
+shader,textures/gothic_trim/metalsupport4g,shader,,pax02 pax04,arena13 arena6 arena9 arenax12
+shader,textures/gothic_trim/metalsupport4g_1,shader,,pax02 pax04,arena6 arenax12
+shader,textures/gothic_trim/metalsupport4g_2,shader,,pax02,arena6
+shader,textures/gothic_trim/metalsupport4h,shader,,pax02,arena13 arena6
+shader,textures/gothic_trim/metalsupport4i,shader,,pax02 pax04,arenax1
+shader,textures/gothic_trim/metalsupport4i_bit,shader,,pax02,arenax1
+shader,textures/gothic_trim/metalsupport4j,shader,,pax02 pax04,arenax1 arenax8
+shader,textures/gothic_trim/metalsupport4small,shader,,pax02,arenax11
+shader,textures/gothic_trim/newskull,shader,,pax02,arena13 arenax11
+shader,textures/gothic_trim/newskull,unused,,pax02,arena7
+shader,textures/gothic_trim/pitted_roof,shader,,pax02 pax04,arenax12 arenax3
+shader,textures/gothic_trim/pitted_rust3_black,shader,,pax02 pax04,arena13 arenax1 arenax9
+shader,textures/gothic_trim/pitted_rust_small,shader,,pax02 pax04,arenax11 arenax7
+shader,textures/gothic_trim/pitted_rustblack,shader,,pax02,arena6 arenax11
+shader,textures/gothic_trim/q1metal7_11,unused,,,arena7
+shader,textures/gothic_trim/q1metal7_12,unused,,pax02 pax04,arenat7
+shader,textures/gothic_trim/q_waste1,shader,,pax02,arena13 arenat7
+shader,textures/gothic_trim/skullsvertgray02a,shader,,pax02 pax04,arenax12
+shader,textures/gothic_trim/stucco7bord1,shader,,pax02 pax04,arenat4 arenax1
+shader,textures/gothic_trim/stucco7top,unused,,pax02 pax04,arenat7
+shader,textures/gothic_trim/window_pitted_rust,shader,,pax02,arena9
+shader,textures/gothic_trim/zinc,shader,,pax02 pax04,arenax8
+shader,textures/gothic_trim/zinc,unused,,pax02 pax04,arenax6
+shader,textures/gothic_wall/church_brick3b,shader,,pax02,arenax12
+shader,textures/gothic_wall/dm5_archifin,shader,,pax02 pax04,arenax1 arenax12
+shader,textures/gothic_wall/dm5_archkfin,shader,,pax02,arenax12
+shader,textures/gothic_wall/iron01_c,shader,,pax02,arena6
+shader,textures/gothic_wall/iron01_c2,shader,,pax02,arenax12
+shader,textures/gothic_wall/iron01_c2,unused,,pax02,arena17 arena6
+shader,textures/gothic_wall/iron01_c3,shader,,pax02,arena13
+shader,textures/gothic_wall/iron01_e_flicker,unused,,,arena17
+shader,textures/gothic_wall/iron1_brickrust,shader,,pax02 pax04,arenax12
+shader,textures/gothic_wall/jumptower_bottom,shader,,pax02,arenax1
+shader,textures/gothic_wall/jumptowerwork3g,shader,,pax02,arenax1
+shader,textures/gothic_wall/killblock,unused,,,arena9
+shader,textures/gothic_wall/metalciclesdark_pipe,shader,,pax02,arenax1
+shader,textures/gothic_wall/metalciclesdark_support,shader,,pax02,arenax1
+shader,textures/gothic_wall/metaltech16gold,shader,,pax02,arenax12
+shader,textures/gothic_wall/oct20c,shader,,pax02,arenax1 arenax7
+shader,textures/gothic_wall/skull2,shader,,pax02,arenat7
+shader,textures/gothic_wall/streetbricks14,shader,,pax02,arenax8
+shader,textures/gothic_wall/window_evil11astreetbrick10d,unused,,,arena7
+shader,textures/gothic_wall/xpipecolumn_gray128,shader,,pax02,arenax1
+shader,textures/hub3media/hub3techfloor,shader,,,arenax6
+shader,textures/ik_sky/ik_sky_night,shader,,,arenax5 arenax6
+shader,textures/liquids/lavafloor,shader,,pax02,arena13
+shader,textures/mrcq3t6/fireportal,shader,,,arenax7
+shader,textures/mrcq3t6/mrc_t6_slight_1000,shader,,,arenax7
+shader,textures/mrcq3t6/mrc_t6_slight_2000,shader,,,arenax7
+shader,textures/mrcq3t6/mrc_t6_slight_3000,shader,,,arenax7
+shader,textures/mrcq3t6/mrc_t6_slight_4000,shader,,,arenax7
+shader,textures/mrcq3t6/mrc_t6_spot_100,shader,,,arenax7
+shader,textures/mrcq3t6/sky1,shader,,,arenax7
+shader,textures/organics/trainpart12c,shader,,pax02,arena13 arenax3
+shader,textures/phantgothic/phantgothic_portal,shader,,,arenax10
+shader,textures/phantgothic/phantgothic_stainedglass_004,shader,,,arenax10
+shader,textures/phantgothic/phantgothic_torchlight,shader,,,arenax10
+shader,textures/phantq3dm3/competition_word,unused,,,arenax9
+shader,textures/phantq3dm3/jp_bumper_light,shader,,,arenax9
+shader,textures/phantq3dm3/tp_base_light_10k,shader,,,arenax9
+shader,textures/phantq3dm3/tp_factorywindow_001_1,shader,,,arenax9
+shader,textures/phantq3dm3/tp_fan_rusted_150,shader,,,arenax9
+shader,textures/plants_soc/vine06_back,shader,,,arenax11
+shader,textures/proto/rottblock,shader,,pax02,arenat7
+shader,textures/proto2/metwallnubbed,unused,,pax04,arenam3
+shader,textures/radiant/notex,unused,,,arenat2 arenax3
+shader,textures/sfx/tesla1,shader,,pax02,arenax2
+shader,textures/skies/mp_drakeq,shader,,,arenax2
+shader,textures/skin/pjwal2k,shader,,pax02,arena13 arena9 arenat7
+shader,textures/skin/skin1,shader,,pax02,arena13
+shader,textures/stone/rockwall,shader,,pax02,arenax3
+shader,textures/stone/surface6,unused,,,arenat7
+shader,textures/terrain_soc/alpha_000,unused,,,arenax11
+shader,textures/terrain_soc/alpha_100,unused,,,arenax11
+shader,textures/terrain_soc/rock_brown2moss1,shader,,,arenax11
+shader,textures/ztn3dm1/hellfog01,shader,,,arenax12
+shader,textures/ztn3dm1/lava_1500,shader,,,arenax12
+shader,textures/ztn3dm1/sky_200,shader,,,arenax12
+sound,sound/world/1shot_greg_03.wav,sound,sound/misc/null,pax02,arenax11
+sound,sound/world/ambient/x_ancientsdrone.wav,sound,sound/misc/null,pax02,arenax2
+sound,sound/world/ambient/x_drowning.wav,sound,sound/misc/null,pax02,arenax2
+sound,sound/world/ambient/x_rumbledrone.wav,sound,sound/misc/null,pax02,arena9 arenax1
+sound,sound/world/button_zap.wav,sound,sound/misc/null,pax02,arenat7
+sound,sound/world/curnt2.wav,sound,sound/misc/null,pax02,arenax9
+sound,sound/world/demonwind01.wav,sound,sound/misc/null,pax02,arenax3 arenax7
+sound,sound/world/drones/amb1.wav,sound,sound/misc/null,pax02,arenax9
+sound,sound/world/fan4.wav,sound,sound/misc/null,pax02,arenax3 arenax9
+sound,sound/world/klaxon1.wav,sound,sound/misc/null,pax02,arenax1
+sound,sound/world/lava1.wav,sound,sound/misc/null,pax02,arenax1 arenax11
+sound,sound/world/lava_amb_01_quiet.wav,sound,sound/misc/null,pax02,arenax11 arenax12
+sound,sound/world/lava_short.wav,sound,sound/misc/null,pax02,arena13 arenax11
+sound,sound/world/tim_drone1.wav,sound,sound/misc/null,pax02,arenax2
+sound,sound/world/tim_elect.wav,sound,sound/misc/null,pax02,arenat4
+sound,sound/world/tim_machine.wav,sound,sound/misc/null,pax02,arenat4
+sound,sound/world/tim_weird1.wav,sound,sound/misc/null,pax02,arenat4
+sound,sound/world/tim_weird2.wav,sound,sound/misc/null,pax02,arenat4
+sound,sound/world/tim_zap.wav,sound,sound/misc/null,pax02,arenat4
+sound,sound/world/underwater01.wav,sound,sound/misc/null,pax02,arenax1
+sound,sound/world/underwater02.wav,sound,sound/misc/null,pax02,arenax1
+sound,sound/world/underwater03.wav,sound,sound/misc/null,pax02,arenax1 arenax11
+sound,sound/world/underwater04.wav,sound,sound/misc/null,pax02,arenax1
+sound,sound/world/water1.wav,sound,sound/misc/null,pax02,arenax3
+sound,sound/world/wind1.wav,sound,sound/misc/null,pax02,arena13 arenax1 arenax11 arenax12 arenax5
+sound,sound/world/x_bobber.wav,sound,sound/misc/null,pax02,arenax11 arenax2
+sound,sounds/phantgothic_thunder.wav,sound,sound/misc/null,,arenax10
+texture,models/mapobjects/baph/bapholamp_fx.tga,texture,,pax02 pax04,arena9
+texture,models/mapobjects/baph/bapholamp_fx2.tga,texture,,pax02 pax04,arena9
+texture,models/mapobjects/baph/baphomet.tga,texture,,pax02,arenax12
+texture,models/mapobjects/baph/wrist.tga,texture,,pax02 pax04,arena9
+texture,models/mapobjects/corpse/chain.tga,texture,,pax02,arenax11
+texture,models/mapobjects/corpse/intestine.tga,texture,,pax02,arenax11
+texture,models/mapobjects/corpse/intestine2.tga,texture,,pax02,arenax11
+texture,models/mapobjects/corpse/spine.tga,texture,,pax02,arenax11
+texture,models/mapobjects/corpse/torso.tga,texture,,pax02,arenax11
+texture,models/mapobjects/gratelamp/gratelamp.tga,texture,,pax02,arena6 arenax5 arenax6 arenax8
+texture,models/mapobjects/gratelamp/gratelamp_flare.tga,texture,,pax02 pax04,arena6 arenax5 arenax6 arenax8
+texture,models/mapobjects/pitted_rust_ps.tga,texture,,pax02,arenax11
+texture,models/mapobjects/pj_light.tga,texture,,pax02 pax04,arenax1
+texture,models/mapobjects/signs/bioh.tga,texture,,pax02,arenat4
+texture,models/mapobjects/skull/ribcage.tga,texture,,pax02,arenat4
+texture,models/mapobjects/slamp/slamp2.tga,texture,,pax02 pax04,arena6 arenat7 arenax11
+texture,models/mapobjects/slamp/slamp3.tga,texture,,pax02 pax04,arena6 arenat7 arenax11
+texture,textures/base_door/shinymetaldoor_outside3a2.tga,texture,,pax02,arenat4
+texture,textures/base_door/shinymetaldoor_outside3glow.tga,texture,,pax02,arenat4
+texture,textures/base_floor/clangdark.tga,texture,,pax02 pax04,arena6 arenat4 arenax11
+texture,textures/base_floor/metalbridge04dbroke.tga,texture,,pax02,arenat4
+texture,textures/base_floor/proto_grate.tga,texture,,pax02,arenat4
+texture,textures/base_floor/proto_grate3.tga,texture,,pax02,arena6
+texture,textures/base_floor/proto_grate4.tga,texture,,pax02,arena6 arenat4
+texture,textures/base_floor/proto_rustygrate.tga,texture,,pax02,arena13 arenax11 arenax12
+texture,textures/base_floor/proto_rustygrate2.tga,texture,,pax02,arenax8
+texture,textures/base_floor/rusty_pentagrate.tga,texture,,pax02,arena13 arenat7 arenax11 arenax12
+texture,textures/base_floor/skylight1.tga,texture,,pax02 pax04,arenat4
+texture,textures/base_floor/skylight1_lm.tga,texture,,pax02 pax04,arenat4
+texture,textures/base_floor/smallstone.tga,texture,,pax02,arena9
+texture,textures/base_floor/techfloor.tga,texture,,pax02,arenat7
+texture,textures/base_floor/techfloor2.tga,texture,,pax02,arenat7
+texture,textures/base_light/border11light.blend.tga,unused,,pax02,arenat4
+texture,textures/base_light/border11light.tga,unused,,pax02,arenat4
+texture,textures/base_light/border7_ceil50.tga,texture,,pax02,arena6 arenat4
+texture,textures/base_light/border7_ceil50glow.tga,texture,,pax02,arena6 arenat4
+texture,textures/base_light/ceil1_22a.blend.tga,texture,,pax02 pax04,arenax1
+texture,textures/base_light/ceil1_22a.tga,texture,,pax02 pax04,arenax1
+texture,textures/base_light/ceil1_30.blend.tga,texture,,pax02 pax04,arenax2 arenax5 arenax6
+texture,textures/base_light/ceil1_30.tga,texture,,pax02 pax04,arenax2 arenax5 arenax6
+texture,textures/base_light/ceil1_34.blend.tga,texture,,pax02 pax04,arenax11
+texture,textures/base_light/ceil1_34.tga,texture,,pax02 pax04,arenax11
+texture,textures/base_light/ceil1_4.blend.tga,texture,,pax02,arenax9
+texture,textures/base_light/ceil1_4.tga,texture,,pax02,arenax9
+texture,textures/base_light/cornerlight.glow.tga,texture,,pax02,arenat4
+texture,textures/base_light/cornerlight.tga,texture,,pax02,arenat4
+texture,textures/base_light/patch10_pj_lite.blend.tga,texture,,pax02,arenat4
+texture,textures/base_light/patch10_pj_lite.tga,texture,,pax02,arenat4
+texture,textures/base_light/proto_light.tga,texture,,pax02 pax04,arena6 arenat4 arenat7 arenax4 arenax9
+texture,textures/base_light/proto_light2.tga,texture,,pax02 pax04,arena6 arenat4 arenat7 arenax4 arenax9
+texture,textures/base_light/proto_lightmap.tga,texture,,pax02 pax04,arena6 arenat4 arenat7 arenax4 arenax9
+texture,textures/base_light/trianglelight.blend.tga,texture,,pax02,arenat4 arenax4 arenax8
+texture,textures/base_light/trianglelight.tga,texture,,pax02,arenat4 arenax4 arenax8
+texture,textures/base_light/wsupprt1_12.blend.tga,texture,,pax02 pax04,arenat4
+texture,textures/base_light/wsupprt1_12.tga,texture,,pax02 pax04,arenat4
+texture,textures/base_object/boxq3_3.tga,texture,,pax02,arenax3
+texture,textures/base_object/boxq3_4.tga,texture,,pax02,arenax3
+texture,textures/base_support/grate1_3.tga,texture,,pax02,arenat4
+texture,textures/base_support/support1rust.tga,texture,,pax02,arenax3
+texture,textures/base_support/x_support2.tga,texture,,pax02,arenat4
+texture,textures/base_trim/border11c.tga,texture,,pax02 pax04,arena6
+texture,textures/base_trim/border11c_light.tga,texture,,pax02 pax04,arena6
+texture,textures/base_trim/border11c_pulse1b.tga,texture,,pax02,arena6
+texture,textures/base_trim/dirty_pewter.tga,texture,,pax02 pax04,arenax1
+texture,textures/base_trim/proto_fence.tga,texture,,pax02,arenax9
+texture,textures/base_trim/spiderbit.tga,texture,,pax02 pax04,arenax8
+texture,textures/base_trim/spiderbit_fx.tga,texture,,pax02 pax04,arenax8
+texture,textures/base_trim/techborder.tga,texture,,pax02 pax04,arena13 arenax8
+texture,textures/base_trim/techborder_fx.tga,texture,,pax02 pax04,arena13 arenax8
+texture,textures/base_trim/wires01.tga,texture,,pax02,arenax2
+texture,textures/base_trim/wires02.tga,texture,,pax02,arenax2 arenax3 arenax9
+texture,textures/base_wall/bluemetal1b_shiny.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetal2_shiny.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2bglow.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2c_1.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2c_1vent.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2clight.glow.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2clight.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2d_1.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2e.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2f.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2ftv.tga,texture,,pax02,arenat4
+texture,textures/base_wall/bluemetalsupport2ftv_glow.tga,texture,,pax02,arenat4
+texture,textures/base_wall/blumtlspt2b.tga,texture,,pax02,arenat4
+texture,textures/base_wall/chrome_env.tga,texture,,pax02 pax04,arenat4
+texture,textures/base_wall/chrome_env2.tga,texture,,pax02 pax04,arenat4
+texture,textures/base_wall/chrome_metal.tga,texture,,pax02 pax04,arenat4
+texture,textures/base_wall/comp3.tga,texture,,pax02,arenat4
+texture,textures/base_wall/comp3b.tga,texture,,pax02,arenat4
+texture,textures/base_wall/comp3c.tga,texture,,pax02,arenat4
+texture,textures/base_wall/comp3env.tga,texture,,pax02 pax04,arenat4
+texture,textures/base_wall/dooreye.tga,texture,,pax02,arenat4
+texture,textures/base_wall/dooreye2.tga,texture,,pax02,arenat4
+texture,textures/base_wall/dooreyelight.tga,texture,,pax02,arenat4
+texture,textures/base_wall/patch10_beatup4_alpha.tga,texture,,pax02,arenat4
+texture,textures/base_wall/protobanner_ow.tga,texture,,pax02,arenax3
+texture,textures/base_wall/shinygrate1_4_glow.tga,unused,,pax04,arenat4
+texture,textures/base_wall/shinygrate1_4_glow_light2.tga,unused,,pax04,arenat4
+texture,textures/base_wall/steed1gd.tga,unused,,,arenat4
+texture,textures/base_wall/train1.tga,texture,,pax02,arenat4
+texture,textures/ctf/ctf_blueflag.tga,texture,,pax02,arenax5
+texture,textures/ctf/ctf_redflag.tga,texture,,pax02,arenax8
+texture,textures/effects/envmapdimb.tga,texture,,pax02 pax04,arena6 arenat7 arenax11
+texture,textures/effects/redflagmap.tga,texture,,pax02,arenax5
+texture,textures/gothic_block/blocks15cgeomtrn.tga,texture,,pax02,arenax3
+texture,textures/gothic_block/blocks17g_ow.tga,texture,,pax02,arenax1
+texture,textures/gothic_block/blocks18b_ow.tga,texture,,pax02,arenax1
+texture,textures/gothic_block/blocks18cgeomtrnx.tga,texture,,pax02,arena6 arenax5 arenax6
+texture,textures/gothic_block/evil2cglow.tga,texture,,pax02,arena9
+texture,textures/gothic_block/killblock_i4glow.tga,texture,,pax02,arena13 arena6 arenax12
+texture,textures/gothic_block/windowevil2c_block18c.tga,texture,,pax02,arena9
+texture,textures/gothic_floor/pent_glow.tga,texture,,pax02 pax04,arenax12
+texture,textures/gothic_floor/pent_glow.tga,unused,,pax02 pax04,arenax7
+texture,textures/gothic_floor/pent_metalbridge02.tga,texture,,pax02,arenax12
+texture,textures/gothic_floor/pent_metalbridge06.tga,unused,,pax02,arenax7
+texture,textures/gothic_floor/xq1metalbig_ow.tga,texture,,pax02,arenax6
+texture,textures/gothic_floor/xstepborder3_alpha.tga,texture,,pax02,arenax11
+texture,textures/gothic_light/gothic_light2.tga,texture,,pax02 pax04,arenat4
+texture,textures/gothic_light/gothic_light2.tga,unused,,pax02 pax04,arenam3 arenat7
+texture,textures/gothic_trim/metalsupport4j.tga,texture,,pax02 pax04,arenax8
+texture,textures/gothic_trim/xmetalsupport4i_alpha.tga,texture,,pax02,arenat4 arenax3
+texture,textures/gothic_wall/xoct20c_shiney.tga,texture,,pax02,arenat4
+texture,textures/liquids/bubbles.tga,texture,,pax02 pax04,arenat4
+texture,textures/liquids/pool3d_3c2.tga,texture,,pax02 pax04,arenax3
+texture,textures/liquids/pool3d_4b2.tga,texture,,pax02 pax04,arenax3
+texture,textures/liquids/pool3d_5c2.tga,texture,,pax02 pax04,arenax3
+texture,textures/liquids/pool3d_6c2.tga,texture,,pax02 pax04,arenax3
+texture,textures/liquids/proto_grueldark.tga,texture,,pax02,arena6 arenax11
+texture,textures/liquids/protolava.tga,texture,,pax02,arenax4 arenax8
+texture,textures/liquids/protolava2.tga,texture,,pax02,arenax4 arenax8
+texture,textures/liquids/slime7.tga,texture,,pax02 pax04,arenat4
+texture,textures/liquids/slime7c.tga,texture,,pax02 pax04,arenat4
+texture,textures/organics/wire02_f2.tga,unused,,,arena13
+texture,textures/sfx/blocks18ccomputer.tga,unused,,pax02,arenat7
+texture,textures/sfx/bounce_concrete.tga,texture,,pax02,arenat4 arenax1
+texture,textures/sfx/bounce_largeblock3.tga,texture,,pax02 pax04,arenax8
+texture,textures/sfx/bounce_largeblock3b.tga,texture,,pax02 pax04,arena6 arenax12
+texture,textures/sfx/bouncepad01_block17.tga,texture,,pax02,arena9
+texture,textures/sfx/cabletest2.tga,texture,,pax02,arenat4
+texture,textures/sfx/clangdark_bounce.tga,texture,,pax02,arena6
+texture,textures/sfx/console03.tga,texture,,pax02 pax04,arenat4
+texture,textures/sfx/demonltblackfinal.tga,texture,,pax02 pax04,arena6 arenax8
+texture,textures/sfx/demonltblackfinal_glow2.tga,texture,,pax02 pax04,arena6 arenax8
+texture,textures/sfx/electricslime2.tga,texture,,pax02 pax04,arenat4
+texture,textures/sfx/fan.tga,texture,,pax02,arenax3
+texture,textures/sfx/fan3.tga,texture,,pax02,arenax8
+texture,textures/sfx/fan3bladeb.tga,texture,,pax02,arenax8
+texture,textures/sfx/fan_grate.tga,texture,,pax02,arenax9
+texture,textures/sfx/fanfx.tga,texture,,pax02,arenax3
+texture,textures/sfx/fireswirl2blue.tga,texture,,pax02,arena6 arenax5 arenax6
+texture,textures/sfx/fishy.tga,texture,,pax02,arenax9
+texture,textures/sfx/largerblock3b3_pent.tga,texture,,pax02,arena6
+texture,textures/sfx/launchpad_blocks17.tga,texture,,pax02,arena9
+texture,textures/sfx/metalfloor_wall_5bglowblu.tga,texture,,pax02 pax04,arena6
+texture,textures/sfx/metalfloor_wall_7b.tga,texture,,pax02 pax04,arena6
+texture,textures/sfx/proto_zzztblu.tga,texture,,pax02 pax04,arenax8
+texture,textures/sfx/proto_zzztblu.tga,unused,,pax02 pax04,arena17
+texture,textures/sfx/proto_zzztblu3.tga,texture,,pax02,arenax2
+texture,textures/sfx/proto_zzztpink.tga,texture,,pax02 pax04,arenat7
+texture,textures/sfx/spawn_floord2c.tga,texture,,pax02,arenax8
+texture,textures/sfx/spawn_floord2c.tga,unused,,pax02,arena17
+texture,textures/sfx/tesla1.tga,texture,,pax02,arenat4
+texture,textures/sfx/tesla1b.tga,texture,,pax02 pax04,arenat4
+texture,textures/sfx/zap_scroll.tga,texture,,pax02,arena6
+texture,textures/sfx/zap_scroll2.tga,texture,,pax02,arena6
+texture,textures/skies/bluedimclouds.tga,texture,,pax02 pax04,arena6 arena9 arenax11 arenax8
+texture,textures/skies/dimclouds.tga,texture,,pax02,arenat4
+texture,textures/skies/pjbasesky.tga,texture,,pax02,arenat4
+texture,textures/skies/topclouds.tga,texture,,pax02 pax04,arena6 arena9 arenax11 arenax8
+texture,textures/skin/nibbles.tga,texture,,pax02,arena13
+texture,textures/skin/skin5.tga,texture,,pax02,arena13
+texture,textures/skin/skin6move.tga,texture,,pax02,arena13
