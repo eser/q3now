@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "vk_local.h"
+#include "../../../../frontend/render_mdl.h"
 #include "../../../../frontend/render_shadow_fixture.h"
 #include "../../../../frontend/render_temporal_view.h"
 #include "../../../../frontend/r_log.h"  // rilog-channel-mechanism Turn B — renderer.cmd
@@ -245,7 +246,20 @@ void RE_AddRefEntityToScene( const refEntity_t *ent, qboolean intShaderTime ) {
 		ri.Terminate( TERM_CLIENT_DROP, "RE_AddRefEntityToScene: bad reType %i", ent->reType );
 	}
 
-	backEndData->entities[r_numentities].e = *ent;
+	refEntity_t *submitted = &backEndData->entities[r_numentities].e;
+	*submitted = *ent;
+	// The synthetic MD3 adapter stores large MDL poses at half size.
+	// Restore their world scale once, before pose and shadow submission.
+	if ( ent->reType == RT_MODEL && ent->hModel > 0 ) {
+		const model_t *model = R_GetModelByHandle( ent->hModel );
+		if ( model && model->type == MOD_MESH && model->md3[0] &&
+		     LittleLong( model->md3[0]->flags ) == WIRED_MDL_HALF_SCALE &&
+		     memchr( model->md3[0]->name, 0, sizeof(model->md3[0]->name) ) &&
+		     !Q_stricmp( COM_GetExtension( model->md3[0]->name ), "mdl" ) ) {
+			for ( int i = 0; i < 3; ++i ) VectorScale( ent->axis[i], 2, submitted->axis[i] );
+			submitted->nonNormalizedAxes = qtrue;
+		}
+	}
 	RefEntityMotion_ClearOwned( &backEndData->entities[r_numentities].motion,
 		&backEndData->entities[r_numentities].hasTemporal );
 	memset( &backEndData->entities[r_numentities].temporalReceipt, 0,

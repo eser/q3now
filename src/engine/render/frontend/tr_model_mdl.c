@@ -92,6 +92,7 @@ qboolean MDL_BuildMD3Buffer( const void *buffer, int filesize,
 
         /* -- Header -- */
         hdr = (md3Header_t *)blob;
+        if ( m->packingScale == 2 ) hdr->flags = LittleLong( WIRED_MDL_HALF_SCALE );
         hdr->ident       = LittleLong( MD3_IDENT );
         hdr->version     = LittleLong( MD3_VERSION );
         Q_strncpyz( hdr->name, modName, sizeof( hdr->name ) );
@@ -107,7 +108,7 @@ qboolean MDL_BuildMD3Buffer( const void *buffer, int filesize,
         /* -- Frames -- */
         mframe = (md3Frame_t *)( blob + headerSz );
         for ( f = 0; f < totalFrames; f++, mframe++ ) {
-            float lo[3] = {512,512,512}, hi[3] = {-512,-512,-512};
+            float lo[3] = {1024,1024,1024}, hi[3] = {-1024,-1024,-1024};
             for ( i = 0; i < expandedCount; i++ ) {
                 for ( int a = 0; a < 3; a++ ) {
                     float x = wired_mdl_position( m, f, i, a );
@@ -184,9 +185,9 @@ qboolean MDL_BuildMD3Buffer( const void *buffer, int filesize,
                 float x = wired_mdl_position( m, f, i, 0 );
                 float y = wired_mdl_position( m, f, i, 1 );
                 float z = wired_mdl_position( m, f, i, 2 );
-                mxyz->xyz[0] = LittleShort( (short)( x / (float)MD3_XYZ_SCALE ) );
-                mxyz->xyz[1] = LittleShort( (short)( y / (float)MD3_XYZ_SCALE ) );
-                mxyz->xyz[2] = LittleShort( (short)( z / (float)MD3_XYZ_SCALE ) );
+                mxyz->xyz[0] = LittleShort( (short)( x / (m->packingScale * (float)MD3_XYZ_SCALE) ) );
+                mxyz->xyz[1] = LittleShort( (short)( y / (m->packingScale * (float)MD3_XYZ_SCALE) ) );
+                mxyz->xyz[2] = LittleShort( (short)( z / (m->packingScale * (float)MD3_XYZ_SCALE) ) );
                 MDL_EncodeNormal( bytedirs[m->pose[f][m->source[i]].lightnormalindex], &mxyz->normal );
                 mxyz->normal = LittleShort( mxyz->normal );
             }

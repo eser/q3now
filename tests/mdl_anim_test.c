@@ -29,6 +29,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "../src/engine/render/frontend/render_mdl.h"
 
 // The derivation is pure logic shared verbatim with the renderer via the header
 // tr_model_mdl_anim.h. Compiling it here with MDL_ANIM_TEST_STANDALONE gives the
@@ -67,7 +68,40 @@ static int isRunLoco( const char *label ) {
 	int i; for ( i = 0; i < (int)( sizeof( r ) / sizeof( r[0] ) ); i++ ) if ( !strcmp( label, r[i] ) ) return 1; return 0;
 }
 
+// Large alias poses must keep their full float coordinates. Only the
+// synthetic MD3 path needs extra range, shared by every animation frame.
+static void check_mdl_range( void ) {
+	static wired_mdl_t model;
+	struct {
+		dmdl_t header;
+		int32_t skinType;
+		byte skin[4];
+		mdl_stvert_t st[3];
+		mdl_triangle_t triangle;
+		struct {
+			int32_t type;
+			mdl_aliasframe_t frame;
+			mdl_trivertx_t vertices[3];
+		} poses[2];
+	} file = {0};
+	file.header.ident = LittleLong( MDL_IDENT );
+	file.header.version = LittleLong( MDL_VERSION );
+	file.header.numskins = file.header.numtris = LittleLong( 1 );
+	file.header.skinwidth = file.header.skinheight = file.header.numframes = LittleLong( 2 );
+	file.header.numverts = LittleLong( 3 );
+	file.header.scale[2] = LittleFloat( 3.0f );
+	for ( int i = 0; i < 3; ++i ) file.triangle.vertindex[i] = LittleLong( i );
+	const byte *bytes = (const byte *)&file;
+	CHECK( wired_mdl_parse( &model, bytes, sizeof(file), "small.mdl" ) && model.packingScale == 1, "regular MDL" );
+	file.poses[1].vertices[1].v[2] = 225;
+	CHECK( wired_mdl_parse( &model, bytes, sizeof(file), "tall.mdl" ) && model.packingScale == 2, "tall MDL" );
+	CHECK( wired_mdl_position( &model, 1, 1, 2 ) == 675, "tall pose retains its height" );
+	file.header.scale[2] = LittleFloat( 5.0f );
+	CHECK( !wired_mdl_parse( &model, bytes, sizeof(file), "oversize.mdl" ), "reject packed overflow" );
+}
+
 int main( void ) {
+	check_mdl_range();
 	// The REAL Q1 soldier frame-name sequence (abridged runs, in the MDL's ORDER):
 	// stand(8) death(10) deathc(11) load(11) pain(6) painb(14) painc(13) run(8)
 	// shoot(9) prowl_(24). The LOCOMOTION is `run` (Q1 soldiers run at you); `prowl_`

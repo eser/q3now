@@ -73,10 +73,14 @@ typedef struct {
     mdl_trivertx_t  bboxmax;
 } mdl_aliasgroup_t;
 
+// Private marker on a generated MD3, never written to disk.
+#define WIRED_MDL_HALF_SCALE 0x574d4432
+
 // Borrow skin and frame bytes until the caller finishes building its model.
 // The seam map splits only vertices shared by both halves of the skin.
 typedef struct {
 	int width, height, skins, triangles, vertices, frames;
+	int packingScale; // Common to all frames of a synthetic MD3.
 	float scale[3], origin[3];
 	const byte *skin[MD3_MAX_SHADERS];
 	char skinName[MD3_MAX_SHADERS][MAX_QPATH];
@@ -164,6 +168,7 @@ static inline qboolean wired_mdl_parse( wired_mdl_t *m, const byte *p, size_t si
 		}
 	}
 
+	m->packingScale = 1;
 	m->frames = 0;
 	for ( int i = 0; i < frames; i++ ) {
 		if ( end - p < 4 ) return qfalse;
@@ -189,7 +194,10 @@ static inline qboolean wired_mdl_parse( wired_mdl_t *m, const byte *p, size_t si
 				if ( m->pose[f][m->source[v]].lightnormalindex >= NUMVERTEXNORMALS ) return qfalse;
 				for ( int a = 0; a < 3; a++ ) {
 					float x = wired_mdl_position(m, f, v, a) / MD3_XYZ_SCALE;
-					if ( !(x >= -32768 && x < 32768) ) return qfalse;
+					// MDL positions are floats. A tall model can exceed the
+					// signed 1/64-unit range of an MD3 vertex (e.g. Old One).
+					if ( !(x >= -65536 && x < 65536) ) return qfalse;
+					if ( x < -32768 || x >= 32768 ) m->packingScale = 2;
 				}
 			}
 		}
