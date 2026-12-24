@@ -311,6 +311,7 @@ static int CheckSkyParser( void ) {
 	replacementShader = shader;
 	CHECK( RenderMaterialScript_Load( &catalog, &imports ) );
 	CHECK( RenderMaterialScript_Lookup( &catalog, "textures/test/sky", &parsed ) );
+	CHECK( parsed.skySource.outerBox && parsed.skySource.innerBox );
 	CHECK( !strcmp( parsed.skyBoxPrefix, "env/map" )
 		&& !strcmp( parsed.skyInnerBoxPrefix, "env/inner" ) );
 	CHECK( parsed.skyCloudHeight == 384.0f );
@@ -354,6 +355,7 @@ static int CheckSkyParser( void ) {
 	CHECK( !memcmp( &before, &receipt, sizeof( receipt ) ) );
 	missingResource = NULL;
 	CHECK( RenderMaterialScript_Lookup( &catalog, "textures/test/cloudonly", &parsed ) );
+	CHECK( !parsed.skySource.outerBox && !parsed.skySource.innerBox );
 	CHECK( parsed.skyCloudHeight == 512.0f );
 	CHECK( RenderMaterialScript_CompileSource( &parsed, &imports, 12u, &receipt, NULL ) );
 	CHECK( !receipt.source.skySource.outerBox && !receipt.source.skySource.innerBox
@@ -361,6 +363,7 @@ static int CheckSkyParser( void ) {
 		&& !receipt.source.skySource.sunExtended
 		&& receipt.source.skySource.sunElevationDegrees == -10.0f );
 	CHECK( RenderMaterialScript_Lookup( &catalog, "textures/test/space", &parsed ) );
+	CHECK( parsed.skySource.outerBox && !parsed.skySource.innerBox );
 	CHECK( parsed.skyCloudHeight == 512.0f );
 	CHECK( RenderMaterialScript_CompileSource( &parsed, &imports, 12u, &receipt, NULL ) );
 	CHECK( receipt.source.stageCount == 0u && receipt.source.dependencyCount == 6u

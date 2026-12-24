@@ -34,6 +34,7 @@ extern "C" {
 #include "ral_particle_contract.h"
 #include "ral_lighting_composition.h"
 #include "render_submission.h"
+#include "render_sky_bindings.h"
 #include "render_fog_view.h"
 #include "render_iqm_preview.h"
 #include "render_submission_material.h"
@@ -1723,7 +1724,7 @@ qboolean RalMetal_PresentSetMaterialRuntimeCatalog(
 		/* Pure declarations (e.g. fog volumes) have no sampled image. Keep
 		 * their factors, but do not invent texture readiness for draw batches. */
 		if ( plan->bindingCount == 0u && plan->dependencyCount == 0u ) continue;
-		if ( record->snapshot.textureCacheKeyReady != qtrue ) {
+		if ( !record->snapshot.skyBox && record->snapshot.textureCacheKeyReady != qtrue ) {
 			fprintf( stderr, "Wired native Metal RAL: catalog material=%s reason=texture-key-unready bindings=%u\n",
 				record->name, plan->bindingCount );
 			return qfalse;
@@ -1737,6 +1738,13 @@ qboolean RalMetal_PresentSetMaterialRuntimeCatalog(
 				entry = candidate; break;
 			}
 			if ( candidate->handle == 0 ) break;
+		}
+		if ( record->snapshot.skyBox ) {
+			if ( !entry || !entry->texture || !wired_sky_bindings_ready( frontend,
+					&record->snapshot, plan, RAL_BACKEND_METAL ) ) return qfalse;
+			candidateTextureIdentities[i] = (uintptr_t)(void *)entry->texture;
+			candidateReady[i] = qtrue;
+			continue;
 		}
 		if ( !entry || !entry->texture
 				|| !RenderMaterialRuntimeCatalog_ResolveTexture( catalog,

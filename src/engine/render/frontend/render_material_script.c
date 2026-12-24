@@ -977,6 +977,10 @@ static qboolean ParseFile( renderMaterialScriptCatalog_t *catalog,
 				}
 		}
 		if ( depth ) return qfalse;
+		/* Registration consumes the parsed sky before the cooker resolves
+		 * dependencies. Publish the final skyParms box flags in both paths. */
+		entry.skySource.outerBox = entry.sky && skyPrefix[0] ? qtrue : qfalse;
+		entry.skySource.innerBox = entry.sky && entry.skyInnerBoxPrefix[0] ? qtrue : qfalse;
 		if ( entry.sky && skyPrefix[0] )
 			(void)snprintf( entry.skyBoxPrefix, sizeof( entry.skyBoxPrefix ),
 				"%s", skyPrefix );

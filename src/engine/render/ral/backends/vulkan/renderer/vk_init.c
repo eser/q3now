@@ -12,6 +12,7 @@
 #include "maps/map_format_registry.h"
 #include "../../../../frontend/r_log.h" // rilog-channel-mechanism — R_LOG / R_LOG_DECLARE_CHANNEL
 #include "../../../../frontend/render_submission.h"
+#include "../../../../frontend/render_sky_bindings.h"
 #include "../../../../frontend/render_lighting_project_cook.h"
 #include "../../../../frontend/render_material_project_cook.h"
 #include "../../../../frontend/render_world_material_usage.h"
@@ -3569,6 +3570,11 @@ static qboolean FrontendPublishMaterialRuntimeWorld( const mapFile_t *bsp,
 		}
 		if ( plan->bindingCount == 0u
 				&& ( snapshot.noDraw || plan->dependencyCount == 0u ) ) continue;
+		if ( snapshot.skyBox ) {
+			if ( !wired_sky_bindings_ready( &s_frontendSubmission, &snapshot, plan,
+					RAL_BACKEND_VULKAN ) ) return qfalse;
+			continue;
+		}
 		if ( snapshot.textureCacheKeyReady != qtrue
 				|| !RenderMaterialRuntimeCatalog_ResolveTexture( catalog, name,
 					snapshot.textureCacheKeyHash, &selected )

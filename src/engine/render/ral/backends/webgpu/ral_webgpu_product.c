@@ -9,6 +9,7 @@
 #include "render_mipmap.h"
 #include "render_additive_layers.h"
 #include "render_material_script.h"
+#include "render_sky_bindings.h"
 #include "ral_beam_geometry.h"
 #include "ral_sky_radiance.h"
 #include "ral_webgpu_sky_material.h"
@@ -2529,6 +2530,14 @@ qboolean RalWebGpu_ProductSetMaterialRuntimeCatalog(
 		 * their factors, but do not invent texture readiness for draw batches. */
 		if ( plan->bindingCount == 0u && plan->dependencyCount == 0u ) continue;
 		entry = FindMaterial( product, record->snapshot.handle );
+		if ( record->snapshot.skyBox ) {
+			if ( !entry || !entry->ready || !entry->textureReceipt.resourceIdentity
+					|| !wired_sky_bindings_ready( frontend, &record->snapshot, plan,
+						RAL_BACKEND_WEBGPU ) ) return qfalse;
+			candidateTextureIdentities[i] = entry->textureReceipt.resourceIdentity;
+			candidateReady[i] = qtrue;
+			continue;
+		}
 		if ( record->snapshot.textureCacheKeyReady != qtrue || !entry
 				|| !entry->ready
 				|| !RenderMaterialRuntimeCatalog_ResolveTexture( catalog,

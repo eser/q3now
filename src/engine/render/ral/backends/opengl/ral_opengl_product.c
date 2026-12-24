@@ -12,6 +12,7 @@
 #include "ral_temporal.h"
 #include "ral_sky_radiance.h"
 #include "../../../frontend/render_material_stage_gpu.h"
+#include "../../../frontend/render_sky_bindings.h"
 #include "../../../frontend/render_atmosphere_gpu.h"
 #include "../../../frontend/render_temporal_view.h"
 #include "../../../frontend/render_temporal_entity.h"
@@ -2396,6 +2397,13 @@ qboolean RalOpenGl_ProductSetMaterialRuntimeCatalog(
 		/* Pure declarations (e.g. fog volumes) have no sampled image. Keep
 		 * their factors, but do not invent texture readiness for draw batches. */
 		if ( plan->bindingCount == 0u && plan->dependencyCount == 0u ) continue;
+		if ( record->snapshot.skyBox ) {
+			if ( !product->materials[i].texture || !wired_sky_bindings_ready( frontend,
+					&record->snapshot, plan, RAL_BACKEND_OPENGL ) ) return qfalse;
+			candidateTextureNames[i] = product->materials[i].texture;
+			candidateReady[i] = qtrue;
+			continue;
+		}
 		if ( record->snapshot.textureCacheKeyReady != qtrue
 				|| !RenderMaterialRuntimeCatalog_ResolveTexture( catalog,
 					record->name, record->snapshot.textureCacheKeyHash, &resource )
