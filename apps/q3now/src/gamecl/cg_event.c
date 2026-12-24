@@ -1056,6 +1056,10 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 		CG_MissileHitWall( es->pType, 0, position, dir, IMPACTSOUND_METAL, es->number );
 		break;
 
+	case EV_Q1_MEAT_SPRAY:
+		DEBUGNAME("EV_Q1_MEAT_SPRAY");
+		wired_q1_meat_spray( cent );
+		break;
 	case EV_EMIT_DEBRIS:
 		DEBUGNAME("EV_EMIT_DEBRIS");
 		// func_breakable shattered: spray eventParm debris chunks from the break
@@ -1320,7 +1324,7 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 
 	case EV_GIB_PLAYER:
 		DEBUGNAME("EV_GIB_PLAYER");
-		if ( es->number >= MAX_CLIENTS && es->eType == ET_INVISIBLE && (es->generic1 == WIRED_Q1_GIB || es->generic1 == WIRED_Q1_GIB2) ) {
+		if ( es->number >= MAX_CLIENTS && es->eType == ET_INVISIBLE && (es->generic1 == WIRED_Q1_GIB || es->generic1 == WIRED_Q1_GIB1 || es->generic1 == WIRED_Q1_GIB2) ) {
 			// The monster already emitted its own death sound.
 			CG_Q1Gibs( cent );
 			break;

@@ -87,6 +87,20 @@ for _, mutate in ipairs({
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
 end
+local demon = fields.demon
+assert(demon["chains.attacka.5.event"] == "strike" and demon["chains.attacka.11.event"] == "strike")
+assert(demon["chains.leap.4.event"] == "launch" and demon["attacks.2.land_pose"] == "11")
+assert(demon["attacks.2.far_chance"] == "10" and demon.pain_on_attempt == "1")
+for _, mutate in ipairs({
+    function(t) t.attacks[2].land_pose = 4 end,
+    function(t) t.attacks[2].far_chance = 101 end,
+    function(t) t.attacks[2].retry_ms = nil end,
+    function(t) t.attacks[1].rolls = 2 end,
+}) do
+    local bad = wired.load("characters/demon/main")
+    mutate(bad)
+    assert(not pcall(schema.resolve, base, arch, bad, "demon", wired.print))
+end
 local function resolveWizard(spec)
     return schema.resolve(base, arch, spec, "wizard", wired.print)
 end

@@ -1346,6 +1346,7 @@ char *eventnames[] = {
 #endif
 
 	,"EV_EMIT_DEBRIS"
+	,"EV_Q1_MEAT_SPRAY"
 };
 
 // A3: compile-time check — event name table must match entity_event_t enum

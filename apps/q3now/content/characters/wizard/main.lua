@@ -24,7 +24,7 @@ return {
     allow_pathfind = false,
 
     movement = "fly", attack = "ranged",
-    gib_below = -40, gib_head = "progs/h_wizard.mdl",
+    gib_below = -40, gib_piece = 2, gib_head = "progs/h_wizard.mdl",
     pain_damage = 70, pain_chance = 100,
     sounds = {
         idle = { "sound/wizard/widle1.opus", "sound/wizard/widle2.opus" },

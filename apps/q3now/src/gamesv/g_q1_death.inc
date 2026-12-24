@@ -79,7 +79,7 @@ reap:
 	ent->nextthink = MAX( level.time + 1, ent->timestamp );
 }
 
-static qboolean Q1_StartDeath( gentity_t *ent ) {
+static qboolean Q1_StartDeath( gentity_t *ent, const vec3_t fall ) {
 	if ( !(ent->flags & FL_Q1MONSTER) || !ent->behaviorState ) return qfalse;
 	const char *name = Q1_Walker( ent )->character;
 	char value[32];
@@ -87,10 +87,11 @@ static qboolean Q1_StartDeath( gentity_t *ent ) {
 	qboolean flying = Q1_Flying( ent );
 	if ( !gibOnly && !Q1_WalkField( name, "chains.death.first", value ) ) return qfalse;
 	if ( gibOnly || ent->health < Q1_Walker( ent )->gibBelow ) {
-		if ( gibOnly || flying ) Q1_Voice( ent, flying ? "gib" : "death" );
+		int piece = Q1_WalkField( name, "gib_piece", value ) ? atoi( value ) : 0;
+		if ( gibOnly || piece ) Q1_Voice( ent, gibOnly ? "death" : "gib" );
 		GibEntity( ent, ENTITYNUM_WORLD );
-		if ( gibOnly || flying ) {
-			ent->s.generic1 = flying ? WIRED_Q1_GIB2 : WIRED_Q1_GIB;
+		if ( gibOnly || piece ) {
+			ent->s.generic1 = piece == 2 ? WIRED_Q1_GIB2 : piece == 1 ? WIRED_Q1_GIB1 : WIRED_Q1_GIB;
 			ent->s.eventParm = MIN(255, MAX(0, -ent->health));
 		}
 		// ET_INVISIBLE no longer renders the body. Its gib event can carry the head.
@@ -111,19 +112,23 @@ static qboolean Q1_StartDeath( gentity_t *ent ) {
 		}
 	}
 	Q1_Voice( ent, "death" );
-	ent->physicsObject = flying;
-	if ( flying ) {
+	ent->physicsObject = flying || fall != NULL;
+	if ( ent->physicsObject ) {
 		// The normal physics runner moves the corpse and invokes its
-		// animation callback. Body collision is released by death3.
+		// animation callback until the authored nonsolid event.
 		ent->r.ownerNum = ent->s.number;
 		ent->clipmask = MASK_SOLID;
 		ent->physicsBounce = 0;
 		ent->s.groundEntityNum = ENTITYNUM_NONE;
 		ent->s.pos.trType = TR_GRAVITY;
 		ent->s.pos.trTime = level.time;
-		ent->s.pos.trDelta[0] = 400 * Q1_Roll() - 200;
-		ent->s.pos.trDelta[1] = 400 * Q1_Roll() - 200;
-		ent->s.pos.trDelta[2] = 100 + 100 * Q1_Roll();
+		if ( fall ) {
+			VectorCopy( fall, ent->s.pos.trDelta );
+		} else {
+			ent->s.pos.trDelta[0] = 400 * Q1_Roll() - 200;
+			ent->s.pos.trDelta[1] = 400 * Q1_Roll() - 200;
+			ent->s.pos.trDelta[2] = 100 + 100 * Q1_Roll();
+		}
 	}
 	ent->s.time = level.time;
 	ent->s.frame = first;

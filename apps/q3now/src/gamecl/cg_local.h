@@ -1927,6 +1927,7 @@ void CG_ImpactSparks( vec3_t origin, vec3_t dir ); // 11A
 #endif
 void CG_LightningSparks( vec3_t origin, vec3_t dir );
 
+void wired_q1_meat_spray( const centity_t *cent );
 void CG_Q1Gibs( const centity_t *cent );
 void CG_GibPlayer( const vec3_t playerOrigin, const vec3_t playerAngles, const vec3_t playerVelocity,
 				   const lerpFrame_t *bodyAnimation, const vec3_t damageDir, int knockbackParm, qhandle_t headModel );

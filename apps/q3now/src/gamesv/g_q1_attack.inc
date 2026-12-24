@@ -35,7 +35,8 @@ typedef struct {
 	int sound, alternateSound, gibHead;
 	int missileSound, impactSound, missileModel, firstSpike;
 	struct { float back, left, height; int model, lifetime; } flesh[3];
-	int missSound;
+	int missSound, sprayModel, firstSlash;
+	struct { int landPose, retryMs; float farChance; } leap;
 	struct { byte pose[255]; int leftMs, rightMs; float height, reach, meleeChance; } fast;
 	int thunderSound, chargePause;
 	int rushCooldown, volleyCooldown;
@@ -116,9 +117,21 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		a->side = Q1_AttackNumber( name, i, "side" );
 		a->impactSpeed = Q1_AttackNumber( name, i, "impact_speed" );
 		if ( !a->damage || a->pellets > 64 || a->rolls > 32 ) continue;
+		if ( kind == Q1_LEAP ) {
+			combat->leap.landPose = Q1_AttackNumber( name, i, "land_pose" );
+			combat->leap.retryMs = Q1_AttackNumber( name, i, "retry_ms" );
+			combat->leap.farChance = Q1_AttackNumber( name, i, "far_chance" ) * 0.01f;
+		}
 		if ( kind == Q1_RUSH ) {
 			combat->maxRise = Q1_AttackNumber( name, i, "height" );
 			combat->rushCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
+		}
+		if ( kind == Q1_SWING && a->bonus ) {
+			char path[MAX_QPATH];
+			Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.projectile", name, i );
+			if ( trap_GetValue( path, sizeof(path), key ) && path[0] && trap_FS_FOpenFile( path, NULL, FS_READ ) > 0 )
+				combat->sprayModel = G_ModelIndex( path );
+			combat->firstSlash = -1;
 		}
 		if ( kind == Q1_SAW ) combat->sawYaw = Q1_AttackNumber( name, i, "yaw_step" );
 		if ( kind == Q1_CHOP ) combat->sawPause = Q1_AttackNumber( name, i, "pause_ms" );
@@ -161,7 +174,7 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			Com_sprintf( key, sizeof(key), "char:%s:sounds.thunder", name );
 			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->thunderSound = G_SoundIndex( path );
 		}
-		if ( kind == Q1_VOLLEY || kind == Q1_GRENADE || kind == Q1_LIGHTNING || kind == Q1_FLESH_A || kind == Q1_FAST ) {
+		if ( kind == Q1_VOLLEY || kind == Q1_GRENADE || kind == Q1_LIGHTNING || kind == Q1_FLESH_A || kind == Q1_FAST || kind == Q1_SWING ) {
 			char path[MAX_QPATH];
 			Com_sprintf( key, sizeof(key), "char:%s:sounds.missile", name );
 			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->missileSound = G_SoundIndex( path );
@@ -205,7 +218,10 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			else if ( !strcmp( value, "discharge" ) ) combat->event[used + j] = Q1_DISCHARGE;
 			else if ( !strcmp( value, "bolt" ) ) combat->event[used + j] = Q1_BOLT;
 			else if ( !strcmp( value, "grenade" ) ) combat->event[used + j] = Q1_THROW;
-			else if ( !strcmp( value, "strike" ) ) combat->event[used + j] = Q1_STRIKE;
+			else if ( !strcmp( value, "strike" ) ) {
+				combat->event[used + j] = Q1_STRIKE;
+				if ( kind == Q1_SWING && combat->firstSlash < 0 ) combat->firstSlash = j;
+			}
 			else if ( !strcmp( value, "spike" ) ) {
 				combat->event[used + j] = Q1_SPIKE;
 				if ( combat->firstSpike < 0 ) combat->firstSpike = j;
@@ -282,7 +298,7 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 		return Q1_SAW;
 	if ( melee && combat->attacks[Q1_POUND].count && CanDamage( enemy, ent->r.currentOrigin ) )
 		return Q1_POUND;
-	if ( d >= 1000 * scale || !Q1_ClearShot( ent, enemy ) ) return Q1_NO_ATTACK;
+	if ( (d >= 1000 * scale && !combat->leap.farChance) || !Q1_ClearShot( ent, enemy ) ) return Q1_NO_ATTACK;
 	if ( combat->attacks[Q1_GRENADE].count && !cooling && !melee ) return Q1_GRENADE;
 	qboolean nearTarget = d < 500 * scale;
 	// fight.qc checks melee before the projectile cooldown.
@@ -320,7 +336,13 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 		float horizontal = VectorLength( offset );
 		if ( ent->r.currentOrigin[2] + ent->r.mins[2] <= bottom + height * 0.75f &&
 		     ent->r.currentOrigin[2] + ent->r.maxs[2] >= bottom + height * 0.25f &&
-		     horizontal >= leap->minRange && horizontal <= leap->range ) return Q1_LEAP;
+		     horizontal >= leap->minRange ) {
+			if ( horizontal > leap->range ) {
+				if ( !combat->leap.farChance ) return Q1_NO_ATTACK;
+				*chance = combat->leap.farChance;
+			}
+			return Q1_LEAP;
+		}
 	}
 	if ( combat->attacks[Q1_SHOTGUN].count ) {
 		*chance = melee ? 0.9f : nearTarget ? 0.4f : 0.05f;
@@ -330,7 +352,7 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 }
 
 static int Q1_CommitAttack( behaviorState_t *bs, int kind, float chance ) {
-	if ( kind == Q1_FAST ) return Q1_Roll() < chance ? kind : Q1_NO_ATTACK;
+	if ( kind == Q1_FAST || (kind == Q1_LEAP && chance < 1) ) return Q1_Roll() < chance ? kind : Q1_NO_ATTACK;
 	if ( kind == Q1_SAW ) return Q1_Roll() > 0.5f ? Q1_CHOP : Q1_SAW;
 	if ( kind == Q1_GRENADE || kind == Q1_LIGHTNING ) {
 		const q1Combat_t *c = &q1Combat[bs - behaviorPool];
@@ -384,7 +406,7 @@ static void Q1_FireShotgun( gentity_t *ent, gentity_t *enemy, const q1AttackDef_
 	G_ResolveShotgunDeferredDeaths( ent );
 }
 
-// monsters/dog.qc:62-119,162-191.
+// Shared ballistic launch for dog.qc and fiend.qc.
 static void Q1_Launch( gentity_t *ent, const q1AttackDef_t *a ) {
 	trajectory_t *pos = &ent->s.pos;
 	VectorCopy( ent->r.currentOrigin, pos->trBase );
@@ -420,7 +442,7 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	     hit->takedamage && !G_SameSquad( ent, hit ) &&
 	     level.time > bs->bbInt[BB_Q1_ATTACK_READY] && VectorLength( velocity ) > a->impactSpeed ) {
 		bs->action.cursor |= Q1_LEAP_SPENT;
-		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + 500;
+		if ( !Q1_Combat( ent )->leap.landPose ) bs->bbInt[BB_Q1_ATTACK_READY] = level.time + 500;
 		G_Damage( hit, ent, ent, velocity, tr.endpos, a->damage + (int)(a->bonus * Q1_Roll()), 0, MOD_GAUNTLET );
 	}
 	// Drop vertically after hitting a wall or actor. Only a supporting floor
@@ -431,13 +453,19 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	if ( tr.plane.normal[2] >= 0.7f || tr.startsolid ) {
 		ent->s.pos.trType = TR_STATIONARY;
 		ent->s.groundEntityNum = tr.entityNum;
-		// dog.qc:100-120. A lip can stop the hull without supporting
+		// dog.qc and fiend.qc. A lip can stop the hull without supporting
 		// its feet. Only the still-owned leap may wind up another jump.
 		if ( bs->action.kind == Q1_LEAP ) {
 			bs->nextThink = level.time + Q1_AI_TICK_MS;
 			if ( !tr.startsolid && !Q1_Supported( ent, ent->r.currentOrigin, NULL ) ) {
 				bs->action.cursor = 0;
 				ent->s.origin2[WIRED_LEAP_AT] = 0;
+				return;
+			}
+			// Fiends resume at leap11 one tick after contact. Clear both
+			// flight flags so this grounded recovery can also be saved.
+			if ( Q1_Combat( ent )->leap.landPose ) {
+				bs->action.cursor = Q1_Combat( ent )->leap.landPose - 1;
 				return;
 			}
 		}
@@ -498,6 +526,8 @@ static qboolean Q1_SupportsAttack( void *actor, byte kind ) {
 static void Q1_BeginAttack( void *actor ) {
 	gentity_t *ent = actor;
 	int kind = ent->behaviorState->action.kind;
+	if ( kind == Q1_LEAP && Q1_Combat( ent )->leap.landPose && Q1_Combat( ent )->sound )
+		G_Sound( ent, CHAN_VOICE, Q1_Combat( ent )->sound );
 	if ( kind >= Q1_SLICE && kind <= Q1_COMBO ) Q1_MeleeCycle( qtrue )->count = (kind - Q1_SLICE + 1) % 3;
 	if ( kind == Q1_RUSH )
 		ent->behaviorState->bbInt[BB_Q1_ATTACK_READY] = level.time + Q1_Combat( ent )->rushCooldown;
@@ -630,6 +660,13 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	const q1Combat_t *combat = Q1_Combat( ent );
 	const q1AttackDef_t *a = &combat->attacks[action->kind];
 	int frame = action->cursor & Q1_FRAME_MASK;
+	qboolean fiendLeap = action->kind == Q1_LEAP && combat->leap.landPose;
+	if ( fiendLeap && frame == combat->leap.landPose - 1 && ent->s.pos.trType == TR_GRAVITY ) {
+		// The leap10 timeout expired without floor contact. Wind up again
+		// while preserving the flight flags until the new launch.
+		action->cursor &= ~Q1_FRAME_MASK;
+		frame = 0;
+	}
 	if ( frame >= a->count )
 		return ent->s.pos.trType == TR_GRAVITY ? ACTION_RUNNING : ACTION_SUCCEEDED;
 	int step = a->offset + frame;
@@ -637,6 +674,11 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	action->cursor++;
 	ent->s.time2 = (ent->s.time2 ? ent->s.frame : a->first) + 1;
 	ent->s.frame = a->first + frame;
+	if ( fiendLeap && frame == combat->leap.landPose - 2 ) {
+		bs->nextThink = level.time + combat->leap.retryMs;
+		// Hold leap10 instead of blending to a landing before contact.
+		ent->s.torsoAnim = frame;
+	}
 	if ( action->kind == Q1_FAST ) {
 		ent->s.frame = a->first + combat->fast.pose[frame];
 		ent->s.torsoAnim = combat->fast.pose[MIN(frame + 1, a->count - 1)];
@@ -656,7 +698,8 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	qboolean sawing = event == Q1_SAW_HIT || event == Q1_SAW_PAUSE;
 	qboolean canSaw = sawing && CanDamage( enemy, ent->r.currentOrigin );
 	qboolean claw = action->kind == Q1_CLAW_R || action->kind == Q1_CLAW_L;
-	qboolean lunge = canSaw || (claw && event == Q1_STRIKE);
+	qboolean slash = action->kind == Q1_SWING && a->bonus > 0;
+	qboolean lunge = canSaw || ((claw || slash) && event == Q1_STRIKE);
 	float distance = combat->charge[step] + (lunge ? a->forward : 0);
 	if ( distance > 0 ) {
 		vec3_t dir, right;
@@ -815,7 +858,17 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 			BG_EvaluateTrajectory( &ent->s.pos, ent->navLegEnd, contact );
 		if ( Distance( contact, enemy->r.currentOrigin ) <= a->range &&
 		     (canSaw || CanDamage( enemy, contact )) ) {
-			float damage = 0;
+			float damage = slash ? a->damage + a->bonus * Q1_Roll() : 0;
+			if ( slash ) {
+				if ( combat->impactSound ) G_Sound( ent, CHAN_WEAPON, combat->impactSound );
+				// fiend.qc sends the two hits in opposite directions.
+				vec3_t forward, right, origin;
+				AngleVectors( ent->r.currentAngles, forward, right, NULL );
+				VectorMA( contact, 16, forward, origin );
+				gentity_t *spray = G_TempEntity( origin, EV_Q1_MEAT_SPRAY );
+				spray->s.modelindex = combat->sprayModel;
+				VectorScale( right, frame == combat->firstSlash ? a->side : -a->side, spray->s.origin2 );
+			}
 			for ( int i = 0; i < a->rolls; ++i ) damage += a->damage * Q1_Roll();
 			if ( (claw || action->kind == Q1_POUND) && combat->impactSound )
 				G_Sound( ent, CHAN_VOICE, combat->impactSound );
@@ -823,7 +876,10 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		}
 		break;
 	case Q1_LAUNCH:
-		if ( action->cursor & Q1_LEAP_LAUNCHED ) break;
+		if ( action->cursor & Q1_LEAP_LAUNCHED ) {
+			if ( !fiendLeap ) break;
+			action->cursor &= Q1_FRAME_MASK;
+		}
 		bs->bbInt[BB_LAST_ATTACK] = level.time;
 		Q1_Launch( ent, a );
 		if ( ent->s.pos.trType != TR_GRAVITY ) return ACTION_CANCELLED;

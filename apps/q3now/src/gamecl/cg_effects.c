@@ -1075,6 +1075,22 @@ static localEntity_t *CG_LaunchGib( const vec3_t origin, const vec3_t angles,
 	return le;
 }
 
+// weapons.qc SpawnMeatSpray. Keep the cosmetic bounce client-side.
+void wired_q1_meat_spray( const centity_t *cent ) {
+	if ( !cg_blood.integer ) return;
+	const entityState_t *s = &cent->currentState;
+	qhandle_t model = s->modelindex > 0 && s->modelindex < MAX_MODELS ? cgs.gameModels[s->modelindex] : 0;
+	if ( !model ) model = cgs.media.q1Gib[0];
+	if ( !model ) return;
+	int seed = s->number ^ cg.time;
+	vec3_t velocity;
+	VectorCopy( s->origin2, velocity );
+	velocity[2] = 250 + 50 * Q_random( &seed );
+	localEntity_t *le = CG_LaunchGib( cent->lerpOrigin, cent->lerpAngles, velocity, model, &seed );
+	le->endTime = cg.time + 1000;
+	VectorSet( le->angles.trDelta, 3000, 1000, 2000 );
+}
+
 // player.qc VelocityForDamage and ThrowGib. The server sends overkill
 // in eventParm. Keep fragments local and honour the existing gore settings.
 void CG_Q1Gibs( const centity_t *cent ) {
@@ -1086,7 +1102,8 @@ void CG_Q1Gibs( const centity_t *cent ) {
 	qhandle_t fallback[] = { cgs.media.gibSkull, cgs.media.gibAbdomen, cgs.media.gibIntestine, cgs.media.gibArm };
 	for ( int i = 0; i < ARRAY_LEN(fallback); ++i ) {
 		if ( i && !cg_gibs.integer ) break;
-		qhandle_t model = i ? cgs.media.q1Gib[s->generic1 == WIRED_Q1_GIB2 ? 1 : i-1] : head;
+		int gib = s->generic1 == WIRED_Q1_GIB1 ? 0 : s->generic1 == WIRED_Q1_GIB2 ? 1 : i-1;
+		qhandle_t model = i ? cgs.media.q1Gib[gib] : head;
 		vec3_t velocity;
 		velocity[0] = 100 * Q_crandom( &seed );
 		velocity[1] = 100 * Q_crandom( &seed );

@@ -1418,6 +1418,9 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 	Script_FireEvent( self, "death", NULL );
 	G_RunScriptDispatcher( self );
 
+	vec3_t fall;
+	qboolean airborne = (self->flags & FL_Q1MONSTER) && self->s.pos.trType == TR_GRAVITY;
+	if ( airborne ) BG_EvaluateTrajectoryDelta( &self->s.pos, level.time, fall );
 	Behavior_UnbindCharacter( self->s.number );
 	if ( self->flags & FL_Q1MONSTER ) {
 		self->s.constantLight = 0;
@@ -1436,7 +1439,7 @@ void Behavior_MonsterDie( gentity_t *self, gentity_t *inflictor, gentity_t *atta
 	self->s.legsAnim = ( ( self->s.legsAnim & ANIM_TOGGLEBIT ) ^ ANIM_TOGGLEBIT ) | MANIM_DEATH;
 	self->think     = G_FreeEntity;
 	self->nextthink = level.time + 2000;
-	if ( !Q1_StartDeath( self ) ) {
+	if ( !Q1_StartDeath( self, airborne ? fall : NULL ) ) {
 		self->r.contents = 0;
 		trap_LinkEntity( self );
 	}
@@ -1708,6 +1711,9 @@ void G_RunBehavior( gentity_t *ent ) {
 	if ( s->constantLight && Q1_Flying( ent ) && level.time - bs->bbInt[BB_LAST_ATTACK] >= Q1_AI_TICK_MS )
 		s->constantLight = 0;
 	s->generic1 = bs->action.kind == Q1_FAST ? WIRED_NEXT_POSE : 0;
+	if ( bs->action.kind == Q1_LEAP && s->pos.trType == TR_GRAVITY &&
+	     (bs->action.cursor & Q1_FRAME_MASK) + 1 == Q1_Combat( ent )->leap.landPose )
+		s->generic1 |= WIRED_NEXT_POSE;
 	VectorClear( s->angles2 );
 	if ( bs->action.kind == Q1_LEAP || s->pos.trType == TR_GRAVITY ) {
 		if ( !s->origin2[WIRED_LEAP_AT] ) s->origin2[WIRED_LEAP_AT] = level.time;

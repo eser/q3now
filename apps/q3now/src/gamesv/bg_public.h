@@ -469,6 +469,7 @@ typedef enum {
 	EV_EMIT_DEBRIS,			// func_breakable shattered: spawn debris chunks
 							// (eventParm = chunk count); origin = break center
 
+	EV_Q1_MEAT_SPRAY,		// origin2 carries the lateral launch velocity
 	EV_NUM_ENTITY_EVENTS	// must be last — used by BUILD_ASSERT in bg_misc.c
 } entity_event_t;
 
@@ -509,7 +510,7 @@ typedef enum {
 // angles2 is the observed world look direction. origin2 carries server
 // timestamps (ms, zero = inactive) independent of the authored frame clock.
 #define WIRED_MONSTER_STEP_HEIGHT 18.0f
-enum { WIRED_CROUCH = 1, WIRED_LOOK = 2, WIRED_Q1_GIB = 4, WIRED_NEXT_POSE = 8, WIRED_Q1_GIB2 = 16 };
+enum { WIRED_CROUCH = 1, WIRED_LOOK = 2, WIRED_Q1_GIB = 4, WIRED_NEXT_POSE = 8, WIRED_Q1_GIB2 = 16, WIRED_Q1_GIB1 = 32 };
 enum { WIRED_SHOT_AT, WIRED_HURT_AT, WIRED_LEAP_AT };
 
 
