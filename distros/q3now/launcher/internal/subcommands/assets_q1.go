@@ -12,7 +12,7 @@ import (
 func init() {
 	assetsCmd.AddCommand(&cobra.Command{
 		Use:   "import-q1 <id1/PAK1.PAK>",
-		Short: "Import Hell Knight, Rotfish, Enforcer and Shalrath assets from your Quake installation into the local pax05.sw3z",
+		Short: "Import Hell Knight, Rotfish, Enforcer, Shalrath and Tarbaby assets from your Quake installation into the local pax05.sw3z",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			paths, err := config.ResolvePaths()
