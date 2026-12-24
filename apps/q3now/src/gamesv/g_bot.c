@@ -652,11 +652,22 @@ qboolean G_BotConnect( int clientNum, qboolean restart ) {
 }
 
 #if FEAT_RECAST_NAVMESH
+// EXEC_APPEND can be drained again in the same command flush. Keep the
+// parsed arguments out of the command buffer until Nav_Frame can run.
+typedef struct {
+	char name[MAX_QPATH], team[16], altname[MAX_NAME_LENGTH];
+	float skill;
+	int delay;
+} wired_bot_request_t;
+static wired_bot_request_t wired_pending_bots[MAX_CLIENTS];
+static int wired_pending_count;
+static void wired_drain_bot_requests( qboolean ready );
+
 /*
 ===============
 G_BotAttachPending
 
-Once per frame: attach the brain of every bot whose reconnect was deferred
+Once per frame: process pending additions and attach bots whose reconnect was deferred
 (G_BotConnect) as soon as the navmesh is ready.  A bake that was seen running
 and ended without a mesh will never give one: drop those bots, as the reconnect
 did before.
@@ -670,6 +681,7 @@ void G_BotAttachPending( void ) {
 	if ( baking ) {
 		level.navSawBaking = qtrue;
 	}
+	if ( wired_pending_count && (ready || !baking) ) wired_drain_bot_requests( ready );
 	for ( i = 0; i < MAX_CLIENTS; i++ ) {
 		if ( !level.botAttachPending[i] ) {
 			continue;
@@ -783,31 +795,6 @@ static void G_AddBot( const char *name, float skill, const char *team, int delay
 	const char		*botname;
 	char			userinfo[MAX_INFO_STRING];
 
-#if FEAT_RECAST_NAVMESH
-	// On a cold cache the navmesh bakes in the background; BotAISetupClient (via
-	// ClientConnect below) rejects a bot until it's ready, which would DROP this
-	// bot outright. While a bake is IN FLIGHT, defer instead: re-post the same
-	// addbot command so it retries on a later frame, and land it once the mesh is
-	// ready. This preserves both roster fill (G_SpawnBots) and a manual "addbot"
-	// typed during the bake — no slot is allocated yet, nothing to clean up.
-	//
-	// The IsBaking() guard (not just !IsReady) is essential: on a map whose bake
-	// FAILS or that has no nav geometry, the mesh never becomes ready, so a bare
-	// !IsReady defer would re-post forever. Once the bake finishes-and-fails,
-	// IsBaking() returns qfalse and we fall through to the normal path (which
-	// drops the bot, exactly as before this change).
-	if ( !trap_Nav_IsReady() && trap_Nav_IsBaking() ) {
-		// skill arrives here normalised to 0..1; Svcmd_AddBot_f expects the 1..5
-		// form, so convert back. altname may be NULL. EXEC_APPEND (not INSERT) so
-		// the retry runs on the NEXT command-buffer cycle rather than spinning
-		// synchronously inside this frame's flush.
-		trap_SendConsoleCommand( EXEC_APPEND, va( "addbot \"%s\" %.2f %s %i \"%s\"\n",
-			name, 1.0f + 4.0f * skill, ( team && team[0] ) ? team : "free",
-			delay, ( altname && altname[0] ) ? altname : "" ) );
-		return;
-	}
-#endif
-
 	// have the server allocate a client slot
 	clientNum = trap_BotAllocateClient();
 	if ( clientNum == -1 ) {
@@ -897,6 +884,25 @@ static void G_AddBot( const char *name, float skill, const char *team, int delay
 }
 
 
+#if FEAT_RECAST_NAVMESH
+static void wired_drain_bot_requests( qboolean ready ) {
+	int count = wired_pending_count;
+	wired_pending_count = 0;
+	if ( !ready ) {
+		Com_Log( SEV_WARN, LOG_CH(ch_game), "Navmesh bake failed, cancelling %d bot requests\n", count );
+		return;
+	}
+	if ( !trap_Cvar_VariableIntegerValue( "bot_enable" ) ) return;
+	Com_Log( SEV_INFO, LOG_CH(ch_game), "Navmesh ready, processing %d pending bot requests\n", count );
+	for ( int i = 0; i < count; ++i ) {
+		wired_bot_request_t *r = &wired_pending_bots[i];
+		G_AddBot( r->name, r->skill, r->team, r->delay, r->altname );
+	}
+	if ( trap_Cvar_VariableIntegerValue( "cl_running" ) )
+		trap_SendServerCommand( -1, "loaddeferred\n" );
+}
+#endif
+
 /*
 ===============
 Svcmd_AddBot_f
@@ -947,6 +953,21 @@ void Svcmd_AddBot_f( void ) {
 	// alternative name
 	trap_Argv( 5, altname, sizeof( altname ) );
 
+#if FEAT_RECAST_NAVMESH
+	if ( !trap_Nav_IsReady() && trap_Nav_IsBaking() ) {
+		if ( wired_pending_count == MAX_CLIENTS ) {
+			trap_Print( "Pending bot queue full\n" );
+			return;
+		}
+		wired_bot_request_t *r = &wired_pending_bots[wired_pending_count++];
+		Q_strncpyz( r->name, name, sizeof(r->name) );
+		Q_strncpyz( r->team, team, sizeof(r->team) );
+		Q_strncpyz( r->altname, altname, sizeof(r->altname) );
+		r->skill = skill;
+		r->delay = delay;
+		return;
+	}
+#endif
 	G_AddBot( name, skill, team, delay, altname );
 
 	// if this was issued during gameplay and we are playing locally,
@@ -1063,6 +1084,9 @@ void G_InitBots( qboolean restart ) {
 	/* A reused game VM keeps this file-scope queue across map_restart; entries from the
 	 * previous level would ClientBegin a client slot the new level may have reassigned. */
 	memset( botSpawnQueue, 0, sizeof( botSpawnQueue ) );
+#if FEAT_RECAST_NAVMESH
+	wired_pending_count = 0;
+#endif
 
 	G_LoadBots();
 	G_LoadArenas();
