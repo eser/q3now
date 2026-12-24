@@ -19,6 +19,15 @@ var q1RetailFiles = []struct {
 	src, dst string
 	frames   uint32
 }{
+	{"progs/shalrath.mdl", "characters/shalrath/models/body.mdl", 35},
+	{"progs/h_shal.mdl", "progs/h_shal.mdl", 1},
+	{"progs/v_spike.mdl", "progs/v_spike.mdl", 1},
+	{"sound/shalrath/attack.wav", "sound/shalrath/attack.opus", 0},
+	{"sound/shalrath/attack2.wav", "sound/shalrath/attack2.opus", 0},
+	{"sound/shalrath/death.wav", "sound/shalrath/death.opus", 0},
+	{"sound/shalrath/idle.wav", "sound/shalrath/idle.opus", 0},
+	{"sound/shalrath/pain.wav", "sound/shalrath/pain.opus", 0},
+	{"sound/shalrath/sight.wav", "sound/shalrath/sight.opus", 0},
 	{"progs/enforcer.mdl", "characters/enforcer/models/body.mdl", 102},
 	{"progs/h_mega.mdl", "progs/h_mega.mdl", 1},
 	{"progs/laser.mdl", "progs/laser.mdl", 1},
