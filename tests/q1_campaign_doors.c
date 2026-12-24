@@ -32,6 +32,8 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_trigger_chains.inc"
 #include "q1_monster_spawn.inc"
 #include "q1_movers.inc"
+void G_TouchTriggers(gentity_t *ent);
+#include "q1_chthon.inc"
 #include "q1_monster_idle.inc"
 #include "q1_monster_motion.inc"
 #include "q1_monster_attack.inc"
@@ -82,13 +84,12 @@ static int wired_test_hit_door(gentity_t *e) {
 	return 0;
 }
 
-void G_TouchTriggers(gentity_t *ent);
-
 qboolean ConsoleCommand(void) {
 	char cmd[64];
 	trap_Argv(0, cmd, sizeof(cmd));
 	if (!strcmp(cmd, "monsterprobe")) {
 		trap_Argv(1, cmd, sizeof(cmd));
+		if (!strcmp(cmd, "chthon")) { wired_test_chthon(); return qtrue; }
 		if (!strcmp(cmd, "ogre")) { wired_test_ogre(); return qtrue; }
 		if (!strcmp(cmd, "shambler")) { wired_test_shambler(); return qtrue; }
 		if (!strcmp(cmd, "zombie")) { wired_test_zombie(); return qtrue; }

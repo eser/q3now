@@ -576,3 +576,29 @@ The Metal and Vulkan probes check nine jump and flight poses, a 520 ms
 contact in the test lane, the delayed death and a burst screenshot.
 At `g_skill 3` the map counts are E4M3 (4), E4M5 (13), E4M6 (26)
 and E4M7 (11).
+
+## Chthon on E1M7
+
+The encounter follows base QuakeC at `634eefa`, especially
+`quakec/monsters/chthon.qc` and `T_MissileTouch`. Rebuild the launcher's
+`pax01.sw3z` from the player's Quake PAK0 for `progs/end1.mdl` and
+`progs/lavaball.mdl`. Neither model requires PAK1.
+
+The rune fires t4 to reveal the stationary boss. Its Lua manifest drives
+17 rise poses and a repeating 23-frame attack at 10 Hz. The right and left
+hands fire on steps 9 and 20. Hard and Nightmare lead the target in the
+horizontal plane. A direct hit excludes that victim from the radius blast.
+
+The t14 event requires both electrodes to be stationary at the same height.
+Only the lowered pair hurts Chthon. The movers return after one second.
+Easy needs one strike and the other skills need three. Shock B repeats
+poses 90–93 after 90–95. Shock C leads into the sinking animation and the
+last death step fires t10 to open the exit via t9. The pickup handles the
+E1M7 encounter only. Persistent rune state for the hub is separate.
+
+Run `python3 tests/q1-campaign-doors.py` to exercise all four skills,
+including a save during the fatal shock. The probe touches the rune and
+calls the electrode and lightning use callbacks directly.
+`python3 tests/monster-poses.py` compares the Metal and Vulkan timelines
+and captures the rise, throws, shocks and death. The lava splash uses
+Wired particles to approximate the Quake palette effect.

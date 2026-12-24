@@ -129,6 +129,8 @@ def check_soldier_light(home):
 
 
 def run(root, exe, renderer, mode):
+    chthon = mode == "chthon"
+    map_name = "e1m7" if chthon else "e1m1"
     tarbaby = mode == "jump"
     shalrath = mode == "vore"
     enforcer = mode == "laser"
@@ -143,7 +145,7 @@ def run(root, exe, renderer, mode):
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_tarbaby {int(tarbaby)}\nset pose_shalrath {int(shalrath)}\nset pose_enforcer {int(enforcer)}\nset pose_fish {int(fish)}\nset pose_demon {demon}\nset pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_chthon {int(chthon)}\nset pose_tarbaby {int(tarbaby)}\nset pose_shalrath {int(shalrath)}\nset pose_enforcer {int(enforcer)}\nset pose_fish {int(fish)}\nset pose_demon {demon}\nset pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap {map_name}\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -165,6 +167,19 @@ def run(root, exe, renderer, mode):
     client = [list(map(float, line.split())) for line in re.findall(r"POSE client ([^\n]+)", log)]
     assert f"Initializing {renderer.title()} display" in log
     assert "model rejected" not in log and "present failure" not in log
+    if chthon:
+        timeline = [row[1] for row in server]
+        assert timeline[:40] == list(range(17)) + list(range(57, 80)), server
+        for sequence in (list(range(80, 90)), list(range(90, 96)) + list(range(90, 94)),
+                         list(range(96, 106)) + list(range(48, 57))):
+            start = timeline.index(sequence[0])
+            assert timeline[start:start+len(sequence)] == sequence
+        assert [row[1] for row in client if row[0] == actor] == timeline, client
+        assert all(frame in (old, new) for who, frame, old, new in client if who == actor)
+        for pose in (10, 66, 77, 84, 94, 99, 54):
+            assert (home / "base/screenshots" / f"shot{pose}.png").stat().st_size > 10000
+        print(renderer, mode, "PASS", len(timeline), "poses", flush=True)
+        return {"server": server}
     dog = mode == "dog"
     first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
     if tarbaby:
@@ -321,7 +336,7 @@ if __name__ == "__main__":
     root = Path(tempfile.mkdtemp(prefix="poses-", dir=BUILD))
     print(root, flush=True)
     exe = prepare(root)
-    extra = ("attacka", "leap", "magatt", "atta", "attb", "attc", "paine", "pound", "claw_r", "claw_l", "magic", "saw", "chop", "grenade")
+    extra = ("chthon", "attacka", "leap", "magatt", "atta", "attb", "attc", "paine", "pound", "claw_r", "claw_l", "magic", "saw", "chop", "grenade")
     if (CONTENT / "pax05.sw3z").is_file():
         extra += ("slice", "volley")
         # Earlier imports contain only a subset of the retail monsters.

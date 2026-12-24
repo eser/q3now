@@ -269,6 +269,17 @@ def main():
                     assert f"result={reason} " in result.stdout, result.stdout[-2400:]
                 print(next(line for line in result.stdout.splitlines() if "PASS tactical points" in line))
                 print(next(line for line in result.stdout.splitlines() if "MEASURE agents" in line))
+            if name == "e1m7":
+                for skill in (2, 3, 4, 5):
+                    probe = args.copy()
+                    probe[probe.index("g_skill") + 1] = str(skill)
+                    probe += ["+set", "sv_maxclients", "1", "+set", "sv_cheats", "1",
+                              "+map", name, "+wait", "20", "+monsterprobe", "chthon", "+quit"]
+                    result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, errors="replace", timeout=60, check=True)
+                    label = f"PASS Chthon strikes {1 if skill == 2 else 3}"
+                    assert label in result.stdout, result.stdout[-2200:]
+                    print(label, "g_skill", skill)
             mode = {"e1m1": "chains", "e1m7": "timed"}.get(name, "doors")
             result = subprocess.run(args + ["+map", name, "+wait", "20", "+doorprobe", mode, "+quit"],
                                     cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

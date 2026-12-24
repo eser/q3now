@@ -7,7 +7,56 @@ void G_SpawnGEntityFromSpawnVars(void);
 static gentity_t *gunner;
 static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre, sham, zombie, wizard, demon, fish, enforcer, shalrath, tarbaby;
 
+static void wired_probe_chthon(void) {
+	static int phase;
+	gentity_t *player = g_entities;
+	if (!gunner) {
+		if (!player->client || player->client->sess.sessionTeam == TEAM_SPECTATOR) return;
+		gunner = G_Find(NULL, FOFS(classname), "q1_monster_boss");
+		gentity_t *rune = G_Find(NULL, FOFS(classname), "q1_item_sigil");
+		if (!gunner || !rune || !rune->touch) {
+			trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
+			return;
+		}
+		vec3_t at = {-54,64,48}, angles = {-4,0,0};
+		player->client->noclip = qtrue;
+		player->flags |= FL_GODMODE;
+		G_SetOrigin(player, at);
+		VectorCopy(at, player->client->ps.origin);
+		VectorClear(player->client->ps.velocity);
+		SetClientViewAngle(player, angles);
+		rune->touch(rune, player, NULL);
+		probeStart = level.time;
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "POSE spawn %d\n", gunner->s.number);
+	}
+	if (!gunner->inuse || level.time - probeStart > 24000) {
+		trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
+		return;
+	}
+	if (gunner->s.frame != previousFrame) {
+		previousFrame = gunner->s.frame;
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "POSE server %d %d %d\n",
+		        level.time - probeStart, previousFrame, gunner->health);
+	}
+	if (level.time - probeStart < 3980 || gunner->health <= 0) return;
+	gentity_t *a = G_Find(NULL, FOFS(targetname), "t12");
+	gentity_t *b = G_Find(NULL, FOFS(targetname), "t13");
+	gentity_t *event = G_Find(NULL, FOFS(targetname), "t14");
+	if (!phase && a->moverState == MOVER_POS1 && b->moverState == MOVER_POS1) {
+		a->use(a, NULL, player);
+		b->use(b, NULL, player);
+		phase = 1;
+	} else if (phase && a->moverState == MOVER_POS2 && b->moverState == MOVER_POS2) {
+		event->use(event, NULL, player);
+		phase = 0;
+	}
+}
+
 static void wired_probe_start(void) {
+	if (trap_Cvar_VariableIntegerValue("pose_chthon") && trap_Cvar_VariableIntegerValue("pose_probe")) {
+		wired_probe_chthon();
+		return;
+	}
 	if (gunner) {
 		int duration = dog ? 780 : knight == 2 || hell == 2 ? 1080 : knight || hell ? 980 : 960;
 		if (tarbaby && attackStart) {
@@ -128,6 +177,7 @@ static int wired_probe_sounds(void) {
 static void wired_probe_behavior(gentity_t *ent) {
 	if (!gunner) { G_RunBehavior(ent); return; }
 	if (ent != gunner) { trap_UnlinkEntity(ent); return; }
+	if (trap_Cvar_VariableIntegerValue("pose_chthon")) { G_RunBehavior(ent); return; }
 	if (level.time - probeStart < 600) return;
 	int hp = g_entities[0].health, sounds = wired_probe_sounds(), light = ent->s.constantLight;
 	// Pin pellet spread as well as melee rolls so both renderers
