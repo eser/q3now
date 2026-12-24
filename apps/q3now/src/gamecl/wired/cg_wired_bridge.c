@@ -577,6 +577,7 @@ void CG_WiredHudPushState( void ) {
 			case ARM_JACKET: state.bindings[b].icon = cgs.media.jacketArmorIcon; break;
 			default:         state.bindings[b].icon = cgs.media.combatArmorIcon; break;
 		}
+		WUI_Stage_SetIcon( "player.armor.icon", state.bindings[b].icon );
 		state.bindings[b].percent = Com_Clamp( 0.0f, 1.0f, ap / 200.0f );
 		state.bindings[b].visible = ( ap > 0 );
 		b++;
@@ -652,20 +653,6 @@ void CG_WiredHudPushState( void ) {
 		/* armor color */
 		BG_GetColorForAmount( ap, color );
 		WUI_Stage_SetColor( "player.armor.color", color );
-
-		/* armor icon by armor class */
-		{
-			qhandle_t armorIcon;
-			int armorClass = cg.snap->ps.stats[STAT_ARMORCLASS];
-			if ( armorClass == ARM_HEAVY ) {
-				armorIcon = cgs.media.heavyArmorIcon;
-			} else if ( armorClass == ARM_COMBAT ) {
-				armorIcon = cgs.media.combatArmorIcon;
-			} else { // if ( armorClass == ARM_JACKET ) {
-				armorIcon = cgs.media.jacketArmorIcon;
-			}
-			WUI_Stage_SetIcon( "player.armor.icon", armorIcon );
-		}
 
 		/* armor semantic state */
 		if ( ap <= 0 ) {

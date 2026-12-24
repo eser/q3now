@@ -863,13 +863,10 @@ typedef struct {
 	qhandle_t healthModel;
 	qhandle_t healthIcon;
 
-	qhandle_t heavyArmorModel;
 	qhandle_t heavyArmorIcon;
 
-	qhandle_t combatArmorModel;
 	qhandle_t combatArmorIcon;
 
-	qhandle_t jacketArmorModel;
 	qhandle_t jacketArmorIcon;
 
 	qhandle_t teamStatusBar;

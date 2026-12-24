@@ -770,7 +770,7 @@ static void CG_RegisterSounds( void )
 
 	// Footsteps are now per-entity (ci->footstepSounds), registered in cg_characters.c
 
-	// only register the items that the server says we need
+	// Armor icons also serve the HUD on maps without that particular pickup.
 	Q_strncpyz( items, CG_ConfigString( CS_ITEMS ), sizeof( items ) );
 
 	for ( i = 1; i < bg_numItems; i++ ) {
@@ -981,17 +981,6 @@ static void CG_RegisterGraphics( void )
 	cgs.media.healthModel = trap_R_RegisterModel( "models/powerups/health/large_cross.md3" );
 	cgs.media.healthIcon  = trap_R_RegisterShaderNoMip( "items/health_50/icon" );
 
-	cgs.media.heavyArmorModel = trap_R_RegisterModel( "models/powerups/armor/armor_red.md3" );
-	cgs.media.heavyArmorIcon  = trap_R_RegisterShaderNoMip( "icons/iconr_red" );
-
-	cgs.media.combatArmorModel = trap_R_RegisterModel( "models/powerups/armor/armor_yel.md3" );
-	cgs.media.combatArmorIcon  = trap_R_RegisterShaderNoMip( "icons/iconr_yellow" );
-
-	// cgs.media.jacketArmorModel = trap_R_RegisterModel("models/powerups/armor/armor_gre.md3");
-	// cgs.media.jacketArmorIcon = trap_R_RegisterShaderNoMip("icons/iconr_gre");
-	cgs.media.jacketArmorModel = trap_R_RegisterModel( "models/powerups/armor/armor_yel.md3" );
-	cgs.media.jacketArmorIcon  = trap_R_RegisterShaderNoMip( "icons/iconr_yellow" );
-
 	cgs.media.machinegunBrassModel = trap_R_RegisterModel( "models/weapons2/shells/m_shell.md3" );
 	cgs.media.shotgunBrassModel	   = trap_R_RegisterModel( "models/weapons2/shells/s_shell.md3" );
 
@@ -1045,13 +1034,21 @@ static void CG_RegisterGraphics( void )
 	memset( cg_items, 0, sizeof( cg_items ) );
 	memset( cg_weapons, 0, sizeof( cg_weapons ) );
 
-	// only register the items that the server says we need
+	// Armor icons also serve the HUD on maps without that particular pickup.
 	Q_strncpyz( items, CG_ConfigString( CS_ITEMS ), sizeof( items ) );
 
 	for ( i = 1; i < bg_numItems; i++ ) {
-		if ( items[i] == '1' || cg_buildScript.integer ) {
+		const gitem_t *item = &bg_itemlist[i];
+		if ( items[i] == '1' || cg_buildScript.integer || item->giType == IT_ARMOR ) {
 			trap_UpdateScreen();
 			CG_RegisterItemVisuals( i );
+		}
+		if ( item->giType == IT_ARMOR ) {
+			switch ( item->giTag ) {
+			case ARM_JACKET: cgs.media.jacketArmorIcon = cg_items[i].icon; break;
+			case ARM_COMBAT: cgs.media.combatArmorIcon = cg_items[i].icon; break;
+			case ARM_HEAVY:  cgs.media.heavyArmorIcon  = cg_items[i].icon; break;
+			}
 		}
 	}
 	CG_RegisterWeapon( WP_NONE );
