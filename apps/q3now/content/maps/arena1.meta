@@ -1,4 +1,5 @@
 {
 	map	"arena1"
 	longname	"Arena Gate"
+	type	"dm duel koth lms tdm"
 }

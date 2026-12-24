@@ -1160,7 +1160,10 @@ static char wired_plan_title[128];
 static qhandle_t wired_plan_icon;
 static int wired_plan_generation;
 
+static int wui_lastFilterGameType = -1;
+
 void WiredFeeder_LoadMaps( void ) {
+	wui_lastFilterGameType = -1;
 	wired_plan_map[0] = 0;
 	wui_mapCount = 0;
 
@@ -1237,8 +1240,6 @@ static void WiredFeeder_FilterMaps( void ) {
 		}
 	}
 }
-
-static int wui_lastFilterGameType = -1;
 
 static int WiredFeeder_MapCount( int feederID ) {
 	// only re-filter when game type changes (preserves sort order)

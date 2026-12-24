@@ -5267,6 +5267,17 @@ static void WiredUI_LoadGameTypeSettingsFor( int gt ) {
 	}
 }
 
+// A mode change can remove the selected map or move it to a different row.
+// Keep the preview, keyboard cursor and server handoff on the same map.
+static int wired_host_map_row( const char *name ) {
+	int count = WiredUI_FeederCount( FEEDER_ALLMAPS );
+	for ( int i = 0; i < count; ++i ) {
+		const char *map = WiredUI_FeederItemText( FEEDER_ALLMAPS, i, 1 );
+		if ( map && !Q_stricmp( name, map ) ) return i;
+	}
+	return -1;
+}
+
 // Called from uiScript: uiScript UpdateGameType
 static void WiredScript_UpdateGameType( wiredMenuDef_t *menu, wiredItemDef_t *item, int numArgs, const char **args ) {
 	int gt = WiredUI_StateGetInt( "ui_netGameType" );
@@ -5282,6 +5293,39 @@ static void WiredScript_UpdateGameType( wiredMenuDef_t *menu, wiredItemDef_t *it
 		wui_lastSavedGameType = gt;
 	}
 
+	// A newly selected mode may inherit a pool from the previous form.
+	// Apply the same eligibility check to later rounds as to the first map.
+	char pool[1024], valid[sizeof( pool )] = { 0 };
+	WiredUI_GetMapRotation( pool, sizeof( pool ) );
+	const char *cursor = pool;
+	ComParser parser = { 0 };
+	while ( cursor && *cursor ) {
+		const char *token = COM_Parse( &parser, &cursor );
+		if ( !*token ) break;
+		if ( wired_host_map_row( token ) < 0 ) continue;
+		size_t used = strlen( valid );
+		Com_sprintf( valid + used, sizeof( valid ) - used, "%s%s", used ? " " : "", token );
+	}
+	if ( strcmp( pool, valid ) ) WiredUI_StateSetString( "ui_hostMapRotation", valid );
+
+	char selected[MAX_QPATH];
+	WiredUI_StateGetString( "ui_selectedMap", selected, sizeof( selected ) );
+	int row = wired_host_map_row( selected );
+	if ( row < 0 && WiredUI_FeederCount( FEEDER_ALLMAPS ) > 0 ) row = 0;
+	if ( row >= 0 ) {
+		WiredUI_FeederSelection( FEEDER_ALLMAPS, row );
+	} else {
+		WiredUI_StateSetString( "ui_selectedMap", "" );
+		WiredUI_StateSetString( "ui_mapLevelshot", "" );
+		WiredUI_StateSetInt( "ui_currentNetMap", -1 );
+	}
+	for ( int i = 0; menu && i < menu->itemCount; ++i ) {
+		wiredItemDef_t *list = wui_find_item_recursive( menu->items[i], "maplist" );
+		if ( !list ) continue;
+		list->listSelectedRow = row;
+		list->listScrollOffset = MAX( 0, row - 1 );
+		break;
+	}
 	WiredUI_UpdateMapPoolButton();
 }
 
@@ -5515,6 +5559,7 @@ static void WiredScript_StartServer( wiredMenuDef_t *menu, wiredItemDef_t *item,
 	int poolIndex = wired_pool_index( rotation, mapName, &poolCount );
 	fsResolvedResource_t resolved;
 	if ( !mapName[0] || strpbrk( mapName, ";\r\n\"" ) ||
+		 wired_host_map_row( mapName ) < 0 ||
 		 !FS_ResolveResource( va( "maps/%s.bsp", mapName ), &resolved ) ) {
 		COM_WARN( LOG_CH(ch_ui), "WiredUI: no playable map selected\n" );
 		return;
