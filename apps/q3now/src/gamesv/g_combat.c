@@ -1073,7 +1073,7 @@ int G_AttackFromMOD( int mod ) {
 
 static qboolean wired_q1_blast( const gentity_t *source, int mod ) {
 	return source && ((mod == MOD_GRENADE_SPLASH && G_ClassnameIs( source, "ogre_grenade" )) ||
-	                  (mod == MOD_ROCKET_SPLASH && source->s.pType == PROJ_VORE));
+	                  (mod == MOD_ROCKET_SPLASH && (source->s.pType == PROJ_VORE || source->s.pType == PROJ_TAR)));
 }
 
 void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,

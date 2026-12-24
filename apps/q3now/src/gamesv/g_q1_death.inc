@@ -81,6 +81,22 @@ reap:
 	ent->nextthink = MAX( level.time + Q1_AI_TICK_MS, ent->timestamp );
 }
 
+// spawn.qc delays the blast by one pose. Keep the damage, sound and
+// flight on the entity because a saved corpse has no live character slot.
+void wired_q1_tar_blast( gentity_t *ent ) {
+	vec3_t direction, effect, up = {0, 0, 1};
+	BG_EvaluateTrajectoryDelta( &ent->s.pos, level.time, direction );
+	VectorNormalize( direction );
+	VectorMA( ent->r.currentOrigin, -8, direction, effect );
+	G_RadiusDamage( ent->r.currentOrigin, ent, ent->splashDamage, ent->splashRadius,
+	                ent, MOD_ROCKET_SPLASH, qfalse );
+	if ( ent->noise_index ) G_Sound( ent, CHAN_VOICE, ent->noise_index );
+	gentity_t *burst = G_TempEntity( effect, EV_MISSILE_MISS );
+	burst->s.eventParm = DirToByte( up );
+	burst->s.pType = PROJ_TAR;
+	G_FreeEntity( ent );
+}
+
 static qboolean Q1_StartDeath( gentity_t *ent, const vec3_t fall ) {
 	if ( !(ent->flags & FL_Q1MONSTER) || !ent->behaviorState ) return qfalse;
 	const char *name = Q1_Walker( ent )->character;
@@ -88,6 +104,30 @@ static qboolean Q1_StartDeath( gentity_t *ent, const vec3_t fall ) {
 	qboolean gibOnly = Behavior_Q1Revives( ent );
 	qboolean flying = ent->navMovement == NAVMOVE_FLY && Q1_FliesOrSwims( ent );
 	if ( !gibOnly && !Q1_WalkField( name, "chains.death.first", value ) ) return qfalse;
+	int first = gibOnly ? 0 : atoi( value );
+	if ( !gibOnly && Q1_WalkField( name, "death_damage", value ) ) {
+		ent->splashDamage = atoi( value );
+		ent->splashRadius = 2 * ent->splashDamage;
+		ent->s.pType = PROJ_TAR;
+		char sound[MAX_QPATH];
+		if ( trap_GetValue( sound, sizeof(sound), va("char:%s:sounds.death", name) ) )
+			ent->noise_index = G_SoundIndex( sound );
+		ent->s.frame = first;
+		ent->s.time2 = ent->s.frame + 1;
+		ent->s.time = level.time;
+		ent->think = wired_q1_tar_blast;
+		ent->nextthink = level.time + Q1_AI_TICK_MS;
+		if ( fall ) {
+			ent->physicsObject = qtrue;
+			ent->physicsBounce = Q1_Combat( ent )->leap.bounce;
+			ent->r.ownerNum = ent->s.number;
+			ent->clipmask = MASK_PLAYERSOLID;
+			ent->s.pos.trType = TR_GRAVITY;
+			ent->s.pos.trTime = level.time;
+			VectorCopy( fall, ent->s.pos.trDelta );
+		}
+		return qtrue;
+	}
 	if ( gibOnly || (ent->navMovement != NAVMOVE_SWIM && ent->health < Q1_Walker( ent )->gibBelow) ) {
 		int piece = Q1_WalkField( name, "gib_piece", value ) ? atoi( value ) : 0;
 		qboolean fragments = gibOnly || piece || Q1_WalkField( name, "sounds.gib.count", value );
@@ -102,7 +142,6 @@ static qboolean Q1_StartDeath( gentity_t *ent, const vec3_t fall ) {
 		trap_LinkEntity( ent );
 		return qtrue;
 	}
-	int first = atoi( value );
 	ent->count = 0;
 	float roll = Q1_Roll();
 	if ( Q1_Walker( ent )->soldier ? roll >= 0.5f : roll <= 0.5f ) {

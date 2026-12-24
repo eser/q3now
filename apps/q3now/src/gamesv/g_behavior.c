@@ -1180,6 +1180,21 @@ static void Behavior_Decide( gentity_t *ent, behaviorState_t *bs, qboolean canSt
 	sightRecent = wired_observation_source( &bs->observation ) == WI_OBS_SIGHT &&
 	              age <= BEHAVIOR_SIGHT_GRACE;
 
+	// Some run loops open with ai_face ticks before the first ai_run
+	// attack check. A completed jump chain handles its own next windup.
+	if ( canStart && canSee && (ent->flags & FL_Q1MONSTER) && !bs->reaction.mode ) {
+		const q1Gait_t *run = &Q1_Walker( ent )->run;
+		if ( run->turnFrames ) {
+			int next = (ent->s.legsAnim & ~ANIM_TOGGLEBIT) == MANIM_RUN && ent->s.time2
+			           ? (ent->s.frame - run->first + 1) % run->count : 0;
+			if ( next < run->turnFrames && Behavior_DriveToGoal( ent, bs->observation.origin ) ) {
+				Behavior_Transition( ent, bs, BSTATE_HUNT, "turn toward target" );
+				*legacyAttack = qfalse;
+				return;
+			}
+		}
+	}
+
 	/* Lua-decide opt-in: a monster bound to a character with a Lua "decide"
 	 * override lets Lua SELECT the next state (the native C states still act).
 	 * Opt-in only — luaDecide is false for every other monster, which then runs
@@ -1716,6 +1731,7 @@ void G_RunBehavior( gentity_t *ent ) {
 	if ( s->constantLight && ent->navMovement == NAVMOVE_FLY && (ent->flags & FL_Q1MONSTER) && level.time - bs->bbInt[BB_LAST_ATTACK] >= Q1_AI_TICK_MS )
 		s->constantLight = 0;
 	s->generic1 = (bs->action.kind == Q1_FAST || bs->action.kind == Q1_LASER) ? WIRED_NEXT_POSE : 0;
+	if ( bs->action.kind == Q1_LEAP && Q1_Combat( ent )->leap.bounce ) s->generic1 |= WIRED_NEXT_POSE;
 	if ( bs->action.kind == Q1_LEAP && s->pos.trType == TR_GRAVITY &&
 	     (bs->action.cursor & Q1_FRAME_MASK) + 1 == Q1_Combat( ent )->leap.landPose )
 		s->generic1 |= WIRED_NEXT_POSE;

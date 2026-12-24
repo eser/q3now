@@ -87,6 +87,20 @@ for _, mutate in ipairs({
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
 end
+local blob = fields.tarbaby
+assert(blob["stats.health"] == "80" and blob.death_damage == "120")
+assert(blob["chains.jump.5.event"] == "launch" and blob["chains.jump.11.pose"] == "7")
+assert(blob["chains.walk.10.distance"] == "0" and blob["chains.walk.11.distance"] == "2")
+for _, mutate in ipairs({
+    function(spec) spec.attacks[1].bounce = 1.1 end,
+    function(spec) spec.attacks[1].up_jitter = nil end,
+    function(spec) spec.chains.jump.poses = nil end,
+    function(spec) spec.death_damage = 0 end,
+}) do
+    local bad = wired.load("characters/tarbaby/main")
+    mutate(bad)
+    assert(not pcall(schema.resolve, base, arch, bad, "tarbaby", wired.print))
+end
 local vore = fields.shalrath
 assert(vore["stats.health"] == "400" and vore["chains.attack.9.event"] == "homing")
 assert(vore["chains.walk.start_pose"] == "2" and vore["chains.run.start_pose"] == "2")

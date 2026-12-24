@@ -7,7 +7,7 @@
 #define Q1_CHAIN_MAX 512 // characters/_archetypes/_base/schema.lua
 
 typedef struct {
-	int first, count, stride, startIndex, swimIdleFrame, idleFrame, dragFrame, runFrame;
+	int first, count, stride, startIndex, turnFrames, swimIdleFrame, idleFrame, dragFrame, runFrame;
 	int fallFrame, downFrame, proneFrame, riseFrame, flyIdleFrame;
 	float distance[Q1_CHAIN_MAX];
 } q1Gait_t;
@@ -82,6 +82,8 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 	}
 	gait->count = count;
 	gait->stride = 1;
+	Com_sprintf( field, sizeof(field), "chains.%s.turn_frames", chain );
+	if ( Q1_WalkField( name, field, value ) ) gait->turnFrames = atoi( value );
 	Com_sprintf( field, sizeof(field), "chains.%s.start_pose", chain );
 	if ( Q1_WalkField( name, field, value ) && atoi( value ) > 0 && atoi( value ) <= count )
 		gait->startIndex = atoi( value ) - 1;
@@ -366,6 +368,12 @@ static void Q1_StartStep( gentity_t *ent ) {
 		ent->s.time2 = gait->first + (index ? index : gait->count) - gait->stride + 1;
 		ent->s.frame = gait->first + index;
 		distance = gait->distance[index];
+		if ( index < gait->turnFrames && remaining > 0 ) {
+			float yaw = ent->r.currentAngles[YAW];
+			yaw += Com_Clamp( -20, 20, AngleSubtract( vectoyaw( dir ), yaw ) );
+			ent->s.angles[YAW] = ent->r.currentAngles[YAW] = ent->s.apos.trBase[YAW] = yaw;
+			ent->s.apos.trType = TR_STATIONARY;
+		}
 		if ( gait->swimIdleFrame == index + 1 && Q1_Roll() < 0.5f ) Q1_Voice( ent, "idle" );
 		if ( gait->flyIdleFrame == index + 1 && ent->fly_sound_debounce_time < level.time ) {
 			ent->fly_sound_debounce_time = level.time + 2000;

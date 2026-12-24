@@ -1009,10 +1009,10 @@ void G_RunItem( gentity_t *ent ) {
 
 	trap_LinkEntity( ent );	// FIXME: avoid this for stationary?
 
-	// check think function
+	// A delayed explosion can free this physics object on contact.
 	G_RunThink( ent );
 
-	if ( tr.fraction == 1 ) {
+	if ( !ent->inuse || tr.fraction == 1 ) {
 		return;
 	}
 

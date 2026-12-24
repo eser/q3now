@@ -36,7 +36,7 @@ typedef struct {
 	int missileSound, impactSound, missileModel, firstSpike;
 	struct { float back, left, height; int model, lifetime; } flesh[3];
 	int missSound, sprayModel, firstSlash;
-	struct { int landPose, retryMs; float farChance; } leap;
+	struct { int landPose, retryMs, launch, hitSound, landSound; float farChance, bounce, jitter; } leap;
 	struct { byte pose[255]; int leftMs, rightMs, lifetime; float height, reach, meleeChance; } burst;
 	struct { int speed, delayPerUnit, minDelay, interval, spin, zombieDamage; } homing;
 	int thunderSound, chargePause;
@@ -121,6 +121,19 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		a->impactSpeed = Q1_AttackNumber( name, i, "impact_speed" );
 		if ( !a->damage || a->pellets > 64 || a->rolls > 32 ) continue;
 		if ( kind == Q1_LEAP ) {
+			combat->leap.bounce = Q1_AttackNumber( name, i, "bounce" );
+			if ( combat->leap.bounce ) {
+				if ( frames > ARRAY_LEN(combat->burst.pose) ) continue;
+				char path[MAX_QPATH];
+				combat->leap.jitter = Q1_AttackNumber( name, i, "up_jitter" );
+				combat->nearChance = Q1_AttackNumber( name, i, "near_chance" ) * 0.01f;
+				combat->midChance = Q1_AttackNumber( name, i, "mid_chance" ) * 0.01f;
+				combat->volleyCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
+				if ( trap_GetValue( path, sizeof(path), va("char:%s:sounds.impact", name) ) )
+					combat->leap.hitSound = G_SoundIndex( path );
+				if ( trap_GetValue( path, sizeof(path), va("char:%s:sounds.fall", name) ) )
+					combat->leap.landSound = G_SoundIndex( path );
+			}
 			combat->leap.landPose = Q1_AttackNumber( name, i, "land_pose" );
 			combat->leap.retryMs = Q1_AttackNumber( name, i, "retry_ms" );
 			combat->leap.farChance = Q1_AttackNumber( name, i, "far_chance" ) * 0.01f;
@@ -203,7 +216,7 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			combat->firstSpike = -1;
 		}
 		for ( int j = 0; j < frames; ++j ) {
-			if ( (kind == Q1_FAST || kind == Q1_LASER) && Q1_WalkField( name, va( "chains.%s.%d.pose", chain, j+1 ), value ) )
+			if ( (kind == Q1_FAST || kind == Q1_LASER || (kind == Q1_LEAP && combat->leap.bounce)) && Q1_WalkField( name, va( "chains.%s.%d.pose", chain, j+1 ), value ) )
 				combat->burst.pose[j] = atoi( value ) - 1;
 			if ( Q1_WalkField( name, va( "chains.%s.%d.ai", chain, j+1 ), value ) ) {
 				qboolean side = !strcmp( value, "charge_side" );
@@ -241,7 +254,10 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 				combat->event[used + j] = Q1_SPIKE;
 				if ( combat->firstSpike < 0 ) combat->firstSpike = j;
 			}
-			else if ( !strcmp( value, "launch" ) ) combat->event[used + j] = Q1_LAUNCH;
+			else if ( !strcmp( value, "launch" ) ) {
+				combat->event[used + j] = Q1_LAUNCH;
+				combat->leap.launch = j;
+			}
 		}
 		used += frames;
 		a->count = frames;
@@ -299,7 +315,7 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	if ( bs->observation.stamp && wired_observation_source( &bs->observation ) != WI_OBS_SIGHT )
 		return Q1_NO_ATTACK;
 	qboolean cooling = level.time < bs->bbInt[BB_Q1_ATTACK_READY];
-	if ( cooling && !combat->attacks[Q1_SLICE].count && !combat->attacks[Q1_SAW].count &&
+	if ( cooling && !combat->leap.bounce && !combat->attacks[Q1_SLICE].count && !combat->attacks[Q1_SAW].count &&
 	     !combat->attacks[Q1_POUND].count ) return Q1_NO_ATTACK;
 	vec3_t offset;
 	VectorSubtract( enemy->r.currentOrigin, ent->r.currentOrigin, offset );
@@ -316,6 +332,13 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 	if ( (d >= 1000 * scale && !combat->leap.farChance) || !Q1_ClearShot( ent, enemy ) ) return Q1_NO_ATTACK;
 	if ( combat->attacks[Q1_GRENADE].count && !cooling && !melee ) return Q1_GRENADE;
 	qboolean nearTarget = d < 500 * scale;
+	// Tarbaby uses the same jump for both th_melee and th_missile.
+	if ( combat->leap.bounce ) {
+		if ( melee ) return Q1_LEAP;
+		if ( cooling ) return Q1_NO_ATTACK;
+		*chance = nearTarget ? combat->nearChance : combat->midChance;
+		return Q1_LEAP;
+	}
 	// fight.qc checks melee before the projectile cooldown.
 	if ( melee && combat->attacks[Q1_SLICE].count ) {
 		gentity_t *cycle = Q1_MeleeCycle( qfalse );
@@ -368,7 +391,13 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 }
 
 static int Q1_CommitAttack( behaviorState_t *bs, int kind, float chance ) {
-	if ( kind == Q1_FAST || (kind == Q1_LEAP && chance < 1) ) return Q1_Roll() < chance ? kind : Q1_NO_ATTACK;
+	if ( kind == Q1_FAST || (kind == Q1_LEAP && chance < 1) ) {
+		if ( Q1_Roll() >= chance ) return Q1_NO_ATTACK;
+		const q1Combat_t *c = &q1Combat[bs - behaviorPool];
+		if ( kind == Q1_LEAP && c->leap.bounce )
+			bs->bbInt[BB_Q1_ATTACK_READY] = level.time + (int)(c->volleyCooldown * Q1_Roll());
+		return kind;
+	}
 	if ( kind == Q1_SAW ) return Q1_Roll() > 0.5f ? Q1_CHOP : Q1_SAW;
 	if ( kind == Q1_GRENADE || kind == Q1_LIGHTNING ) {
 		const q1Combat_t *c = &q1Combat[bs - behaviorPool];
@@ -422,7 +451,7 @@ static void Q1_FireShotgun( gentity_t *ent, gentity_t *enemy, const q1AttackDef_
 	G_ResolveShotgunDeferredDeaths( ent );
 }
 
-// Shared ballistic launch for dog.qc and fiend.qc.
+// Shared ballistic launch for dog.qc, fiend.qc and spawn.qc.
 static void Q1_Launch( gentity_t *ent, const q1AttackDef_t *a ) {
 	trajectory_t *pos = &ent->s.pos;
 	VectorCopy( ent->r.currentOrigin, pos->trBase );
@@ -434,6 +463,8 @@ static void Q1_Launch( gentity_t *ent, const q1AttackDef_t *a ) {
 	AngleVectors( ent->r.currentAngles, pos->trDelta, NULL, NULL );
 	VectorScale( pos->trDelta, a->forward, pos->trDelta );
 	pos->trDelta[2] = a->up;
+	if ( Q1_Combat( ent )->leap.jitter )
+		pos->trDelta[2] += Q1_Roll() * Q1_Combat( ent )->leap.jitter;
 	pos->trTime = level.time;
 	pos->trType = TR_GRAVITY;
 	ent->s.groundEntityNum = ENTITYNUM_NONE;
@@ -441,6 +472,51 @@ static void Q1_Launch( gentity_t *ent, const q1AttackDef_t *a ) {
 }
 
 static const wired_action_ops_t q1AttackOps;
+
+// Tar_JumpTouch runs before the velocity is clipped. Walls and actors
+// can be struck again. A supported landing disarms touch during windup.
+static void wired_q1_bounce( gentity_t *ent, trace_t *tr, const vec3_t velocity ) {
+	behaviorState_t *bs = ent->behaviorState;
+	const q1Combat_t *c = Q1_Combat( ent );
+	const q1AttackDef_t *a = &c->attacks[Q1_LEAP];
+	gentity_t *hit = &g_entities[tr->entityNum];
+	qboolean armed = !(bs->action.cursor & Q1_LEAP_SPENT);
+	if ( armed && hit->takedamage && (!hit->classname || Q_stricmp( hit->classname, ent->classname )) ) {
+		if ( VectorLength( velocity ) > a->impactSpeed ) {
+			int damage = a->damage + (int)(a->bonus * Q1_Roll());
+			if ( c->leap.hitSound ) G_Sound( ent, CHAN_WEAPON, c->leap.hitSound );
+			vec3_t push;
+			VectorCopy( velocity, push ); // G_Damage normalizes its direction argument.
+			G_Damage( hit, ent, ent, push, tr->endpos, damage, 0, MOD_GAUNTLET );
+			if ( !ent->inuse || ent->health <= 0 || bs->action.kind != Q1_LEAP ) return;
+		}
+	} else if ( armed && c->leap.landSound ) {
+		G_Sound( ent, CHAN_WEAPON, c->leap.landSound );
+	}
+
+	trajectory_t *pos = &ent->s.pos;
+	VectorCopy( ent->r.currentOrigin, pos->trBase );
+	pos->trTime = level.time;
+	float backoff = (1 + c->leap.bounce) * DotProduct( velocity, tr->plane.normal );
+	VectorMA( velocity, -backoff, tr->plane.normal, pos->trDelta );
+	qboolean floor = tr->plane.normal[2] > 0.7f;
+	qboolean stopped = tr->startsolid || (floor && pos->trDelta[2] < 60);
+	if ( stopped ) {
+		VectorClear( pos->trDelta );
+		pos->trType = TR_STATIONARY;
+		ent->s.groundEntityNum = tr->entityNum;
+		bs->action.cursor &= Q1_FRAME_MASK;
+	}
+	if ( !armed ) return;
+	if ( floor && Q1_Supported( ent, ent->r.currentOrigin, NULL ) ) {
+		bs->action.cursor = stopped ? 0 : Q1_LEAP_LAUNCHED | Q1_LEAP_SPENT;
+		bs->nextThink = level.time + Q1_AI_TICK_MS;
+		ent->s.torsoAnim = 0;
+	} else if ( stopped ) {
+		wired_action_finish( &bs->action, &q1AttackOps, ent, ACTION_SUCCEEDED );
+		bs->nextThink = level.time + Q1_AI_TICK_MS;
+	}
+}
 
 static void Q1_FlyLeap( gentity_t *ent ) {
 	behaviorState_t *bs = ent->behaviorState;
@@ -453,6 +529,10 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	trap_LinkEntity( ent );
 	if ( tr.fraction == 1 ) return;
 	BG_EvaluateTrajectoryDelta( &ent->s.pos, level.time, velocity );
+	if ( bs->action.kind == Q1_LEAP && Q1_Combat( ent )->leap.bounce ) {
+		wired_q1_bounce( ent, &tr, velocity );
+		return;
+	}
 	gentity_t *hit = &g_entities[tr.entityNum];
 	if ( bs->action.kind == Q1_LEAP && !(bs->action.cursor & Q1_LEAP_SPENT) &&
 	     hit->takedamage && !G_SameSquad( ent, hit ) &&
@@ -706,6 +786,11 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 	const q1Combat_t *combat = Q1_Combat( ent );
 	const q1AttackDef_t *a = &combat->attacks[action->kind];
 	int frame = action->cursor & Q1_FRAME_MASK;
+	qboolean bouncing = action->kind == Q1_LEAP && combat->leap.bounce;
+	if ( bouncing && frame == a->count ) {
+		frame = combat->leap.launch;
+		action->cursor = frame;
+	}
 	qboolean fiendLeap = action->kind == Q1_LEAP && combat->leap.landPose;
 	if ( fiendLeap && frame == combat->leap.landPose - 1 && ent->s.pos.trType == TR_GRAVITY ) {
 		// The leap10 timeout expired without floor contact. Wind up again
@@ -725,7 +810,10 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		// Hold leap10 instead of blending to a landing before contact.
 		ent->s.torsoAnim = frame;
 	}
-	if ( action->kind == Q1_FAST || action->kind == Q1_LASER ) {
+	if ( bouncing ) {
+		ent->s.frame = a->first + combat->burst.pose[frame];
+		ent->s.torsoAnim = combat->burst.pose[frame + 1 < a->count ? frame + 1 : combat->leap.launch];
+	} else if ( action->kind == Q1_FAST || action->kind == Q1_LASER ) {
 		ent->s.frame = a->first + combat->burst.pose[frame];
 		ent->s.torsoAnim = combat->burst.pose[MIN(frame + 1, a->count - 1)];
 	}
@@ -947,7 +1035,7 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		break;
 	case Q1_LAUNCH:
 		if ( action->cursor & Q1_LEAP_LAUNCHED ) {
-			if ( !fiendLeap ) break;
+			if ( !fiendLeap && !bouncing ) break;
 			action->cursor &= Q1_FRAME_MASK;
 		}
 		bs->bbInt[BB_LAST_ATTACK] = level.time;

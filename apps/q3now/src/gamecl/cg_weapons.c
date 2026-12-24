@@ -2412,6 +2412,26 @@ void CG_MissileHitWall( int pType, int clientNum, vec3_t origin, vec3_t dir, imp
 			sfx = 0;
 		radius = 4;
 		break;
+	case PROJ_TAR: {
+		// Approximate the two dark red and plum TE_TAREXPLOSION ramps
+		// with local particles. The server emits the delayed voice.
+		int seed = sourceEntityNum + 1;
+		for ( int i = 0; i < 128; ++i ) {
+			vec3_t velocity, point;
+			for ( int j = 0; j < 3; ++j ) {
+				point[j] = origin[j] + Q_crandom( &seed ) * 16;
+				velocity[j] = Q_crandom( &seed ) * 256;
+			}
+			float red = (i & 1 ? 0.09f : 0.23f) + 0.18f * Q_random( &seed );
+			float green = i & 1 ? 0 : red * 0.54f;
+			float radius = 2 + Q_random( &seed ) * 2;
+			localEntity_t *blob = CG_SmokePuff( point, velocity, radius,
+				red, green, green * 1.25f, 1, 1000 + Q_random( &seed ) * 400, cg.time, 0,
+				LEF_PUFF_DONT_SCALE, cgs.media.smokePuffShader );
+			blob->pos.trType = TR_SMALL_GRAVITY;
+		}
+		return;
+	}
 	case PROJ_VORE:
 	case PROJ_LAVABALL:
 		mod = cgs.media.dishFlashModel;

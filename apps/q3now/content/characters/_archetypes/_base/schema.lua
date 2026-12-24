@@ -42,14 +42,14 @@ end
 
 local top = keys([[bot name display_name nicknames bio role archetype model sounds stats personality selectable
     bot_eligible movement attack can_activate combat_style allow_pathfind chains attacks clips drop_shells drop_rockets drop_cells
-    gib_below gib_head gib_piece pain_on_attempt pain_chance pain_cooldown_ms pain_damage pain_reset_ms explosion_percent stagger_damage knockdown_damage prone_ms]])
+    death_damage gib_below gib_head gib_piece pain_on_attempt pain_chance pain_cooldown_ms pain_damage pain_reset_ms explosion_percent stagger_damage knockdown_damage prone_ms]])
 local model = keys("root parts icon headoffset skins bbox extension")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
     falling1 gasp1 drown1 fall1 taunt1 sight idle run drag pain death attack missile impact thunder miss fall fixed gib]])
 local personality = keys("courage aggression discipline loyalty curiosity stability variation")
 local stats = keys("health speed")
-local chainKeys = keys("first count ai distances overrides events poses stride start_pose next weight cooldown_ms")
-local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance fuse_ms jitter_ms pause_ms back left reach left_ms right_ms melee_chance far_chance land_pose retry_ms homing_speed delay_per_unit min_delay_ms turn_ms spin zombie_damage")
+local chainKeys = keys("first count ai distances overrides events poses stride start_pose turn_frames next weight cooldown_ms")
+local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance fuse_ms jitter_ms pause_ms back left reach left_ms right_ms melee_chance far_chance bounce up_jitter land_pose retry_ms homing_speed delay_per_unit min_delay_ms turn_ms spin zombie_damage")
 local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike",
     slice = "strike", smash = "strike", combo = "strike", rush = "strike", volley = "spike", saw = "saw", chop = "saw", grenade = "grenade",
     pound = "strike", claw_r = "strike", claw_l = "strike", lightning = "discharge",
@@ -100,7 +100,7 @@ local function validate(spec, name, warn)
     check(spec.name == nil or (type(spec.name) == "string" and spec.name ~= ""), "name")
 
     local out = {}
-    for key, bounds in pairs({gib_below = {-65535, 0}, pain_chance = {0, 100}, pain_cooldown_ms = {0, 60000},
+    for key, bounds in pairs({death_damage = {1, 65535}, gib_below = {-65535, 0}, pain_chance = {0, 100}, pain_cooldown_ms = {0, 60000},
         stagger_damage = {1, 65535}, knockdown_damage = {1, 65535}, prone_ms = {1, 60000},
         explosion_percent = {1, 100}, pain_damage = {1, 65535}, pain_reset_ms = {0, 60000}}) do
         if spec[key] ~= nil then
@@ -185,6 +185,11 @@ local function validate(spec, name, warn)
         known(chain, chainKeys, prefix)
         check(integer(chain.first, 0, 65535), prefix .. "first")
         check(integer(chain.count, 1, 512), prefix .. "count")
+        if chain.turn_frames then
+            check((id == "walk" or id == "run") and integer(chain.turn_frames, 1, chain.count - 1)
+                and not chain.stride and not chain.start_pose, prefix .. "turn_frames")
+            out[prefix .. "turn_frames"] = tostring(chain.turn_frames)
+        end
         if chain.start_pose then
             check((id == "walk" or id == "run") and integer(chain.start_pose, 1, chain.count)
                 and not chain.stride, prefix .. "start_pose")
@@ -252,6 +257,9 @@ local function validate(spec, name, warn)
     if spec.pain_on_attempt ~= nil then
         check(type(spec.pain_on_attempt) == "boolean" and spec.pain_cooldown_ms and spec.pain_damage, "pain_on_attempt")
         out.pain_on_attempt = spec.pain_on_attempt and "1" or "0"
+    end
+    if spec.death_damage then
+        check(chains.death and chains.death.count == 1 and spec.sounds and spec.sounds.death, "death_damage")
     end
     if spec.attacks ~= nil then
         out["attacks.count"] = tostring(array(spec.attacks, 32, "attacks"))
@@ -338,6 +346,12 @@ local function validate(spec, name, warn)
                     if attack.kind == "flyby" then
                         check(attack.min_range and attack.side, prefix .. "flyby")
                     end
+                elseif attack.kind == "leap" and attack.bounce then
+                    check(type(attack.bounce) == "number" and attack.bounce > 0 and attack.bounce <= 1
+                        and chain.poses and chain.count <= 255 and not attack.land_pose and not attack.retry_ms and not attack.far_chance
+                        and attack.forward and attack.up and attack.up_jitter and attack.bonus and attack.impact_speed
+                        and integer(attack.near_chance, 0, 100) and integer(attack.mid_chance, 0, 100)
+                        and integer(attack.cooldown_ms, 1, 60000), prefix .. "bounce")
                 elseif attack.kind == "bite" then
                     check(integer(attack.rolls, 1, 32) and attack.range, prefix .. "bite")
                 else
