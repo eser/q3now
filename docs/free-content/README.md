@@ -66,8 +66,25 @@ map-specific exceptions in [references.csv](references.csv). The eight
 music paths and 27 silent sound substitutions remain under TASK-287.7.
 [The indicator generator](../../apps/q3now/tools/indicators.py) supplies
 six teammate markers, three flag markers, two keys and green armor.
-The test checks registration and selection. Visual HUD review, listening
-tests and playing complete matches are separate checks.
+The test checks registration and selection. Listening tests and playing
+complete matches are separate checks.
+
+### TASK-287.6 · Pickup icons
+
+The classic HUD now gets its armor icon from the same item registration
+as the pickup. Previously the jacket slot explicitly requested yellow
+combat armor even when the green texture was available.
+
+The offline installation check waits out the 30-second armor spawn delay
+in simulated time and moves the player onto the actual map items.
+It checks the server pickup sequence and six screenshots using png2raw
+at 1280 × 720 logical resolution. On E1M5 the gold key starts in the lower
+slot and moves up when the silver key arrives. Both stay visible after
+the player collects green armor. ArenaX5 checks the same jacket pickup
+without keys. Inspect `release/pickups/<map>/home/base/screenshots/`.
+
+On 2026-12-24 the Metal Release run passed both maps with 100 armor.
+The same ArenaX5 check caught the yellow icon in the previous client.
 
 The 2026-12-24 Metal run passed all 22 arenas and start plus E1M1–E1M8,
 including returns to arena1 and start. The 2,080 material products, 31
@@ -137,8 +154,7 @@ and returns to arena1. The test checks the ordered frame and completion
 markers and rejects renderer failures even after a first gameplay frame.
 
 This older test isolates the arena cook for diagnostics. Use the package
-test above for a clean installation. HUD icons and audio remain under
-TASK-287.6 and TASK-287.7.
+test above for a clean installation. TASK-287.7 tracks audio.
 
 ## TASK-287.1 · Original inventory
 

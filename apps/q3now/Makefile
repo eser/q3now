@@ -163,7 +163,7 @@ package-q3now: $(PAK_MANIFESTS)
 Q3NOW_TEST_APP ?= $(Q3DIR)
 Q3NOW_TEST_PROFILE ?= $(HOME)/wired/$(APP_NAME)
 .PHONY: test-q3now-free-content
-test-q3now-free-content: build-q3now
+test-q3now-free-content: build-q3now png2raw
 	$(CMAKE_BUILD) --target extract-meta
 	@set -e; work=$$(mktemp -d "$(BUILD_DIR)/free-content.XXXXXX"); \
 	echo "==> Testing free content in $$work"; \

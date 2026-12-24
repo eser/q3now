@@ -102,6 +102,64 @@ def run_client(work, bundle, index, commands, **overrides):
                                 HOME=str(home)), stdout=log, stderr=subprocess.STDOUT)
 
 
+def check_pickup_pixels(path, keys, jacket):
+    """Check the classic HUD at a single logical size on Retina and standard displays."""
+    rgb = subprocess.check_output([REPO / "tools/png2raw/png2raw", "--size", "1280x720", path])
+    if len(rgb) != 1280 * 720 * 3:
+        raise ValueError(f"Bad screenshot dimensions: {path}")
+
+    def check(label, x, y, size, color, expected):
+        # Sample the solid interior, allowing for HUD tint and filtered edges.
+        hits = 0
+        for row in range(y, y + size):
+            for col in range(x, x + size):
+                start = (row * 1280 + col) * 3
+                if all(abs(a - b) <= 18 for a, b in zip(rgb[start:start+3], color)):
+                    hits += 1
+        coverage = hits / (size * size)
+        if (expected and not 0.14 <= coverage <= 0.55) or (not expected and coverage > 0.07):
+            raise ValueError(f"{path}: {label} expected={expected}, coverage={coverage:.1%}")
+
+    check("jacket", 175, 644, 20, (84, 236, 134), jacket)
+    # A single key occupies the lower slot. The stack grows upward.
+    check("gold (upper)", 1200, 309, 33, (232, 185, 62), keys == 2)
+    check("gold (lower)", 1200, 343, 33, (232, 185, 62), keys == 1)
+    check("silver", 1200, 343, 33, (184, 203, 230), keys == 2)
+
+
+def verify_pickup_hud(root, bundle):
+    # Land on actual BSP pickups after the server's 30-second armor spawn delay.
+    routes = {
+        "arenax5": [("item_armor_jacket", "-544 -304 158")],
+        "e1m5": [("q1_item_key2", "704 1688 48"), ("q1_item_key1", "-776 1912 328"),
+                 ("item_armor_jacket", "-544 1736 -246")],
+    }
+    for index, (name, pickups) in enumerate(routes.items()):
+        work = root / "pickups" / name
+        commands = ["set attract_enabled 0", "wait 20", f"map {name}", "waitForMap", "wait 40",
+                    "god", "wait 630", "screenshot before png silent", "wait 15"]
+        for i, (_, position) in enumerate(pickups):
+            commands += [f"cmd setviewpos {position} 0", "wait 16", f"screenshot pickup{i} png silent",
+                         "wait 20"]
+        run_client(work, bundle, 100 + index, commands + [f"echo VERIFIED_{name}", "quit"],
+                   g_gameflags=int(name == "e1m5"), sv_maxclients=1, g_minPlayers=0,
+                   g_autoBots=0, sv_pure=0, sv_cheats=1, fixedtime=50)
+        log = read_log(work / "test.log", name)
+        if material_failure(log):
+            raise ValueError(f"{name}: {material_failure(log)} in {work}/test.log")
+        base = work / "home/base"
+        events = re.findall(r"Item: 0 (q1_item_key[12]|item_armor_jacket)\b",
+                            (base / "games.log").read_text(errors="replace"))
+        if events != [item for item, _ in pickups]:
+            raise ValueError(f"{name}: unexpected pickups {events}")
+        shots = base / "screenshots"
+        check_pickup_pixels(shots / "before.png", 0, False)
+        for i, event in enumerate(events):
+            jacket = event == "item_armor_jacket"
+            check_pickup_pixels(shots / f"pickup{i}.png", i if jacket else i + 1, jacket)
+        print(f"HUD pickups passed on {name}: {events}", flush=True)
+
+
 def verify_player_menu(root, bundle):
     work = root / "players"
     skins = {"bastion": {"default", "neutral"}, "grunt": {"default"},
@@ -477,6 +535,7 @@ def verify_package(root, app, packages, free):
     check_content(SW3Z, base / "pax01.sw3z")
     modes = verify_free_assets(root, bundle, ARENAS, MAPS)
     verify_player_menu(root, bundle)
+    verify_pickup_hud(root, bundle)
     for label, mode in [("Campaign", None)] + [(label, int(n)) for label, n in modes]:
         menu_probe(root, bundle, mode)
         check_menu(root / ("campaign" if mode is None else f"host{mode}"), mode)
