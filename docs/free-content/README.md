@@ -2,12 +2,80 @@
 
 [ADR-004](../decisions/004-q3now-content.md) · TASK-287.1 · 2026-12-24
 
+## TASK-287.2 · Free arena results
+
+[After the changes](maps-after.csv), all 22 arenas and all nine Q1 maps
+published their own material catalogs and passed Metal Release world
+registration. The [original inventory](maps.csv) below remains the baseline.
+The free inputs are unchanged except for the rebuilt shared pax21.
+
+| Check | Before | After |
+| --- | ---: | ---: |
+| Arenas accepted in Release | 3 | 22 |
+| Unresolved shader references on surfaces | 368 | 0 |
+| Unresolved image references on surfaces | 226 | 0 |
+| Unused shader table references | 65 | 50 |
+| Unresolved music references | 10 | 10 |
+| Sounds mapped to silence | 39 | 39 |
+
+The [alias catalog](../../apps/q3now/content/fs-aliases.lua) adds 402 exact
+mappings to packaged images. The [arena shaders](../../apps/q3now/content/scripts/arenas.shader)
+define 19 materials including skies, fog, lava and portals. The video screen
+in arenam3 uses a pulsing console. ArenaX2 uses compact instruments on its
+billboards so the lightmaps fit the 128 MiB world image budget. The free
+appearance intentionally differs from the retail artwork. The aliases are
+app-wide and can take precedence over optional images at the same virtual
+paths. This run did not mount retail content.
+
+The shared renderer now passes the final sky box flags to registration and
+checks the ordered face resources when binding a derived atlas. This fixes
+the two-stage failure on arenam3 and arenax2 where cooking could succeed
+while the Release renderer rejected the atlas. A dense flare view on arena9
+also filled all 128 beam slots. Extra layers count as dropped for that frame.
+Malformed beam descriptors still fail validation.
+
+The packed Metal Release test completed 23 loads in a single process on
+macOS arm64, including the return to arena1. All 22 arena package records,
+22 references and 1,629 compiled materials came from the clean cook. VFS
+reported 3,977 files in four archives. No external material cache was mounted.
+The test checks registration and transitions. It does not measure visual
+parity with retail maps or certify complete matches.
+
+### Test a packaged arena rotation
+
+Build the current Release renderer, shared content and manifest in a local
+app bundle. Use a matching Debug Metal module and the same tools as in
+[Reproduce](#reproduce). Point the test at the rebuilt app.
+
+```sh
+WIRED_STRICT_MAP_MATERIALS=1 bash tests/shader-resource-audit-check.sh
+python3 tests/q3now-free-content.py --output build/free-rotation \
+  --app /path/to/q3now-preview.app --metal-debug /path/to/wired_metal_arm64.dylib \
+  --verify-arenas
+```
+
+The strict shader check covers all 734 implicit materials and the reachable
+shader stages. The runtime test builds the catalogs from the four free
+archives, validates each map in isolation and copies the app under
+`packed/`. It adds only the newly cooked arena products to that copy's
+pax21 and refreshes the manifest. The final client uses a fresh home with
+pax01 and no loose material catalog. It loads all arenas in one process
+and returns to arena1. The test checks the ordered frame and completion
+markers and rejects renderer failures even after a first gameplay frame.
+
+This is a local packaging test. Normal app packaging does not yet run the
+Metal cook or include these generated products. Keep the temporary app,
+working data and catalogs out of Git. TASK-287.4 covers automation for a
+fresh install. HUD icons and audio remain under TASK-287.6 and TASK-287.7.
+
+## TASK-287.1 · Original inventory
+
 Wired 0.80.2799 on macOS arm64, Metal, 1280 × 720. The [four inputs](inputs.csv)
 were the shared pax01 and the installed pax21 with its client and server WASM
 modules. Each map started in a separate home with no retail packages or old
 material catalogs. The VFS saw 2,303 files and 1,152 exact aliases.
 
-## Map selection
+### Original map selection
 
 All 31 maps reached the first gameplay frame and the end of the probe.
 Only **12** published a fresh material catalog and passed Release world
@@ -21,7 +89,7 @@ registration. A frame alone can hide a rejected world and failed inline models.
 | arenat2, arenax7, arenax10 | 3 | Project cook rejected a shader and Release rejected the catalog |
 
 [Map results](maps.csv) give the first blocking shader and any stage image
-identified by the renderer. TASK-287.2 should start with shared failures.
+identified by the renderer. Several maps share the same failure.
 For example, three maps fail on `textures/base_light/ceil1_30.blend.tga`
 and two on `textures/skies/topclouds.tga`. Retest after each fix because
 another dependency can fail later.

@@ -5,6 +5,7 @@
 import argparse
 import csv
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -17,6 +18,7 @@ REPO = Path(__file__).resolve().parents[1]
 PIPELINE = REPO / "distros/q3now/launcher/internal/pipeline"
 PACKS = {"pax01.sw3z", "pax21.sw3z", "pax21-client.sw3z", "pax21-server.sw3z"}
 BUILD = REPO / "build"
+SW3Z = REPO / "tools/sw3z-archiver/cmd/sw3z/sw3z"
 
 
 def prepare(root, app, profile):
@@ -40,12 +42,12 @@ def prepare(root, app, profile):
         if rc not in (0, 1):
             raise RuntimeError("extract-meta failed")
     for name in ("pax01.sw3z", "pax21.sw3z"):
-        subprocess.run([REPO / "tools/sw3z-archiver/cmd/sw3z/sw3z", "x", base / name, "data"],
+        subprocess.run([SW3Z, "x", base / name, "data"],
                        cwd=root, check=True, stdout=subprocess.DEVNULL)
 
 
-def probe(root, app, debug_metal, index, name, cook):
-    work = root / (("cook" if cook else "release") + str(index))
+def probe(root, app, debug_metal, index, name, cook, rotation=()):
+    work = root / "rotation" if rotation else root / (("cook" if cook else "release") + str(index))
     home = work / "home"
     base = home / "base"
     base.mkdir(parents=True)
@@ -64,13 +66,16 @@ def probe(root, app, debug_metal, index, name, cook):
         bundle = app
         binary = bundle / "Contents/MacOS"
         materials = root / f"cook{index}/home/base/materials"
-        if materials.exists():
+        if not rotation and materials.exists():
             (base / "materials").symlink_to(materials)
     commands = ["set attract_enabled 0", "set g_q1ServerFlags 0", "wait 10",
                 f"map {name}", "waitForMap", "wait 35"]
     if cook:
         commands.append("projectCookMaterials")
-    commands.extend(["wait 5", f"echo VERIFIED_{name}", "quit"])
+    commands.extend(["wait 5", f"echo VERIFIED_{name}"])
+    for next_map in rotation:
+        commands.extend([f"map {next_map}", "waitForMap", "wait 40", f"echo VERIFIED_{next_map}"])
+    commands.append("quit")
     (base / "check.cfg").write_text("\n".join(commands) + "\n")
     settings = dict(fs_homepath=home, fs_installpath=bundle, fs_basepath=bundle,
                     cl_startApp="q3now", g_gameflags=int(not name.startswith("arena")),
@@ -100,6 +105,80 @@ def read_log(path, name=None):
         if "FATAL" in log or not all(marker in log for marker in markers):
             raise ValueError(f"Incomplete probe for {name} in {path}")
     return log
+
+
+def material_failure(log):
+    # The client can reach CA_ACTIVE with a rejected world or missing lightmaps.
+    if "world material rejected" in log:
+        return "world rejected"
+    if "catalog rejected" in log or "lifecycle failure (world-material-catalog)" in log:
+        return "catalog rejected"
+    if "lightmap rejected" in log:
+        return "lightmap rejected"
+    if "lifecycle failure (world-" in log or "model rejected path=*" in log:
+        return "world rejected"
+    if "FATAL" in log or "lifecycle failure" in log or "[ERROR]" in log or "model rejected path=" in log:
+        return "runtime failure"
+    if re.search(r"unresolved material name=(textures|models)/\S+ .*noDraw=0", log):
+        return "unresolved surface"
+    return ""
+
+
+def verify_arenas(root, app, maps):
+    """Build a local Release copy, then rotate arenas without a loose material cache."""
+    names = [name for name in maps if name.startswith("arena")]
+    if len(names) != 22:
+        raise ValueError(f"Expected all 22 free arenas, got {len(names)}")
+    if any(re.search(r"^  (shader|texture)\s+", line) and "[no BSP surface]" not in line
+           for name in names for line in maps[name].splitlines()):
+        raise ValueError("Unresolved arena surface in strict.log")
+    packed = root / "packed"
+    packed.mkdir()
+    bundle = packed / app.name
+    shutil.copytree(app, bundle)
+    base = bundle / "Contents/Resources/base"
+    archive = base / "pax21.sw3z"
+    if (base / "materials").exists() or {p.name for p in base.glob("*.sw3z")} != PACKS - {"pax01.sw3z"}:
+        raise ValueError("Expected a clean app bundle with only the three pax21 packages")
+    for name in PACKS - {"pax01.sw3z"}:
+        if (base / name).read_bytes() != (root / "Contents/Resources/base" / name).read_bytes():
+            raise ValueError(f"App changed since the audit ({name})")
+    stage = packed / "shared"
+    subprocess.run([SW3Z, "x", archive, stage], check=True, stdout=subprocess.DEVNULL)
+    target = stage / "materials/cooked"
+    target.mkdir(parents=True)
+    for i, name in enumerate(maps):
+        if name not in names:
+            continue
+        cook = read_log(root / f"cook{i}/test.log", name)
+        release = read_log(root / f"release{i}/test.log", name)
+        failure = material_failure(cook) or material_failure(release)
+        if "projectCookMaterials: published" not in cook or failure:
+            raise ValueError(f"Cannot publish {name} ({failure or 'missing catalog'})")
+        for source in (root / f"cook{i}/home/base/materials/cooked").iterdir():
+            if source.suffix not in (".wrmat", ".wrmatpkg", ".wrmatref"):
+                raise ValueError(f"Unexpected product {source}")
+            dest = target / source.name
+            if dest.exists() and dest.read_bytes() != source.read_bytes():
+                raise ValueError(f"Conflicting material {source.name}")
+            shutil.copyfile(source, dest)
+    manifest = base / "pax21.sw3z.manifest.json"
+    version = json.loads(manifest.read_text())["version"]
+    subprocess.run([SW3Z, "a", archive, stage], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([SW3Z, "manifest", "create", "--id", "q3now.content.core", "--version", version,
+                    "--owner", "q3now", "--role", "shared", "--os", "any", "--arch", "any",
+                    "--abi", "wired-content-v1", "--provides", "q3now.content",
+                    "--file", f"pax21.sw3z={archive}", "--out", manifest], check=True)
+    subprocess.run([SW3Z, "manifest", "validate", *sorted(base.glob("*.sw3z.manifest.json"))], check=True)
+    # Revisit the first map after every other world has been retired.
+    probe(root, bundle, None, len(maps), names[0], False, names[1:] + names[:1])
+    log = read_log(root / "rotation/test.log", names[0])
+    expected = names + names[:1]
+    if (re.findall(r"FIRST GAMEPLAY FRAME mapname=maps/(\w+)\.bsp", log) != expected
+            or re.findall(r"VERIFIED_(\w+)", log) != expected
+            or material_failure(log)):
+        raise ValueError(f"Check rotation/test.log ({material_failure(log)})")
+    print(f"Packed Release rotation passed for {len(names)} arenas")
 
 
 def table(out, name, header, rows):
@@ -182,10 +261,9 @@ def inventory(root, audit, maps):
         invalid = re.search(r"material project cook rejected: reason=\d+ shader=\d+ '([^']+)'", cook)
         shader = (rejected or invalid)[1] if rejected or invalid else ""
         images = re.findall(r"material '([^']+)': unresolved stage image '([^']+)'", cook)
-        status = "world rejected" if "world material rejected" in release else (
-            "catalog rejected" if "catalog rejected" in release else "accepted")
+        status = material_failure(release) or "accepted"
         published = "projectCookMaterials: published" in cook
-        if not published and not shader:
+        if not published and not shader and not material_failure(cook):
             raise ValueError(f"Unknown cook failure on {name}")
         rows.append([name, *(counts[k] for k in ("shader", "texture", "unused", "music", "sound")),
                      "published" if published else "failed", shader, dict(images).get(shader, ""), status])
@@ -212,6 +290,8 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--metal-debug", type=Path)
     mode.add_argument("--report-only", action="store_true")
+    parser.add_argument("--verify-arenas", action="store_true",
+                        help="pack the new arena catalogs and test Release map changes")
     args = parser.parse_args()
     root, app = args.output.resolve(), args.app.resolve()
     if not args.report_only:
@@ -230,6 +310,8 @@ def main():
             for cook in (True, False):
                 probe(root, app, args.metal_debug.resolve(), i, name, cook)
     inventory(root, audit, maps)
+    if args.verify_arenas:
+        verify_arenas(root, app, maps)
 
 
 if __name__ == "__main__":
