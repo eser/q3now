@@ -116,6 +116,10 @@ def main():
         if test_end:
             (base / "maps").mkdir()
             (base / "maps/end.bsp").symlink_to(end.resolve())
+        gallery = CONTENT / "base/maps/e3m4.bsp"
+        if gallery.is_file():
+            (base / "maps").mkdir(exist_ok=True)
+            (base / "maps/e3m4.bsp").symlink_to(gallery.resolve())
         for package in (BUILD / "base").glob("pax21*.sw3z"):
             shutil.copy2(package, base / package.name)
         engine = root / "Contents/MacOS/wired-headless.arm64"
@@ -275,6 +279,20 @@ def main():
                     assert f"result={reason} " in result.stdout, result.stdout[-2400:]
                 print(next(line for line in result.stdout.splitlines() if "PASS tactical points" in line))
                 print(next(line for line in result.stdout.splitlines() if "MEASURE agents" in line))
+            if name == "e1m6":
+                probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "120",
+                                "+monsterprobe", "jump", "+quit"]
+                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                        text=True, errors="replace", timeout=60, check=True)
+                assert "PASS monsterjump" in result.stdout, result.stdout[-2200:]
+                print("PASS monsterjump")
+                if gallery.is_file():
+                    probe = args + ["+set", "sv_maxclients", "1", "+map", "e3m4", "+wait", "750",
+                                    "+monsterprobe", "jumproute", "+quit"]
+                    result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, errors="replace", timeout=100, check=True)
+                    assert "PASS E3M4 monsterjump route" in result.stdout, result.stdout[-2200:]
+                    print("PASS E3M4 monsterjump route")
             if name == "e1m7" and test_end:
                 probe = args + ["+set", "sv_maxclients", "1", "+map", "end", "+wait", "20",
                                 "+monsterprobe", "oldone", "+quit"]

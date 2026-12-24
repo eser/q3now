@@ -148,6 +148,31 @@ and 152 units down without drift, obstruction or damage. The
 probe then adds a ceiling to force a reversal and reuses the inline brush
 for controlled button, targeted lift, door and train cases.
 
+## Monster jump triggers (TASK-41)
+
+The reference is `quakec/triggers.qc` lines 661–696 at `634eefa`.
+A live ground monster touching the brush takes the horizontal velocity
+from its angle and speed, even during a leap. Only ground contact sets
+vertical speed and clears support. Zero speed and height each default
+to 200 units per second. An omitted angle points along +X. Players,
+bots, fixed actors, swimmers and flyers ignore the brush.
+
+`g_q1_jump.inc` evaluates one directed jump per route. It compares two
+walk-only Detour legs plus the launch-to-landing distance and a 32-unit
+penalty against the walking route. The planner sweeps the actor hull at
+50 ms intervals for up to two seconds and rejects obstructed arcs,
+unsupported landings, lava and slime. It only caches the approach.
+Actual contact starts flight, including when no mesh is available.
+The server sweeps each frame and replans from the actual landing.
+Cancelling movement in flight preserves gravity. Map jumps cannot
+inflict leap attack damage on their own.
+
+Run `python3 tests/q1-campaign-doors.py` after packaging. E1M6 reuses
+brush `*83` on a flat test floor for velocity, wall, interruption and
+landing checks. With a locally imported `base/maps/e3m4.bsp` under
+`WIRED_CONTENT_ROOT`, the suite also walks a Soldier into the original
+`*29` brush and checks the new corridor on the lower gallery.
+
 ## Knight (TASK-41.7)
 
 The Knight uses the common walker, attack executor and corpse logic.
