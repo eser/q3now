@@ -344,6 +344,7 @@ typedef enum {
 	PROJ_SHOTGUN,     /* shotgun pellet impact (hitscan direct caller) */
 	PROJ_MACHINEGUN,  /* machinegun bullet impact (hitscan direct caller) */
 	PROJ_RAILGUN,     /* railgun slug impact (hitscan direct caller) */
+	PROJ_VORE,        /* homing Q1 spike */
 	PROJ_NUM_TYPES
 } projectileType_t;
 

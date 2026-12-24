@@ -922,6 +922,7 @@ qboolean	PM_RadiusDamage(vec3_t origin, gentity_t *attacker, float damage, float
 // g_missile.c
 //
 void G_RunMissile( gentity_t *ent );
+void wired_q1_home( gentity_t *bolt );
 #if FEAT_UNLAGGED
 void G_SetMissileLaunchTime( gentity_t *self, gentity_t *bolt );
 void G_MissileRunDelag( gentity_t *ent, int stepmsec );
@@ -935,6 +936,7 @@ gentity_t *fire_grenade (gentity_t *self, vec3_t start, vec3_t aimdir, int time,
 gentity_t *fire_rocket (gentity_t *self, vec3_t start, vec3_t dir);
 gentity_t *fire_grapple (gentity_t *self, vec3_t start, vec3_t dir);
 gentity_t *fire_q1_spike   (gentity_t *self, vec3_t start, vec3_t dir, int damage, int speed);
+gentity_t *wired_launch_q1_missile( gentity_t *self, vec3_t start, vec3_t dir, int speed );
 gentity_t *wired_launch_q1_laser( gentity_t *self, vec3_t start, vec3_t dir, int speed, int damage, int lifetime );
 gentity_t *fire_q1_laser   (gentity_t *self, vec3_t start, vec3_t dir);
 gentity_t *fire_q1_lavaball(gentity_t *self, vec3_t start, vec3_t dir, float speed);

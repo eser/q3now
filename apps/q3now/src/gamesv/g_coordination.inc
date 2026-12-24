@@ -29,7 +29,7 @@ static qboolean wired_participant( gentity_t *actor, gentity_t *member ) {
 static qboolean wired_gunner( gentity_t *m ) {
 	const q1Combat_t *c = Q1_Combat( m );
 	return c->authored ? (c->attacks[Q1_SHOTGUN].count || c->attacks[Q1_VOLLEY].count || c->attacks[Q1_GRENADE].count ||
-	                       c->attacks[Q1_LASER].count || c->attacks[Q1_LIGHTNING].count || c->attacks[Q1_FLESH_A].count) : m->attackMode == ATTACK_RANGED;
+	                       c->attacks[Q1_LASER].count || c->attacks[Q1_HOMING].count || c->attacks[Q1_LIGHTNING].count || c->attacks[Q1_FLESH_A].count) : m->attackMode == ATTACK_RANGED;
 }
 
 // Fill the scarce ranged and mobile slots first. Pool order breaks ties.
@@ -87,7 +87,7 @@ static void wired_regroup( gentity_t *ent ) {
 		s->until = level.time + WI_RALLY_MS + WI_RETRY_MS;
 		s->checkAt = 0;
 		s->ownerSquad = 0;
-		if ( m->behaviorState->action.kind == Q1_SHOTGUN || m->behaviorState->action.kind == Q1_LASER )
+		if ( m->behaviorState->action.kind == Q1_SHOTGUN || m->behaviorState->action.kind == Q1_LASER || m->behaviorState->action.kind == Q1_HOMING )
 			wired_action_finish( &m->behaviorState->action, &q1AttackOps, m, ACTION_CANCELLED );
 		if ( m->navFollower ) Behavior_StopNav( m );
 	}
@@ -241,7 +241,7 @@ static qboolean wired_coordinate( gentity_t *ent, gentity_t *enemy, qboolean vis
 		return qtrue;
 	float chance;
 	int kind = Q1_AttackOption( ent, enemy, &chance );
-	if ( kind == Q1_SHOTGUN || kind == Q1_LASER || kind == Q1_VOLLEY || kind == Q1_GRENADE || kind == Q1_LIGHTNING || kind == Q1_FLESH_A || kind == Q1_NATIVE_MISSILE ) {
+	if ( kind == Q1_SHOTGUN || kind == Q1_LASER || kind == Q1_HOMING || kind == Q1_VOLLEY || kind == Q1_GRENADE || kind == Q1_LIGHTNING || kind == Q1_FLESH_A || kind == Q1_NATIVE_MISSILE ) {
 		Q1_CommitAttack( bs, kind, 1 );
 		if ( kind > 0 ) Q1_AttackFrame( ent, enemy, kind );
 		else Behavior_RangedAttack( ent, bs, enemy );

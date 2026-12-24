@@ -2412,10 +2412,11 @@ void CG_MissileHitWall( int pType, int clientNum, vec3_t origin, vec3_t dir, imp
 			sfx = 0;
 		radius = 4;
 		break;
+	case PROJ_VORE:
 	case PROJ_LAVABALL:
 		mod = cgs.media.dishFlashModel;
 		shader = cgs.media.grenadeExplosionShader;
-		sfx = cgs.media.sfx_rockexp;
+		sfx = pType == PROJ_VORE ? 0 : cgs.media.sfx_rockexp;
 		mark = cgs.media.burnMarkShader;
 		radius = 48;
 		light = 200;

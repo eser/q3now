@@ -1071,6 +1071,11 @@ int G_AttackFromMOD( int mod ) {
 	return ATT_NONE;
 }
 
+static qboolean wired_q1_blast( const gentity_t *source, int mod ) {
+	return source && ((mod == MOD_GRENADE_SPLASH && G_ClassnameIs( source, "ogre_grenade" )) ||
+	                  (mod == MOD_ROCKET_SPLASH && source->s.pType == PROJ_VORE));
+}
+
 void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 			   vec3_t dir, vec3_t point, int damage, int dflags, int mod ) {
 	int			take;
@@ -1324,9 +1329,9 @@ void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
 		}
 	}
 
-	// Scale self damage after knockback. Quake grenade splash deals half.
+	// Scale self damage after knockback. Quake radius damage deals half.
 	if (targ == attacker) {
-		damage *= (mod == MOD_GRENADE_SPLASH && G_ClassnameIs( inflictor, "ogre_grenade" )) ? 0.5f : 0.25f;
+		damage *= wired_q1_blast( inflictor, mod ) ? 0.5f : 0.25f;
 	}
 
 	if ( damage < 1 ) {
@@ -1590,7 +1595,7 @@ qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, floa
 	vec3_t		dir;
 	int			i, e;
 	qboolean	hitClient = qfalse;
-	qboolean ogreGrenade = mod == MOD_GRENADE_SPLASH && G_ClassnameIs( ignore, "ogre_grenade" );
+	qboolean q1Blast = wired_q1_blast( ignore, mod );
 
 // eser - lightning discharge
     // if we're not underwater, forget it!
@@ -1619,7 +1624,7 @@ qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, floa
 			continue;
 
 		// Q1 T_RadiusDamage measures to the centre, losing one point per two units.
-		if ( ogreGrenade ) {
+		if ( q1Blast ) {
 			VectorAdd( ent->r.absmin, ent->r.absmax, v );
 			VectorMA( origin, -0.5f, v, v );
 		} else for ( i = 0 ; i < 3 ; i++ ) {
@@ -1660,7 +1665,7 @@ qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, floa
 				dir[2] += 40;
 			}
 
-			G_Damage (ent, ogreGrenade ? ignore : NULL, attacker, dir, origin, (int)points, DAMAGE_RADIUS, mod);
+			G_Damage (ent, q1Blast ? ignore : NULL, attacker, dir, origin, (int)points, DAMAGE_RADIUS, mod);
 		}
 	}
 

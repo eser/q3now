@@ -87,6 +87,19 @@ for _, mutate in ipairs({
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
 end
+local vore = fields.shalrath
+assert(vore["stats.health"] == "400" and vore["chains.attack.9.event"] == "homing")
+assert(vore["chains.walk.start_pose"] == "2" and vore["chains.run.start_pose"] == "2")
+assert(vore["attacks.1.homing_speed"] == "250" and vore["attacks.1.turn_ms"] == "200")
+for _, mutate in ipairs({
+    function(spec) spec.attacks[1].turn_ms = 0 end,
+    function(spec) spec.attacks[1].homing_speed = nil end,
+    function(spec) spec.chains.walk.start_pose = 13 end,
+}) do
+    local bad = wired.load("characters/shalrath/main")
+    mutate(bad)
+    assert(not pcall(schema.resolve, base, arch, bad, "shalrath", wired.print))
+end
 local enforcer = fields.enforcer
 assert(enforcer["stats.health"] == "80" and enforcer.drop_cells == "5")
 assert(enforcer["attacks.1.kind"] == "laser" and enforcer["attacks.1.forward"] == "600")

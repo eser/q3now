@@ -230,6 +230,19 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, vec3_t impactDir ) {
 		return;
 	}
 
+	if ( ent->s.pType == PROJ_VORE ) {
+		// ShalMissileTouch has no direct hit except against a Zombie.
+		if ( Behavior_Q1Revives( other ) )
+			G_Damage( other, ent, ent, NULL, trace->endpos, ent->damage, 0, MOD_ROCKET );
+		G_SetOrigin( ent, trace->endpos );
+		if ( ent->noise_index ) G_Sound( ent, CHAN_WEAPON, ent->noise_index );
+		ent->s.modelindex = 0;
+		ent->think = NULL;
+		ent->nextthink = 0;
+		G_ExplodeMissile( ent );
+		return;
+	}
+
 	// Quake GrenadeTouch detonates on actors and bounces off brushwork.
 	// Use the fuse path for contact too, including the actor in the blast.
 	qboolean ogreGrenade = ent->s.pType == PROJ_GRENADE && G_ClassnameIs( ent, "ogre_grenade" );
@@ -574,8 +587,8 @@ void G_RunMissile( gentity_t *ent ) {
 	trap_LinkEntity( ent );
 
 	if ( tr.fraction != 1 ) {
-		// never explode or bounce on sky
-		if ( tr.surfaceFlags & SURF_NOIMPACT ) {
+		// ShalMissileTouch explodes on every surface, including sky.
+		if ( (tr.surfaceFlags & SURF_NOIMPACT) && ent->s.pType != PROJ_VORE ) {
 			// If grapple, reset owner
             if (ent->parent && ent->parent->client && ent->parent->client->hook == ent)
             {
@@ -1052,42 +1065,50 @@ gentity_t *fire_q1_spike( gentity_t *self, vec3_t start, vec3_t dir, int damage,
 	return bolt;
 }
 
-/*
-=================
-wired_launch_q1_laser
-
-Q1 enforcer laser projectile.  Speed 600, 15 dmg (MOD_NAIL class).
-Q1 ref: rerelease monsters/enforcer.qc:93 LaunchLaser (vel = normalize*600).
-=================
-*/
-gentity_t *wired_launch_q1_laser( gentity_t *self, vec3_t start, vec3_t dir, int speed, int damage, int lifetime ) {
-	gentity_t *bolt;
-
-	VectorNormalize( dir );
-
-	bolt = G_Spawn();
-	bolt->classname       = "q1_laser";
-	bolt->nextthink       = level.time + lifetime;
-	bolt->think           = G_FreeEntity;
-	bolt->s.eType         = ET_MISSILE;
-	bolt->r.svFlags       = SVF_USE_CURRENT_ORIGIN;
-	bolt->s.weapon        = WP_NONE;
-	bolt->s.pType         = PROJ_LASER;
-	bolt->r.ownerNum      = self->s.number;
-	bolt->parent          = self;
-	bolt->damage          = damage;
-	bolt->splashDamage    = 0;
-	bolt->splashRadius    = 0;
-	bolt->methodOfDeath   = MOD_NAIL;
-	bolt->clipmask        = MASK_SHOT;
-	bolt->target_ent      = NULL;
-
+// QuakeC point projectiles start at the authored position without prestep.
+gentity_t *wired_launch_q1_missile( gentity_t *self, vec3_t start, vec3_t dir, int speed ) {
+	gentity_t *bolt = G_Spawn();
+	bolt->s.eType = ET_MISSILE;
+	bolt->r.svFlags = SVF_USE_CURRENT_ORIGIN;
+	bolt->s.weapon = WP_NONE;
+	bolt->r.ownerNum = self->s.number;
+	bolt->parent = self;
+	bolt->clipmask = MASK_SHOT;
 	bolt->s.pos.trType = TR_LINEAR;
 	bolt->s.pos.trTime = level.time;
 	VectorCopy( start, bolt->s.pos.trBase );
+	VectorNormalize( dir );
 	VectorScale( dir, speed, bolt->s.pos.trDelta );
 	VectorCopy( start, bolt->r.currentOrigin );
+	return bolt;
+}
 
+// ShalHome locks the original target. The projectile carries its own
+// timing and aim offset so the shooter can die before the next turn.
+void wired_q1_home( gentity_t *bolt ) {
+	gentity_t *target = bolt->enemy;
+	if ( !target || !target->inuse || target->health < 1 ) {
+		G_FreeEntity( bolt );
+		return;
+	}
+	vec3_t dir;
+	VectorSubtract( target->r.currentOrigin, bolt->r.currentOrigin, dir );
+	VectorAdd( dir, bolt->movedir, dir );
+	VectorNormalize( dir );
+	VectorCopy( bolt->r.currentOrigin, bolt->s.pos.trBase );
+	VectorScale( dir, bolt->speed, bolt->s.pos.trDelta );
+	bolt->s.pos.trTime = level.time;
+	bolt->nextthink = level.time + (int)bolt->wait;
+}
+
+gentity_t *wired_launch_q1_laser( gentity_t *self, vec3_t start, vec3_t dir, int speed, int damage, int lifetime ) {
+	gentity_t *bolt = wired_launch_q1_missile( self, start, dir, speed );
+	bolt->classname = "q1_laser";
+	bolt->nextthink = level.time + lifetime;
+	bolt->think = G_FreeEntity;
+	bolt->s.pType = PROJ_LASER;
+	bolt->damage = damage;
+	bolt->methodOfDeath = MOD_NAIL;
 	return bolt;
 }
 

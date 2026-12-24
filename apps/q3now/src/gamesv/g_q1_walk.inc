@@ -7,7 +7,7 @@
 #define Q1_CHAIN_MAX 512 // characters/_archetypes/_base/schema.lua
 
 typedef struct {
-	int first, count, stride, swimIdleFrame, idleFrame, dragFrame, runFrame;
+	int first, count, stride, startIndex, swimIdleFrame, idleFrame, dragFrame, runFrame;
 	int fallFrame, downFrame, proneFrame, riseFrame, flyIdleFrame;
 	float distance[Q1_CHAIN_MAX];
 } q1Gait_t;
@@ -82,6 +82,9 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 	}
 	gait->count = count;
 	gait->stride = 1;
+	Com_sprintf( field, sizeof(field), "chains.%s.start_pose", chain );
+	if ( Q1_WalkField( name, field, value ) && atoi( value ) > 0 && atoi( value ) <= count )
+		gait->startIndex = atoi( value ) - 1;
 	if ( !strcmp( chain, "walk" ) || !strcmp( chain, "run" ) ) {
 		Com_sprintf( field, sizeof(field), "chains.%s.stride", chain );
 		if ( Q1_WalkField( name, field, value ) && atoi( value ) > 0 && atoi( value ) <= count )
@@ -358,7 +361,7 @@ static void Q1_StartStep( gentity_t *ent ) {
 	ent->s.pos.trDuration = Q1_AI_TICK_MS;
 	ent->navLegEnd = ent->s.pos.trTime + Q1_AI_TICK_MS;
 	if ( gait->count ) {
-		int index = ent->s.time2 ? ent->s.frame - gait->first + gait->stride : 0;
+		int index = ent->s.time2 ? ent->s.frame - gait->first + gait->stride : gait->startIndex;
 		if ( index < 0 || index >= gait->count ) index = 0;
 		ent->s.time2 = gait->first + (index ? index : gait->count) - gait->stride + 1;
 		ent->s.frame = gait->first + index;

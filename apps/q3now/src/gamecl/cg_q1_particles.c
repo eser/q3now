@@ -132,6 +132,11 @@ visual behavior through pType. Claim them before WP_NONE's grapple handler.
 */
 qboolean CG_Q1_MaybeEmitMissileTrail( centity_t *cent ) {
 	switch ( cent->currentState.pType ) {
+	case PROJ_VORE: {
+		const vec4_t color = { 0.65f, 0.25f, 0.9f, 0.55f };
+		CG_Q1_PuffTrail( cent, 25, 5.0f, color, 400 );
+		return qtrue;
+	}
 	case PROJ_SPIKE:
 		CG_Q1_NailTrail( cent );
 		return qtrue;

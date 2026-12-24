@@ -48,12 +48,12 @@ local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 
     falling1 gasp1 drown1 fall1 taunt1 sight idle run drag pain death attack missile impact thunder miss fall fixed gib]])
 local personality = keys("courage aggression discipline loyalty curiosity stability variation")
 local stats = keys("health speed")
-local chainKeys = keys("first count ai distances overrides events poses stride next weight cooldown_ms")
-local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance fuse_ms jitter_ms pause_ms back left reach left_ms right_ms melee_chance far_chance land_pose retry_ms")
+local chainKeys = keys("first count ai distances overrides events poses stride start_pose next weight cooldown_ms")
+local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance fuse_ms jitter_ms pause_ms back left reach left_ms right_ms melee_chance far_chance land_pose retry_ms homing_speed delay_per_unit min_delay_ms turn_ms spin zombie_damage")
 local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike",
     slice = "strike", smash = "strike", combo = "strike", rush = "strike", volley = "spike", saw = "saw", chop = "saw", grenade = "grenade",
     pound = "strike", claw_r = "strike", claw_l = "strike", lightning = "discharge",
-    flesh_a = "flesh", flesh_b = "flesh_repeat", flesh_c = "flesh", fast = "fast", laser = "laser" }
+    flesh_a = "flesh", flesh_b = "flesh_repeat", flesh_c = "flesh", fast = "fast", laser = "laser", homing = "homing" }
 local ai = keys("none stand walk run charge charge_side face pain painforward back forward")
 local styles = keys("ranged melee mixed")
 
@@ -185,6 +185,11 @@ local function validate(spec, name, warn)
         known(chain, chainKeys, prefix)
         check(integer(chain.first, 0, 65535), prefix .. "first")
         check(integer(chain.count, 1, 512), prefix .. "count")
+        if chain.start_pose then
+            check((id == "walk" or id == "run") and integer(chain.start_pose, 1, chain.count)
+                and not chain.stride, prefix .. "start_pose")
+            out[prefix .. "start_pose"] = tostring(chain.start_pose)
+        end
         if chain.stride ~= nil then
             check((id == "walk" or id == "run") and integer(chain.stride, 1, chain.count)
                 and chain.count % chain.stride == 0, prefix .. "stride")
@@ -267,6 +272,7 @@ local function validate(spec, name, warn)
                 for _, e in pairs(chain.events or {}) do
                     check(e == event or ((attack.kind == "shotgun" or event == "laser") and e == "check_refire")
                         or ((event == "strike" or event == "saw") and e == "swing")
+                        or (event == "homing" and e == "windup")
                         or (event == "fast" and e == "recover")
                         or (attack.kind == "chop" and e == "saw_pause")
                         or (event == "discharge" and (e == "windup" or e == "charge" or e == "glow" or e == "bolt"))
@@ -281,13 +287,19 @@ local function validate(spec, name, warn)
                 elseif event == "saw" then
                     check(integer(attack.rolls, 1, 32) and attack.range and attack.forward, prefix .. "saw")
                     if attack.kind == "chop" then check(attack.pause_ms, prefix .. "pause_ms") end
-                elseif event == "laser" then
-                    check(chain.poses and chain.events[chain.count] == "check_refire"
-                        and integer(attack.forward, 1, 65535) and integer(attack.fuse_ms, 1, 60000)
-                        and attack.reach and attack.side and attack.height and attack.cooldown_ms
+                elseif event == "laser" or event == "homing" then
+                    if event == "laser" then
+                        check(chain.poses and chain.events[chain.count] == "check_refire"
+                            and integer(attack.fuse_ms, 1, 60000) and attack.reach and attack.side, prefix .. event)
+                    else
+                        for _, key in ipairs({"homing_speed", "delay_per_unit", "min_delay_ms", "turn_ms", "spin", "zombie_damage"}) do
+                            check(integer(attack[key], 1, 65535), prefix .. key)
+                        end
+                    end
+                    check(integer(attack.forward, 1, 65535) and attack.height and attack.cooldown_ms
                         and integer(attack.melee_chance, 0, 100) and integer(attack.near_chance, 0, 100)
                         and integer(attack.mid_chance, 0, 100) and type(attack.projectile) == "string"
-                        and #attack.projectile < 64 and attack.projectile:match("^progs/[%w_]+%.mdl$"), prefix .. "laser")
+                        and #attack.projectile < 64 and attack.projectile:match("^progs/[%w_]+%.mdl$"), prefix .. event)
                 elseif event == "fast" then
                     check(spec.movement == "fly" and chain.poses and chain.events[1] == "fast"
                         and chain.events[chain.count] == "recover" and attack.forward and attack.spread
