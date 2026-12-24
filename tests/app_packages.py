@@ -38,6 +38,14 @@ def check_content(archive, *directories, descriptor=None):
             for suffix in ('.json', '.png'):
                 key = 'fonts/' + name + suffix
                 expected[key] = fonts / (name + suffix)
+    if 'apps/q3now/content' in directories:
+        # Generated files must match the isolated cook exactly, including bytes.
+        cooked = q3now.parents[1] / 'pak-staging/shared/materials/cooked'
+        products = source_files(cooked)
+        assert products and all('/' not in key and Path(key).suffix in
+                                ('.wrmat', '.wrmatref', '.wrmatpkg') for key in products)
+        assert not any(key.startswith('materials/cooked/') for key in expected)
+        expected.update({'materials/cooked/' + key: path for key, path in products.items()})
     if descriptor:
         assert 'app.json' not in expected
         expected['app.json'] = Path(descriptor)

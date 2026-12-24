@@ -60,6 +60,22 @@ ifeq ($(wildcard $(PAK_SHARED_STAGING)/app.json),)
 $(PAK_OUT): restore-q3now-staging
 endif
 
+# The host compiler and free data can both change without a newer timestamp
+# (e.g. a profile switch). Keep the stamp unchanged on identical inputs.
+Q3NOW_FREE_PACK ?= $(or $(WIRED_BASE_CONTENT),$(WEB_BASE_CONTENT))
+Q3NOW_COOK_SCRIPT := apps/q3now/tools/free_materials.py
+Q3NOW_COOK_STAMP := $(PAK_STAGING)/material-inputs.sha256
+.PHONY: check-q3now-material-inputs
+ifndef Q3NOW_MATERIAL_COOK
+Q3NOW_MATERIAL_COOK := $(BUILD_DIR)/tools/extract-meta/cook-materials$(EXEEXT)
+check-q3now-material-inputs:
+	$(CMAKE_BUILD) --target cook-materials
+endif
+$(Q3NOW_COOK_STAMP): check-q3now-material-inputs
+	python3 $(Q3NOW_COOK_SCRIPT) fingerprint "$@" "$(Q3NOW_FREE_PACK)" "$(Q3NOW_MATERIAL_COOK)"
+
+$(PAK_OUT): $(Q3NOW_COOK_SCRIPT) $(Q3NOW_COOK_STAMP)
+
 # Each deployable archive is a file target keyed on exactly the content it owns.
 # Shared-data edits do not churn VM archives; a client VM edit cannot churn the
 # server archive (and vice versa). Make de-duplicates these targets across
@@ -73,7 +89,7 @@ $(PAK_OUT): Makefile apps/q3now/Makefile apps/q3now/app.json $(WIRED_RESOURCES) 
 	cp $(FONT_FILES) $(PAK_SHARED_STAGING)/fonts/
 	cp apps/q3now/app.json $(PAK_SHARED_STAGING)/app.json
 	@echo "==> Creating $(PAK_OUT)..."
-	$(SW3Z_BIN) a -x "**/.DS_Store" -x ".DS_Store" "$(PAK_OUT)" $(PAK_SHARED_STAGING)
+	python3 $(Q3NOW_COOK_SCRIPT) package "$(SW3Z_BIN)" "$(Q3NOW_FREE_PACK)" "$(Q3NOW_MATERIAL_COOK)" "$(PAK_SHARED_STAGING)" "$@"
 	@echo "==> $(PAK_OUT) ready"
 
 $(PAK_CLIENT_OUT): Makefile apps/q3now/Makefile $(PAK_CLIENT_VM) $(SW3Z_BIN)
@@ -141,6 +157,18 @@ package-q3now: $(PAK_MANIFESTS)
 	mkdir -p "$(Q3NOW_DIR)"
 	cp apps/q3now/app.json $(PAK_OUTPUTS) $(PAK_MANIFESTS) "$(Q3NOW_DIR)/"
 	python3 tools/check_app_package.py "$(SW3Z_BIN)" "$(Q3NOW_DIR)"
+
+# macOS arm64 Release. Replay setup without mounting a developer profile.
+Q3NOW_TEST_APP ?= $(Q3DIR)
+Q3NOW_TEST_PROFILE ?= $(HOME)/wired/$(APP_NAME)
+.PHONY: test-q3now-free-content
+test-q3now-free-content: build-q3now
+	@set -e; work=$$(mktemp -d "$(BUILD_DIR)/free-content.XXXXXX"); \
+	echo "==> Testing free content in $$work"; \
+	python3 -B tests/q3now-free-content.py --app "$(Q3NOW_TEST_APP)" --profile "$(Q3NOW_TEST_PROFILE)" --prepare-free-pack --output "$$work/setup"; \
+	free="$$work/setup/wired/$(notdir $(Q3NOW_TEST_PROFILE))/base/pax01.sw3z"; \
+	$(MAKE) -W $(Q3NOW_COOK_SCRIPT) package-q3now Q3NOW_FREE_PACK="$$free"; \
+	python3 -B tests/q3now-free-content.py --app "$(Q3NOW_TEST_APP)" --verify-package "$(Q3NOW_DIR)" --free-pack "$$free" --output "$$work/release"
 
 # install_pack($(1)=dstdata) — copies the role-split package set into $(1).
 define install_pack

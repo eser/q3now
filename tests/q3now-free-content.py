@@ -11,6 +11,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -51,7 +52,8 @@ def probe(root, app, debug_metal, index, name, cook, rotation=()):
     home = work / "home"
     base = home / "base"
     base.mkdir(parents=True)
-    (base / "pax01.sw3z").symlink_to(root / "Contents/Resources/base/pax01.sw3z")
+    if not (app / "Contents/Resources/base/pax01.sw3z").is_file():
+        (base / "pax01.sw3z").symlink_to(root / "Contents/Resources/base/pax01.sw3z")
     if cook:
         bundle = work / "test.app"
         binary = bundle / "Contents/MacOS"
@@ -146,6 +148,8 @@ def verify_arenas(root, app, maps):
     stage = packed / "shared"
     subprocess.run([SW3Z, "x", archive, stage], check=True, stdout=subprocess.DEVNULL)
     target = stage / "materials/cooked"
+    if target.exists():
+        shutil.rmtree(target)  # Discard built catalogs in the isolated legacy replay.
     target.mkdir(parents=True)
     for i, name in enumerate(maps):
         if name not in names:
@@ -282,18 +286,98 @@ def inventory(root, audit, maps):
     print(Counter(row[-1] for row in rows))
 
 
+def prepare_free_pack(root, app, profile):
+    """Replay the launcher's offline setup with the same user's existing consent."""
+    accepted = json.loads((profile / "settings.json").read_text()).get("eulaAcceptedAt")
+    if not accepted:
+        raise ValueError("The launcher profile has no recorded demo EULA acceptance")
+    root.mkdir(parents=True, exist_ok=False)
+    dest = root / "wired" / profile.name
+    cache = dest / "downloaded"
+    cache.mkdir(parents=True)
+    (dest / "settings.json").write_text(json.dumps({"eulaAcceptedAt": accepted}))
+    for name in ("id-quakepack.zip", "visor-v2-35e777204ff12090.delta",
+                 "bastion-v2-47535974e4d80aca.delta"):
+        shutil.copyfile(profile / "downloaded" / name, cache / name)
+    env = dict(os.environ, HOME=str(root), WIRED_VISOR_PATCH_URL="offline:",
+               WIRED_BASTION_PATCH_URL="offline:")
+    for action in ("download", "import"):
+        with (root / f"{action}.log").open("w") as log:
+            subprocess.run([app / "Contents/MacOS/q3now-launcher", "assets", action],
+                           cwd=root, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+    pack = dest / "base/pax01.sw3z"
+    if list(pack.parent.glob("*.sw3z")) != [pack]:
+        raise ValueError(f"Unexpected launcher output in {pack.parent}")
+    print(pack)
+
+
+def verify_package(root, app, packages, free):
+    sys.path.insert(0, str(REPO / "apps/q3now/tools"))
+    from free_materials import ARENAS, CAMPAIGN, MAPS, check_content
+
+    root.mkdir(parents=True, exist_ok=False)
+    bundle = root / "test.app"
+    binary = bundle / "Contents/MacOS"
+    shutil.copytree(app / "Contents/MacOS", binary)
+    base = bundle / "Contents/Resources/base"
+    base.mkdir(parents=True)
+    for name in sorted(PACKS):
+        if name == "pax01.sw3z":
+            shutil.copyfile(free, base / name)
+        else:
+            shutil.copyfile(packages / name, base / name)
+            manifest = name + ".manifest.json"
+            shutil.copyfile(packages / manifest, base / manifest)
+    subprocess.run([SW3Z, "manifest", "validate", *sorted(base.glob("*.manifest.json"))], check=True)
+    check_content(SW3Z, base / "pax01.sw3z")
+    listing = subprocess.check_output([SW3Z, "l", base / "pax01.sw3z"], text=True)
+    for character in ("bastion", "visor"):
+        model = f"characters/{character}/models/{character}_natural.iqm"
+        if model not in listing:
+            raise ValueError(f"Missing {model}")
+    listing = subprocess.check_output([SW3Z, "l", base / "pax21.sw3z"], text=True)
+    for ext in ("wrmatref", "wrmatpkg"):
+        if len(re.findall(rf"^materials/cooked/\S+\.{ext}\s", listing, re.M)) != len(MAPS):
+            raise ValueError(f"Incomplete {ext} set in pax21")
+    for i, names in enumerate((ARENAS, CAMPAIGN)):
+        run = root / names[0]
+        expected = list(names + names[:1])
+        probe(run, bundle, None, i, names[0], False, expected[1:])
+        path = run / "rotation/test.log"
+        log = read_log(path, names[0])
+        frames = re.findall(r"FIRST GAMEPLAY FRAME mapname=maps/(\w+)\.bsp", log)
+        completed = re.findall(r"VERIFIED_(\w+)", log)
+        pending = expected[len(completed):len(completed) + 1]
+        if (frames != expected or completed != expected
+                or "FS startup: 0 cached pak(s)" not in log
+                or "WiredUI: initialized" not in log or material_failure(log)
+                or (run / "rotation/home/base/materials").exists()):
+            raise ValueError(f"Check {path} near {pending or frames[-1:]} ({material_failure(log)})")
+        print(f"Release passed {len(names)} maps and returned to {names[0]}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--app", type=Path, default=Path("/Applications/q3now-preview.app"))
     parser.add_argument("--profile", type=Path, default=Path.home() / "wired/q3now-preview")
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--prepare-free-pack", action="store_true",
+                      help="replay launcher setup using only cached ZIP and verified patches")
+    mode.add_argument("--verify-package", type=Path, metavar="DIR",
+                      help="test packaged catalogs and WASM with a clean Release Metal install")
+    parser.add_argument("--free-pack", type=Path)
     mode.add_argument("--metal-debug", type=Path)
     mode.add_argument("--report-only", action="store_true")
     parser.add_argument("--verify-arenas", action="store_true",
                         help="pack the new arena catalogs and test Release map changes")
     args = parser.parse_args()
     root, app = args.output.resolve(), args.app.resolve()
+    if args.prepare_free_pack:
+        return prepare_free_pack(root, app, args.profile.resolve())
+    if args.verify_package:
+        free = args.free_pack or args.profile / "base/pax01.sw3z"
+        return verify_package(root, app, args.verify_package.resolve(), free.resolve())
     if not args.report_only:
         if not args.metal_debug.is_file():
             parser.error("Missing Debug Metal module")
