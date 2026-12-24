@@ -481,3 +481,32 @@ recoil and kill accounting. Metal and Vulkan record the attack at 200,
 800 and 1400 ms. The local PAK1 census at `g_skill 3` is six in E2M3,
 three in E3M4, nine in E4M4, four in E4M5, two in E4M6, eight in E4M7
 and five in END.
+
+## Enforcer (TASK-41.7)
+
+The reference is the base game at `quake-rerelease-qc` revision `634eefa`,
+particularly `quakec/monsters/enforcer.qc`, `CheckAttack` and
+`SUB_CheckRefire`. Run `q3now-launcher assets import-q1 /path/to/id1/PAK1.PAK`
+with the rebuilt launcher to refresh the private `base/pax05.sw3z`.
+It imports the 102-pose body, head, laser and ten sounds alongside Hell
+Knight and Fish. Without the body, map loading skips the Enforcer before
+counting it. No retail data belongs in the repository or release package.
+
+- The character starts with 80 health. Its walk and run loops use the
+  distances in the Lua manifest. Attack chances at melee, near and mid
+  range are 90%, 40% and 10%. The cooldown ranges from zero to two seconds.
+- The 14 ticks use attack poses 1 through 8, then 5 through 10. The two
+  visits to pose 6 launch independent bolts at 500 and 900 ms. Each bolt
+  starts 30 units forward, 8.5 right and 16 up, aims parallel to the line
+  between the two origins and travels 600 units per second for up to five
+  seconds. A hit deals 15 direct damage. Nightmare permits one repeat
+  when the target remains visible at the end of the sequence.
+- One roll selects the pain sound and one of four reactions with weights
+  20/20/30/30. Both normal deaths release collision and drop five cells
+  on the third pose. Below −35 health the Enforcer gibs without a pack.
+
+Use the Fish test commands above. The E1M1 probe checks a campaign reload
+with the first laser in flight, a wall interrupting the second shot,
+refire, pain, death and ammo pickup. The client probe compares all 14
+poses and both flashes on Metal and Vulkan. With the local retail maps
+at `g_skill 3`, E2M1, E3M1 and E4M1 spawned 17, 17 and 14 Enforcers.

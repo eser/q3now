@@ -145,14 +145,16 @@ def main():
                 label = "Hell Knight combat" if retail.is_file() else "Hell Knight absent"
                 assert f"PASS {label}" in result.stdout, result.stdout[-2200:]
                 print(f"PASS {label}")
-                probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20", "+monsterprobe", "fish", "+quit"]
-                result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                        text=True, errors="replace", timeout=60, check=True)
-                # Older local PAK1 imports only contain Hell Knight.
-                has_fish = retail.is_file() and b"characters/fish/models/body.mdl" in retail.read_bytes()
-                label = "Fish combat" if has_fish else "Fish absent"
-                assert f"PASS {label}" in result.stdout, result.stdout[-2200:]
-                print(f"PASS {label}")
+                # Older private imports may contain only part of the roster.
+                directory = retail.read_bytes() if retail.is_file() else b""
+                for monster in ("fish", "enforcer"):
+                    probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20", "+monsterprobe", monster, "+quit"]
+                    result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                            text=True, errors="replace", timeout=60, check=True)
+                    present = f"characters/{monster}/models/body.mdl".encode() in directory
+                    label = monster.title() + (" combat" if present else " absent")
+                    assert f"PASS {label}" in result.stdout, result.stdout[-2200:]
+                    print(f"PASS {label}")
                 for monster in ("ogre", "shambler", "zombie", "wizard", "demon"):
                     probe = args + ["+set", "sv_maxclients", "1", "+map", name, "+wait", "20", "+monsterprobe", monster, "+quit"]
                     result = subprocess.run(probe, cwd=root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
