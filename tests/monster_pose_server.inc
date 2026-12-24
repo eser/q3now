@@ -5,11 +5,15 @@
 void G_SpawnGEntityFromSpawnVars(void);
 
 static gentity_t *gunner;
-static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre, sham;
+static int probeStart, attackStart, previousFrame = -1, dog, knight, hell, ogre, sham, zombie;
 
 static void wired_probe_start(void) {
 	if (gunner) {
 		int duration = dog ? 780 : knight == 2 || hell == 2 ? 1080 : knight || hell ? 980 : 960;
+		if (zombie) {
+			const int ticks[] = {0,13,14,12,80};
+			duration = ticks[zombie] * 100 - 20;
+		}
 		if (sham) {
 			const int last[] = {0,46,55,64,76};
 			duration = previousFrame == last[sham] ? gunner->s.time - attackStart + 70 : 7000;
@@ -19,7 +23,7 @@ static void wired_probe_start(void) {
 			int last = ogre == 1 ? 46 : ogre == 2 ? 60 : 66;
 			duration = previousFrame == last ? gunner->s.time - attackStart + 70 : 7000;
 		}
-		if (level.time - probeStart > 7000 || (attackStart && level.time - attackStart > duration))
+		if (level.time - probeStart > (zombie == 4 ? 10000 : 7000) || (attackStart && level.time - attackStart > duration))
 			trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
 		return;
 	}
@@ -35,8 +39,10 @@ static void wired_probe_start(void) {
 	ogre = trap_Cvar_VariableIntegerValue("pose_ogre");
 	sham = trap_Cvar_VariableIntegerValue("pose_shambler");
 	if (sham < 0 || sham > 4) sham = 0;
+	zombie = trap_Cvar_VariableIntegerValue("pose_zombie");
+	if (zombie < 0 || zombie > 4) zombie = 0;
 	if (sham || ogre) angles[0] = 0;
-	if (hell == 2 || sham || ogre) at[0] = 180; // Keep the player clear of the hazard at x=220.
+	if (hell == 2 || sham || ogre || zombie) at[0] = 180; // Keep the player clear of the hazard at x=220.
 	G_SetOrigin(player, at);
 	VectorCopy(at, player->client->ps.origin);
 	VectorClear(player->client->ps.velocity);
@@ -49,7 +55,8 @@ static void wired_probe_start(void) {
 	level.numSpawnVars = 3;
 	level.spawnVars[0][0] = "targetname"; level.spawnVars[0][1] = "comparison";
 	level.spawnVars[1][0] = "classname";
-	level.spawnVars[1][1] = sham ? "q1_monster_shambler" : ogre ? "q1_monster_ogre" :
+	level.spawnVars[1][1] = zombie ? "q1_monster_zombie" :
+	                        sham ? "q1_monster_shambler" : ogre ? "q1_monster_ogre" :
 	                        hell ? "q1_monster_hell_knight" : dog ? "q1_monster_dog" :
 	                        knight ? "q1_monster_knight" : "q1_monster_army";
 	level.spawnVars[2][0] = "origin"; level.spawnVars[2][1] = hell == 2 || sham == 4 || ogre == 3 ? "40 554 24.125" : "80 554 24.125";
@@ -81,10 +88,15 @@ static void wired_probe_behavior(gentity_t *ent) {
 	// receive the same knockback during the light coverage comparison.
 	wired_rng_seed_libc(419u + level.time - probeStart);
 	if (hell == 2 && !attackStart) wired_rng_seed_libc(2);
+	if (zombie && !attackStart) {
+		const unsigned seed[] = {0,3,1,2};
+		if (zombie == 4) G_Damage(ent, NULL, NULL, NULL, NULL, 25, 0, MOD_SHOTGUN);
+		else wired_rng_seed_libc(seed[zombie]);
+	}
 	if (sham && !attackStart) wired_rng_seed_libc(sham == 3 ? 2 : 1);
 	if (ogre && !attackStart) wired_rng_seed_libc(ogre == 1 ? 2 : 1);
 	G_RunBehavior(ent);
-	if ((ent->s.legsAnim & ~ANIM_TOGGLEBIT) != MANIM_ATTACK || !ent->s.time2) return;
+	if ((ent->s.legsAnim & ~ANIM_TOGGLEBIT) != (zombie == 4 ? MANIM_PAIN : MANIM_ATTACK) || !ent->s.time2) return;
 	if (!attackStart) attackStart = level.time;
 	int damage = hp - g_entities[0].health, sound = wired_probe_sounds() - sounds;
 	if (previousFrame == ent->s.frame && !damage && !sound && light == ent->s.constantLight) return;

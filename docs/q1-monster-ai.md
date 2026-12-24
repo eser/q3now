@@ -323,3 +323,53 @@ blocked shots, interruption, sound events and death boundaries. Run
 `python3 tests/monster-poses.py` to compare all 40 attack poses and server
 events on Metal and Vulkan. The local demo census at `g_skill 3` is zero
 in E1M3, one each in E1M5, E1M6 and E1M8, and twelve in E1M7.
+
+## Zombie (TASK-41.7)
+
+The reference is the base game at `quake-rerelease-qc` revision `634eefa`,
+under `quakec/`. Follow the executable checks in `monsters/zombie.qc`
+where the comments disagree with them. See also `fight.qc` for missile
+selection and `player.qc` for fragment velocity.
+
+| Damage in one hit | Result |
+| --- | --- |
+| 1–8 | No flinch |
+| 9–24 | One of four flinches, subject to the follow-up rule below |
+| 25–59 | Fall and get back up |
+| 60 or more | Gib immediately |
+
+Surviving hits restore 60 HP. A medium hit during a flinch opens a
+three-second window. A further medium hit after the flinch ends but
+before the window expires knocks the Zombie down. A hit during the long
+fall or rise cannot restart the timer. Shotguns collect pellets per victim
+within one blast. Separate blasts in the same server frame stay independent.
+
+The 30-step paine sequence releases the hull at step 10. Step 11 adds
+five seconds to the normal tick. At 6.1 seconds step 12 checks occupancy
+and floor support before restoring solidity. A blocked Zombie returns
+to step 11 on the next tick. A prone Zombie remains vulnerable to blast
+damage. Only death advances the kill count. Crucified Zombies stay fixed
+and cycle their six poses without participating in combat.
+
+| Throw | Chance after selection | Release | Zero-based MDL poses |
+| --- | --- | --- | --- |
+| atta | 30% | 1,200 ms | 52–64 |
+| attb | 30% | 1,300 ms | 65–77, then 77 again |
+| attc | 40% | 1,100 ms | 79–90 |
+
+The shared missile simulation starts each chunk at its authored hand
+offset, scales the aim vector by 600 and sets vertical speed to 200.
+A direct hit deals 10 damage. A miss stops rotation and horizontal motion.
+The chunk disappears on the next contact or after 2.5 seconds.
+
+Reimport local PAK0 with the updated launcher to get `progs/zom_gib.mdl`,
+`progs/h_zombie.mdl` and `progs/gib1.mdl` through `progs/gib3.mdl`.
+Older installations use q3now fragment models. The client launches a head
+and three pieces using the existing fragment physics and blood settings.
+
+Run `make package-q3now`, then `python3 tests/q1-campaign-doors.py` for
+the E1M1 combat probe, including full campaign reloads while prone and
+mid-throw. Run `python3 tests/monster-poses.py` for 38 distinct throwing
+poses, the repeated release tick and all 30 fall and rise poses per
+renderer. The local PAK0 episode census at `g_skill 3` is 32 in E1M3,
+five in E1M6 and eight in E1M7.

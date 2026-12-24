@@ -10,7 +10,8 @@ static const char *wired_probe_model(const char *name) {
 static void wired_probe_capture(centity_t *cent, const clientInfo_t *ci, int old, int frame, float back) {
 	const entityState_t *s = &cent->currentState;
 	static int last = -1;
-	if (!s->time2 || (s->legsAnim & ~ANIM_TOGGLEBIT) != MANIM_ATTACK ||
+	int code = s->legsAnim & ~ANIM_TOGGLEBIT;
+	if (!s->time2 || (code != MANIM_ATTACK && (code != MANIM_PAIN || s->frame < 162 || s->frame > 191)) ||
 	    s->frame == last) return;
 	if (last == -1 && !ci->iqmSegmented) {
 		mdlAnimRange_t ranges[64];

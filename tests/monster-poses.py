@@ -129,6 +129,7 @@ def check_soldier_light(home):
 
 
 def run(root, exe, renderer, mode):
+    zombie = {"atta": 1, "attb": 2, "attc": 3, "paine": 4}.get(mode, 0)
     sham = {"pound": 1, "claw_r": 2, "claw_l": 3, "magic": 4}.get(mode, 0)
     ogre = {"saw": 1, "chop": 2, "grenade": 3}.get(mode, 0)
     hell = {"slice": 1, "volley": 2}.get(mode, 0)
@@ -136,7 +137,7 @@ def run(root, exe, renderer, mode):
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -160,7 +161,18 @@ def run(root, exe, renderer, mode):
     assert "model rejected" not in log and "present failure" not in log
     dog = mode == "dog"
     first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
-    if sham:
+    if zombie:
+        first, count = {1: (52, 13), 2: (65, 14), 3: (79, 12), 4: (162, 30)}[zombie]
+        assert f"POSE range {mode} {first} {count}\n" in log, (mode, server)
+        if zombie == 4:
+            contact = 11
+            expected = [[100*i + (5000 if i >= 11 else 0), first+i, 0, int(i in (0, 9, 11)), 0]
+                        for i in range(count)]
+        else:
+            contact = count - 1
+            expected = [[100*i, first+i-int(zombie == 2 and i == contact), 0, int(i == contact), 0]
+                        for i in range(count)]
+    elif sham:
         first, count, label = {1: (35, 12, "smash"), 2: (47, 9, "swingr"),
                                3: (56, 9, "swingl"), 4: (65, 12, "magic")}[sham]
         assert f"POSE range {label} {first} {count}\n" in log, (mode, server)
@@ -219,19 +231,22 @@ def run(root, exe, renderer, mode):
         expected = [[i*100, first+i, damage if i == contact else 0,
                      int(i == contact), int(i == contact and not dog)] for i in range(count)]
     assert server == expected, (mode, server)
-    assert [row[1] for row in client] == [row[1] for row in expected], (mode, client)
+    poses = expected[:-1] if zombie == 2 else expected  # attb13 repeats
+    assert [row[1] for row in client] == [row[1] for row in poses], (mode, client)
     for i, (number, frame, segmented, old, new, back, age) in enumerate(client):
         assert number == actor and segmented == (mode == "iqm")
         if sham == 4 and frame in (67, 70):
             assert back == 1
             age += 200 if frame == 67 else 100
-        if ogre == 3 and i == 1:
+        if (ogre == 3 and i == 1) or (zombie == 2 and frame == 77):
             assert back == 1
             age += 100
         assert 0 <= age < 100 and 0 <= back <= 1, (mode, client[i])
         shot = home / "base/screenshots" / f"shot{int(frame)}.png"
         assert shot.stat().st_size > 10000, shot
-        if mode != "iqm":
+        if zombie == 4:
+            assert old == max(first, frame-1) and new == frame, client[i]
+        elif mode != "iqm":
             assert old == frame and new == min(frame + 1, first+count-1), client[i]
         elif i <= contact:
             assert old == client[0][3] + i, client[i]
@@ -249,7 +264,7 @@ if __name__ == "__main__":
     root = Path(tempfile.mkdtemp(prefix="poses-", dir=BUILD))
     print(root, flush=True)
     exe = prepare(root)
-    extra = ("pound", "claw_r", "claw_l", "magic", "saw", "chop", "grenade")
+    extra = ("atta", "attb", "attc", "paine", "pound", "claw_r", "claw_l", "magic", "saw", "chop", "grenade")
     if (CONTENT / "pax05.sw3z").is_file():
         extra += ("slice", "volley")
     traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in extra + ("swing", "flyby", "dog", "mdl", "iqm")}
