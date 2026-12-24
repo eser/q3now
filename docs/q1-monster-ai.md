@@ -373,3 +373,39 @@ mid-throw. Run `python3 tests/monster-poses.py` for 38 distinct throwing
 poses, the repeated release tick and all 30 fall and rise poses per
 renderer. The local PAK0 episode census at `g_skill 3` is 32 in E1M3,
 five in E1M6 and eight in E1M7.
+
+## Wizard / Scrag (TASK-41.7)
+
+Use the base game in `quake-rerelease-qc` revision `634eefa`, especially
+`quakec/monsters/scrag.qc` and `quakec/ai.qc`. The character manifest
+sets health, clips, movement distances, sounds and projectile parameters.
+
+- Hover and patrol use the first eight hover poses. At close range the
+  Wizard faces its target and slides eight units per 100 ms, reversing
+  on obstruction. Pursuit uses fourteen fly poses at sixteen units per
+  tick. Each step adjusts height by up to eight units toward a position
+  30–40 units above the player. A blocked climb or descent retries level
+  flight. A hidden target leaves a last observed position to investigate.
+- A clear shot has a 90%, 60% or 20% chance at melee, near or middle
+  range. The ten attack ticks use MDL frames 29–34 then 33–30.
+  `WIRED_NEXT_POSE` marks a clip-relative destination in `torsoAnim`
+  so the client interpolates backward on the return stroke. The last
+  tick starts a two-second cooldown.
+- Two saved timers retain launch points on opposite sides of the caster.
+  Each aims at the target when it fires, at 300 and 800 ms respectively.
+  A spike travels at 600 units/s and deals nine damage. A flinch can
+  interrupt the pose sequence while both timers continue. Death prevents
+  pending shots. A normal death falls under gravity and releases body
+  collision on frame three. Health below −40 produces a head and three
+  copies of the second gib model.
+
+Reimport local PAK0 with the updated launcher for `progs/w_spike.mdl`,
+`progs/h_wizard.mdl` and the converted `sound/player/udeath.opus`.
+Keep the originals and generated packages private.
+
+Run `make package-q3now` and `python3 tests/q1-campaign-doors.py` for
+E1M1 flight, impact, interruption, death and a campaign reload between
+shots. `python3 tests/monster-poses.py` checks the ten pose transitions
+and both spike times on Metal and Vulkan. At `g_skill 3` the local demo
+has five Wizards in E1M3, ten in E1M4, four in E1M5, three in E1M6 and
+seven in E1M8.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # SPDX-FileCopyrightText: 2024-present Wired Engine contributors
-"""Compare Soldier, Dog, Knight, Ogre and optional Hell Knight attack frames on Metal and Vulkan (macOS arm64).
+"""Compare Q1 monster attack and recovery frames on Metal and Vulkan (macOS arm64).
 
 Run python3 tests/monster-poses.py from a configured Ninja checkout. Set
 WIRED_CONTENT_ROOT to a local profile containing base/pax01.sw3z and cooked
@@ -95,7 +95,7 @@ def capture_light(home, frame):
     if not decoder.is_file():
         subprocess.run(["make", "png2raw"], cwd=TESTS.parent, check=True)
 
-    image = home / "base/screenshots" / f"shot{int(frame)}.png"
+    image = home / "base/screenshots" / f"shot{i+1 if wizard else int(frame)}.png"
     return subprocess.check_output([decoder, "--size", "512x288", image])
 
 
@@ -129,6 +129,7 @@ def check_soldier_light(home):
 
 
 def run(root, exe, renderer, mode):
+    wizard = mode == "magatt"
     zombie = {"atta": 1, "attb": 2, "attc": 3, "paine": 4}.get(mode, 0)
     sham = {"pound": 1, "claw_r": 2, "claw_l": 3, "magic": 4}.get(mode, 0)
     ogre = {"saw": 1, "chop": 2, "grenade": 3}.get(mode, 0)
@@ -137,7 +138,7 @@ def run(root, exe, renderer, mode):
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -161,7 +162,13 @@ def run(root, exe, renderer, mode):
     assert "model rejected" not in log and "present failure" not in log
     dog = mode == "dog"
     first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
-    if zombie:
+    if wizard:
+        contact = 3
+        frames = [29, 30, 31, 32, 33, 34, 33, 32, 31, 30]
+        expected = [[100*i, pose, 0, int(i == 0), 0] for i, pose in enumerate(frames)]
+        assert "POSE range magatt 29 13\n" in log
+        assert re.findall(r"POSE spike (-?\d+)", log) == ["300", "800"], server
+    elif zombie:
         first, count = {1: (52, 13), 2: (65, 14), 3: (79, 12), 4: (162, 30)}[zombie]
         assert f"POSE range {mode} {first} {count}\n" in log, (mode, server)
         if zombie == 4:
@@ -242,9 +249,11 @@ def run(root, exe, renderer, mode):
             assert back == 1
             age += 100
         assert 0 <= age < 100 and 0 <= back <= 1, (mode, client[i])
-        shot = home / "base/screenshots" / f"shot{int(frame)}.png"
+        shot = home / "base/screenshots" / f"shot{i+1 if wizard else int(frame)}.png"
         assert shot.stat().st_size > 10000, shot
-        if zombie == 4:
+        if wizard:
+            assert old == frame and new == frames[min(i+1, 9)], client[i]
+        elif zombie == 4:
             assert old == max(first, frame-1) and new == frame, client[i]
         elif mode != "iqm":
             assert old == frame and new == min(frame + 1, first+count-1), client[i]
@@ -264,7 +273,7 @@ if __name__ == "__main__":
     root = Path(tempfile.mkdtemp(prefix="poses-", dir=BUILD))
     print(root, flush=True)
     exe = prepare(root)
-    extra = ("atta", "attb", "attc", "paine", "pound", "claw_r", "claw_l", "magic", "saw", "chop", "grenade")
+    extra = ("magatt", "atta", "attb", "attc", "paine", "pound", "claw_r", "claw_l", "magic", "saw", "chop", "grenade")
     if (CONTENT / "pax05.sw3z").is_file():
         extra += ("slice", "volley")
     traces = {renderer: {mode: run(root, exe, renderer, mode) for mode in extra + ("swing", "flyby", "dog", "mdl", "iqm")}

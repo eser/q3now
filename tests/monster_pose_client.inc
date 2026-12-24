@@ -9,7 +9,7 @@ static const char *wired_probe_model(const char *name) {
 
 static void wired_probe_capture(centity_t *cent, const clientInfo_t *ci, int old, int frame, float back) {
 	const entityState_t *s = &cent->currentState;
-	static int last = -1;
+	static int last = -1, order;
 	int code = s->legsAnim & ~ANIM_TOGGLEBIT;
 	if (!s->time2 || (code != MANIM_ATTACK && (code != MANIM_PAIN || s->frame < 162 || s->frame > 191)) ||
 	    s->frame == last) return;
@@ -24,6 +24,6 @@ static void wired_probe_capture(centity_t *cent, const clientInfo_t *ci, int old
 	Com_Log(SEV_INFO, LOG_CH(ch_cgame), "POSE client %d %d %d %d %d %.3f %d\n",
 	        s->number, s->frame, ci->iqmSegmented, old, frame, back, cg.time - s->time);
 	char cmd[96];
-	Com_sprintf(cmd, sizeof(cmd), "screenshot shot%d png silent\n", s->frame);
+	Com_sprintf(cmd, sizeof(cmd), "screenshot shot%d png silent\n", (s->generic1 & WIRED_NEXT_POSE) ? ++order : s->frame);
 	trap_SendConsoleCommand(cmd);
 }
