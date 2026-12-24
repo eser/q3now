@@ -10,7 +10,7 @@ static void wired_light_propagate( wiredLightCache_t *cache )
 		// Negative parents store point-hit flux, including temporal refinement.
 		// Transient shadows must not enter the unoccluded history.
 		const float *parent = link->parent < 0 ? cache->lights[-1-link->parent].pos : cache->words[link->parent].v;
-		if ( wired_box_blocked(cache,cache->words[i].v,parent,qfalse) ) {
+		if ( wired_dynamic_blocked(cache,cache->words[i].v,parent,0) ) {
 			VectorClear( cache->words[i+2].v );
 			continue;
 		}
@@ -90,7 +90,11 @@ static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterE
 					if ( link ) link->transfer[c] = transfer;
 					else child[2].v[c] = parent[2].v[c]*transfer;
 				}
-				if ( moving && wired_box_blocked(cache,child[0].v,parent->v,depth == 1) ) continue;
+				if ( moving ) {
+					// Six three-word face patches belong to each emitter.
+					unsigned owner = depth == 1 ? cache->movers[(i-cache->staticEnd)/(6*3)].owner : 0;
+					if ( wired_dynamic_blocked(cache,child[0].v,parent->v,owner) ) continue;
+				}
 				child[0].v[3] = parent[0].v[3];
 				child[1].v[3] = child[2].v[3] = 0;
 				cursor += 3;
@@ -121,7 +125,7 @@ static void wired_moving_paths( wiredLightCache_t *cache )
 			VectorCopy( m->flux, p[2].v );
 			p[0].v[3] = 1024.f+m->area;
 			p[1].v[3] = m->range*m->range;
-			p[2].v[3] = m->proxy ? -1.f : 1.f;
+			p[2].v[3] = m->proxy ? -1.f : (float)m->owner;
 			cursor += 3;
 		}
 	}

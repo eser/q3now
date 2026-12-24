@@ -7,33 +7,8 @@ layout(std430,binding=1) buffer OutputPage { uint pixels[]; };
 
 // Preorder tree. A box miss skips its entire subtree, without a shader stack.
 // Segment parameter is in [0,1], independent of the emitter radius.
-bool blocked(vec3 origin, vec3 dir, bool movingSource) {
-    // Mutable oriented model bounds. Match wired_box_blocked in the frontend.
-    float invLength2 = 1.0/max(dot(dir,dir),1e-19);
-    for (uint k=uint(data[2].z); k<uint(data[2].w); k+=4u) {
-        vec4 center = data[k];
-        vec3 d = center.xyz-origin;
-        vec3 gap = d-dir*clamp(dot(d,dir)*invLength2,0.0,1.0);
-        if (dot(gap,gap)>center.w) continue;
-        float lo = 0.00001, hi = 0.99999;
-        bool inside = true;
-        for (uint j=1u; j<=3u; ++j) {
-            vec4 axis = data[k+j];
-            float x = dot(d,axis.xyz), v = dot(dir,axis.xyz);
-            inside = inside && abs(x-v)<=axis.w;
-            if (abs(v)<1e-8) {
-                if (abs(x)>axis.w) lo = 2.0;
-            } else {
-                float a = (x-axis.w)/v, b = (x+axis.w)/v;
-                lo = max(lo,min(a,b));
-                hi = min(hi,max(a,b));
-            }
-        }
-        if (lo<=hi && !(movingSource && inside)) return true;
-    }
+bool traceTree(vec3 origin, vec3 dir, uint base, uint i, uint end) {
     vec3 inv = 1.0 / mix(dir, vec3(1e-19), lessThan(abs(dir),vec3(1e-19)));
-    uint i = uint(data[0].y);
-    uint end = uint(data[0].z);
     while (i < end) {
         vec4 a = data[i], b = data[i+1u];
         if (a.w > 0.0) {
@@ -41,7 +16,7 @@ bool blocked(vec3 origin, vec3 dir, bool movingSource) {
             vec3 l = min(t,u), h = max(t,u);
             float nearT = max(0.0,max(l.x,max(l.y,l.z)));
             float farT = min(1.0,min(h.x,min(h.y,h.z)));
-            i = nearT > farT ? uint(a.w) : i+2u;
+            i = nearT > farT ? base+uint(a.w) : i+2u;
         } else {
             vec3 e2 = data[i+2u].xyz;
             vec3 p = cross(dir,e2);
@@ -55,6 +30,41 @@ bool blocked(vec3 origin, vec3 dir, bool movingSource) {
         }
     }
     return false;
+}
+
+bool blocked(vec3 origin, vec3 dir, float owner) {
+    // Mutable oriented model bounds. Match wired_dynamic_blocked in the frontend.
+    float invLength2 = 1.0/max(dot(dir,dir),1e-19);
+    for (uint k=uint(data[2].z); k<uint(data[2].w); k+=4u) {
+        vec4 center = data[k];
+        if (owner==center.w) continue;
+        vec3 halfSize = vec3(data[k+1u].w,data[k+2u].w,data[k+3u].w);
+        vec3 d = center.xyz-origin;
+        vec3 gap = d-dir*clamp(dot(d,dir)*invLength2,0.0,1.0);
+        if (dot(gap,gap)>dot(halfSize,halfSize)) continue;
+        float lo = 0.00001, hi = 0.99999;
+        for (uint j=1u; j<=3u; ++j) {
+            vec4 axis = data[k+j];
+            float x = dot(d,axis.xyz), v = dot(dir,axis.xyz);
+            if (abs(v)<1e-8) {
+                if (abs(x)>axis.w) lo = 2.0;
+            } else {
+                float a = (x-axis.w)/v, b = (x+axis.w)/v;
+                lo = max(lo,min(a,b));
+                hi = min(hi,max(a,b));
+            }
+        }
+        if (lo<=hi) return true;
+    }
+    // Each model owns a local preorder tree. Its root escape is its size.
+    uint root = uint(data[3].z);
+    while (root < uint(data[3].w)) {
+        uint next = root+uint(data[root].w);
+        bool self = owner == data[root+1u].w;
+        if (!self && traceTree(origin,dir,root,root,next)) return true;
+        root = next;
+    }
+    return traceTree(origin,dir,0u,uint(data[0].y),uint(data[0].z));
 }
 
 vec3 unpackRGB(uint base, uint index) {
@@ -103,7 +113,7 @@ vec3 shade(vec3 pos, vec3 normal, vec4 gatherInfo) {
             }
             remaining -= contribution;
             vec3 bias = normal*min(0.5,sqrt(r)*0.1);
-            if (!blocked(pos+bias,d-bias,data[j+2u].w>0.0)) gathered += contribution;
+            if (!blocked(pos+bias,d-bias,data[j+2u].w)) gathered += contribution;
             if (all(lessThanEqual(remaining,0.05*gathered))) break;
         }
     }
@@ -114,7 +124,7 @@ vec3 shade(vec3 pos, vec3 normal, vec4 gatherInfo) {
         float r = dot(d,d), cosine = dot(d,normal);
         if (cosine<=0.0 || r>=l.w*1024.0 || r<=0.0) continue;
         vec3 bias = normal*min(0.5,sqrt(r)*0.1);
-        if (blocked(pos+bias,d-bias,false)) continue;
+        if (blocked(pos+bias,d-bias,0.0)) continue;
         float falloff = l.w/(r+256.0)-l.w/(1024.0*l.w+256.0);
         rgb += data[i+1u].xyz*(8.0*falloff*cosine*inversesqrt(r));
     }

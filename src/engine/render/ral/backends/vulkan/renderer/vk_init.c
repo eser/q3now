@@ -280,6 +280,7 @@ cvar_t *r_nocurves;
 static refexport_t				 s_re;
 static renderSubmissionState_t	 s_frontendSubmission;
 static qhandle_t wired_vk_material_handles[MAX_SHADERS];
+static qhandle_t wired_vk_light_models[MAX_MOD_KNOWN];
 static const mapFile_t			*s_frontendLoadedWorld;
 /* The world whose materials are being registered (FrontendLoadWorld); a Quake 1 map supplies embedded miptex images. */
 static const mapFile_t			*s_frontendEmbeddedTextureWorld;
@@ -3461,6 +3462,7 @@ static void wired_vk_begin_registration( glconfig_t *config )
 		}
 		s_frontendResetRegistrationAssets = qfalse;
 	}
+	memset(wired_vk_light_models,0,sizeof(wired_vk_light_models));
 	RE_BeginRegistration( config );
 }
 
@@ -3907,12 +3909,36 @@ static qhandle_t FrontendRegister( renderAssetKind_t kind, const char *name, qha
 	return handle;
 }
 
+// Decode once at registration, never during GI sampling.
+static qboolean wired_vk_light_snapshot( qhandle_t handle, renderModelSnapshot_t *out )
+{
+	if ( handle <= 0 || handle >= MAX_MOD_KNOWN ) return qfalse;
+	model_t *model = R_GetModelByHandle(handle);
+	if ( !model || model->index != handle ) return qfalse;
+	return RenderSubmission_ModelSnapshot(&s_frontendSubmission,wired_vk_light_models[handle],out);
+}
+
 static qhandle_t FrontendRegisterModel( const char *name )
 {
 	char canonical[MAX_QPATH];
 	if ( ri.FS_ResolveResource && ri.FS_ResolveResource( name, canonical,
 			sizeof( canonical ), NULL, NULL, NULL ) ) name = canonical;
-	return FrontendRegister( RENDER_ASSET_MODEL, name, RE_RegisterModel( name ) );
+	qhandle_t handle = FrontendRegister( RENDER_ASSET_MODEL, name, RE_RegisterModel( name ) );
+	renderSubmissionState_t *state = &s_frontendSubmission;
+	if ( handle > 0 && handle < MAX_MOD_KNOWN && state->lightCacheMix && state->lightCacheMix->value > 0 ) {
+		renderModelSnapshot_t existing;
+		if ( wired_vk_light_snapshot(handle,&existing) ) return handle;
+		if ( name[0] == '*' ) {
+			wired_vk_light_models[handle] = RenderSubmission_RegisterBspModel(state,name);
+		} else {
+			void *bytes = NULL;
+			int length = ri.FS_ReadFile(name,&bytes);
+			if ( bytes && length > 0 )
+				wired_vk_light_models[handle] = RenderSubmission_RegisterModelData(state,name,bytes,(uint32_t)length);
+			if ( bytes ) ri.FS_FreeFile(bytes);
+		}
+	}
+	return handle;
 }
 static qhandle_t FrontendRegisterSkin( const char *name )
 {
@@ -3957,6 +3983,7 @@ static void FrontendLoadWorld( const mapFile_t *bsp, int worldIndex )
 	s_frontendSubmission.computePage = wired_vk_page;
 	s_frontendSubmission.lightDiffuse = wired_vk_light_diffuse;
 	s_frontendSubmission.lightModelBounds = R_ModelBounds;
+	s_frontendSubmission.lightModelSnapshot = wired_vk_light_snapshot;
 	s_frontendSubmission.waveTimeOverride = r_pinShaderTime;
 	s_frontendSubmission.retainPageLayers = qtrue;
 	s_frontendSubmission.pageOwner = vk_ral_get_backend();

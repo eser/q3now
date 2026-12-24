@@ -101,11 +101,14 @@ static int wired_scene_emitters( const renderSubmissionState_t *state, wiredLigh
 		if ( !(state->waveTimeOverride && state->waveTimeOverride->value > 0) && isfinite(e->shaderTime.f) )
 			time -= e->shaderTime.f;
 		if ( e->customShader ) {
-			if ( wired_entity_emission(state,cache,e,e->customShader,time,next+count) ) ++count;
+			if ( wired_entity_emission(state,cache,e,e->customShader,time,next+count) )
+				next[count++].owner = i+1;
 			continue;
 		}
 		renderModelSnapshot_t model;
-		if ( e->reType != RT_MODEL || !RenderSubmission_ModelSnapshot(state,e->hModel,&model) ) continue;
+		if ( e->reType != RT_MODEL ) continue;
+		if ( state->lightModelSnapshot ? !state->lightModelSnapshot(e->hModel,&model)
+			: !RenderSubmission_ModelSnapshot(state,e->hModel,&model) ) continue;
 		for ( unsigned j = 0; j < model.batchCount; ++j ) {
 			const renderModelBatch_t *b = model.batches+j;
 			if ( !wired_model_surface_selected(&model,e,j) ) continue;
@@ -117,16 +120,17 @@ static int wired_scene_emitters( const renderSubmissionState_t *state, wiredLigh
 				b->vertexCount <= model.vertexCount-b->firstVertex && model.ready ) {
 				float local[3] = {0};
 				unsigned frame = (unsigned)e->frame < model.frameCount ? e->frame : 0;
+				unsigned old = (unsigned)e->oldframe < model.frameCount ? e->oldframe : frame;
 				unsigned samples = b->vertexCount < 8 ? b->vertexCount : 8;
 				for ( unsigned s = 0; s < samples; ++s ) {
 					float xyz[3];
-					wired_model_sample(&model,frame,b->firstVertex+s*b->vertexCount/samples,xyz,NULL);
+					wired_model_lerp(&model,frame,old,fminf(1,fmaxf(0,e->backlerp)),b->firstVertex+s*b->vertexCount/samples,xyz,NULL);
 					VectorMA( local, 1.f/samples, xyz, local );
 				}
 				for ( int k = 0; k < 3; ++k )
 					VectorMA( next[count].position, local[k], e->axis[k], next[count].position );
 			}
-			++count;
+			next[count++].owner = i+1;
 			break;
 		}
 	}
@@ -171,14 +175,23 @@ static void wired_box_invalidate( renderSubmissionWorldSlot_t *slot, const wired
 static qboolean wired_update_boxes( renderSubmissionState_t *state, renderSubmissionWorldSlot_t *slot )
 {
 	wiredLightCache_t *cache = slot->lightCache;
-	int count = 0;
+	int count = 0, triangles = 0;
+	cache->meshWords = 0;
 	qboolean changed = qfalse;
 	if ( cache->links && (!state->lightCacheOcclusion || state->lightCacheOcclusion->integer) ) {
 		for ( unsigned i = 0; i < state->entityCount && count < WIRED_LIGHT_OCCLUDERS; ++i ) {
 			wiredLightBox_t box;
-			if ( !wired_box_model(state,state->entities+i,&box) ) continue;
+			wiredLightMesh_t *mesh = cache->meshes+count;
+			wiredLightPose_t previous = mesh->pose;
+			unsigned owner = mesh->owner;
+			if ( !wired_box_model(state,state->entities+i,&box,mesh,WIRED_LIGHT_TRIANGLES-triangles) ) continue;
+			mesh->owner = i+1;
+			if ( mesh->tree ) mesh->tree[1].v[3] = (float)mesh->owner;
+			triangles += mesh->triangles;
+			cache->meshWords += mesh->words;
 			wiredLightBox_t *old = cache->boxes+count;
-			if ( count >= cache->boxCount || memcmp(old,&box,sizeof(box)) ) {
+			if ( count >= cache->boxCount || owner != mesh->owner || memcmp(old,&box,sizeof(box)) ||
+				memcmp(&previous,&mesh->pose,sizeof(previous)) ) {
 				if ( count < cache->boxCount ) wired_box_invalidate(slot,old);
 				wired_box_invalidate(slot,&box);
 				*old = box;
@@ -189,11 +202,13 @@ static qboolean wired_update_boxes( renderSubmissionState_t *state, renderSubmis
 	}
 	for ( int i = count; i < cache->boxCount; ++i ) {
 		wired_box_invalidate(slot,cache->boxes+i);
+		free(cache->meshes[i].tree);
+		cache->meshes[i] = (wiredLightMesh_t){0};
 		changed = qtrue;
 	}
 	cache->boxCount = count;
 	if ( count && state->pageLog && !cache->boxesReported ) {
-		state->pageLog(SEV_INFO,"light-cache: dynamic occluders=%d\n",count);
+		state->pageLog(SEV_INFO,"light-cache: dynamic occluders=%d triangles=%d\n",count,triangles);
 		cache->boxesReported = qtrue;
 	}
 	return changed;

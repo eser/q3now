@@ -373,19 +373,27 @@ to 32 submitted models in scene order. Toggle it to 0 to compare the same
 view without moving blockers. It works independently of surface injection.
 The first nonempty submission logs `light-cache: dynamic occluders`.
 
-Each blocker uses the model's local bounds transformed by the entity axes
-and origin. This captures translation, rotation and scale, and can fill
-openings or overestimate the silhouette of a posed mesh. First-person,
-depth-hacked, no-shadow and translucent overrides are excluded. The shared
-frontend checks for an opaque batch where available. Vulkan supplies legacy
-model bounds and has less information about individual surface materials.
-A moving source inside a box can emit out of it.
+The frontend samples selected opaque triangles with the same pose functions
+as model drawing, including skeletal animation and frame interpolation.
+It builds a world-space bounding volume hierarchy per model. The CPU and
+all four compute targets test the same triangles. Changing the pose can
+invalidate a page even when the model's outer bounds stay fixed. Repeated
+poses reuse the tree. A moving emitter skips only its own model.
+
+The scene budget is 131,072 triangles. A model that cannot fit as a whole,
+or has no usable mesh snapshot, falls back to its transformed local bounds.
+First-person, depth-hacked, no-shadow and translucent overrides are excluded.
+Vulkan registers frontend snapshots for legacy models when the cache is enabled. Material selection
+can differ where the legacy renderer lacks frontend surface bindings.
+The first log includes the number of triangles used. In the submission
+test, a child bone moves a panel across a gap. Both endpoint poses leave
+the gap open and the interpolated pose blocks it.
 
 The same 50 ms sampling interval and visible-page budget apply. Moving
 blockers attenuate light by cutting direct visibility and individual
 bounce segments. Static paths retain their unoccluded flux so removal
 restores lighting without restarting temporal accumulation. Baked probes
-are unchanged. The boxes do not themselves add reflected light.
+are unchanged. The blockers do not themselves add reflected light.
 
 ### Indirect light
 

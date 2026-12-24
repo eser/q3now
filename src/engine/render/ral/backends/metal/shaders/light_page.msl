@@ -22,26 +22,26 @@ constant uint3 gl_WorkGroupSize [[maybe_unused]] = uint3(8u, 8u, 1u);
 
 struct spvDescriptorSetBuffer0
 {
-    device Inputs* m_50 [[id(0)]];
-    device OutputPage* m_946 [[id(1)]];
+    device Inputs* m_69 [[id(0)]];
+    device OutputPage* m_1015 [[id(1)]];
 };
 
 static inline __attribute__((always_inline))
-float3 unpackRGB(thread const uint& base, thread const uint& index, device Inputs& _50)
+float3 unpackRGB(thread const uint& base, thread const uint& index, device Inputs& _69)
 {
-    uint v = uint(((device float*)&_50.data[base + (index / 4u)])[index % 4u]);
+    uint v = uint(((device float*)&_69.data[base + (index / 4u)])[index % 4u]);
     return float3(uint3(v, v >> 8u, v >> 16u) & uint3(255u));
 }
 
 static inline __attribute__((always_inline))
-float3 ambient(thread const float3& pos, thread const uint& base, device Inputs& _50)
+float3 ambient(thread const float3& pos, thread const uint& base, device Inputs& _69)
 {
-    uint3 dims = uint3(_50.data[base + 2u].xyz);
+    uint3 dims = uint3(_69.data[base + 2u].xyz);
     if (dims.x == 0u)
     {
         return float3(0.01200000010430812835693359375);
     }
-    float3 cell = fast::clamp((pos - _50.data[base].xyz) / _50.data[base + 1u].xyz, float3(0.0), float3(dims - uint3(1u)));
+    float3 cell = fast::clamp((pos - _69.data[base].xyz) / _69.data[base + 1u].xyz, float3(0.0), float3(dims - uint3(1u)));
     float3 sum = float3(0.0);
     float total = 0.0;
     for (uint i = 0u; i < 8u; i++)
@@ -54,54 +54,108 @@ float3 ambient(thread const float3& pos, thread const uint& base, device Inputs&
             continue;
         }
         uint3 q = uint3(cell) + corner;
-        float4 probe = _50.data[(uint(((device float*)&_50.data[0])[2u]) + q.x) + (dims.x * (q.y + (dims.y * q.z)))];
+        float4 probe = _69.data[(uint(((device float*)&_69.data[0])[2u]) + q.x) + (dims.x * (q.y + (dims.y * q.z)))];
         sum += (probe.xyz * weight);
         total += (weight * probe.w);
     }
-    float3 _518;
+    float3 _588;
     if (total > 0.0)
     {
-        _518 = float3(0.0030000000260770320892333984375) + (sum / float3(total));
+        _588 = float3(0.0030000000260770320892333984375) + (sum / float3(total));
     }
     else
     {
-        _518 = float3(0.01200000010430812835693359375);
+        _588 = float3(0.01200000010430812835693359375);
     }
-    return _518;
+    return _588;
 }
 
 static inline __attribute__((always_inline))
-bool blocked(thread const float3& origin, thread const float3& dir, thread const bool& movingSource, device Inputs& _50)
+bool traceTree(thread const float3& origin, thread const float3& dir, thread const uint& base, thread uint& i, thread const uint& end, device Inputs& _69)
+{
+    float3 inv = float3(1.0) / select(dir, float3(9.9999996826552253889678874634872e-20), abs(dir) < float3(9.9999996826552253889678874634872e-20));
+    uint _136;
+    while (i < end)
+    {
+        float4 a = _69.data[i];
+        float4 b = _69.data[i + 1u];
+        if (a.w > 0.0)
+        {
+            float3 t = (a.xyz - origin) * inv;
+            float3 u = (b.xyz - origin) * inv;
+            float3 l = fast::min(t, u);
+            float3 h = fast::max(t, u);
+            float nearT = fast::max(0.0, fast::max(l.x, fast::max(l.y, l.z)));
+            float farT = fast::min(1.0, fast::min(h.x, fast::min(h.y, h.z)));
+            if (nearT > farT)
+            {
+                _136 = base + uint(a.w);
+            }
+            else
+            {
+                _136 = i + 2u;
+            }
+            i = _136;
+        }
+        else
+        {
+            float3 e2 = _69.data[i + 2u].xyz;
+            float3 p = cross(dir, e2);
+            float det = dot(b.xyz, p);
+            if (abs(det) > 1.0000000116860974230803549289703e-07)
+            {
+                float3 s = origin - a.xyz;
+                float3 q = cross(s, b.xyz);
+                float u_1 = dot(s, p) / det;
+                float v = dot(dir, q) / det;
+                float t_1 = dot(e2, q) / det;
+                bool _202 = (u_1 >= 0.0) && (v >= 0.0);
+                bool _209;
+                if (_202)
+                {
+                    _209 = (u_1 + v) <= 1.0;
+                }
+                else
+                {
+                    _209 = _202;
+                }
+                if ((_209 && (t_1 > 9.9999997473787516355514526367188e-06)) && (t_1 < 0.999989986419677734375))
+                {
+                    return true;
+                }
+            }
+            i += 3u;
+        }
+    }
+    return false;
+}
+
+static inline __attribute__((always_inline))
+bool blocked(thread const float3& origin, thread const float3& dir, thread const float& owner, device Inputs& _69)
 {
     float invLength2 = 1.0 / fast::max(dot(dir, dir), 9.9999996826552253889678874634872e-20);
-    uint _58 = uint(((device float*)&_50.data[2])[2u]);
-    for (uint k = _58; k < uint(((device float*)&_50.data[2])[3u]); k += 4u)
+    uint _238 = uint(((device float*)&_69.data[2])[2u]);
+    for (uint k = _238; k < uint(((device float*)&_69.data[2])[3u]); k += 4u)
     {
-        float4 center = _50.data[k];
+        float4 center = _69.data[k];
+        if (owner == center.w)
+        {
+            continue;
+        }
+        float3 halfSize = float3(((device float*)&_69.data[k + 1u])[3u], ((device float*)&_69.data[k + 2u])[3u], ((device float*)&_69.data[k + 3u])[3u]);
         float3 d = center.xyz - origin;
         float3 gap = d - (dir * fast::clamp(dot(d, dir) * invLength2, 0.0, 1.0));
-        if (dot(gap, gap) > center.w)
+        if (dot(gap, gap) > dot(halfSize, halfSize))
         {
             continue;
         }
         float lo = 9.9999997473787516355514526367188e-06;
         float hi = 0.999989986419677734375;
-        bool inside = true;
         for (uint j = 1u; j <= 3u; j++)
         {
-            float4 axis = _50.data[k + j];
+            float4 axis = _69.data[k + j];
             float x = dot(d, axis.xyz);
             float v = dot(dir, axis.xyz);
-            bool _142;
-            if (inside)
-            {
-                _142 = abs(x - v) <= axis.w;
-            }
-            else
-            {
-                _142 = inside;
-            }
-            inside = _142;
             if (abs(v) < 9.9999999392252902907785028219223e-09)
             {
                 if (abs(x) > axis.w)
@@ -117,86 +171,53 @@ bool blocked(thread const float3& origin, thread const float3& dir, thread const
                 hi = fast::min(hi, fast::max(a, b));
             }
         }
-        bool _187 = lo <= hi;
-        bool _194;
-        if (_187)
-        {
-            _194 = !(movingSource && inside);
-        }
-        else
-        {
-            _194 = _187;
-        }
-        if (_194)
+        if (lo <= hi)
         {
             return true;
         }
     }
-    float3 inv = float3(1.0) / select(dir, float3(9.9999996826552253889678874634872e-20), abs(dir) < float3(9.9999996826552253889678874634872e-20));
-    uint i = uint(((device float*)&_50.data[0])[1u]);
-    uint end = uint(((device float*)&_50.data[0])[2u]);
-    uint _287;
-    while (i < end)
+    uint root = uint(((device float*)&_69.data[3])[2u]);
+    while (root < uint(((device float*)&_69.data[3])[3u]))
     {
-        float4 a_1 = _50.data[i];
-        float4 b_1 = _50.data[i + 1u];
-        if (a_1.w > 0.0)
+        uint next = root + uint(((device float*)&_69.data[root])[3u]);
+        bool self = owner == ((device float*)&_69.data[root + 1u])[3u];
+        bool _408 = !self;
+        bool _422;
+        if (_408)
         {
-            float3 t = (a_1.xyz - origin) * inv;
-            float3 u = (b_1.xyz - origin) * inv;
-            float3 l = fast::min(t, u);
-            float3 h = fast::max(t, u);
-            float nearT = fast::max(0.0, fast::max(l.x, fast::max(l.y, l.z)));
-            float farT = fast::min(1.0, fast::min(h.x, fast::min(h.y, h.z)));
-            if (nearT > farT)
-            {
-                _287 = uint(a_1.w);
-            }
-            else
-            {
-                _287 = i + 2u;
-            }
-            i = _287;
+            float3 param = origin;
+            float3 param_1 = dir;
+            uint param_2 = root;
+            uint param_3 = root;
+            uint param_4 = next;
+            bool _421 = traceTree(param, param_1, param_2, param_3, param_4, _69);
+            _422 = _421;
         }
         else
         {
-            float3 e2 = _50.data[i + 2u].xyz;
-            float3 p = cross(dir, e2);
-            float det = dot(b_1.xyz, p);
-            if (abs(det) > 1.0000000116860974230803549289703e-07)
-            {
-                float3 s = origin - a_1.xyz;
-                float3 q = cross(s, b_1.xyz);
-                float u_1 = dot(s, p) / det;
-                float v_1 = dot(dir, q) / det;
-                float t_1 = dot(e2, q) / det;
-                bool _351 = (u_1 >= 0.0) && (v_1 >= 0.0);
-                bool _358;
-                if (_351)
-                {
-                    _358 = (u_1 + v_1) <= 1.0;
-                }
-                else
-                {
-                    _358 = _351;
-                }
-                if ((_358 && (t_1 > 9.9999997473787516355514526367188e-06)) && (t_1 < 0.999989986419677734375))
-                {
-                    return true;
-                }
-            }
-            i += 3u;
+            _422 = _408;
         }
+        if (_422)
+        {
+            return true;
+        }
+        root = next;
     }
-    return false;
+    float3 param_5 = origin;
+    float3 param_6 = dir;
+    uint param_7 = 0u;
+    uint param_8 = uint(((device float*)&_69.data[0])[1u]);
+    uint param_9 = uint(((device float*)&_69.data[0])[2u]);
+    bool _440 = traceTree(param_5, param_6, param_7, param_8, param_9, _69);
+    return _440;
 }
 
 static inline __attribute__((always_inline))
-float3 shade(thread const float3& pos, thread const float3& normal, thread const float4& gatherInfo, device Inputs& _50)
+float3 shade(thread const float3& pos, thread const float3& normal, thread const float4& gatherInfo, device Inputs& _69)
 {
     float3 param = pos + (normal * 4.0);
-    uint param_1 = uint(((device float*)&_50.data[0])[3u]);
-    float3 rgb = ambient(param, param_1, _50);
+    uint param_1 = uint(((device float*)&_69.data[0])[3u]);
+    float3 rgb = ambient(param, param_1, _69);
     uint first = uint(gatherInfo.x);
     uint count = min(uint(gatherInfo.y), 16u);
     float3 remaining = float3(0.0);
@@ -205,13 +226,13 @@ float3 shade(thread const float3& pos, thread const float3& normal, thread const
     {
         for (uint k = 0u; k < count; k++)
         {
-            uint j = uint(((device float*)&_50.data[first + (k / 4u)])[k % 4u]);
-            float4 patchPos = _50.data[j];
+            uint j = uint(((device float*)&_69.data[first + (k / 4u)])[k % 4u]);
+            float4 patchPos = _69.data[j];
             float3 d = patchPos.xyz - pos;
             float r = dot(d, d);
             float a = dot(d, normal);
-            float b = -dot(d, _50.data[j + 1u].xyz);
-            float range2 = ((device float*)&_50.data[j + 1u])[3u];
+            float b = -dot(d, _69.data[j + 1u].xyz);
+            float range2 = ((device float*)&_69.data[j + 1u])[3u];
             if (range2 == 0.0)
             {
                 range2 = 65536.0;
@@ -220,7 +241,7 @@ float3 shade(thread const float3& pos, thread const float3& normal, thread const
             {
                 continue;
             }
-            float3 contribution = _50.data[j + 2u].xyz * ((((a * b) / r) * (1.0 - (r / range2))) / (r + patchPos.w));
+            float3 contribution = _69.data[j + 2u].xyz * ((((a * b) / r) * (1.0 - (r / range2))) / (r + patchPos.w));
             if (passIndex == 0u)
             {
                 remaining += contribution;
@@ -230,8 +251,8 @@ float3 shade(thread const float3& pos, thread const float3& normal, thread const
             float3 bias0 = normal * fast::min(0.5, sqrt(r) * 0.100000001490116119384765625);
             float3 param_2 = pos + bias0;
             float3 param_3 = d - bias0;
-            bool param_4 = ((device float*)&_50.data[j + 2u])[3u] > 0.0;
-            if (!blocked(param_2, param_3, param_4, _50))
+            float param_4 = ((device float*)&_69.data[j + 2u])[3u];
+            if (!blocked(param_2, param_3, param_4, _69))
             {
                 gathered += contribution;
             }
@@ -242,48 +263,48 @@ float3 shade(thread const float3& pos, thread const float3& normal, thread const
         }
     }
     rgb += gathered;
-    for (uint i = 257u; i < uint(((device float*)&_50.data[0])[0u]); i += 2u)
+    for (uint i = 257u; i < uint(((device float*)&_69.data[0])[0u]); i += 2u)
     {
-        float4 l = _50.data[i];
+        float4 l = _69.data[i];
         float3 d_1 = l.xyz - pos;
         float r_1 = dot(d_1, d_1);
         float cosine = dot(d_1, normal);
-        bool _743 = cosine <= 0.0;
-        bool _753;
-        if (!_743)
+        bool _812 = cosine <= 0.0;
+        bool _822;
+        if (!_812)
         {
-            _753 = r_1 >= (l.w * 1024.0);
+            _822 = r_1 >= (l.w * 1024.0);
         }
         else
         {
-            _753 = _743;
+            _822 = _812;
         }
-        if (_753 || (r_1 <= 0.0))
+        if (_822 || (r_1 <= 0.0))
         {
             continue;
         }
         float3 bias0_1 = normal * fast::min(0.5, sqrt(r_1) * 0.100000001490116119384765625);
         float3 param_5 = pos + bias0_1;
         float3 param_6 = d_1 - bias0_1;
-        bool param_7 = false;
-        if (blocked(param_5, param_6, param_7, _50))
+        float param_7 = 0.0;
+        if (blocked(param_5, param_6, param_7, _69))
         {
             continue;
         }
         float falloff = (l.w / (r_1 + 256.0)) - (l.w / ((1024.0 * l.w) + 256.0));
-        rgb += (_50.data[i + 1u].xyz * (((8.0 * falloff) * cosine) * rsqrt(r_1)));
+        rgb += (_69.data[i + 1u].xyz * (((8.0 * falloff) * cosine) * rsqrt(r_1)));
     }
     rgb = fast::clamp(rgb, float3(0.0), float3(1.0));
     float3 s = select((powr(rgb, float3(0.4166666567325592041015625)) * 1.05499994754791259765625) - float3(0.054999999701976776123046875), rgb * 12.9200000762939453125, rgb <= float3(0.003130800090730190277099609375));
     return floor((s * 255.0) + float3(0.5));
 }
 
-kernel void main0(device Inputs* m_50 [[buffer(0)]], device OutputPage* m_946 [[buffer(1)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+kernel void main0(device Inputs* m_69 [[buffer(0)]], device OutputPage* m_1015 [[buffer(1)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
 {
-    uint base = uint(((device float*)&(*m_50).data[0])[3u]);
-    uint border = uint(((device float*)&(*m_50).data[base + 1u])[3u]);
+    uint base = uint(((device float*)&(*m_69).data[0])[3u]);
+    uint border = uint(((device float*)&(*m_69).data[base + 1u])[3u]);
     uint edge = 128u + (2u * border);
-    uint2 dst = gl_GlobalInvocationID.xy + uint2(0u, uint(((device float*)&(*m_50).data[1])[2u]));
+    uint2 dst = gl_GlobalInvocationID.xy + uint2(0u, uint(((device float*)&(*m_69).data[1])[2u]));
     if (any(dst >= uint2(edge)))
     {
         return;
@@ -291,32 +312,32 @@ kernel void main0(device Inputs* m_50 [[buffer(0)]], device OutputPage* m_946 [[
     uint2 xy = clamp(dst, uint2(border), uint2(border + 127u)) - uint2(border);
     uint param = base + 3u;
     uint param_1 = (xy.y * 128u) + xy.x;
-    float3 color = unpackRGB(param, param_1, (*m_50));
-    float blend = ((device float*)&(*m_50).data[base])[3u];
-    float4 tile = (*m_50).data[(1u + ((xy.y / 8u) * 16u)) + (xy.x / 8u)];
+    float3 color = unpackRGB(param, param_1, (*m_69));
+    float blend = ((device float*)&(*m_69).data[base])[3u];
+    float4 tile = (*m_69).data[(1u + ((xy.y / 8u) * 16u)) + (xy.x / 8u)];
     uint index = (dst.y * edge) + dst.x;
-    float raw = ((device float*)&(*m_50).data[1])[3u];
+    float raw = ((device float*)&(*m_69).data[1])[3u];
     uint slot = uint(abs(raw)) + index;
     float3 lit = color;
     if (raw < 0.0)
     {
-        uint cached = (*m_946).pixels[slot];
+        uint cached = (*m_1015).pixels[slot];
         lit = float3(uint3(cached, cached >> 8u, cached >> 16u) & uint3(255u));
     }
     else
     {
         if (blend > 0.0)
         {
-            uint _968 = uint(tile.x);
-            for (uint k = _968; k < uint(tile.y); k++)
+            uint _1037 = uint(tile.x);
+            for (uint k = _1037; k < uint(tile.y); k++)
             {
-                uint i = uint(((device float*)&(*m_50).data[k])[0u]);
-                float4 a = (*m_50).data[i];
-                float4 b = (*m_50).data[i + 1u];
-                float4 c = (*m_50).data[i + 2u];
-                float4 na = (*m_50).data[i + 3u];
-                float4 nb = (*m_50).data[i + 4u];
-                float4 nc = (*m_50).data[i + 5u];
+                uint i = uint(((device float*)&(*m_69).data[k])[0u]);
+                float4 a = (*m_69).data[i];
+                float4 b = (*m_69).data[i + 1u];
+                float4 c = (*m_69).data[i + 2u];
+                float4 na = (*m_69).data[i + 3u];
+                float4 nb = (*m_69).data[i + 4u];
+                float4 nc = (*m_69).data[i + 5u];
                 float2 u = float2(a.w, na.w);
                 float2 v = float2(b.w, nb.w) - u;
                 float2 w = float2(c.w, nc.w) - u;
@@ -340,8 +361,8 @@ kernel void main0(device Inputs* m_50 [[buffer(0)]], device OutputPage* m_946 [[
                 }
                 float3 param_2 = ((a.xyz * r) + (b.xyz * t)) + (c.xyz * s);
                 float3 param_3 = fast::normalize(n);
-                float4 param_4 = (*m_50).data[i + 6u];
-                lit = shade(param_2, param_3, param_4, (*m_50));
+                float4 param_4 = (*m_69).data[i + 6u];
+                lit = shade(param_2, param_3, param_4, (*m_69));
                 break;
             }
         }
@@ -349,8 +370,8 @@ kernel void main0(device Inputs* m_50 [[buffer(0)]], device OutputPage* m_946 [[
     if (raw > 0.0)
     {
         uint3 rgb = uint3(lit);
-        (*m_946).pixels[slot] = (rgb.x | (rgb.y << 8u)) | (rgb.z << 16u);
+        (*m_1015).pixels[slot] = (rgb.x | (rgb.y << 8u)) | (rgb.z << 16u);
     }
     uint3 c_1 = uint3(mix(color, lit, float3(blend)) + float3(0.5));
-    (*m_946).pixels[(uint(((device float*)&(*m_50).data[base + 2u])[3u]) + (dst.y * edge)) + dst.x] = ((c_1.x | (c_1.y << 8u)) | (c_1.z << 16u)) | 4278190080u;
+    (*m_1015).pixels[(uint(((device float*)&(*m_69).data[base + 2u])[3u]) + (dst.y * edge)) + dst.x] = ((c_1.x | (c_1.y << 8u)) | (c_1.z << 16u)) | 4278190080u;
 }

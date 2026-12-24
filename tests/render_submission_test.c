@@ -324,7 +324,7 @@ static int TestInlineSubmodelRegisters( void )
 }
 
 typedef struct {
-	unsigned next, published, calls, remixes, boxes;
+	unsigned next, published, calls, remixes, boxes, treeWords;
 	int page;
 	qboolean bad;
 } stripProbe_t;
@@ -341,8 +341,17 @@ static int ProbeStrip( void *owner, void **job, const void *data, int bytes,
 	if ( bytes ) {
 		const float *words = data;
 		unsigned begin = (unsigned)words[10], end = (unsigned)words[11];
-		if ( begin > end || end*16 != (unsigned)bytes || (end-begin)%4 ) probe->bad = qtrue;
-		else probe->boxes = (end-begin)/4;
+		unsigned trees = (unsigned)words[14], limit = (unsigned)words[15];
+		if ( begin > end || end != trees || limit < trees || limit*16 != (unsigned)bytes || (end-begin)%4 ) probe->bad = qtrue;
+		else {
+			probe->boxes = (end-begin)/4;
+			probe->treeWords = limit-trees;
+			for ( unsigned i = trees; i < limit; ) {
+				unsigned size = (unsigned)words[4*i+3];
+				if ( size < 5 || size > limit-i ) { probe->bad = qtrue; break; }
+				i += size;
+			}
+		}
 	}
 	qboolean remix = bytes && ((const float *)data)[7] < 0;
 	if ( remix ) ++probe->remixes;
@@ -1073,6 +1082,95 @@ static int TestLightPageCache( void )
 		wired_light_cache_update(&state,&view);
 		CHECK( RenderSubmission_MaterialSnapshot(&state,handles[0],&mat) );
 		if ( step < 11 ) CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		else CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
+		RenderSubmission_CancelFrame(&state);
+	}
+	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	// Two fixed side panels keep identical outer bounds. A third panel
+	// slides across the hole on a second bone. Only its halfway pose blocks
+	// the point-to-wall ray. The entity transform never changes.
+	float positions[] = {
+		0,-7,-3, 0,-5,-3, 0,-6,3,  0,5,-3, 0,7,-3, 0,6,3,
+		0,-1,-2, 0,1,-2, 0,0,2
+	};
+	uint32_t panelIndices[] = {0,1,2, 3,4,5, 6,7,8};
+	renderModelBatch_t panel = {.vertexCount=9,.indexCount=9};
+	wired_iqm_matrix_t bones[4] = {0};
+	wired_iqm_weights_t weights[9] = {0};
+	for ( int i = 0; i < 4; ++i ) {
+		for ( int j = 0; j < 3; ++j ) {
+			bones[i].m[j][j] = 1;
+		}
+	}
+	bones[1].m[1][3] = -3;
+	bones[3].m[1][3] = 3;
+	for ( int i = 0; i < 9; ++i ) {
+		weights[i].ids[0] = i >= 6;
+		weights[i].weights[0] = 255;
+	}
+	boxModel->snapshot = (renderModelSnapshot_t){
+		.handle=blocker.hModel, .ready=qtrue, .format=RENDER_MODEL_IQM, .frameCount=2,
+		.vertexCount=9, .indexCount=9, .positions=positions, .indices=panelIndices,
+		.batches=&panel, .batchCount=1, .tagCount=2, .palette=bones,
+		.influences=weights
+	};
+	temporal.integer = 0;
+	CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
+	blocker.frame = 1;
+	for ( int step = 0; step < 5; ++step ) {
+		CHECK( RenderSubmission_BeginFrame(&state,260+step) );
+		view.time = step*100;
+		blocker.backlerp = step == 0 ? 1 : step <= 2 ? .5f : 0;
+		if ( step != 4 ) CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
+		unsigned before = state.lightPagesPublished;
+		wired_light_cache_update(&state,&view);
+		CHECK( RenderSubmission_MaterialSnapshot(&state,handles[0],&mat) );
+		if ( step == 1 || step == 2 ) CHECK( mat.rgba8[0] == mat.rgba8[1] );
+		else CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
+		if ( step == 2 ) CHECK( state.lightPagesPublished == before );
+		RenderSubmission_CancelFrame(&state);
+	}
+	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	probe = (stripProbe_t){0};
+	state.pageOwner = &probe;
+	state.computePage = ProbeStrip;
+	CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
+	CHECK( RenderSubmission_BeginFrame(&state,270) );
+	CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
+	wired_light_cache_update(&state,&view);
+	CHECK( !probe.bad && !probe.boxes && probe.treeWords == 11 );
+	RenderSubmission_CancelFrame(&state);
+	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	state.computePage = NULL;
+	state.pageOwner = NULL;
+	// The source is inside the panels' overall bounds. Its own triangles
+	// must not trap it. The same geometry must block an independent sprite.
+	world.entityString = NULL;
+	world.entityStringLength = 0;
+	world.numSurfaces = model.numSurfaces = 1;
+	world.numDrawVerts = world.numDrawIndexes = 3;
+	state.materials[emitterIndex].snapshot.stageCount = 0;
+	inject.integer = 1;
+	for ( int i = 0; i < 9; ++i ) positions[3*i] = i >= 6 ? -8 : 1;
+	VectorSet(blocker.axis[0],0,0,1);
+	VectorSet(blocker.axis[2],-1,0,0);
+	VectorSet(blocker.origin,0,0,16);
+	blocker.backlerp = .5f;
+	CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
+	for ( int step = 0; step < 3; ++step ) {
+		CHECK( RenderSubmission_BeginFrame(&state,280+step) );
+		view.time = step*100;
+		blocker.customShader = step ? 0 : emitter;
+		if ( step == 2 ) blocker.backlerp = 0;
+		CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
+		if ( step ) {
+			refEntity_t lamp = {.reType=RT_SPRITE, .customShader=emitter, .radius=8};
+			VectorCopy(blocker.origin,lamp.origin);
+			CHECK( RenderSubmission_AddEntity(&state,&lamp,NULL) );
+		}
+		wired_light_cache_update(&state,&view);
+		CHECK( RenderSubmission_MaterialSnapshot(&state,handles[0],&mat) );
+		if ( step == 1 ) CHECK( mat.rgba8[0] == mat.rgba8[1] );
 		else CHECK( mat.rgba8[0] > mat.rgba8[1]+10 );
 		RenderSubmission_CancelFrame(&state);
 	}

@@ -14,6 +14,7 @@ typedef struct {
 #define WIRED_LIGHT_EMITTER_LIMIT 512
 #define WIRED_LIGHT_MOVERS 16
 #define WIRED_LIGHT_OCCLUDERS 32
+#define WIRED_LIGHT_TRIANGLES 131072
 #define WIRED_LIGHT_PATHS 2
 #define WIRED_LIGHT_EDGE 128
 #define WIRED_LIGHT_PIXELS (WIRED_LIGHT_EDGE * WIRED_LIGHT_EDGE)
@@ -65,6 +66,7 @@ typedef struct {
 typedef struct {
 	float position[3], flux[3], range, area;
 	qboolean proxy;
+	unsigned owner; // One-based submission index, zero for independent lights.
 } wiredMovingLight_t;
 
 // Local box axes in world coordinates, with half extents in w.
@@ -72,7 +74,23 @@ typedef struct {
 	wiredPageWord_t center, axis[3];
 } wiredLightBox_t;
 
+typedef struct {
+	uint64_t generation, batches;
+	qhandle_t handle;
+	unsigned frame, oldFrame;
+	float backlerp, origin[3], axis[3][3];
+} wiredLightPose_t;
+
+typedef struct {
+	wiredLightPose_t pose;
+	wiredPageWord_t *tree;
+	int words, triangles;
+	unsigned owner;
+} wiredLightMesh_t;
+
 typedef struct wiredLightCache_s {
+	wiredLightMesh_t meshes[WIRED_LIGHT_OCCLUDERS];
+	int meshWords;
 	wiredLightBox_t boxes[WIRED_LIGHT_OCCLUDERS];
 	int boxCount;
 	qboolean boxesReported;
@@ -121,7 +139,6 @@ typedef struct wiredLightCache_s {
 	wiredLightPage_t pages[];
 } wiredLightCache_t;
 
-#include "render_light_occlusion.inc"
 #include "render_light_geometry.inc"
 
 void wired_light_cache_destroy( renderSubmissionWorldSlot_t *slot )
@@ -130,6 +147,7 @@ void wired_light_cache_destroy( renderSubmissionWorldSlot_t *slot )
 	if ( !cache ) return;
 	for ( int i = 0; i < 4; ++i )
 		if ( cache->flights[i].job ) cache->compute( cache->owner, &cache->flights[i].job, NULL, 0, NULL );
+	for ( int i = 0; i < cache->boxCount; ++i ) free( cache->meshes[i].tree );
 	free( cache->links );
 	free( cache->history );
 	free( cache->sidecar );
@@ -264,7 +282,7 @@ static void wired_light_sample( wiredLightCache_t *cache, int pixel, const float
 				continue;
 			}
 			VectorSubtract( remaining, contribution, remaining );
-			if ( !wired_page_blocked( cache, pos, n, d, sqrtf(r2), cache->words[i+2].v[3] > 0 ) ) {
+			if ( !wired_page_blocked( cache, pos, n, d, sqrtf(r2), (unsigned)cache->words[i+2].v[3] ) ) {
 				VectorAdd( gathered, contribution, gathered );
 			}
 			if ( remaining[0] <= .05f*gathered[0] && remaining[1] <= .05f*gathered[1] &&
@@ -278,7 +296,7 @@ static void wired_light_sample( wiredLightCache_t *cache, int pixel, const float
 		VectorSubtract( l->pos, pos, d );
 		float d2 = DotProduct(d,d), cosine = DotProduct(d,n);
 		if ( cosine <= 0 || d2 >= l->power * 1024 || d2 <= 0 ) continue;
-		if ( wired_page_blocked( cache, pos, n, d, sqrtf(d2), qfalse ) ) continue;
+		if ( wired_page_blocked( cache, pos, n, d, sqrtf(d2), 0 ) ) continue;
 		float falloff = l->power / (d2 + 256) - l->power / (1024*l->power + 256);
 		float intensity = 8 * falloff * cosine / sqrtf(d2);
 		for ( int j = 0; j < 3; ++j ) rgb[j] += intensity * l->color[j];

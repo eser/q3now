@@ -27,18 +27,18 @@ static unsigned wired_page_material( const renderSubmissionState_t *state,
 
 // Same vec4 stream for CPU validation and all compute targets. Internal nodes
 // contain two bounds and an absolute escape index. Leaves store v0,e1,e2.
-typedef struct { const renderWorldVertex_t *v[3]; float center[3]; unsigned material, first; } wiredPageTri_t;
+typedef struct { const float *v[3]; float center[3]; unsigned material, first; } wiredPageTri_t;
 
 static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t *tris, int n )
 {
 	int start = *cursor;
 	float low[3], high[3];
-	memcpy( low, tris->v[0]->position, sizeof(low) );
+	memcpy( low, tris->v[0], sizeof(low) );
 	memcpy( high, low, sizeof(high) );
 	for ( int i = 0; i < n; ++i )
 		for ( int j = 0; j < 3; ++j )
 			for ( int k = 0; k < 3; ++k ) {
-				float x = tris[i].v[j]->position[k];
+				float x = tris[i].v[j][k];
 				if ( x < low[k] ) low[k] = x;
 				if ( x > high[k] ) high[k] = x;
 			}
@@ -52,11 +52,11 @@ static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t
 	}
 	if ( n <= 4 ) {
 		for ( int i = 0; i < n; ++i ) {
-			const float *a = tris[i].v[0]->position;
+			const float *a = tris[i].v[0];
 			wiredPageWord_t *leaf = words + *cursor;
 			memcpy( leaf->v, a, 3*sizeof(float) );
 			for ( int j = 1; j < 3; ++j )
-				VectorSubtract( tris[i].v[j]->position, a, leaf[j].v );
+				VectorSubtract( tris[i].v[j], a, leaf[j].v );
 			// Edge w is unused by GPU visibility queries.
 			leaf[1].v[3] = (float)tris[i].material;
 			leaf[2].v[3] = (float)tris[i].first;
@@ -102,9 +102,9 @@ static qboolean wired_page_geometry( const renderSubmissionState_t *state, wired
 			tri->material = material;
 			tri->first = b->firstIndex+j;
 			for ( int k = 0; k < 3; ++k )
-				tri->v[k] = world->vertices + world->indices[b->firstIndex+j+k];
+				tri->v[k] = world->vertices[world->indices[b->firstIndex+j+k]].position;
 			for ( int k = 0; k < 3; ++k )
-				tri->center[k] = (tri->v[0]->position[k]+tri->v[1]->position[k]+tri->v[2]->position[k])/3;
+				tri->center[k] = (tri->v[0][k]+tri->v[1][k]+tri->v[2][k])/3;
 		}
 	}
 	// Keep BVH offsets stable when the editable light list grows.
@@ -156,6 +156,8 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 {
 	// One screen-independent bin per 8x8 workgroup. Keep receivers in draw order.
 	int counts[256] = {0}, cursor = cache->receiverStart;
+	int boxes = 0;
+	for ( int i = 0; i < cache->boxCount; ++i ) boxes += !cache->meshes[i].tree;
 	for ( int pass = 0; pass < 2; ++pass ) {
 		int offset = cache->receiverStart;
 		for ( unsigned i = 0; i < world->batchCount; ++i ) {
@@ -212,13 +214,16 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 			counts[i] = first;
 		}
 		// Footer holds the grid transform, blend and original page for uncovered texels.
-		if ( cursor > 4194304 - 4099 - 4*cache->boxCount ) return 0;
+		if ( cursor > 4194304 - 4099 - 4*boxes - cache->meshWords ) return 0;
 		cache->words[0].v[3] = cursor;
 		cursor += 3 + WIRED_LIGHT_PIXELS/4;
 		// Tile 2 only uses xy. Its spare components index the mutable boxes.
 		cache->words[2].v[2] = cursor;
-		cursor += 4*cache->boxCount;
+		cursor += 4*boxes;
 		cache->words[2].v[3] = cursor;
+		cache->words[3].v[2] = cursor;
+		cursor += cache->meshWords;
+		cache->words[3].v[3] = cursor;
 		if ( cursor > cache->capacity ) {
 			wiredPageWord_t *newWords = realloc( cache->words, cursor*sizeof(*newWords) );
 			if ( !newWords ) return 0;
@@ -231,7 +236,18 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 		cache->words[257+i*2] = (wiredPageWord_t){{ l->pos[0],l->pos[1],l->pos[2],l->power }};
 		cache->words[258+i*2] = (wiredPageWord_t){{ l->color[0],l->color[1],l->color[2],0 }};
 	}
-	memcpy( cache->words+(int)cache->words[2].v[2], cache->boxes, cache->boxCount*sizeof(*cache->boxes) );
+	int boxWord = (int)cache->words[2].v[2], meshWord = (int)cache->words[3].v[2];
+	for ( int i = 0; i < cache->boxCount; ++i ) {
+		const wiredLightMesh_t *m = cache->meshes+i;
+		if ( m->tree ) {
+			memcpy( cache->words+meshWord, m->tree, m->words*sizeof(*m->tree) );
+			meshWord += m->words;
+		} else {
+			memcpy( cache->words+boxWord, cache->boxes+i, sizeof(cache->boxes[i]) );
+			cache->words[boxWord].v[3] = (float)m->owner;
+			boxWord += 4;
+		}
+	}
 	cache->words[0].v[0] = 257 + 2*cache->count;
 	wiredPageWord_t *tail = cache->words + (int)cache->words[0].v[3];
 	for ( int axis = 0; axis < 3; ++axis ) {
@@ -256,7 +272,7 @@ typedef struct {
 	unsigned material, first;
 } wiredPageHit_t;
 
-static qboolean wired_page_trace( const wiredLightCache_t *cache,
+static qboolean wired_trace_tree( const wiredPageWord_t *words, int first, int end,
 	const float *start, const float *dir, wiredPageHit_t *result )
 {
 	float inv[3], limit = .99999f;
@@ -264,8 +280,8 @@ static qboolean wired_page_trace( const wiredLightCache_t *cache,
 	for ( int j = 0; j < 3; ++j ) {
 		inv[j] = 1/(fabsf(dir[j]) < 1e-19f ? 1e-19f : dir[j]);
 	}
-	for ( int i = (int)cache->words[0].v[1]; i < cache->treeEnd; ) {
-		const float *a = cache->words[i].v, *b = cache->words[i+1].v;
+	for ( int i = first; i < end; ) {
+		const float *a = words[i].v, *b = words[i+1].v;
 		if ( a[3] > 0 ) {
 			float lo = 0, hi = limit;
 			for ( int j = 0; j < 3; ++j ) {
@@ -275,7 +291,7 @@ static qboolean wired_page_trace( const wiredLightCache_t *cache,
 			}
 			i = lo > hi ? (int)a[3] : i+2;
 		} else {
-			const float *e = cache->words[i+2].v;
+			const float *e = words[i+2].v;
 			float p[3], s[3], q[3];
 			CrossProduct( dir, e, p );
 			float det = DotProduct( b, p );
@@ -303,8 +319,16 @@ static qboolean wired_page_trace( const wiredLightCache_t *cache,
 	return hit;
 }
 
+static qboolean wired_page_trace( const wiredLightCache_t *cache,
+	const float *start, const float *dir, wiredPageHit_t *result )
+{
+	return wired_trace_tree(cache->words,(int)cache->words[0].v[1],cache->treeEnd,start,dir,result);
+}
+
+#include "render_light_occlusion.inc"
+
 static qboolean wired_page_blocked( const wiredLightCache_t *cache,
-	const float *pos, const float *normal, const float *delta, float length, qboolean movingSource )
+	const float *pos, const float *normal, const float *delta, float length, unsigned owner )
 {
 	float start[3], dir[3];
 	float offset = fminf(.5f, length*.1f);
@@ -314,7 +338,7 @@ static qboolean wired_page_blocked( const wiredLightCache_t *cache,
 	}
 	float end[3];
 	VectorAdd( pos, delta, end );
-	return wired_box_blocked(cache,start,end,movingSource) || wired_page_trace( cache, start, dir, NULL );
+	return wired_dynamic_blocked(cache,start,end,owner) || wired_page_trace( cache, start, dir, NULL );
 }
 
 typedef struct {
