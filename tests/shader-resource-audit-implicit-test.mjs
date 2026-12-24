@@ -72,6 +72,14 @@ try {
   assert.equal(strictReport.strictMapMaterials, true);
   assert.equal(strictReport.maps.implicitMissing, 1);
 
+  for (const [target, expected] of [["present.png", 0], ["absent.png", 1]]) {
+    fs.writeFileSync(path.join(fixture, "fs-aliases.lua"),
+      'return { files = { ["textures/missing.tga"] = "textures/' + target + '" } }\n');
+    const aliased = run(true);
+    assert.equal(aliased.status, expected, aliased.stderr);
+    assert.equal(JSON.parse(aliased.stdout).maps.implicitBrokenAliases, expected);
+  }
+  fs.writeFileSync(path.join(fixture, "fs-aliases.lua"), "return { files = {} }\n");
   fs.writeFileSync(path.join(fixture, "content/textures/missing.webp"), "fixture");
   const completeRun = run(true);
   assert.equal(completeRun.status, 0, completeRun.stderr);

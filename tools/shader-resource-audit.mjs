@@ -229,12 +229,20 @@ function alternatives(requested) {
     .sort((a, b) => a.localeCompare(b));
 }
 
-function classify(refs, allowAliases) {
+function classify(refs, allowAliases, implicit = false) {
   const exact = [], aliased = [], candidates = [], unresolved = [], brokenAliases = [];
   for (const ref of refs) {
     const requested = ref.requested.toLowerCase();
     if (content.has(requested)) { exact.push(ref); continue; }
-    const target = aliases.get(requested);
+    // A bare BSP material probes image extensions through the VFS. Explicit
+    // shader stages must still resolve the exact authored spelling.
+    let target = aliases.get(requested);
+    if (!target && implicit && !path.extname(requested)) {
+      for (const ext of IMAGE_EXTENSIONS) {
+        target = aliases.get(requested + ext);
+        if (target) break;
+      }
+    }
     if (target) {
       if (content.has(target) && allowAliases) aliased.push({ ...ref, target: content.get(target) });
       else if (content.has(target)) candidates.push({ ...ref, target: content.get(target) });
@@ -271,7 +279,7 @@ const implicitMapRefs = [...bsp.materialSources.entries()]
     file: "", sourceFile: [...sources].sort().join(", "), line: 0,
     material, requested: material
   }));
-const implicitMapMaterials = classify(implicitMapRefs, true);
+const implicitMapMaterials = classify(implicitMapRefs, true, true);
 const brokenCatalogTargets = [...aliases.entries()]
   .filter(([, target]) => !content.has(target))
   .map(([requested, target]) => ({ requested, target }));
