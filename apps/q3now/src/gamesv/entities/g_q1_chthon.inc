@@ -248,7 +248,9 @@ void SP_q1_item_sigil( gentity_t *ent ) {
 	ent->noise_index = G_SoundIndex( "sound/misc/runekey.opus" );
 	for ( int i = 3; i >= 0; --i ) {
 		if ( !(ent->spawnflags & (1 << i)) ) continue;
-		char *model = va( "progs/end%d.mdl", i + 1 );
+		// Only the first rune ships with the free campaign. Keep the
+		// q3now designs independent of optional archive ordering.
+		char *model = i ? va( "models/runes/rune%d.iqm", i + 1 ) : "progs/end1.mdl";
 		if ( G_FileExists( model ) ) ent->s.modelindex = G_ModelIndex( model );
 		break;
 	}
