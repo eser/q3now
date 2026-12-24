@@ -1566,6 +1566,10 @@ qboolean     BotNav_WalkTest( const vec3_t start, const vec3_t goal, int *outSte
  * (the mover-think steer seam) lives in g_bot_nav.h — it needs the full
  * botNavSteerResult_t, so callers include that header. */
 struct botNavState_s *Nav_AcquireState( gentity_t *ent );
+// Private flag on the final copied walk corner, never sent to Detour.
+#define WIRED_Q1_JUMP_CORNER 0x80
+qboolean      wired_q1_jump_route( gentity_t *ent, int agent, qboolean complete, navPath_t *approach );
+void          wired_q1_touch_jumps( gentity_t *ent );
 void          Nav_ReleaseState( gentity_t *ent );
 void          Nav_ResetEntityPool( void );
 /* Nav-driven mover (non-client): Nav_StartFollower turns ent into a follower

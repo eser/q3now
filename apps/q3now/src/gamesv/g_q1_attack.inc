@@ -529,6 +529,21 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 	trap_LinkEntity( ent );
 	if ( tr.fraction == 1 ) return;
 	BG_EvaluateTrajectoryDelta( &ent->s.pos, level.time, velocity );
+	// A pad can keep pushing into the same wall every frame. Sweep the
+	// remaining vertical motion so horizontal contact cannot pin the actor.
+	if ( bs->action.kind != Q1_LEAP && !tr.startsolid && fabsf( tr.plane.normal[2] ) < 0.01f ) {
+		next[0] = ent->r.currentOrigin[0];
+		next[1] = ent->r.currentOrigin[1];
+		trap_Trace( &tr, ent->r.currentOrigin, ent->r.mins, ent->r.maxs, next, ent->s.number, MASK_PLAYERSOLID );
+		if ( !tr.startsolid ) VectorCopy( tr.endpos, ent->r.currentOrigin );
+		trap_LinkEntity( ent );
+		if ( tr.fraction == 1 ) {
+			VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
+			ent->s.pos.trTime = level.time;
+			VectorSet( ent->s.pos.trDelta, 0, 0, velocity[2] );
+			return;
+		}
+	}
 	if ( bs->action.kind == Q1_LEAP && Q1_Combat( ent )->leap.bounce ) {
 		wired_q1_bounce( ent, &tr, velocity );
 		return;
@@ -564,8 +579,8 @@ static void Q1_FlyLeap( gentity_t *ent ) {
 				bs->action.cursor = Q1_Combat( ent )->leap.landPose - 1;
 				return;
 			}
+			wired_action_finish( &bs->action, &q1AttackOps, ent, ACTION_SUCCEEDED );
 		}
-		wired_action_finish( &bs->action, &q1AttackOps, ent, ACTION_SUCCEEDED );
 	}
 }
 

@@ -756,6 +756,8 @@ static void Behavior_EndMove( void *actor, wired_action_result_t result )
 	(void)result;
 	if ( ent->navFollower ) {
 		ent->navFollower  = qfalse;
+		// Cancelling an order cannot cancel an airborne trajectory.
+		if ( ent->s.pos.trType == TR_GRAVITY ) return;
 		if ( (ent->flags & FL_Q1MONSTER) || (ent->behaviorState && ent->behaviorState->reaction.mode) ) {
 			VectorCopy( ent->r.currentOrigin, ent->s.pos.trBase );
 			ent->s.time2 = 0;
@@ -1541,7 +1543,7 @@ static void wired_run_behavior( gentity_t *ent )
 	}
 
 	wired_settle( bs );
-	if ( ent->health > 0 && Behavior_Q1Revives( ent ) ) {
+	if ( ent->health > 0 && ent->s.pos.trType != TR_GRAVITY && Behavior_Q1Revives( ent ) ) {
 		const q1Walk_t *w = Q1_Walker( ent );
 		if ( (ent->flags & FL_Q1_FIXED) && w->fixedCount ) {
 			if ( !ent->s.time2 || level.time >= bs->nextThink ) {
@@ -1605,7 +1607,7 @@ static void wired_run_behavior( gentity_t *ent )
 	if ( mobile && ent->s.pos.trType == TR_GRAVITY &&
 	     (mapWalker || bs->reaction.mode || bs->reaction.latched) ) {
 		Q1_FlyLeap( ent );
-		if ( !bs->action.kind ) {
+		if ( bs->action.kind != Q1_LEAP ) {
 			G_RunThink( ent );
 			return;
 		}
@@ -1730,6 +1732,14 @@ void G_RunBehavior( gentity_t *ent ) {
 		return;
 	}
 	wired_run_behavior( ent );
+	if ( ent->inuse && ent->health > 0 && (ent->flags & FL_Q1MONSTER) &&
+	     !(ent->flags & FL_Q1_FIXED) && ent->navMovement == NAVMOVE_GROUND ) {
+		qboolean flying = ent->s.pos.trType == TR_GRAVITY;
+		wired_q1_touch_jumps( ent );
+		if ( !flying && ent->s.pos.trType == TR_GRAVITY && ent->behaviorState &&
+		     Q1_IsAttack( ent->behaviorState->action.kind ) )
+			wired_action_finish( &ent->behaviorState->action, &q1AttackOps, ent, ACTION_CANCELLED );
+	}
 	const behaviorState_t *bs = ent->behaviorState;
 	if ( !ent->inuse || !ent->aiThink || !bs || !ent->s.modelindex2 || ent->health <= 0 ) return;
 	entityState_t *s = &ent->s;

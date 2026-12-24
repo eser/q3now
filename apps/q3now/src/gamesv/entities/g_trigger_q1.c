@@ -517,18 +517,57 @@ void SP_q1_trigger_setskill( gentity_t *ent ) {
 }
 
 
-/*
-===================
-SP_q1_trigger_monsterjump
+// triggers.qc redirects horizontal velocity even in mid-flight to clear lips.
+// pos1 stores the launch velocity, including the independently authored Z.
+static void q1_monsterjump_touch( gentity_t *pad, gentity_t *other, trace_t *trace ) {
+#if FEAT_MONSTER_AI
+	if ( other->client || other->health <= 0 || !(other->flags & FL_Q1MONSTER) ||
+	     (other->flags & FL_Q1_FIXED) || other->navMovement != NAVMOVE_GROUND ) return;
+	trajectory_t *pos = &other->s.pos;
+	vec3_t velocity;
+	VectorCopy( pad->pos1, velocity );
+	if ( other->s.groundEntityNum == ENTITYNUM_NONE ) {
+		vec3_t current;
+		BG_EvaluateTrajectoryDelta( pos, level.time, current );
+		if ( pos->trType == TR_GRAVITY && current[0] == velocity[0] && current[1] == velocity[1] ) return;
+		velocity[2] = current[2];
+	}
+	Nav_ReleaseState( other );
+	other->navLegEnd = 0;
+	other->s.groundEntityNum = ENTITYNUM_NONE;
+	VectorCopy( other->r.currentOrigin, pos->trBase );
+	VectorCopy( velocity, pos->trDelta );
+	pos->trType = TR_GRAVITY;
+	pos->trTime = level.time;
+#endif
+}
 
-Monster jump pad — stub pending monster AI implementation.
-Registers a spatial volume so the spawn loop does not warn about a missing classname.
-===================
-*/
 void SP_q1_trigger_monsterjump( gentity_t *ent ) {
+	if ( VectorCompare( ent->s.angles, vec3_origin ) ) VectorSet( ent->movedir, 1, 0, 0 );
 	Q3_InitTrigger( ent );
+	if ( !ent->speed ) ent->speed = 200;
+	VectorScale( ent->movedir, ent->speed, ent->pos1 );
+	G_SpawnFloat( "height", "200", &ent->pos1[2] );
+	if ( !ent->pos1[2] ) ent->pos1[2] = 200;
+	ent->touch = q1_monsterjump_touch;
 	trap_LinkEntity( ent );
 }
+
+#if FEAT_MONSTER_AI
+// Non-client actors do not run the player trigger dispatcher.
+void wired_q1_touch_jumps( gentity_t *ent ) {
+	vec3_t mins, maxs;
+	int hits[MAX_GENTITIES];
+	VectorAdd( ent->r.currentOrigin, ent->r.mins, mins );
+	VectorAdd( ent->r.currentOrigin, ent->r.maxs, maxs );
+	int count = trap_EntitiesInBox( mins, maxs, hits, MAX_GENTITIES );
+	for ( int i = 0; i < count; ++i ) {
+		gentity_t *pad = &g_entities[hits[i]];
+		if ( pad->touch == q1_monsterjump_touch && trap_EntityContact( mins, maxs, pad ) )
+			pad->touch( pad, ent, NULL );
+	}
+}
+#endif
 
 
 /*

@@ -152,7 +152,7 @@ static qboolean Q1_FliesOrSwims( gentity_t *ent ) {
 }
 
 // quakec_mg3/ai.qc:919-951. Ask Detour for the next turn only when
-// navigation is needed. Never give the mover a jump or platform transit.
+// navigation is needed. A monsterjump approach ends at the trigger.
 static void Q1_WalkGoal( gentity_t *ent, const q1Walk_t *w, vec3_t goal ) {
 	VectorCopy( ent->navGoal, goal );
 	if ( !w->pathfind || ent->behaviorState->state == BSTATE_STALK ||
@@ -189,6 +189,8 @@ static qboolean Q1_Supported( gentity_t *ent, const vec3_t pos, int *traces ) {
 	}
 	return qtrue;
 }
+
+#include "g_q1_jump.inc"
 
 // Check the origin, like SV_movestep. The body may break the surface.
 static qboolean Q1_InWater( const vec3_t point ) {

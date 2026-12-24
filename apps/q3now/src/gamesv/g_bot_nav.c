@@ -1342,6 +1342,11 @@ qboolean Nav_WalkCorner( gentity_t *ent, vec3_t corner )
     if ( BotNav_NeedsRepath( bn, ent->navGoal ) ) {
         int result = G_Nav_FindPathBlocked( ent->r.currentOrigin, ent->navGoal,
                                             bn->agentType | NAV_QUERY_WALK_ONLY, &bn->path );
+#if FEAT_MONSTER_AI
+        qboolean complete = result > 0 && !(result & NAV_FINDPATH_PARTIAL);
+        if ( wired_q1_jump_route( ent, bn->agentType, complete, &bn->path ) )
+            result = bn->path.count;
+#endif
         bn->pathIdx = 1;
         // A partial path often ends at a lift or jump. Avoid repeating
         // the same failed search while both target and world are static.
@@ -1354,7 +1359,9 @@ qboolean Nav_WalkCorner( gentity_t *ent, vec3_t corner )
         vec3_t delta;
         VectorSubtract( bn->path.positions[bn->pathIdx], ent->r.currentOrigin, delta );
         delta[2] = 0;
-        if ( VectorLengthSquared( delta ) >= 8 * 8 ) {
+        // Walk all the way into the trigger without aiming past the ledge.
+        float tolerance = (bn->path.flags[bn->pathIdx] & WIRED_Q1_JUMP_CORNER) ? 1 : 8;
+        if ( VectorLengthSquared( delta ) >= tolerance * tolerance ) {
             VectorCopy( bn->path.positions[bn->pathIdx], corner );
             return qtrue;
         }

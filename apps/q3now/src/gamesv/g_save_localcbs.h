@@ -26,8 +26,9 @@
 #ifndef G_SAVE_LOCALCBS_H
 #define G_SAVE_LOCALCBS_H
 
-// ── apps/q3now/src/gamesv/entities/g_trigger_q1.c (16, all unconditional) ────────────────
+// ── apps/q3now/src/gamesv/entities/g_trigger_q1.c (17, all unconditional) ────────────────
 #define SG_LOCAL_CB_g_trigger_q1( X ) \
+	X( q1_monsterjump_touch )         \
 	X( q1_hurt_touch )                 \
 	X( q1_hurt_use )                   \
 	X( q1_trigger_changelevel_touch )  \
