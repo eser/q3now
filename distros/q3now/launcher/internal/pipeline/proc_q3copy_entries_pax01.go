@@ -2053,6 +2053,8 @@ var Q3CopyPax01Entries = map[string]ProcessorEntry{
 	"characters/demon/models/body.mdl":    {Pack: "id1/pak0.pak", PackIndex: "progs/demon.mdl"},
 	"characters/ogre/models/body.mdl":     {Pack: "id1/pak0.pak", PackIndex: "progs/ogre.mdl"},
 	"characters/shambler/models/body.mdl": {Pack: "id1/pak0.pak", PackIndex: "progs/shambler.mdl"},
+	"progs/s_light.mdl":                   {Pack: "id1/pak0.pak", PackIndex: "progs/s_light.mdl"},
+	"progs/h_shams.mdl":                   {Pack: "id1/pak0.pak", PackIndex: "progs/h_shams.mdl"},
 	"characters/zombie/models/body.mdl":   {Pack: "id1/pak0.pak", PackIndex: "progs/zombie.mdl"},
 	"characters/wizard/models/body.mdl":   {Pack: "id1/pak0.pak", PackIndex: "progs/wizard.mdl"},
 	"characters/boss/models/body.mdl":     {Pack: "id1/pak0.pak", PackIndex: "progs/boss.mdl"},
