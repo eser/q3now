@@ -230,6 +230,20 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, vec3_t impactDir ) {
 		return;
 	}
 
+	if ( ent->s.pType == PROJ_CHTHON ) {
+		wired_q1_rocket_touch( ent, other, trace->endpos );
+		if ( ent->noise_index ) G_Sound( ent, CHAN_WEAPON, ent->noise_index );
+		vec3_t effect;
+		VectorMA( trace->endpos, -8, impactDir, effect );
+		G_SetOrigin( ent, effect );
+		ent->s.eType = ET_GENERAL;
+		ent->s.modelindex = 0;
+		ent->s.generic1 |= WIRED_MISSILE_EVENT_FREE_AIR;
+		G_AddEvent( ent, EV_MISSILE_MISS, DirToByte( trace->plane.normal ) );
+		ent->freeAfterEvent = qtrue;
+		trap_LinkEntity( ent );
+		return;
+	}
 	if ( ent->s.pType == PROJ_VORE ) {
 		// ShalMissileTouch has no direct hit except against a Zombie.
 		if ( Behavior_Q1Revives( other ) )

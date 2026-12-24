@@ -45,11 +45,11 @@ local top = keys([[bot name display_name nicknames bio role archetype model soun
     death_damage gib_below gib_head gib_piece pain_on_attempt pain_chance pain_cooldown_ms pain_damage pain_reset_ms explosion_percent stagger_damage knockdown_damage prone_ms]])
 local model = keys("root parts icon headoffset skins bbox extension")
 local sounds = keys([[gender footsteps death1 death2 death3 jump1 pain25 pain50 pain75 pain100
-    falling1 gasp1 drown1 fall1 taunt1 sight idle run drag pain death attack missile impact thunder miss fall fixed gib]])
+    falling1 gasp1 drown1 fall1 taunt1 sight idle run drag pain death attack missile impact thunder miss fall fixed rise gib]])
 local personality = keys("courage aggression discipline loyalty curiosity stability variation")
 local stats = keys("health speed")
 local chainKeys = keys("first count ai distances overrides events poses stride start_pose turn_frames next weight cooldown_ms")
-local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance fuse_ms jitter_ms pause_ms back left reach left_ms right_ms melee_chance far_chance bounce up_jitter land_pose retry_ms homing_speed delay_per_unit min_delay_ms turn_ms spin zombie_damage")
+local attackKeys = keys("kind chain pellets spread range min_range forward up damage rolls bonus impact_speed side height cooldown_ms yaw_step min_offset projectile near_chance mid_chance fuse_ms jitter_ms pause_ms back left reach left_ms right_ms melee_chance far_chance bounce up_jitter land_pose retry_ms homing_speed delay_per_unit min_delay_ms turn_ms spin zombie_damage splash")
 local attackEvents = { shotgun = "fire", bite = "bite", leap = "launch", swing = "strike", flyby = "strike",
     slice = "strike", smash = "strike", combo = "strike", rush = "strike", volley = "spike", saw = "saw", chop = "saw", grenade = "grenade",
     pound = "strike", claw_r = "strike", claw_l = "strike", lightning = "discharge",
@@ -161,7 +161,7 @@ local function validate(spec, name, warn)
         out["stats." .. k] = tostring(v)
     end
 
-    for _, slot in ipairs({"sight", "idle", "drag", "run", "pain", "death", "attack", "missile", "impact", "thunder", "miss", "fall", "fixed", "gib"}) do
+    for _, slot in ipairs({"sight", "idle", "drag", "run", "pain", "death", "attack", "missile", "impact", "thunder", "miss", "fall", "fixed", "rise", "gib"}) do
         local paths = spec.sounds[slot]
         if paths ~= nil then
             local prefix = "sounds." .. slot
@@ -270,6 +270,19 @@ local function validate(spec, name, warn)
             check(identifier(attack.kind), prefix .. "kind")
             check(chains[attack.chain], prefix .. "chain")
             local event = attackEvents[attack.kind]
+            if attack.kind == "lava" then
+                local events = chains[attack.chain].events or {}
+                local hands = {}
+                for _, hand in pairs(events) do
+                    check((hand == "left" or hand == "right") and not hands[hand], prefix .. "hand")
+                    hands[hand] = true
+                end
+                check(hands.left and hands.right and integer(attack.forward, 1, 65535)
+                    and attack.reach and attack.side and attack.height and integer(attack.fuse_ms, 1, 60000)
+                    and integer(attack.damage, 1, 65535) and attack.bonus and integer(attack.splash, 1, 65535)
+                    and type(attack.projectile) == "string" and attack.projectile:match("^progs/[%w_]+%.mdl$"),
+                    prefix .. "lava")
+            end
             if event then
                 check(not used[attack.kind], prefix .. "duplicate kind")
                 used[attack.kind] = true

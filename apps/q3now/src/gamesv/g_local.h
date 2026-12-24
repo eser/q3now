@@ -922,6 +922,7 @@ qboolean	PM_RadiusDamage(vec3_t origin, gentity_t *attacker, float damage, float
 // g_missile.c
 //
 void G_RunMissile( gentity_t *ent );
+void wired_q1_rocket_touch( gentity_t *bolt, gentity_t *hit, vec3_t point );
 void wired_q1_home( gentity_t *bolt );
 #if FEAT_UNLAGGED
 void G_SetMissileLaunchTime( gentity_t *self, gentity_t *bolt );

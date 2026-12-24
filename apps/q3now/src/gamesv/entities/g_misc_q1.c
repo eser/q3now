@@ -759,6 +759,8 @@ static const char *Q1MonsterCharacter( const char *suffix ) {
 	return suffix;
 }
 
+#include "g_q1_chthon.inc"
+
 void SP_q1_monster( gentity_t *ent ) {
 	const char *name;
 	qboolean fixed;
@@ -796,6 +798,15 @@ void SP_q1_monster( gentity_t *ent ) {
 	G_SpawnInt( "squad", "0", &ent->squad );
 	if ( ent->squad < 0 ) ent->squad = 0;
 	if ( fixed ) ent->flags |= FL_Q1_FIXED;
+	if ( !strcmp( name, "boss" ) ) {
+		ent->classname = "q1_monster_boss";
+		ent->use = wired_chthon_awake;
+		ent->takedamage = qfalse;
+		ent->r.contents = 0;
+		ent->r.svFlags |= SVF_NOCLIENT;
+		ent->count = 0;
+		trap_LinkEntity( ent );
+	}
 	// Crucified zombies never call walkmonster_start in QuakeC.
 	if ( fixed && !Q_stricmp( name, "zombie" ) ) ent->takedamage = qfalse;
 }

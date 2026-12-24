@@ -165,6 +165,8 @@ void SP_q1_trigger_onlyregistered (gentity_t *ent);
 void SP_q1_trap_spikeshooter (gentity_t *ent);
 void SP_q1_trap_shooter (gentity_t *ent);
 void SP_q1_worldspawn (gentity_t *ent);
+void SP_q1_item_sigil( gentity_t *ent );
+void SP_q1_event_lightning( gentity_t *ent );
 void SP_q1_item_key1 (gentity_t *ent);
 void SP_q1_item_key2 (gentity_t *ent);
 
@@ -330,12 +332,14 @@ spawn_t	spawns[] = {
 	{"q1_trigger_counter",         SP_q1_trigger_counter},
 	{"q1_trigger_secret",          SP_q1_trigger_secret},
 	{"q1_trigger_changelevel",     SP_q1_trigger_changelevel},
+	{"q1_item_sigil",              SP_q1_item_sigil},
+	{"q1_event_lightning",         SP_q1_event_lightning},
 	{"q1_item_key1",               SP_q1_item_key1},
 	{"q1_item_key2",               SP_q1_item_key2},
 
 	// Map-placed Q1 monsters — one adapter (SP_q1_monster) reads the character name from
 	// the classname suffix and spawns it via the shared name-driven path. Registering all
-	// shipped monsters lets a mapper place any of them; e1m8 uses q1_monster_boss (Chthon).
+	// shipped monsters lets a mapper place any of them; e1m7 uses q1_monster_boss (Chthon).
 	{"q1_monster_boss",            SP_q1_monster},
 	{"q1_monster_army",            SP_q1_monster},   // Q1 grunt -> soldier
 	{"q1_monster_dog",             SP_q1_monster},

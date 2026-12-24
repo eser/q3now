@@ -568,7 +568,8 @@ static void CG_Missile( centity_t *cent ) {
 		return;
 	}
 
-	qboolean q1Model = (s1->pType == PROJ_SPIKE || s1->pType == PROJ_LASER || s1->pType == PROJ_VORE) &&
+	qboolean q1Model = (s1->pType == PROJ_SPIKE || s1->pType == PROJ_LASER ||
+	                    s1->pType == PROJ_VORE || s1->pType == PROJ_CHTHON) &&
 	                   s1->modelindex > 0 && s1->modelindex < MAX_MODELS;
 	ent.hModel = q1Model ? cgs.gameModels[s1->modelindex] : weapon->missileModel;
 	if ( !ent.hModel ) return;
@@ -581,7 +582,7 @@ static void CG_Missile( centity_t *cent ) {
 	}
 
 	// The Enforcer beam stays aligned with its trajectory.
-	if ( s1->pType == PROJ_VORE ) {
+	if ( s1->pType == PROJ_VORE || s1->pType == PROJ_CHTHON ) {
 		vec3_t angles;
 		BG_EvaluateTrajectory( &s1->apos, cg.time, angles );
 		AnglesToAxis( angles, ent.axis );

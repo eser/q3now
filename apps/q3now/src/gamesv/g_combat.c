@@ -1073,7 +1073,7 @@ int G_AttackFromMOD( int mod ) {
 
 static qboolean wired_q1_blast( const gentity_t *source, int mod ) {
 	return source && ((mod == MOD_GRENADE_SPLASH && G_ClassnameIs( source, "ogre_grenade" )) ||
-	                  (mod == MOD_ROCKET_SPLASH && (source->s.pType == PROJ_VORE || source->s.pType == PROJ_TAR)));
+	                  (mod == MOD_ROCKET_SPLASH && (source->s.pType == PROJ_CHTHON || source->s.pType == PROJ_VORE || source->s.pType == PROJ_TAR)));
 }
 
 void G_Damage( gentity_t *targ, gentity_t *inflictor, gentity_t *attacker,
@@ -1584,8 +1584,26 @@ qboolean CanDamage (gentity_t *targ, vec3_t origin) {
 G_RadiusDamage
 ============
 */
-qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, float radius,
-    gentity_t *ignore, int mod, qboolean underWater) {
+static qboolean wired_radius_damage( vec3_t origin, gentity_t *attacker, float damage, float radius,
+    gentity_t *ignore, int mod, qboolean underWater, gentity_t *source );
+
+qboolean G_RadiusDamage( vec3_t origin, gentity_t *attacker, float damage, float radius,
+                          gentity_t *ignore, int mod, qboolean underWater ) {
+	return wired_radius_damage( origin, attacker, damage, radius, ignore, mod, underWater, ignore );
+}
+
+void wired_q1_rocket_touch( gentity_t *bolt, gentity_t *hit, vec3_t point ) {
+	if ( hit->takedamage && hit->health ) {
+		int damage = bolt->damage + (int)(wired_rng_float01( G_RNG_WORLD ) * bolt->count);
+		G_Damage( hit, bolt, bolt->parent, NULL, point, damage, 0, MOD_ROCKET );
+	}
+	// T_MissileTouch excludes the direct victim from T_RadiusDamage.
+	wired_radius_damage( point, bolt->parent, bolt->splashDamage, bolt->splashRadius,
+	                     hit, MOD_ROCKET_SPLASH, qfalse, bolt );
+}
+
+static qboolean wired_radius_damage( vec3_t origin, gentity_t *attacker, float damage, float radius,
+    gentity_t *ignore, int mod, qboolean underWater, gentity_t *source ) {
 	float		points, dist;
 	gentity_t	*ent;
 	int			entityList[MAX_GENTITIES];
@@ -1595,7 +1613,7 @@ qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, floa
 	vec3_t		dir;
 	int			i, e;
 	qboolean	hitClient = qfalse;
-	qboolean q1Blast = wired_q1_blast( ignore, mod );
+	qboolean q1Blast = wired_q1_blast( source, mod );
 
 // eser - lightning discharge
     // if we're not underwater, forget it!
@@ -1665,7 +1683,7 @@ qboolean G_RadiusDamage ( vec3_t origin, gentity_t *attacker, float damage, floa
 				dir[2] += 40;
 			}
 
-			G_Damage (ent, q1Blast ? ignore : NULL, attacker, dir, origin, (int)points, DAMAGE_RADIUS, mod);
+			G_Damage (ent, q1Blast ? source : NULL, attacker, dir, origin, (int)points, DAMAGE_RADIUS, mod);
 		}
 	}
 

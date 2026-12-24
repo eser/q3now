@@ -143,6 +143,7 @@ qboolean CG_Q1_MaybeEmitMissileTrail( centity_t *cent ) {
 	case PROJ_LASER:
 		CG_Q1_LaserTrail( cent );
 		return qtrue;
+	case PROJ_CHTHON:
 	case PROJ_LAVABALL:
 		CG_Q1_LavaballTrail( cent );
 		return qtrue;

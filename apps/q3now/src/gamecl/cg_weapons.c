@@ -2412,6 +2412,25 @@ void CG_MissileHitWall( int pType, int clientNum, vec3_t origin, vec3_t dir, imp
 			sfx = 0;
 		radius = 4;
 		break;
+	case PROJ_LAVA_SPLASH: {
+		int seed = sourceEntityNum + 1;
+		for ( int i = -8; i < 8; ++i ) {
+			for ( int j = -8; j < 8; ++j ) {
+				vec3_t offset, point, velocity;
+				VectorSet( offset, i * 16 + Q_random(&seed) * 16, j * 16 + Q_random(&seed) * 16, 0 );
+				VectorAdd( origin, offset, point );
+				point[2] += Q_random(&seed) * 64;
+				offset[2] = 256;
+				VectorNormalize( offset );
+				VectorScale( offset, 160 + Q_random(&seed) * 64, velocity );
+				float green = 0.22f + 0.55f * Q_random(&seed);
+				localEntity_t *drop = CG_SmokePuff( point, velocity, 4, 1, green, 0.05f, 1,
+					1200, cg.time, 0, LEF_PUFF_DONT_SCALE, cgs.media.smokePuffShader );
+				drop->pos.trType = TR_SMALL_GRAVITY;
+			}
+		}
+		return;
+	}
 	case PROJ_TAR: {
 		// Approximate the two dark red and plum TE_TAREXPLOSION ramps
 		// with local particles. The server emits the delayed voice.
@@ -2432,12 +2451,13 @@ void CG_MissileHitWall( int pType, int clientNum, vec3_t origin, vec3_t dir, imp
 		}
 		return;
 	}
+	case PROJ_CHTHON:
 	case PROJ_VORE:
 	case PROJ_LAVABALL:
 		mod = cgs.media.dishFlashModel;
 		shader = cgs.media.grenadeExplosionShader;
-		sfx = pType == PROJ_VORE ? 0 : cgs.media.sfx_rockexp;
-		mark = cgs.media.burnMarkShader;
+		sfx = pType == PROJ_LAVABALL ? cgs.media.sfx_rockexp : 0;
+		mark = pType == PROJ_CHTHON ? 0 : cgs.media.burnMarkShader;
 		radius = 48;
 		light = 200;
 		isSprite = qtrue;

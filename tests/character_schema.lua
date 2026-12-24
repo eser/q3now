@@ -87,6 +87,18 @@ for _, mutate in ipairs({
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
 end
+local boss = fields.boss
+assert(boss["chains.rise.count"] == "17" and boss["attacks.1.forward"] == "300")
+assert(boss["chains.attack.9.event"] == "right" and boss["chains.attack.20.event"] == "left")
+assert(boss["chains.shockb.7.pose"] == "1" and boss["chains.death.10.event"] == "finish")
+for _, mutate in ipairs({
+    function(spec) spec.attacks[1].forward = 0 end,
+    function(spec) spec.chains.attack.events[20] = "right" end,
+}) do
+    local bad = wired.load("characters/boss/main")
+    mutate(bad)
+    assert(not pcall(schema.resolve, base, arch, bad, "boss", wired.print))
+end
 local blob = fields.tarbaby
 assert(blob["stats.health"] == "80" and blob.death_damage == "120")
 assert(blob["chains.jump.5.event"] == "launch" and blob["chains.jump.11.pose"] == "7")
