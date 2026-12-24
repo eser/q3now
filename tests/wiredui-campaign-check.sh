@@ -14,12 +14,13 @@ run_menu_case() {
     cat >"$root/base/check.cfg"
     python3 "$here/run-with-timeout.py" --timeout 120 --cwd "$root" --stdout "$root/$1.log" -- \
         "$engine" +set fs_homepath "$root" +set fs_installpath "${Q3DIR:-$WIRED_INSTALL}" \
-        +set com_automated 1 +set com_noHardReboot 1 +set s_initsound 0 +set net_port 0 \
+        +set com_automated 1 +set com_noHardReboot 1 +set cl_startApp q3now +set s_initsound 0 +set s_volume 0 +set s_musicVolume 0 +set net_port 0 \
         +set cl_renderer "${BACKEND:-metal}" +set r_fullscreen 0 +set r_mode -1 \
         +set r_customwidth 1280 +set r_customheight 720 +exec check.cfg
 }
 run_menu_case new <<'CFG'
 set attract_enabled 0
+set g_q1ServerFlags 15
 set g_gameflags 0
 set sv_cheats 0
 set g_minPlayers 4
@@ -37,6 +38,7 @@ g_maprotation
 wui_menu_nav enter
 wait 300
 echo IN_GAME
+g_q1ServerFlags
 g_gameflags
 sv_cheats
 g_minPlayers
@@ -58,7 +60,7 @@ g_minPlayers
 g_maprotation
 quit
 CFG
-test -s "$root/base/save/campaign_e1m1.svg"
+test -s "$root/base/save/campaign.map"
 run_menu_case cards <<'CFG'
 set attract_enabled 0
 set log_severity DEBUG
@@ -161,12 +163,12 @@ def check(section, **expected):
             raise SystemExit(f"Expected {key}={value} in {section[:500]}")
 for section in before, after:
     check(section, g_gameflags=0, sv_cheats=0, g_minPlayers=4, g_maprotation="arena7 arena1")
-check(game, g_gameflags=1, sv_cheats=1, g_minPlayers=0, sv_maxclients=1)
-time = re.search(r"Campaign saved: save/campaign_e1m1.svg at (\d+)", game).group(1)
+check(game, g_q1ServerFlags=0, g_gameflags=1, sv_cheats=1, g_minPlayers=0, sv_maxclients=1)
+entry, time = re.search(r"Campaign saved: save/campaign_(start|e1m1)\.svg at (\d+)", game).groups()
 base = root / "base"
 chapter, info, title = (base / "save/campaign.map").read_text().splitlines()
 seconds, stamp, tick = info.split()
-assert chapter == "e1m1" and title.strip() and int(seconds) >= 0
+assert chapter == entry and title.strip() and int(seconds) >= 0
 png = (base / f"screenshots/thumb_campaign_{stamp}_{tick}.png").read_bytes()
 assert png.startswith(b"\x89PNG\r\n\x1a\n") and png[16:24] == bytes.fromhex("000001e0 0000010e")
 for side in (128, 512):
@@ -178,10 +180,10 @@ for side in (128, 512):
 cards = (root / "cards.log").read_text()
 for target in ("playersettings", "startserver"):
     assert f"WiredUI: push menu '{target}'" in cards, target
-assert f"Campaign resumed: save/campaign_e1m1.svg at {time}" in cards
+assert f"Campaign resumed: save/campaign_{entry}.svg at {time}" in cards
 print("PASS profile, daily arena, campaign thumbnail and click-to-continue")
-if f"Campaign resumed: save/campaign_e1m1.svg at {time}" not in load or not re.search(
-        rf"FIRST GAMEPLAY FRAME mapname=maps/e1m1.bsp serverTime={time}\b", load):
+if f"Campaign resumed: save/campaign_{entry}.svg at {time}" not in load or not re.search(
+        rf"FIRST GAMEPLAY FRAME mapname=maps/{entry}.bsp serverTime={time}\b", load):
     raise SystemExit("Saved simulation time was not restored before the first snapshot")
 host = (root / "host.log").read_text()
 opened, closed = host.split("PLAN_OPEN")[1].split("PLAN_CLOSED")

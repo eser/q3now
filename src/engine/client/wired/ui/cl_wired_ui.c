@@ -4491,12 +4491,21 @@ void WiredUI_Shutdown( void ) {
 	Com_Log( SEV_INFO, LOG_CH(ch_ui), "WiredUI: shutdown\n" );
 }
 
-#define WIRED_CAMPAIGN_START_MAP "e1m1"
+// The shareware package includes START but lacks the other three episodes.
+static const char *wired_campaign_start_map( void ) {
+	static const char *required[] = { "start", "e2m1", "e3m1", "e4m1", "end" };
+	fsResolvedResource_t resolved;
+	for ( int i = 0; i < ARRAY_LEN( required ); ++i ) {
+		if ( !FS_ResolveResource( va( "maps/%s.bsp", required[i] ), &resolved ) ) return "e1m1";
+	}
+	return "start";
+}
+
 static char wired_campaign_saved_map[MAX_QPATH - 24];
 static qboolean wired_campaign_preview_load;
 
 static void wired_campaign_preview( qboolean load ) {
-	const char *map = load ? wired_campaign_saved_map : WIRED_CAMPAIGN_START_MAP;
+	const char *map = load ? wired_campaign_saved_map : wired_campaign_start_map();
 	const map_meta_t *meta = Maps_FindByName( map );
 	const char *title = meta && meta->longname[0] ? meta->longname : NULL;
 	char code[MAX_QPATH];
@@ -4504,6 +4513,7 @@ static void wired_campaign_preview( qboolean load ) {
 
 	// The original BSP supplies a worldspawn title but has no arena metadata.
 	if ( !Q_stricmp( map, "e1m1" ) ) title = "The Slipgate Complex";
+	if ( !Q_stricmp( map, "start" ) ) title = "Introduction";
 	Q_strncpyz( code, map, sizeof( code ) );
 	Q_strupr( code );
 	wired_campaign_preview_load = load;
@@ -5837,7 +5847,7 @@ static void wired_campaign_card( const wiredCampaignIndex_t *slot ) {
 	wuiStoreEntry_t *image = WiredStore_Set( "campaign.capture" );
 	const map_meta_t *meta = Maps_FindByName( slot->map );
 	const char *title = slot->title[0] ? slot->title : meta && meta->longname[0] ? meta->longname : slot->map;
-	if ( !slot->title[0] && !Q_stricmp( slot->map, WIRED_CAMPAIGN_START_MAP ) ) title = "The Slipgate Complex";
+	if ( !slot->title[0] && !Q_stricmp( slot->map, "e1m1" ) ) title = "The Slipgate Complex";
 	Q_strncpyz( wired_last_capture, slot->capture, sizeof( wired_last_capture ) );
 	if ( image ) {
 		image->icon = 0;
@@ -5901,7 +5911,8 @@ static void wired_campaign_menu( wiredMenuDef_t *menu, wiredItemDef_t *item, int
 		return;
 	}
 	if ( numArgs && Q_stricmp( args[0], "new" ) && Q_stricmp( args[0], "load" ) ) return;
-	char map[ MAX_QPATH - 24 ] = WIRED_CAMPAIGN_START_MAP;
+	char map[ MAX_QPATH - 24 ];
+	Q_strncpyz( map, wired_campaign_start_map(), sizeof( map ) );
 	qboolean resume = numArgs && !Q_stricmp( args[0], "load" );
 	if ( !numArgs || resume ) {
 		wiredCampaignIndex_t slot;
@@ -5933,6 +5944,7 @@ static void wired_campaign_menu( wiredMenuDef_t *menu, wiredItemDef_t *item, int
 	wired_server_override( "g_scorelimit", "0" );
 	wired_server_override( "g_timelimit", "0" );
 	wired_server_override( "g_maprotation", "" );
+	if ( !resume ) Cvar_SetIntegerValue( "g_q1ServerFlags", 0 );
 	wired_server_override( "g_resumeCampaign", resume ? map : "" );
 	WiredUI_CloseAllMenus();
 	Cbuf_ExecuteText( EXEC_INSERT, va( "map %s\n", map ) );
