@@ -5,7 +5,7 @@ from pathlib import Path
 import json, os, re, struct, subprocess, tempfile
 
 root = Path(__file__).resolve().parent
-build = root.parents[2] / 'build'
+build = root.parents[3] / 'build'
 os.environ['PATH'] = os.pathsep.join([str(build/'tools/naga'), str(build), os.environ['PATH']])
 header = """// SPDX-License-Identifier: GPL-3.0-or-later
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors

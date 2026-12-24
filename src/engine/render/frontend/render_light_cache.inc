@@ -4,6 +4,12 @@
 // Page producers for static worlds with a valid UV2 atlas. Never edit the map cache (also owned by collision and server).
 #include "render_diffuse_mean.h"
 #define WIRED_LIGHT_MAX_RAYS 14
+#define WIRED_LIGHT_GATHER_LIMIT 16
+
+typedef struct {
+	float offsets[WIRED_LIGHT_GATHER_LIMIT];
+	int count;
+} wiredLightGather_t;
 #define WIRED_LIGHT_MAX_BOUNCES 4
 #define WIRED_LIGHT_PATHS 2
 #define WIRED_LIGHT_EDGE 128
@@ -54,7 +60,7 @@ typedef struct {
 } wiredBounceLink_t;
 
 typedef struct wiredLightCache_s {
-	int bounces, secondaryStart;
+	int bounces, secondaryStart, gatherLimit, gatherPeak;
 	int patchCount[WIRED_LIGHT_MAX_BOUNCES];
 	wiredBounceLink_t *links;
 	wiredBounceHistory_t *history;
@@ -116,6 +122,7 @@ void wired_light_cache_configure( renderSubmissionState_t *state,
 {
 	if ( !get || state->lightCacheMix ) return;
 	state->lightCacheMix = get( "r_lightCache", "0", CVAR_TEMP );
+	state->lightCacheGather = get( "r_lightCacheGather", "16", CVAR_TEMP );
 	state->lightCacheBounces = get( "r_lightCacheBounces", "2", CVAR_TEMP );
 	state->lightCacheTemporal = get( "r_lightCacheTemporal", "1", CVAR_TEMP );
 	state->lightCacheBudget = get( "r_lightCacheBudget", "2", CVAR_TEMP );
@@ -201,24 +208,39 @@ static void wired_page_ambient( const wiredLightCache_t *cache, const float pos[
 		for ( int j = 0; j < 3; ++j ) rgb[j] = .003f + sum[j]/total;
 }
 
-static void wired_light_sample( wiredLightCache_t *cache, int pixel, const float pos[3], float n[3], const wiredPageWord_t *patches )
+static void wired_light_sample( wiredLightCache_t *cache, int pixel, const float pos[3], float n[3], const wiredLightGather_t *patches )
 {
 	float len = sqrtf( DotProduct(n,n) ), rgb[3] = { .012f, .012f, .012f };
 	if ( !(len > 1e-6f) ) return;
 	for ( int j = 0; j < 3; ++j ) n[j] /= len;
 	wired_page_ambient( cache, pos, n, rgb );
-	for ( int k = 0; k < 4; ++k ) {
-		int i = (int)patches->v[k];
-		if ( !i ) continue;
-		const float *p = cache->words[i].v;
-		float d[3];
-		VectorSubtract( p, pos, d );
-		float r2 = DotProduct(d,d), a = DotProduct(d,n), b = -DotProduct(d,cache->words[i+1].v);
-		if ( r2 >= 65536 || a <= 0 || b <= 0 || r2 < 1e-6f ) continue;
-		if ( wired_page_blocked( cache, pos, n, d, sqrtf(r2) ) ) continue;
-		float weight = a*b/r2*(1-r2/65536.f)/(r2+p[3]);
-		for ( int j = 0; j < 3; ++j ) rgb[j] += weight*cache->words[i+2].v[j];
+	// Sum the unoccluded potential first. Only visible contributions can
+	// satisfy the per-channel error bound. Keep in sync with ral_light_page.comp.
+	float remaining[3] = {0}, gathered[3] = {0};
+	for ( int pass = 0; pass < 2; ++pass ) {
+		for ( int k = 0; k < patches->count; ++k ) {
+			int i = (int)patches->offsets[k];
+			const float *p = cache->words[i].v;
+			float d[3];
+			VectorSubtract( p, pos, d );
+			float r2 = DotProduct(d,d), a = DotProduct(d,n), b = -DotProduct(d,cache->words[i+1].v);
+			if ( r2 >= 65536 || a <= 0 || b <= 0 || r2 < 1e-6f ) continue;
+			float weight = a*b/r2*(1-r2/65536.f)/(r2+p[3]);
+			float contribution[3];
+			VectorScale( cache->words[i+2].v, weight, contribution );
+			if ( !pass ) {
+				VectorAdd( remaining, contribution, remaining );
+				continue;
+			}
+			VectorSubtract( remaining, contribution, remaining );
+			if ( !wired_page_blocked( cache, pos, n, d, sqrtf(r2) ) ) {
+				VectorAdd( gathered, contribution, gathered );
+			}
+			if ( remaining[0] <= .05f*gathered[0] && remaining[1] <= .05f*gathered[1] &&
+				remaining[2] <= .05f*gathered[2] ) break;
+		}
 	}
+	VectorAdd( rgb, gathered, rgb );
 	for ( int i = 0; i < cache->count; ++i ) {
 		const wiredStaticLight_t *l = &cache->lights[i];
 		float d[3];
@@ -240,7 +262,7 @@ static void wired_light_sample( wiredLightCache_t *cache, int pixel, const float
 
 // Use the same lowered patch triangles and world indices as the rasterizer.
 static void wired_light_triangle( wiredLightCache_t *cache, const renderWorldVertex_t *a,
-	const renderWorldVertex_t *b, const renderWorldVertex_t *c, const wiredPageWord_t *patches )
+	const renderWorldVertex_t *b, const renderWorldVertex_t *c, const wiredLightGather_t *patches )
 {
 	float u[2], v[2], w[2];
 	int lo[2], hi[2];
@@ -286,7 +308,7 @@ static qboolean wired_light_produce( renderSubmissionState_t *state,
 	for ( uint32_t i = 0; i < world->batchCount; ++i ) {
 		const renderWorldBatch_t *b = &world->batches[i];
 		if ( b->lightmapIndex != page || b->sky || b->noDraw ) continue;
-		wiredPageWord_t patches = wired_page_candidates( cache, b, world );
+		wiredLightGather_t patches = wired_page_candidates( cache, b, world );
 		for ( uint32_t j = 0; j + 2 < b->indexCount; j += 3 ) {
 			const uint32_t *tri = world->indices + b->firstIndex + j;
 			wired_light_triangle( cache, world->vertices + tri[0],
@@ -325,6 +347,8 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	cache->map = map;
 	wired_page_prepare_grid( cache );
 	cache->bounceStart = cache->receiverStart;
+	int limit = state->lightCacheGather ? state->lightCacheGather->integer : WIRED_LIGHT_GATHER_LIMIT;
+	cache->gatherLimit = limit < 1 ? 1 : limit > WIRED_LIGHT_GATHER_LIMIT ? WIRED_LIGHT_GATHER_LIMIT : limit;
 	int depth = state->lightCacheBounces ? state->lightCacheBounces->integer : 1;
 	cache->bounces = depth < 1 ? 1 : depth > WIRED_LIGHT_MAX_BOUNCES ? WIRED_LIGHT_MAX_BOUNCES : depth;
 	int seeds = WIRED_LIGHT_MAX_RAYS*WIRED_LIGHT_LIMIT;
@@ -398,9 +422,9 @@ static void wired_light_poll( renderSubmissionState_t *state, wiredLightCache_t 
 				SEV_WARN : SEV_INFO, "light-cache: GPU page ready (%d static lights) rays=%u refined=%u uvHits=%u\n",
 				cache->count, cache->rays, cache->refined, cache->uvHits );
 		if ( !cache->reported && state->pageLog )
-			state->pageLog( SEV_INFO, "light-cache: bounces=%d patches=%d,%d,%d,%d\n",
+			state->pageLog( SEV_INFO, "light-cache: bounces=%d patches=%d,%d,%d,%d gatherLimit=%d peakCandidates=%d\n",
 				cache->bounces, cache->patchCount[0], cache->patchCount[1],
-				cache->patchCount[2], cache->patchCount[3] );
+				cache->patchCount[2], cache->patchCount[3], cache->gatherLimit, cache->gatherPeak );
 		cache->reported = qtrue;
 		if ( !cache->inFlight && state->retainPageLayers && state->pageLog &&
 			state->pointShadows.profile && state->pointShadows.profile->integer )

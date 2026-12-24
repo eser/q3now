@@ -150,7 +150,7 @@ static void wired_page_prepare_grid( wiredLightCache_t *cache )
 	}
 }
 
-static wiredPageWord_t wired_page_candidates( const wiredLightCache_t *, const renderWorldBatch_t *, const renderWorldSnapshot_t * );
+static wiredLightGather_t wired_page_candidates( wiredLightCache_t *, const renderWorldBatch_t *, const renderWorldSnapshot_t * );
 
 static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_t *world, int page )
 {
@@ -161,8 +161,16 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 		for ( unsigned i = 0; i < world->batchCount; ++i ) {
 			const renderWorldBatch_t *b = world->batches+i;
 			if ( b->lightmapIndex != page || b->sky || b->noDraw ) continue;
-			wiredPageWord_t patches = {{0}};
-			if ( pass && cache->target ) patches = wired_page_candidates( cache, b, world );
+			// One packed offset list per surface, shared by all its triangles.
+			// Both passes reserve the same space, including on baked restores.
+			wiredPageWord_t gather = {{0}};
+			if ( pass && cache->target ) {
+				wiredLightGather_t patches = wired_page_candidates( cache, b, world );
+				memcpy( cache->words+offset, patches.offsets, sizeof(patches.offsets) );
+				gather.v[0] = offset;
+				gather.v[1] = patches.count;
+			}
+			offset += WIRED_LIGHT_GATHER_LIMIT/4;
 			for ( unsigned j = 0; j+2 < b->indexCount; j+=3 ) {
 				const renderWorldVertex_t *v[3];
 				int lo[2] = {15,15}, hi[2] = {0,0};
@@ -177,7 +185,7 @@ static int wired_page_pack( wiredLightCache_t *cache, const renderWorldSnapshot_
 					}
 				}
 				if ( pass ) {
-					cache->words[offset+6] = patches;
+					cache->words[offset+6] = gather;
 					for ( int k = 0; k < 3; ++k ) {
 						float *p = cache->words[offset+k].v, *n = cache->words[offset+k+3].v;
 						memcpy( p, v[k]->position, 3*sizeof(float) );
@@ -431,12 +439,12 @@ static void wired_page_bounces( wiredLightCache_t *cache )
 	wired_light_paths( cache, cursor );
 }
 
-// Keep the four strongest nearby patches per surface. The second segment
-// gets a per-texel visibility test, including across lightmap islands.
-static wiredPageWord_t wired_page_candidates( const wiredLightCache_t *cache, const renderWorldBatch_t *batch, const renderWorldSnapshot_t *world )
+// Stable descending order keeps the strongest estimates first. The exact
+// geometry term and occlusion are evaluated separately at each texel.
+static wiredLightGather_t wired_page_candidates( wiredLightCache_t *cache, const renderWorldBatch_t *batch, const renderWorldSnapshot_t *world )
 {
-	wiredPageWord_t result = {{0}};
-	float scores[4] = {0};
+	wiredLightGather_t result = {0};
+	float scores[WIRED_LIGHT_GATHER_LIMIT] = {0};
 	if ( !batch->indexCount ) return result;
 	const renderWorldVertex_t *vertex = world->vertices+world->indices[batch->firstIndex];
 	for ( int i = cache->bounceStart; i < cache->receiverStart; i += 3 ) {
@@ -456,12 +464,17 @@ static wiredPageWord_t wired_page_candidates( const wiredLightCache_t *cache, co
 		}
 		float score = (flux[0]+flux[1]+flux[2])*receiver*
 			fmaxf(0.f,facing+.25f*batch->boundsRadius)/((r2+p[3])*sqrtf(r2+1));
-		int low = 0;
-		for ( int k = 1; k < 4; ++k ) if ( scores[k] < scores[low] ) low = k;
-		if ( score > scores[low] ) {
-			scores[low] = score;
-			result.v[low] = i;
+		if ( !(score > scores[cache->gatherLimit-1]) ) continue;
+		if ( result.count < cache->gatherLimit ) ++result.count;
+		int k = result.count-1;
+		while ( k && scores[k-1] < score ) {
+			scores[k] = scores[k-1];
+			result.offsets[k] = result.offsets[k-1];
+			--k;
 		}
+		scores[k] = score;
+		result.offsets[k] = i;
 	}
+	if ( result.count > cache->gatherPeak ) cache->gatherPeak = result.count;
 	return result;
 }

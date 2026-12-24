@@ -692,6 +692,45 @@ static int TestLightPageCache( void )
 	for ( int j = 3; j < 6; ++j ) vertices[j].xyz[0] -= 2000;
 	temporal.integer = 0;
 
+	// Four strong red patches and a weak fifth patch around a corner.
+	// The residual is below 5% of red. Keep it when it is the only green
+	// light, but stop after the fourth visibility query for a red tail.
+	cvar_t gather = {0};
+	state.lightCacheGather = &gather;
+	for ( int j = 6; j < 9; ++j ) vertices[j].st[0] = .5f;
+	char sources[1024] = {0};
+	for ( int i = 0; i < 5; ++i ) {
+		char entry[160];
+		snprintf( entry, sizeof(entry),
+			"{\"classname\" \"light\" \"origin\" \"0 0 16\" \"_color\" \"%s\" \"light\" \"%d\"}",
+			i == 4 ? "0 1 0" : "1 0 0", i == 4 ? 35 : 200 );
+		strcat( sources, entry );
+	}
+	byte four[3] = {0};
+	for ( int pass = 0; pass < 4; ++pass ) {
+		gather.integer = pass ? 16 : 4;
+		CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+		CHECK( wired_light_snapshot( &state.worlds[0], sources, (int)strlen(sources) ) );
+		if ( pass >= 2 ) {
+			const char *redTail[] = {"rgb","4","1","0","0"};
+			CHECK( wired_light_edit( &state, 0, 5, redTail ) );
+			if ( pass == 3 ) CHECK( wired_light_cache_set_power( &state, 0, 4, 150 ) );
+		}
+		CHECK( RenderSubmission_BeginFrame( &state, 74+pass ) );
+		wired_light_cache_update( &state, &view );
+		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+		if ( !pass ) {
+			memcpy( four, mat.rgba8, 3 );
+			CHECK( four[0] > four[1] && four[1] == four[2] );
+		} else if ( pass == 1 ) {
+			CHECK( mat.rgba8[0] == four[0] && mat.rgba8[1] > four[1] );
+		} else if ( pass == 2 ) CHECK( !memcmp( mat.rgba8, four, 3 ) );
+		else CHECK( mat.rgba8[0] > four[0] );
+		RenderSubmission_CancelFrame( &state );
+		CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	}
+	state.lightCacheGather = NULL;
+
 	// All cardinal rays miss the side wall. The downward ray hits the
 	// blocker, triggering a diagonal sample at (-8,8,8).
 	for ( int j = 0; j < 3; ++j ) {
@@ -701,7 +740,7 @@ static int TestLightPageCache( void )
 	}
 	CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
 	CHECK( wired_light_edit( &state, 0, 5, white ) );
-	CHECK( RenderSubmission_BeginFrame( &state, 74 ) );
+	CHECK( RenderSubmission_BeginFrame( &state, 78 ) );
 	wired_light_cache_update( &state, &view );
 	CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
 	CHECK( mat.rgba8[0] > mat.rgba8[1] && mat.rgba8[1] == mat.rgba8[2] );
@@ -733,7 +772,7 @@ static int TestLightPageCache( void )
 		}
 		CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
 		CHECK( wired_light_edit( &state, 0, 5, white ) );
-		CHECK( RenderSubmission_BeginFrame( &state, 75+pass ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 79+pass ) );
 		wired_light_cache_update( &state, &view );
 		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
 		if ( !pass ) {
@@ -786,7 +825,7 @@ static int TestLightPageCache( void )
 		CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
 		CHECK( wired_light_edit( &state, 0, 5, white ) );
 		for ( int frame = 0; frame < (pass == 3 ? 20 : 1); ++frame ) {
-			CHECK( RenderSubmission_BeginFrame( &state, 80+pass*24+frame ) );
+			CHECK( RenderSubmission_BeginFrame( &state, 84+pass*24+frame ) );
 			wired_light_cache_update( &state, &view );
 			CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
 			CHECK( mat.rgba8[1] == mat.rgba8[2] );
@@ -795,7 +834,7 @@ static int TestLightPageCache( void )
 			RenderSubmission_CancelFrame( &state );
 		}
 		CHECK( wired_light_cache_set_power( &state, 0, 0, 0 ) );
-		CHECK( RenderSubmission_BeginFrame( &state, 100+pass*24 ) );
+		CHECK( RenderSubmission_BeginFrame( &state, 104+pass*24 ) );
 		wired_light_cache_update( &state, &view );
 		CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
 		CHECK( mat.rgba8[0] == mat.rgba8[1] );

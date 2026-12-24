@@ -320,8 +320,25 @@ The transfer uses both surface cosines, distance falloff and the next
 surface's linear albedo. Each generation receives only its parent's
 contribution. Temporal updates reuse the traced paths and replace the
 propagated flux. Light edits rebuild paths and expand the affected radius
-by the maximum travel distance. The four strongest candidate patches per
-receiver still share the same four slots across all generations.
+by the maximum travel distance. All generations share the same gathering budget.
+
+Set `r_lightCacheGather` before loading the map to limit each surface to
+1–16 candidate patches (default 16). The first GPU page log shows the cap
+and the largest candidate list packed so far. This is an upper bound on
+visibility queries, not a count of rays traced at every texel.
+
+The frontend ranks candidates by estimated contribution. Each texel sums
+the potential unoccluded light from the selected patches, then checks
+visibility in rank order. It stops when the remaining potential is at most
+5% of the visible indirect light in **each** RGB channel. This bound applies
+only to the selected list. Bright direct light, ambient probes and occluded
+patches cannot conceal a weak colour channel. The CPU and compute paths use
+the same rule. Compare limits 4 and 16 with the same camera and bounce count
+after the last temporal pass and pending page updates have finished.
+
+After editing `src/engine/render/ral/core/ral_light_page.comp`, rebuild the
+four backend shader sources with
+`python3 src/engine/render/ral/generate_light_page.py`.
 
 The render_submission_contract fixture places a shelf between the light
 and a receiver. The tilted red reflector is also hidden from the receiver.
