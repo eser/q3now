@@ -75,12 +75,12 @@ def prepare(root):
     exe.parent.mkdir()
     (root / "system").symlink_to(build / "system")
     for name in ("pax01.sw3z", "pax05.sw3z"):
-        (base / name).symlink_to((content / name).resolve(strict=True))
+        package = content / name
+        if name == "pax05.sw3z":
+            package = Path(os.getenv("WIRED_Q1_RETAIL", package))
+        (base / name).symlink_to(package.resolve(strict=True))
     for p in (build / "base").glob("pax21*.sw3z"):
         shutil.copy2(p, base)
-    (base / "maps").mkdir()
-    for name, data in maps():
-        (base / "maps" / (name+".bsp")).write_bytes(data)
     fast_server(root, exe)
     tools["module"](root, base, "gamesv", "g_main.c", [
         ("void G_RunFrame( int levelTime ) {", '#include "q1_episodes.inc"\nvoid G_RunFrame( int levelTime ) {'),
@@ -100,8 +100,11 @@ def run(root, exe, name, mode, out):
              "+set com_automated 1 +set com_noHardReboot 1 +set g_autoBots 0 +set g_minPlayers 0 "
              "+set s_initsound 0 +set s_volume 0 +set s_musicVolume 0 +set g_skill 3 "
              "+set sv_fps 50 +set fixedtime 20 +set bot_enable 1 +set sv_maxclients 4 "
-             "+set g_gameflags 1 +set sv_seed 41 +set sv_cheats 1 "
+             "+set g_gameflags 1 +set g_q1ServerFlags 0 +set sv_seed 41 +set sv_cheats 1 "
              f"+set episodeMap {name} +set episodeMode {mode} +map {name}").split()
+    if mode.startswith("hub"):
+        args[args.index("g_q1ServerFlags")+1] = mode[3:]
+        args[args.index("sv_maxclients")+1] = "1"
     if mode == "chain":
         args[1:1] = ["+set", "episodeRoute", ",".join(chain), "+set", "episodeHop", "0"]
     path = out / f"{name}-{mode}.log"
@@ -125,7 +128,7 @@ def verify(path, name, mode, inventory):
         if not ok:
             raise ValueError(f"{path}: {message}")
 
-    check("ShutdownGame:" in log and not re.search(r"EP missed|\[ERROR|FATAL", log), "server or probe failure")
+    check("==== ShutdownGame ====" in log and not re.search(r"EP missed|\[ERROR|FATAL", log), "server or probe failure")
     exits = re.findall(r"exit reached: bot=(\d+) -> map=(\w+)", log)
     loads = re.findall(r"EP loaded (\w+) (\d+)", log)
     issues = []
@@ -159,6 +162,17 @@ def verify(path, name, mode, inventory):
         print(f"{name} battle={battles} botKills={kills}/{killed} secrets={found}/{secrets} {pos} {dest}")
         return issues
 
+    hubs = re.findall(r"EP hub (\d+) (\d+) (\d+) \(([^)]+)\)", log)
+
+    def hub(flags):
+        origin = "544 1536 41" if flags else "544 288 41"
+        return str(flags), str(flags), str(int(flags != 15)), origin
+
+    if mode.startswith("hub"):
+        check(hubs == [hub(int(mode[3:]))] * 2, f"hub state {hubs}")
+        check("EP registered 3" in log, "retail doors did not open")
+        print(mode, hubs[0])
+        return []
     if mode == "chain":
         visits = re.findall(r"EP chain (\d+) (\w+)", log)
         check(visits == [(str(i), n) for i, n in enumerate(chain)], "wrong itinerary")
@@ -169,14 +183,35 @@ def verify(path, name, mode, inventory):
     check(exits == [("0", n) for n in route[1:]], "unexpected transition")
     rows = re.findall(r"EP contacts ([0-9 ]+)", log)
     check(len(rows) == len(route)-1, "missing contact data")
+    flags = 0
+    expected_hubs = []
+    pickups = []
     for src, row in zip(route, rows):
+        if src == "start":
+            expected_hubs.append(hub(flags))
         monsters, secrets = count(inventory, src)
         values = list(map(int, row.split()))
         check(values[:5] == [monsters, monsters, secrets, secrets, secrets], f"{src} counts {values}")
         for kind, actual in zip(("item_sigil", "func_bossgate"), values[5:], strict=True):
             expected = sum(e["classname"] == kind for e in inventory[src])
+            if kind == "func_bossgate" and flags == 15:
+                expected = 0
             if actual != expected:
                 issues.append(f"{src} {kind} {actual}/{expected}")
+        for entity in inventory[src]:
+            if entity["classname"] == "item_sigil":
+                bit = int(entity["spawnflags"]) & 15
+                flags |= bit
+                pickups.append((bit, flags))
+    if route[-1] == "start":
+        expected_hubs.append(hub(flags))
+    check(hubs == expected_hubs, f"hub state {hubs}, expected {expected_hubs}")
+    runes = re.findall(r"EP rune (\d+) (\d+) (\d+) (\d+)", log)
+    check([(int(b), int(v)) for b, v, _, _ in runes] == pickups, f"runes {runes}")
+    check(all(int(model) and used == "0" for _, _, model, used in runes), "missing model or repeated pickup")
+    for src, models in {"e2m6": ["*75"], "e3m6": ["*60", "*61"]}.items():
+        if src in route[:-1]:
+            check(all(f"EP open {model}\n" in log for model in models), f"{src} rune doors")
     blocked = re.findall(r"EP obstructed (\S+)", log)
     print(name, mode, len(exits), "transitions", "obstructed", blocked, *issues)
     return issues
@@ -189,7 +224,7 @@ def destinations(entities):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*")
-    parser.add_argument("--mode", choices=("play", "encounter", "contacts", "chain"), default="play")
+    parser.add_argument("--mode", choices=("play", "encounter", "contacts", "chain", "hub"), default="play")
     parser.add_argument("--verify-only", action="store_true")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--out", type=Path, default=build/"campaign41")
@@ -205,10 +240,10 @@ if __name__ == "__main__":
             expected.add((chain[i-1], chain[i+1]))
     if edges != expected:
         parser.error(f"unexpected BSP exit graph {edges ^ expected}")
-    if args.mode == "chain":
+    if args.mode in ("chain", "hub"):
         if args.names:
-            parser.error("chain uses the complete route")
-        cases = [("start", "chain")]
+            parser.error("mode does not accept map names")
+        cases = [("start", "chain")] if args.mode == "chain" else [("start", f"hub{i}") for i in range(16)]
     else:
         allowed = episodes + (["start"] if args.mode == "contacts" else [])
         if set(args.names) - set(allowed):

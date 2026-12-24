@@ -59,8 +59,82 @@ static void wired_episode_fire(gentity_t *secret, gentity_t *player) {
 	}
 }
 
+extern gentity_t *SelectInitialSpawnPoint(vec3_t origin, vec3_t angles, qboolean isbot);
+
+// Reload a campaign snapshot after replacing the profile flags. The saved
+// walls and the flags used for the next map must agree.
+static void wired_episode_restore(void) {
+	gentity_t *player = g_entities;
+	player->inuse = qtrue;
+	player->client = level.clients;
+	player->client->pers.localClient = qtrue;
+	player->client->pers.connected = CON_CONNECTED;
+	player->client->sess.sessionTeam = TEAM_FREE;
+	player->health = player->client->ps.stats[STAT_HEALTH] = 100;
+	g_cheats.integer = 1;
+	int saved = level.time;
+	int flags = g_q1ServerFlags.integer;
+	G_Save_Command("savecampaign");
+	trap_Cvar_Set("g_q1ServerFlags", va("%d", flags ^ WIRED_Q1_SIGILS));
+	trap_Cvar_Update(&g_q1ServerFlags);
+	trap_Cvar_Set("g_resumeCampaign", "start");
+	if (wired_resume_campaign(0) != saved || g_q1ServerFlags.integer != flags)
+		Com_Log(SEV_WARN, LOG_CH(ch_game), "EP missed campaign restore\n");
+}
+
+// START has separate registered-only doors in front of the episode gates.
+static void wired_episode_registered(void) {
+	gentity_t *player = g_entities;
+	VectorSet(player->r.mins, -15, -15, -24);
+	VectorSet(player->r.maxs, 15, 15, 32);
+	int activated = 0;
+	for (int i = MAX_CLIENTS; i < level.num_entities; ++i) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || !G_ClassnameIs(e, "trigger_onlyregistered") || !e->target) continue;
+		gentity_t *door = G_Find(NULL, FOFS(targetname), e->target);
+		if (!door || !wired_episode_place(player, e)) continue;
+		G_TouchTriggers(player);
+		if (!e->inuse && door->moverState == MOVER_1TO2) ++activated;
+	}
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "EP registered %d\n", activated);
+}
+
+static void wired_episode_hub(void) {
+	int closed = 0, boss = 0;
+	for (int i = MAX_CLIENTS; i < level.num_entities; ++i) {
+		gentity_t *e = &g_entities[i];
+		if (!e->inuse || !e->r.linked || !e->r.bmodel || !(e->r.contents & CONTENTS_SOLID)) continue;
+		if (!G_ClassnameIs(e, "func_episodegate") && !G_ClassnameIs(e, "func_bossgate")) continue;
+		vec3_t center;
+		VectorAdd(e->r.absmin, e->r.absmax, center);
+		VectorScale(center, 0.5f, center);
+		if (!trap_EntityContact(center, center, e)) continue;
+		if (G_ClassnameIs(e, "func_episodegate")) closed |= e->spawnflags & WIRED_Q1_SIGILS;
+		else ++boss;
+	}
+	vec3_t origin, angles;
+	SelectInitialSpawnPoint(origin, angles, qfalse);
+	Com_Log(SEV_INFO, LOG_CH(ch_game), "EP hub %d %d %d %s\n",
+	        g_q1ServerFlags.integer, closed, boss, vtos(origin));
+}
+
+static void wired_episode_exit(const char *destination) {
+	gentity_t *exit = NULL;
+	while ((exit = G_Find(exit, FOFS(classname), "q1_trigger_changelevel"))) {
+		if (!exit->target || strcmp(exit->target, destination)) continue;
+		if (exit->touch && exit->r.linked && wired_episode_place(g_entities, exit)) {
+			G_TouchTriggers(g_entities);
+			if (!exit->touch) return;
+		}
+	}
+	Com_Log(SEV_WARN, LOG_CH(ch_game), "EP missed exit %s\n", destination);
+	trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
+}
+
+static char wired_episode_pending[MAX_QPATH];
+
 static void wired_episode_contacts(const char *destination) {
-	gentity_t *player = g_entities, *exit = NULL;
+	gentity_t *player = g_entities, *rune = NULL;
 	player->client = level.clients;
 	player->client->sess.sessionTeam = TEAM_FREE;
 	player->health = player->client->ps.stats[STAT_HEALTH] = 100;
@@ -78,8 +152,7 @@ static void wired_episode_contacts(const char *destination) {
 		}
 		if (G_ClassnameIs(e, "item_sigil") && e->touch && e->r.linked) ++runes;
 		if (G_ClassnameIs(e, "func_bossgate") && e->r.linked) ++gates;
-		if (G_ClassnameIs(e, "trigger_changelevel") && e->target &&
-		    !strcmp(e->target, destination)) exit = e;
+		if (G_ClassnameIs(e, "item_sigil")) rune = e;
 	}
 	for (int i = MAX_CLIENTS; i < level.num_entities; ++i) {
 		gentity_t *e = &g_entities[i];
@@ -97,12 +170,24 @@ static void wired_episode_contacts(const char *destination) {
 	Com_Log(SEV_INFO, LOG_CH(ch_game), "EP contacts %d %d %d %d %d %d %d\n",
 	        bound, level.numMonstersSpawned, secrets, level.q1_found_secrets,
 	        level.q1_total_secrets, runes, gates);
-	if (exit && exit->touch && exit->r.linked && wired_episode_place(player, exit)) {
+	if (rune && rune->touch) {
+		int bit = rune->spawnflags & WIRED_Q1_SIGILS;
+		int model = rune->s.modelindex;
+		VectorCopy(rune->r.currentOrigin, player->client->ps.origin);
+		VectorCopy(rune->r.currentOrigin, player->r.currentOrigin);
+		player->client->sess.sessionTeam = TEAM_SPECTATOR;
 		G_TouchTriggers(player);
-		if (!exit->touch) return;
+		if (!rune->inuse || !rune->touch)
+			Com_Log(SEV_WARN, LOG_CH(ch_game), "EP missed spectator rejection\n");
+		player->client->sess.sessionTeam = TEAM_FREE;
+		G_TouchTriggers(player);
+		G_TouchTriggers(player);
+		Com_Log(SEV_INFO, LOG_CH(ch_game), "EP rune %d %d %d %d\n",
+		        bit, g_q1ServerFlags.integer, model, rune->inuse);
+		Q_strncpyz(wired_episode_pending, destination, sizeof(wired_episode_pending));
+		return;
 	}
-	Com_Log(SEV_WARN, LOG_CH(ch_game), "EP missed exit %s\n", destination);
-	trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
+	wired_episode_exit(destination);
 }
 
 // Separate combat from path planning. Find a clear, grounded spot in
@@ -141,12 +226,36 @@ static void wired_episode_frame(void) {
 	trap_Cvar_VariableStringBuffer("episodeMap", source, sizeof(source));
 	trap_Cvar_VariableStringBuffer("episodeMode", mode, sizeof(mode));
 	if (level.time - level.startTime < 200) return;
+	if (wired_episode_pending[0]) {
+		if (level.time - level.startTime < 10200) return;
+		for (int i = MAX_CLIENTS; i < level.num_entities; ++i) {
+			gentity_t *e = &g_entities[i];
+			if (e->inuse && G_ClassnameIs(e, "func_door") &&
+			    e->moverState == MOVER_POS2)
+				Com_Log(SEV_INFO, LOG_CH(ch_game), "EP open %s\n", e->model);
+		}
+		wired_episode_exit(wired_episode_pending);
+		wired_episode_pending[0] = 0;
+		return;
+	}
+	if (!strncmp(mode, "hub", 3)) {
+		if (!phase) {
+			wired_episode_hub();
+			wired_episode_restore();
+			wired_episode_hub();
+			wired_episode_registered();
+			trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
+			phase = 4;
+		}
+		return;
+	}
 	if (!strcmp(mode, "chain")) {
 		static char previous[MAX_QPATH];
 		char route[512];
 		trap_Cvar_VariableStringBuffer("episodeRoute", route, sizeof(route));
 		if (!strcmp(previous, map)) return;
 		Q_strncpyz(previous, map, sizeof(previous));
+		if (!strcmp(map, "start")) wired_episode_hub();
 		int hop = trap_Cvar_VariableIntegerValue("episodeHop");
 		Com_Log(SEV_INFO, LOG_CH(ch_game), "EP chain %d %s\n", hop, map);
 		char *current = route;
@@ -170,6 +279,7 @@ static void wired_episode_frame(void) {
 	}
 	if (phase == 4) return;
 	if (strcmp(map, source)) {
+		if (!strcmp(map, "start")) wired_episode_hub();
 		Com_Log(SEV_INFO, LOG_CH(ch_game), "EP loaded %s %d\n", map, level.numMonstersSpawned);
 		trap_SendConsoleCommand(EXEC_APPEND, "quit\n");
 		phase = 4;
@@ -179,6 +289,7 @@ static void wired_episode_frame(void) {
 	qboolean encounter = !strcmp(mode, "encounter");
 	if (!encounter && strcmp(mode, "play")) {
 		phase = 3;
+		if (!strcmp(map, "start")) wired_episode_hub();
 		wired_episode_contacts(mode);
 		return;
 	}

@@ -1,6 +1,61 @@
 # Q1 episode validation (TASK-41)
 
-## 2026-12-24 · Normal difficulty
+## Rune progression (TASK-43, 2026-12-24)
+
+The campaign uses the four low bits of `g_q1ServerFlags`. A live player
+touching an `item_sigil` sets the bits from its spawnflags before the
+pickup fires its targets. Revisiting a rune map still fires the local
+targets even if the bit was already set. The archived server cvar carries
+progress between maps. Campaign snapshots (CPG2) carry the four bits as
+well, so loading a slot restores its own progress. CPG1 predates rune
+tracking and defaults to zero. The separate .psw format is unchanged.
+
+With all episodes installed, New Game clears the bits and opens START.
+Shareware starts on E1M1. On START a collected rune adds a solid wall over
+that episode entrance. Any rune selects `info_player_start2`. The boss
+gate is solid until all four bits are present. The three registered-only
+doors use the mounted retail maps. See the base QuakeC sources at
+`634eefa` in `items.qc` (sigil_touch), `misc.qc` (func_episodegate,
+func_bossgate) and `client.qc` (SelectSpawnPoint).
+
+| Pickup | Model | Cumulative bits in test order | Effect |
+| --- | --- | ---: | --- |
+| E1M7 | end1.mdl | 1 | Wake Chthon via t4 |
+| E2M6 | end2.mdl | 3 | Open `*75` via t87 |
+| E3M6 | end3.mdl | 7 | Open `*60` and `*61` via t168 |
+| E4M7 | end4.mdl | 15 | Open the final route on return to START |
+
+The packaged headless tests passed 39 independent links and the 35-hop
+route with real rune touches. The E3M6 exit now admits the player hull
+after the doors move. All 16 bit combinations passed the solid brush,
+spawn point, campaign save/restore and registered-door probes. Arena6
+recorded ten combat kills in the four-bot regression. On Release Metal
+with packaged WASM, placing the player on E2M6's rune changed the flags
+from 0 to 2. Loading START kept 2 and placed the player at the second
+entrance (view position 544 1536 54). A second Release Metal run loaded
+E1M7, E2M6, E3M6 and E4M7 in order and used `setviewpos` at each rune.
+The WASM server reported 1, 3, 7, 15 and then 15 on START. The menu
+regression also restored a campaign on its first frame after a cold launch.
+These controlled tests leave
+TASK-41's independent playthrough criterion open.
+
+### Local data and Release rendering
+
+Rebuild the launcher and use
+`q3now-launcher assets import-q1 /path/to/id1/PAK1.PAK` with your own
+installation. The private `base/pax05.sw3z` contains the E2–E4 and END
+maps, three rune models and the existing retail character assets (73
+entries). PAK0 supplies START, E1, end1.mdl and the pickup sound. Keep
+the archives and derived content out of distributions and Git.
+
+The importer does not generate renderer catalogs. For Release Metal,
+load each new map with a Debug Metal renderer on the same packages and
+run `projectCookMaterials`. Keep the resulting `base/materials/cooked`
+products alongside the existing ones in that profile. A catalog generated
+from a loose BSP or a different archive may not match. A rejected catalog
+can lead to a renderer failure on the following map load.
+
+## Earlier TASK-41 baseline · Normal difficulty
 
 The campaign remains incomplete. Visor reached E1M2 from E1M1 after about
 35 seconds. The other 29 independent starts reached the 120-second simulation
@@ -38,7 +93,7 @@ E2M3 → E2M7 → E2M4, E3M4 → E3M7 → E3M5 and E4M5 → E4M8 → E4M6.
 The probe placed a test client at each exit and used the game's changelevel
 handler. It did not carry a live player through the route or fight the final boss.
 
-## Progression blockers
+## Baseline blockers before TASK-43
 
 - Only E1M7 retains its pickup. `SP_q1_item_sigil` in
   `entities/g_q1_chthon.inc` discards bits 2, 4 and 8. E2M6 loses the
@@ -102,8 +157,9 @@ Use Python 3.10+ and a current macOS arm64 Ninja build in `build/` with
 the headless server, native gamesv module, system and q3now packages.
 Set `WIRED_CONTENT_ROOT` to the local launcher profile containing
 `base/pax01.sw3z` and `base/pax05.sw3z`. Set `WIRED_Q1_ID1` to the
-directory containing your own `PAK0.PAK` and `PAK1.PAK`. The harness uses
-temporary map copies and private server homes. It disables sound, runs
+directory containing your own `PAK0.PAK` and `PAK1.PAK`. The harness reads the PAKs for expected counts and plays from the
+mounted packages in private server homes. Use the updated import above.
+`WIRED_Q1_RETAIL` can point at an alternate local pax05.sw3z. It disables sound, runs
 50 Hz simulation steps and skips wall-clock waits after navigation is ready.
 The recorded run used the local working tree including pending bot navigation
 changes. Navigation timing and the sampled positions can vary.
@@ -113,12 +169,12 @@ python3 tests/q1-episodes.py --mode play --jobs 3
 python3 tests/q1-episodes.py --mode encounter e1m7 e3m5 e4m1 e4m2 e4m6
 python3 tests/q1-episodes.py --mode contacts
 python3 tests/q1-episodes.py --mode chain
+python3 tests/q1-episodes.py --mode hub
 ```
 
 Run each command independently. Append `--verify-only` to check the logs
 in `build/campaign41/` again against the local BSP inventory. A verified
 run returns 0 for complete checks, 1 for outstanding objectives or missing
-progression entities, and 2 for log validation errors. The recorded run
-returned incomplete results for all 30 play cases, eight contact cases
-(three missing pickups and five hub exits with the missing gate), and
-the chain. The five encounter probes passed.
+progression entities, and 2 for log validation errors. Contacts, chain and hub should now
+return 0. The earlier independent play baseline returned 1 and the
+five controlled encounter probes passed.
