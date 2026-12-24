@@ -39,6 +39,14 @@ def check_content(archive, *directories, descriptor=None):
                 key = 'fonts/' + name + suffix
                 expected[key] = fonts / (name + suffix)
     if 'apps/q3now/content' in directories:
+        with tempfile.TemporaryDirectory() as temp:
+            subprocess.run([sys.executable, 'apps/q3now/tools/indicators.py', temp], check=True)
+            indicators = source_files(Path(temp))
+            assert len(indicators) == 12 and not expected.keys() & indicators.keys()
+            for key, source in indicators.items():
+                staged = q3now.parents[1] / 'pak-staging/shared' / source.relative_to(temp)
+                assert source.read_bytes() == staged.read_bytes(), key
+                expected[key] = staged
         # Generated files must match the isolated cook exactly, including bytes.
         cooked = q3now.parents[1] / 'pak-staging/shared/materials/cooked'
         products = source_files(cooked)

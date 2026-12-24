@@ -74,7 +74,7 @@ endif
 $(Q3NOW_COOK_STAMP): check-q3now-material-inputs
 	python3 $(Q3NOW_COOK_SCRIPT) fingerprint "$@" "$(Q3NOW_FREE_PACK)" "$(Q3NOW_MATERIAL_COOK)"
 
-$(PAK_OUT): $(Q3NOW_COOK_SCRIPT) $(Q3NOW_COOK_STAMP)
+$(PAK_OUT): apps/q3now/tools/indicators.py $(Q3NOW_COOK_SCRIPT) $(Q3NOW_COOK_STAMP)
 
 # Each deployable archive is a file target keyed on exactly the content it owns.
 # Shared-data edits do not churn VM archives; a client VM edit cannot churn the
@@ -88,6 +88,7 @@ $(PAK_OUT): Makefile apps/q3now/Makefile apps/q3now/app.json $(WIRED_RESOURCES) 
 	mkdir -p $(PAK_SHARED_STAGING)/fonts
 	cp $(FONT_FILES) $(PAK_SHARED_STAGING)/fonts/
 	cp apps/q3now/app.json $(PAK_SHARED_STAGING)/app.json
+	python3 apps/q3now/tools/indicators.py "$(PAK_SHARED_STAGING)"
 	@echo "==> Creating $(PAK_OUT)..."
 	python3 $(Q3NOW_COOK_SCRIPT) package "$(SW3Z_BIN)" "$(Q3NOW_FREE_PACK)" "$(Q3NOW_MATERIAL_COOK)" "$(PAK_SHARED_STAGING)" "$@"
 	@echo "==> $(PAK_OUT) ready"
