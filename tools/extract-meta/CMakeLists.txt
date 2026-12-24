@@ -180,46 +180,84 @@ ADD_EXECUTABLE(extract-meta EXCLUDE_FROM_ALL
 	ent_emit.c
 )
 
-TARGET_LINK_LIBRARIES(extract-meta PRIVATE qcommon_tool)
+# The offline material compiler uses the portable C image decoder and RAL
+# compiler. Only the linker-reachable code is retained from the static library.
+set(vfs_tools extract-meta)
+if(TARGET ral_opengl AND USE_LUA)
+	set(cook_sources ${RENDERER_MATERIAL_PROJECT_COOK_SRCS})
+	list(TRANSFORM cook_sources PREPEND "${CMAKE_SOURCE_DIR}/")
+	set(render_dir "${CMAKE_SOURCE_DIR}/src/engine/render")
+	add_executable(cook-materials EXCLUDE_FROM_ALL cook_materials.c tool_init.c stubs.c
+		${cook_sources}
+		${render_dir}/frontend/render_material_script.c
+		${render_dir}/ral/backends/opengl/ral_opengl_image_decode.c
+		${render_dir}/frontend/tr_image_png.c ${render_dir}/frontend/tr_image_jpg.c
+		${render_dir}/frontend/tr_image_tga.c ${render_dir}/frontend/tr_image_bmp.c
+		${CMAKE_SOURCE_DIR}/src/engine/client/cl_jpeg.c)
+	target_include_directories(cook-materials PRIVATE
+		${render_dir}/ral/core ${render_dir}/cook/material)
+	target_link_libraries(cook-materials PRIVATE ral_opengl)
+	if(USE_SYSTEM_JPEG)
+		target_compile_definitions(cook-materials PRIVATE USE_SYSTEM_JPEG)
+		target_link_libraries(cook-materials PRIVATE ${JPEG_LIBRARIES})
+	elseif(TARGET jpeg-static)
+		target_include_directories(cook-materials PRIVATE
+			${CMAKE_SOURCE_DIR}/src/libs/libjpeg-turbo/src
+			${CMAKE_SOURCE_DIR}/src/libs/libjpeg-turbo
+			${CMAKE_BINARY_DIR}/src/libs/libjpeg-turbo)
+		target_link_libraries(cook-materials PRIVATE jpeg-static)
+	else()
+		target_include_directories(cook-materials PRIVATE ${CMAKE_SOURCE_DIR}/src/libs/jpeg)
+		target_compile_definitions(cook-materials PRIVATE FEAT_LEGACY_LIBJPEG)
+		list(TRANSFORM JPEG_SRCS PREPEND "${CMAKE_SOURCE_DIR}/")
+		target_sources(cook-materials PRIVATE ${JPEG_SRCS})
+	endif()
+	list(APPEND vfs_tools cook-materials)
+endif()
 
-IF(USE_LUA)
-	target_sources(extract-meta PRIVATE
-		${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/scripting/wired_file_aliases.c)
-	target_compile_definitions(extract-meta PRIVATE WIRED_TOOL_LUA_ALIASES=1)
-	target_include_directories(extract-meta PRIVATE ${LUAJIT_BUILD_DIR}/src)
-	target_link_libraries(extract-meta PRIVATE luajit)
-ENDIF()
+foreach(tool IN LISTS vfs_tools)
+	TARGET_LINK_LIBRARIES(${tool} PRIVATE qcommon_tool)
 
-IF(UNIX)
-	find_package(Threads REQUIRED)
-	target_sources(extract-meta PRIVATE ${CMAKE_SOURCE_DIR}/src/engine/unix/unix_shared.c)
-	target_link_libraries(extract-meta PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
-ENDIF()
+	IF(USE_LUA)
+		target_sources(${tool} PRIVATE
+			${CMAKE_SOURCE_DIR}/src/engine/qcommon/wired/core/scripting/wired_file_aliases.c)
+		target_compile_definitions(${tool} PRIVATE WIRED_TOOL_LUA_ALIASES=1)
+		target_include_directories(${tool} PRIVATE ${LUAJIT_BUILD_DIR}/src)
+		target_link_libraries(${tool} PRIVATE luajit)
+	ENDIF()
 
-# The CLI uses the allocators in common.c, never the engine frame loop.
-# Discard those unreferenced functions and their client/server dependencies.
-IF(APPLE)
-	target_link_options(extract-meta PRIVATE "LINKER:-dead_strip")
-ELSEIF(MSVC)
-	target_compile_options(qcommon_tool PRIVATE /Gy)
-	target_link_options(extract-meta PRIVATE /OPT:REF)
-ELSE()
-	target_compile_options(qcommon_tool PRIVATE -ffunction-sections -fdata-sections)
-	target_link_options(extract-meta PRIVATE "LINKER:--gc-sections")
-ENDIF()
+	IF(UNIX)
+		find_package(Threads REQUIRED)
+		target_sources(${tool} PRIVATE ${CMAKE_SOURCE_DIR}/src/engine/unix/unix_shared.c)
+		target_link_libraries(${tool} PRIVATE Threads::Threads ${CMAKE_DL_LIBS} m)
+	ENDIF()
 
-TARGET_INCLUDE_DIRECTORIES(extract-meta PRIVATE
-	${CMAKE_SOURCE_DIR}/src/engine/qcommon
-	${CMAKE_SOURCE_DIR}/src/engine/qcommon/util
-	${CMAKE_SOURCE_DIR}/src/engine/client          # snd_codec.h (S_CodecResolves)
-	${CMAKE_SOURCE_DIR}/src/engine/render/frontend  # r_image_probe.h (R_ImageResolves)
-)
+	# The CLI uses the allocators in common.c, never the engine frame loop.
+	# Discard those unreferenced functions and their client/server dependencies.
+	IF(APPLE)
+		target_link_options(${tool} PRIVATE "LINKER:-dead_strip")
+	ELSEIF(MSVC)
+		target_compile_options(qcommon_tool PRIVATE /Gy)
+		target_link_options(${tool} PRIVATE /OPT:REF)
+	ELSE()
+		target_compile_options(qcommon_tool PRIVATE -ffunction-sections -fdata-sections)
+		target_link_options(${tool} PRIVATE "LINKER:--gc-sections")
+	ENDIF()
 
-# Platform OS link surface (the tool ships its own minimal Sys_*
-# stubs — see stubs.c — but the underlying win32 APIs they wrap
-# need their import libs).
-IF(WIN32)
-	TARGET_LINK_LIBRARIES(extract-meta PRIVATE
-		kernel32 user32 advapi32 shell32 ole32 bcrypt
-		winmm comctl32 ws2_32 pathcch)
-ENDIF()
+	TARGET_INCLUDE_DIRECTORIES(${tool} PRIVATE
+		${CMAKE_SOURCE_DIR}/src/engine/qcommon
+		${CMAKE_SOURCE_DIR}/src/engine/qcommon/util
+		${CMAKE_SOURCE_DIR}/src/engine/client          # snd_codec.h (S_CodecResolves)
+		${CMAKE_SOURCE_DIR}/src/engine/render/frontend  # r_image_probe.h (R_ImageResolves)
+	)
+
+	# Platform OS link surface (the tool ships its own minimal Sys_*
+	# stubs — see stubs.c — but the underlying win32 APIs they wrap
+	# need their import libs).
+	IF(WIN32)
+		TARGET_LINK_LIBRARIES(${tool} PRIVATE
+			kernel32 user32 advapi32 shell32 ole32 bcrypt
+			winmm comctl32 ws2_32 pathcch)
+	ENDIF()
+
+endforeach()
