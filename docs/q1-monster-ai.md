@@ -409,3 +409,39 @@ shots. `python3 tests/monster-poses.py` checks the ten pose transitions
 and both spike times on Metal and Vulkan. At `g_skill 3` the local demo
 has five Wizards in E1M3, ten in E1M4, four in E1M5, three in E1M6 and
 seven in E1M8.
+
+## Demon / Fiend (TASK-41.7)
+
+The map name `monster_demon1` resolves to the `demon` character. The base
+game reference is `quakec/monsters/fiend.qc` at `quake-rerelease-qc`
+revision `634eefa`. The manifest defines the 300 HP hull, thirteen idle
+poses, eight walk steps, six run steps, both attacks and their sounds.
+
+- Melee takes precedence. On ticks 5 and 11 of the fifteen-pose
+  `attacka` chain, the Fiend lunges another 12 units and checks reach
+  (100 units) and line of damage again. Each hit rolls 10 + 5 × random.
+  A hit sends an `EV_Q1_MEAT_SPRAY` event with opposite lateral velocities
+  for the two claws. The client handles the one-second bounce and respects
+  the blood setting. Keep gamecl and gamesv together for the added event.
+- The Dog and Fiend share the hull sweep, target ownership and saved
+  leap cursor. The Fiend checks vertical overlap with the middle half of
+  the target and at least 100 horizontal units of separation. Beyond 200
+  units it has a 10% chance to commit. On leap4 it launches at 600 units/s
+  forward and 250 upward. Contact above 400 units/s deals 40 + 10 × random
+  once per launch. The damage flag survives a campaign reload.
+- A supported landing schedules leap11 and leap12, skipping any remaining
+  airborne poses. A ledge without support restarts the windup. After three
+  seconds on leap10 the Fiend retries if still airborne. Pain cannot
+  interrupt flight. On the ground the one-second pain cooldown starts
+  even when the damage / 200 flinch roll fails.
+- Death releases the hull on the sixth of nine frames. A midair death
+  retains velocity. Below −80 HP the head and three gib1 pieces replace
+  the death sequence. Reimport local PAK0 for `progs/h_demon.mdl`.
+  The claw effect shares `progs/zom_gib.mdl` with the Zombie.
+
+After `make package-q3now`, run `python3 tests/q1-campaign-doors.py` for
+the E1M1 combat and save probes and `python3 tests/monster-poses.py` for
+Metal and Vulkan. The short test lane produces a hit at 440 ms between
+two pose ticks, then landing poses at 820 and 920 ms. Physics resolves the impact
+independently of the pose clock. The PAK0 census at `g_skill 3`
+is one Fiend in E1M2, two in E1M3, five in E1M5 and one in E1M6.
