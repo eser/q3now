@@ -1041,6 +1041,13 @@ void Attack_Gauntlet_Lunge( gentity_t *ent );
 qboolean CheckGauntletAttack( gentity_t *ent );
 void Attack_Machinegun_Primary( gentity_t *ent );
 void Attack_Machinegun_Burst( gentity_t *ent );
+// One damage decision per reviving victim per blast (up to 64 Q1 pellets).
+typedef struct {
+	int count;
+	struct { gentity_t *target; int damage; } hit[64];
+} wired_pellet_hits_t;
+qboolean wired_collect_pellet( wired_pellet_hits_t *hits, gentity_t *target, int damage );
+void wired_apply_pellets( const wired_pellet_hits_t *hits, gentity_t *attacker, int mod );
 void G_ResolveShotgunDeferredDeaths( gentity_t *attacker );
 void Attack_Shotgun_Primary( gentity_t *ent );
 void Attack_Shotgun_DoubleBlast( gentity_t *ent );
@@ -1583,6 +1590,7 @@ qboolean Behavior_BindCharacter( gentity_t *ent, const char *name );
 void Q1_SettleMonsters( void );
 void wired_shot_begin( gentity_t *shooter );
 void wired_shot_end( void );
+qboolean Behavior_Q1Revives( gentity_t *ent );
 int Behavior_Q1ExplosionDamage( gentity_t *ent, int damage );
 void Behavior_Q1Pain( gentity_t *ent, int damage );
 void Behavior_Q1DamageAlert( gentity_t *ent, gentity_t *attacker, const vec3_t dir );

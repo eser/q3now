@@ -209,6 +209,27 @@ void G_MissileImpact( gentity_t *ent, trace_t *trace, vec3_t impactDir ) {
     // PM: copy velocity for special radius damage
     BG_EvaluateTrajectoryDelta(&ent->s.pos, level.time, vec2);
 
+	// ZombieGrenadeTouch spends its damage on first contact. A missed
+	// chunk drops straight down and disappears on the next touch.
+	if ( ent->s.pType == PROJ_NONE && G_ClassnameIs( ent, "zombie_grenade" ) ) {
+		if ( !ent->damage ) {
+			G_FreeEntity( ent );
+		} else if ( other->takedamage ) {
+			if ( ent->noise_index ) G_Sound( ent, CHAN_WEAPON, ent->noise_index );
+			G_Damage( other, ent, ent->parent, NULL, trace->endpos, ent->damage, 0, ent->methodOfDeath );
+			G_FreeEntity( ent );
+		} else {
+			if ( ent->soundPos1 ) G_Sound( ent, CHAN_WEAPON, ent->soundPos1 );
+			ent->damage = 0;
+			VectorCopy( trace->endpos, ent->s.pos.trBase );
+			VectorClear( ent->s.pos.trDelta );
+			ent->s.pos.trTime = level.time;
+			ent->s.apos.trType = TR_STATIONARY;
+			VectorClear( ent->s.apos.trDelta );
+		}
+		return;
+	}
+
 	// Quake GrenadeTouch detonates on actors and bounces off brushwork.
 	// Use the fuse path for contact too, including the actor in the blast.
 	qboolean ogreGrenade = ent->s.pType == PROJ_GRENADE && G_ClassnameIs( ent, "ogre_grenade" );

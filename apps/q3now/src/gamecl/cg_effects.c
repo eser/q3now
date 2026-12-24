@@ -1020,7 +1020,7 @@ void CG_Bleed( vec3_t origin, int entityNum ) {
 CG_LaunchGib
 ==================
 */
-void CG_LaunchGib( const vec3_t origin, const vec3_t angles,
+static localEntity_t *CG_LaunchGib( const vec3_t origin, const vec3_t angles,
 				   const vec3_t velocity, qhandle_t hModel, int *seed ) {
 	localEntity_t	*le;
 	refEntity_t		*re;
@@ -1072,6 +1072,31 @@ void CG_LaunchGib( const vec3_t origin, const vec3_t angles,
 
 	le->leBounceSoundType = LEBS_BLOOD;
 	le->leMarkType = LEMT_BLOOD;
+	return le;
+}
+
+// player.qc VelocityForDamage and ThrowGib. The server sends overkill
+// in eventParm. Keep fragments local and honour the existing gore settings.
+void CG_Q1Gibs( const centity_t *cent ) {
+	if ( !cg_blood.integer ) return;
+	const entityState_t *s = &cent->currentState;
+	int seed = (s->number << 8) ^ s->eventParm;
+	float scale = s->eventParm < 50 ? 0.7f : s->eventParm < 200 ? 2 : 10;
+	qhandle_t head = s->modelindex > 0 && s->modelindex < MAX_MODELS ? cgs.gameModels[s->modelindex] : 0;
+	qhandle_t fallback[] = { cgs.media.gibSkull, cgs.media.gibAbdomen, cgs.media.gibIntestine, cgs.media.gibArm };
+	for ( int i = 0; i < ARRAY_LEN(fallback); ++i ) {
+		if ( i && !cg_gibs.integer ) break;
+		qhandle_t model = i ? cgs.media.q1Gib[i-1] : head;
+		vec3_t velocity;
+		velocity[0] = 100 * Q_crandom( &seed );
+		velocity[1] = 100 * Q_crandom( &seed );
+		velocity[2] = 200 + 100 * Q_random( &seed );
+		VectorScale( velocity, scale, velocity );
+		localEntity_t *le = CG_LaunchGib( cent->lerpOrigin, cent->lerpAngles, velocity,
+		                                  model ? model : fallback[i], &seed );
+		le->endTime = cg.time + 10000 + (int)(10000 * Q_random( &seed ));
+		for ( int j = 0; j < 3; ++j ) le->angles.trDelta[j] = 600 * Q_random( &seed );
+	}
 }
 
 /*

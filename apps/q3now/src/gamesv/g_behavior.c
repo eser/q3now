@@ -1503,6 +1503,30 @@ static void wired_run_behavior( gentity_t *ent )
 	}
 
 	wired_settle( bs );
+	if ( ent->health > 0 && Behavior_Q1Revives( ent ) ) {
+		const q1Walk_t *w = Q1_Walker( ent );
+		if ( (ent->flags & FL_Q1_FIXED) && w->fixedCount ) {
+			if ( !ent->s.time2 || level.time >= bs->nextThink ) {
+				int next = ent->s.time2 ? (ent->s.frame - w->fixedFirst + 1) % w->fixedCount : 0;
+				ent->s.time2 = (ent->s.time2 ? ent->s.frame : w->fixedFirst) + 1;
+				ent->s.frame = w->fixedFirst + next;
+				ent->s.legsAnim = MANIM_STAND;
+				ent->s.time = level.time;
+				bs->nextThink = level.time + Q1_AI_TICK_MS + (int)(100 * Q1_Roll());
+				if ( !next && Q1_Roll() < 0.1f ) Q1_Voice( ent, "fixed" );
+			}
+			G_RunThink( ent );
+			return;
+		}
+		// Recovery owns the body even if a hit triggered an urgent reaction.
+		if ( bs->painChain ) {
+			Q1_PlayStep( ent );
+			if ( Q1_PainFrame( ent, bs ) ) {
+				G_RunThink( ent );
+				return;
+			}
+		}
+	}
 	const qboolean mobile = !(ent->flags & FL_Q1_FIXED) && ent->navMovement == NAVMOVE_GROUND;
 	const qboolean mapWalker = mobile && (ent->flags & FL_Q1MONSTER);
 	if ( bs->reaction.mode || bs->reaction.latched ||

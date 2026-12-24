@@ -498,6 +498,18 @@ static void CG_Missile( centity_t *cent ) {
 	if ( s1->weapon >= WP_NUM_WEAPONS ) {
 		s1->weapon = 0;
 	}
+	// A thrown creature model uses the server's angular trajectory and
+	// has no weapon trail, light or looping flight sound.
+	if ( s1->weapon == WP_NONE && s1->pType == PROJ_NONE && s1->pos.trType == TR_GRAVITY ) {
+		memset( &ent, 0, sizeof(ent) );
+		if ( s1->modelindex > 0 && s1->modelindex < MAX_MODELS ) ent.hModel = cgs.gameModels[s1->modelindex];
+		if ( !ent.hModel ) ent.hModel = cgs.media.gibIntestine;
+		VectorCopy( cent->lerpOrigin, ent.origin );
+		VectorCopy( ent.origin, ent.oldorigin );
+		AnglesToAxis( cent->lerpAngles, ent.axis );
+		if ( ent.hModel ) trap_R_AddRefEntityToScene( &ent );
+		return;
+	}
 	// An Ogre can throw on a map with no grenade launcher pickup.
 	if ( s1->weapon == WP_GRENADE_LAUNCHER ) CG_RegisterWeapon( s1->weapon );
 	weapon = &cg_weapons[s1->weapon];

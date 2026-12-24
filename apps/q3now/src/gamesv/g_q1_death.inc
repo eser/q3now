@@ -83,9 +83,15 @@ static qboolean Q1_StartDeath( gentity_t *ent ) {
 	if ( !(ent->flags & FL_Q1MONSTER) || !ent->behaviorState ) return qfalse;
 	const char *name = Q1_Walker( ent )->character;
 	char value[32];
-	if ( !Q1_WalkField( name, "chains.death.first", value ) ) return qfalse;
-	if ( ent->health < Q1_Walker( ent )->gibBelow ) {
+	qboolean gibOnly = Behavior_Q1Revives( ent );
+	if ( !gibOnly && !Q1_WalkField( name, "chains.death.first", value ) ) return qfalse;
+	if ( gibOnly || ent->health < Q1_Walker( ent )->gibBelow ) {
+		if ( gibOnly ) Q1_Voice( ent, "death" );
 		GibEntity( ent, ENTITYNUM_WORLD );
+		if ( gibOnly ) {
+			ent->s.generic1 = WIRED_Q1_GIB;
+			ent->s.eventParm = MIN(255, MAX(0, -ent->health));
+		}
 		// ET_INVISIBLE no longer renders the body. Its gib event can carry the head.
 		ent->s.modelindex = Q1_Combat( ent )->gibHead;
 		trap_LinkEntity( ent );

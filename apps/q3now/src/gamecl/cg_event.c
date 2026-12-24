@@ -1320,6 +1320,11 @@ void CG_EntityEvent( centity_t *cent, vec3_t position ) {
 
 	case EV_GIB_PLAYER:
 		DEBUGNAME("EV_GIB_PLAYER");
+		if ( es->number >= MAX_CLIENTS && es->eType == ET_INVISIBLE && es->generic1 == WIRED_Q1_GIB ) {
+			// The monster already emitted its own death sound.
+			CG_Q1Gibs( cent );
+			break;
+		}
 		// don't play gib sound when using the kamikaze because it interferes
 		// with the kamikaze sound, downside is that the gib sound will also
 		// not be played when someone is gibbed while just carrying the kamikaze

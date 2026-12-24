@@ -34,7 +34,31 @@ extern void SnapVectorTowards( vec3_t v, vec3_t to );
 // client predicts same spreads
 #define	DEFAULT_SHOTGUN_DAMAGE	8
 
-qboolean ShotgunPellet( vec3_t start, vec3_t end, gentity_t *ent, int mod ) {
+// Quake applies MultiDamage once per shotgun blast. Keep ordinary Q3
+// knockback and per-pellet effects intact for every other target.
+qboolean wired_collect_pellet( wired_pellet_hits_t *hits, gentity_t *target, int damage ) {
+#if FEAT_MONSTER_AI
+	if ( Behavior_Q1Revives( target ) ) {
+		int i = 0;
+		while ( i < hits->count && hits->hit[i].target != target ) ++i;
+		if ( i == ARRAY_LEN(hits->hit) ) return qfalse;
+		if ( i == hits->count ) hits->hit[hits->count++].target = target;
+		hits->hit[i].damage += damage;
+		return qtrue;
+	}
+#endif
+	return qfalse;
+}
+
+void wired_apply_pellets( const wired_pellet_hits_t *hits, gentity_t *attacker, int mod ) {
+	for ( int i = 0; i < hits->count; ++i ) {
+		gentity_t *target = hits->hit[i].target;
+		if ( target->inuse && target->takedamage )
+			G_Damage( target, attacker, attacker, NULL, NULL, hits->hit[i].damage, 0, mod );
+	}
+}
+
+static qboolean ShotgunPellet( vec3_t start, vec3_t end, gentity_t *ent, int mod, wired_pellet_hits_t *hits ) {
 	trace_t		tr;
 	int			damage, i, passent;
 	gentity_t	*traceEnt;
@@ -101,6 +125,7 @@ qboolean ShotgunPellet( vec3_t start, vec3_t end, gentity_t *ent, int mod ) {
 					continue;
 				}
 
+				if ( wired_collect_pellet( hits, traceEnt, pDamage ) ) return qfalse;
 				if ( LogAccuracyHit( traceEnt, ent ) ) {
 					hitClient = qtrue;
 				}
@@ -148,6 +173,7 @@ void ShotgunPattern( vec3_t origin, vec3_t origin2, int seed, gentity_t *ent ) {
 	float		r, u;
 	vec3_t		end;
 	vec3_t		localForward, localRight, localUp;
+	wired_pellet_hits_t hits = {0};
 	qboolean	hitClient = qfalse;
 	// RS-3: `seed` is the packed eventParm — bits[7:0] = the rotation/PRNG seed,
 	// bits[23:8] = the int-quantized bloom magnitude. Mask to low-8 before using
@@ -177,7 +203,7 @@ void ShotgunPattern( vec3_t origin, vec3_t origin2, int seed, gentity_t *ent ) {
 			VectorMA( end, r, localRight, end );
 			VectorMA( end, u, localUp, end );
 
-			if ( ShotgunPellet( origin, end, ent, MOD_SHOTGUN ) && !hitClient ) {
+			if ( ShotgunPellet( origin, end, ent, MOD_SHOTGUN, &hits ) && !hitClient ) {
 				hitClient = qtrue;
 				if ( ent->client ) {
 					ent->client->accuracy_hits++;
@@ -194,7 +220,7 @@ void ShotgunPattern( vec3_t origin, vec3_t origin2, int seed, gentity_t *ent ) {
 		VectorMA( origin, 8192 * 16, localForward, end);
 		VectorMA (end, r, localRight, end);
 		VectorMA (end, u, localUp, end);
-		if( ShotgunPellet( origin, end, ent, MOD_SHOTGUN ) && !hitClient ) {
+		if( ShotgunPellet( origin, end, ent, MOD_SHOTGUN, &hits ) && !hitClient ) {
 			hitClient = qtrue;
 
 			if (ent->client) {
@@ -206,6 +232,7 @@ void ShotgunPattern( vec3_t origin, vec3_t origin2, int seed, gentity_t *ent ) {
 #endif
 
 	// every pellet of the blast has landed — apply the deferred death effects.
+	wired_apply_pellets( &hits, ent, MOD_SHOTGUN );
 	G_ResolveShotgunDeferredDeaths( ent );
 }
 
@@ -246,6 +273,7 @@ void ShotgunPatternSpread( vec3_t origin, vec3_t origin2, int seed, gentity_t *e
 	float		r, u;
 	vec3_t		end;
 	vec3_t		localForward, localRight, localUp;
+	wired_pellet_hits_t hits = {0};
 	qboolean	hitClient = qfalse;
 
 	VectorNormalize2( origin2, localForward );
@@ -268,7 +296,7 @@ void ShotgunPatternSpread( vec3_t origin, vec3_t origin2, int seed, gentity_t *e
 			VectorMA( end, r, localRight, end );
 			VectorMA( end, u, localUp, end );
 
-			if ( ShotgunPellet( origin, end, ent, mod ) && !hitClient ) {
+			if ( ShotgunPellet( origin, end, ent, mod, &hits ) && !hitClient ) {
 				hitClient = qtrue;
 				if ( ent->client ) {
 					ent->client->accuracy_hits++;
@@ -284,7 +312,7 @@ void ShotgunPatternSpread( vec3_t origin, vec3_t origin2, int seed, gentity_t *e
 		VectorMA( origin, 8192 * 16, localForward, end);
 		VectorMA (end, r, localRight, end);
 		VectorMA (end, u, localUp, end);
-		if( ShotgunPellet( origin, end, ent, mod ) && !hitClient ) {
+		if( ShotgunPellet( origin, end, ent, mod, &hits ) && !hitClient ) {
 			hitClient = qtrue;
 			if (ent->client) {
 				ent->client->accuracy_hits++;
@@ -295,6 +323,7 @@ void ShotgunPatternSpread( vec3_t origin, vec3_t origin2, int seed, gentity_t *e
 #endif
 
 	// every pellet of the blast has landed — apply the deferred death effects.
+	wired_apply_pellets( &hits, ent, mod );
 	G_ResolveShotgunDeferredDeaths( ent );
 }
 

@@ -38,6 +38,12 @@ assert(dog["chains.leap.2.event"] == "launch" and dog["chains.bite.4.event"] == 
 assert(dog["sounds.sight"] == "sound/dog/dsight.opus")
 assert(fields.ogre.combat_style == "mixed" and fields.wizard.allow_pathfind == "0")
 
+local zombie = fields.zombie
+assert(zombie["stats.health"] == "60" and zombie.knockdown_damage == "25" and zombie.stagger_damage == "9")
+assert(zombie["chains.attb.14.event"] == "flesh_repeat" and zombie["attacks.2.left"] == "24")
+assert(zombie["chains.paine.10.event"] == "down" and zombie["chains.paine.12.event"] == "rise")
+assert(zombie.prone_ms == "5000" and not zombie["chains.death.first"])
+assert(zombie["sounds.pain.2"] == "sound/zombie/z_pain1.opus")
 local sham = fields.shambler
 assert(sham["stats.health"] == "600" and sham.gib_below == "-60" and sham.explosion_percent == "50")
 assert(sham["chains.magic.6.event"] == "discharge" and sham["chains.magic.9.event"] == "bolt")
@@ -80,6 +86,20 @@ for _, mutate in ipairs({
     local bad = wired.load("characters/ogre/main")
     mutate(bad)
     assert(not pcall(resolveOgre, bad))
+end
+local function resolveZombie(spec)
+    return schema.resolve(base, arch, spec, "zombie", wired.print)
+end
+assert(resolveZombie(wired.load("characters/zombie/main")))
+for _, mutate in ipairs({
+    function(t) table.remove(t.attacks, 2) end,
+    function(t) t.attacks[1].projectile = "../zom_gib.mdl" end,
+    function(t) t.knockdown_damage = 60 end,
+    function(t) t.chains.paine.events[12] = nil end,
+}) do
+    local bad = wired.load("characters/zombie/main")
+    mutate(bad)
+    assert(not pcall(resolveZombie, bad))
 end
 local function resolveShambler(spec)
     return schema.resolve(base, arch, spec, "shambler", wired.print)

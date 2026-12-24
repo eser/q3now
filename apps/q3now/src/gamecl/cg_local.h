@@ -884,6 +884,7 @@ typedef struct {
 	qhandle_t gibFoot;
 	qhandle_t gibForearm;
 	qhandle_t gibIntestine;
+	qhandle_t q1Gib[3];
 	qhandle_t gibLeg;
 	qhandle_t gibSkull;
 	qhandle_t gibBrain;
@@ -1926,6 +1927,7 @@ void CG_ImpactSparks( vec3_t origin, vec3_t dir ); // 11A
 #endif
 void CG_LightningSparks( vec3_t origin, vec3_t dir );
 
+void CG_Q1Gibs( const centity_t *cent );
 void CG_GibPlayer( const vec3_t playerOrigin, const vec3_t playerAngles, const vec3_t playerVelocity,
 				   const lerpFrame_t *bodyAnimation, const vec3_t damageDir, int knockbackParm, qhandle_t headModel );
 void CG_Debris( const vec3_t origin, int count );

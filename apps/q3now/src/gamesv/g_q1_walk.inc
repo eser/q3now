@@ -8,6 +8,7 @@
 
 typedef struct {
 	int first, count, idleFrame, dragFrame, runFrame;
+	int fallFrame, downFrame, proneFrame, riseFrame;
 	float distance[Q1_CHAIN_MAX];
 } q1Gait_t;
 
@@ -15,7 +16,8 @@ static const char *const q1PainNames[] = { "pain", "painb", "painc", "paind", "p
 
 typedef struct {
 	int painWeight[ARRAY_LEN(q1PainNames)], cooldown[ARRAY_LEN(q1PainNames)];
-	int standIdleFrame;
+	int standIdleFrame, fixedFirst, fixedCount;
+	int staggerDamage, knockdownDamage, proneMs;
 	q1Gait_t walk, run, pain;
 	char character[MAX_QPATH];
 	int standFirst, standCount, cachedPain;
@@ -57,11 +59,20 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 	Com_sprintf( field, sizeof(field), "chains.%s.first", chain );
 	if ( !Q1_WalkField( name, field, value ) ) return;
 	gait->first = atoi( value );
+	gait->fallFrame = gait->downFrame = gait->proneFrame = gait->riseFrame = 0;
 	for ( int i = 0; i < count; ++i ) {
 		Com_sprintf( field, sizeof(field), "chains.%s.%d.distance", chain, i + 1 );
 		if ( !Q1_WalkField( name, field, value ) ) return;
 		gait->distance[i] = atof( value );
-		if ( !strncmp( chain, "pain", 4 ) && gait->distance[i] ) {
+		if ( !strncmp( chain, "pain", 4 ) ) {
+			Com_sprintf( field, sizeof(field), "chains.%s.%d.event", chain, i + 1 );
+			if ( Q1_WalkField( name, field, value ) ) {
+				if ( !strcmp( value, "fall" ) ) gait->fallFrame = i + 1;
+				if ( !strcmp( value, "down" ) ) gait->downFrame = i + 1;
+				if ( !strcmp( value, "prone" ) ) gait->proneFrame = i + 1;
+				if ( !strcmp( value, "rise" ) ) gait->riseFrame = i + 1;
+			}
+			if ( !gait->distance[i] ) continue;
 			Com_sprintf( field, sizeof(field), "chains.%s.%d.ai", chain, i + 1 );
 			if ( !Q1_WalkField( name, field, value ) ) return;
 			if ( !strcmp( value, "pain" ) ) gait->distance[i] *= -1;
@@ -73,6 +84,7 @@ static void Q1_LoadGait( q1Gait_t *gait, const char *name, const char *chain ) {
 		for ( int i = 1; i <= count; i++ ) {
 			Com_sprintf( field, sizeof(field), "chains.%s.%d.event", chain, i );
 			if ( !Q1_WalkField( name, field, value ) ) continue;
+			if ( !strcmp( value, "idle_run_chance" ) ) gait->runFrame = gait->idleFrame = i;
 			if ( !strcmp( value, "idle_chance" ) ) gait->idleFrame = i;
 			if ( !strcmp( value, "drag_chance" ) ) gait->dragFrame = i;
 			if ( !strcmp( value, "run_chance" ) ) gait->runFrame = i;
@@ -104,6 +116,11 @@ static void Q1_LoadWalk( gentity_t *ent, const char *name ) {
 	w->painDamage = Q1_WalkField( name, "pain_damage", value ) ? atoi( value ) : 0;
 	w->painReset = Q1_WalkField( name, "pain_reset_ms", value ) ? atoi( value ) : 0;
 	w->gibBelow = Q1_WalkField( name, "gib_below", value ) ? atoi( value ) : -35;
+	if ( Q1_WalkField( name, "chains.cruc.first", value ) ) w->fixedFirst = atoi( value );
+	if ( Q1_WalkField( name, "chains.cruc.count", value ) ) w->fixedCount = atoi( value );
+	if ( Q1_WalkField( name, "stagger_damage", value ) ) w->staggerDamage = atoi( value );
+	if ( Q1_WalkField( name, "knockdown_damage", value ) ) w->knockdownDamage = atoi( value );
+	if ( Q1_WalkField( name, "prone_ms", value ) ) w->proneMs = atoi( value );
 	w->soldier = !strcmp( name, "soldier" );
 	Q1_LoadGait( &w->walk, name, "walk" );
 	Q1_LoadGait( &w->run, name, "run" );

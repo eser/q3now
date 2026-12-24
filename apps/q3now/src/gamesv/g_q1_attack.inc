@@ -6,7 +6,8 @@
 // Stable save IDs. The low cursor bits point at the next authored frame.
 enum { Q1_NO_ATTACK = 0, Q1_SHOTGUN = 1, Q1_BITE = 2, Q1_LEAP = 3,
        Q1_SWING = 6, Q1_FLYBY = 7, Q1_SLICE, Q1_SMASH, Q1_COMBO, Q1_RUSH, Q1_VOLLEY,
-       Q1_SAW, Q1_CHOP, Q1_GRENADE, Q1_POUND, Q1_CLAW_R, Q1_CLAW_L, Q1_LIGHTNING, Q1_ATTACK_COUNT };
+       Q1_SAW, Q1_CHOP, Q1_GRENADE, Q1_POUND, Q1_CLAW_R, Q1_CLAW_L, Q1_LIGHTNING,
+       Q1_FLESH_A, Q1_FLESH_B, Q1_FLESH_C, Q1_ATTACK_COUNT };
 _Static_assert( Q1_ATTACK_COUNT - 1 < WIRED_ACTION_EXTENDED, "Q1 save ID overflow" );
 #define Q1_REFIRE_PASS 0x8000
 #define Q1_LEAP_LAUNCHED 0x4000
@@ -17,7 +18,7 @@ _Static_assert( Q1_ATTACK_COUNT - 1 < WIRED_ACTION_EXTENDED, "Q1 save ID overflo
 #error Q1 action cursor overflow
 #endif
 enum { Q1_EVENT_NONE, Q1_FIRE, Q1_CHECK_REFIRE, Q1_BITE_HIT, Q1_LAUNCH, Q1_SWING_SOUND, Q1_RANDOM_SWING, Q1_STRIKE, Q1_SPIKE,
-       Q1_SAW_HIT, Q1_SAW_PAUSE, Q1_HOLD, Q1_THROW, Q1_WINDUP, Q1_CHARGE, Q1_GLOW, Q1_DISCHARGE, Q1_BOLT };
+       Q1_SAW_HIT, Q1_SAW_PAUSE, Q1_HOLD, Q1_THROW, Q1_WINDUP, Q1_CHARGE, Q1_GLOW, Q1_DISCHARGE, Q1_BOLT, Q1_FLESH, Q1_FLESH_REPEAT };
 
 typedef struct {
 	int first, count, offset;
@@ -33,6 +34,8 @@ typedef struct {
 	float charge[3 * Q1_CHAIN_MAX];
 	int sound, alternateSound, gibHead;
 	int missileSound, impactSound, missileModel, firstSpike;
+	struct { float back, left, height; int model, lifetime; } flesh[3];
+	int missSound;
 	int thunderSound, chargePause;
 	int rushCooldown, volleyCooldown;
 	int missileCooldown, missileJitter, grenadeFuse, sawPause;
@@ -80,6 +83,9 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 		           !strcmp( value, "pound" ) ? Q1_POUND :
 		           !strcmp( value, "claw_r" ) ? Q1_CLAW_R :
 		           !strcmp( value, "claw_l" ) ? Q1_CLAW_L :
+		           !strcmp( value, "flesh_a" ) ? Q1_FLESH_A :
+		           !strcmp( value, "flesh_b" ) ? Q1_FLESH_B :
+		           !strcmp( value, "flesh_c" ) ? Q1_FLESH_C :
 		           !strcmp( value, "lightning" ) ? Q1_LIGHTNING :
 		           !strcmp( value, "grenade" ) ? Q1_GRENADE : Q1_NO_ATTACK;
 		if ( !kind ) continue;
@@ -119,6 +125,19 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			combat->missileCooldown = Q1_AttackNumber( name, i, "cooldown_ms" );
 			combat->missileJitter = Q1_AttackNumber( name, i, "jitter_ms" );
 		}
+		if ( kind >= Q1_FLESH_A && kind <= Q1_FLESH_C ) {
+			char path[MAX_QPATH];
+			int n = kind - Q1_FLESH_A;
+			combat->flesh[n].back = Q1_AttackNumber( name, i, "back" );
+			combat->flesh[n].left = Q1_AttackNumber( name, i, "left" );
+			combat->flesh[n].height = Q1_AttackNumber( name, i, "height" );
+			combat->flesh[n].lifetime = Q1_AttackNumber( name, i, "fuse_ms" );
+			Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.projectile", name, i );
+			if ( trap_GetValue( path, sizeof(path), key ) && trap_FS_FOpenFile( path, NULL, FS_READ ) > 0 )
+				combat->flesh[n].model = G_ModelIndex( path );
+			Com_sprintf( key, sizeof(key), "char:%s:sounds.miss", name );
+			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->missSound = G_SoundIndex( path );
+		}
 		if ( kind == Q1_VOLLEY || kind == Q1_LIGHTNING ) {
 			char path[MAX_QPATH];
 			Com_sprintf( key, sizeof(key), "char:%s:attacks.%d.projectile", name, i );
@@ -132,7 +151,7 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			Com_sprintf( key, sizeof(key), "char:%s:sounds.thunder", name );
 			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->thunderSound = G_SoundIndex( path );
 		}
-		if ( kind == Q1_VOLLEY || kind == Q1_GRENADE || kind == Q1_LIGHTNING ) {
+		if ( kind == Q1_VOLLEY || kind == Q1_GRENADE || kind == Q1_LIGHTNING || kind == Q1_FLESH_A ) {
 			char path[MAX_QPATH];
 			Com_sprintf( key, sizeof(key), "char:%s:sounds.missile", name );
 			if ( trap_GetValue( path, sizeof(path), key ) && path[0] ) combat->missileSound = G_SoundIndex( path );
@@ -164,6 +183,8 @@ static void Q1_LoadAttacks( gentity_t *ent, const char *name ) {
 			else if ( !strcmp( value, "saw" ) ) combat->event[used + j] = Q1_SAW_HIT;
 			else if ( !strcmp( value, "saw_pause" ) ) combat->event[used + j] = Q1_SAW_PAUSE;
 			else if ( !strcmp( value, "hold" ) ) combat->event[used + j] = Q1_HOLD;
+			else if ( !strcmp( value, "flesh" ) ) combat->event[used + j] = Q1_FLESH;
+			else if ( !strcmp( value, "flesh_repeat" ) ) combat->event[used + j] = Q1_FLESH_REPEAT;
 			else if ( !strcmp( value, "windup" ) ) combat->event[used + j] = Q1_WINDUP;
 			else if ( !strcmp( value, "charge" ) ) combat->event[used + j] = Q1_CHARGE;
 			else if ( !strcmp( value, "glow" ) ) combat->event[used + j] = Q1_GLOW;
@@ -262,10 +283,10 @@ static int Q1_AttackOption( gentity_t *ent, gentity_t *enemy, float *chance ) {
 		*chance = nearTarget ? combat->nearChance : combat->midChance;
 		return Q1_VOLLEY;
 	}
-	if ( !combat->authored ) {
-		if ( ent->attackMode == ATTACK_MELEE ) return melee ? Q1_NATIVE_MELEE : Q1_NO_ATTACK;
+	if ( combat->attacks[Q1_FLESH_A].count || !combat->authored ) {
+		if ( !combat->authored && ent->attackMode == ATTACK_MELEE ) return melee ? Q1_NATIVE_MELEE : Q1_NO_ATTACK;
 		*chance = melee ? 0.9f : nearTarget ? 0.4f : 0.1f;
-		return Q1_NATIVE_MISSILE;
+		return combat->authored ? Q1_FLESH_A : Q1_NATIVE_MISSILE;
 	}
 	if ( melee ) {
 		const q1AttackDef_t *flyby = &combat->attacks[Q1_FLYBY];
@@ -296,7 +317,7 @@ static int Q1_CommitAttack( behaviorState_t *bs, int kind, float chance ) {
 		const q1Combat_t *c = &q1Combat[bs - behaviorPool];
 		bs->bbInt[BB_Q1_ATTACK_READY] = level.time + c->missileCooldown + (int)(c->missileJitter * Q1_Roll());
 	}
-	if ( kind == Q1_SHOTGUN || kind == Q1_NATIVE_MISSILE || kind == Q1_VOLLEY ) {
+	if ( kind == Q1_SHOTGUN || kind == Q1_NATIVE_MISSILE || kind == Q1_FLESH_A || kind == Q1_VOLLEY ) {
 		if ( bs->reaction.mode != WI_RAGE && chance < 1 && Q1_Roll() >= chance ) return Q1_NO_ATTACK;
 		int limit = kind == Q1_VOLLEY ? q1Combat[bs - behaviorPool].volleyCooldown : 2000;
 		int delay = kind == Q1_SHOTGUN ? 1000 + (int)(1000 * Q1_Roll()) : (int)(limit * Q1_Roll());
@@ -325,6 +346,7 @@ static void Q1_FireShotgun( gentity_t *ent, gentity_t *enemy, const q1AttackDef_
 	AngleVectors( ent->r.currentAngles, NULL, right, up );
 	VectorMA( ent->r.currentOrigin, 10, dir, src );
 	src[2] = ent->r.currentOrigin[2] + ent->r.mins[2] + 0.7f * (ent->r.maxs[2] - ent->r.mins[2]);
+	wired_pellet_hits_t hits = {0};
 	for ( int i = 0; i < a->pellets; ++i ) {
 		vec3_t shot, end;
 		trace_t tr;
@@ -336,9 +358,10 @@ static void Q1_FireShotgun( gentity_t *ent, gentity_t *enemy, const q1AttackDef_
 		trap_Trace( &tr, src, NULL, NULL, end, ent->s.number, MASK_SHOT );
 		if ( tr.fraction == 1 ) continue;
 		gentity_t *hit = &g_entities[tr.entityNum];
-		if ( hit->takedamage && !G_SameSquad( ent, hit ) )
+		if ( hit->takedamage && !G_SameSquad( ent, hit ) && !wired_collect_pellet( &hits, hit, a->damage ) )
 			G_Damage( hit, ent, ent, shot, tr.endpos, a->damage, 0, MOD_SHOTGUN );
 	}
+	wired_apply_pellets( &hits, ent, MOD_SHOTGUN );
 	G_ResolveShotgunDeferredDeaths( ent );
 }
 
@@ -558,6 +581,10 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		if ( combat->face[step] ) Behavior_FaceEnemy( ent, enemy );
 	}
 	int event = combat->event[step];
+	// attb13 occupies two ticks. Keep interpolation away from unused attb14.
+	if ( event == Q1_FLESH_REPEAT ) --ent->s.frame;
+	if ( event == Q1_FLESH_REPEAT || (frame + 1 < a->count && combat->event[step + 1] == Q1_FLESH_REPEAT) )
+		ent->s.time += Q1_AI_TICK_MS;
 	qboolean sawing = event == Q1_SAW_HIT || event == Q1_SAW_PAUSE;
 	qboolean canSaw = sawing && CanDamage( enemy, ent->r.currentOrigin );
 	qboolean claw = action->kind == Q1_CLAW_R || action->kind == Q1_CLAW_L;
@@ -585,6 +612,35 @@ static wired_action_result_t Q1_AdvanceAttack( void *actor ) {
 		}
 	}
 	switch ( event ) {
+	case Q1_FLESH_REPEAT:
+	case Q1_FLESH: {
+		if ( ent->squad && !Q1_ClearShot( ent, enemy ) ) return ACTION_CANCELLED;
+		int n = action->kind - Q1_FLESH_A;
+		if ( n < 0 || n >= ARRAY_LEN(combat->flesh) ) return ACTION_CANCELLED;
+		vec3_t forward, right, start, dir;
+		AngleVectors( ent->r.currentAngles, forward, right, NULL );
+		VectorMA( ent->r.currentOrigin, -combat->flesh[n].back, forward, start );
+		VectorMA( start, -combat->flesh[n].left, right, start );
+		start[2] += combat->flesh[n].height;
+		VectorSubtract( enemy->r.currentOrigin, start, dir );
+		gentity_t *bolt = fire_q1_spike( ent, start, dir, a->damage, a->forward );
+		bolt->classname = "q1_zombie_grenade";
+		bolt->s.pType = PROJ_NONE;
+		bolt->methodOfDeath = MOD_UNKNOWN; // Direct flesh hit, no explosive resistance.
+		bolt->s.modelindex = combat->flesh[n].model;
+		bolt->s.pos.trType = TR_GRAVITY;
+		bolt->s.pos.trTime = bolt->s.apos.trTime = level.time;
+		VectorScale( dir, a->forward, bolt->s.pos.trDelta );
+		bolt->s.pos.trDelta[2] = a->up;
+		bolt->s.apos.trType = TR_LINEAR;
+		VectorSet( bolt->s.apos.trDelta, 3000, 1000, 2000 );
+		bolt->nextthink = level.time + combat->flesh[n].lifetime;
+		bolt->noise_index = combat->impactSound;
+		bolt->soundPos1 = combat->missSound;
+		if ( combat->missileSound ) G_Sound( ent, CHAN_WEAPON, combat->missileSound );
+		bs->bbInt[BB_LAST_ATTACK] = level.time;
+		break;
+	}
 	case Q1_WINDUP:
 		if ( combat->missileSound ) G_Sound( ent, CHAN_WEAPON, combat->missileSound );
 		break;
@@ -727,6 +783,10 @@ static qboolean Q1_AttackFrame( gentity_t *ent, gentity_t *enemy, int kind ) {
 	qboolean moving = action->kind == WIRED_ACTION_MOVE;
 	if ( action->kind && !moving ) kind = action->kind;
 	if ( kind <= 0 ) return qfalse;
+	if ( kind == Q1_FLESH_A && (!action->kind || moving) ) {
+		float roll = Q1_Roll();
+		kind = roll < 0.3f ? Q1_FLESH_A : roll < 0.6f ? Q1_FLESH_B : Q1_FLESH_C;
+	}
 	if ( kind == Q1_POUND && (!action->kind || moving) && ent->health != Q1_Walker( ent )->maxHealth ) {
 		float roll = Q1_Roll();
 		kind = roll > 0.6f ? Q1_POUND : roll > 0.3f ? Q1_CLAW_R : Q1_CLAW_L;

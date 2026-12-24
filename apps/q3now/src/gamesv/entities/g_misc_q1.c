@@ -794,6 +794,8 @@ void SP_q1_monster( gentity_t *ent ) {
 	G_SpawnInt( "squad", "0", &ent->squad );
 	if ( ent->squad < 0 ) ent->squad = 0;
 	if ( fixed ) ent->flags |= FL_Q1_FIXED;
+	// Crucified zombies never call walkmonster_start in QuakeC.
+	if ( fixed && !Q_stricmp( name, "zombie" ) ) ent->takedamage = qfalse;
 }
 
 // Run once after all map brushes have linked, regardless of BSP entity order.

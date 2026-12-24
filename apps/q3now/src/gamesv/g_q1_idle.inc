@@ -73,9 +73,38 @@ static const q1Gait_t *Q1_PainGait( q1Walk_t *w, int chain ) {
 	return &w->pain;
 }
 
+qboolean Behavior_Q1Revives( gentity_t *ent ) {
+	return (ent->flags & FL_Q1MONSTER) && ent->behaviorState && Q1_Walker( ent )->knockdownDamage;
+}
+
+// zombie.qc uses a follow-up window, not a pain cooldown. A medium
+// hit during a flinch arms the next hit after the animation finishes.
+static void Q1_RevivingPain( gentity_t *ent, int damage ) {
+	const q1Walk_t *w = Q1_Walker( ent );
+	behaviorState_t *bs = ent->behaviorState;
+	ent->health = w->maxHealth;
+	if ( damage < w->staggerDamage || bs->painChain == 5 || (ent->flags & FL_Q1_FIXED) ) return;
+	if ( damage >= w->knockdownDamage ) {
+		bs->painChain = 5;
+	} else if ( bs->painChain ) {
+		ent->pain_debounce_time = level.time + w->painReset;
+		return;
+	} else if ( ent->pain_debounce_time > level.time ) {
+		bs->painChain = 5;
+	} else {
+		bs->painChain = 1 + MIN(3, (int)(Q1_Roll() * 4));
+	}
+	bs->painFrame = 0;
+	Q1_Voice( ent, bs->painChain == 2 || bs->painChain == 3 ? "pain.2" : "pain" );
+}
+
 // soldier.qc:164-199, dog.qc: pain selection. Only queue here. Damage
 // callbacks can run inside another action and must not unwind it recursively.
 void Behavior_Q1Pain( gentity_t *ent, int damage ) {
+	if ( ent->health > 0 && Behavior_Q1Revives( ent ) ) {
+		Q1_RevivingPain( ent, damage );
+		return;
+	}
 	behaviorState_t *bs = ent->behaviorState;
 	if ( !bs || !(ent->flags & FL_Q1MONSTER) || (ent->flags & FL_Q1_FIXED) ||
 	     ent->navMovement != NAVMOVE_GROUND || bs->scripted || bs->reaction.mode ||
@@ -120,8 +149,10 @@ void Behavior_Q1Pain( gentity_t *ent, int damage ) {
 // ai.qc:666-702. Reuse the walk sweep, but recoil never turns the actor.
 static qboolean Q1_PainFrame( gentity_t *ent, behaviorState_t *bs ) {
 	if ( !bs->painChain ) return qfalse;
-	if ( bs->painChain < 1 || bs->painChain > ARRAY_LEN(q1PainNames) || bs->scripted || bs->reaction.mode ||
-	     bs->state == BSTATE_TAKECOVER || bs->state == BSTATE_FLEE || ent->s.pos.trType == TR_GRAVITY ) {
+	qboolean revives = Behavior_Q1Revives( ent );
+	if ( bs->painChain < 1 || bs->painChain > ARRAY_LEN(q1PainNames) ||
+	     (!revives && (bs->scripted || bs->reaction.mode || bs->state == BSTATE_TAKECOVER ||
+	                   bs->state == BSTATE_FLEE || ent->s.pos.trType == TR_GRAVITY)) ) {
 		if ( bs->painFrame && ent->s.pos.trType == TR_LINEAR_STOP && !ent->navFollower )
 			G_SetOrigin( ent, ent->r.currentOrigin );
 		bs->painChain = bs->painFrame = 0;
@@ -129,8 +160,10 @@ static qboolean Q1_PainFrame( gentity_t *ent, behaviorState_t *bs ) {
 	}
 	const q1Gait_t *pain = Q1_PainGait( Q1_Walker( ent ), bs->painChain );
 	if ( bs->painFrame && level.time < ent->navLegEnd ) return qtrue;
-	// Drop missed frames without replaying displacement after a server stall.
+	// Ordinary flinches drop missed displacement after a server stall.
 	int late = bs->painFrame ? level.time - ent->navLegEnd : 0;
+	// Never skip a solidity change, a stand-up test or the prone delay.
+	if ( revives && late >= Q1_AI_TICK_MS ) late = 0;
 	bs->painFrame += late / Q1_AI_TICK_MS;
 	if ( bs->painFrame < 0 || bs->painFrame >= pain->count ) {
 		bs->painChain = bs->painFrame = 0;
@@ -149,6 +182,26 @@ static qboolean Q1_PainFrame( gentity_t *ent, behaviorState_t *bs ) {
 	ent->s.time = ent->s.pos.trTime = level.time - late % Q1_AI_TICK_MS;
 	ent->s.pos.trDuration = Q1_AI_TICK_MS;
 	ent->navLegEnd = ent->s.time + Q1_AI_TICK_MS;
+	if ( bs->painFrame == pain->fallFrame || bs->painFrame == pain->downFrame )
+		Q1_Voice( ent, "fall" );
+	if ( bs->painFrame == pain->downFrame ) {
+		ent->r.contents = 0;
+		trap_LinkEntity( ent );
+	} else if ( bs->painFrame == pain->proneFrame ) {
+		ent->navLegEnd += Q1_Walker( ent )->proneMs;
+	} else if ( bs->painFrame == pain->riseFrame ) {
+		trace_t tr;
+		Q1_Voice( ent, "idle" );
+		trap_Trace( &tr, ent->r.currentOrigin, ent->r.mins, ent->r.maxs,
+		            ent->r.currentOrigin, ent->s.number, MASK_PLAYERSOLID );
+		if ( tr.startsolid || tr.allsolid || !Q1_Supported( ent, ent->r.currentOrigin, NULL ) ) {
+			// Return to the hold pose on the next tick and retry after its delay.
+			bs->painFrame = pain->proneFrame - 1;
+		} else {
+			ent->r.contents = CONTENTS_BODY;
+			trap_LinkEntity( ent );
+		}
+	}
 	Q1_Recoil( ent, pain->distance[i] );
 	return qtrue;
 }
