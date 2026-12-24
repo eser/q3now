@@ -2062,6 +2062,8 @@ var Q3CopyPax01Entries = map[string]ProcessorEntry{
 	"progs/gib2.mdl":                      {Pack: "id1/pak0.pak", PackIndex: "progs/gib2.mdl"},
 	"progs/gib3.mdl":                      {Pack: "id1/pak0.pak", PackIndex: "progs/gib3.mdl"},
 	"characters/wizard/models/body.mdl":   {Pack: "id1/pak0.pak", PackIndex: "progs/wizard.mdl"},
+	"progs/w_spike.mdl":                   {Pack: "id1/pak0.pak", PackIndex: "progs/w_spike.mdl"},
+	"progs/h_wizard.mdl":                  {Pack: "id1/pak0.pak", PackIndex: "progs/h_wizard.mdl"},
 	"characters/boss/models/body.mdl":     {Pack: "id1/pak0.pak", PackIndex: "progs/boss.mdl"},
 	// WAV → Opus (Q1 8-bit 11025 Hz mono; converted via opus pipeline)
 	"sound/ambience/buzz1.opus":    {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/ambience/buzz1.wav"},
@@ -2204,7 +2206,7 @@ var Q3CopyPax01Entries = map[string]ProcessorEntry{
 	// "sound/player/slimbrn2.opus":  {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/player/slimbrn2.wav"},
 	// "sound/player/teledth1.opus":  {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/player/teledth1.wav"},
 	// "sound/player/tornoff2.opus":  {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/player/tornoff2.wav"},
-	// "sound/player/udeath.opus":    {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/player/udeath.wav"},
+	"sound/player/udeath.opus":            {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/player/udeath.wav"},
 	"sound/shambler/melee1.opus":          {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/shambler/melee1.wav"},
 	"sound/shambler/melee2.opus":          {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/shambler/melee2.wav"},
 	"sound/shambler/sattck1.opus":         {Mode: ModeConvert, Converter: "opus", Pack: "id1/pak0.pak", PackIndex: "sound/shambler/sattck1.wav"},
