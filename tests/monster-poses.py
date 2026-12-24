@@ -5,7 +5,7 @@
 
 Run python3 tests/monster-poses.py from a configured Ninja checkout. Set
 WIRED_CONTENT_ROOT to a local profile containing base/pax01.sw3z and cooked
-materials. The optional base/pax05.sw3z enables Hell Knight, Enforcer, Shalrath and Rotfish tests.
+materials. The optional base/pax05.sw3z enables Hell Knight, Enforcer, Shalrath, Tarbaby and Rotfish tests.
 WIRED_TEST_BASTION points at the unpacked Bastion character.
 The IQM run uses Bastion as a stand-in for Soldier. Only private copies under
 build/poses-*/ are modified. Keep those files, captures and traces local.
@@ -129,6 +129,7 @@ def check_soldier_light(home):
 
 
 def run(root, exe, renderer, mode):
+    tarbaby = mode == "jump"
     shalrath = mode == "vore"
     enforcer = mode == "laser"
     fish = mode == "fish"
@@ -142,7 +143,7 @@ def run(root, exe, renderer, mode):
     home = root / renderer / mode
     (home / "base").mkdir(parents=True)
     (home / "base/poses.cfg").write_text(
-        f"set pose_shalrath {int(shalrath)}\nset pose_enforcer {int(enforcer)}\nset pose_fish {int(fish)}\nset pose_demon {demon}\nset pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
+        f"set pose_tarbaby {int(tarbaby)}\nset pose_shalrath {int(shalrath)}\nset pose_enforcer {int(enforcer)}\nset pose_fish {int(fish)}\nset pose_demon {demon}\nset pose_wizard {int(wizard)}\nset pose_zombie {zombie}\nset pose_shambler {sham}\nset pose_ogre {ogre}\nset pose_hell {hell}\nset pose_knight {knight}\nset pose_dog {int(mode == 'dog')}\nwait 15\nwhich characters/poseiqm/models/poseiqm_natural.iqm\nmap e1m1\nwaitForMap\nwait 35\nteam free\nwait 40\nscreenshot baseline png silent\nwait 10\nset cg_drawGun 0\nset com_blood 0\nset cg_fov 75\nset pose_probe 1\n"
     )
     args = [exe, "+set", "fs_homepath", home, "+set", "fs_installpath", root,
             "+set", "fs_basepath", root, "+set", "cl_startApp", "q3now",
@@ -166,7 +167,15 @@ def run(root, exe, renderer, mode):
     assert "model rejected" not in log and "present failure" not in log
     dog = mode == "dog"
     first, count, contact = (0, 8, 3) if dog else (81, 9, 4)
-    if shalrath:
+    if tarbaby:
+        first, count, contact = 50, 10, 6
+        assert "POSE tar death 60 100\n" in log
+        assert (home / "base/screenshots/burst.png").stat().st_size > 10000
+        assert "POSE range jump 50 6\n" in log and "POSE range fly 56 4\n" in log, server
+        expected = [[100*i, first+i, 0, 0, 0] for i in range(9)]
+        assert 10 <= server[contact][2] <= 20
+        expected.insert(contact, [520, 55, server[contact][2], 1, 0])
+    elif shalrath:
         first, count, contact = 0, 11, 8
         assert "POSE range attack 0 11\n" in log, server
         expected = [[100*i, i, 0, int(i in (0, 8)), int(i == 8)] for i in range(count)]
@@ -274,6 +283,8 @@ def run(root, exe, renderer, mode):
                      int(i == contact), int(i == contact and not dog)] for i in range(count)]
     assert server == expected, (mode, server)
     poses = expected[:-1] if zombie == 2 else expected  # attb13 repeats
+    if tarbaby:
+        poses = expected[:contact] + expected[contact+1:]
     if demon == 2:
         poses = expected[:5] + expected[6:]  # impact during leap5
     assert [row[1] for row in client] == [row[1] for row in poses], (mode, client)
@@ -286,7 +297,7 @@ def run(root, exe, renderer, mode):
             assert back == 1
             age += 100
         assert 0 <= age < 100 and 0 <= back <= 1, (mode, client[i])
-        shot = home / "base/screenshots" / f"shot{i+1 if wizard or enforcer else int(frame)}.png"
+        shot = home / "base/screenshots" / f"shot{i+1 if wizard or enforcer or tarbaby else int(frame)}.png"
         assert shot.stat().st_size > 10000, shot
         if wizard or enforcer:
             assert old == frame and new == frames[min(i+1, len(frames)-1)], client[i]
@@ -315,6 +326,8 @@ if __name__ == "__main__":
         extra += ("slice", "volley")
         # Earlier imports contain only a subset of the retail monsters.
         retail = (CONTENT / "pax05.sw3z").read_bytes()
+        if b"characters/tarbaby/models/body.mdl" in retail:
+            extra += ("jump",)
         if b"characters/shalrath/models/body.mdl" in retail:
             extra += ("vore",)
         if b"characters/enforcer/models/body.mdl" in retail:

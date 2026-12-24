@@ -44,6 +44,7 @@ static gentity_t *wired_test_spawn(char **pairs) {
 #include "q1_fish.inc"
 #include "q1_enforcer.inc"
 #include "q1_shalrath.inc"
+#include "q1_tarbaby.inc"
 #include "q1_monster_leap.inc"
 #include "q1_agent_orders.inc"
 #include "q1_blackboard.inc"
@@ -94,6 +95,7 @@ qboolean ConsoleCommand(void) {
 		if (!strcmp(cmd, "wizard")) { wired_test_wizard(); return qtrue; }
 		if (!strcmp(cmd, "demon")) { wired_test_demon(); return qtrue; }
 		if (!strcmp(cmd, "fish")) { wired_test_fish(); return qtrue; }
+		if (!strcmp(cmd, "tarbaby")) { wired_test_tarbaby(); return qtrue; }
 		if (!strcmp(cmd, "shalrath")) { wired_test_shalrath(); return qtrue; }
 		if (!strcmp(cmd, "enforcer")) { wired_test_enforcer(); return qtrue; }
 		if (!strcmp(cmd, "hknight")) { wired_test_hell_knight(); return qtrue; }

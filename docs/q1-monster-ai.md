@@ -544,3 +544,35 @@ death, Zombie interception, pain and the gib threshold. The Metal and
 Vulkan probes compare the attack poses, sounds and flash. At `g_skill 3`
 the expected map populations are E2M6 (2), E3M6 (8), E3M7 (2), E4M2 (3),
 E4M5 (4), E4M6 (8), E4M7 (8), E4M8 (2) and END (6).
+
+## Tarbaby / Spawn (TASK-41.7)
+
+The base-game reference is `quakec/monsters/spawn.qc` at
+`quake-rerelease-qc` revision `634eefa`. Run the rebuilt launcher's
+`assets import-q1 /path/to/id1/PAK1.PAK` command to add the 61-pose body
+and four blob sounds to the private `base/pax05.sw3z`. A profile without
+the model skips the map spawn.
+
+- Tarbaby has 80 health and no pain animation. The first ten poses of
+  each walk and run cycle turn in place. The remaining fifteen each
+  advance two units. Both melee and missile attacks start the same jump.
+- Four facing poses precede takeoff on jump5 at 400 ms. The launch adds
+  one unit of height and sets forward speed to 600 and vertical speed
+  to 200–350. After jump6, four flight poses repeat. The fourth fly4
+  immediately executes jump5 if the monster has yet to land.
+- The swept hull retains half the normal speed on rebound. Contact
+  above 400 units per second rolls 10 + 10 × random damage against
+  damageable entities of another type. A supported landing disarms
+  contact damage and restarts the windup after 100 ms.
+- Even overkill displays the final pose for 100 ms before a single
+  120-point blast. Damage falls by one point per two units. The effect
+  starts eight units behind the direction of travel. Wired approximates
+  the two dark particle colours with local puffs and plays the imported
+  death sound at the blast origin.
+
+Use the Fish test commands above. E1M1 covers flight and death saves,
+friendly contact, rebound, landing, extended flight and overkill.
+The Metal and Vulkan probes check nine jump and flight poses, a 520 ms
+contact in the test lane, the delayed death and a burst screenshot.
+At `g_skill 3` the map counts are E4M3 (4), E4M5 (13), E4M6 (26)
+and E4M7 (11).
