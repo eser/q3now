@@ -32,16 +32,17 @@ override override_type_3_: bool = (alpha_test_func == 1i);
 override override_type_3_1: bool = (alpha_test_func == 2i);
 override override_type_3_2: bool = (alpha_test_func == 3i);
 override override_type_3_3: bool = (lightmap_slot != 0i);
+override override_type_3_4: bool = (lightmap_slot != 0i);
 @id(10) override acff: i32 = 0i;
-override override_type_3_4: bool = (acff == 1i);
-override override_type_3_5: bool = (acff == 2i);
-override override_type_3_6: bool = (acff == 3i);
-override override_type_3_7: bool = (acff == 1i);
-override override_type_3_8: bool = (acff == 2i);
-override override_type_3_9: bool = (acff == 3i);
+override override_type_3_5: bool = (acff == 1i);
+override override_type_3_6: bool = (acff == 2i);
+override override_type_3_7: bool = (acff == 3i);
+override override_type_3_8: bool = (acff == 1i);
+override override_type_3_9: bool = (acff == 2i);
+override override_type_3_10: bool = (acff == 3i);
 @id(7) override discard_mode: i32 = 0i;
-override override_type_3_10: bool = (discard_mode == 1i);
-override override_type_3_11: bool = (discard_mode == 2i);
+override override_type_3_11: bool = (discard_mode == 1i);
+override override_type_3_12: bool = (discard_mode == 2i);
 @id(3) override alpha_to_coverage: i32 = 0i;
 
 @group(0) @binding(0)
@@ -53,17 +54,21 @@ var wired_bindless_images: binding_array<texture_2d<f32>>;
 var wired_bindless_samplers: binding_array<sampler>;
 var<private> fog_tex_coord_1: vec3<f32>;
 var<private> frag_tex_coord0_1: vec2<f32>;
+@group(2) @binding(4)
+var gtaoMap: texture_2d<f32>;
+@group(2) @binding(36)
+var gtaoMap_sampler: sampler;
 var<private> out_color: vec4<f32>;
 
 fn wired_advanced_fog_enabled_u0028_() -> bool {
     var fogType: i32;
 
-    let _e126 = unnamed.advancedFogTypeFarEnabled[0u];
-    fogType = i32((_e126 + 0.5f));
-    let _e131 = unnamed.advancedFogTypeFarEnabled[2u];
-    let _e133 = fogType;
-    let _e136 = fogType;
-    return (((_e131 > 0.5f) && (_e133 >= 1i)) && (_e136 <= 3i));
+    let _e143 = unnamed.advancedFogTypeFarEnabled[0u];
+    fogType = i32((_e143 + 0.5f));
+    let _e148 = unnamed.advancedFogTypeFarEnabled[2u];
+    let _e150 = fogType;
+    let _e153 = fogType;
+    return (((_e148 > 0.5f) && (_e150 >= 1i)) && (_e153 <= 3i));
 }
 
 fn wired_advanced_fog_amount_u0028_() -> f32 {
@@ -71,111 +76,154 @@ fn wired_advanced_fog_amount_u0028_() -> f32 {
     var fogType_1: i32;
     var opticalDepth: f32;
 
-    let _e126 = wired_advanced_fog_enabled_u0028_();
-    if !(_e126) {
+    let _e143 = wired_advanced_fog_enabled_u0028_();
+    if !(_e143) {
         return 0f;
     }
-    let _e129 = gl_FragCoord_1[3u];
-    viewDepth = (1f / max(_e129, 0.000001f));
-    let _e134 = unnamed.advancedFogTypeFarEnabled[0u];
-    fogType_1 = i32((_e134 + 0.5f));
-    let _e137 = fogType_1;
-    if (_e137 == 1i) {
-        let _e141 = unnamed.advancedFogTypeFarEnabled[1u];
-        if (_e141 <= 0f) {
+    let _e146 = gl_FragCoord_1[3u];
+    viewDepth = (1f / max(_e146, 0.000001f));
+    let _e151 = unnamed.advancedFogTypeFarEnabled[0u];
+    fogType_1 = i32((_e151 + 0.5f));
+    let _e154 = fogType_1;
+    if (_e154 == 1i) {
+        let _e158 = unnamed.advancedFogTypeFarEnabled[1u];
+        if (_e158 <= 0f) {
             return 0f;
         }
-        let _e143 = viewDepth;
-        let _e146 = unnamed.advancedFogTypeFarEnabled[1u];
-        return clamp((_e143 / _e146), 0f, 1f);
+        let _e160 = viewDepth;
+        let _e163 = unnamed.advancedFogTypeFarEnabled[1u];
+        return clamp((_e160 / _e163), 0f, 1f);
     }
-    let _e151 = unnamed.advancedFogColorDensity[3u];
-    let _e153 = viewDepth;
-    opticalDepth = (max(_e151, 0f) * _e153);
-    let _e155 = fogType_1;
-    if (_e155 == 2i) {
-        let _e157 = opticalDepth;
-        return clamp((1f - exp(-(_e157))), 0f, 1f);
+    let _e168 = unnamed.advancedFogColorDensity[3u];
+    let _e170 = viewDepth;
+    opticalDepth = (max(_e168, 0f) * _e170);
+    let _e172 = fogType_1;
+    if (_e172 == 2i) {
+        let _e174 = opticalDepth;
+        return clamp((1f - exp(-(_e174))), 0f, 1f);
     }
-    let _e162 = opticalDepth;
-    let _e163 = opticalDepth;
-    return clamp((1f - exp(-((_e162 * _e163)))), 0f, 1f);
+    let _e179 = opticalDepth;
+    let _e180 = opticalDepth;
+    return clamp((1f - exp(-((_e179 * _e180)))), 0f, 1f);
+}
+
+fn wiredBounce_u0028_vf3_u003b_vf3_u003b_vf2_u003b_f1_u003b(tint: ptr<function, vec3<f32>>, baked: ptr<function, vec3<f32>>, hist: ptr<function, vec2<f32>>, invZ: ptr<function, f32>) -> vec3<f32> {
+    var confidence: f32;
+    var raw: f32;
+    var v: f32;
+    var c: vec3<f32>;
+    var bounce: vec3<f32>;
+    var light: f32;
+    var weight: f32;
+    var gain: f32;
+
+    let _e153 = (*hist)[1u];
+    let _e154 = (*invZ);
+    confidence = (1f - smoothstep(0.025f, 0.12f, abs(((_e153 * _e154) - 1f))));
+    let _e161 = (*hist)[0u];
+    raw = clamp(_e161, 0f, 1f);
+    let _e163 = raw;
+    let _e164 = raw;
+    let _e168 = confidence;
+    v = mix(1f, (_e163 * (0.35f + (0.65f * _e164))), _e168);
+    let _e170 = (*tint);
+    c = clamp(_e170, vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f));
+    let _e172 = c;
+    let _e175 = v;
+    let _e177 = c;
+    let _e181 = v;
+    let _e183 = c;
+    let _e187 = v;
+    bounce = (((((((((_e172 * 2.0404f) - vec3<f32>(0.3324f, 0.3324f, 0.3324f)) * _e175) - (_e177 * 4.7951f)) + vec3<f32>(0.6417f, 0.6417f, 0.6417f)) * _e181) + (_e183 * 2.7552f)) + vec3<f32>(0.6903f, 0.6903f, 0.6903f)) * _e187);
+    let _e189 = (*baked);
+    light = dot(_e189, vec3<f32>(0.2126f, 0.7152f, 0.0722f));
+    let _e191 = light;
+    weight = (0.5f * mix(0.4f, 1f, smoothstep(0.02f, 0.22f, _e191)));
+    let _e195 = weight;
+    let _e197 = v;
+    let _e199 = v;
+    gain = (1f - (((0.72f * _e195) * _e197) * (1f - _e199)));
+    let _e203 = gain;
+    let _e204 = bounce;
+    let _e205 = v;
+    let _e208 = weight;
+    return (mix(vec3<f32>(1f, 1f, 1f), clamp(_e204, vec3(_e205), vec3<f32>(1f, 1f, 1f)), vec3(_e208)) * _e203);
 }
 
 fn wired_boost_legacy_lightmap_u0028_vf3_u003b(rgb: ptr<function, vec3<f32>>) -> vec3<f32> {
     var boosted: vec3<f32>;
     var peak: f32;
 
-    let _e126 = (*rgb);
-    let _e129 = unnamed.worldLightParams[0u];
-    boosted = (_e126 * _e129);
-    let _e132 = boosted[0u];
-    let _e134 = boosted[1u];
-    let _e136 = boosted[2u];
-    peak = max(_e132, max(_e134, _e136));
-    let _e139 = peak;
-    if (_e139 > 1f) {
-        let _e141 = peak;
-        let _e142 = boosted;
-        boosted = (_e142 / vec3(_e141));
+    let _e143 = (*rgb);
+    let _e146 = unnamed.worldLightParams[0u];
+    boosted = (_e143 * _e146);
+    let _e149 = boosted[0u];
+    let _e151 = boosted[1u];
+    let _e153 = boosted[2u];
+    peak = max(_e149, max(_e151, _e153));
+    let _e156 = peak;
+    if (_e156 > 1f) {
+        let _e158 = peak;
+        let _e159 = boosted;
+        boosted = (_e159 / vec3(_e158));
     }
-    let _e145 = boosted;
-    return _e145;
+    let _e162 = boosted;
+    return _e162;
 }
 
-fn sRGBToLinear_u0028_vf3_u003b(c: ptr<function, vec3<f32>>) -> vec3<f32> {
+fn sRGBToLinear_u0028_vf3_u003b(c_1: ptr<function, vec3<f32>>) -> vec3<f32> {
     var cutoff: vec3<bool>;
     var lo: vec3<f32>;
     var hi: vec3<f32>;
 
-    let _e127 = (*c);
-    (*c) = max(_e127, vec3<f32>(0f, 0f, 0f));
-    let _e129 = (*c);
-    cutoff = (_e129 <= vec3<f32>(0.04045f, 0.04045f, 0.04045f));
-    let _e131 = (*c);
-    lo = (_e131 / vec3(12.92f));
-    let _e134 = (*c);
-    hi = pow(((_e134 + vec3<f32>(0.055f, 0.055f, 0.055f)) / vec3(1.055f)), vec3<f32>(2.4f, 2.4f, 2.4f));
-    let _e139 = hi;
-    let _e140 = lo;
-    let _e141 = cutoff;
-    return mix(_e139, _e140, select(vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f), _e141));
+    let _e144 = (*c_1);
+    (*c_1) = max(_e144, vec3<f32>(0f, 0f, 0f));
+    let _e146 = (*c_1);
+    cutoff = (_e146 <= vec3<f32>(0.04045f, 0.04045f, 0.04045f));
+    let _e148 = (*c_1);
+    lo = (_e148 / vec3(12.92f));
+    let _e151 = (*c_1);
+    hi = pow(((_e151 + vec3<f32>(0.055f, 0.055f, 0.055f)) / vec3(1.055f)), vec3<f32>(2.4f, 2.4f, 2.4f));
+    let _e156 = hi;
+    let _e157 = lo;
+    let _e158 = cutoff;
+    return mix(_e156, _e157, select(vec3<f32>(0f, 0f, 0f), vec3<f32>(1f, 1f, 1f), _e158));
 }
 
 fn wired_bl_sample_domain_u0028_u1_u003b_vf2_u003b_i1_u003b(role: ptr<function, u32>, uv: ptr<function, vec2<f32>>, slot: ptr<function, i32>) -> vec4<f32> {
-    var c_1: vec4<f32>;
+    var c_2: vec4<f32>;
     var param: vec3<f32>;
     var param_1: vec3<f32>;
 
-    let _e129 = (*role);
-    let _e131 = (*role);
-    let _e136 = unnamed.packed_indices[(_e129 / 4u)][(_e131 % 4u)];
-    let _e139 = (*role);
-    let _e141 = (*role);
-    let _e146 = unnamed.packed_indices[(_e139 / 4u)][(_e141 % 4u)];
-    let _e151 = (*uv);
-    let _e152 = textureSample(wired_bindless_images[(_e136 & 4095u)], wired_bindless_samplers[((_e146 >> bitcast<u32>(12i)) & 255u)], _e151);
-    c_1 = _e152;
-    let _e153 = (*slot);
-    if ((tex_domain & (1i << bitcast<u32>(_e153))) == 0i) {
-        let _e158 = c_1;
-        param = _e158.xyz;
-        let _e160 = sRGBToLinear_u0028_vf3_u003b((&param));
-        c_1[0u] = _e160.x;
-        c_1[1u] = _e160.y;
-        c_1[2u] = _e160.z;
+    let _e146 = (*role);
+    let _e148 = (*role);
+    let _e153 = unnamed.packed_indices[(_e146 / 4u)][(_e148 % 4u)];
+    let _e156 = (*role);
+    let _e158 = (*role);
+    let _e163 = unnamed.packed_indices[(_e156 / 4u)][(_e158 % 4u)];
+    let _e168 = (*uv);
+    let _e169 = textureSample(wired_bindless_images[(_e153 & 4095u)], wired_bindless_samplers[((_e163 >> bitcast<u32>(12i)) & 255u)], _e168);
+    c_2 = _e169;
+    let _e170 = (*slot);
+    if ((tex_domain & (1i << bitcast<u32>(_e170))) == 0i) {
+        let _e175 = c_2;
+        param = _e175.xyz;
+        let _e177 = sRGBToLinear_u0028_vf3_u003b((&param));
+        c_2[0u] = _e177.x;
+        c_2[1u] = _e177.y;
+        c_2[2u] = _e177.z;
     }
-    let _e167 = (*slot);
-    if (lightmap_slot == (_e167 + 1i)) {
-        let _e170 = c_1;
-        param_1 = _e170.xyz;
-        let _e172 = wired_boost_legacy_lightmap_u0028_vf3_u003b((&param_1));
-        c_1[0u] = _e172.x;
-        c_1[1u] = _e172.y;
-        c_1[2u] = _e172.z;
+    let _e184 = (*slot);
+    if (lightmap_slot == (_e184 + 1i)) {
+        let _e187 = c_2;
+        param_1 = _e187.xyz;
+        let _e189 = wired_boost_legacy_lightmap_u0028_vf3_u003b((&param_1));
+        c_2[0u] = _e189.x;
+        c_2[1u] = _e189.y;
+        c_2[2u] = _e189.z;
     }
-    let _e179 = c_1;
-    return _e179;
+    let _e196 = c_2;
+    return _e196;
 }
 
 fn wired_fog_stops_u0028_vf3_u003b_vf3_u003b_vf4_u003b_vf4_u003b_f1_u003b_vf4_u003b_vf4_u003b_vf4_u003b(eye: ptr<function, vec3<f32>>, ray: ptr<function, vec3<f32>>, lower: ptr<function, vec4<f32>>, upper: ptr<function, vec4<f32>>, extinction: ptr<function, f32>, lamp: ptr<function, vec4<f32>>, maskA: ptr<function, vec4<f32>>, maskB: ptr<function, vec4<f32>>) -> vec3<f32> {
@@ -239,272 +287,272 @@ fn wired_fog_stops_u0028_vf3_u003b_vf3_u003b_vf4_u003b_vf4_u003b_f1_u003b_vf4_u0
     var mu: f32;
     var denom: f32;
     var phase: f32;
-    var phi_648_: bool;
+    var phi_655_: bool;
 
-    let _e191 = (*lower);
-    lo_1 = _e191.xyz;
-    let _e193 = (*upper);
-    hi_1 = _e193.xyz;
-    let _e195 = (*ray);
-    let _e198 = (*ray);
-    inv = (mix(vec3<f32>(-1f, -1f, -1f), vec3<f32>(1f, 1f, 1f), step(vec3<f32>(0f, 0f, 0f), _e195)) / max(abs(_e198), vec3<f32>(0.00001f, 0.00001f, 0.00001f)));
-    let _e202 = lo_1;
-    let _e203 = (*eye);
-    let _e205 = inv;
-    a = ((_e202 - _e203) * _e205);
-    let _e207 = hi_1;
-    let _e208 = (*eye);
-    let _e210 = inv;
-    b = ((_e207 - _e208) * _e210);
-    let _e212 = a;
-    let _e213 = b;
-    nearT = min(_e212, _e213);
-    let _e215 = a;
-    let _e216 = b;
-    farT = max(_e215, _e216);
-    let _e219 = nearT[0u];
-    let _e221 = nearT[1u];
-    let _e223 = nearT[2u];
-    enter = max(0f, max(_e219, max(_e221, _e223)));
-    let _e228 = farT[0u];
-    let _e230 = farT[1u];
-    let _e232 = farT[2u];
-    leave = min(1f, min(_e228, min(_e230, _e232)));
-    let _e236 = leave;
-    let _e237 = enter;
-    if (_e236 <= _e237) {
+    let _e208 = (*lower);
+    lo_1 = _e208.xyz;
+    let _e210 = (*upper);
+    hi_1 = _e210.xyz;
+    let _e212 = (*ray);
+    let _e215 = (*ray);
+    inv = (mix(vec3<f32>(-1f, -1f, -1f), vec3<f32>(1f, 1f, 1f), step(vec3<f32>(0f, 0f, 0f), _e212)) / max(abs(_e215), vec3<f32>(0.00001f, 0.00001f, 0.00001f)));
+    let _e219 = lo_1;
+    let _e220 = (*eye);
+    let _e222 = inv;
+    a = ((_e219 - _e220) * _e222);
+    let _e224 = hi_1;
+    let _e225 = (*eye);
+    let _e227 = inv;
+    b = ((_e224 - _e225) * _e227);
+    let _e229 = a;
+    let _e230 = b;
+    nearT = min(_e229, _e230);
+    let _e232 = a;
+    let _e233 = b;
+    farT = max(_e232, _e233);
+    let _e236 = nearT[0u];
+    let _e238 = nearT[1u];
+    let _e240 = nearT[2u];
+    enter = max(0f, max(_e236, max(_e238, _e240)));
+    let _e245 = farT[0u];
+    let _e247 = farT[1u];
+    let _e249 = farT[2u];
+    leave = min(1f, min(_e245, min(_e247, _e249)));
+    let _e253 = leave;
+    let _e254 = enter;
+    if (_e253 <= _e254) {
         return vec3<f32>(1f, 0f, 0f);
     }
     scale = vec4<f32>(1f, 64f, 4096f, 262144f);
-    let _e240 = (*lower)[3u];
-    let _e242 = scale;
-    p = floor((vec4(_e240) / _e242));
-    let _e246 = (*upper)[3u];
-    let _e248 = scale;
-    q = floor((vec4(_e246) / _e248));
-    let _e251 = p;
-    let _e252 = p;
-    p = ((_e251 - (floor((_e252 / vec4(64f))) * 64f)) / vec4(63f));
-    let _e260 = q;
-    let _e261 = q;
-    q = ((_e260 - (floor((_e261 / vec4(64f))) * 64f)) / vec4(63f));
-    let _e269 = hi_1;
-    let _e270 = lo_1;
-    extent = ((_e269 - _e270) + vec3<f32>(0f, 0f, 128f));
-    let _e273 = lo_1;
-    let _e274 = p;
-    let _e276 = extent;
-    lightA = (_e273 + (_e274.xyz * _e276));
-    let _e279 = lo_1;
-    let _e280 = q;
-    let _e282 = extent;
-    lightB = (_e279 + (_e280.xyz * _e282));
-    let _e286 = hi_1[2u];
-    let _e288 = lo_1[2u];
-    edge = max(0.001f, min(28f, ((_e286 - _e288) * 0.4f)));
-    let _e293 = (*ray);
-    distanceToSurface = max(length(_e293), 0.0001f);
-    let _e296 = (*ray);
-    let _e297 = distanceToSurface;
-    direction = (_e296 / vec3(_e297));
-    let _e300 = leave;
-    let _e301 = enter;
-    strideT = ((_e300 - _e301) * 0.25f);
-    let _e304 = distanceToSurface;
-    let _e305 = strideT;
-    let _e307 = (*extinction);
-    stepStops = ((_e304 * _e305) * _e307);
+    let _e257 = (*lower)[3u];
+    let _e259 = scale;
+    p = floor((vec4(_e257) / _e259));
+    let _e263 = (*upper)[3u];
+    let _e265 = scale;
+    q = floor((vec4(_e263) / _e265));
+    let _e268 = p;
+    let _e269 = p;
+    p = ((_e268 - (floor((_e269 / vec4(64f))) * 64f)) / vec4(63f));
+    let _e277 = q;
+    let _e278 = q;
+    q = ((_e277 - (floor((_e278 / vec4(64f))) * 64f)) / vec4(63f));
+    let _e286 = hi_1;
+    let _e287 = lo_1;
+    extent = ((_e286 - _e287) + vec3<f32>(0f, 0f, 128f));
+    let _e290 = lo_1;
+    let _e291 = p;
+    let _e293 = extent;
+    lightA = (_e290 + (_e291.xyz * _e293));
+    let _e296 = lo_1;
+    let _e297 = q;
+    let _e299 = extent;
+    lightB = (_e296 + (_e297.xyz * _e299));
+    let _e303 = hi_1[2u];
+    let _e305 = lo_1[2u];
+    edge = max(0.001f, min(28f, ((_e303 - _e305) * 0.4f)));
+    let _e310 = (*ray);
+    distanceToSurface = max(length(_e310), 0.0001f);
+    let _e313 = (*ray);
+    let _e314 = distanceToSurface;
+    direction = (_e313 / vec3(_e314));
+    let _e317 = leave;
+    let _e318 = enter;
+    strideT = ((_e317 - _e318) * 0.25f);
+    let _e321 = distanceToSurface;
+    let _e322 = strideT;
+    let _e324 = (*extinction);
+    stepStops = ((_e321 * _e322) * _e324);
     transmission = 1f;
     scatter = 0f;
     shaft = 0f;
-    let _e309 = lo_1;
-    let _e310 = (*lamp);
-    let _e313 = (*lamp)[3u];
-    gridLo = max(_e309, (_e310.xyz - vec3(_e313)));
-    let _e317 = hi_1;
-    let _e318 = (*lamp);
-    let _e321 = (*lamp)[3u];
-    gridHi = min(_e317, (_e318.xyz + vec3(_e321)));
-    let _e325 = gridHi;
-    let _e326 = gridLo;
-    gridScale = (vec3<f32>(8f, 8f, 3f) / max((_e325 - _e326), vec3<f32>(0.001f, 0.001f, 0.001f)));
+    let _e326 = lo_1;
+    let _e327 = (*lamp);
+    let _e330 = (*lamp)[3u];
+    gridLo = max(_e326, (_e327.xyz - vec3(_e330)));
+    let _e334 = hi_1;
+    let _e335 = (*lamp);
+    let _e338 = (*lamp)[3u];
+    gridHi = min(_e334, (_e335.xyz + vec3(_e338)));
+    let _e342 = gridHi;
+    let _e343 = gridLo;
+    gridScale = (vec3<f32>(8f, 8f, 3f) / max((_e342 - _e343), vec3<f32>(0.001f, 0.001f, 0.001f)));
     i = 0i;
     loop {
-        let _e330 = i;
-        if (_e330 < 4i) {
-            let _e332 = (*eye);
-            let _e333 = (*ray);
-            let _e334 = enter;
-            let _e335 = i;
-            let _e338 = strideT;
-            pos = (_e332 + (_e333 * (_e334 + ((f32(_e335) + 0.5f) * _e338))));
-            let _e344 = hi_1[2u];
-            let _e346 = pos[2u];
-            height = max((_e344 - _e346), 0f);
-            let _e349 = pos;
-            fold = sin(dot(_e349, vec3<f32>(0.023f, 0.013f, 0.017f)));
-            let _e352 = fold;
-            let _e353 = pos;
-            let _e355 = fold;
-            strata = (_e352 * sin((dot(_e353, vec3<f32>(-0.009f, 0.031f, 0.012f)) + _e355)));
-            let _e359 = height;
-            let _e360 = strata;
-            layer = max(0f, (_e359 * (1f + (0.32f * _e360))));
-            let _e365 = edge;
-            let _e366 = layer;
-            let _e368 = height;
-            let _e374 = strata;
-            density = ((smoothstep(0f, _e365, _e366) * (0.78f + (0.42f * min((_e368 / 64f), 1f)))) * (1f + (0.22f * _e374)));
-            let _e378 = transmission;
-            let _e379 = stepStops;
-            let _e381 = density;
-            nextT = (_e378 * exp2((-(_e379) * _e381)));
-            let _e385 = lightA;
-            let _e386 = pos;
-            da = (_e385 - _e386);
-            let _e388 = lightB;
-            let _e389 = pos;
-            db = (_e388 - _e389);
-            let _e391 = da;
-            let _e392 = da;
-            fallA = (16384f / (16384f + dot(_e391, _e392)));
-            let _e396 = db;
-            let _e397 = db;
-            fallB = (16384f / (16384f + dot(_e396, _e397)));
-            let _e402 = p[3u];
-            let _e403 = fallA;
-            let _e405 = direction;
-            let _e406 = da;
-            let _e409 = fallA;
-            let _e416 = q[3u];
-            let _e417 = fallB;
-            let _e419 = direction;
-            let _e420 = db;
-            let _e423 = fallB;
-            direct = (((_e402 * _e403) * (1f + (((0.65f * dot(_e405, _e406)) * sqrt(_e409)) / 128f))) + ((_e416 * _e417) * (1f + (((0.65f * dot(_e419, _e420)) * sqrt(_e423)) / 128f))));
-            let _e431 = p[3u];
+        let _e347 = i;
+        if (_e347 < 4i) {
+            let _e349 = (*eye);
+            let _e350 = (*ray);
+            let _e351 = enter;
+            let _e352 = i;
+            let _e355 = strideT;
+            pos = (_e349 + (_e350 * (_e351 + ((f32(_e352) + 0.5f) * _e355))));
+            let _e361 = hi_1[2u];
+            let _e363 = pos[2u];
+            height = max((_e361 - _e363), 0f);
+            let _e366 = pos;
+            fold = sin(dot(_e366, vec3<f32>(0.023f, 0.013f, 0.017f)));
+            let _e369 = fold;
+            let _e370 = pos;
+            let _e372 = fold;
+            strata = (_e369 * sin((dot(_e370, vec3<f32>(-0.009f, 0.031f, 0.012f)) + _e372)));
+            let _e376 = height;
+            let _e377 = strata;
+            layer = max(0f, (_e376 * (1f + (0.32f * _e377))));
+            let _e382 = edge;
+            let _e383 = layer;
+            let _e385 = height;
+            let _e391 = strata;
+            density = ((smoothstep(0f, _e382, _e383) * (0.78f + (0.42f * min((_e385 / 64f), 1f)))) * (1f + (0.22f * _e391)));
+            let _e395 = transmission;
+            let _e396 = stepStops;
+            let _e398 = density;
+            nextT = (_e395 * exp2((-(_e396) * _e398)));
+            let _e402 = lightA;
+            let _e403 = pos;
+            da = (_e402 - _e403);
+            let _e405 = lightB;
+            let _e406 = pos;
+            db = (_e405 - _e406);
+            let _e408 = da;
+            let _e409 = da;
+            fallA = (16384f / (16384f + dot(_e408, _e409)));
+            let _e413 = db;
+            let _e414 = db;
+            fallB = (16384f / (16384f + dot(_e413, _e414)));
+            let _e419 = p[3u];
+            let _e420 = fallA;
+            let _e422 = direction;
+            let _e423 = da;
+            let _e426 = fallA;
             let _e433 = q[3u];
-            let _e437 = direct;
-            source = ((1f - (0.12f * max(_e431, _e433))) + (1.1f * _e437));
-            let _e440 = transmission;
-            let _e441 = nextT;
-            let _e443 = source;
-            let _e445 = scatter;
-            scatter = (_e445 + ((_e440 - _e441) * _e443));
-            let _e447 = (*lamp);
-            let _e449 = pos;
-            toLamp = (_e447.xyz - _e449);
-            let _e451 = toLamp;
-            let _e452 = toLamp;
-            d2_ = dot(_e451, _e452);
-            let _e455 = (*lamp)[3u];
-            let _e456 = (_e455 > 0f);
-            phi_648_ = _e456;
-            if _e456 {
-                let _e457 = d2_;
-                let _e459 = (*lamp)[3u];
-                let _e461 = (*lamp)[3u];
-                phi_648_ = (_e457 < (_e459 * _e461));
+            let _e434 = fallB;
+            let _e436 = direction;
+            let _e437 = db;
+            let _e440 = fallB;
+            direct = (((_e419 * _e420) * (1f + (((0.65f * dot(_e422, _e423)) * sqrt(_e426)) / 128f))) + ((_e433 * _e434) * (1f + (((0.65f * dot(_e436, _e437)) * sqrt(_e440)) / 128f))));
+            let _e448 = p[3u];
+            let _e450 = q[3u];
+            let _e454 = direct;
+            source = ((1f - (0.12f * max(_e448, _e450))) + (1.1f * _e454));
+            let _e457 = transmission;
+            let _e458 = nextT;
+            let _e460 = source;
+            let _e462 = scatter;
+            scatter = (_e462 + ((_e457 - _e458) * _e460));
+            let _e464 = (*lamp);
+            let _e466 = pos;
+            toLamp = (_e464.xyz - _e466);
+            let _e468 = toLamp;
+            let _e469 = toLamp;
+            d2_ = dot(_e468, _e469);
+            let _e472 = (*lamp)[3u];
+            let _e473 = (_e472 > 0f);
+            phi_655_ = _e473;
+            if _e473 {
+                let _e474 = d2_;
+                let _e476 = (*lamp)[3u];
+                let _e478 = (*lamp)[3u];
+                phi_655_ = (_e474 < (_e476 * _e478));
             }
-            let _e465 = phi_648_;
-            if _e465 {
-                let _e466 = pos;
-                let _e467 = gridLo;
-                let _e469 = gridScale;
-                uv_1 = clamp((((_e466 - _e467) * _e469) - vec3<f32>(0.5f, 0.5f, 0.5f)), vec3<f32>(0f, 0f, 0f), vec3<f32>(7f, 7f, 2f));
-                let _e473 = uv_1;
-                cell = min(floor(_e473), vec3<f32>(6f, 6f, 1f));
-                let _e476 = uv_1;
-                let _e477 = cell;
-                w = (_e476 - _e477);
-                let _e480 = cell[0u];
-                x = i32(_e480);
-                let _e482 = x;
-                if (_e482 < 4i) {
-                    let _e484 = x;
-                    let _e487 = (*maskA)[(_e484 & 3i)];
-                    local = _e487;
+            let _e482 = phi_655_;
+            if _e482 {
+                let _e483 = pos;
+                let _e484 = gridLo;
+                let _e486 = gridScale;
+                uv_1 = clamp((((_e483 - _e484) * _e486) - vec3<f32>(0.5f, 0.5f, 0.5f)), vec3<f32>(0f, 0f, 0f), vec3<f32>(7f, 7f, 2f));
+                let _e490 = uv_1;
+                cell = min(floor(_e490), vec3<f32>(6f, 6f, 1f));
+                let _e493 = uv_1;
+                let _e494 = cell;
+                w = (_e493 - _e494);
+                let _e497 = cell[0u];
+                x = i32(_e497);
+                let _e499 = x;
+                if (_e499 < 4i) {
+                    let _e501 = x;
+                    let _e504 = (*maskA)[(_e501 & 3i)];
+                    local = _e504;
                 } else {
-                    let _e488 = x;
-                    let _e491 = (*maskB)[(_e488 & 3i)];
-                    local = _e491;
+                    let _e505 = x;
+                    let _e508 = (*maskB)[(_e505 & 3i)];
+                    local = _e508;
                 }
-                let _e492 = local;
-                a0_ = _e492;
-                let _e493 = x;
-                if (_e493 < 3i) {
-                    let _e495 = x;
-                    let _e499 = (*maskA)[((_e495 + 1i) & 3i)];
-                    local_1 = _e499;
+                let _e509 = local;
+                a0_ = _e509;
+                let _e510 = x;
+                if (_e510 < 3i) {
+                    let _e512 = x;
+                    let _e516 = (*maskA)[((_e512 + 1i) & 3i)];
+                    local_1 = _e516;
                 } else {
-                    let _e500 = x;
-                    let _e504 = (*maskB)[((_e500 + 1i) & 3i)];
-                    local_1 = _e504;
+                    let _e517 = x;
+                    let _e521 = (*maskB)[((_e517 + 1i) & 3i)];
+                    local_1 = _e521;
                 }
-                let _e505 = local_1;
-                a1_ = _e505;
-                let _e506 = a0_;
-                let _e507 = a1_;
-                let _e508 = a0_;
-                let _e509 = a1_;
-                let _e512 = cell[1u];
-                let _e515 = cell[2u];
-                packedBits = ((vec4<f32>(_e506, _e507, _e508, _e509) * exp2((-(_e512) - (8f * _e515)))) * vec4<f32>(1f, 1f, 0.00390625f, 0.00390625f));
-                let _e521 = packedBits;
-                bits = floor(_e521);
-                let _e523 = bits;
-                shifted = floor((_e523 * 0.5f));
-                let _e526 = bits;
-                let _e527 = shifted;
-                let _e530 = shifted;
-                let _e531 = shifted;
-                let _e537 = w[1u];
-                vis = mix((_e526 - (_e527 * 2f)), (_e530 - (floor((_e531 * 0.5f)) * 2f)), vec4(_e537));
-                let _e540 = vis;
-                let _e542 = vis;
-                let _e545 = w[0u];
-                slices = mix(_e540.xz, _e542.yw, vec2(_e545));
-                let _e549 = slices[0u];
-                let _e551 = slices[1u];
-                let _e553 = w[2u];
-                visibility = mix(_e549, _e551, _e553);
-                let _e555 = d2_;
-                let _e557 = (*lamp)[3u];
-                let _e559 = (*lamp)[3u];
-                radial = (1f - (_e555 / (_e557 * _e559)));
-                let _e563 = direction;
-                let _e564 = toLamp;
-                let _e566 = d2_;
-                mu = (dot(_e563, _e564) / sqrt((_e566 + 64f)));
-                let _e570 = mu;
-                denom = (1.2025f - (0.9f * _e570));
-                let _e573 = denom;
-                let _e574 = denom;
-                phase = (0.7975f / (_e573 * sqrt(_e574)));
-                let _e578 = transmission;
-                let _e579 = nextT;
-                let _e581 = visibility;
-                let _e583 = radial;
-                let _e585 = radial;
-                let _e587 = phase;
-                let _e589 = shaft;
-                shaft = (_e589 + (((((_e578 - _e579) * _e581) * _e583) * _e585) * _e587));
+                let _e522 = local_1;
+                a1_ = _e522;
+                let _e523 = a0_;
+                let _e524 = a1_;
+                let _e525 = a0_;
+                let _e526 = a1_;
+                let _e529 = cell[1u];
+                let _e532 = cell[2u];
+                packedBits = ((vec4<f32>(_e523, _e524, _e525, _e526) * exp2((-(_e529) - (8f * _e532)))) * vec4<f32>(1f, 1f, 0.00390625f, 0.00390625f));
+                let _e538 = packedBits;
+                bits = floor(_e538);
+                let _e540 = bits;
+                shifted = floor((_e540 * 0.5f));
+                let _e543 = bits;
+                let _e544 = shifted;
+                let _e547 = shifted;
+                let _e548 = shifted;
+                let _e554 = w[1u];
+                vis = mix((_e543 - (_e544 * 2f)), (_e547 - (floor((_e548 * 0.5f)) * 2f)), vec4(_e554));
+                let _e557 = vis;
+                let _e559 = vis;
+                let _e562 = w[0u];
+                slices = mix(_e557.xz, _e559.yw, vec2(_e562));
+                let _e566 = slices[0u];
+                let _e568 = slices[1u];
+                let _e570 = w[2u];
+                visibility = mix(_e566, _e568, _e570);
+                let _e572 = d2_;
+                let _e574 = (*lamp)[3u];
+                let _e576 = (*lamp)[3u];
+                radial = (1f - (_e572 / (_e574 * _e576)));
+                let _e580 = direction;
+                let _e581 = toLamp;
+                let _e583 = d2_;
+                mu = (dot(_e580, _e581) / sqrt((_e583 + 64f)));
+                let _e587 = mu;
+                denom = (1.2025f - (0.9f * _e587));
+                let _e590 = denom;
+                let _e591 = denom;
+                phase = (0.7975f / (_e590 * sqrt(_e591)));
+                let _e595 = transmission;
+                let _e596 = nextT;
+                let _e598 = visibility;
+                let _e600 = radial;
+                let _e602 = radial;
+                let _e604 = phase;
+                let _e606 = shaft;
+                shaft = (_e606 + (((((_e595 - _e596) * _e598) * _e600) * _e602) * _e604));
             }
-            let _e591 = nextT;
-            transmission = _e591;
+            let _e608 = nextT;
+            transmission = _e608;
             continue;
         } else {
             break;
         }
         continuing {
-            let _e592 = i;
-            i = (_e592 + 1i);
+            let _e609 = i;
+            i = (_e609 + 1i);
         }
     }
-    let _e594 = transmission;
-    let _e595 = scatter;
-    let _e596 = shaft;
-    return vec3<f32>(_e594, _e595, _e596);
+    let _e611 = transmission;
+    let _e612 = scatter;
+    let _e613 = shaft;
+    return vec3<f32>(_e611, _e612, _e613);
 }
 
 fn main_1() {
@@ -528,199 +576,235 @@ fn main_1() {
     var wetness: f32;
     var frost: f32;
     var luminance: f32;
+    var tint_1: vec3<f32>;
+    var baked_1: vec3<f32>;
+    var param_13: vec3<f32>;
+    var param_14: vec3<f32>;
+    var param_15: vec2<f32>;
+    var param_16: f32;
     var fogAmount: f32;
-    var phi_970_: bool;
+    var phi_1064_: bool;
+    var phi_1139_: bool;
 
-    let _e146 = unnamed.fogEyeT[3u];
-    if (_e146 > 0f) {
-        let _e148 = fog_tex_coord_1;
-        let _e150 = unnamed.fogEyeT;
-        let _e154 = unnamed.fogEyeT;
-        param_2 = _e154.xyz;
-        param_3 = (_e148 - _e150.xyz);
-        let _e157 = unnamed.fogDistanceVector;
-        param_4 = _e157;
-        let _e159 = unnamed.fogDepthVector;
-        param_5 = _e159;
-        let _e162 = unnamed.fogEyeT[3u];
-        param_6 = _e162;
-        let _e164 = unnamed.fogLamp;
-        param_7 = _e164;
-        let _e166 = unnamed.fogMaskA;
-        param_8 = _e166;
-        let _e168 = unnamed.fogMaskB;
-        param_9 = _e168;
-        let _e169 = wired_fog_stops_u0028_vf3_u003b_vf3_u003b_vf4_u003b_vf4_u003b_f1_u003b_vf4_u003b_vf4_u003b_vf4_u003b((&param_2), (&param_3), (&param_4), (&param_5), (&param_6), (&param_7), (&param_8), (&param_9));
-        transfer = _e169;
-        let _e171 = transfer[0u];
-        opacity = (1f - _e171);
-        let _e174 = unnamed.fogColor;
-        let _e177 = transfer[1u];
-        let _e180 = unnamed.fogRgb;
-        let _e183 = transfer[2u];
-        let _e186 = opacity;
-        let _e189 = (((_e174.xyz * _e177) + (_e180.xyz * _e183)) / vec3(max(_e186, 0.000001f)));
-        let _e190 = opacity;
-        let _e193 = unnamed.fogColor[3u];
-        fog = vec4<f32>(_e189.x, _e189.y, _e189.z, (_e190 * _e193));
+    let _e169 = unnamed.fogEyeT[3u];
+    if (_e169 > 0f) {
+        let _e171 = fog_tex_coord_1;
+        let _e173 = unnamed.fogEyeT;
+        let _e177 = unnamed.fogEyeT;
+        param_2 = _e177.xyz;
+        param_3 = (_e171 - _e173.xyz);
+        let _e180 = unnamed.fogDistanceVector;
+        param_4 = _e180;
+        let _e182 = unnamed.fogDepthVector;
+        param_5 = _e182;
+        let _e185 = unnamed.fogEyeT[3u];
+        param_6 = _e185;
+        let _e187 = unnamed.fogLamp;
+        param_7 = _e187;
+        let _e189 = unnamed.fogMaskA;
+        param_8 = _e189;
+        let _e191 = unnamed.fogMaskB;
+        param_9 = _e191;
+        let _e192 = wired_fog_stops_u0028_vf3_u003b_vf3_u003b_vf4_u003b_vf4_u003b_f1_u003b_vf4_u003b_vf4_u003b_vf4_u003b((&param_2), (&param_3), (&param_4), (&param_5), (&param_6), (&param_7), (&param_8), (&param_9));
+        transfer = _e192;
+        let _e194 = transfer[0u];
+        opacity = (1f - _e194);
+        let _e197 = unnamed.fogColor;
+        let _e200 = transfer[1u];
+        let _e203 = unnamed.fogRgb;
+        let _e206 = transfer[2u];
+        let _e209 = opacity;
+        let _e212 = (((_e197.xyz * _e200) + (_e203.xyz * _e206)) / vec3(max(_e209, 0.000001f)));
+        let _e213 = opacity;
+        let _e216 = unnamed.fogColor[3u];
+        fog = vec4<f32>(_e212.x, _e212.y, _e212.z, (_e213 * _e216));
     } else {
-        let _e202 = unnamed.packed_indices[0i][3u];
-        let _e208 = unnamed.packed_indices[0i][3u];
-        let _e213 = fog_tex_coord_1;
-        let _e215 = textureSample(wired_bindless_images[(_e202 & 4095u)], wired_bindless_samplers[((_e208 >> bitcast<u32>(12i)) & 255u)], _e213.xy);
-        let _e217 = unnamed.fogColor;
-        fog = (_e215 * _e217);
+        let _e225 = unnamed.packed_indices[0i][3u];
+        let _e231 = unnamed.packed_indices[0i][3u];
+        let _e236 = fog_tex_coord_1;
+        let _e238 = textureSample(wired_bindless_images[(_e225 & 4095u)], wired_bindless_samplers[((_e231 >> bitcast<u32>(12i)) & 255u)], _e236.xy);
+        let _e240 = unnamed.fogColor;
+        fog = (_e238 * _e240);
     }
     param_10 = 0u;
-    let _e219 = frag_tex_coord0_1;
-    param_11 = _e219;
+    let _e242 = frag_tex_coord0_1;
+    param_11 = _e242;
     param_12 = 0i;
-    let _e220 = wired_bl_sample_domain_u0028_u1_u003b_vf2_u003b_i1_u003b((&param_10), (&param_11), (&param_12));
-    sampledColor0_ = _e220;
-    let _e221 = sampledColor0_;
-    let _e223 = unnamed.ent_color0_;
-    color0_ = (_e221 * _e223);
-    let _e225 = color0_;
-    base = _e225;
+    let _e243 = wired_bl_sample_domain_u0028_u1_u003b_vf2_u003b_i1_u003b((&param_10), (&param_11), (&param_12));
+    sampledColor0_ = _e243;
+    let _e244 = sampledColor0_;
+    let _e246 = unnamed.ent_color0_;
+    color0_ = (_e244 * _e246);
+    let _e248 = color0_;
+    base = _e248;
     if override_type_3_ {
-        let _e227 = color0_[3u];
-        if (_e227 == alpha_test_value) {
+        let _e250 = color0_[3u];
+        if (_e250 == alpha_test_value) {
             discard;
         }
     } else {
         if override_type_3_1 {
-            let _e230 = color0_[3u];
-            if (_e230 >= alpha_test_value) {
+            let _e253 = color0_[3u];
+            if (_e253 >= alpha_test_value) {
                 discard;
             }
         } else {
             if override_type_3_2 {
-                let _e233 = color0_[3u];
-                if (_e233 < alpha_test_value) {
+                let _e256 = color0_[3u];
+                if (_e256 < alpha_test_value) {
                     discard;
                 }
             }
         }
     }
-    let _e235 = color0_;
-    base = _e235;
-    phi_970_ = override_type_3_3;
+    let _e258 = color0_;
+    base = _e258;
+    phi_1064_ = override_type_3_3;
     if override_type_3_3 {
-        let _e237 = unnamed.worldLightParams;
-        phi_970_ = any((_e237.yzw > vec3<f32>(0f, 0f, 0f)));
+        let _e260 = unnamed.worldLightParams;
+        phi_1064_ = any((_e260.yzw > vec3<f32>(0f, 0f, 0f)));
     }
-    let _e242 = phi_970_;
-    if _e242 {
-        let _e245 = unnamed.worldLightParams[1u];
-        wetness = clamp(_e245, 0f, 1f);
-        let _e249 = unnamed.worldLightParams[2u];
-        frost = clamp(_e249, 0f, 1f);
-        let _e251 = base;
-        luminance = dot(_e251.xyz, vec3<f32>(0.2126f, 0.7152f, 0.0722f));
-        let _e254 = wetness;
-        let _e256 = base;
-        let _e258 = (_e256.xyz * mix(1f, 0.82f, _e254));
-        base[0u] = _e258.x;
-        base[1u] = _e258.y;
-        base[2u] = _e258.z;
-        let _e265 = base;
-        let _e267 = luminance;
-        let _e269 = luminance;
-        let _e271 = luminance;
-        let _e273 = frost;
-        let _e276 = mix(_e265.xyz, vec3<f32>((_e267 * 0.88f), (_e269 * 0.94f), _e271), vec3((_e273 * 0.55f)));
-        base[0u] = _e276.x;
-        base[1u] = _e276.y;
-        base[2u] = _e276.z;
+    let _e265 = phi_1064_;
+    if _e265 {
+        let _e268 = unnamed.worldLightParams[1u];
+        wetness = clamp(_e268, 0f, 1f);
+        let _e272 = unnamed.worldLightParams[2u];
+        frost = clamp(_e272, 0f, 1f);
+        let _e274 = base;
+        luminance = dot(_e274.xyz, vec3<f32>(0.2126f, 0.7152f, 0.0722f));
+        let _e277 = wetness;
+        let _e279 = base;
+        let _e281 = (_e279.xyz * mix(1f, 0.82f, _e277));
+        base[0u] = _e281.x;
+        base[1u] = _e281.y;
+        base[2u] = _e281.z;
+        let _e288 = base;
+        let _e290 = luminance;
+        let _e292 = luminance;
+        let _e294 = luminance;
+        let _e296 = frost;
+        let _e299 = mix(_e288.xyz, vec3<f32>((_e290 * 0.88f), (_e292 * 0.94f), _e294), vec3((_e296 * 0.55f)));
+        base[0u] = _e299.x;
+        base[1u] = _e299.y;
+        base[2u] = _e299.z;
     }
-    let _e285 = unnamed.materialFactors[0u];
-    if (_e285 >= 0f) {
-        let _e288 = unnamed.materialBaseColor;
-        let _e289 = base;
-        base = (_e289 * _e288);
+    let _e308 = unnamed.materialFactors[0u];
+    if (_e308 >= 0f) {
+        let _e311 = unnamed.materialBaseColor;
+        let _e312 = base;
+        base = (_e312 * _e311);
     }
-    let _e291 = color0_;
-    let _e294 = unnamed.emissionRadiance;
-    let _e297 = base;
-    let _e299 = (_e297.xyz + (_e291.xyz * _e294.xyz));
-    base[0u] = _e299.x;
-    base[1u] = _e299.y;
-    base[2u] = _e299.z;
-    let _e306 = wired_advanced_fog_enabled_u0028_();
-    if _e306 {
-        let _e307 = wired_advanced_fog_amount_u0028_();
-        fogAmount = _e307;
-        if override_type_3_4 {
-            let _e308 = fogAmount;
-            let _e310 = base;
-            let _e312 = (_e310.xyz * (1f - _e308));
-            base[0u] = _e312.x;
-            base[1u] = _e312.y;
-            base[2u] = _e312.z;
+    let _e317 = unnamed.packed_indices[2i][3u];
+    let _e319 = ((_e317 != 0u) && override_type_3_4);
+    phi_1139_ = _e319;
+    if _e319 {
+        let _e320 = textureDimensions(gtaoMap, 0i);
+        phi_1139_ = (vec2<i32>(_e320).x > 8i);
+    }
+    let _e325 = phi_1139_;
+    if _e325 {
+        let _e326 = sampledColor0_;
+        tint_1 = _e326.xyz;
+        let _e328 = sampledColor0_;
+        baked_1 = _e328.xyz;
+        let _e330 = gl_FragCoord_1;
+        let _e333 = textureLoad(gtaoMap, vec2<i32>(_e330.xy), 0i);
+        let _e334 = tint_1;
+        param_13 = _e334;
+        let _e335 = baked_1;
+        param_14 = _e335;
+        param_15 = _e333.xy;
+        let _e338 = gl_FragCoord_1[3u];
+        param_16 = _e338;
+        let _e339 = wiredBounce_u0028_vf3_u003b_vf3_u003b_vf2_u003b_f1_u003b((&param_13), (&param_14), (&param_15), (&param_16));
+        let _e340 = base;
+        let _e342 = (_e340.xyz * _e339);
+        base[0u] = _e342.x;
+        base[1u] = _e342.y;
+        base[2u] = _e342.z;
+    }
+    let _e349 = color0_;
+    let _e352 = unnamed.emissionRadiance;
+    let _e355 = base;
+    let _e357 = (_e355.xyz + (_e349.xyz * _e352.xyz));
+    base[0u] = _e357.x;
+    base[1u] = _e357.y;
+    base[2u] = _e357.z;
+    let _e364 = wired_advanced_fog_enabled_u0028_();
+    if _e364 {
+        let _e365 = wired_advanced_fog_amount_u0028_();
+        fogAmount = _e365;
+        if override_type_3_5 {
+            let _e366 = fogAmount;
+            let _e368 = base;
+            let _e370 = (_e368.xyz * (1f - _e366));
+            base[0u] = _e370.x;
+            base[1u] = _e370.y;
+            base[2u] = _e370.z;
         } else {
-            if override_type_3_5 {
-                let _e319 = fogAmount;
-                let _e321 = base;
-                base = (_e321 * (1f - _e319));
+            if override_type_3_6 {
+                let _e377 = fogAmount;
+                let _e379 = base;
+                base = (_e379 * (1f - _e377));
             } else {
-                if override_type_3_6 {
-                    let _e323 = fogAmount;
-                    let _e326 = base[3u];
-                    base[3u] = (_e326 * (1f - _e323));
+                if override_type_3_7 {
+                    let _e381 = fogAmount;
+                    let _e384 = base[3u];
+                    base[3u] = (_e384 * (1f - _e381));
                 } else {
-                    let _e329 = base;
-                    let _e332 = unnamed.advancedFogColorDensity;
-                    let _e334 = fogAmount;
-                    let _e336 = mix(_e329.xyz, _e332.xyz, vec3(_e334));
-                    base[0u] = _e336.x;
-                    base[1u] = _e336.y;
-                    base[2u] = _e336.z;
+                    let _e387 = base;
+                    let _e390 = unnamed.advancedFogColorDensity;
+                    let _e392 = fogAmount;
+                    let _e394 = mix(_e387.xyz, _e390.xyz, vec3(_e392));
+                    base[0u] = _e394.x;
+                    base[1u] = _e394.y;
+                    base[2u] = _e394.z;
                 }
             }
         }
     } else {
-        if override_type_3_7 {
-            let _e343 = base;
-            let _e346 = fog[3u];
-            let _e348 = (_e343.xyz * (1f - _e346));
-            base[0u] = _e348.x;
-            base[1u] = _e348.y;
-            base[2u] = _e348.z;
+        if override_type_3_8 {
+            let _e401 = base;
+            let _e404 = fog[3u];
+            let _e406 = (_e401.xyz * (1f - _e404));
+            base[0u] = _e406.x;
+            base[1u] = _e406.y;
+            base[2u] = _e406.z;
         } else {
-            if override_type_3_8 {
-                let _e355 = base;
-                let _e357 = fog[3u];
-                base = (_e355 * (1f - _e357));
+            if override_type_3_9 {
+                let _e413 = base;
+                let _e415 = fog[3u];
+                base = (_e413 * (1f - _e415));
             } else {
-                if override_type_3_9 {
-                    let _e361 = base[3u];
-                    let _e363 = fog[3u];
-                    base[3u] = (_e361 * (1f - _e363));
+                if override_type_3_10 {
+                    let _e419 = base[3u];
+                    let _e421 = fog[3u];
+                    base[3u] = (_e419 * (1f - _e421));
                 } else {
-                    let _e367 = base;
-                    let _e368 = fog;
-                    let _e370 = fog[3u];
-                    base = mix(_e367, _e368, vec4(_e370));
+                    let _e425 = base;
+                    let _e426 = fog;
+                    let _e428 = fog[3u];
+                    base = mix(_e425, _e426, vec4(_e428));
                 }
             }
         }
     }
-    if override_type_3_10 {
-        let _e374 = base[3u];
-        if (_e374 == 0f) {
+    if override_type_3_11 {
+        let _e432 = base[3u];
+        if (_e432 == 0f) {
             discard;
         }
     } else {
-        if override_type_3_11 {
-            let _e376 = base;
-            let _e378 = base;
-            if (dot(_e376.xyz, _e378.xyz) == 0f) {
+        if override_type_3_12 {
+            let _e434 = base;
+            let _e436 = base;
+            if (dot(_e434.xyz, _e436.xyz) == 0f) {
                 discard;
             }
         }
     }
-    let _e382 = base;
-    out_color = _e382;
+    let _e440 = base;
+    out_color = _e440;
     return;
 }
 

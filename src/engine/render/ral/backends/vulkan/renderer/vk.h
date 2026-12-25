@@ -14,6 +14,7 @@
 #include "../../../core/ral_presentation_policy.h"
 #include "../../../core/ral_color_output.h"
 #include "../../../core/ral_exposure.h"
+#include "../../../core/ral_gtao.h"
 #include "../../../core/ral_atmosphere.h"
 #include "../../../core/ral_sky_radiance.h"
 #include "../../../core/ral_particle_contract.h"
@@ -157,8 +158,7 @@ qboolean vk_publish_menubg_shadow( uint32_t commandSlot );
 // must INCLUDE role 8 so vk_bindless_track accepts it and the packing loop
 // fills packed_indices[8] (a value of 8 would reject role 8 → it stays
 // PACK(0,0) and gen_frag's USE_IBL term samples bindless slot 0 garbage).
-// Roles 9..11 remain RESERVED capacity in the 12-slot UBO table (untracked,
-// zero-initialised by the packing local) — not counted here until tracked.
+// Roles 9 and 10 are reserved. Word 11 carries the AO reader enable flag.
 #define WIRED_BINDLESS_INDEX_COUNT     9
 // Role 4 normally carries lightmap2 (lm2, tracked from tr_shade.c on the Q1
 // lightstyle paths). For soft-particle depth-fade draws — single-texture
@@ -2404,30 +2404,20 @@ typedef struct {
 	struct ralBuffer_s         *ral_exposure_readback[NUM_COMMAND_BUFFERS];
 	qboolean                    exposureReadbackReady[NUM_COMMAND_BUFFERS];
 
-	// Ground-truth ambient occlusion (AO). Two RAL compute passes dispatched in
-	// the no-render-pass seam in vk_tonemap (the histogram pattern): the main pass
-	// reconstructs view-space position + normal from the depth copy and runs the
-	// horizon-search visibility integral into ral_gtao_ao_image; the denoise pass
-	// depth-aware-blurs it into ral_gtao_denoised_image, which the tonemap pass
-	// samples to modulate scene radiance. Both single-channel R8. Depth-dependent,
-	// so the whole set is created only when the depth copy exists (depthFade
-	// active = r_ao on); a NULL pipeline disables the dispatch, like histogram.
-	struct ralTexture_s         *ral_gtao_ao_image;        // R8 raw AO (storage)
+	// The horizon pass writes visibility and depth at half extent. The
+	// bilateral resolve stores the full-size pair for world shading and debug.
+	wired_gtao_camera_t          gtaoCamera;
+    int                          gtaoPhase;
+    struct ralTexture_s         *ral_gtao_level_image;
+    struct ralTextureView_s     *ral_gtao_level_view;
+    struct ralBindGroup_s       *ral_gtao_prepare_descriptor;
+    struct ralTexture_s         *ral_gtao_ao_image;        // RG16F raw AO (storage)
 	struct ralTextureView_s     *ral_gtao_ao_view;         // storage+sampled view
-	struct ralTexture_s         *ral_gtao_denoised_image;  // R8 denoised AO (storage)
+	struct ralTexture_s         *ral_gtao_denoised_image;  // RG16F denoised AO (storage)
 	struct ralTextureView_s     *ral_gtao_denoised_view;   // storage+sampled view
 	struct ralTextureView_s     *ral_gtao_depth_view;      // sampling view over the depth copy
 	struct ralSampler_s         *ral_gtao_sampler;         // linear/clamp depth+AO sampler
-	// XeGTAO depth prefilter: view-space linear depth pyramid (R32F, 5 mips)
-	// written by gtao_prefilter.comp from the depth copy each frame; the main
-	// horizon pass samples it (point/clamp, per-tap mip) instead of the device depth.
-	struct ralTexture_s         *ral_gtao_depth_pyramid;          // R32F, RAL_GTAO_DEPTH_MIP_LEVELS mips
-	struct ralTextureView_s     *ral_gtao_depth_pyramid_view;     // sampled view over all mips
-	struct ralTextureView_s     *ral_gtao_depth_mip_views[5];     // per-mip storage views
 	struct ralSampler_s         *ral_gtao_point_sampler;          // nearest/clamp, mip nearest
-	struct ralBindGroupLayout_s *ral_gtao_prefilter_bgl;          // set 0: depth tex+sampler + 5 mip storage
-	struct ralBindGroup_s       *ral_gtao_prefilter_descriptor;
-	struct ralPipeline_s        *ral_gtao_prefilter_pipeline;
 	// Hi-Z verification (TASK-88 stage A): a conservative (MIN, reversed-Z) depth pyramid
 	// plus a compute pass that counts how much of the PVS-visible world surface set the
 	// pyramid would have discarded. Nothing is drawn differently. Built lazily the first
@@ -2479,7 +2469,7 @@ typedef struct {
 	qboolean                     gtaoSeeded;               // the AO texture has been written at least once, so a consumer enabled later never samples undefined texels
 	qboolean                     gtaoActive;               // this frame: the AO texture has a reader (or still needs its first write); decided once at frame start
 	int                          iblDrawsFrame;            // base-pass draws that actually took the USE_IBL variant so far this frame (reset at frame start)
-	int                          gtaoHoldFrames;           // frames left to keep AO running after the last IBL draw, so a surface that flickers in and out of view does not toggle it
+	int                          gtaoHoldFrames;           // frames left to keep AO running after the last world or IBL draw, so a surface that flickers in and out of view does not toggle it
 
 	// HDR auto-exposure reduce: a second compute pass reads the histogram, reduces
 	// it to a target exposure (percentile-clipped weighted average → middle-grey

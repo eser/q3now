@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 // tr_init.c -- functions that are not called every frame
 
+#include "../../../../frontend/render_gtao_control.h"
 #include "../../../core/ral_optics.h"
 #include "../../../../frontend/render_gpu_memory.h"
 #include "../../../core/ral_allocation.h"
@@ -2551,14 +2552,14 @@ static void R_Register( void )
 #endif
 
 #if FEAT_AO
-	// Default 1 — AO is on by default. Still toggleable: CVAR_ARCHIVE|LATCH means
-	// a player can set \r_ao 0 (applies on vid_restart).
-	r_ao = ri.Cvar_Get( "r_ao", "1", CVAR_ARCHIVE | CVAR_NODEFAULT | CVAR_LATCH );
-	ri.Cvar_CheckRange( r_ao, "0", "1", CV_INTEGER );
+	// All AO controls are sampled at frame boundaries.
+	wired_gtao_controls_t controls = {0};
+	wired_gtao_register( &controls, &ri );
+	r_ao = controls.enabled;
 	ri.Cvar_SetDescription( r_ao, "Ambient occlusion (XeGTAO).\n"
 									" Requires \\r_fbo 1. Default on; set 0 to disable." );
 	// Live-tunable AO knobs (no vid_restart — read each frame by the dispatch).
-	r_aoRadius = ri.Cvar_Get( "r_aoRadius", "12", CVAR_ARCHIVE );
+	r_aoRadius = controls.radius;
 	// Aerial-perspective haze for the analytic media composite (TASK-239, user-approved 2026-09-12 at weight 1.0); 0 = legacy flat media colour.
 	r_atmosphereAerialHaze = ri.Cvar_Get( "r_atmosphereAerialHaze", "1", CVAR_ARCHIVE | CVAR_NODEFAULT );
 	ri.Cvar_SetDescription( r_atmosphereAerialHaze, "0..1: tint analytic haze in-scatter by directional sky radiance and a forward sun phase; 0 = flat media colour." );
@@ -2586,13 +2587,10 @@ static void R_Register( void )
 #endif
 	ri.Cvar_CheckRange( r_vkSplitPresent, "0", "2", CV_INTEGER );
 	ri.Cvar_SetDescription( r_vkSplitPresent, "0: submit scene and presentation together. 1: only the separate present blit waits on the acquired image. 2 currently behaves as 1." );
-	ri.Cvar_CheckRange( r_aoRadius, "1", "512", CV_FLOAT );
 	ri.Cvar_SetDescription( r_aoRadius, "XeGTAO world-space sample radius (units)." );
-	r_aoQuality = ri.Cvar_Get( "r_aoQuality", "2", CVAR_ARCHIVE );
-	ri.Cvar_CheckRange( r_aoQuality, "0", "3", CV_INTEGER );
+	r_aoQuality = controls.quality;
 	ri.Cvar_SetDescription( r_aoQuality, "XeGTAO quality tier: 0 low, 1 medium, 2 high, 3 ultra (slices/steps)." );
-	r_aoIntensity = ri.Cvar_Get( "r_aoIntensity", "1", CVAR_ARCHIVE );
-	ri.Cvar_CheckRange( r_aoIntensity, "0", "1", CV_FLOAT );
+	r_aoIntensity = controls.intensity;
 	ri.Cvar_SetDescription( r_aoIntensity, "XeGTAO strength: 0 off (no darkening), 1 full." );
 	// SSCS directional contact-shadow tuning (the on/off is r_shadows ≥ cast +
 	// a real map sun; these only shape it). Live-tunable, read each frame.
@@ -2608,11 +2606,10 @@ static void R_Register( void )
 											"hits a near occluder. 0 off, 1 fully dark." );
 	// Debug-visibility view (NOT a developer cvar): output the denoised AO buffer as
 	// grayscale instead of compositing it, so the visual gate can capture + assert the
-	// AO field directly. Default 0 (normal composite). LATCH (baked into the AO
-	// tonemap variant spec const). Registered whenever the current build enables
+	// AO field directly. Both tone-map routes are available at runtime.
+	// Registered whenever the current build enables
 	// FEAT_AO (the product default; USE_AO=OFF is the explicit permutation).
-	r_showAO = ri.Cvar_Get( "r_showAO", "0", CVAR_CHEAT | CVAR_LATCH );
-	ri.Cvar_CheckRange( r_showAO, "0", "1", CV_INTEGER );
+	r_showAO = controls.show;
 	ri.Cvar_SetDescription( r_showAO, "Debug: show the XeAO buffer grayscale (visual-gate isolation view)." );
 #endif
 
@@ -2623,9 +2620,9 @@ static void R_Register( void )
 	// MoltenVK/no-dedicated-family), vk_gtao_async_begin returns early on
 	// !caps->asyncCompute → the serial graphics-queue AO runs instead, BYTE-IDENTICAL
 	// (verified). So default-on is safe on every HW: dedicated-queue GPUs get the
-	// overlap, single-queue GPUs get the identical serial result. LATCH: the per-frame
-	// compute command buffers + semaphores are allocated at init. Set 0 to force serial.
-	r_asyncCompute = ri.Cvar_Get( "r_asyncCompute", "1", CVAR_ARCHIVE | CVAR_LATCH );
+	// overlap, single-queue GPUs get the identical serial result. The per-frame semaphores
+	// are allocated independently of this setting. Set 0 to force serial.
+	r_asyncCompute = ri.Cvar_Get( "r_asyncCompute", "1", CVAR_ARCHIVE );
 	ri.Cvar_CheckRange( r_asyncCompute, "0", "1", CV_INTEGER );
 	ri.Cvar_SetDescription( r_asyncCompute,
 							"Run eligible compute (XeGTAO) on the dedicated async-compute queue,\n"
@@ -3787,9 +3784,11 @@ static qhandle_t FrontendEnsureMaterial( renderAssetKind_t kind,
 		renderMaterialScriptEntry_t scripted;
 		if ( RenderMaterialScript_Lookup( &s_frontendMaterialScripts, name,
 				&scripted ) ) {
-			/* Vulkan's legacy draw parser remains the raster implementation during
-			 * cutover, but sky authority must be published through the same
-			 * backend-neutral submission contract as Metal/OpenGL/WebGPU. */
+			// The placeholder pixel carries no coverage information. Publish the
+			// same authored policy as the raster backends before the shared
+			// light cache builds its opaque triangle list.
+			FrontendDecline( wired_apply_script_raster_policy(
+				&s_frontendSubmission, material, &scripted ), "material-raster" );
 			FrontendDecline( RenderSubmission_SetMaterialSky(
 				&s_frontendSubmission, material, scripted.sky ), "material-sky" );
 			FrontendDecline( RenderSubmission_SetMaterialNoDraw(

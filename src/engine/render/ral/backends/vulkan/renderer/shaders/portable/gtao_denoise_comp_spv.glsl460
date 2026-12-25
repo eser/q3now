@@ -1,5 +1,5 @@
 #version 460
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
 
 layout(std140, binding = 4) uniform DenoisePush
 {
@@ -10,10 +10,10 @@ layout(std140, binding = 4) uniform DenoisePush
 
 layout(binding = 0) uniform texture2D depthTex;
 layout(binding = 0) uniform sampler depthSampler;
-layout(binding = 0, r16f) uniform readonly image2D aoIn;
-layout(binding = 1, r16f) uniform writeonly image2D aoOut;
+layout(binding = 0, rg16f) uniform readonly image2D aoIn;
+layout(binding = 1, rg16f) uniform writeonly image2D aoOut;
 
-shared vec2 tile[144];
+shared vec2 tile[60];
 
 float linearizeDepth(float z)
 {
@@ -27,63 +27,100 @@ float linearAt(ivec2 p)
     return linearizeDepth(param);
 }
 
-void main()
+vec4 readAt(ivec2 q)
 {
-    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 dim = ivec2(pc.viewportSize);
-    ivec2 origin = (ivec2(gl_WorkGroupID.xy) * ivec2(8)) - ivec2(2);
-    for (uint i = gl_LocalInvocationIndex; i < 144u; i += 64u)
+    ivec2 local = (q - (ivec2(gl_WorkGroupID.xy) * ivec2(8, 4))) + ivec2(1);
+    return vec4(tile[(local.y * 10) + local.x], 0.0, 1.0);
+}
+
+float resolveAO(ivec2 pix, float centerLin)
+{
+    if (centerLin >= 65000.0)
     {
-        ivec2 q = clamp(origin + ivec2(int(i % 12u), int(i / 12u)), ivec2(0), dim - ivec2(1));
-        ivec2 param = q;
-        tile[i] = vec2(imageLoad(aoIn, q).x, linearAt(param));
+        return 1.0;
     }
-    barrier();
-    bool _156 = pix.x >= dim.x;
-    bool _166;
-    if (!_156)
-    {
-        _166 = pix.y >= dim.y;
-    }
-    else
-    {
-        _166 = _156;
-    }
-    if (_166)
-    {
-        return;
-    }
-    ivec2 local = ivec2(gl_LocalInvocationID.xy) + ivec2(2);
-    int center = (local.y * 12) + local.x;
-    float centerLin = tile[center].y;
-    float depthScale = 1.0 / max(centerLin * 0.0500000007450580596923828125, 0.001000000047497451305389404296875);
     float sum = 0.0;
     float wsum = 0.0;
-    for (int dy = -2; dy <= 2; dy++)
+    ivec2 first = (pix & ivec2(1)) - ivec2(1);
+    float invRange = 1.0 / max(centerLin * 0.0500000007450580596923828125, 0.001000000047497451305389404296875);
+    ivec2 beginTap = ivec2(-1);
+    for (int y = beginTap.y; y <= 1; y++)
     {
-        for (int dx = -2; dx <= 2; dx++)
+        for (int x = beginTap.x; x <= 1; x++)
         {
-            vec2 sampleValue = tile[(center + (dy * 12)) + dx];
-            float ao = sampleValue.x;
-            float dl = sampleValue.y;
-            float wd = exp((-float((dx * dx) + (dy * dy))) * 0.5);
-            float ddiff = abs(dl - centerLin) * depthScale;
-            float we = exp((-ddiff) * ddiff);
-            float w = wd * we;
-            sum += (ao * w);
+            ivec2 q = (pix / ivec2(2)) + ivec2(x, y);
+            ivec2 param = q;
+            vec2 value = readAt(param).xy;
+            bool _183 = x == 0;
+            bool _190;
+            if (!_183)
+            {
+                _190 = first.x == 0;
+            }
+            else
+            {
+                _190 = _183;
+            }
+            float wx = _190 ? 1.0 : 0.4867522418498992919921875;
+            bool _195 = y == 0;
+            bool _202;
+            if (!_195)
+            {
+                _202 = first.y == 0;
+            }
+            else
+            {
+                _202 = _195;
+            }
+            float wy = _202 ? 1.0 : 0.4867522418498992919921875;
+            float dz = (value.y - centerLin) * invRange;
+            float w = (wx * wy) * exp2(((-1.44269502162933349609375) * dz) * dz);
+            bool _225 = x < first.x;
+            bool _233;
+            if (!_225)
+            {
+                _233 = y < first.y;
+            }
+            else
+            {
+                _233 = _225;
+            }
+            w = _233 ? 0.0 : w;
+            sum += (value.x * w);
             wsum += w;
         }
     }
-    float _276;
-    if (wsum > 9.9999997473787516355514526367188e-06)
+    float cutoff = (9.9999997473787516355514526367188e-06 * ((first.x == 0) ? 1.19721734523773193359375 : 1.0)) * ((first.y == 0) ? 1.19721734523773193359375 : 1.0);
+    float _265;
+    if (wsum > cutoff)
     {
-        _276 = sum / wsum;
+        _265 = sum / wsum;
     }
     else
     {
-        _276 = tile[center].x;
+        _265 = 1.0;
     }
-    float result = _276;
-    imageStore(aoOut, pix, vec4(result));
+    return _265;
+}
+
+void main()
+{
+    uint i = gl_LocalInvocationIndex;
+    if (i < 60u)
+    {
+        ivec2 q = ((ivec2(gl_WorkGroupID.xy) * ivec2(8, 4)) + ivec2(int(i % 10u), int(i / 10u))) - ivec2(1);
+        tile[i] = imageLoad(aoIn, clamp(q, ivec2(0), imageSize(aoIn) - ivec2(1))).xy;
+    }
+    barrier();
+    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pix, imageSize(aoOut))))
+    {
+        return;
+    }
+    ivec2 param = pix;
+    float z = min(linearAt(param), 65000.0);
+    ivec2 param_1 = pix;
+    float param_2 = z;
+    imageStore(aoOut, pix, vec4(resolveAO(param_1, param_2), z, 0.0, 1.0));
 }
 

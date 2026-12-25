@@ -726,8 +726,8 @@
     {
       "symbol": "frag_light_shadow_bindless",
       "spirvDigest": {
-        "lane0": "e41025c4868be5b2",
-        "lane1": "b16d05a3597bea12"
+        "lane0": "682b4a6f31ca54b9",
+        "lane1": "b8e2db622130f57e"
       },
       "samplerKinds": [
         {
@@ -761,8 +761,8 @@
     {
       "symbol": "frag_light_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "0bcf625134ad763b",
-        "lane1": "7962417314d61b9b"
+        "lane0": "86913acb2d89f453",
+        "lane1": "b46188942932eb62"
       },
       "samplerKinds": [
         {
@@ -796,8 +796,8 @@
     {
       "symbol": "frag_light_shadow_line_bindless",
       "spirvDigest": {
-        "lane0": "4647987cf0165cfd",
-        "lane1": "27469b83128be440"
+        "lane0": "eb78dd7fdf8a4ea5",
+        "lane1": "4bd99442c9f203b9"
       },
       "samplerKinds": [
         {
@@ -831,8 +831,8 @@
     {
       "symbol": "frag_light_shadow_line_fog_bindless",
       "spirvDigest": {
-        "lane0": "e71cb30354c83f18",
-        "lane1": "642f7d8be750dc18"
+        "lane0": "bdbc1191eaacfaa5",
+        "lane1": "b4f117b7c5680052"
       },
       "samplerKinds": [
         {
@@ -866,8 +866,8 @@
     {
       "symbol": "frag_tx0_bindless",
       "spirvDigest": {
-        "lane0": "ad6bf6dd685f7974",
-        "lane1": "73636f66a48b9ae4"
+        "lane0": "7fd48c5153337911",
+        "lane1": "bc2971638c617ee1"
       },
       "samplerKinds": [
         {
@@ -886,14 +886,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_df_bindless",
       "spirvDigest": {
-        "lane0": "6c9aab9777270f64",
-        "lane1": "c877133c2f71e4a5"
+        "lane0": "ef4c2def5b490354",
+        "lane1": "077946be25b9e5f1"
       },
       "samplerKinds": [
         {
@@ -912,14 +921,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_dfade_bindless",
       "spirvDigest": {
-        "lane0": "26985261a5d29140",
-        "lane1": "0f1e8ef45fbb70a2"
+        "lane0": "9591529acb19f714",
+        "lane1": "a5f0676a5d91aea3"
       },
       "samplerKinds": [
         {
@@ -938,14 +956,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_dfade_fog_bindless",
       "spirvDigest": {
-        "lane0": "4495379decabdab3",
-        "lane1": "bbd0a8fcd90402ff"
+        "lane0": "ddc0f1e15bd735cf",
+        "lane1": "b333ace59a63f15a"
       },
       "samplerKinds": [
         {
@@ -964,14 +991,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ent_bindless",
       "spirvDigest": {
-        "lane0": "9c873d77f2d4cc9f",
-        "lane1": "d4266a9a87291b91"
+        "lane0": "ad2b3c3228769ece",
+        "lane1": "fc7e932ee1d15812"
       },
       "samplerKinds": [
         {
@@ -990,14 +1026,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ent_dfade_bindless",
       "spirvDigest": {
-        "lane0": "7592fb1eff7c4cd2",
-        "lane1": "00fa5a4ebb53facb"
+        "lane0": "ce32766123068449",
+        "lane1": "60852431a5a8aff6"
       },
       "samplerKinds": [
         {
@@ -1016,14 +1061,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ent_dfade_fog_bindless",
       "spirvDigest": {
-        "lane0": "6c4bf3c7cb0c258e",
-        "lane1": "42401d3f37b68501"
+        "lane0": "8141d30916e0c790",
+        "lane1": "c3a4f9546670bc91"
       },
       "samplerKinds": [
         {
@@ -1042,14 +1096,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ent_fog_bindless",
       "spirvDigest": {
-        "lane0": "ea6d18ded4d71135",
-        "lane1": "4f699a24e26f3105"
+        "lane0": "4944a150af360502",
+        "lane1": "ea9ac132e6e48599"
       },
       "samplerKinds": [
         {
@@ -1068,14 +1131,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ent_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "2e67a650c267f6de",
-        "lane1": "d08d5a63c7f2c0c9"
+        "lane0": "88188bd77c717a7b",
+        "lane1": "ff2efc4cf341c602"
       },
       "samplerKinds": [
         {
@@ -1094,14 +1166,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ent_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "1e065bf7c527bdaf",
-        "lane1": "7247cc6d1e518a9d"
+        "lane0": "603d8b6df2e49def",
+        "lane1": "82fc79f6a2511be1"
       },
       "samplerKinds": [
         {
@@ -1120,14 +1201,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ent_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "a0b8f4a2819522d0",
-        "lane1": "133f5fbe594ab838"
+        "lane0": "0a04a5e371dfac0b",
+        "lane1": "3f0c340711a39dc9"
       },
       "samplerKinds": [
         {
@@ -1146,14 +1236,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ent_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "aecac830c71b4c9a",
-        "lane1": "15565e5662d88a81"
+        "lane0": "39a5eee246183816",
+        "lane1": "107f59e8a57473f4"
       },
       "samplerKinds": [
         {
@@ -1172,14 +1271,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fixed_bindless",
       "spirvDigest": {
-        "lane0": "34e05ad4e6d54919",
-        "lane1": "c8068cd7e4418a3b"
+        "lane0": "9e74601f37326f00",
+        "lane1": "3b7f68936e3202cd"
       },
       "samplerKinds": [
         {
@@ -1198,14 +1306,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fixed_dfade_bindless",
       "spirvDigest": {
-        "lane0": "5596de2d0f699581",
-        "lane1": "c96107d307391e0c"
+        "lane0": "2473b82db9480565",
+        "lane1": "1d3554f4de4c2b0d"
       },
       "samplerKinds": [
         {
@@ -1224,14 +1341,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fixed_dfade_fog_bindless",
       "spirvDigest": {
-        "lane0": "fef6a4214dfabb8a",
-        "lane1": "d6867dbbeb320cac"
+        "lane0": "f3a521d294fb21f4",
+        "lane1": "24f77b937ab5838e"
       },
       "samplerKinds": [
         {
@@ -1250,14 +1376,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fixed_fog_bindless",
       "spirvDigest": {
-        "lane0": "68ee3d7766722733",
-        "lane1": "5e1f10738c846590"
+        "lane0": "6dde147c2cdb4eac",
+        "lane1": "3bda2b35971949af"
       },
       "samplerKinds": [
         {
@@ -1276,14 +1411,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fixed_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "dc99ac7bf639dc8d",
-        "lane1": "44e82dd70933f4c8"
+        "lane0": "38a8316e0dae9a67",
+        "lane1": "aa8c617591c909e7"
       },
       "samplerKinds": [
         {
@@ -1302,14 +1446,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fixed_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "d9e7ae118914e722",
-        "lane1": "fcbab6350b5abf71"
+        "lane0": "45288aab0f56218e",
+        "lane1": "3882beb8c816ab89"
       },
       "samplerKinds": [
         {
@@ -1329,13 +1482,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx0_fixed_shadow_bindless",
       "spirvDigest": {
-        "lane0": "1ff14b00b6db0956",
-        "lane1": "ce27451dacb7a54c"
+        "lane0": "1991ebc89e36b591",
+        "lane1": "d8f63ea6e4d758e7"
       },
       "samplerKinds": [
         {
@@ -1362,6 +1524,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1369,8 +1538,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "e4067982ae21c6a8",
-        "lane1": "fba79483143a7867"
+        "lane0": "6a0cc3429fde8c41",
+        "lane1": "8a5c2758ef0e4f17"
       },
       "samplerKinds": [
         {
@@ -1397,6 +1566,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1404,8 +1580,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "5e140fc90bfd008c",
-        "lane1": "45f706cfb17df9c3"
+        "lane0": "e7ad8852c0630752",
+        "lane1": "121f956786aace24"
       },
       "samplerKinds": [
         {
@@ -1432,6 +1608,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1439,8 +1622,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "c8f68b0f72fb0053",
-        "lane1": "5aafb73b36c67bd6"
+        "lane0": "f117a61837e75efe",
+        "lane1": "054f0cdab8f62084"
       },
       "samplerKinds": [
         {
@@ -1467,6 +1650,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1474,8 +1664,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "349d682940ca62d5",
-        "lane1": "1a3ef8af4d6d13cd"
+        "lane0": "279db75b47f13edf",
+        "lane1": "9baffe6cc72e6487"
       },
       "samplerKinds": [
         {
@@ -1502,6 +1692,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1509,8 +1706,8 @@
     {
       "symbol": "frag_tx0_fixed_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "7a2442d4c3ab6406",
-        "lane1": "4045bf14c7d2fcb5"
+        "lane0": "d14cab50ecdce7cd",
+        "lane1": "7170969333d115da"
       },
       "samplerKinds": [
         {
@@ -1537,6 +1734,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1544,8 +1748,8 @@
     {
       "symbol": "frag_tx0_fixed_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "4375d73d6e920ecc",
-        "lane1": "365a2b2aefcef12a"
+        "lane0": "cf5d092b6b3be482",
+        "lane1": "4a6e3fd39a05d7cf"
       },
       "samplerKinds": [
         {
@@ -1564,14 +1768,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fixed_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "12ace0bfc48990b1",
-        "lane1": "4f1a1914e744904e"
+        "lane0": "b012ec6d96605514",
+        "lane1": "6b446fbc7c96c8d8"
       },
       "samplerKinds": [
         {
@@ -1590,14 +1803,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fog_bindless",
       "spirvDigest": {
-        "lane0": "8ec1640945704504",
-        "lane1": "e1a139a7ca441679"
+        "lane0": "ad1b4aa438ec0ce9",
+        "lane1": "e14a5c17c0e6304c"
       },
       "samplerKinds": [
         {
@@ -1616,14 +1838,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "93015a3187a9536e",
-        "lane1": "ae36cff8cc7f157d"
+        "lane0": "527849834c2eb167",
+        "lane1": "8fdd5a5233c84010"
       },
       "samplerKinds": [
         {
@@ -1642,14 +1873,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "7c059be8a1118ad3",
-        "lane1": "4b685291de5364f1"
+        "lane0": "a601a6bb5f722400",
+        "lane1": "7acb62cb8fb0c4b4"
       },
       "samplerKinds": [
         {
@@ -1668,14 +1908,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ident1_bindless",
       "spirvDigest": {
-        "lane0": "64b7fbe1be88f350",
-        "lane1": "97b5508de9bd7987"
+        "lane0": "39734936ed2203ba",
+        "lane1": "8e7f5865aa92e696"
       },
       "samplerKinds": [
         {
@@ -1694,14 +1943,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ident1_dfade_bindless",
       "spirvDigest": {
-        "lane0": "7d5612f2d9f6e75d",
-        "lane1": "af134766fd2a570d"
+        "lane0": "22875c67067768ac",
+        "lane1": "2a6f504a3a780bd8"
       },
       "samplerKinds": [
         {
@@ -1720,14 +1978,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ident1_dfade_fog_bindless",
       "spirvDigest": {
-        "lane0": "ac08ad491db264fe",
-        "lane1": "ae9e5778cc85361b"
+        "lane0": "a167f42151685d89",
+        "lane1": "061fe5c1b64c32ef"
       },
       "samplerKinds": [
         {
@@ -1746,14 +2013,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ident1_fog_bindless",
       "spirvDigest": {
-        "lane0": "63a1825b498fff01",
-        "lane1": "bb05c4c7e9e4c615"
+        "lane0": "ce808def819904c3",
+        "lane1": "5f7bd4bd72bbebaf"
       },
       "samplerKinds": [
         {
@@ -1772,14 +2048,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ident1_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "93f225fe8b485e59",
-        "lane1": "376e86066478ad1e"
+        "lane0": "1873e6d7c63f0041",
+        "lane1": "46c5bf02ea08ad6c"
       },
       "samplerKinds": [
         {
@@ -1798,14 +2083,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ident1_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "58f7cb5e5de422be",
-        "lane1": "4caf8e1ce8d1e1ed"
+        "lane0": "4cf34f11ccb8f629",
+        "lane1": "b52a95e3ac949c41"
       },
       "samplerKinds": [
         {
@@ -1825,13 +2119,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx0_ident1_shadow_bindless",
       "spirvDigest": {
-        "lane0": "86f65c7babe4b8f4",
-        "lane1": "d31ad6f73786c67f"
+        "lane0": "aa8723bf41edd5cf",
+        "lane1": "69ec2ca289308223"
       },
       "samplerKinds": [
         {
@@ -1858,6 +2161,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1865,8 +2175,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "d4e7d42a9d26ab6f",
-        "lane1": "91f948b02625e4e9"
+        "lane0": "d9f04d5e99dfee79",
+        "lane1": "041efa876c611dfb"
       },
       "samplerKinds": [
         {
@@ -1893,6 +2203,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1900,8 +2217,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "e92aca653167d8c7",
-        "lane1": "04cb0b5c4ec67465"
+        "lane0": "c6782d74702e65f0",
+        "lane1": "1628724ff7b6d7b9"
       },
       "samplerKinds": [
         {
@@ -1928,6 +2245,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1935,8 +2259,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "626845472d78b988",
-        "lane1": "751bd15995ad4eed"
+        "lane0": "32a495c22d27f149",
+        "lane1": "540c4dd1cbf2597f"
       },
       "samplerKinds": [
         {
@@ -1963,6 +2287,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -1970,8 +2301,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "3b160bcae06958e4",
-        "lane1": "f8ae562f6282c2e9"
+        "lane0": "08917bf410794a01",
+        "lane1": "1e0694ce9c571075"
       },
       "samplerKinds": [
         {
@@ -1998,6 +2329,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2005,8 +2343,8 @@
     {
       "symbol": "frag_tx0_ident1_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "e0020271e9ef188a",
-        "lane1": "8faa73b88dfe91db"
+        "lane0": "05021d540c1901ec",
+        "lane1": "25241550a58dc113"
       },
       "samplerKinds": [
         {
@@ -2033,6 +2371,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2040,8 +2385,8 @@
     {
       "symbol": "frag_tx0_ident1_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "d5b71776d94e0902",
-        "lane1": "0b5ecf5a5d85f9c2"
+        "lane0": "9f56729056a0b103",
+        "lane1": "acef5ec3754837e8"
       },
       "samplerKinds": [
         {
@@ -2060,14 +2405,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_ident1_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "4557f7162ecc445d",
-        "lane1": "d622201755a39f4f"
+        "lane0": "a458608c6de15ee6",
+        "lane1": "5ce9c6a92031f572"
       },
       "samplerKinds": [
         {
@@ -2087,13 +2441,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx0_shadow_bindless",
       "spirvDigest": {
-        "lane0": "c118aa20939463af",
-        "lane1": "d711e184674a8f1c"
+        "lane0": "96c335e73b30129a",
+        "lane1": "f753e978d754c491"
       },
       "samplerKinds": [
         {
@@ -2120,6 +2483,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2127,8 +2497,8 @@
     {
       "symbol": "frag_tx0_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "6bc4272073a40693",
-        "lane1": "d18e5b9918549caf"
+        "lane0": "981d944eeb20301c",
+        "lane1": "384e1e70e7a62a09"
       },
       "samplerKinds": [
         {
@@ -2155,6 +2525,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2162,8 +2539,8 @@
     {
       "symbol": "frag_tx0_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "321b516d8fe7b3af",
-        "lane1": "3f7ace8fab8996a9"
+        "lane0": "10a9eda3a7a5187d",
+        "lane1": "bce3319edd58f5d1"
       },
       "samplerKinds": [
         {
@@ -2190,6 +2567,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2197,8 +2581,8 @@
     {
       "symbol": "frag_tx0_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "db9d67ce9fe648f8",
-        "lane1": "e850d68ec8127775"
+        "lane0": "4e912a5c47ee1093",
+        "lane1": "ec5356f7eca5631e"
       },
       "samplerKinds": [
         {
@@ -2225,6 +2609,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2232,8 +2623,8 @@
     {
       "symbol": "frag_tx0_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "18c10a3cd0a1f1cd",
-        "lane1": "b862aca9d485ac77"
+        "lane0": "b9217f7b0304e527",
+        "lane1": "2344a5982ff29003"
       },
       "samplerKinds": [
         {
@@ -2260,6 +2651,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2267,8 +2665,8 @@
     {
       "symbol": "frag_tx0_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "3048e8b2b4ab69ef",
-        "lane1": "45214cc74df12091"
+        "lane0": "3d47c47044841e93",
+        "lane1": "9f22c39f8b9a2dd1"
       },
       "samplerKinds": [
         {
@@ -2296,14 +2694,21 @@
           "samplerSet": 2,
           "samplerBinding": 32,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "7e33fd48186ddc15",
-        "lane1": "18f9c9cfbffac22e"
+        "lane0": "2d743fc9a8332efc",
+        "lane1": "c901779cbb12f107"
       },
       "samplerKinds": [
         {
@@ -2322,14 +2727,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx0_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "5f0dc48fde678ecb",
-        "lane1": "69b26425c6139983"
+        "lane0": "c71186268e84c328",
+        "lane1": "520f7ebdaaa7254a"
       },
       "samplerKinds": [
         {
@@ -2348,14 +2762,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_bindless",
       "spirvDigest": {
-        "lane0": "d01889b5f2a78e1e",
-        "lane1": "8c0d18101ac43e78"
+        "lane0": "35b7cc0279bb076f",
+        "lane1": "5718d61724e20aad"
       },
       "samplerKinds": [
         {
@@ -2374,14 +2797,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_cl_bindless",
       "spirvDigest": {
-        "lane0": "076214831dfc6106",
-        "lane1": "3a8858c69fc206a7"
+        "lane0": "fc44392a123d428f",
+        "lane1": "bd64878cbb60f640"
       },
       "samplerKinds": [
         {
@@ -2400,14 +2832,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_cl_fog_bindless",
       "spirvDigest": {
-        "lane0": "a8841a69cfed2520",
-        "lane1": "edc9cc4d93480768"
+        "lane0": "72843b1dec5a0bd9",
+        "lane1": "5f7d9614ca4817ce"
       },
       "samplerKinds": [
         {
@@ -2426,14 +2867,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_cl_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "f6355a760cb62d14",
-        "lane1": "528e900050798344"
+        "lane0": "f38189704e4d87bf",
+        "lane1": "e24557845d39eacc"
       },
       "samplerKinds": [
         {
@@ -2452,14 +2902,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_cl_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "9b5c22b9e2bcb82f",
-        "lane1": "8fcb3c907d43a2a0"
+        "lane0": "b161a7dee5421437",
+        "lane1": "5bbe6ed530897ab3"
       },
       "samplerKinds": [
         {
@@ -2479,13 +2938,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx1_cl_ibl_bindless",
       "spirvDigest": {
-        "lane0": "05c370e40f58c534",
-        "lane1": "b6b6226ae2239d48"
+        "lane0": "f7690007c88f8613",
+        "lane1": "9d48188b0891781f"
       },
       "samplerKinds": [
         {
@@ -2540,8 +3008,8 @@
     {
       "symbol": "frag_tx1_cl_ibl_fog_bindless",
       "spirvDigest": {
-        "lane0": "999ca3d54709e41e",
-        "lane1": "1b8fcdea10a97c26"
+        "lane0": "610e487cabbc8b2b",
+        "lane1": "47f956af1d65b946"
       },
       "samplerKinds": [
         {
@@ -2596,8 +3064,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_bindless",
       "spirvDigest": {
-        "lane0": "c2e91e56c5452b2d",
-        "lane1": "c016992088e627d4"
+        "lane0": "4d5ef50aa86d26ac",
+        "lane1": "8933d5a8cd5bc434"
       },
       "samplerKinds": [
         {
@@ -2624,6 +3092,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2631,8 +3106,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "000c51fe28a69e82",
-        "lane1": "f5ce42723c4d52fd"
+        "lane0": "8621c20b734a1a32",
+        "lane1": "163a8e8253a9a7fc"
       },
       "samplerKinds": [
         {
@@ -2659,6 +3134,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2666,8 +3148,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "6d86942835267642",
-        "lane1": "0c49cb6e74808cc8"
+        "lane0": "977b0c078c60fb0d",
+        "lane1": "06b363a24d1102d4"
       },
       "samplerKinds": [
         {
@@ -2694,6 +3176,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2701,8 +3190,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "60b88f838049a444",
-        "lane1": "c21590f7d6c3c436"
+        "lane0": "4474f32f8065c275",
+        "lane1": "68069c9a1c0c9c1b"
       },
       "samplerKinds": [
         {
@@ -2729,6 +3218,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2736,8 +3232,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "013db32a602de72b",
-        "lane1": "e11e9fec95cafa23"
+        "lane0": "e9a681209bbcb5fc",
+        "lane1": "4c680f247229875b"
       },
       "samplerKinds": [
         {
@@ -2764,6 +3260,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -2771,8 +3274,8 @@
     {
       "symbol": "frag_tx1_cl_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "ea7e8ccddb66db61",
-        "lane1": "3165758fd81f9008"
+        "lane0": "a6faf8ff19c0f267",
+        "lane1": "579c5c23baf5ed1f"
       },
       "samplerKinds": [
         {
@@ -2800,14 +3303,21 @@
           "samplerSet": 2,
           "samplerBinding": 32,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_cl_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "2b9d79aa99eec64f",
-        "lane1": "5550a700a8fa74a5"
+        "lane0": "e044677879b0d2aa",
+        "lane1": "c6a4a42529a7f35c"
       },
       "samplerKinds": [
         {
@@ -2826,14 +3336,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_cl_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "5f68e0428b4c07b8",
-        "lane1": "91e7a3ec45ba86cf"
+        "lane0": "8c6ca3ef3131624c",
+        "lane1": "7859a7b01c637065"
       },
       "samplerKinds": [
         {
@@ -2852,14 +3371,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fixed_bindless",
       "spirvDigest": {
-        "lane0": "f831751c294df76c",
-        "lane1": "2d1eb8a84cf404f8"
+        "lane0": "71ac3baa36ce4ef6",
+        "lane1": "d0ecdaa677991cf9"
       },
       "samplerKinds": [
         {
@@ -2878,14 +3406,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fixed_fog_bindless",
       "spirvDigest": {
-        "lane0": "e4d59184cb8afe32",
-        "lane1": "ee9da0538fc6e5ff"
+        "lane0": "4f0dc25276224349",
+        "lane1": "779e0b0f4ef0ce1a"
       },
       "samplerKinds": [
         {
@@ -2904,14 +3441,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fixed_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "0df6cc8531be6365",
-        "lane1": "43152c943fdd8779"
+        "lane0": "2a74816d116f2560",
+        "lane1": "5cb34ec946860a3e"
       },
       "samplerKinds": [
         {
@@ -2930,14 +3476,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fixed_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "f9c9263c317d69de",
-        "lane1": "961b0142c473dc58"
+        "lane0": "a9b0558d5eb7e62a",
+        "lane1": "7169609675deff41"
       },
       "samplerKinds": [
         {
@@ -2957,13 +3512,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx1_fixed_ibl_bindless",
       "spirvDigest": {
-        "lane0": "c65c82cac01e00f1",
-        "lane1": "fe592fa44a55db50"
+        "lane0": "a7620dbb863bc568",
+        "lane1": "2737afb2ac27968c"
       },
       "samplerKinds": [
         {
@@ -3018,8 +3582,8 @@
     {
       "symbol": "frag_tx1_fixed_ibl_fog_bindless",
       "spirvDigest": {
-        "lane0": "6aea6f79510ad1b0",
-        "lane1": "1e445a0ab2bf078b"
+        "lane0": "c9a6eb3907044ce2",
+        "lane1": "5a4de025ddbdee93"
       },
       "samplerKinds": [
         {
@@ -3074,8 +3638,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_bindless",
       "spirvDigest": {
-        "lane0": "ab46b9eb8ef13902",
-        "lane1": "edb123eb437d3bfa"
+        "lane0": "9ca04142dd8f3617",
+        "lane1": "ac9a11adc0f04207"
       },
       "samplerKinds": [
         {
@@ -3102,6 +3666,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3109,8 +3680,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "0fb98a3e6786c0a7",
-        "lane1": "0b81973b096740d0"
+        "lane0": "0315141b7ba06a6f",
+        "lane1": "a4b70e83c813897e"
       },
       "samplerKinds": [
         {
@@ -3137,6 +3708,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3144,8 +3722,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "137138f84859cbeb",
-        "lane1": "7dff2d4eeb9e286c"
+        "lane0": "9e342e745e4953fe",
+        "lane1": "12f4445e2e79bec5"
       },
       "samplerKinds": [
         {
@@ -3172,6 +3750,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3179,8 +3764,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "cabefd2fd923846b",
-        "lane1": "87d234691aa488af"
+        "lane0": "aa80064d823bed2d",
+        "lane1": "f9a1a3ff3621490a"
       },
       "samplerKinds": [
         {
@@ -3207,6 +3792,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3214,8 +3806,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "15ae5ebd28be0648",
-        "lane1": "d10edc78a419090f"
+        "lane0": "c03d95c0d51acd23",
+        "lane1": "805bfb521b21776c"
       },
       "samplerKinds": [
         {
@@ -3242,6 +3834,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3249,8 +3848,8 @@
     {
       "symbol": "frag_tx1_fixed_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "bcfbb22ccdf808ae",
-        "lane1": "01be536f0495aa79"
+        "lane0": "da31e338f2827cd0",
+        "lane1": "64ed1a3e3079faed"
       },
       "samplerKinds": [
         {
@@ -3278,14 +3877,21 @@
           "samplerSet": 2,
           "samplerBinding": 32,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fixed_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "8cc5fb0624f85b76",
-        "lane1": "b41301e780572160"
+        "lane0": "bebd552cbce8dd92",
+        "lane1": "f8009792c76cc760"
       },
       "samplerKinds": [
         {
@@ -3304,14 +3910,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fixed_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "ec96cd66efe56b9f",
-        "lane1": "618503e209e61ab8"
+        "lane0": "21bb718715ae80d2",
+        "lane1": "ac1ec5313cf6ce25"
       },
       "samplerKinds": [
         {
@@ -3330,14 +3945,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fog_bindless",
       "spirvDigest": {
-        "lane0": "d04826d30cf83062",
-        "lane1": "d9c0df9cd34f0caf"
+        "lane0": "5c2f1e956cbb27c0",
+        "lane1": "859ba94ce9bbd933"
       },
       "samplerKinds": [
         {
@@ -3356,14 +3980,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "643ca544f4e61af1",
-        "lane1": "22c66d542d04ec23"
+        "lane0": "c2dc0b9b631efd88",
+        "lane1": "a210d5854d82caa4"
       },
       "samplerKinds": [
         {
@@ -3382,14 +4015,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "01c00c020cbff18a",
-        "lane1": "c91d2952fa26df16"
+        "lane0": "69b0d6af17c61016",
+        "lane1": "61e1e66859e2d4cf"
       },
       "samplerKinds": [
         {
@@ -3409,13 +4051,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx1_ibl_bindless",
       "spirvDigest": {
-        "lane0": "ac8e4f62fafbe7c2",
-        "lane1": "4b459b9c61e85f93"
+        "lane0": "06300d12d6236f0f",
+        "lane1": "4a5e4c3b7a437524"
       },
       "samplerKinds": [
         {
@@ -3470,8 +4121,8 @@
     {
       "symbol": "frag_tx1_ibl_fog_bindless",
       "spirvDigest": {
-        "lane0": "7c8a767c33547ccf",
-        "lane1": "fb810a337526296f"
+        "lane0": "b45043eb22b56c7f",
+        "lane1": "ced4214c2f37dd8d"
       },
       "samplerKinds": [
         {
@@ -3526,8 +4177,8 @@
     {
       "symbol": "frag_tx1_ident1_bindless",
       "spirvDigest": {
-        "lane0": "f4e68ddd4bca394a",
-        "lane1": "249980dd77506765"
+        "lane0": "1b412d11eeb8975e",
+        "lane1": "1bf6b4ea9f9a886e"
       },
       "samplerKinds": [
         {
@@ -3546,14 +4197,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_ident1_fog_bindless",
       "spirvDigest": {
-        "lane0": "6c2e6ffefe21fdfd",
-        "lane1": "7fa622b13ca4b0f7"
+        "lane0": "bd7d1cd7f1622df8",
+        "lane1": "4564448793e85e13"
       },
       "samplerKinds": [
         {
@@ -3572,14 +4232,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_ident1_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "735492df3b2db850",
-        "lane1": "68de83a0854cfa27"
+        "lane0": "f2956dc0b0c7562c",
+        "lane1": "675612779f06a505"
       },
       "samplerKinds": [
         {
@@ -3598,14 +4267,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_ident1_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "616abd87a95a77f4",
-        "lane1": "529ea8ca5d9a25d9"
+        "lane0": "8392e9849599d3a2",
+        "lane1": "7b3d02d41ef35491"
       },
       "samplerKinds": [
         {
@@ -3625,13 +4303,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx1_ident1_ibl_bindless",
       "spirvDigest": {
-        "lane0": "378643c9385611ab",
-        "lane1": "761a63177385c946"
+        "lane0": "1db37853ac1a983a",
+        "lane1": "5b49040a0dc89ee9"
       },
       "samplerKinds": [
         {
@@ -3686,8 +4373,8 @@
     {
       "symbol": "frag_tx1_ident1_ibl_fog_bindless",
       "spirvDigest": {
-        "lane0": "492d0f4ebf3a796b",
-        "lane1": "d3a0dc3acdc3e6ab"
+        "lane0": "e0b5d08af08f57cf",
+        "lane1": "e67dbcd782575fa1"
       },
       "samplerKinds": [
         {
@@ -3742,8 +4429,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_bindless",
       "spirvDigest": {
-        "lane0": "2435eff68eea75d6",
-        "lane1": "1296c8b5a4460525"
+        "lane0": "ee2f407ade98b238",
+        "lane1": "843887cbba0a7539"
       },
       "samplerKinds": [
         {
@@ -3770,6 +4457,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3777,8 +4471,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "ea17e2cb8fd121d5",
-        "lane1": "bb4ea19fb52afe29"
+        "lane0": "19a73851009d925b",
+        "lane1": "f444379226c13707"
       },
       "samplerKinds": [
         {
@@ -3805,6 +4499,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3812,8 +4513,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "29a6c4cb4006cd18",
-        "lane1": "9423fba34305f382"
+        "lane0": "a3469847dcc945e9",
+        "lane1": "d38df207d39c2dc2"
       },
       "samplerKinds": [
         {
@@ -3840,6 +4541,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3847,8 +4555,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "d5b3a459c8d644f0",
-        "lane1": "ad3b3743b402d182"
+        "lane0": "b69aa1498dd12b3c",
+        "lane1": "02f66a51c518de9b"
       },
       "samplerKinds": [
         {
@@ -3875,6 +4583,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3882,8 +4597,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "8b0ef2addee70429",
-        "lane1": "466fab62a9887954"
+        "lane0": "e63eb6f6e1ed8d36",
+        "lane1": "eea021d8de988c69"
       },
       "samplerKinds": [
         {
@@ -3910,6 +4625,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3917,8 +4639,8 @@
     {
       "symbol": "frag_tx1_ident1_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "73f852e5958ec674",
-        "lane1": "3dc3250954ac22e1"
+        "lane0": "f14ecd31709ec6ac",
+        "lane1": "c607a139fb9a4bea"
       },
       "samplerKinds": [
         {
@@ -3945,6 +4667,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -3952,8 +4681,8 @@
     {
       "symbol": "frag_tx1_ident1_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "03b6c20e1f57c146",
-        "lane1": "354c2ec89395efe4"
+        "lane0": "aee204583fc776a3",
+        "lane1": "b8f3d3be67f5d935"
       },
       "samplerKinds": [
         {
@@ -3972,14 +4701,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_ident1_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "8cbfcfb589be2320",
-        "lane1": "c3fa505a41acb7ff"
+        "lane0": "6f3faccd08426060",
+        "lane1": "e5d71848a5cdb867"
       },
       "samplerKinds": [
         {
@@ -3999,13 +4737,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx1_shadow_bindless",
       "spirvDigest": {
-        "lane0": "e72f1d62e86995a5",
-        "lane1": "8775e495d99ad826"
+        "lane0": "e502d167f2012469",
+        "lane1": "1fea6d0e64f6cf27"
       },
       "samplerKinds": [
         {
@@ -4032,6 +4779,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4039,8 +4793,8 @@
     {
       "symbol": "frag_tx1_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "ff590001a22e2d34",
-        "lane1": "05287ccfba048a26"
+        "lane0": "a079751537dc84f5",
+        "lane1": "36d2fd79fd5face6"
       },
       "samplerKinds": [
         {
@@ -4067,6 +4821,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4074,8 +4835,8 @@
     {
       "symbol": "frag_tx1_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "172d811d117f4c8c",
-        "lane1": "09c8ec11e3912dc9"
+        "lane0": "3a3e96f9767a639e",
+        "lane1": "1b7df2c605bc5961"
       },
       "samplerKinds": [
         {
@@ -4102,6 +4863,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4109,8 +4877,8 @@
     {
       "symbol": "frag_tx1_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "047e3f49e5cb4ced",
-        "lane1": "21a758c8c4b431a4"
+        "lane0": "0d6f05df2626b988",
+        "lane1": "83ba5129698c6555"
       },
       "samplerKinds": [
         {
@@ -4137,6 +4905,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4144,8 +4919,8 @@
     {
       "symbol": "frag_tx1_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "a7991df55482a8b6",
-        "lane1": "04ede1059775585e"
+        "lane0": "e23ccc9fa7a6757e",
+        "lane1": "36964c3e1f93dea4"
       },
       "samplerKinds": [
         {
@@ -4172,6 +4947,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4179,8 +4961,8 @@
     {
       "symbol": "frag_tx1_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "fd4a94991df35614",
-        "lane1": "f97680a9971236c9"
+        "lane0": "0a720c768311be67",
+        "lane1": "fac735e91def3ad1"
       },
       "samplerKinds": [
         {
@@ -4208,14 +4990,21 @@
           "samplerSet": 2,
           "samplerBinding": 32,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "9823fef00fdc1d61",
-        "lane1": "a7a683ae8c9e53de"
+        "lane0": "c78c01c967f23b83",
+        "lane1": "ab6e09a3747e3485"
       },
       "samplerKinds": [
         {
@@ -4234,14 +5023,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx1_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "2ed8f09e1c3fdc3a",
-        "lane1": "0622b03216306fa3"
+        "lane0": "92521e72f1854b39",
+        "lane1": "47f78d8bf16cde0c"
       },
       "samplerKinds": [
         {
@@ -4260,14 +5058,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_bindless",
       "spirvDigest": {
-        "lane0": "9b7127cafc5225e6",
-        "lane1": "d05f07c983cd3365"
+        "lane0": "12b8168387b0f4f0",
+        "lane1": "1e2f0fceb620b677"
       },
       "samplerKinds": [
         {
@@ -4286,14 +5093,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_cl_bindless",
       "spirvDigest": {
-        "lane0": "64368a9a33e87a08",
-        "lane1": "86df7f72d43b64b4"
+        "lane0": "a058e9ae2409d960",
+        "lane1": "6df3300b921c7f02"
       },
       "samplerKinds": [
         {
@@ -4312,14 +5128,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_cl_fog_bindless",
       "spirvDigest": {
-        "lane0": "60b2ff11c664ad30",
-        "lane1": "7d09ba7cf826eecc"
+        "lane0": "98e6231d182bbeca",
+        "lane1": "24ac8b225183071c"
       },
       "samplerKinds": [
         {
@@ -4338,14 +5163,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_cl_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "562db06e15328ae8",
-        "lane1": "cf8fc17fe29b0a48"
+        "lane0": "c81db91ea5f1b3d8",
+        "lane1": "6d2adc8da94816fd"
       },
       "samplerKinds": [
         {
@@ -4364,14 +5198,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_cl_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "cdb00f35b27118b9",
-        "lane1": "848791f0dfe02006"
+        "lane0": "2d32d24d09cab655",
+        "lane1": "39592d3b5fc5d74d"
       },
       "samplerKinds": [
         {
@@ -4391,13 +5234,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx2_cl_ibl_bindless",
       "spirvDigest": {
-        "lane0": "a7fda8b425e92a68",
-        "lane1": "75c7f93ad88d8f68"
+        "lane0": "7b3f5fa6aba56139",
+        "lane1": "e3f9f22d0b11ed74"
       },
       "samplerKinds": [
         {
@@ -4452,8 +5304,8 @@
     {
       "symbol": "frag_tx2_cl_ibl_fog_bindless",
       "spirvDigest": {
-        "lane0": "37dbe91106e03c79",
-        "lane1": "5242eb65b20ae5b0"
+        "lane0": "141ab7b8c74a921f",
+        "lane1": "318a23f2ff1bd375"
       },
       "samplerKinds": [
         {
@@ -4508,8 +5360,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_bindless",
       "spirvDigest": {
-        "lane0": "4b8259f814250f97",
-        "lane1": "dda05515fab85147"
+        "lane0": "f0f4639781509b0c",
+        "lane1": "fd12de45ca0910b9"
       },
       "samplerKinds": [
         {
@@ -4536,6 +5388,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4543,8 +5402,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "8284ef283f87262d",
-        "lane1": "39affe1face04133"
+        "lane0": "8c447d3e71ee2e57",
+        "lane1": "9b19f196e000da3b"
       },
       "samplerKinds": [
         {
@@ -4571,6 +5430,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4578,8 +5444,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "45dd2f31426ddd8a",
-        "lane1": "0cf07c9c7220c306"
+        "lane0": "0b0066f8cae3ff47",
+        "lane1": "00664a29fb0cf407"
       },
       "samplerKinds": [
         {
@@ -4606,6 +5472,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4613,8 +5486,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "eca61001495ae35b",
-        "lane1": "2cce389089ea5670"
+        "lane0": "d5a5b582c2496ae7",
+        "lane1": "cc30411f712acd5b"
       },
       "samplerKinds": [
         {
@@ -4641,6 +5514,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4648,8 +5528,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "c8b24d5773c8926f",
-        "lane1": "a3722ea69b7f54bb"
+        "lane0": "242635a488f24e8d",
+        "lane1": "19eeac5ab8e52515"
       },
       "samplerKinds": [
         {
@@ -4676,6 +5556,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4683,8 +5570,8 @@
     {
       "symbol": "frag_tx2_cl_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "3b86a66bf3b36298",
-        "lane1": "a26d031972b5f2c8"
+        "lane0": "cc31b4ffc06bc567",
+        "lane1": "36b9f9c1be9b3d30"
       },
       "samplerKinds": [
         {
@@ -4712,14 +5599,21 @@
           "samplerSet": 2,
           "samplerBinding": 32,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_cl_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "bfc8376dd42259ae",
-        "lane1": "fd61fc3029710e20"
+        "lane0": "a24e2a4dcda3c7ff",
+        "lane1": "230e6d1d2b6a3051"
       },
       "samplerKinds": [
         {
@@ -4738,14 +5632,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_cl_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "c18df0f6b9aa28aa",
-        "lane1": "77285ca99e16db1e"
+        "lane0": "daaa4253b472394e",
+        "lane1": "006038059d659053"
       },
       "samplerKinds": [
         {
@@ -4764,14 +5667,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_fog_bindless",
       "spirvDigest": {
-        "lane0": "6bd7a7418beff4aa",
-        "lane1": "9f58fcea9215e658"
+        "lane0": "3a34b344bf80d866",
+        "lane1": "75abe029e5b095fb"
       },
       "samplerKinds": [
         {
@@ -4790,14 +5702,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "aa0d49aebb04e5c6",
-        "lane1": "03947ebb7d235956"
+        "lane0": "c09aa9350f0678b3",
+        "lane1": "e31946197f60b5b2"
       },
       "samplerKinds": [
         {
@@ -4816,14 +5737,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "bf042473d20782b8",
-        "lane1": "ff431a79e0dbd9e9"
+        "lane0": "02267197c8b38e02",
+        "lane1": "b8e0a1af67d7c8ce"
       },
       "samplerKinds": [
         {
@@ -4843,13 +5773,22 @@
           "binding": 1,
           "arrayCount": 32
         }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        }
       ]
     },
     {
       "symbol": "frag_tx2_ibl_bindless",
       "spirvDigest": {
-        "lane0": "0cbd90f629a7d1cd",
-        "lane1": "65f46ac69bfc2b87"
+        "lane0": "6d96e8cc2c8e3eba",
+        "lane1": "13b8fc3708a48fd0"
       },
       "samplerKinds": [
         {
@@ -4904,8 +5843,8 @@
     {
       "symbol": "frag_tx2_ibl_fog_bindless",
       "spirvDigest": {
-        "lane0": "31a605d53c3a6aff",
-        "lane1": "63e4062dcd6879d0"
+        "lane0": "9564d9b996f41e8c",
+        "lane1": "f787b6a05274fab3"
       },
       "samplerKinds": [
         {
@@ -4960,8 +5899,8 @@
     {
       "symbol": "frag_tx2_shadow_bindless",
       "spirvDigest": {
-        "lane0": "4720b6e9e4dd3969",
-        "lane1": "3f90070ccd74031f"
+        "lane0": "6dfd261bf060b61d",
+        "lane1": "be3025c2c97a5486"
       },
       "samplerKinds": [
         {
@@ -4988,6 +5927,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -4995,8 +5941,8 @@
     {
       "symbol": "frag_tx2_shadow_fog_bindless",
       "spirvDigest": {
-        "lane0": "baecb8bf84ca4843",
-        "lane1": "22eebe6434740f41"
+        "lane0": "424dbae3944511f8",
+        "lane1": "41acb3224e2f8716"
       },
       "samplerKinds": [
         {
@@ -5023,6 +5969,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -5030,8 +5983,8 @@
     {
       "symbol": "frag_tx2_shadow_fog_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "93b96ec872855eef",
-        "lane1": "2a3f865ec790cf29"
+        "lane0": "596eeecc9686c727",
+        "lane1": "bcd1cb293465e3fa"
       },
       "samplerKinds": [
         {
@@ -5058,6 +6011,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -5065,8 +6025,8 @@
     {
       "symbol": "frag_tx2_shadow_fog_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "488eeae4c88bd749",
-        "lane1": "d0a21c6f5f7f1c39"
+        "lane0": "31afe376ae634b9c",
+        "lane1": "f9c6efec490ecd1b"
       },
       "samplerKinds": [
         {
@@ -5093,6 +6053,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -5100,8 +6067,8 @@
     {
       "symbol": "frag_tx2_shadow_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "22288c483d866311",
-        "lane1": "f850d06a3cfdb419"
+        "lane0": "f9545b3b1824f454",
+        "lane1": "bbc5f8b826ec75fc"
       },
       "samplerKinds": [
         {
@@ -5128,6 +6095,13 @@
           "binding": 0,
           "samplerSet": 2,
           "samplerBinding": 32,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
@@ -5135,8 +6109,8 @@
     {
       "symbol": "frag_tx2_shadow_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "61f3b7149c7803da",
-        "lane1": "24b490f148af3132"
+        "lane0": "c1e6b657173e0451",
+        "lane1": "738b21211d8be753"
       },
       "samplerKinds": [
         {
@@ -5164,14 +6138,21 @@
           "samplerSet": 2,
           "samplerBinding": 32,
           "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
+        },
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_temporal_invalidate_bindless",
       "spirvDigest": {
-        "lane0": "67ebd54b86582360",
-        "lane1": "71b48c0804f237d7"
+        "lane0": "57ff09a225188943",
+        "lane1": "bf011d015a38d27f"
       },
       "samplerKinds": [
         {
@@ -5190,14 +6171,23 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
     {
       "symbol": "frag_tx2_temporal_write_bindless",
       "spirvDigest": {
-        "lane0": "9eb4c9d077ff5335",
-        "lane1": "abebf7e8a53699bc"
+        "lane0": "08c18fe9fb0c690b",
+        "lane1": "ba27be3534df1611"
       },
       "samplerKinds": [
         {
@@ -5216,6 +6206,15 @@
           "set": 1,
           "binding": 1,
           "arrayCount": 32
+        }
+      ],
+      "combinedSamplers": [
+        {
+          "set": 2,
+          "binding": 4,
+          "samplerSet": 2,
+          "samplerBinding": 36,
+          "samplerBindingClass": "RAL_SHADER_BIND_FILTERING_SAMPLER"
         }
       ]
     },
@@ -5252,8 +6251,8 @@
     {
       "symbol": "gtao_comp_spv",
       "spirvDigest": {
-        "lane0": "a3ce8b7b2d35a779",
-        "lane1": "e79078bf0ecac78b"
+        "lane0": "45141990359ed391",
+        "lane1": "f94e3323a4d52486"
       },
       "samplerKinds": [
         {
@@ -5264,14 +6263,14 @@
       ],
       "inlineUniform": {
         "set": 0,
-        "binding": 3
+        "binding": 4
       }
     },
     {
       "symbol": "gtao_denoise_comp_spv",
       "spirvDigest": {
-        "lane0": "760da356cab47a81",
-        "lane1": "dbbbeefa7b2c59e9"
+        "lane0": "e08e1db9a0d443b4",
+        "lane1": "27a1726bb9fba3af"
       },
       "samplerKinds": [
         {
@@ -5968,8 +6967,8 @@
     {
       "symbol": "ral_opengl_product_frag_spv",
       "spirvDigest": {
-        "lane0": "93a2d17cbed79345",
-        "lane1": "4ffed1529284a265"
+        "lane0": "955d1d13b07c6a04",
+        "lane1": "4243a284fdc41a4b"
       },
       "samplerKinds": [
         {

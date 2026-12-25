@@ -6,6 +6,18 @@
 
 #include <string.h>
 
+// Publish coverage before world batches are frozen. The light cache uses
+// the same first-stage depth and alpha test as the raster backends.
+qboolean wired_apply_script_raster_policy( renderSubmissionState_t *submission,
+		qhandle_t material, const renderMaterialScriptEntry_t *scripted ) {
+	renderAlphaMode_t alpha;
+	float cutoff;
+	qboolean writeDepth;
+	if ( !scripted || !material ) return qfalse;
+	wired_script_raster_policy( scripted, &alpha, &cutoff, &writeDepth );
+	return RenderSubmission_SetMaterialRasterPolicy( submission, material, alpha, cutoff, writeDepth );
+}
+
 qboolean RenderMaterialScript_ApplyLighting(
 		const renderMaterialScriptCatalog_t *catalog, const char *name,
 		renderSubmissionState_t *submission, qhandle_t material ) {

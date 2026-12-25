@@ -710,6 +710,7 @@ static qboolean DrawSkyBatch( const worldDispatch_t *gl,
 	gl->BindTextureUnit( 5u, info->physicalSkyTextureName );
 	gl->BindTextureUnit( 6u, info->currentSkyRadianceTextureName );
 	gl->BindTextureUnit( 7u, info->previousSkyRadianceTextureName );
+	gl->BindTextureUnit( 10u, info->gtaoTexture );
 	gl->BindTextureUnit( 8u, info->currentSkyIrradianceTextureName );
 	gl->BindTextureUnit( 9u, info->previousSkyIrradianceTextureName );
 	return qtrue;
@@ -818,6 +819,8 @@ static qboolean DrawWorldBatch( const worldDispatch_t *gl,
 		}
 		direct.lights[i] = state->packedLights[slot];
 	}
+	if ( info->gtaoReader && ((binding && binding->legacyLightmapBound) || (frontend->pbrEnabled && info->skyRadianceConsumer.ready && material->factors.ready)) )
+		*info->gtaoReader = 1;
 	ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms, NULL,
 		batch->alphaMode, batch->alphaCutoff, batch->depthWrite,
 		( binding && binding->legacyLightmapBound ) ? info->lightmapBoost : 0.0f, batch->sky, NULL, binding,
@@ -1818,11 +1821,14 @@ qboolean RalOpenGl_WorldLower( ralOpenGlCore_t *core,
 	}
 	gl.UseProgram( info->programName );
 	wiredFogView_t fog = wired_fog_view( frontend, world.viewOrigin );
+	const float aoReady[4] = { info->gtaoTexture != 0u, 0, 0, 0 };
+	gl.Uniform4fv( 16, 1, aoReady );
 	gl.Uniform4fv( 0, 12, fog.boxes[0].data[0] );
 	gl.Uniform4fv( 12, 4, fog.light[0] );
 	gl.BindTextureUnit( 5u, info->physicalSkyTextureName );
 	gl.BindTextureUnit( 6u, info->currentSkyRadianceTextureName );
 	gl.BindTextureUnit( 7u, info->previousSkyRadianceTextureName );
+	gl.BindTextureUnit( 10u, info->gtaoTexture );
 	gl.BindTextureUnit( 8u, info->currentSkyIrradianceTextureName );
 	gl.BindTextureUnit( 9u, info->previousSkyIrradianceTextureName );
 	gl.Viewport( 0, 0, (glSize_t)info->outputWidth,

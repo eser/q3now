@@ -21,6 +21,7 @@
 #include "render_local_fog.h"
 #include "render_texture_sampling.h"
 #include "render_pbr_control.h"
+#include "render_gtao_control.h"
 #include "render_iqm_material.h"
 #include "render_dynamic_light_control.h"
 #include "render_antialiasing.h"
@@ -94,6 +95,7 @@ typedef struct {
 	cvar_t *brightness;
 	cvar_t *pbr;
 	cvar_t pbrDefault;
+	wired_gtao_controls_t gtao;
 	cvar_t *dynamicLight;
 	cvar_t dynamicLightDefault;
 	cvar_t *textureMode;
@@ -454,17 +456,11 @@ static qhandle_t ResolveScriptedStage( void *context,
 
 static qboolean ApplyScriptedMaterial( renderAssetKind_t kind, const char *name,
 		qhandle_t handle, const renderMaterialScriptEntry_t *scripted ) {
-	renderAlphaMode_t alphaMode;
-	float alphaCutoff;
-	qboolean depthWrite;
 	renderMaterialStageSnapshot_t stages[RENDER_MATERIAL_MAX_STAGES];
 	qhandle_t skyOuterTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	qhandle_t skyInnerTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	if ( !handle || !scripted || !scripted->name[0] ) return handle > 0;
-	wired_script_raster_policy( scripted, &alphaMode, &alphaCutoff,
-		&depthWrite );
-	if ( !RenderSubmission_SetMaterialRasterPolicy( &s_module.frontend, handle,
-			alphaMode, alphaCutoff, depthWrite )
+	if ( !wired_apply_script_raster_policy( &s_module.frontend, handle, scripted )
 			|| !RenderSubmission_SetMaterialSort( &s_module.frontend, handle,
 				scripted->sort )
 			|| !RenderSubmission_SetMaterialCullMode( &s_module.frontend, handle,
@@ -1381,8 +1377,10 @@ static cvar_t *RegisterMetalRenderCvar( const char *name,
 }
 
 static void BeginRegistration( glconfig_t *config ) {
-	if ( !s_module.pbr )
+	if ( !s_module.pbr ) {
+		wired_gtao_register( &s_module.gtao, &ri );
 		s_module.pbr = wired_render_pbr_register( &ri, &s_module.pbrDefault );
+	}
 	if ( !s_module.pbr ) { MarkFailed( "pbr-cvar" ); return; }
 	if ( !s_module.dynamicLight )
 		s_module.dynamicLight = wired_render_dynamic_light_register( &ri, &s_module.dynamicLightDefault );
@@ -1681,6 +1679,7 @@ static void BeginFrame( stereoFrame_t stereoFrame ) {
 	wired_light_controls_register( &s_module.frontend.lightControls, &ri );
 	wired_shadow_register( &s_module.frontend, &ri, s_module.coreReceipt.caps.maxStorageBufferRange );
 	s_module.frameReceipt = recording; s_module.frameOpen = qtrue;
+	s_module.frontend.gtao = wired_gtao_read( &s_module.gtao );
 	s_module.frontend.pbrEnabled = s_module.pbr && s_module.pbr->integer != 0 ? qtrue : qfalse;
 }
 

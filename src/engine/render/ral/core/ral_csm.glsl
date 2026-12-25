@@ -13,18 +13,18 @@ bool wired_csm_receiver(int staticLighting) {
 // further floors, so fade distant projections over 80..112 world units.
 float wired_csm_factor(float worldDepth, float modelDepth, float receiver, float bias) {
     float z = receiver - bias;
-    float world = worldDepth < z ? 0.88 : 1.0;
+    // Lightmaps already contain static occlusion. World depth only stops
+    // projected model shadows from passing through intervening geometry.
     if (modelDepth >= z || (worldDepth > modelDepth && worldDepth < z))
-        return world;
+        return 1.0;
     float gap = (receiver - modelDepth) * 8192.0;
-    return world * (0.48 + 0.52 * smoothstep(80.0, 112.0, gap));
+    return 0.48 + 0.52 * smoothstep(80.0, 112.0, gap);
 }
 
 // A thin shell attenuates 35% as much as an opaque caster. Retain the
 // stronger shadow at overlaps and never attenuate the world term twice.
-float wired_csm_shell(float opaque, float shell, float worldDepth, float receiver, float bias) {
-    float world = worldDepth < receiver - bias ? 0.88 : 1.0;
-    float filtered = world + (shell - world) * 0.35;
+float wired_csm_shell(float opaque, float shell) {
+    float filtered = 1.0 + (shell - 1.0) * 0.35;
     return opaque < filtered ? opaque : filtered;
 }
 
@@ -34,12 +34,12 @@ float wired_csm_shell(float opaque, float shell, float worldDepth, float receive
 float wired_csm_pcf(float worldDepth, float d00, float d10, float d01, float d11,
                     float x, float y, float receiver, float bias) {
     // Both model layers are sparse. When no tap can occlude the receiver,
-    // all four comparisons reduce to the same world-only factor.
+    // the baked lighting is unchanged.
     float z = receiver - bias;
     // Depth attachments contain finite normalized values. Reduce the four
     // taps before branching so sparse tiles need one receiver comparison.
     if (min(min(d00, d10), min(d01, d11)) >= z)
-        return worldDepth < z ? 0.88 : 1.0;
+        return 1.0;
     float a = wired_csm_factor(worldDepth, d00, receiver, bias);
     float b = wired_csm_factor(worldDepth, d10, receiver, bias);
     float c = wired_csm_factor(worldDepth, d01, receiver, bias);

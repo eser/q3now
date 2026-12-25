@@ -3,6 +3,7 @@
 // SPDX-FileCopyrightText: 2024-present Wired Engine contributors
 
 #include "tr_local.h"
+#include "../frontend/render_patch_grid.h"
 
 /*
 
@@ -337,7 +338,7 @@ R_SubdividePatchToGrid
 */
 srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 								drawVert_t points[MAX_PATCH_SIZE*MAX_PATCH_SIZE] ) {
-	int			i, j, k, l;
+	int			i, j, k;
 	drawVert_t	prev;
 	drawVert_t	next;
 	drawVert_t	mid;
@@ -372,30 +373,7 @@ srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 
 			maxLen = 0;
 			for ( i = 0 ; i < height ; i++ ) {
-				vec3_t		midxyz;
-				vec3_t		midxyz2;
-				vec3_t		dir;
-				vec3_t		projected;
-				float		d;
-
-				// calculate the point on the curve
-				for ( l = 0 ; l < 3 ; l++ ) {
-					midxyz[l] = (ctrl[i][j].xyz[l] + ctrl[i][j+1].xyz[l] * 2
-							+ ctrl[i][j+2].xyz[l] ) * 0.25f;
-				}
-
-				// see how far off the line it is
-				// using dist-from-line will not account for internal
-				// texture warping, but it gives a lot less polygons than
-				// dist-from-midpoint
-				VectorSubtract( midxyz, ctrl[i][j].xyz, midxyz );
-				VectorSubtract( ctrl[i][j+2].xyz, ctrl[i][j].xyz, dir );
-				VectorNormalize( dir );
-
-				d = DotProduct( midxyz, dir );
-				VectorScale( dir, d, projected );
-				VectorSubtract( midxyz, projected, midxyz2);
-				len = VectorLengthSquared( midxyz2 );			// we will do the sqrt later
+				len = wired_patch_error_squared( ctrl[i][j].xyz, ctrl[i][j+1].xyz, ctrl[i][j+2].xyz );
 				if ( len > maxLen ) {
 					maxLen = len;
 				}
@@ -404,7 +382,7 @@ srfGridMesh_t *R_SubdividePatchToGrid( int width, int height,
 			maxLen = sqrtf( maxLen );
 
 			// if all the points are on the lines, remove the entire columns
-			if ( maxLen < 0.1f ) {
+			if ( maxLen < WIRED_PATCH_LINEAR_ERROR ) {
 				errorTable[n][j+1] = 999;
 				continue;
 			}

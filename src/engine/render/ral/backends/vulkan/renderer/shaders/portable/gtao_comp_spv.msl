@@ -1,28 +1,69 @@
 #pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
 
 #include <metal_stdlib>
 #include <simd/simd.h>
 
 using namespace metal;
 
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
 struct GtaoPush
 {
     float2 viewportSize;
     float2 ndcToViewMul;
-    float2 ndcToViewAdd;
     float zNear;
     float zFar;
     float effectRadius;
-    float falloffRange;
     int sliceCount;
     int stepsPerSlice;
-    float finalPower;
     float intensity;
+    float phase;
+    int prepare;
     float4 sscsSunDirVS;
     float sscsRadius;
     int sscsSteps;
     float sscsStrength;
     int sscsEnabled;
+    float4 prevU;
+    float4 prevV;
+    float4 prevZ;
 };
 
 constant uint3 gl_WorkGroupSize [[maybe_unused]] = uint3(8u, 8u, 1u);
@@ -31,21 +72,117 @@ struct spvDescriptorSetBuffer0
 {
     texture2d<float> depthTex [[id(0)]];
     sampler depthSampler [[id(1)]];
-    texture2d<float, access::write> aoImage [[id(2)]];
+    texture2d<float> aoInput [[id(2)]];
+    texture2d<float, access::write> aoImage [[id(3)]];
 };
 
 static inline __attribute__((always_inline))
-float sampleViewDepth(thread const float2& uv, thread const float& mip, texture2d<float> depthTex, sampler depthSampler)
+float depthAtPixel(thread const int2& pixel, constant GtaoPush& pc, texture2d<float> depthTex, sampler depthSampler)
 {
-    return depthTex.sample(depthSampler, uv, level(mip)).x;
+    int2 dim = int2(pc.viewportSize);
+    int2 q = clamp(pixel, int2(0), dim - int2(1));
+    float z = depthTex.read(uint2(q), 0).x;
+    return fast::min(65000.0, (pc.zNear * pc.zFar) / (pc.zNear + (z * (pc.zFar - pc.zNear))));
 }
 
 static inline __attribute__((always_inline))
-float sampleViewDepth0(thread const float2& uv, texture2d<float> depthTex, sampler depthSampler)
+float2 priorAt(thread const int2& pixel, texture2d<float> aoInput)
 {
-    float2 param = uv;
-    float param_1 = 0.0;
-    return sampleViewDepth(param, param_1, depthTex, depthSampler);
+    return aoInput.read(uint2(pixel)).xy;
+}
+
+static inline __attribute__((always_inline))
+float2 prepareAO(thread const int2& pix, constant GtaoPush& pc, texture2d<float> depthTex, sampler depthSampler, texture2d<float> aoInput)
+{
+    int2 param = pix;
+    float z = depthAtPixel(param, pc, depthTex, depthSampler);
+    int2 param_1 = pix + int2(1, 0);
+    int2 param_2 = pix + int2(0, 1);
+    int2 param_3 = pix + int2(1);
+    float4 d = float4(z, depthAtPixel(param_1, pc, depthTex, depthSampler), depthAtPixel(param_2, pc, depthTex, depthSampler), depthAtPixel(param_3, pc, depthTex, depthSampler));
+    float farZ = fast::max(fast::max(d.x, d.y), fast::max(d.z, d.w));
+    float4 w = fast::clamp(float4(1.0) - ((float4(farZ) - d) / float4(fast::max(0.75 * pc.effectRadius, 0.00999999977648258209228515625))), float4(0.0), float4(1.0));
+    float history = -1.0;
+    bool _240 = pc.phase > 0.0;
+    bool _248;
+    if (_240)
+    {
+        _248 = pc.prepare == 2;
+    }
+    else
+    {
+        _248 = _240;
+    }
+    if (_248)
+    {
+        int2 param_4 = pix;
+        float2 old = priorAt(param_4, aoInput);
+        if (abs(old.y - z) < fast::min(0.0199999995529651641845703125 * z, 0.1500000059604644775390625 * pc.effectRadius))
+        {
+            history = old.x;
+        }
+    }
+    else
+    {
+        if (pc.phase > 0.0)
+        {
+            float2 uv = (float2(pix) + float2(0.5)) / pc.viewportSize;
+            float4 point = float4(((uv - float2(0.5)) * pc.ndcToViewMul) * z, z, 1.0);
+            float oldZ = dot(pc.prevZ, point);
+            if (oldZ > 0.0)
+            {
+                float2 prevUV = (float2(dot(pc.prevU, point), dot(pc.prevV, point)) / float2(oldZ)) + float2(0.5);
+                float2 motion = prevUV - uv;
+                bool _335 = prevUV.x >= 0.0;
+                bool _341;
+                if (_335)
+                {
+                    _341 = prevUV.y >= 0.0;
+                }
+                else
+                {
+                    _341 = _335;
+                }
+                bool _347;
+                if (_341)
+                {
+                    _347 = prevUV.x < 1.0;
+                }
+                else
+                {
+                    _347 = _341;
+                }
+                bool _353;
+                if (_347)
+                {
+                    _353 = prevUV.y < 1.0;
+                }
+                else
+                {
+                    _353 = _347;
+                }
+                bool _360;
+                if (_353)
+                {
+                    _360 = dot(motion, motion) < 0.00999999977648258209228515625;
+                }
+                else
+                {
+                    _360 = _353;
+                }
+                if (_360)
+                {
+                    int2 param_5 = int2(prevUV * pc.viewportSize);
+                    float2 old_1 = priorAt(param_5, aoInput);
+                    if (abs(old_1.y - oldZ) < fast::min(0.0199999995529651641845703125 * oldZ, 0.1500000059604644775390625 * pc.effectRadius))
+                    {
+                        history = old_1.x;
+                    }
+                }
+            }
+        }
+    }
+    return float2(dot(d, w) / dot(w, float4(1.0)), history);
 }
 
 static inline __attribute__((always_inline))
@@ -57,66 +194,68 @@ float skyDepthThreshold(constant GtaoPush& pc)
 static inline __attribute__((always_inline))
 float3 viewPosFromUV(thread const float2& uv, thread const float& vz, constant GtaoPush& pc)
 {
-    float2 ndc = (uv * 2.0) - float2(1.0);
-    float2 vxy = ((ndc * pc.ndcToViewMul) + pc.ndcToViewAdd) * vz;
+    float2 vxy = ((uv * pc.ndcToViewMul) + (pc.ndcToViewMul * (-0.5))) * vz;
     return float3(vxy, vz);
 }
 
 static inline __attribute__((always_inline))
-float3 normalFromDepth(thread const float2& uv, thread const float3& P, thread const float2& texel, constant GtaoPush& pc, texture2d<float> depthTex, sampler depthSampler)
+float4 normalFromDepth(thread const float2& uv, thread const float3& P, thread const float2& texel, thread const float4& adjacent, constant GtaoPush& pc)
 {
+    float zL = adjacent.x;
+    float zR = adjacent.y;
+    float zU = adjacent.z;
+    float zD = adjacent.w;
     float2 param = uv - float2(texel.x, 0.0);
-    float zL = sampleViewDepth0(param, depthTex, depthSampler);
-    float2 param_1 = uv + float2(texel.x, 0.0);
-    float zR = sampleViewDepth0(param_1, depthTex, depthSampler);
-    float2 param_2 = uv - float2(0.0, texel.y);
-    float zU = sampleViewDepth0(param_2, depthTex, depthSampler);
-    float2 param_3 = uv + float2(0.0, texel.y);
-    float zD = sampleViewDepth0(param_3, depthTex, depthSampler);
-    float2 param_4 = uv - float2(texel.x, 0.0);
-    float param_5 = zL;
-    float3 Pl = viewPosFromUV(param_4, param_5, pc);
-    float2 param_6 = uv + float2(texel.x, 0.0);
-    float param_7 = zR;
-    float3 Pr = viewPosFromUV(param_6, param_7, pc);
-    float2 param_8 = uv - float2(0.0, texel.y);
-    float param_9 = zU;
-    float3 Pu = viewPosFromUV(param_8, param_9, pc);
-    float2 param_10 = uv + float2(0.0, texel.y);
-    float param_11 = zD;
-    float3 Pd = viewPosFromUV(param_10, param_11, pc);
-    float3 _230;
+    float param_1 = zL;
+    float3 Pl = viewPosFromUV(param, param_1, pc);
+    float2 param_2 = uv + float2(texel.x, 0.0);
+    float param_3 = zR;
+    float3 Pr = viewPosFromUV(param_2, param_3, pc);
+    float2 param_4 = uv - float2(0.0, texel.y);
+    float param_5 = zU;
+    float3 Pu = viewPosFromUV(param_4, param_5, pc);
+    float2 param_6 = uv + float2(0.0, texel.y);
+    float param_7 = zD;
+    float3 Pd = viewPosFromUV(param_6, param_7, pc);
+    float3 _510;
     if (abs(Pr.z - P.z) < abs(P.z - Pl.z))
     {
-        _230 = Pr - P;
+        _510 = Pr - P;
     }
     else
     {
-        _230 = P - Pl;
+        _510 = P - Pl;
     }
-    float3 dPdx = _230;
-    float3 _255;
+    float3 dPdx = _510;
+    float3 _535;
     if (abs(Pd.z - P.z) < abs(P.z - Pu.z))
     {
-        _255 = Pd - P;
+        _535 = Pd - P;
     }
     else
     {
-        _255 = P - Pu;
+        _535 = P - Pu;
     }
-    float3 dPdy = _255;
+    float3 dPdy = _535;
     float3 n = cross(dPdx, dPdy);
     float len = length(n);
-    float3 _276;
+    float curvature = fast::max(abs((zL + zR) - (2.0 * P.z)), abs((zU + zD) - (2.0 * P.z)));
+    float3 _575;
     if (len > 9.9999999392252902907785028219223e-09)
     {
-        _276 = n / float3(len);
+        _575 = n / float3(len);
     }
     else
     {
-        _276 = float3(0.0, 0.0, 1.0);
+        _575 = float3(0.0, 0.0, 1.0);
     }
-    return _276;
+    return float4(_575, curvature);
+}
+
+static inline __attribute__((always_inline))
+float2 levelAt(thread const int2& pixel, texture2d<float> aoInput)
+{
+    return aoInput.read(uint2(pixel)).xy;
 }
 
 static inline __attribute__((always_inline))
@@ -130,32 +269,51 @@ float fastAcos(thread const float& x)
 {
     float xa = abs(x);
     float r = (((-0.15658299624919891357421875) * xa) + 1.57079637050628662109375) * sqrt(1.0 - xa);
-    float _131;
+    float _433;
     if (x >= 0.0)
     {
-        _131 = r;
+        _433 = r;
     }
     else
     {
-        _131 = 3.1415927410125732421875 - r;
+        _433 = 3.1415927410125732421875 - r;
     }
-    return _131;
+    return _433;
+}
+
+static inline __attribute__((always_inline))
+float horizonDepth(thread const int2& pixel, thread const bool& coarse, constant GtaoPush& pc, texture2d<float> depthTex, sampler depthSampler, texture2d<float> aoInput)
+{
+    if (!coarse)
+    {
+        int2 param = pixel;
+        return depthAtPixel(param, pc, depthTex, depthSampler);
+    }
+    int2 param_1 = clamp(pixel, int2(0), int2(pc.viewportSize) - int2(1)) / int2(2);
+    return levelAt(param_1, aoInput).x;
+}
+
+static inline __attribute__((always_inline))
+float sampleViewDepth0(thread const float2& uv, constant GtaoPush& pc, texture2d<float> depthTex, sampler depthSampler)
+{
+    int2 param = int2(uv * pc.viewportSize);
+    return depthAtPixel(param, pc, depthTex, depthSampler);
 }
 
 static inline __attribute__((always_inline))
 float sscsContact(thread const float3& P, thread const float2& texel, thread const float& _noise, constant GtaoPush& pc, texture2d<float> depthTex, sampler depthSampler)
 {
-    bool _304 = pc.sscsEnabled == 0;
-    bool _312;
-    if (!_304)
+    bool _606 = pc.sscsEnabled == 0;
+    bool _614;
+    if (!_606)
     {
-        _312 = pc.sscsStrength <= 0.0;
+        _614 = pc.sscsStrength <= 0.0;
     }
     else
     {
-        _312 = _304;
+        _614 = _606;
     }
-    if (_312)
+    if (_614)
     {
         return 1.0;
     }
@@ -170,58 +328,58 @@ float sscsContact(thread const float3& P, thread const float2& texel, thread con
         {
             break;
         }
-        float2 ndc = ((sp.xy / float2(sp.z)) - pc.ndcToViewAdd) / pc.ndcToViewMul;
-        float2 uvS = (ndc * 0.5) + float2(0.5);
-        bool _386 = uvS.x < 0.0;
-        bool _393;
-        if (!_386)
+        float2 ndc = ((sp.xy / float2(sp.z)) - (pc.ndcToViewMul * (-0.5))) / pc.ndcToViewMul;
+        float2 uvS = ndc;
+        bool _684 = uvS.x < 0.0;
+        bool _691;
+        if (!_684)
         {
-            _393 = uvS.x > 1.0;
+            _691 = uvS.x > 1.0;
         }
         else
         {
-            _393 = _386;
+            _691 = _684;
         }
-        bool _400;
-        if (!_393)
+        bool _698;
+        if (!_691)
         {
-            _400 = uvS.y < 0.0;
+            _698 = uvS.y < 0.0;
         }
         else
         {
-            _400 = _393;
+            _698 = _691;
         }
-        bool _407;
-        if (!_400)
+        bool _705;
+        if (!_698)
         {
-            _407 = uvS.y > 1.0;
+            _705 = uvS.y > 1.0;
         }
         else
         {
-            _407 = _400;
+            _705 = _698;
         }
-        if (_407)
+        if (_705)
         {
             break;
         }
         float2 param = uvS;
-        float sceneVz = sampleViewDepth0(param, depthTex, depthSampler);
+        float sceneVz = sampleViewDepth0(param, pc, depthTex, depthSampler);
         if (sceneVz >= skyDepthThreshold(pc))
         {
             continue;
         }
         float diff = sp.z - sceneVz;
-        bool _429 = diff > (stepLen * 0.5);
-        bool _436;
-        if (_429)
+        bool _727 = diff > (stepLen * 0.5);
+        bool _734;
+        if (_727)
         {
-            _436 = diff < pc.sscsRadius;
+            _734 = diff < pc.sscsRadius;
         }
         else
         {
-            _436 = _429;
+            _734 = _727;
         }
-        if (_436)
+        if (_734)
         {
             occluded = 1.0;
             break;
@@ -230,54 +388,138 @@ float sscsContact(thread const float3& P, thread const float2& texel, thread con
     return mix(1.0, 1.0 - pc.sscsStrength, occluded);
 }
 
-kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], constant GtaoPush& pc [[buffer(1)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], constant GtaoPush& pc [[buffer(1)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]], uint gl_LocalInvocationIndex [[thread_index_in_threadgroup]], uint3 gl_WorkGroupID [[threadgroup_position_in_grid]], uint3 gl_LocalInvocationID [[thread_position_in_threadgroup]])
 {
-    int2 pix = int2(gl_GlobalInvocationID.xy);
-    int2 dim = int2(pc.viewportSize);
-    bool _467 = pix.x >= dim.x;
-    bool _476;
-    if (!_467)
+    threadgroup spvUnsafeArray<float2, 64> edges;
+    threadgroup spvUnsafeArray<float2, 8> border;
+    int2 dst = int2(gl_GlobalInvocationID.xy);
+    int2 pix = dst * int2(2);
+    bool outside = any(pix >= int2(pc.viewportSize));
+    if (pc.prepare != 0)
     {
-        _476 = pix.y >= dim.y;
+        if (!outside)
+        {
+            int2 param = pix;
+            spvDescriptorSet0.aoImage.write(float4(prepareAO(param, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler, spvDescriptorSet0.aoInput), 0.0, 1.0), uint2(dst));
+        }
+        return;
+    }
+    uint lane = gl_LocalInvocationIndex;
+    int2 param_1 = pix + int2(1, 0);
+    int2 param_2 = pix + int2(0, 1);
+    edges[lane] = float2(depthAtPixel(param_1, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler), depthAtPixel(param_2, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler));
+    if (lane < 8u)
+    {
+        int2 origin = int2(gl_WorkGroupID.xy) * int2(16);
+        int offset = int(lane) * 2;
+        int2 param_3 = origin + int2(-1, offset);
+        int2 param_4 = origin + int2(offset, -1);
+        border[lane] = float2(depthAtPixel(param_3, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler), depthAtPixel(param_4, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler));
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    if (outside)
+    {
+        return;
+    }
+    uint x = gl_LocalInvocationID.x;
+    uint y = gl_LocalInvocationID.y;
+    float _857;
+    if (x == 0u)
+    {
+        _857 = ((threadgroup float*)&border[y])[0u];
     }
     else
     {
-        _476 = _467;
+        _857 = ((threadgroup float*)&edges[lane - 1u])[0u];
     }
-    if (_476)
+    float _875;
+    if (y == 0u)
     {
-        return;
+        _875 = ((threadgroup float*)&border[x])[1u];
     }
+    else
+    {
+        _875 = ((threadgroup float*)&edges[lane - 8u])[1u];
+    }
+    float4 adjacent = float4(_857, ((threadgroup float*)&edges[lane])[0u], _875, ((threadgroup float*)&edges[lane])[1u]);
     float2 texel = float2(1.0) / pc.viewportSize;
     float2 uv = (float2(pix) + float2(0.5)) * texel;
-    float2 param = uv;
-    float centerZ = sampleViewDepth0(param, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler);
+    int2 param_5 = pix;
+    float centerZ = depthAtPixel(param_5, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler);
     if (centerZ >= skyDepthThreshold(pc))
     {
-        spvDescriptorSet0.aoImage.write(float4(1.0), uint2(pix));
+        spvDescriptorSet0.aoImage.write(float4(1.0, 65000.0, 0.0, 1.0), uint2(dst));
         return;
     }
-    float2 param_1 = uv;
-    float param_2 = centerZ;
-    float3 P = viewPosFromUV(param_1, param_2, pc);
-    float2 param_3 = uv;
-    float3 param_4 = P;
-    float2 param_5 = texel;
-    float3 N = normalFromDepth(param_3, param_4, param_5, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler);
+    float2 param_6 = uv;
+    float param_7 = centerZ;
+    float3 P = viewPosFromUV(param_6, param_7, pc);
+    float2 param_8 = uv;
+    float3 param_9 = P;
+    float2 param_10 = texel;
+    float4 param_11 = adjacent;
+    float4 surface = normalFromDepth(param_8, param_9, param_10, param_11, pc);
+    float3 N = surface.xyz;
     float3 V = fast::normalize(-P);
-    float tanHalfFovX = 0.5 * abs(pc.ndcToViewMul.x);
-    float screenRadiusUV = fast::clamp(pc.effectRadius / (P.z * fast::max(tanHalfFovX, 9.9999997473787516355514526367188e-05)), texel.x, 0.5);
-    float2 param_6 = float2(pix);
-    float _noise = ign(param_6);
-    float visibility = 0.0;
-    float falloffMul = 1.0 / fast::max(pc.effectRadius * pc.falloffRange, 9.9999997473787516355514526367188e-05);
-    float falloffAdd = ((-pc.effectRadius) * (1.0 - pc.falloffRange)) * falloffMul;
-    for (int slice = 0; slice < pc.sliceCount; slice++)
+    float2 radiusUV = fast::min(float2(0.5), float2(pc.effectRadius) / (abs(pc.ndcToViewMul) * P.z));
+    float screenRadiusUV = fast::max(radiusUV.x, texel.x);
+    float radiusPx = screenRadiusUV * pc.viewportSize.x;
+    int _970;
+    if (radiusPx < 10.0)
     {
-        float sliceK = (float(slice) + _noise) / float(pc.sliceCount);
+        _970 = 2;
+    }
+    else
+    {
+        int _977;
+        if (radiusPx < 24.0)
+        {
+            _977 = 3;
+        }
+        else
+        {
+            _977 = pc.stepsPerSlice;
+        }
+        _970 = _977;
+    }
+    int steps = min(pc.stepsPerSlice, _970);
+    float unoccluded = 0.0;
+    int2 param_12 = pix / int2(2);
+    float history = levelAt(param_12, spvDescriptorSet0.aoInput).y;
+    int openPlane = int(history > 0.99800002574920654296875) * int(surface.w < (0.00019999999494757503271102905273438 * centerZ));
+    steps -= (openPlane * max((steps - 2), 0));
+    float invSteps = 1.0 / float(steps);
+    float2 param_13 = float2(pix);
+    float _noise = ign(param_13);
+    int _1026;
+    if (history >= 0.0)
+    {
+        _1026 = max(2, ((pc.sliceCount + 1) / 2));
+    }
+    else
+    {
+        _1026 = pc.sliceCount;
+    }
+    int slices = _1026;
+    float _1042;
+    if (history >= 0.0)
+    {
+        _1042 = pc.phase * 0.5;
+    }
+    else
+    {
+        _1042 = 0.0;
+    }
+    _noise = fract(_noise + _1042);
+    float visibility = 0.0;
+    float falloffMul = 1.0 / fast::max(pc.effectRadius * 0.75, 9.9999997473787516355514526367188e-05);
+    float falloffAdd = ((-pc.effectRadius) * 0.25) * falloffMul;
+    for (int slice = 0; slice < slices; slice++)
+    {
+        float sliceK = (float(slice) + _noise) / float(slices);
         float phi = sliceK * 3.1415927410125732421875;
         float2 dir = float2(cos(phi), sin(phi));
-        float3 dirVec = float3(dir, 0.0);
+        float3 dirVec = float3(dir.x, -dir.y, 0.0);
         float3 orthoDir = dirVec - (V * dot(dirVec, V));
         float3 axis = fast::normalize(cross(orthoDir, V));
         float3 projN = N - (axis * dot(N, axis));
@@ -288,44 +530,48 @@ kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buff
         }
         float signN = sign(dot(orthoDir, projN));
         float cosN = fast::clamp(dot(projN, V) / projLen, -1.0, 1.0);
-        float param_7 = cosN;
-        float n = signN * fastAcos(param_7);
-        float horizonCos0 = cos(n + 1.57079637050628662109375);
-        float horizonCos1 = cos(n - 1.57079637050628662109375);
+        float param_14 = cosN;
+        float n = signN * fastAcos(param_14);
+        float sinN = sin(n);
+        float horizonCos0 = -sinN;
+        float horizonCos1 = sinN;
         float minS = (1.5 * texel.x) / fast::max(screenRadiusUV, 9.9999997473787516355514526367188e-06);
-        for (int _step = 0; _step < pc.stepsPerSlice; _step++)
+        for (int _step = 0; _step < steps; _step++)
         {
-            float stepNoise = fract(_noise + (float((slice * pc.stepsPerSlice) + _step) * 0.61803400516510009765625));
-            float s = (float(_step) + stepNoise) / float(pc.stepsPerSlice);
-            s = powr(s, 2.0);
-            s += minS;
-            float2 off = (dir * s) * screenRadiusUV;
-            float offPixels = length(off * pc.viewportSize);
-            float mip = fast::clamp(log2(fast::max(offPixels, 1.0)) - 3.2999999523162841796875, 0.0, 4.0);
+            float stepNoise = fract(_noise + (float((slice * steps) + _step) * 0.61803400516510009765625));
+            float t = (float(_step) + stepNoise) * invSteps;
+            float2 offsetPx = round(((dir * ((t * t) + minS)) * radiusUV) * pc.viewportSize);
+            int2 delta = int2(offsetPx);
+            float2 off = offsetPx * texel;
             float2 uv0 = uv + off;
             float2 uv1 = uv - off;
-            float2 param_8 = uv0;
-            float param_9 = mip;
-            float z0 = sampleViewDepth(param_8, param_9, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler);
-            float2 param_10 = uv1;
-            float param_11 = mip;
-            float z1 = sampleViewDepth(param_10, param_11, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler);
-            float2 param_12 = uv0;
-            float param_13 = z0;
-            float3 s0 = viewPosFromUV(param_12, param_13, pc);
-            float2 param_14 = uv1;
-            float param_15 = z1;
-            float3 s1 = viewPosFromUV(param_14, param_15, pc);
+            bool coarse = dot(offsetPx, offsetPx) >= 64.0;
+            int2 param_15 = pix + delta;
+            bool param_16 = coarse;
+            float z0 = horizonDepth(param_15, param_16, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler, spvDescriptorSet0.aoInput);
+            int2 param_17 = pix - delta;
+            bool param_18 = coarse;
+            float z1 = horizonDepth(param_17, param_18, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler, spvDescriptorSet0.aoInput);
+            float2 param_19 = uv0;
+            float param_20 = z0;
+            float3 s0 = viewPosFromUV(param_19, param_20, pc);
+            float2 param_21 = uv1;
+            float param_22 = z1;
+            float3 s1 = viewPosFromUV(param_21, param_22, pc);
             float3 d0 = s0 - P;
             float3 d1 = s1 - P;
-            float dist0 = length(d0);
-            float dist1 = length(d1);
+            float lenSq0 = dot(d0, d0);
+            float lenSq1 = dot(d1, d1);
+            float inv0 = 1.0 / sqrt(fast::max(lenSq0, 1.000000016862383526387164645044e-16));
+            float inv1 = 1.0 / sqrt(fast::max(lenSq1, 1.000000016862383526387164645044e-16));
+            float dist0 = lenSq0 * inv0;
+            float dist1 = lenSq1 * inv1;
             float w0 = fast::clamp((dist0 * falloffMul) + falloffAdd, 0.0, 1.0);
             float w1 = fast::clamp((dist1 * falloffMul) + falloffAdd, 0.0, 1.0);
             w0 = 1.0 - w0;
             w1 = 1.0 - w1;
-            float shc0 = dot(d0 / float3(fast::max(dist0, 9.9999997473787516355514526367188e-06)), V);
-            float shc1 = dot(d1 / float3(fast::max(dist1, 9.9999997473787516355514526367188e-06)), V);
+            float shc0 = dot(d0, V) * fast::min(inv0, 100000.0);
+            float shc1 = dot(d1, V) * fast::min(inv1, 100000.0);
             float skyZ = skyDepthThreshold(pc);
             if (z0 >= skyZ)
             {
@@ -338,23 +584,39 @@ kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buff
             horizonCos0 = fast::max(horizonCos0, mix(horizonCos0, shc0, w0));
             horizonCos1 = fast::max(horizonCos1, mix(horizonCos1, shc1, w1));
         }
-        float param_16 = fast::clamp(horizonCos1, -1.0, 1.0);
-        float h0 = -fastAcos(param_16);
-        float param_17 = fast::clamp(horizonCos0, -1.0, 1.0);
-        float h1 = fastAcos(param_17);
-        float iarc0 = ((cosN + ((2.0 * h0) * sin(n))) - cos((2.0 * h0) - n)) * 0.25;
-        float iarc1 = ((cosN + ((2.0 * h1) * sin(n))) - cos((2.0 * h1) - n)) * 0.25;
+        float param_23 = fast::clamp(horizonCos1, -1.0, 1.0);
+        float h0 = -fastAcos(param_23);
+        float param_24 = fast::clamp(horizonCos0, -1.0, 1.0);
+        float h1 = fastAcos(param_24);
+        float iarc0 = ((cosN + ((2.0 * h0) * sinN)) - cos((2.0 * h0) - n)) * 0.25;
+        float iarc1 = ((cosN + ((2.0 * h1) * sinN)) - cos((2.0 * h1) - n)) * 0.25;
         visibility += (projLen * (iarc0 + iarc1));
+        unoccluded += (projLen * (cosN + (n * sinN)));
     }
-    visibility /= float(pc.sliceCount);
+    float _1411;
+    if (unoccluded > 9.9999997473787516355514526367188e-06)
+    {
+        _1411 = visibility / unoccluded;
+    }
+    else
+    {
+        _1411 = 1.0;
+    }
+    visibility = _1411;
     visibility = fast::clamp(visibility, 0.0, 1.0);
-    visibility = powr(visibility, pc.finalPower);
     visibility = mix(1.0, visibility, fast::clamp(pc.intensity, 0.0, 1.0));
     visibility = fast::max(visibility, 0.0);
-    float3 param_18 = P;
-    float2 param_19 = texel;
-    float param_20 = _noise;
-    visibility *= sscsContact(param_18, param_19, param_20, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler);
-    spvDescriptorSet0.aoImage.write(float4(visibility), uint2(pix));
+    if (history >= 0.0)
+    {
+        visibility += (0.60000002384185791015625 * fast::clamp(history - visibility, -0.119999997317790985107421875, 0.119999997317790985107421875));
+    }
+    if (dot(N, pc.sscsSunDirVS.xyz) > 0.0)
+    {
+        float3 param_25 = P;
+        float2 param_26 = texel;
+        float param_27 = _noise;
+        visibility *= sscsContact(param_25, param_26, param_27, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler);
+    }
+    spvDescriptorSet0.aoImage.write(float4(visibility, fast::min(centerZ, 65000.0), 0.0, 1.0), uint2(dst));
 }
 

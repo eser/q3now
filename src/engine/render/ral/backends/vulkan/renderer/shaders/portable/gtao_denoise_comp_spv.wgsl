@@ -10,170 +10,130 @@ var<uniform> pc: DenoisePush;
 var depthTex: texture_2d<f32>;
 @group(0) @binding(2)
 var depthSampler: sampler;
-var<private> gl_GlobalInvocationID_1: vec3<u32>;
 var<private> gl_WorkGroupID_1: vec3<u32>;
+var<workgroup> tile: array<vec2<f32>, 60>;
 var<private> gl_LocalInvocationIndex_1: u32;
-var<workgroup> tile: array<vec2<f32>, 144>;
 @group(0) @binding(0)
-var aoIn: texture_storage_2d<r16float,read>;
-var<private> gl_LocalInvocationID_1: vec3<u32>;
+var aoIn: texture_storage_2d<rg16float,read>;
+var<private> gl_GlobalInvocationID_1: vec3<u32>;
 @group(0) @binding(3)
-var aoOut: texture_storage_2d<r16float,write>;
+var aoOut: texture_storage_2d<rg16float,write>;
 
-fn linearizeDepth_u0028_f1_u003b(z: ptr<function, f32>) -> f32 {
-    let _e36 = pc.zNear;
-    let _e38 = pc.zFar;
-    let _e41 = pc.zNear;
-    let _e42 = (*z);
-    let _e44 = pc.zFar;
-    let _e46 = pc.zNear;
-    return ((_e36 * _e38) / (_e41 + (_e42 * (_e44 - _e46))));
-}
-
-fn linearAt_u0028_vi2_u003b(p: ptr<function, vec2<i32>>) -> f32 {
-    var uv: vec2<f32>;
-    var param: f32;
-
-    let _e37 = (*p);
-    let _e42 = pc.viewportSize;
-    uv = ((vec2<f32>(_e37) + vec2(0.5f)) / _e42);
-    let _e44 = uv;
-    let _e45 = textureSampleLevel(depthTex, depthSampler, _e44, 0f);
-    param = _e45.x;
-    let _e47 = linearizeDepth_u0028_f1_u003b((&param));
-    return _e47;
-}
-
-fn main_1() {
-    var pix: vec2<i32>;
-    var dim: vec2<i32>;
-    var origin: vec2<i32>;
-    var i: u32;
-    var q: vec2<i32>;
-    var param_1: vec2<i32>;
+fn readAt_u0028_vi2_u003b(q: ptr<function, vec2<i32>>) -> vec4<f32> {
     var local: vec2<i32>;
-    var center: i32;
-    var centerLin: f32;
-    var depthScale: f32;
+
+    let _e42 = (*q);
+    let _e43 = gl_WorkGroupID_1;
+    local = ((_e42 - (bitcast<vec2<i32>>(_e43.xy) * vec2<i32>(8i, 4i))) + vec2(1i));
+    let _e51 = local[1u];
+    let _e54 = local[0u];
+    let _e57 = tile[((_e51 * 10i) + _e54)];
+    return vec4<f32>(_e57.x, _e57.y, 0f, 1f);
+}
+
+fn resolveAO_u0028_vi2_u003b_f1_u003b(pix: ptr<function, vec2<i32>>, centerLin: ptr<function, f32>) -> f32 {
     var sum: f32;
     var wsum: f32;
-    var dy: i32;
-    var dx: i32;
-    var sampleValue: vec2<f32>;
-    var ao: f32;
-    var dl: f32;
-    var wd: f32;
-    var ddiff: f32;
-    var we: f32;
+    var first: vec2<i32>;
+    var invRange: f32;
+    var beginTap: vec2<i32>;
+    var y: i32;
+    var x: i32;
+    var q_1: vec2<i32>;
+    var value: vec2<f32>;
+    var param: vec2<i32>;
+    var wx: f32;
+    var wy: f32;
+    var dz: f32;
     var w: f32;
-    var result: f32;
+    var cutoff: f32;
     var local_1: f32;
-    var phi_166_: bool;
+    var phi_190_: bool;
+    var phi_202_: bool;
+    var phi_233_: bool;
 
-    let _e57 = gl_GlobalInvocationID_1;
-    pix = bitcast<vec2<i32>>(_e57.xy);
-    let _e61 = pc.viewportSize;
-    dim = vec2<i32>(_e61);
-    let _e63 = gl_WorkGroupID_1;
-    origin = ((bitcast<vec2<i32>>(_e63.xy) * vec2(8i)) - vec2<i32>(2i, 2i));
-    let _e69 = gl_LocalInvocationIndex_1;
-    i = _e69;
-    loop {
-        let _e70 = i;
-        if (_e70 < 144u) {
-            let _e72 = origin;
-            let _e73 = i;
-            let _e76 = i;
-            let _e81 = dim;
-            q = clamp((_e72 + vec2<i32>(bitcast<i32>((_e73 % 12u)), bitcast<i32>((_e76 / 12u)))), vec2<i32>(0i, 0i), (_e81 - vec2(1i)));
-            let _e85 = i;
-            let _e86 = q;
-            let _e87 = textureLoad(aoIn, _e86);
-            let _e89 = q;
-            param_1 = _e89;
-            let _e90 = linearAt_u0028_vi2_u003b((&param_1));
-            tile[_e85] = vec2<f32>(_e87.x, _e90);
-            continue;
-        } else {
-            break;
-        }
-        continuing {
-            let _e93 = i;
-            i = (_e93 + 64u);
-        }
+    let _e58 = (*centerLin);
+    if (_e58 >= 65000f) {
+        return 1f;
     }
-    workgroupBarrier();
-    let _e96 = pix[0u];
-    let _e98 = dim[0u];
-    let _e99 = (_e96 >= _e98);
-    phi_166_ = _e99;
-    if !(_e99) {
-        let _e102 = pix[1u];
-        let _e104 = dim[1u];
-        phi_166_ = (_e102 >= _e104);
-    }
-    let _e107 = phi_166_;
-    if _e107 {
-        return;
-    }
-    let _e108 = gl_LocalInvocationID_1;
-    local = (bitcast<vec2<i32>>(_e108.xy) + vec2<i32>(2i, 2i));
-    let _e113 = local[1u];
-    let _e116 = local[0u];
-    center = ((_e113 * 12i) + _e116);
-    let _e118 = center;
-    let _e121 = tile[_e118][1u];
-    centerLin = _e121;
-    let _e122 = centerLin;
-    depthScale = (1f / max((_e122 * 0.05f), 0.001f));
     sum = 0f;
     wsum = 0f;
-    dy = -2i;
+    let _e60 = (*pix);
+    first = ((_e60 & vec2<i32>(1i, 1i)) - vec2<i32>(1i, 1i));
+    let _e63 = (*centerLin);
+    invRange = (1f / max((_e63 * 0.05f), 0.001f));
+    beginTap = vec2<i32>(-1i, -1i);
+    let _e68 = beginTap[1u];
+    y = _e68;
     loop {
-        let _e126 = dy;
-        if (_e126 <= 2i) {
-            dx = -2i;
+        let _e69 = y;
+        if (_e69 <= 1i) {
+            let _e72 = beginTap[0u];
+            x = _e72;
             loop {
-                let _e128 = dx;
-                if (_e128 <= 2i) {
-                    let _e130 = center;
-                    let _e131 = dy;
-                    let _e134 = dx;
-                    let _e137 = tile[((_e130 + (_e131 * 12i)) + _e134)];
-                    sampleValue = _e137;
-                    let _e139 = sampleValue[0u];
-                    ao = _e139;
-                    let _e141 = sampleValue[1u];
-                    dl = _e141;
-                    let _e142 = dx;
-                    let _e143 = dx;
-                    let _e145 = dy;
-                    let _e146 = dy;
-                    wd = exp((-(f32(((_e142 * _e143) + (_e145 * _e146)))) * 0.5f));
-                    let _e153 = dl;
-                    let _e154 = centerLin;
-                    let _e157 = depthScale;
-                    ddiff = (abs((_e153 - _e154)) * _e157);
-                    let _e159 = ddiff;
-                    let _e161 = ddiff;
-                    we = exp((-(_e159) * _e161));
-                    let _e164 = wd;
-                    let _e165 = we;
-                    w = (_e164 * _e165);
-                    let _e167 = ao;
-                    let _e168 = w;
-                    let _e170 = sum;
-                    sum = (_e170 + (_e167 * _e168));
-                    let _e172 = w;
-                    let _e173 = wsum;
-                    wsum = (_e173 + _e172);
+                let _e73 = x;
+                if (_e73 <= 1i) {
+                    let _e75 = (*pix);
+                    let _e78 = x;
+                    let _e79 = y;
+                    q_1 = ((_e75 / vec2(2i)) + vec2<i32>(_e78, _e79));
+                    let _e82 = q_1;
+                    param = _e82;
+                    let _e83 = readAt_u0028_vi2_u003b((&param));
+                    value = _e83.xy;
+                    let _e85 = x;
+                    let _e86 = (_e85 == 0i);
+                    phi_190_ = _e86;
+                    if !(_e86) {
+                        let _e89 = first[0u];
+                        phi_190_ = (_e89 == 0i);
+                    }
+                    let _e92 = phi_190_;
+                    wx = select(0.48675224f, 1f, _e92);
+                    let _e94 = y;
+                    let _e95 = (_e94 == 0i);
+                    phi_202_ = _e95;
+                    if !(_e95) {
+                        let _e98 = first[1u];
+                        phi_202_ = (_e98 == 0i);
+                    }
+                    let _e101 = phi_202_;
+                    wy = select(0.48675224f, 1f, _e101);
+                    let _e104 = value[1u];
+                    let _e105 = (*centerLin);
+                    let _e107 = invRange;
+                    dz = ((_e104 - _e105) * _e107);
+                    let _e109 = wx;
+                    let _e110 = wy;
+                    let _e112 = dz;
+                    let _e114 = dz;
+                    w = ((_e109 * _e110) * exp2(((-1.442695f * _e112) * _e114)));
+                    let _e118 = x;
+                    let _e120 = first[0u];
+                    let _e121 = (_e118 < _e120);
+                    phi_233_ = _e121;
+                    if !(_e121) {
+                        let _e123 = y;
+                        let _e125 = first[1u];
+                        phi_233_ = (_e123 < _e125);
+                    }
+                    let _e128 = phi_233_;
+                    let _e129 = w;
+                    w = select(_e129, 0f, _e128);
+                    let _e132 = value[0u];
+                    let _e133 = w;
+                    let _e135 = sum;
+                    sum = (_e135 + (_e132 * _e133));
+                    let _e137 = w;
+                    let _e138 = wsum;
+                    wsum = (_e138 + _e137);
                     continue;
                 } else {
                     break;
                 }
                 continuing {
-                    let _e175 = dx;
-                    dx = (_e175 + 1i);
+                    let _e140 = x;
+                    x = (_e140 + 1i);
                 }
             }
             continue;
@@ -181,33 +141,100 @@ fn main_1() {
             break;
         }
         continuing {
-            let _e177 = dy;
-            dy = (_e177 + 1i);
+            let _e142 = y;
+            y = (_e142 + 1i);
         }
     }
-    let _e179 = wsum;
-    if (_e179 > 0.00001f) {
-        let _e181 = sum;
-        let _e182 = wsum;
-        local_1 = (_e181 / _e182);
+    let _e145 = first[0u];
+    let _e150 = first[1u];
+    cutoff = ((0.00001f * select(1f, 1.1972173f, (_e145 == 0i))) * select(1f, 1.1972173f, (_e150 == 0i)));
+    let _e154 = wsum;
+    let _e155 = cutoff;
+    if (_e154 > _e155) {
+        let _e157 = sum;
+        let _e158 = wsum;
+        local_1 = (_e157 / _e158);
     } else {
-        let _e184 = center;
-        let _e187 = tile[_e184][0u];
-        local_1 = _e187;
+        local_1 = 1f;
     }
-    let _e188 = local_1;
-    result = _e188;
-    let _e189 = pix;
-    let _e190 = result;
-    textureStore(aoOut, _e189, vec4(_e190));
+    let _e160 = local_1;
+    return _e160;
+}
+
+fn linearizeDepth_u0028_f1_u003b(z: ptr<function, f32>) -> f32 {
+    let _e42 = pc.zNear;
+    let _e44 = pc.zFar;
+    let _e47 = pc.zNear;
+    let _e48 = (*z);
+    let _e50 = pc.zFar;
+    let _e52 = pc.zNear;
+    return ((_e42 * _e44) / (_e47 + (_e48 * (_e50 - _e52))));
+}
+
+fn linearAt_u0028_vi2_u003b(p: ptr<function, vec2<i32>>) -> f32 {
+    var uv: vec2<f32>;
+    var param_1: f32;
+
+    let _e43 = (*p);
+    let _e48 = pc.viewportSize;
+    uv = ((vec2<f32>(_e43) + vec2(0.5f)) / _e48);
+    let _e50 = uv;
+    let _e51 = textureSampleLevel(depthTex, depthSampler, _e50, 0f);
+    param_1 = _e51.x;
+    let _e53 = linearizeDepth_u0028_f1_u003b((&param_1));
+    return _e53;
+}
+
+fn main_1() {
+    var i: u32;
+    var q_2: vec2<i32>;
+    var pix_1: vec2<i32>;
+    var z_1: f32;
+    var param_2: vec2<i32>;
+    var param_3: vec2<i32>;
+    var param_4: f32;
+
+    let _e47 = gl_LocalInvocationIndex_1;
+    i = _e47;
+    let _e48 = i;
+    if (_e48 < 60u) {
+        let _e50 = gl_WorkGroupID_1;
+        let _e54 = i;
+        let _e57 = i;
+        q_2 = (((bitcast<vec2<i32>>(_e50.xy) * vec2<i32>(8i, 4i)) + vec2<i32>(bitcast<i32>((_e54 % 10u)), bitcast<i32>((_e57 / 10u)))) - vec2(1i));
+        let _e64 = i;
+        let _e65 = q_2;
+        let _e66 = textureDimensions(aoIn);
+        let _e71 = textureLoad(aoIn, clamp(_e65, vec2<i32>(0i, 0i), (vec2<i32>(_e66) - vec2(1i))));
+        tile[_e64] = _e71.xy;
+    }
+    workgroupBarrier();
+    let _e74 = gl_GlobalInvocationID_1;
+    pix_1 = bitcast<vec2<i32>>(_e74.xy);
+    let _e77 = pix_1;
+    let _e78 = textureDimensions(aoOut);
+    if any((_e77 >= vec2<i32>(_e78))) {
+        return;
+    }
+    let _e82 = pix_1;
+    param_2 = _e82;
+    let _e83 = linearAt_u0028_vi2_u003b((&param_2));
+    z_1 = min(_e83, 65000f);
+    let _e85 = pix_1;
+    let _e86 = pix_1;
+    param_3 = _e86;
+    let _e87 = z_1;
+    param_4 = _e87;
+    let _e88 = resolveAO_u0028_vi2_u003b_f1_u003b((&param_3), (&param_4));
+    let _e89 = z_1;
+    textureStore(aoOut, _e85, vec4<f32>(_e88, _e89, 0f, 1f));
     return;
 }
 
-@compute @workgroup_size(8, 8, 1)
-fn main(@builtin(global_invocation_id) gl_GlobalInvocationID: vec3<u32>, @builtin(workgroup_id) gl_WorkGroupID: vec3<u32>, @builtin(local_invocation_index) gl_LocalInvocationIndex: u32, @builtin(local_invocation_id) gl_LocalInvocationID: vec3<u32>) {
-    gl_GlobalInvocationID_1 = gl_GlobalInvocationID;
+@compute @workgroup_size(16, 8, 1)
+fn main(@builtin(workgroup_id) gl_WorkGroupID: vec3<u32>, @builtin(local_invocation_index) gl_LocalInvocationIndex: u32, @builtin(global_invocation_id) gl_GlobalInvocationID: vec3<u32>) {
     gl_WorkGroupID_1 = gl_WorkGroupID;
     gl_LocalInvocationIndex_1 = gl_LocalInvocationIndex;
-    gl_LocalInvocationID_1 = gl_LocalInvocationID;
+    gl_GlobalInvocationID_1 = gl_GlobalInvocationID;
     main_1();
 }

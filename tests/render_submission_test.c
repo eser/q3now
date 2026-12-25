@@ -485,6 +485,37 @@ static int TestLightPageCache( void )
 	CHECK( mat.rgba8[0] > mat.rgba8[1] );
 	RenderSubmission_CancelFrame( &state );
 	CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+	// The same opaque placeholder also backs additive beams in Vulkan.
+	// A later additive layer must not discard a solid first stage.
+	{
+		dshader_t pair[2] = { shader, {0} };
+		strcpy( pair[1].shader, "textures/cache_beam" );
+		const byte white[] = {255,255,255,255};
+		qhandle_t beam = RenderSubmission_RegisterMaterialImage( &state,
+			RENDER_ASSET_MATERIAL, pair[1].shader, qtrue, white, 1, 1 );
+		renderMaterialScriptEntry_t script = {0};
+		script.stageCount = 2;
+		script.stages[0].sourceBlend = RENDER_MATERIAL_BLEND_ONE;
+		script.stages[1].sourceBlend = RENDER_MATERIAL_BLEND_ONE;
+		script.stages[1].destinationBlend = RENDER_MATERIAL_BLEND_ONE;
+		world.shaders = pair;
+		world.numShaders = 2;
+		surfaces[1].shaderNum = 1;
+		for ( int solid = 0; solid <= 1; ++solid ) {
+			script.stages[0].destinationBlend = solid ? RENDER_MATERIAL_BLEND_ZERO : RENDER_MATERIAL_BLEND_ONE;
+			CHECK( wired_apply_script_raster_policy( &state, beam, &script ) );
+			CHECK( RenderSubmission_LoadWorld( &state, &world, 0 ) );
+			CHECK( RenderSubmission_BeginFrame( &state, 5 ) );
+			wired_light_cache_update( &state, &view );
+			CHECK( RenderSubmission_MaterialSnapshot( &state, handles[0], &mat ) );
+			CHECK( solid ? mat.rgba8[0] == mat.rgba8[1] : mat.rgba8[0] > mat.rgba8[1] );
+			RenderSubmission_CancelFrame( &state );
+			CHECK( RenderSubmission_UnloadWorld( &state, 0 ) );
+		}
+		world.shaders = &shader;
+		world.numShaders = 1;
+		surfaces[1].shaderNum = 0;
+	}
 	// A blue ambient probe lights the blocked receiver. The empty neighbour
 	// must not darken it, and the red directed component must stay excluded.
 	dmodel_t model = { 0 };
@@ -4756,6 +4787,31 @@ int main( int argc, char **argv )
 		   worldSnapshot.vertices[12].position[2] == 2.0f && worldSnapshot.vertices[12].texCoord[0] == 0.5f &&
 		   worldSnapshot.vertices[12].lightmapCoord[1] == 0.5f );
 	RenderSubmission_CancelFrame( &state );
+	// A curved wall with a straight height axis. Keep the lightmap and
+	// material UVs on the same diagonal as the native curve mesh.
+	for ( int transpose = 0; transpose < 2; ++transpose ) {
+		renderWorldVertex_t vertices[66] = { 0 };
+		uint32_t indices[192], vc = 0, ic = 0;
+		renderWorldBatch_t batch = { 0 };
+		qboolean skip, patch;
+		for ( int y = 0; y < 3; ++y ) for ( int x = 0; x < 3; ++x ) {
+			drawVert_t *v = &patchVertices[transpose ? x * 3 + y : y * 3 + x];
+			v->xyz[0] = x == 2 ? 384 : 0;
+			v->xyz[1] = x == 0 ? 0 : 384;
+			v->xyz[2] = y == 0 ? 96 : y == 1 ? 64 : 0;
+			v->st[0] = 6.0f * x;
+			v->lightmap[0] = 0.25f * x;
+		}
+		CHECK( RenderSubmission_WorldSurfaceSize( &patchWorld, 0, &skip, &patch, &vc, &ic ) );
+		CHECK( patch && !skip && vc == 66 && ic == 192 );
+		vc = ic = 0;
+		CHECK( RenderSubmission_LowerWorldSurface( &state, &patchWorld, 0, vertices, &vc, indices, &ic, &batch ) );
+		CHECK( vc == 66 && ic == 192 );
+		const renderWorldVertex_t *sample = &vertices[transpose ? 2 : 1];
+		CHECK( sample->position[0] == 0.375f && sample->position[1] == 23.625f );
+		CHECK( sample->texCoord[0] == 0.375f && sample->lightmapCoord[0] == 0.015625f );
+		for ( uint32_t i = 0; i < ic; ++i ) CHECK( indices[i] < vc );
+	}
 	patchSurface.patchWidth = 4;
 	CHECK( !RenderSubmission_LoadWorld( &state, &patchWorld, 0 ) );
 	{

@@ -8,6 +8,10 @@
 #include "ral_exposure.h"
 #include "../../core/ral_optics.h"
 typedef struct ralWebGpuExposure_s ralWebGpuExposure_t;
+#include "../../core/ral_gtao.h"
+void wired_webgpu_ao_plan(ralWebGpuExposure_t *e, wired_gtao_t ao, int reader, float x, float y,
+        const float origin[3], const float axis[3][3]);
+uintptr_t wired_webgpu_ao_result(const ralWebGpuExposure_t *e);
 qboolean RalWebGpu_ExposureCreate( ralWebGpuRuntime_t *runtime,
     ralWebGpuRuntimeReceipt_t *rr, ralWebGpuBrowserBridge_t *bridge,
     uint64_t generation, ralWebGpuExposure_t **out );

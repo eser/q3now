@@ -19,12 +19,12 @@ edge weight, writes the denoised AO (binding 3). 1 = unoccluded.
 
 const float HALF_PI = 1.57079632679489661923;
 
-layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(local_size_x = 16, local_size_y = 8, local_size_z = 1) in;
 
-layout(r16f, set = 0, binding = 0) uniform readonly  image2D aoIn;
+layout(rg16f, set = 0, binding = 0) uniform readonly  image2D aoIn;
 layout(set = 0, binding = 1) uniform texture2D depthTex;
 layout(set = 0, binding = 2) uniform sampler   depthSampler;
-layout(r16f, set = 0, binding = 3) uniform writeonly image2D aoOut;
+layout(rg16f, set = 0, binding = 3) uniform writeonly image2D aoOut;
 
 layout(push_constant) uniform DenoisePush {
 	vec2  viewportSize;
@@ -41,51 +41,57 @@ float linearAt( ivec2 p ) {
 	return linearizeDepth( textureLod( sampler2D( depthTex, depthSampler ), uv, 0.0 ).r );
 }
 
-// An 8x8 output group shares a 12x12 input tile including the two-pixel
-// halo. Load each AO/depth pair once instead of 25 times per output pixel.
-// Keep full-resolution inputs, edge clamping, weights and accumulation order.
-shared vec2 tile[144]; // raw AO, linear depth; 1152 bytes per workgroup
+// One 16x8 group stages 10x6 pairs including its bilateral halo.
+// Two 8x8 groups would read 72 pairs for the same 128 outputs.
+shared vec2 tile[60];
+vec4 readAt(ivec2 q) {
+    ivec2 local = q - ivec2(gl_WorkGroupID.xy)*ivec2(8,4) + 1;
+    return vec4(tile[local.y*10+local.x],0.0,1.0);
+}
+
+// Reconstruct full resolution from the even pixel lattice. Reject samples
+// across silhouettes, including foreground geometry smaller than a cell.
+float resolveAO(ivec2 pix, float centerLin) {
+    // No receiver at the sky depth. Preserve linear depth in the other channel.
+    if (centerLin >= 65000.0) return 1.0;
+    float sum=0.0, wsum=0.0;
+    // Keep taps within two full pixels. Odd coordinates straddle two
+    // samples symmetrically, even coordinates retain the central sample.
+    ivec2 first = (pix & ivec2(1)) - ivec2(1);
+    float invRange = 1.0/max(centerLin*0.05,0.001);
+    // A tiled compute group has already fetched all neighbours. Use fixed
+    // bounds and zero weights there to avoid divergent loop trip counts.
+    ivec2 beginTap = ivec2(-1);
+    for(int y=beginTap.y;y<=1;++y) {
+        for(int x=beginTap.x;x<=1;++x) {
+            ivec2 q=pix/2+ivec2(x,y);
+            vec2 value=readAt(q).xy;
+            // Odd coordinates have equal spatial weights on both sides,
+            // which cancel on normalization. Even neighbours are two pixels away.
+            float wx = (x==0 || first.x==0) ? 1.0 : 0.486752256;
+            float wy = (y==0 || first.y==0) ? 1.0 : 0.486752256;
+            float dz=(value.y-centerLin)*invRange;
+            float w=wx*wy*exp2(-1.442695041*dz*dz);
+            w = (x<first.x || y<first.y) ? 0.0 : w;
+            sum+=value.x*w;
+            wsum+=w;
+        }
+    }
+    // Match the original rejection threshold after factoring out exp(-0.18).
+    float cutoff = 1e-5 * (first.x==0 ? 1.19721736 : 1.0) * (first.y==0 ? 1.19721736 : 1.0);
+    return wsum>cutoff ? sum/wsum : 1.0;
+}
 
 void main() {
-	ivec2 pix = ivec2( gl_GlobalInvocationID.xy );
-	ivec2 dim = ivec2( pc.viewportSize );
-	ivec2 origin = ivec2( gl_WorkGroupID.xy ) * 8 - ivec2( 2 );
-	for ( uint i = gl_LocalInvocationIndex; i < 144u; i += 64u ) {
-		ivec2 q = clamp( origin + ivec2( int( i % 12u ), int( i / 12u ) ),
-			ivec2( 0 ), dim - 1 );
-		tile[i] = vec2( imageLoad( aoIn, q ).r, linearAt( q ) );
-	}
-	// Edge workgroups also need every invocation to publish its halo texels.
-	// No invocation may return until the cooperative load is complete.
-	barrier();
-	if ( pix.x >= dim.x || pix.y >= dim.y )
-		return;
-
-	ivec2 local = ivec2( gl_LocalInvocationID.xy ) + ivec2( 2 );
-	int center = local.y * 12 + local.x;
-	float centerLin = tile[center].y;
-	// Depth-difference tolerance scales with distance (far surfaces have larger
-	// absolute depth steps for the same geometry).
-	float depthScale = 1.0 / max( centerLin * 0.05, 1e-3 );
-
-	float sum    = 0.0;
-	float wsum   = 0.0;
-	const int R  = 2;   // 5x5 kernel
-	for ( int dy = -R; dy <= R; ++dy ) {
-		for ( int dx = -R; dx <= R; ++dx ) {
-			vec2 sampleValue = tile[center + dy * 12 + dx];
-			float ao = sampleValue.x;
-			float dl = sampleValue.y;
-			// Bilateral weight: spatial (gaussian-ish) * depth (edge-stopping).
-			float wd = exp( -float( dx * dx + dy * dy ) * 0.5 );
-			float ddiff = abs( dl - centerLin ) * depthScale;
-			float we = exp( -ddiff * ddiff );
-			float w = wd * we;
-			sum  += ao * w;
-			wsum += w;
-		}
-	}
-
-	float result = ( wsum > 1e-5 ) ? ( sum / wsum ) : tile[center].x;
-	imageStore( aoOut, pix, vec4( result ) );
+    uint i = gl_LocalInvocationIndex;
+    if (i < 60u) {
+        ivec2 q = ivec2(gl_WorkGroupID.xy)*ivec2(8,4) + ivec2(i%10u,i/10u) - 1;
+        tile[i] = imageLoad(aoIn,clamp(q,ivec2(0),imageSize(aoIn)-1)).xy;
+    }
+    // Partial edge groups must also reach the barrier.
+    barrier();
+    ivec2 pix=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(pix,imageSize(aoOut)))) return;
+    float z=min(linearAt(pix),65000.0);
+    imageStore(aoOut,pix,vec4(resolveAO(pix,z),z,0.0,1.0));
 }

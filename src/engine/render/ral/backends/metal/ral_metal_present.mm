@@ -236,7 +236,10 @@ struct ralMetalPresent_s {
 	wiredMetalShadowDepth alternateShadowDepth;
 	uint32_t alternatePointRevision[WIRED_SHADOW_TILES];
 #endif
-	id<MTLCounterSampleBuffer> shadowSamples;
+	id<MTLCounterSampleBuffer> aoSamples;
+    id<MTLCommandBuffer> aoCommand;
+    bool aoChecked;
+    id<MTLCounterSampleBuffer> shadowSamples;
 	id<MTLCommandBuffer> shadowCommand;
 	bool shadowChecked;
 	qboolean atmosphereHistoryValid;
@@ -344,6 +347,11 @@ qboolean effectParity;
 	uint64_t lensVisibilityGeneration;
 	uint32_t nextLensSlot;
 	id<MTLTexture> sceneDepthCache;
+	id<MTLTexture> aoTargets[3];
+	id<MTLRenderPipelineState> aoPipelines[3];
+	wired_gtao_camera_t aoCamera;
+    int aoHold, aoPhase;
+	bool aoValid;
 	/* 1x1 depth stand-in bound at texture 19 whenever a world-fragment draw
 	 * has no scene-depth snapshot (sceneFogParams.w == 0 never reads it). */
 	id<MTLTexture> depthFallbackTexture;
@@ -1341,8 +1349,117 @@ static qboolean EnsureSmaaToneMap( ralMetalPresent_t *present, uint32_t width, u
 	return qtrue;
 }
 
+static id<MTLCounterSampleBuffer> wired_metal_timestamps(id<MTLDevice> device, NSUInteger count) {
+    if (![device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]) return nil;
+    for (id<MTLCounterSet> set in device.counterSets) {
+        if (![set.name isEqualToString:MTLCommonCounterSetTimestamp]) continue;
+        auto *d = [[[MTLCounterSampleBufferDescriptor alloc] init] autorelease];
+        d.counterSet = set;
+        d.storageMode = MTLStorageModeShared;
+        d.sampleCount = count;
+        return [device newCounterSampleBufferWithDescriptor:d error:nullptr];
+    }
+    return nil;
+}
+
+// Never wait for a profiling sample or reuse a pair that is still in flight.
+static void wired_metal_poll_span(const renderSubmissionState_t *frontend,
+        id<MTLCommandBuffer> &command, id<MTLCounterSampleBuffer> pair,
+        const char *pass, const char *work) {
+    if (!command || command.status < MTLCommandBufferStatusCompleted) return;
+    uint64_t ns = 0;
+    if (command.status == MTLCommandBufferStatusCompleted) {
+        const NSUInteger count = pair.sampleCount;
+        NSData *data = [pair resolveCounterRange:NSMakeRange(0,count)];
+        const auto *samples = static_cast<const MTLCounterResultTimestamp *>(data.bytes);
+        if (data.length >= count*sizeof(*samples)) {
+            auto duration = [&](NSUInteger first, NSUInteger last) -> uint64_t {
+                const uint64_t a = samples[first].timestamp, b = samples[last].timestamp;
+                return a != MTLCounterErrorValue && b != MTLCounterErrorValue && b > a ? b-a : 0;
+            };
+            // AO slots 0..5 are three fragment pairs. Slot 6 starts the
+            // overall span before the first vertex, including tile setup.
+            ns = count == 7 ? duration(6, 5) : duration(0, count-1);
+            if (count == 7) {
+                wired_gpu_pass(frontend, pass, "prepare", "stages", duration(0,1));
+                wired_gpu_pass(frontend, pass, "horizon", "stages", duration(2,3));
+                wired_gpu_pass(frontend, pass, "filter", "stages", duration(4,5));
+            }
+        }
+    }
+    wired_gpu_pass(frontend, pass, work, "stages", ns);
+    [command release];
+    command = nil;
+}
+
+static bool wired_metal_ao_probe(ralMetalPresent_t *p, const renderSubmissionState_t *frontend) {
+    wired_metal_poll_span(frontend, p->aoCommand, p->aoSamples, "gtao", "prepare-horizon-filter");
+    if (!wired_profile_shadow(frontend) || p->aoCommand) return false;
+    if (!p->aoChecked) {
+        p->aoChecked = true;
+        p->aoSamples = wired_metal_timestamps(RalMetal_CoreNativeDevice(p->core), 7);
+    }
+    return p->aoSamples != nil;
+}
+
+static bool EncodeAO( ralMetalPresent_t *p, id<MTLCommandBuffer> cmd, id<MTLTexture> depth,
+		wired_gtao_params_t params, bool measure ) {
+	p->aoPhase = wired_gtao_phase(p->aoValid,p->aoPhase);
+    params.phase = p->aoPhase;
+    for ( int i = 0; i < 3; ++i ) {
+		const MTLPixelFormat format = i == 1 ? MTLPixelFormatRGBA16Float : MTLPixelFormatRG16Float;
+        const NSUInteger w = i == 1 ? depth.width : (depth.width+1)/2;
+        const NSUInteger h = i == 1 ? depth.height : (depth.height+1)/2;
+		if ( !p->aoPipelines[i] ) {
+			MTLRenderPipelineDescriptor *desc = [[[MTLRenderPipelineDescriptor alloc] init] autorelease];
+			desc.vertexFunction = [[p->uiLibrary newFunctionWithName:@"wired_fullscreen_vertex"] autorelease];
+			desc.fragmentFunction = [[p->uiLibrary newFunctionWithName:i == 2 ? @"aoPrep::wired_ao_prepare" : i == 1 ? @"aoFilter::wired_ao_filter" : @"aoRaw::wired_ao_raw"] autorelease];
+			desc.colorAttachments[0].pixelFormat = format;
+			if ( !desc.vertexFunction || !desc.fragmentFunction ) return false;
+			p->aoPipelines[i] = [depth.device newRenderPipelineStateWithDescriptor:desc error:nullptr];
+			if ( !p->aoPipelines[i] ) return false;
+		}
+		if ( p->aoTargets[i].width != w || p->aoTargets[i].height != h ) {
+			MTLTextureDescriptor *tex = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+				width:w height:h mipmapped:NO];
+			tex.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+			tex.storageMode = MTLStorageModePrivate;
+			[p->aoTargets[i] release];
+			p->aoTargets[i] = [depth.device newTextureWithDescriptor:tex];
+			if ( !p->aoTargets[i] ) return false;
+		}
+		}
+    for ( int stage = 0; stage < 3; ++stage ) {
+        int i = (stage+2)%3;
+        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+		if (measure) {
+            auto *sample = pass.sampleBufferAttachments[0];
+            sample.sampleBuffer = p->aoSamples;
+            sample.startOfVertexSampleIndex = stage == 0 ? 6 : MTLCounterDontSample;
+            sample.endOfVertexSampleIndex = MTLCounterDontSample;
+            sample.startOfFragmentSampleIndex = 2 * stage;
+            sample.endOfFragmentSampleIndex = 2 * stage + 1;
+        }
+        pass.colorAttachments[0].texture = p->aoTargets[i];
+		pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+		pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+		id<MTLRenderCommandEncoder> enc = [cmd renderCommandEncoderWithDescriptor:pass];
+		if ( !enc ) return false;
+		enc.label = i == 2 ? @"GTAO depth + history" : i == 1 ? @"GTAO denoise" : @"GTAO horizon";
+		[enc setRenderPipelineState:p->aoPipelines[i]];
+		[enc setFragmentTexture:i == 1 ? p->aoTargets[0] : depth atIndex:0];
+		[enc setFragmentTexture:i == 1 ? depth : p->aoTargets[i == 2 ? 1 : 2] atIndex:2];
+		[enc setFragmentBytes:&params length:sizeof(params) atIndex:0];
+		[enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+		[enc endEncoding];
+	}
+	if (measure) p->aoCommand = [cmd retain];
+    return true;
+}
+
 /* The tone map's fragment inputs: the scene, the clamp sampler, the tone-map parameters and the adapted exposure (1 when metering
  * is off). Shared by the output pass and the r_aa 2 tone-map pass so both write the same values. */
+
 static void BindToneMapInputs( ralMetalPresent_t *present, id<MTLRenderCommandEncoder> encoder,
 		id<MTLTexture> color, id<MTLBuffer> adaptedExposure ) {
 	[encoder setFragmentTexture:color atIndex:0u];
@@ -3035,6 +3152,7 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 	MTLScissorRect scissor;
 	/* wired_world_fragment scene-depth fog inputs (texture 19 / buffer 3). */
 	if ( sceneDepth ) [encoder setFragmentTexture:sceneDepth atIndex:19u];
+	[encoder setFragmentTexture:present->aoValid ? present->aoTargets[1] : present->uiFallbackTexture atIndex:23u];
 	[encoder setFragmentBytes:sceneFogParams ? sceneFogParams : s_sceneFogOff
 		length:4u * sizeof( float ) atIndex:3u];
 	scissor.x = (NSUInteger)viewport.originX; scissor.y = (NSUInteger)viewport.originY;
@@ -4204,6 +4322,7 @@ static qboolean EncodeAuthoredSkyFace( ralMetalPresent_t *present,
 	[encoder setFragmentBytes:&present->shadowParams length:sizeof( present->shadowParams ) atIndex:4u];
 	[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 	[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
+	[encoder setFragmentTexture:present->aoValid ? present->aoTargets[1] : present->uiFallbackTexture atIndex:23u];
 	[encoder setFragmentTexture:base atIndex:0u];
 	[encoder setFragmentSamplerState:baseSampler atIndex:0u];
 	[encoder setFragmentTexture:present->uiFallbackTexture atIndex:1u];
@@ -5935,6 +6054,7 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 	[present->worldAdditivePipeline release];
 	RalMetal_AtmosphereDestroy( present->atmosphereGpu );
 	[present->lensVisibilityPipeline release];
+	[present->aoSamples release]; [present->aoCommand release];
 	[present->shadowSamples release]; [present->shadowCommand release];
 #ifdef WIRED_METAL_SHADOW_ROTATION_PROBE
 	present->alternateShadowDepth.release();
@@ -5998,6 +6118,10 @@ void RalMetal_PresentDestroy( ralMetalPresent_t *present ) {
 		[present->lensCommands[i] release];
 	}
 	[present->sceneDepthCache release];
+	for ( int i = 0; i < 3; ++i ) {
+		[present->aoTargets[i] release];
+		[present->aoPipelines[i] release];
+	}
 	[present->depthFallbackTexture release]; present->depthFallbackTexture = nil;
 	[present->sceneColorCache release];
 	[present->uiDepthDisabledState release];
@@ -7481,6 +7605,11 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 			worldAtmosphereParams.froxelGrid[2] || worldAtmosphereParams.eyeDensity[3] > 0.0f
 			|| worldAtmosphereParams.colorVisibility[3] > 0.0f );
 		const bool fogBehindSprites = translucentEntityCount && hasMedia;
+		const wired_gtao_t ao = frontend ? frontend->gtao : wired_gtao_t{};
+		const bool keepAO = ao.radius && ( ao.show || present->aoHold );
+		bool aoReader = false;
+		if ( !keepAO || present->aoTargets[1].width != receipt.width ||
+				present->aoTargets[1].height != receipt.height ) present->aoValid = false;
 		const bool snapshotDepth = !weatherPlan.zeroWork || genericEffectParticleCount || fogBehindSprites;
 		MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
 		pass.colorAttachments[0].texture = offscreenScene
@@ -7547,6 +7676,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 	[encoder setFragmentBytes:&present->shadowParams length:sizeof( present->shadowParams ) atIndex:4u];
 			[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 			[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
+			[encoder setFragmentTexture:present->aoValid ? present->aoTargets[1] : present->uiFallbackTexture atIndex:23u];
 		}
 		if ( worldIndexCount || distantWorldReady || entityIndexCount ) {
 			/* The portable submission preserves Q3's clockwise triangle order.
@@ -7642,6 +7772,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 	[encoder setFragmentBytes:&present->shadowParams length:sizeof( present->shadowParams ) atIndex:4u];
 				[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 				[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
+				[encoder setFragmentTexture:present->aoValid ? present->aoTargets[1] : present->uiFallbackTexture atIndex:23u];
 				/* Immutable for this world cohort. Rebind after an encoder restart,
 				 * not for every BSP surface; entity encoding owns its later state. */
 				[encoder setFragmentTexture:physicalSkyReadable
@@ -7785,6 +7916,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					batch->baseMaterial, &materialSnapshot );
 				if ( frontend->pbrEnabled && present->skyRadianceConsumer.ready
 						&& materialSnapshot.factors.ready ) {
+						aoReader = true;
 					memcpy( params.materialBaseColor,
 						materialSnapshot.factors.factors.baseColor,
 						sizeof( params.materialBaseColor ) );
@@ -7898,6 +8030,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					binding = &surfaceLighting;
 				}
 				if ( binding && binding->directionalStaticBound ) {
+					aoReader = true;
 					params.staticLightingMode = 2u;
 					params.staticLightingLayer = binding->arrayLayer;
 					params.staticLightingEncoding = (uint32_t)lightingPlan->encoding;
@@ -7905,6 +8038,7 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 						!= RAL_LIGHTING_SURFACE_BINDING_NO_PLANE;
 				} else if ( binding && binding->legacyLightmapBound ) {
 					params.hasLightmap |= 1u;
+					aoReader = true;
 					params.staticLightingMode = 1u;
 				}
 				id<MTLRenderPipelineState> pipeline = MaterialBlendPipeline( present,
@@ -8386,11 +8520,16 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				(void)Ral_TemporalCommitFrame( &present->taaState, taaPlan.frameId );
 				EntityMotionFinish( present, qtrue );
 			}
+			const bool runAO = wired_gtao_active(ao.radius > 0, ao.show, aoReader, &present->aoHold);
+			present->aoValid = runAO && keepAO && worldDepth && EncodeAO(present, command, worldDepth,
+				wired_gtao_params(ao, sceneView.fovX, sceneView.fovY, 4, 0,
+                    &present->aoCamera, sceneView.viewOrigin, sceneView.viewAxis), wired_metal_ao_probe(present, frontend));
+			const bool showAO = ao.show && present->aoValid && EnsureSmaaToneMap( present, receipt.width, receipt.height );
 			wiredMetalBloomOutput bloomOutput = {};
 			// Exposure meters the composited scene. SMAA has a separate intermediate target.
 			const bool fuseBloom = present->bloomToneMapPipeline && !present->exposureSettings.enabled
 				&& !present->smaaQuality;
-			if ( present->bloomSettings.enabled ) {
+			if ( !showAO && present->bloomSettings.enabled ) {
 				if ( !present->bloom ) present->bloom =
 					RalMetal_BloomCreate( RalMetal_CoreNativeDevice( present->core ) );
 				if ( !RalMetal_BloomEncode( present->bloom, command,
@@ -8527,10 +8666,10 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				[uiVertices release]; [readback release];
 				return PresentFailure( "output-encoder" );
 			}
-			if ( smaaAfterToneMap ) {
+			if ( showAO || smaaAfterToneMap ) {
 				/* The scene was tone-mapped and anti-aliased into smaaColor: copy it, then the UI. */
 				[outputEncoder setRenderPipelineState:present->outputCopyPipeline];
-				[outputEncoder setFragmentTexture:present->smaaColor atIndex:0u];
+				[outputEncoder setFragmentTexture:showAO ? present->aoTargets[1] : present->smaaColor atIndex:0u];
 				[outputEncoder setFragmentSamplerState:present->uiClampSampler atIndex:0u];
 			} else {
 				[outputEncoder setRenderPipelineState:bloomOutput.glow

@@ -2900,6 +2900,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	uint32_t *miscIndices = NULL;
 	entityDrawPlan_t *entityDraws = NULL;
 	float *entityLightingData = NULL;
+	int aoReader = 0;
 	float *worldMaterialData = NULL;
 	ralWebGpuEffectDrawParams_t *effectParameterData = NULL;
 	miscDrawPlan_t *miscDraws = NULL;
@@ -3157,6 +3158,7 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 		if ( frontend->pbrEnabled && material->factors.ready == qtrue
 				&& material->factors.schemaVersion
 					== RENDER_MATERIAL_FACTORS_SCHEMA_VERSION ) {
+			aoReader = 1;
 			memcpy( &worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 4u],
 				material->factors.factors.baseColor, 4u * sizeof( float ) );
 			worldMaterialData[i * RAL_WEBGPU_WORLD_MATERIAL_FLOATS + 8u] =
@@ -3605,6 +3607,9 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 			shadows->indexCount, packet, WIRED_SHADOW_TILES, shadows->edge,
 			shadows->posed, shadows->modelVertices, shadows->elements, shadows->modelIndices)) goto fail;
 	}
+    if (submission->sceneRendered)
+        wired_webgpu_ao_plan(product->exposure,frontend->gtao,aoReader || materialFloats>0,
+            world.fovX,world.fovY,world.viewOrigin,world.viewAxis);
     if (submission->sceneRendered && product->exposure && !RalWebGpu_ExposurePrepare(product->exposure,
             runtimeReceipt,product->viewportWidth,product->viewportHeight,
             (world.rdflags & RDF_NOWORLDMODEL) ? frontend->ownerGeneration :
@@ -4067,4 +4072,8 @@ ralWebGpuAsyncStatus_t RalWebGpu_ProductPoll( ralWebGpuProduct_t *product,
 		DestroyFrameResources( product, resources ); product->inFlight = qfalse;
 	}
 	return status;
+}
+
+uintptr_t wired_webgpu_product_ao(const ralWebGpuProduct_t *product) {
+    return product ? wired_webgpu_ao_result(product->exposure) : 0;
 }

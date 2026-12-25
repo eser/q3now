@@ -5,6 +5,7 @@
 #include "../../core/ral_ui_policy.h"
 #include "ral_opengl_module.h"
 #include "render_pbr_control.h"
+#include "render_gtao_control.h"
 #include "render_texture_sampling.h"
 #include "render_dynamic_light_control.h"
 #include "ral_opengl_lighting.h"
@@ -80,6 +81,7 @@ typedef struct {
 	cvar_t						 *brightness;
 	cvar_t *pbr;
 	cvar_t pbrDefault;
+	wired_gtao_controls_t gtao;
 	cvar_t *dynamicLight;
 	cvar_t dynamicLightDefault;
 	cvar_t						  brightnessFallback;
@@ -337,13 +339,7 @@ static qboolean ApplyScriptedMaterial( renderAssetKind_t kind,
 	qhandle_t skyOuterTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	qhandle_t skyInnerTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	if ( !scripted || !scripted->name[0] ) return handle > 0;
-	renderAlphaMode_t alpha;
-	float cutoff;
-	qboolean writeDepth;
-	wired_script_raster_policy( scripted, &alpha, &cutoff, &writeDepth );
-	if ( !handle
-			|| !RenderSubmission_SetMaterialRasterPolicy( &s_module.frontend,
-				handle, alpha, cutoff, writeDepth )
+	if ( !wired_apply_script_raster_policy( &s_module.frontend, handle, scripted )
 			|| !RenderSubmission_SetMaterialSort( &s_module.frontend, handle,
 				scripted->sort )
 			|| !RenderSubmission_SetMaterialCullMode( &s_module.frontend, handle,
@@ -1064,8 +1060,10 @@ static qboolean ApplyAntiAliasing( void ) {
 
 static void BeginRegistration( glconfig_t *config )
 {
-	if ( !s_module.pbr )
+	if ( !s_module.pbr ) {
+		wired_gtao_register( &s_module.gtao, &ri );
 		s_module.pbr = wired_render_pbr_register( &ri, &s_module.pbrDefault );
+	}
 	if ( !s_module.pbr ) { LogFailure( "pbr-cvar" ); return; }
 	if ( !s_module.dynamicLight )
 		s_module.dynamicLight = wired_render_dynamic_light_register( &ri, &s_module.dynamicLightDefault );
@@ -1269,6 +1267,7 @@ static void BeginFrame( stereoFrame_t stereo )
 	wired_shadow_register( &s_module.frontend, &ri, s_module.coreReceipt.caps.maxStorageBufferRange );
 	s_module.currentFrameGeneration = generation;
 	s_module.frameOpen				= qtrue;
+	s_module.frontend.gtao = wired_gtao_read( &s_module.gtao );
 	s_module.frontend.pbrEnabled = s_module.pbr && s_module.pbr->integer != 0 ? qtrue : qfalse;
 }
 

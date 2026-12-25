@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import zlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -50,6 +51,56 @@ def native_pacing(log, frames):
     return dict(p95_interval_ms=q[94] / 1e6, p99_interval_ms=q[98] / 1e6)
 
 
+def check_native_capture(data):
+    """Reject blank Wired RGB captures even when the map and pose logged correctly."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[16:29] != struct.pack(">IIBBBBB", 1280, 720, 8, 2, 0, 0, 0):
+        raise ValueError("Expected a 1280x720 RGB screenshot")
+    chunks = bytearray()
+    pos = 8
+    while pos + 12 <= len(data):
+        size, tag = struct.unpack_from(">I4s", data, pos)
+        if tag == b"IDAT":
+            chunks.extend(data[pos + 8:pos + 8 + size])
+        pos += size + 12
+        if tag == b"IEND":
+            break
+    pixels = zlib.decompress(chunks)
+    stride = 1280 * 3 + 1
+    # All PNG row predictors yield zero residuals on an all-black RGB image.
+    if len(pixels) != stride * 720 or not any(pixels[i + 1:i + stride].strip(b"\0")
+                                             for i in range(0, len(pixels), stride)):
+        raise ValueError("Incomplete or black benchmark frame")
+
+
+def metal_nested_calls(log, frames):
+    # These are already included in the CPU phases. Never add to execution_ns.
+    rows = re.findall(r"metal nested calls v1: frames=(\d+) scene_commit_ns=(\d+) "
+                      r"present_ns=(\d+) output_commit_ns=(\d+)", log)
+    if not frames or sum(int(row[0]) for row in rows) != frames:
+        return {}
+    return {key: sum(int(row[i]) for row in rows) / frames / 1e6 for i, key in
+            enumerate(("scene_commit_ms", "present_call_ms", "output_commit_ms"), 1)}
+
+
+def native_frame_stages(log):
+    """Recent client timeline only. Display feedback belongs to older frames."""
+    rows = [dict((k, int(v)) for k, v in re.findall(r"(\w+)=(-?\d+)", line))
+            for line in log.splitlines() if "limiter_ns=" in line and "input_ns=" in line]
+    if not rows:
+        return {}
+    result = {"timeline_frames": len(rows)}
+    for stage in ("submit", "present_request"):
+        values = [(row[stage + "_ns"] - row["input_ns"]) / 1e6 for row in rows
+                  if 0 < row["input_ns"] <= row.get(stage + "_ns", 0) <= row.get("end_ns", 0)]
+        result[stage + "_samples"] = len(values)
+        if values:
+            result["sample_to_" + stage + "_ms"] = statistics.mean(values)
+    delays = [row["display_delay_us"] / 1000 for row in rows if row.get("display_delay_us", 0) > 0]
+    if delays:
+        result.update(display_feedback_samples=len(delays), request_to_display_ms=statistics.mean(delays))
+    return result
+
+
 def vulkan_lanes(text):
     for count, body in re.findall(r"gpu \((\d+)f avg, ms\):(.*)", text):
         yield int(count), {name: float(value) for name, value in re.findall(r"(\w+)=([\d.]+)", body)}
@@ -60,8 +111,11 @@ def vulkan_temporal(log):
     frames = sum(n for n, _ in blocks)
     if not frames:
         return {}
+    keys = ("temporal_pre", "temporal_resolve", "temporal_store")
+    if all("scene_tail" in lanes and "submit_gap" not in lanes for _, lanes in blocks):
+        keys += ("scene_tail", "present_prep")
     return {key + "_ms": sum(n * lanes[key] for n, lanes in blocks) / frames
-            for key in ("temporal_pre", "temporal_resolve", "temporal_store")
+            for key in keys
             if all(key in lanes for _, lanes in blocks)}
 
 
@@ -138,21 +192,28 @@ def native(args, api, out, settings, actions):
         commands = [f"set {k} {settings.pop(k)}" for k in (
             "con_notifytime", "g_minplayers", "g_autoBots", "g_gameflags", "cg_drawHUD",
             "cg_drawGun", "cg_fov", "fixedtime", "sv_cheats", "com_maxfps")]
+        # Keep the trailing +exec inside the native startup command limit.
+        if "r_lightCacheTemporal" in settings or "r_mergeLightmaps" in settings:
+            # r_mergeLightmaps is latched. Move only live controls to bench.cfg.
+            for key in ("r_lightCacheTemporal", "r_lightCache"):
+                if key in settings:
+                    commands.append(f"set {key} {settings.pop(key)}")
         if lighting and api == "vulkan":
             commands.extend(["log renderer.init info", "log renderer.vk info", "gfxinfo"])
         if api == "vulkan" and args.vk_split is not None:
             commands.append(f"set r_vkSplitPresent {args.vk_split}")
-        commands.extend(["set attract_enabled 0", "map arena7" if lighting else "map arena17", "waitForMap", "wait 180"])
+        commands.extend(["set attract_enabled 0", "map " + getattr(args, "arena", "arena7") if lighting else "map arena17", "waitForMap", "wait 180"])
         for command, delay in actions:
             commands.extend([command, f"wait {delay}"])
         commands.extend(["screenshot bench png silent", "wait 30", "log renderer.timing debug",
                          "set r_gpuSpeeds 1", "set r_vkDebugTiming 1", "set com_perfTrace 1",
-                         f"wait {args.frames}", "set com_perfTrace 0", "wait 12",
+                         f"wait {args.frames}", "set com_perfTrace 0", "frameTimeline", "wait 12",
                          "set r_gpuSpeeds 0", "set r_vkDebugTiming 0", "-attack", "wiredFxStats",
                          "wait 10", "quit"])
         (base / "bench.cfg").write_text("\n".join(commands) + "\n")
         settings = dict(fs_installpath=install or BUILD, fs_homepath=home, cl_renderer=api, **settings)
-        settings.update(r_customwidth=1280 // args.scale, r_customheight=720 // args.scale,
+        settings.update(r_customwidth=settings["r_customwidth"] // args.scale,
+                        r_customheight=settings["r_customheight"] // args.scale,
                         net_port=0,
                         com_automated=1, com_noHardReboot=1, com_maxfpsUnfocused=0, log_file_severity="DEBUG")
         log = out / "log"
@@ -198,6 +259,7 @@ def webgpu_presentation(events):
 
 
 def browser(args, api, out, settings, actions):
+    width, height = settings["r_customwidth"], settings["r_customheight"]
     # Browser defaults already specify window size and sv_pure. No swapchain cvar.
     for key in ("r_fullscreen", "r_mode", "r_customwidth", "r_customheight", "sv_pure", "r_swapInterval",
                 "r_ext_texture_filter_anisotropic", "r_ext_max_anisotropy"):
@@ -205,11 +267,13 @@ def browser(args, api, out, settings, actions):
     settings["com_maxfps"] = args.webgpu_fps_limit
     launch = flags(settings)
     if args.arena1:
-        launch.extend(["+map", "arena7" if getattr(args, "lighting", False) else "arena1"])
-    options = dict(args=launch, actions=actions, frames=args.frames,
+        launch.extend(["+map", getattr(args, "arena", "arena7") if getattr(args, "lighting", False) else "arena1"])
+    options = dict(args=launch, actions=actions, frames=args.frames, width=width, height=height,
                    arena1=args.arena1, motion=out.parent.name.startswith("motion"),
                    framesInFlight=args.webgpu_frames_in_flight, throughput=args.webgpu_throughput,
-                   windowed=args.webgpu_windowed)
+                   mouseProbe=getattr(args, "webgpu_mouse_probe", False),
+                   refreshCanvas=getattr(args, "webgpu_refresh_canvas", False),
+                   taskCanvas=getattr(args, "webgpu_task_canvas", False), windowed=args.webgpu_windowed)
     done = threading.Event()
     web_build = getattr(args, "web_build", BUILD).resolve()
     assets = json.loads((web_build / "browser-content/manifest.json").read_text())["assets"]
@@ -331,9 +395,15 @@ def main():
                         help="Override Vulkan split submission for a pacing comparison")
     parser.add_argument("--webgpu-frames-in-flight", type=int, choices=(1, 2), default=2)
     parser.add_argument("--webgpu-fps-limit", type=int, default=0, help="Browser com_maxfps (0 for uncapped)")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--webgpu-windowed", action="store_true",
+    parser.add_argument("--webgpu-mouse-probe", action="store_true",
+                        help="Measure synthetic motion enqueue to next canvas submission after timing")
+    parser.add_argument("--webgpu-windowed", action="store_true",
                       help="Run visible Chromium with normal vsync and compositor feedback")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--webgpu-task-canvas", action="store_true",
+                      help="Run HTML canvas submissions on browser tasks instead of animation callbacks")
+    mode.add_argument("--webgpu-refresh-canvas", action="store_true",
+                      help="Schedule one late WebGPU task per visible browser refresh")
     mode.add_argument("--webgpu-throughput", action="store_true",
                         help="Measure offscreen WebGPU submission capacity independently of display refresh")
     parser.add_argument("--arena1", action="store_true", help="WebGPU warm cache and moving shadow pairs")
@@ -345,6 +415,10 @@ def main():
     args = parser.parse_args()
     if args.compare_webgpu:
         sys.exit(int(compare_webgpu(*args.compare_webgpu)))
+    if args.webgpu_refresh_canvas and not args.webgpu_windowed:
+        parser.error("Refresh scheduling requires --webgpu-windowed")
+    if args.webgpu_windowed and args.webgpu_throughput:
+        parser.error("Offscreen throughput cannot measure windowed presentation")
     if args.webgpu_windowed and "headless-shell" in Path(args.chrome).name:
         parser.error("--webgpu-windowed requires --chrome pointing to a desktop Chromium browser")
     if args.webgpu_fps_limit < 0:
@@ -402,8 +476,16 @@ def main():
             report[scene + "/" + api] = dict(samples=samples, blocks=rows, fps=fps,
                 gpu_ms=sum(n * ms for n, ms in rows) / samples, hybrid=int(fx[3]) if fx else 0,
                 dropped_events=sum(map(int, re.findall(r"droppedEvents=(\d+)", log))))
+            # Estimate work at the measured producer rate, even when the
+            # compositor presents only a subset of submitted frames.
+            entry = report[scene + "/" + api]
+            entry["gpu_ms_per_second_estimate"] = entry["gpu_ms"] * fps
             if api != "webgpu":
+                check_native_capture((out / "frame.png").read_bytes())
                 report[scene + "/" + api].update(native_pacing(log, args.frames))
+                report[scene + "/" + api].update(native_frame_stages(log))
+                if api == "metal":
+                    report[scene + "/" + api].update(metal_nested_calls(log, args.frames))
             if api == "webgpu":
                 timing = json.loads((out / "timestamps.json").read_text())
                 entry = report[scene + "/" + api]
@@ -411,12 +493,24 @@ def main():
                 if len(depths) != samples or any(n not in range(1, args.webgpu_frames_in_flight + 1) for n in depths):
                     raise RuntimeError("Invalid WebGPU in-flight frame count")
                 entry["fps_limit"] = args.webgpu_fps_limit
+                if args.webgpu_mouse_probe:
+                    motion = timing["mouseToNextSubmitMs"]
+                    if len(motion) != 32 or any(not math.isfinite(t) or t < 0 for t in motion):
+                        raise RuntimeError("Invalid WebGPU mouse probe")
+                    entry.update(mouse_probe_samples=len(motion), mouse_to_next_submit_ms=statistics.mean(motion),
+                                 mouse_to_next_submit_p95_ms=statistics.quantiles(motion, n=100, method="inclusive")[94])
                 entry["peak_in_flight"] = max(depths)
                 entry["overlap_samples"] = depths.count(2)
                 if args.webgpu_windowed:
                     entry.update(webgpu_presentation(json.loads((out / "presentation.json").read_text())))
                     entry["submission_fps"] = entry.pop("fps")
-                if args.webgpu_throughput:
+                if args.webgpu_refresh_canvas:
+                    entry["refresh_callbacks"] = timing["callbacks"]
+                elif args.webgpu_task_canvas:
+                    if not args.webgpu_windowed:
+                        entry["canvas_submits_per_second"] = entry.pop("fps")
+                    entry["task_callbacks"] = timing["callbacks"]
+                elif args.webgpu_throughput:
                     entry["offscreen_submits_per_second"] = entry.pop("fps")
                 else:
                     entry["animation_callbacks"] = timing["callbacks"]

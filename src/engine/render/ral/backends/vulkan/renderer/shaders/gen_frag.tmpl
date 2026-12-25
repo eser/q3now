@@ -59,7 +59,7 @@ layout(set = 0, binding = 0) uniform UBO {
 	vec4 _pad_to_packed_indices[4]; // 480 -> 544
 #endif
 	// Per-draw bindless index table (std140 uvec4[3] = 48 B). Roles 0..7 are
-	// filled by the host packing loop; 8..11 are reserved capacity. See
+	// filled by the host packing loop; 8 carries ORM, 11 enables AO reads. See
 	// vkUniform_t::packed_indices and WIRED_BINDLESS_PACK in vk.h.
 	uvec4 packed_indices[3];      // offset 544, 48 bytes
 	// World/material globals (vkUniform_t::worldLightParams). .x = r_lightmapBoost;
@@ -135,11 +135,6 @@ layout (constant_id = 29) const float shadow_bias = 0.005;
 // layout-clean. An optional pbrMap (ORM) rides the bindless 2D table at role 8.
 layout(set = 2, binding = 1) uniform sampler2D   brdfLut;        // split-sum env-BRDF LUT (RG)
 layout(set = 2, binding = 3) uniform samplerCube radianceCube;   // prefiltered specular env (mips)
-// The denoised screen-space AO visibility buffer (R8, 1 = open .. 0 = occluded),
-// sampled by screen-space UV to occlude the additive indirect IBL-specular term.
-// binding 4 of the engine-resources set; written with AO's own sampler. When AO
-// is off the AO image is cleared to 1.0 (no effect).
-layout(set = 2, binding = 4) uniform sampler2D   gtaoMap;        // screen-space AO visibility (R8)
 layout(set = 2, binding = 6) uniform samplerCube previousRadianceCube;
 #define WIRED_BINDLESS_PBRMAP_ROLE 8u
 // World-space normal + view vector from gen_vert.
@@ -442,6 +437,27 @@ vec3 wired_apply_sun_shadow_operand( vec3 rgb ) {
 #ifdef USE_FOG
 #include "../../../../core/ral_local_fog.glsl"
 #endif
+
+layout(set = 2, binding = 4) uniform sampler2D gtaoMap;
+
+// Reject incompatible prior-frame depths. Legacy lightmaps have combined
+// lighting, so limit occlusion to half the energy and restore diffuse bounce.
+vec3 wiredBounce(vec3 tint, vec3 baked, vec2 hist, float invZ) {
+    float confidence = 1.0-smoothstep(0.025,0.12,abs(hist.y*invZ-1.0));
+    // Increase contact contrast without lowering the darkest value or
+    // strengthening rejected history. Open surfaces remain unchanged.
+    float raw = clamp(hist.x,0.0,1.0);
+    float v = mix(1.0,raw*(0.35+0.65*raw),confidence);
+    vec3 c = clamp(tint,vec3(0.0),vec3(1.0));
+    vec3 bounce = (((2.0404*c-vec3(0.3324))*v-4.7951*c+vec3(0.6417))*v+2.7552*c+vec3(0.6903))*v;
+    // Fade extra contact darkening where the lightmap already encodes deep shade.
+    float light = dot(baked,vec3(0.2126,0.7152,0.0722));
+    float weight = 0.5 * mix(0.4,1.0,smoothstep(0.02,0.22,light));
+    // Neutral midtone contact gain preserves the existing bounce hue.
+    // Both open surfaces and fully occluded endpoints remain unchanged.
+    float gain = 1.0 - 0.72 * weight * v * (1.0-v);
+    return gain * mix(vec3(1.0),clamp(bounce,vec3(v),vec3(1.0)),weight);
+}
 
 void main() {
 #ifdef USE_FOG
@@ -969,7 +985,22 @@ frag_color.w = identity_alpha;
 
 	if ( materialFactors.x >= 0.0 ) base *= materialBaseColor;
 
-	// Exact typed wiredLighting emission. The host emits a nonzero value only for
+	if (packed_indices[2].w != 0u && lightmap_slot != 0 && textureSize(gtaoMap,0).x > 8) {
+        vec3 tint = sampledColor0.rgb;
+#ifdef USE_TX1
+        if (lightmap_slot == 1) tint = sampledColor1.rgb;
+#endif
+        vec3 baked = sampledColor0.rgb;
+#ifdef USE_TX1
+        if (lightmap_slot == 2) baked = sampledColor1.rgb;
+#endif
+#ifdef USE_TX2
+        if (lightmap_slot == 3) baked = sampledColor2.rgb;
+#endif
+        base.rgb *= wiredBounce(tint,baked,texelFetch(gtaoMap,ivec2(gl_FragCoord.xy),0).rg,gl_FragCoord.w);
+    }
+
+    // Exact typed wiredLighting emission. The host emits a nonzero value only for
 	// stage zero of world surfaces, so multi-stage materials cannot double-add it.
 	// color0 is the linear diffuse/albedo sample; atmosphere and HDR bloom remain
 	// downstream consumers of this single radiance source.
@@ -1040,7 +1071,7 @@ frag_color.w = identity_alpha;
 		// gl_FragCoord; plain textureSize since gtaoMap is a real set-2 sampler2D, not
 		// bindless. When AO is off the buffer is 1.0 (identity).
 		vec2  gtaoUV      = gl_FragCoord.xy / vec2( textureSize( gtaoMap, 0 ) );
-		float gtao_vis    = texture( gtaoMap, gtaoUV ).r;
+		float gtao_vis    = packed_indices[2].w != 0u ? textureLod( gtaoMap, gtaoUV, 0.0 ).r : 1.0;
 		specularIBL      *= gtao_vis;
 		base.rgb += specularIBL;
 	}

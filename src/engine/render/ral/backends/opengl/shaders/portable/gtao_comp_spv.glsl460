@@ -1,40 +1,140 @@
 #version 460
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-layout(std140, binding = 3) uniform GtaoPush
+layout(std140, binding = 4) uniform GtaoPush
 {
     vec2 viewportSize;
     vec2 ndcToViewMul;
-    vec2 ndcToViewAdd;
     float zNear;
     float zFar;
     float effectRadius;
-    float falloffRange;
     int sliceCount;
     int stepsPerSlice;
-    float finalPower;
     float intensity;
+    float phase;
+    int prepare;
     vec4 sscsSunDirVS;
     float sscsRadius;
     int sscsSteps;
     float sscsStrength;
     int sscsEnabled;
+    vec4 prevU;
+    vec4 prevV;
+    vec4 prevZ;
 } pc;
 
 layout(binding = 0) uniform texture2D depthTex;
 layout(binding = 0) uniform sampler depthSampler;
-layout(binding = 0, r16f) uniform writeonly image2D aoImage;
+layout(binding = 1, rg16f) uniform readonly image2D aoInput;
+layout(binding = 0, rg16f) uniform writeonly image2D aoImage;
 
-float sampleViewDepth(vec2 uv, float mip)
+shared vec2 edges[64];
+shared vec2 border[8];
+
+float depthAtPixel(ivec2 pixel)
 {
-    return textureLod(sampler2D(depthTex, depthSampler), uv, mip).x;
+    ivec2 dim = ivec2(pc.viewportSize);
+    ivec2 q = clamp(pixel, ivec2(0), dim - ivec2(1));
+    float z = texelFetch(sampler2D(depthTex, depthSampler), q, 0).x;
+    return min(65000.0, (pc.zNear * pc.zFar) / (pc.zNear + (z * (pc.zFar - pc.zNear))));
 }
 
-float sampleViewDepth0(vec2 uv)
+vec2 priorAt(ivec2 pixel)
 {
-    vec2 param = uv;
-    float param_1 = 0.0;
-    return sampleViewDepth(param, param_1);
+    return imageLoad(aoInput, pixel).xy;
+}
+
+vec2 prepareAO(ivec2 pix)
+{
+    ivec2 param = pix;
+    float z = depthAtPixel(param);
+    ivec2 param_1 = pix + ivec2(1, 0);
+    ivec2 param_2 = pix + ivec2(0, 1);
+    ivec2 param_3 = pix + ivec2(1);
+    vec4 d = vec4(z, depthAtPixel(param_1), depthAtPixel(param_2), depthAtPixel(param_3));
+    float farZ = max(max(d.x, d.y), max(d.z, d.w));
+    vec4 w = clamp(vec4(1.0) - ((vec4(farZ) - d) / vec4(max(0.75 * pc.effectRadius, 0.00999999977648258209228515625))), vec4(0.0), vec4(1.0));
+    float history = -1.0;
+    bool _240 = pc.phase > 0.0;
+    bool _248;
+    if (_240)
+    {
+        _248 = pc.prepare == 2;
+    }
+    else
+    {
+        _248 = _240;
+    }
+    if (_248)
+    {
+        ivec2 param_4 = pix;
+        vec2 old = priorAt(param_4);
+        if (abs(old.y - z) < min(0.0199999995529651641845703125 * z, 0.1500000059604644775390625 * pc.effectRadius))
+        {
+            history = old.x;
+        }
+    }
+    else
+    {
+        if (pc.phase > 0.0)
+        {
+            vec2 uv = (vec2(pix) + vec2(0.5)) / pc.viewportSize;
+            vec4 point = vec4(((uv - vec2(0.5)) * pc.ndcToViewMul) * z, z, 1.0);
+            float oldZ = dot(pc.prevZ, point);
+            if (oldZ > 0.0)
+            {
+                vec2 prevUV = (vec2(dot(pc.prevU, point), dot(pc.prevV, point)) / vec2(oldZ)) + vec2(0.5);
+                vec2 motion = prevUV - uv;
+                bool _335 = prevUV.x >= 0.0;
+                bool _341;
+                if (_335)
+                {
+                    _341 = prevUV.y >= 0.0;
+                }
+                else
+                {
+                    _341 = _335;
+                }
+                bool _347;
+                if (_341)
+                {
+                    _347 = prevUV.x < 1.0;
+                }
+                else
+                {
+                    _347 = _341;
+                }
+                bool _353;
+                if (_347)
+                {
+                    _353 = prevUV.y < 1.0;
+                }
+                else
+                {
+                    _353 = _347;
+                }
+                bool _360;
+                if (_353)
+                {
+                    _360 = dot(motion, motion) < 0.00999999977648258209228515625;
+                }
+                else
+                {
+                    _360 = _353;
+                }
+                if (_360)
+                {
+                    ivec2 param_5 = ivec2(prevUV * pc.viewportSize);
+                    vec2 old_1 = priorAt(param_5);
+                    if (abs(old_1.y - oldZ) < min(0.0199999995529651641845703125 * oldZ, 0.1500000059604644775390625 * pc.effectRadius))
+                    {
+                        history = old_1.x;
+                    }
+                }
+            }
+        }
+    }
+    return vec2(dot(d, w) / dot(w, vec4(1.0)), history);
 }
 
 float skyDepthThreshold()
@@ -44,65 +144,66 @@ float skyDepthThreshold()
 
 vec3 viewPosFromUV(vec2 uv, float vz)
 {
-    vec2 ndc = (uv * 2.0) - vec2(1.0);
-    vec2 vxy = ((ndc * pc.ndcToViewMul) + pc.ndcToViewAdd) * vz;
+    vec2 vxy = ((uv * pc.ndcToViewMul) + (pc.ndcToViewMul * (-0.5))) * vz;
     return vec3(vxy, vz);
 }
 
-vec3 normalFromDepth(vec2 uv, vec3 P, vec2 texel)
+vec4 normalFromDepth(vec2 uv, vec3 P, vec2 texel, vec4 adjacent)
 {
+    float zL = adjacent.x;
+    float zR = adjacent.y;
+    float zU = adjacent.z;
+    float zD = adjacent.w;
     vec2 param = uv - vec2(texel.x, 0.0);
-    float zL = sampleViewDepth0(param);
-    vec2 param_1 = uv + vec2(texel.x, 0.0);
-    float zR = sampleViewDepth0(param_1);
-    vec2 param_2 = uv - vec2(0.0, texel.y);
-    float zU = sampleViewDepth0(param_2);
-    vec2 param_3 = uv + vec2(0.0, texel.y);
-    float zD = sampleViewDepth0(param_3);
-    vec2 param_4 = uv - vec2(texel.x, 0.0);
-    float param_5 = zL;
-    vec3 Pl = viewPosFromUV(param_4, param_5);
-    vec2 param_6 = uv + vec2(texel.x, 0.0);
-    float param_7 = zR;
-    vec3 Pr = viewPosFromUV(param_6, param_7);
-    vec2 param_8 = uv - vec2(0.0, texel.y);
-    float param_9 = zU;
-    vec3 Pu = viewPosFromUV(param_8, param_9);
-    vec2 param_10 = uv + vec2(0.0, texel.y);
-    float param_11 = zD;
-    vec3 Pd = viewPosFromUV(param_10, param_11);
-    vec3 _230;
+    float param_1 = zL;
+    vec3 Pl = viewPosFromUV(param, param_1);
+    vec2 param_2 = uv + vec2(texel.x, 0.0);
+    float param_3 = zR;
+    vec3 Pr = viewPosFromUV(param_2, param_3);
+    vec2 param_4 = uv - vec2(0.0, texel.y);
+    float param_5 = zU;
+    vec3 Pu = viewPosFromUV(param_4, param_5);
+    vec2 param_6 = uv + vec2(0.0, texel.y);
+    float param_7 = zD;
+    vec3 Pd = viewPosFromUV(param_6, param_7);
+    vec3 _510;
     if (abs(Pr.z - P.z) < abs(P.z - Pl.z))
     {
-        _230 = Pr - P;
+        _510 = Pr - P;
     }
     else
     {
-        _230 = P - Pl;
+        _510 = P - Pl;
     }
-    vec3 dPdx = _230;
-    vec3 _255;
+    vec3 dPdx = _510;
+    vec3 _535;
     if (abs(Pd.z - P.z) < abs(P.z - Pu.z))
     {
-        _255 = Pd - P;
+        _535 = Pd - P;
     }
     else
     {
-        _255 = P - Pu;
+        _535 = P - Pu;
     }
-    vec3 dPdy = _255;
+    vec3 dPdy = _535;
     vec3 n = cross(dPdx, dPdy);
     float len = length(n);
-    vec3 _276;
+    float curvature = max(abs((zL + zR) - (2.0 * P.z)), abs((zU + zD) - (2.0 * P.z)));
+    vec3 _575;
     if (len > 9.9999999392252902907785028219223e-09)
     {
-        _276 = n / vec3(len);
+        _575 = n / vec3(len);
     }
     else
     {
-        _276 = vec3(0.0, 0.0, 1.0);
+        _575 = vec3(0.0, 0.0, 1.0);
     }
-    return _276;
+    return vec4(_575, curvature);
+}
+
+vec2 levelAt(ivec2 pixel)
+{
+    return imageLoad(aoInput, pixel).xy;
 }
 
 float ign(vec2 pix)
@@ -114,31 +215,48 @@ float fastAcos(float x)
 {
     float xa = abs(x);
     float r = (((-0.15658299624919891357421875) * xa) + 1.57079637050628662109375) * sqrt(1.0 - xa);
-    float _131;
+    float _433;
     if (x >= 0.0)
     {
-        _131 = r;
+        _433 = r;
     }
     else
     {
-        _131 = 3.1415927410125732421875 - r;
+        _433 = 3.1415927410125732421875 - r;
     }
-    return _131;
+    return _433;
+}
+
+float horizonDepth(ivec2 pixel, bool coarse)
+{
+    if (!coarse)
+    {
+        ivec2 param = pixel;
+        return depthAtPixel(param);
+    }
+    ivec2 param_1 = clamp(pixel, ivec2(0), ivec2(pc.viewportSize) - ivec2(1)) / ivec2(2);
+    return levelAt(param_1).x;
+}
+
+float sampleViewDepth0(vec2 uv)
+{
+    ivec2 param = ivec2(uv * pc.viewportSize);
+    return depthAtPixel(param);
 }
 
 float sscsContact(vec3 P, vec2 texel, float _noise)
 {
-    bool _304 = pc.sscsEnabled == 0;
-    bool _312;
-    if (!_304)
+    bool _606 = pc.sscsEnabled == 0;
+    bool _614;
+    if (!_606)
     {
-        _312 = pc.sscsStrength <= 0.0;
+        _614 = pc.sscsStrength <= 0.0;
     }
     else
     {
-        _312 = _304;
+        _614 = _606;
     }
-    if (_312)
+    if (_614)
     {
         return 1.0;
     }
@@ -153,37 +271,37 @@ float sscsContact(vec3 P, vec2 texel, float _noise)
         {
             break;
         }
-        vec2 ndc = ((sp.xy / vec2(sp.z)) - pc.ndcToViewAdd) / pc.ndcToViewMul;
-        vec2 uvS = (ndc * 0.5) + vec2(0.5);
-        bool _386 = uvS.x < 0.0;
-        bool _393;
-        if (!_386)
+        vec2 ndc = ((sp.xy / vec2(sp.z)) - (pc.ndcToViewMul * (-0.5))) / pc.ndcToViewMul;
+        vec2 uvS = ndc;
+        bool _684 = uvS.x < 0.0;
+        bool _691;
+        if (!_684)
         {
-            _393 = uvS.x > 1.0;
+            _691 = uvS.x > 1.0;
         }
         else
         {
-            _393 = _386;
+            _691 = _684;
         }
-        bool _400;
-        if (!_393)
+        bool _698;
+        if (!_691)
         {
-            _400 = uvS.y < 0.0;
+            _698 = uvS.y < 0.0;
         }
         else
         {
-            _400 = _393;
+            _698 = _691;
         }
-        bool _407;
-        if (!_400)
+        bool _705;
+        if (!_698)
         {
-            _407 = uvS.y > 1.0;
+            _705 = uvS.y > 1.0;
         }
         else
         {
-            _407 = _400;
+            _705 = _698;
         }
-        if (_407)
+        if (_705)
         {
             break;
         }
@@ -194,17 +312,17 @@ float sscsContact(vec3 P, vec2 texel, float _noise)
             continue;
         }
         float diff = sp.z - sceneVz;
-        bool _429 = diff > (stepLen * 0.5);
-        bool _436;
-        if (_429)
+        bool _727 = diff > (stepLen * 0.5);
+        bool _734;
+        if (_727)
         {
-            _436 = diff < pc.sscsRadius;
+            _734 = diff < pc.sscsRadius;
         }
         else
         {
-            _436 = _429;
+            _734 = _727;
         }
-        if (_436)
+        if (_734)
         {
             occluded = 1.0;
             break;
@@ -215,52 +333,134 @@ float sscsContact(vec3 P, vec2 texel, float _noise)
 
 void main()
 {
-    ivec2 pix = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 dim = ivec2(pc.viewportSize);
-    bool _467 = pix.x >= dim.x;
-    bool _476;
-    if (!_467)
+    ivec2 dst = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 pix = dst * ivec2(2);
+    bool outside = any(greaterThanEqual(pix, ivec2(pc.viewportSize)));
+    if (pc.prepare != 0)
     {
-        _476 = pix.y >= dim.y;
+        if (!outside)
+        {
+            ivec2 param = pix;
+            imageStore(aoImage, dst, vec4(prepareAO(param), 0.0, 1.0));
+        }
+        return;
+    }
+    uint lane = gl_LocalInvocationIndex;
+    ivec2 param_1 = pix + ivec2(1, 0);
+    ivec2 param_2 = pix + ivec2(0, 1);
+    edges[lane] = vec2(depthAtPixel(param_1), depthAtPixel(param_2));
+    if (lane < 8u)
+    {
+        ivec2 origin = ivec2(gl_WorkGroupID.xy) * ivec2(16);
+        int offset = int(lane) * 2;
+        ivec2 param_3 = origin + ivec2(-1, offset);
+        ivec2 param_4 = origin + ivec2(offset, -1);
+        border[lane] = vec2(depthAtPixel(param_3), depthAtPixel(param_4));
+    }
+    barrier();
+    if (outside)
+    {
+        return;
+    }
+    uint x = gl_LocalInvocationID.x;
+    uint y = gl_LocalInvocationID.y;
+    float _857;
+    if (x == 0u)
+    {
+        _857 = border[y].x;
     }
     else
     {
-        _476 = _467;
+        _857 = edges[lane - 1u].x;
     }
-    if (_476)
+    float _875;
+    if (y == 0u)
     {
-        return;
+        _875 = border[x].y;
     }
+    else
+    {
+        _875 = edges[lane - 8u].y;
+    }
+    vec4 adjacent = vec4(_857, edges[lane].x, _875, edges[lane].y);
     vec2 texel = vec2(1.0) / pc.viewportSize;
     vec2 uv = (vec2(pix) + vec2(0.5)) * texel;
-    vec2 param = uv;
-    float centerZ = sampleViewDepth0(param);
+    ivec2 param_5 = pix;
+    float centerZ = depthAtPixel(param_5);
     if (centerZ >= skyDepthThreshold())
     {
-        imageStore(aoImage, pix, vec4(1.0));
+        imageStore(aoImage, dst, vec4(1.0, 65000.0, 0.0, 1.0));
         return;
     }
-    vec2 param_1 = uv;
-    float param_2 = centerZ;
-    vec3 P = viewPosFromUV(param_1, param_2);
-    vec2 param_3 = uv;
-    vec3 param_4 = P;
-    vec2 param_5 = texel;
-    vec3 N = normalFromDepth(param_3, param_4, param_5);
+    vec2 param_6 = uv;
+    float param_7 = centerZ;
+    vec3 P = viewPosFromUV(param_6, param_7);
+    vec2 param_8 = uv;
+    vec3 param_9 = P;
+    vec2 param_10 = texel;
+    vec4 param_11 = adjacent;
+    vec4 surface = normalFromDepth(param_8, param_9, param_10, param_11);
+    vec3 N = surface.xyz;
     vec3 V = normalize(-P);
-    float tanHalfFovX = 0.5 * abs(pc.ndcToViewMul.x);
-    float screenRadiusUV = clamp(pc.effectRadius / (P.z * max(tanHalfFovX, 9.9999997473787516355514526367188e-05)), texel.x, 0.5);
-    vec2 param_6 = vec2(pix);
-    float _noise = ign(param_6);
-    float visibility = 0.0;
-    float falloffMul = 1.0 / max(pc.effectRadius * pc.falloffRange, 9.9999997473787516355514526367188e-05);
-    float falloffAdd = ((-pc.effectRadius) * (1.0 - pc.falloffRange)) * falloffMul;
-    for (int slice = 0; slice < pc.sliceCount; slice++)
+    vec2 radiusUV = min(vec2(0.5), vec2(pc.effectRadius) / (abs(pc.ndcToViewMul) * P.z));
+    float screenRadiusUV = max(radiusUV.x, texel.x);
+    float radiusPx = screenRadiusUV * pc.viewportSize.x;
+    int _970;
+    if (radiusPx < 10.0)
     {
-        float sliceK = (float(slice) + _noise) / float(pc.sliceCount);
+        _970 = 2;
+    }
+    else
+    {
+        int _977;
+        if (radiusPx < 24.0)
+        {
+            _977 = 3;
+        }
+        else
+        {
+            _977 = pc.stepsPerSlice;
+        }
+        _970 = _977;
+    }
+    int steps = min(pc.stepsPerSlice, _970);
+    float unoccluded = 0.0;
+    ivec2 param_12 = pix / ivec2(2);
+    float history = levelAt(param_12).y;
+    int openPlane = int(history > 0.99800002574920654296875) * int(surface.w < (0.00019999999494757503271102905273438 * centerZ));
+    steps -= (openPlane * max((steps - 2), 0));
+    float invSteps = 1.0 / float(steps);
+    vec2 param_13 = vec2(pix);
+    float _noise = ign(param_13);
+    int _1026;
+    if (history >= 0.0)
+    {
+        _1026 = max(2, ((pc.sliceCount + 1) / 2));
+    }
+    else
+    {
+        _1026 = pc.sliceCount;
+    }
+    int slices = _1026;
+    float _1042;
+    if (history >= 0.0)
+    {
+        _1042 = pc.phase * 0.5;
+    }
+    else
+    {
+        _1042 = 0.0;
+    }
+    _noise = fract(_noise + _1042);
+    float visibility = 0.0;
+    float falloffMul = 1.0 / max(pc.effectRadius * 0.75, 9.9999997473787516355514526367188e-05);
+    float falloffAdd = ((-pc.effectRadius) * 0.25) * falloffMul;
+    for (int slice = 0; slice < slices; slice++)
+    {
+        float sliceK = (float(slice) + _noise) / float(slices);
         float phi = sliceK * 3.1415927410125732421875;
         vec2 dir = vec2(cos(phi), sin(phi));
-        vec3 dirVec = vec3(dir, 0.0);
+        vec3 dirVec = vec3(dir.x, -dir.y, 0.0);
         vec3 orthoDir = dirVec - (V * dot(dirVec, V));
         vec3 axis = normalize(cross(orthoDir, V));
         vec3 projN = N - (axis * dot(N, axis));
@@ -271,44 +471,48 @@ void main()
         }
         float signN = sign(dot(orthoDir, projN));
         float cosN = clamp(dot(projN, V) / projLen, -1.0, 1.0);
-        float param_7 = cosN;
-        float n = signN * fastAcos(param_7);
-        float horizonCos0 = cos(n + 1.57079637050628662109375);
-        float horizonCos1 = cos(n - 1.57079637050628662109375);
+        float param_14 = cosN;
+        float n = signN * fastAcos(param_14);
+        float sinN = sin(n);
+        float horizonCos0 = -sinN;
+        float horizonCos1 = sinN;
         float minS = (1.5 * texel.x) / max(screenRadiusUV, 9.9999997473787516355514526367188e-06);
-        for (int _step = 0; _step < pc.stepsPerSlice; _step++)
+        for (int _step = 0; _step < steps; _step++)
         {
-            float stepNoise = fract(_noise + (float((slice * pc.stepsPerSlice) + _step) * 0.61803400516510009765625));
-            float s = (float(_step) + stepNoise) / float(pc.stepsPerSlice);
-            s = pow(s, 2.0);
-            s += minS;
-            vec2 off = (dir * s) * screenRadiusUV;
-            float offPixels = length(off * pc.viewportSize);
-            float mip = clamp(log2(max(offPixels, 1.0)) - 3.2999999523162841796875, 0.0, 4.0);
+            float stepNoise = fract(_noise + (float((slice * steps) + _step) * 0.61803400516510009765625));
+            float t = (float(_step) + stepNoise) * invSteps;
+            vec2 offsetPx = round(((dir * ((t * t) + minS)) * radiusUV) * pc.viewportSize);
+            ivec2 delta = ivec2(offsetPx);
+            vec2 off = offsetPx * texel;
             vec2 uv0 = uv + off;
             vec2 uv1 = uv - off;
-            vec2 param_8 = uv0;
-            float param_9 = mip;
-            float z0 = sampleViewDepth(param_8, param_9);
-            vec2 param_10 = uv1;
-            float param_11 = mip;
-            float z1 = sampleViewDepth(param_10, param_11);
-            vec2 param_12 = uv0;
-            float param_13 = z0;
-            vec3 s0 = viewPosFromUV(param_12, param_13);
-            vec2 param_14 = uv1;
-            float param_15 = z1;
-            vec3 s1 = viewPosFromUV(param_14, param_15);
+            bool coarse = dot(offsetPx, offsetPx) >= 64.0;
+            ivec2 param_15 = pix + delta;
+            bool param_16 = coarse;
+            float z0 = horizonDepth(param_15, param_16);
+            ivec2 param_17 = pix - delta;
+            bool param_18 = coarse;
+            float z1 = horizonDepth(param_17, param_18);
+            vec2 param_19 = uv0;
+            float param_20 = z0;
+            vec3 s0 = viewPosFromUV(param_19, param_20);
+            vec2 param_21 = uv1;
+            float param_22 = z1;
+            vec3 s1 = viewPosFromUV(param_21, param_22);
             vec3 d0 = s0 - P;
             vec3 d1 = s1 - P;
-            float dist0 = length(d0);
-            float dist1 = length(d1);
+            float lenSq0 = dot(d0, d0);
+            float lenSq1 = dot(d1, d1);
+            float inv0 = 1.0 / sqrt(max(lenSq0, 1.000000016862383526387164645044e-16));
+            float inv1 = 1.0 / sqrt(max(lenSq1, 1.000000016862383526387164645044e-16));
+            float dist0 = lenSq0 * inv0;
+            float dist1 = lenSq1 * inv1;
             float w0 = clamp((dist0 * falloffMul) + falloffAdd, 0.0, 1.0);
             float w1 = clamp((dist1 * falloffMul) + falloffAdd, 0.0, 1.0);
             w0 = 1.0 - w0;
             w1 = 1.0 - w1;
-            float shc0 = dot(d0 / vec3(max(dist0, 9.9999997473787516355514526367188e-06)), V);
-            float shc1 = dot(d1 / vec3(max(dist1, 9.9999997473787516355514526367188e-06)), V);
+            float shc0 = dot(d0, V) * min(inv0, 100000.0);
+            float shc1 = dot(d1, V) * min(inv1, 100000.0);
             float skyZ = skyDepthThreshold();
             if (z0 >= skyZ)
             {
@@ -321,23 +525,39 @@ void main()
             horizonCos0 = max(horizonCos0, mix(horizonCos0, shc0, w0));
             horizonCos1 = max(horizonCos1, mix(horizonCos1, shc1, w1));
         }
-        float param_16 = clamp(horizonCos1, -1.0, 1.0);
-        float h0 = -fastAcos(param_16);
-        float param_17 = clamp(horizonCos0, -1.0, 1.0);
-        float h1 = fastAcos(param_17);
-        float iarc0 = ((cosN + ((2.0 * h0) * sin(n))) - cos((2.0 * h0) - n)) * 0.25;
-        float iarc1 = ((cosN + ((2.0 * h1) * sin(n))) - cos((2.0 * h1) - n)) * 0.25;
+        float param_23 = clamp(horizonCos1, -1.0, 1.0);
+        float h0 = -fastAcos(param_23);
+        float param_24 = clamp(horizonCos0, -1.0, 1.0);
+        float h1 = fastAcos(param_24);
+        float iarc0 = ((cosN + ((2.0 * h0) * sinN)) - cos((2.0 * h0) - n)) * 0.25;
+        float iarc1 = ((cosN + ((2.0 * h1) * sinN)) - cos((2.0 * h1) - n)) * 0.25;
         visibility += (projLen * (iarc0 + iarc1));
+        unoccluded += (projLen * (cosN + (n * sinN)));
     }
-    visibility /= float(pc.sliceCount);
+    float _1411;
+    if (unoccluded > 9.9999997473787516355514526367188e-06)
+    {
+        _1411 = visibility / unoccluded;
+    }
+    else
+    {
+        _1411 = 1.0;
+    }
+    visibility = _1411;
     visibility = clamp(visibility, 0.0, 1.0);
-    visibility = pow(visibility, pc.finalPower);
     visibility = mix(1.0, visibility, clamp(pc.intensity, 0.0, 1.0));
     visibility = max(visibility, 0.0);
-    vec3 param_18 = P;
-    vec2 param_19 = texel;
-    float param_20 = _noise;
-    visibility *= sscsContact(param_18, param_19, param_20);
-    imageStore(aoImage, pix, vec4(visibility));
+    if (history >= 0.0)
+    {
+        visibility += (0.60000002384185791015625 * clamp(history - visibility, -0.119999997317790985107421875, 0.119999997317790985107421875));
+    }
+    if (dot(N, pc.sscsSunDirVS.xyz) > 0.0)
+    {
+        vec3 param_25 = P;
+        vec2 param_26 = texel;
+        float param_27 = _noise;
+        visibility *= sscsContact(param_25, param_26, param_27);
+    }
+    imageStore(aoImage, dst, vec4(visibility, min(centerZ, 65000.0), 0.0, 1.0));
 }
 

@@ -6,6 +6,8 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+import struct
+import zlib
 
 benchmark = runpy.run_path(str(Path(__file__).with_name("ral-gpu-benchmark.py")))
 vulkan_blocks = benchmark["vulkan_blocks"]
@@ -13,6 +15,17 @@ vulkan_slot_wait = benchmark["vulkan_slot_wait"]
 
 
 class PresentationTest(unittest.TestCase):
+    def test_metal_nested_calls_require_complete_coverage(self):
+        parse = benchmark["metal_nested_calls"]
+        log = ("metal nested calls v1: frames=2 scene_commit_ns=4000 "
+               "present_ns=2000 output_commit_ns=6000\n")
+        self.assertEqual(parse(log, 4), {})
+        self.assertEqual(parse("", 0), {})
+        self.assertEqual(parse(log * 2, 4), {
+            "scene_commit_ms": 0.002, "present_call_ms": 0.001,
+            "output_commit_ms": 0.003,
+        })
+
     def test_saved_webgpu_regression(self):
         def capture(root, intervals):
             meta = {}
@@ -36,6 +49,19 @@ class PresentationTest(unittest.TestCase):
             capture(b, [10] * 199)
             with self.assertRaises(ValueError):
                 compare(a, b)
+
+    def test_native_capture_rejects_black_frame(self):
+        def chunk(tag, data):
+            return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+        header = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1280, 720, 8, 2, 0, 0, 0))
+        pixels = b"\x01" + bytes(1280 * 3)
+        def check(payload):
+            benchmark["check_native_capture"](header + chunk(b"IDAT", zlib.compress(payload)) + chunk(b"IEND", b""))
+
+        with self.assertRaisesRegex(ValueError, "black"):
+            check(pixels * 720)
+        check((pixels[:-1] + b"\xff") * 720)
 
     def test_windowed_feedback(self):
         def event(ts, pid=1, name="SwapEndToPresentationCompositorFrame"):
@@ -102,6 +128,18 @@ class VulkanTimingTest(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 pacing(bad, 400)
         self.assertEqual(pacing("", 400), {})
+
+    def test_unpaired_feedback(self):
+        log = ("limiter_ns=1 input_ns=1000 submit_ns=2000 present_request_ns=0 end_ns=3000 display_delay_us=5000\n"
+               "limiter_ns=2 input_ns=0 submit_ns=3000 present_request_ns=3000 end_ns=4000\n")
+        self.assertEqual(benchmark["native_frame_stages"](log), dict(timeline_frames=2,
+            submit_samples=1, sample_to_submit_ms=0.001, present_request_samples=0,
+            display_feedback_samples=1, request_to_display_ms=5.0))
+
+    def test_single_submission_tail(self):
+        log = self.legacy.replace("draw=1.0", "scene_tail=1.0")
+        self.assertEqual(benchmark["vulkan_temporal"](log), dict(scene_tail_ms=1.0, present_prep_ms=3.0))
+        self.assertEqual(vulkan_blocks(log), ([(200, 4.0)], []))
 
     def test_legacy_span(self):
         self.assertEqual(vulkan_blocks(self.legacy), ([(200, 4.0)], []))

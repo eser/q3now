@@ -22,7 +22,7 @@ assert.ok(resolved.entries.every((entry, i) => entry.ordinal === i
 assert.equal(decisions.entries.filter((entry) => entry.inlineUniform).length, 26);
 // Twelve world IBL variants no longer sample current/previous diffuse cubes;
 // atmospheric_frag gained the semantic-emitter class texture array (TASK-239).
-assert.equal(decisions.entries.reduce((sum, entry) => sum + (entry.combinedSamplers?.length ?? 0), 0), 159);
+assert.equal(decisions.entries.reduce((sum, entry) => sum + (entry.combinedSamplers?.length ?? 0), 0), 159 + 123); // GTAO on lightmapped variants
 const product = resolved.entries.find(entry => entry.symbol === 'ral_opengl_product_frag_spv');
 assert.equal(product.reflection.bindings.find(b => b.set === 2 && b.binding === 1).minBufferBindingSize, 288 + 4*48);
 // The optical composite samples both reconstructed glow and the coarsest mip.

@@ -24,7 +24,7 @@ float sampleShadow(vec3 worldPos, float viewDepth, out int outCascade) {
 		float opaque = wired_csm_tile(q, f, world, p.z, bias);
 		if (cascadeSplits.w <= 0.0) return opaque;
 		float shell = wired_csm_tile(q+ivec3(edge,0,0), f, world, p.z, bias);
-		return wired_csm_shell(opaque, shell, world, p.z, bias);
+		return wired_csm_shell(opaque, shell);
 	}
 	return 1.0;
 }

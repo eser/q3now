@@ -6,6 +6,7 @@
 #include "render_temporal_view.h"
 #include "maps/map_format_registry.h"
 #include "render_bsp_vertex_light.h"
+#include "render_patch_grid.h"
 
 #include <limits.h>
 #include <math.h>
@@ -1619,6 +1620,15 @@ qboolean RenderSubmission_RecordAsset( renderSubmissionState_t *state, renderAss
 	return qtrue;
 }
 
+// Size and emit with exactly the same parameterization. The native curve
+// path collapses straight columns before interpolating both sets of UVs.
+static wiredPatchGrid_t wired_surface_grid( const mapFile_t *map, const dsurface_t *surface ) {
+	wiredPatchGrid_t grid = { RENDER_SUBMISSION_PATCH_SUBDIVISIONS, RENDER_SUBMISSION_PATCH_SUBDIVISIONS };
+	if ( surface->patchWidth == 3 && surface->patchHeight == 3 && map->drawVerts )
+		wired_patch_strip_grid( map->drawVerts + surface->firstVert, &grid );
+	return grid;
+}
+
 /* The lowered size of one BSP surface: *outSkip for a surface the renderer never draws (bad, flare, nodraw / skip material),
  * *outPatch for a tessellated patch. False on a malformed surface. Shared by the static world (model 0) and inline brush models. */
 qboolean RenderSubmission_WorldSurfaceSize( const mapFile_t *bsp, int surfaceIndex, qboolean *outSkip, qboolean *outPatch,
@@ -1647,9 +1657,9 @@ qboolean RenderSubmission_WorldSurfaceSize( const mapFile_t *bsp, int surfaceInd
 			 surface->patchWidth * surface->patchHeight != surface->numVerts )
 			return qfalse;
 		blocks = (uint64_t)( ( surface->patchWidth - 1 ) / 2 ) * (uint64_t)( ( surface->patchHeight - 1 ) / 2 );
-		addVertices =
-			blocks * ( RENDER_SUBMISSION_PATCH_SUBDIVISIONS + 1u ) * ( RENDER_SUBMISSION_PATCH_SUBDIVISIONS + 1u );
-		addIndices = blocks * RENDER_SUBMISSION_PATCH_SUBDIVISIONS * RENDER_SUBMISSION_PATCH_SUBDIVISIONS * 6u;
+		const wiredPatchGrid_t grid = wired_surface_grid( bsp, surface );
+		addVertices = blocks * ( grid.x + 1u ) * ( grid.y + 1u );
+		addIndices = blocks * grid.x * grid.y * 6u;
 		*outPatch = qtrue;
 	} else {
 		if ( surface->firstIndex < 0 || surface->numIndexes < 0 ||
@@ -1742,15 +1752,16 @@ qboolean RenderSubmission_LowerWorldSurface( renderSubmissionState_t *state, con
 			indices[(*indexCursor)++] = baseVertex + (uint32_t)local;
 		}
 	} else {
-		const uint32_t side = RENDER_SUBMISSION_PATCH_SUBDIVISIONS + 1u;
+		const wiredPatchGrid_t grid = wired_surface_grid( bsp, surface );
+		const uint32_t side = grid.x + 1u;
 		for ( int blockY = 0; blockY < surface->patchHeight - 1; blockY += 2 ) {
 			for ( int blockX = 0; blockX < surface->patchWidth - 1; blockX += 2 ) {
 				uint32_t baseVertex = (*vertexCursor);
-				for ( uint32_t y = 0u; y < side; ++y ) {
-					float v		= (float)y / RENDER_SUBMISSION_PATCH_SUBDIVISIONS;
+				for ( uint32_t y = 0u; y <= grid.y; ++y ) {
+					float v		= (float)y / grid.y;
 					float bv[3] = { ( 1.0f - v ) * ( 1.0f - v ), 2.0f * v * ( 1.0f - v ), v * v };
-					for ( uint32_t x = 0u; x < side; ++x ) {
-						float u		= (float)x / RENDER_SUBMISSION_PATCH_SUBDIVISIONS;
+					for ( uint32_t x = 0u; x <= grid.x; ++x ) {
+						float u		= (float)x / grid.x;
 						float bu[3] = { ( 1.0f - u ) * ( 1.0f - u ), 2.0f * u * ( 1.0f - u ), u * u };
 						renderWorldVertex_t *target	  = &vertices[(*vertexCursor)++];
 						float				 color[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
@@ -1789,8 +1800,8 @@ qboolean RenderSubmission_LowerWorldSurface( renderSubmissionState_t *state, con
 						}
 					}
 				}
-				for ( uint32_t y = 0u; y < RENDER_SUBMISSION_PATCH_SUBDIVISIONS; ++y ) {
-					for ( uint32_t x = 0u; x < RENDER_SUBMISSION_PATCH_SUBDIVISIONS; ++x ) {
+				for ( uint32_t y = 0u; y < grid.y; ++y ) {
+					for ( uint32_t x = 0u; x < grid.x; ++x ) {
 						uint32_t a = baseVertex + y * side + x;
 						uint32_t b = a + 1u, c = a + side, d = c + 1u;
 						indices[(*indexCursor)++] = a;

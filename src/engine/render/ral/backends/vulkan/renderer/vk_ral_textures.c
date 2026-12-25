@@ -1938,10 +1938,7 @@ void vk_ral_refresh_internal_texture_dependents( void )
 	// is recorded in vk_begin_frame. Inert this phase (nothing samples the probes).
 	vk_ibl_probes_init( s_ral_backend );
 
-	// AO ambient occlusion. Depends on the RAL-owned depth copy
-	// (sceneDepth.ral_image), created with the attachments before this sweep. No-ops
-	// when AO is off (no depth copy); a vid_restart with r_ao on re-runs this
-	// with the depth copy present. Idempotent across vid_restart.
+	// The shared scene depth and AO bindings survive live setting changes.
 	vk_gtao_init( s_ral_backend );
 
 	// Lens-glow occlusion oracle. Like AO, depends on the depth copy

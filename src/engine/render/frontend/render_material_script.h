@@ -188,6 +188,8 @@ qboolean RenderMaterialScript_CompileSource(
 	const renderMaterialScriptEntry_t *entry, const refimport_t *imports,
 	uint64_t materialGeneration, ralMaterialSourceReceipt_t *outReceipt,
 	ralMaterialSourceDiagnostic_t *outDiagnostic );
+qboolean wired_apply_script_raster_policy( renderSubmissionState_t *submission,
+		qhandle_t material, const renderMaterialScriptEntry_t *scripted );
 qboolean RenderMaterialScript_ApplyLighting(
 	const renderMaterialScriptCatalog_t *catalog, const char *name,
 	renderSubmissionState_t *submission, qhandle_t material );

@@ -6,60 +6,39 @@
 /*
 gtao.comp — wired-render ground-truth ambient occlusion.
 
-A single-pass screen-space AO compute pass. Reconstructs view-space position +
+A two-level screen-space AO compute pass. Reconstructs view-space position +
 normal from the scene depth copy (no normal G-buffer — this is a forward
 renderer), runs the XeGTAO horizon-search visibility integral (Jimenez et al.
 2016, "Practical Realtime Strategies for Accurate Indirect Occlusion"; the
-Intel XeGTAO formulation), and writes a single-channel visibility texture
-(1 = unoccluded, 0 = fully occluded). A separate depth-aware blur denoises it;
-the tonemap pass multiplies the scene radiance by it.
-
-Inputs:
-  - depthTex (set 0, binding 0) + depthSampler (binding 1): the view-space
-    linear depth pyramid (R16F, XE_GTAO_DEPTH_MIP_LEVELS = 5 mips) written by
-    gtao_prefilter.comp from the non-MSAA device depth copy every frame the AO
-    is on. Sky is stored as the far plane (zFar, clamped to R16F range).
-  - push constants: the projection-derived reconstruction terms + viewport.
-
-Output:
-  - aoImage (set 0, binding 2): R8_UNORM visibility, GENERAL layout.
-
-Depth-MIP note: XeGTAO's reference samples a prefiltered view-space depth
-pyramid so far horizon taps read coarser mips (XE_GTAO_DEPTH_MIP_SAMPLING_OFFSET
-= 3.30). Slice/step counts and the AO resolution are unchanged; the prefilter
-only turns the wide, incoherent depth reads of the horizon loop into
-cache-coherent ones and removes the per-tap linearize. Normals are
-reconstructed from the mip-0 linear depth (XeGTAO's built-in path).
+Intel XeGTAO formulation). Evaluate even pixel centres from device depth.
+Store visibility and linear depth in RG16F for the bilateral reconstruction.
+The generated forward adapters use this integral with their own depth mapping.
 */
 
 const float PI      = 3.14159265358979323846;
 const float HALF_PI = 1.57079632679489661923;
-// XeGTAO depth pyramid: 5 mips, taps pick mip = log2(offsetPixels) - 3.30.
-const float DEPTH_MIP_LEVELS          = 5.0;
-const float DEPTH_MIP_SAMPLING_OFFSET = 3.30;
-const float DEPTH_MAX_STORED          = 65000.0;   // R16F clamp used by the prefilter
+const float DEPTH_MAX_STORED = 65000.0;
 
-// 8x8 = 64 invocations/group — within the WebGPU ≤256 envelope.
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
 layout(set = 0, binding = 0) uniform texture2D depthTex;
 layout(set = 0, binding = 1) uniform sampler   depthSampler;
-layout(r16f, set = 0, binding = 2) uniform writeonly image2D aoImage;
+layout(rg16f, set = 0, binding = 2) uniform writeonly image2D aoImage;
+layout(rg16f, set = 0, binding = 3) uniform readonly image2D aoInput;
 
 // Projection-derived reconstruction terms + tuning, pushed each frame from the
-// host (vk_gtao_dispatch). Kept a tight push block (well under 128 B).
+// host (vk_gtao_dispatch). Kept a tight push block (128 B).
 layout(push_constant) uniform GtaoPush {
 	vec2  viewportSize;     // render extent in pixels
 	vec2  ndcToViewMul;     // NDC.xy -> view.xy scale  (tanHalfFOV * (2,-2))
-	vec2  ndcToViewAdd;     // NDC.xy -> view.xy bias   (tanHalfFOV * (-1,1))
 	float zNear;            // reversed-Z near (device z = 1 at near)
 	float zFar;             // reversed-Z far  (device z = 0 at far)
 	float effectRadius;     // world-space AO radius (units)
-	float falloffRange;     // [0,1] fraction of radius over which falloff ramps
 	int   sliceCount;       // XeGTAO directional slices (quality tier)
 	int   stepsPerSlice;    // horizon steps per slice (quality tier)
-	float finalPower;       // visibility^finalPower (contrast)
 	float intensity;        // 0..1 user strength (lerp toward no-AO)
+    float phase;            // zero on reset, otherwise 1 or 2
+    int prepare;            // reduce depth before the horizon dispatch
 	// ── SSCS (screen-space contact shadow) directional fold ──────────────
 	// A short screen-space ray-march toward the sun that sharpens the fine
 	// model-on-ground contact the CSM shadow-map resolution misses. Folded into
@@ -72,9 +51,10 @@ layout(push_constant) uniform GtaoPush {
 	int   sscsSteps;        // march samples
 	float sscsStrength;     // 0..1 darken applied where contact-occluded
 	int   sscsEnabled;      // 1 = run the contact march, 0 = skip (sunless / off)
+    vec4 prevU, prevV, prevZ; // view space -> previous centred UV times depth
 } pc;
 
-// Sky threshold: the prefilter stores sky (reversed-Z device 0) as zFar
+// Sky threshold: device depth maps sky (reversed-Z device 0) as zFar
 // clamped to the R16F range; anything at or beyond it is "no geometry".
 float skyDepthThreshold() {
 	return min( pc.zFar, DEPTH_MAX_STORED ) * 0.999;
@@ -84,18 +64,57 @@ float skyDepthThreshold() {
 // linear depth. view.z = linear depth (positive, into the screen); view.xy
 // from the NDC->view terms. (+Z forward; only relative geometry matters.)
 vec3 viewPosFromUV( vec2 uv, float vz ) {
-	vec2  ndc = uv * 2.0 - 1.0;
-	vec2  vxy = ( ndc * pc.ndcToViewMul + pc.ndcToViewAdd ) * vz;
+	vec2  vxy = ( uv * pc.ndcToViewMul + (-0.5 * pc.ndcToViewMul) ) * vz;
 	return vec3( vxy, vz );
 }
 
-// View-space linear depth from the prefiltered pyramid at an explicit mip.
-float sampleViewDepth( vec2 uv, float mip ) {
-	return textureLod( sampler2D( depthTex, depthSampler ), uv, mip ).r;
+// View-space linear depth from the same pixel centres as the forward adapters.
+float depthAtPixel(ivec2 pixel) {
+    ivec2 dim = ivec2(pc.viewportSize);
+    ivec2 q = clamp(pixel,ivec2(0),dim-1);
+    float z = texelFetch(sampler2D(depthTex,depthSampler),q,0).r;
+    return min(65000.0,pc.zNear*pc.zFar/(pc.zNear + z*(pc.zFar-pc.zNear)));
 }
 
-float sampleViewDepth0( vec2 uv ) {
-	return sampleViewDepth( uv, 0.0 );
+float sampleViewDepth0(vec2 uv) { return depthAtPixel(ivec2(uv * pc.viewportSize)); }
+
+vec2 priorAt(ivec2 pixel) { return imageLoad(aoInput,pixel).rg; }
+vec2 levelAt(ivec2 pixel) { return imageLoad(aoInput,pixel).rg; }
+
+// Level 1 stores linear depth and depth-tested history. Bias toward the far
+// surface across discontinuities to avoid widening thin foreground occluders.
+vec2 prepareAO(ivec2 pix) {
+    float z = depthAtPixel(pix);
+    vec4 d = vec4(z,depthAtPixel(pix+ivec2(1,0)),depthAtPixel(pix+ivec2(0,1)),depthAtPixel(pix+ivec2(1,1)));
+    float farZ = max(max(d.x,d.y),max(d.z,d.w));
+    vec4 w = clamp(vec4(1.0) - (vec4(farZ)-d)/max(0.75*pc.effectRadius,0.01),0.0,1.0);
+    float history = -1.0;
+    if (pc.phase > 0.0 && pc.prepare == 2) {
+        // A stationary camera still needs per-pixel disocclusion rejection.
+        vec2 old = priorAt(pix);
+        if (abs(old.y-z)<min(0.02*z,0.15*pc.effectRadius)) history = old.x;
+    } else if (pc.phase > 0.0) {
+        // Reconstruct camera motion at this sample without another full-size
+        // velocity attachment. Test depth in the old camera's coordinates.
+        vec2 uv = (vec2(pix)+0.5)/pc.viewportSize;
+        vec4 point = vec4((uv-0.5)*pc.ndcToViewMul*z,z,1.0);
+        float oldZ = dot(pc.prevZ,point);
+        if (oldZ > 0.0) {
+            vec2 prevUV = vec2(dot(pc.prevU,point),dot(pc.prevV,point))/oldZ + 0.5;
+            vec2 motion = prevUV-uv;
+            if (prevUV.x>=0.0 && prevUV.y>=0.0 && prevUV.x<1.0 && prevUV.y<1.0 &&
+                dot(motion,motion)<0.01) {
+                vec2 old = priorAt(ivec2(prevUV*pc.viewportSize));
+                if (abs(old.y-oldZ)<min(0.02*oldZ,0.15*pc.effectRadius)) history = old.x;
+            }
+        }
+    }
+    return vec2(dot(d,w)/dot(w,vec4(1.0)), history);
+}
+
+float horizonDepth(ivec2 pixel, bool coarse) {
+    if (!coarse) return depthAtPixel(pixel);
+    return levelAt(clamp(pixel,ivec2(0),ivec2(pc.viewportSize)-ivec2(1))/2).x;
 }
 
 // Lagarde fast acos (max abs error ~7e-5 rad) — avoids a true acos per horizon.
@@ -110,12 +129,8 @@ float fastAcos( float x ) {
 // smaller depth discontinuity, so the cross product doesn't straddle a
 // silhouette edge (the artifact naive ddx/ddy produces). Sufficient for AO,
 // which wants the geometric face normal, not the high-frequency mapped normal.
-vec3 normalFromDepth( vec2 uv, vec3 P, vec2 texel ) {
-	float zL = sampleViewDepth0( uv - vec2( texel.x, 0.0 ) );
-	float zR = sampleViewDepth0( uv + vec2( texel.x, 0.0 ) );
-	float zU = sampleViewDepth0( uv - vec2( 0.0, texel.y ) );
-	float zD = sampleViewDepth0( uv + vec2( 0.0, texel.y ) );
-
+vec4 normalFromDepth( vec2 uv, vec3 P, vec2 texel, vec4 adjacent ) {
+    float zL = adjacent.x, zR = adjacent.y, zU = adjacent.z, zD = adjacent.w;
 	vec3 Pl = viewPosFromUV( uv - vec2( texel.x, 0.0 ), zL );
 	vec3 Pr = viewPosFromUV( uv + vec2( texel.x, 0.0 ), zR );
 	vec3 Pu = viewPosFromUV( uv - vec2( 0.0, texel.y ), zU );
@@ -127,7 +142,9 @@ vec3 normalFromDepth( vec2 uv, vec3 P, vec2 texel ) {
 
 	vec3 n = cross( dPdx, dPdy );
 	float len = length( n );
-	return ( len > 1e-8 ) ? ( n / len ) : vec3( 0.0, 0.0, 1.0 );
+	// The second differences vanish on a locally linear depth ramp.
+    float curvature = max(abs(zL+zR-2.0*P.z),abs(zU+zD-2.0*P.z));
+    return vec4((len > 1e-8) ? n/len : vec3(0.0,0.0,1.0),curvature);
 }
 
 // Interleaved-gradient noise (Jimenez 2014) — per-pixel slice/step jitter.
@@ -140,7 +157,7 @@ float ign( vec2 pix ) {
 // (1 - sscsStrength) = a fine contact shadow toward the sun. View-space +Z is
 // forward (into the screen) here; project each marched view-space point back to
 // a screen UV via the inverse of viewPosFromUV (uv = (vxy/vz - ndcToViewAdd) /
-// ndcToViewMul, then NDC->[0,1]). The depth COMPARE uses linear (view) z so the
+// ndcToViewMul). The depth COMPARE uses linear (view) z so the
 // thickness test is in world units, not device-z. A thickness window rejects the
 // far background as a false occluder (the classic SSCS "behind, not in front"
 // gate). noise jitters the first step to break up banding.
@@ -159,8 +176,8 @@ float sscsContact( vec3 P, vec2 texel, float noise ) {
 			break;
 
 		// project sp.xyz -> screen uv (inverse of viewPosFromUV)
-		vec2 ndc = ( ( sp.xy / sp.z ) - pc.ndcToViewAdd ) / pc.ndcToViewMul;
-		vec2 uvS = ndc * 0.5 + 0.5;
+		vec2 ndc = ( ( sp.xy / sp.z ) - (-0.5 * pc.ndcToViewMul) ) / pc.ndcToViewMul;
+		vec2 uvS = ndc;
 		if ( uvS.x < 0.0 || uvS.x > 1.0 || uvS.y < 0.0 || uvS.y > 1.0 )
 			break;                               // marched off-screen
 
@@ -180,45 +197,76 @@ float sscsContact( vec3 P, vec2 texel, float noise ) {
 	return mix( 1.0, 1.0 - pc.sscsStrength, occluded );
 }
 
+// Adjacent even-pixel centres share the odd depth sample between them.
+// Stage right/down plus one left/top border per workgroup (144 vs 256 reads).
+shared vec2 edges[64];
+shared vec2 border[8];
 void main() {
-	ivec2 pix    = ivec2( gl_GlobalInvocationID.xy );
-	ivec2 dim    = ivec2( pc.viewportSize );
-	if ( pix.x >= dim.x || pix.y >= dim.y )
-		return;
-
-	vec2 texel = 1.0 / pc.viewportSize;
+    ivec2 dst = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 pix = dst*2;
+    bool outside = any(greaterThanEqual(pix,ivec2(pc.viewportSize)));
+    if (pc.prepare != 0) {
+        if (!outside) imageStore(aoImage,dst,vec4(prepareAO(pix),0.0,1.0));
+        return;
+    }
+    uint lane = gl_LocalInvocationIndex;
+    edges[lane] = vec2(depthAtPixel(pix+ivec2(1,0)),depthAtPixel(pix+ivec2(0,1)));
+    if (lane < 8u) {
+        ivec2 origin = ivec2(gl_WorkGroupID.xy)*16;
+        int offset = int(lane)*2;
+        border[lane] = vec2(depthAtPixel(origin+ivec2(-1,offset)),depthAtPixel(origin+ivec2(offset,-1)));
+    }
+    barrier();
+    if (outside) return;
+    uint x = gl_LocalInvocationID.x, y = gl_LocalInvocationID.y;
+    vec4 adjacent = vec4(x==0u ? border[y].x : edges[lane-1u].x, edges[lane].x,
+                         y==0u ? border[x].y : edges[lane-8u].y, edges[lane].y);
+    vec2 texel = 1.0 / pc.viewportSize;
 	vec2 uv    = ( vec2( pix ) + 0.5 ) * texel;
 
-	float centerZ = sampleViewDepth0( uv );
+	float centerZ = depthAtPixel(pix);
 	// Sky / far plane: no geometry, fully visible.
 	if ( centerZ >= skyDepthThreshold() ) {
-		imageStore( aoImage, pix, vec4( 1.0 ) );
+		imageStore( aoImage, dst, vec4(1.0,65000.0,0.0,1.0) );
 		return;
 	}
 
 	vec3 P = viewPosFromUV( uv, centerZ );          // pixel view-space position
-	vec3 N = normalFromDepth( uv, P, texel );       // reconstructed view normal
+	vec4 surface = normalFromDepth( uv, P, texel, adjacent );
+    vec3 N = surface.xyz;       // reconstructed view normal
 	vec3 V = normalize( -P );                        // toward the eye (eye at origin)
 
-	// Project the world-space effect radius to a screen-space tap radius at this
-	// depth: a sphere of world radius r at view depth P.z subtends
-	// (r / P.z) * (viewport/ (2*tanHalfFOV)) pixels. We fold tanHalfFOV via
-	// ndcToViewMul (= tanHalfFOV*2): pixels = r / (P.z * |ndcToViewMul| ) of NDC,
-	// i.e. fraction of screen = r / (P.z * tanHalfFOV). Use the X term.
-	float tanHalfFovX = 0.5 * abs( pc.ndcToViewMul.x );   // ndcToViewMul.x = tanHalfFovX*2
-	float screenRadiusUV = clamp( pc.effectRadius / ( P.z * max( tanHalfFovX, 1e-4 ) ), texel.x, 0.5 );
+	// The projection maps a view-space radius to a different UV span on
+    // each axis. The negative Y derivative maps downward taps to view -Y.
+    vec2 radiusUV = min(vec2(0.5), pc.effectRadius/(P.z*abs(pc.ndcToViewMul)));
+    float screenRadiusUV = max(radiusUV.x,texel.x);
+    // Keep all directions. Cap radial work when the projected footprint
+    // only spans a few distinct texels, without shrinking the search radius.
+    float radiusPx = screenRadiusUV * pc.viewportSize.x;
+    int steps = min(pc.stepsPerSlice, radiusPx < 10.0 ? 2 : (radiusPx < 24.0 ? 3 : pc.stepsPerSlice));
+    float unoccluded = 0.0;
 
-	float noise      = ign( vec2( pix ) );
+    float history = levelAt(pix/2).y;
+    // Preserve the search radius and both azimuths. Only reduce radial
+    // density on smooth, previously open surfaces, never on rejected history.
+    // Select a per-pixel budget before entering either loop.
+    int openPlane = int(history > 0.998) * int(surface.w < 0.0002*centerZ);
+    steps -= openPlane * max(steps-2,0);
+    float invSteps = 1.0 / float(steps);
+    float noise = ign(vec2(pix));
+    // Interleave complementary directions only where depth history survived.
+    int slices = history >= 0.0 ? max(2,(pc.sliceCount+1)/2) : pc.sliceCount;
+    noise = fract(noise + (history >= 0.0 ? pc.phase*0.5 : 0.0));
 	float visibility = 0.0;
 
-	float falloffMul = 1.0 / max( pc.effectRadius * pc.falloffRange, 1e-4 );
-	float falloffAdd = -pc.effectRadius * ( 1.0 - pc.falloffRange ) * falloffMul;
+	float falloffMul = 1.0 / max( pc.effectRadius * 0.75, 1e-4 );
+	float falloffAdd = -pc.effectRadius * ( 1.0 - 0.75 ) * falloffMul;
 
-	for ( int slice = 0; slice < pc.sliceCount; ++slice ) {
-		float sliceK = ( float( slice ) + noise ) / float( pc.sliceCount );
+	for ( int slice = 0; slice < slices; ++slice ) {
+		float sliceK = ( float( slice ) + noise ) / float( slices );
 		float phi    = sliceK * PI;
 		vec2  dir    = vec2( cos( phi ), sin( phi ) );          // screen-space slice dir
-		vec3  dirVec = vec3( dir, 0.0 );
+		vec3  dirVec = vec3( dir.x, -dir.y, 0.0 );
 
 		// Project N onto the slice plane (spanned by dirVec and V).
 		vec3  orthoDir = dirVec - dot( dirVec, V ) * V;
@@ -231,45 +279,46 @@ void main() {
 		float cosN  = clamp( dot( projN, V ) / projLen, -1.0, 1.0 );
 		float n     = signN * fastAcos( cosN );
 
-		float horizonCos0 = cos( n + HALF_PI );   // lowest possible (toward -dir)
-		float horizonCos1 = cos( n - HALF_PI );   // lowest possible (toward +dir)
+		// cos(n +/- pi/2) = -/+ sin(n). Reuse the same sine in the integral.
+        float sinN = sin(n);
+        float horizonCos0 = -sinN;
+        float horizonCos1 = sinN;
 
-		// Push the first tap at least ~1.5 texels off-centre so a pixel never
+        // Push the first tap at least ~1.5 texels off-centre so a pixel never
 		// occludes itself with its immediate neighbour (the residual that leaves
 		// open surfaces slightly < 1.0). minS is that floor as a fraction of the
 		// slice's screen radius.
 		float minS = ( 1.5 * texel.x ) / max( screenRadiusUV, 1e-5 );
-		for ( int step = 0; step < pc.stepsPerSlice; ++step ) {
-			float stepNoise = fract( noise + float( slice * pc.stepsPerSlice + step ) * 0.6180339887 );
-			float s = ( float( step ) + stepNoise ) / float( pc.stepsPerSlice );
-			s = pow( s, 2.0 );                              // sampleDistributionPower=2
-			s += minS;
-			vec2 off = dir * s * screenRadiusUV;
-
-			// XeGTAO depth-MIP selection: coarser mips for farther taps.
-			float offPixels = length( off * pc.viewportSize );
-			float mip = clamp( log2( max( offPixels, 1.0 ) ) - DEPTH_MIP_SAMPLING_OFFSET,
-			                   0.0, DEPTH_MIP_LEVELS - 1.0 );
-
-			vec2 uv0 = uv + off;
-			vec2 uv1 = uv - off;
-			float z0 = sampleViewDepth( uv0, mip );
-			float z1 = sampleViewDepth( uv1, mip );
-			vec3  s0 = viewPosFromUV( uv0, z0 );
+		for ( int step = 0; step < steps; ++step ) {
+            float stepNoise = fract(noise + float(slice * steps + step) * 0.6180339887);
+            float t = (float(step) + stepNoise) * invSteps;
+            vec2 offsetPx = round(dir * (t*t + minS) * radiusUV * pc.viewportSize);
+            ivec2 delta = ivec2(offsetPx);
+            vec2 off = offsetPx * texel;
+            vec2 uv0 = uv + off;
+            vec2 uv1 = uv - off;
+            bool coarse = dot(offsetPx,offsetPx) >= 64.0;
+            float z0 = horizonDepth(pix + delta,coarse);
+            float z1 = horizonDepth(pix - delta,coarse);
+            vec3  s0 = viewPosFromUV( uv0, z0 );
 			vec3  s1 = viewPosFromUV( uv1, z1 );
 
 			vec3  d0 = s0 - P;
 			vec3  d1 = s1 - P;
-			float dist0 = length( d0 );
-			float dist1 = length( d1 );
+			float lenSq0 = dot(d0,d0);
+            float lenSq1 = dot(d1,d1);
+            float inv0 = 1.0 / sqrt(max(lenSq0,1e-16));
+            float inv1 = 1.0 / sqrt(max(lenSq1,1e-16));
+            float dist0 = lenSq0 * inv0;
+            float dist1 = lenSq1 * inv1;
 
 			float w0 = clamp( dist0 * falloffMul + falloffAdd, 0.0, 1.0 );
 			float w1 = clamp( dist1 * falloffMul + falloffAdd, 0.0, 1.0 );
 			w0 = 1.0 - w0;   // 1 near, 0 past the radius
 			w1 = 1.0 - w1;
 
-			float shc0 = dot( d0 / max( dist0, 1e-5 ), V );
-			float shc1 = dot( d1 / max( dist1, 1e-5 ), V );
+			float shc0 = dot(d0,V) * min(inv0,1e5);
+			float shc1 = dot(d1,V) * min(inv1,1e5);
 
 			// Sky samples must not raise the horizon.
 			float skyZ = skyDepthThreshold();
@@ -284,23 +333,31 @@ void main() {
 		//   iarc = (cosN + 2*h*sin(n) - cos(2h - n)) / 4
 		float h0 = -fastAcos( clamp( horizonCos1, -1.0, 1.0 ) );
 		float h1 =  fastAcos( clamp( horizonCos0, -1.0, 1.0 ) );
-		float iarc0 = ( cosN + 2.0 * h0 * sin( n ) - cos( 2.0 * h0 - n ) ) * 0.25;
-		float iarc1 = ( cosN + 2.0 * h1 * sin( n ) - cos( 2.0 * h1 - n ) ) * 0.25;
+		float iarc0 = ( cosN + 2.0 * h0 * sinN - cos( 2.0 * h0 - n ) ) * 0.25;
+		float iarc1 = ( cosN + 2.0 * h1 * sinN - cos( 2.0 * h1 - n ) ) * 0.25;
 		visibility += projLen * ( iarc0 + iarc1 );
+        // Evaluate the same arc at n +/- pi/2 to cancel foreshortening
+        // on a flat unoccluded plane, even with a small slice count.
+        unoccluded += projLen * (cosN + n * sinN);
 	}
 
-	visibility /= float( pc.sliceCount );
+	visibility = unoccluded > 1e-5 ? visibility / unoccluded : 1.0;
 	visibility = clamp( visibility, 0.0, 1.0 );
-	visibility = pow( visibility, pc.finalPower );
 	// User intensity: 1 = full AO, 0 = no AO (lerp visibility toward 1).
 	visibility = mix( 1.0, visibility, clamp( pc.intensity, 0.0, 1.0 ) );
 	visibility = max( visibility, 0.0 );
 
-	// SSCS directional contact fold: darken the visibility where a short march
+	// Clamp history even on coplanar surfaces exposed during camera turns.
+    if (history >= 0.0)
+        visibility += 0.6*clamp(history-visibility,-0.12,0.12);
+
+    // SSCS directional contact fold: darken the visibility where a short march
 	// toward the sun hits a near occluder (the crisp model-ground contact line).
 	// A multiply keeps it a darken-only refinement — it never brightens, so it
 	// cannot regress the XeGTAO term; the host gates it to sun maps only.
-	visibility *= sscsContact( P, texel, noise );
+	// A ray into the receiver itself is not a contact shadow.
+    if (dot(N,pc.sscsSunDirVS.xyz)>0.0)
+        visibility *= sscsContact( P, texel, noise );
 
-	imageStore( aoImage, pix, vec4( visibility ) );
+	imageStore( aoImage, dst, vec4(visibility,min(centerZ,65000.0),0.0,1.0) );
 }

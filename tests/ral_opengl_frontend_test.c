@@ -172,7 +172,7 @@ static struct {
 	fakeBool_t depthWriteEnabled;
 	uint32_t depthClearCount;
 	uint32_t maskedDepthClearCount;
-	fakeName_t boundTextureByUnit[10];
+	fakeName_t boundTextureByUnit[11];
 } s_gl;
 
 /* Command/lifetime test double only: visibility values are supplied by the
@@ -340,7 +340,9 @@ static void FakeNamedBufferSubData( fakeName_t name, fakeIntPtr_t offset,
 		if ( draw->atmosphereFroxelGrid[2] )
 			s_lastFullAtmosphereFar = draw->atmosphereColorVisibility[3];
 	}
-	if (size == 288 && data && s_buffers[name].size == sizeof(renderSkyMaterialGpuParams_t)) {
+	/* Base factors and beam parameters precede direct and indirect lighting. */
+	if ( size == 24u * sizeof(float) + sizeof(wiredSurfaceLights_t) + sizeof(wiredModelGi_t)
+			&& data && s_buffers[name].size == sizeof(renderSkyMaterialGpuParams_t) ) {
 		const float *light = (const float *)data + 24;
 		if (light[3] == 64 && light[4] == 1 && fabsf(light[5] - .214041f) < .00001f
 				&& light[7] == 1.0f/4096 && light[11] == 0) ++s_surfaceLightUploads;
@@ -546,7 +548,7 @@ static void FakeBindTextureUnit( unsigned int unit, fakeName_t texture ) {
 		s_tierBindingsSeen |= 1u << (unit - 6u);
 	}
 	if (unit == 0u) s_currentTexture = texture;
-	if ( unit < 10u ) s_gl.boundTextureByUnit[unit] = texture;
+	if ( unit < 11u ) s_gl.boundTextureByUnit[unit] = texture;
 }
 static void FakeBindImageTexture( unsigned int unit, fakeName_t texture,
 	fakeInt_t level, fakeBool_t layered, fakeInt_t layer, fakeEnum_t access,
@@ -646,7 +648,8 @@ static void FakeColorMaski( unsigned int index, fakeBool_t r, fakeBool_t g, fake
 	(void)index; (void)r; (void)g; (void)b; (void)a;
 }
 static void FakeFogUniform( fakeInt_t location, fakeSize_t count, const float *data ) {
-	if ( !data || !( ( location == 0 && count == 12 ) || ( location == 12 && count == 4 ) ) )
+	if ( !data || !( ( location == 0 && count == 12 ) || ( location == 12 && count == 4 ) ||
+            ( location == 16 && count == 1 && (data[0] == 0 || data[0] == 1) ) ) )
 		s_gl.error = 0x0501;
 }
 static void FakeDepthMask( fakeBool_t enabled ) {
@@ -803,15 +806,22 @@ static void FakeShaderSource( fakeName_t shader, fakeSize_t count,
 		for ( unsigned p = 0; p < ATM_PASSES; ++p )
 			if ( strstr(source[0], tokens[p]) ) s_atmShader[shader] = p+1u;
 	}
-	if ( !shader || (count != 1 && count != 3 && count != 4) || !source || !source[0]
+	if ( !shader || (count != 1 && count != 3 && count != 4 && count != 9) || !source || !source[0]
 			|| !length || length[0] <= 0 ) s_gl.error = 0x0501;
 	if ( count == 4 && (!source[1] || !source[3] || length[3] <= 0 ||
-			(!strstr( source[1], "#define main wired_full_sky" ) &&
-			 !(strstr( source[1], "#define main wired_surface_main" ) &&
-			   strstr( source[3], "wired_surface_main();" ) &&
-			   strstr( source[3], "wired_fog_stops(" ))) ||
-			!strstr( source[3], "#undef main" )) ) s_gl.error = 0x0501;
-	if ( count >= 3 && (!source[1] || length[1] <= 0
+            !strstr( source[1], "#define main wired_full_sky" ) ||
+            !strstr( source[3], "#undef main" )) ) s_gl.error = 0x0501;
+    if ( count == 9 && source && length ) {
+        const char *required[] = { "#version", "#define main wired_surface_main", "wiredBounce(",
+            "void main(", "lighting*=wiredBounce(", "vec3 lit =", "texelFetch(gtao",
+            "specularIbl * occlusion", "wired_surface_main();" };
+        for ( int i = 0; i < count; ++i )
+            if ( !source[i] || length[i] <= 0 || !strstr( source[i], required[i] ) )
+                s_gl.error = 0x0501;
+        if ( !source[8] || !strstr( source[8], "#undef main" ) ||
+                !strstr( source[8], "wired_fog_stops(" ) ) s_gl.error = 0x0501;
+    }
+    if ( count >= 3 && (!source[1] || length[1] <= 0
 			|| !source[2] || length[2] <= 0) ) s_gl.error = 0x0501;
 	if ( count == 3 && source[1] && strstr( source[1], "WIRED_SPEC_17" )
 			&& sscanf( source[1], "#define WIRED_SPEC_17 %u\n#define WIRED_SPEC_18 %f",
@@ -1154,13 +1164,13 @@ static int CheckShadowPolicy(void) {
 	const float model = 0.5f, floorDepth = model + 32*unit, bias = 1.5f*unit;
 	// Contact, floor below a platform, indoor contact, bias, distance fade.
 	CHECK(fabsf(wired_csm_factor(floorDepth, model, floorDepth, bias) - 0.48f) < 1e-6f);
-	CHECK(fabsf(wired_csm_factor(floorDepth, model, floorDepth+16*unit, bias) - 0.88f) < 1e-6f);
-	CHECK(fabsf(wired_csm_factor(0.25f, model, floorDepth, bias) - 0.88f*0.48f) < 1e-6f);
+	CHECK(fabsf(wired_csm_factor(floorDepth, model, floorDepth+16*unit, bias) - 1.0f) < 1e-6f);
+	CHECK(fabsf(wired_csm_factor(0.25f, model, floorDepth, bias) - 0.48f) < 1e-6f);
 	CHECK(wired_csm_factor(1, model, model+unit, bias) == 1);
 	CHECK(fabsf(wired_csm_factor(1, model, model+96*unit, bias) - 0.74f) < 1e-6f);
-	CHECK(fabsf(wired_csm_factor(0.25f, model, model+320*unit, bias) - 0.88f) < 1e-6f);
+	CHECK(fabsf(wired_csm_factor(0.25f, model, model+320*unit, bias) - 1.0f) < 1e-6f);
 	// PCF interpolates four comparisons, never the depths themselves.
-	CHECK(wired_csm_pcf(0.25f, 1, 1, 1, 1, 0.5f, 0.5f, floorDepth, bias) == 0.88f);
+	CHECK(wired_csm_pcf(0.25f, 1, 1, 1, 1, 0.5f, 0.5f, floorDepth, bias) == 1.0f);
 	CHECK(wired_csm_pcf(1, 1, 1, 1, 1, 0.5f, 0.5f, floorDepth, bias) == 1);
 	// Quarter coverage at a corner and a fully shaded single-texel core.
 	CHECK(fabsf(wired_csm_pcf(1, model, 1, 1, 1, 0.5f, 0.5f, floorDepth, bias) - 0.781275f) < 1e-6f);
@@ -1169,19 +1179,17 @@ static int CheckShadowPolicy(void) {
 	CHECK(fabsf(wired_csm_pcf(1, model, model, model, model, 0.2f, 0.7f,
 		model+96*unit, bias) - 0.74f) < 1e-6f);
 	CHECK(fabsf(wired_csm_pcf(floorDepth, model, 1, model, model, 0.3f, 0.7f,
-		floorDepth+16*unit, bias) - 0.88f) < 1e-6f);
+		floorDepth+16*unit, bias) - 1.0f) < 1e-6f);
 	CHECK(fabsf(wired_csm_pcf(0.25f, model, model, model, model, 0.2f, 0.8f,
-		floorDepth, bias) - 0.88f*0.48f) < 1e-6f);
+		floorDepth, bias) - 0.48f) < 1e-6f);
 	// A shell attenuates the receiver once. Its opaque contents retain
 	// full contrast, and the world test still blocks both on lower floors.
 	float solid = wired_csm_factor(1, model, floorDepth, bias);
-	CHECK(fabsf(wired_csm_shell(1, solid, 1, floorDepth, bias) - 0.818f) < 1e-6f);
-	CHECK(wired_csm_shell(solid, solid, 1, floorDepth, bias) == solid);
-	CHECK(wired_csm_shell(solid, 1, 1, floorDepth, bias) == solid);
-	CHECK(fabsf(wired_csm_shell(0.88f, 0.88f*solid, 0.25f, floorDepth, bias)
-		- 0.88f*0.818f) < 1e-6f);
+	CHECK(fabsf(wired_csm_shell(1, solid) - 0.818f) < 1e-6f);
+	CHECK(wired_csm_shell(solid, solid) == solid);
+	CHECK(wired_csm_shell(solid, 1) == solid);
 	float blocked = wired_csm_factor(floorDepth, model, floorDepth+16*unit, bias);
-	CHECK(wired_csm_shell(blocked, blocked, floorDepth, floorDepth+16*unit, bias) == blocked);
+	CHECK(wired_csm_shell(blocked, blocked) == blocked);
 	const float origin[3] = {0}, moved[3] = {1,0,0};
 	wiredShadowCache_t cache = {0};
 	wiredShadowSlot_t *slot = cache.slots;

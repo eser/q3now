@@ -17,6 +17,7 @@ struct wiredDiffuseMap_s;
 #include "render_submission_effects.h"
 #include "render_fog_light.h"
 #include "render_dynamic_light_control.h"
+#include "../ral/core/ral_gtao.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -170,6 +171,7 @@ typedef struct renderSubmissionState_s {
 	/* Application control, sampled once before scene submission. Standalone
 	 * RAL clients keep material PBR enabled; engine modules publish r_pbr. */
 	qboolean pbrEnabled;
+	wired_gtao_t gtao;
 	uint64_t				   ownerGeneration;
 	uint64_t				   assetDigest;
 	uint64_t				   materialDigest;

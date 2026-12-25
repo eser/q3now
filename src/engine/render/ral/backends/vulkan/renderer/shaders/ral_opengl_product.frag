@@ -332,7 +332,7 @@ void main() {
 					i += WIRED_CSM_PLANE;
 					float shell = wired_csm_pcf(world, pointDepth.data[i], pointDepth.data[i+1u],
 						pointDepth.data[i+WIRED_CSM_EDGE], pointDepth.data[i+WIRED_CSM_EDGE+1u], f.x, f.y, p.z, bias);
-					opaque = wired_csm_shell(opaque, shell, world, p.z, bias);
+					opaque = wired_csm_shell(opaque, shell);
 				}
 				lit *= opaque;
 			} else {

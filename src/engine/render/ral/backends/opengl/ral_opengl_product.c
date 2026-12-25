@@ -409,6 +409,9 @@ struct ralOpenGlProduct_s {
 	uint32_t pointRevision[WIRED_SHADOW_TILES];
 	glName_t shadowTimer;
 	qboolean shadowPending;
+	glName_t aoTargets[3], aoPrograms[3], aoBuffer, aoFramebuffer;
+	wired_gtao_camera_t aoCamera;
+    int aoPhase, aoHold, aoReader, aoValid;
 	glName_t hdrFramebuffer, hdrTextures[2], hdrPrograms[3], hdrBuffers[5], hdrVao;
 	/* r_aa 2 (render_antialiasing.h: SMAA on the tone-mapped scene): the tone map renders into smaaToneTexture (RGBA16F, linear, the
 	 * values the output pass would encode) and the SMAA neighbourhood resolve draws it into the output's sRGB attachment. */
@@ -643,7 +646,7 @@ static glName_t Compile( const productDispatch_t *gl, glEnum_t stage, const unsi
 	sourceLength = (glInt_t)sourceByteCount;
 	if ( source == ralOpenGlProductFragmentSource ) {
 		/* Keep local media outside the fixed 256-byte product draw block. */
-		static const char prefix[] = "#define main wired_surface_main\n";
+		static const char prefix[] = "layout(binding=10) uniform sampler2D gtao; layout(location=16) uniform vec4 gtaoReady;\n#define main wired_surface_main\n";
 		static const char suffix[] =
 			"\n#undef main\n"
 			WIRED_FOG_GLSL
@@ -660,9 +663,19 @@ static glName_t Compile( const productDispatch_t *gl, glEnum_t stage, const unsi
 			gl->DeleteShader( shader );
 			return 0u;
 		}
-		const glChar_t *parts[] = { sourceText, prefix, sourceText + version, suffix };
-		const glInt_t lengths[] = { version, sizeof(prefix)-1, sourceLength-version, sizeof(suffix)-1 };
-		gl->ShaderSource( shader, 4, parts, lengths );
+		static const char bounce[] =
+#include "gtao_bounce.inc"
+        ;
+        static const char ambient[] = "if(productDraw.staticLighting.x!=0u && gtaoReady.x>0.5) lighting*=wiredBounce(base.rgb,lighting,texelFetch(gtao,ivec2(gl_FragCoord.xy),0).ra,gl_FragCoord.w);";
+        const char *lit = strstr(sourceText,"vec3 lit = ((base.xyz * lighting)");
+		const char *term = strstr(sourceText, "specularIbl * occlusion");
+		if ( !lit || !term || lit >= term ) { gl->DeleteShader(shader); return 0u; }
+		static const char visibility[] = "(gtaoReady.x>0.5?texelFetch(gtao,ivec2(gl_FragCoord.xy),0).r:1.0)*";
+		const glChar_t *parts[] = { sourceText, prefix, bounce, sourceText + version, ambient, lit, visibility, term, suffix };
+		const glInt_t lengths[] = { version, sizeof(prefix)-1, sizeof(bounce)-1, (glInt_t)(lit-sourceText)-version,
+            sizeof(ambient)-1, (glInt_t)(term-lit),
+			sizeof(visibility)-1, sourceLength-(glInt_t)(term-sourceText), sizeof(suffix)-1 };
+		gl->ShaderSource( shader, 9, parts, lengths );
 	} else if ( source == ralOpenGlProductMenuBackdropSource ) {
 		/* Clip control flips the viewport, but the noise hash also reads
 		 * gl_FragCoord. Match Vulkan's pixel origin for that input. */
@@ -892,6 +905,9 @@ static qboolean PrepareHdr( ralOpenGlProduct_t *product )
 		gl->DeleteTextures( 2, product->hdrTextures );
 		product->hdrFramebuffer = framebuffer;
 		memcpy( product->hdrTextures, textures, sizeof(textures) );
+		gl->DeleteTextures(3,product->aoTargets);
+		memset(product->aoTargets,0,sizeof(product->aoTargets));
+		product->aoValid = 0;
 		product->hdrWidth = product->outputWidth;
 		product->hdrHeight = product->outputHeight;
 		product->exposureHistoryValid = qfalse;
@@ -1506,6 +1522,11 @@ void RalOpenGl_ProductDestroy( ralOpenGlProduct_t *product )
 	product->gl.DeleteBuffers( 1, &product->bloomParams );
 	for ( unsigned i=0; i<WIRED_BLOOM_PROGRAMS; ++i )
 		if ( product->bloomPrograms[i] ) product->gl.DeleteProgram(product->bloomPrograms[i]);
+	product->gl.DeleteTextures(3,product->aoTargets);
+	product->gl.DeleteBuffers(1,&product->aoBuffer);
+	product->gl.DeleteFramebuffers(1,&product->aoFramebuffer);
+	for ( int i=0; i<3; ++i )
+		if ( product->aoPrograms[i] ) product->gl.DeleteProgram(product->aoPrograms[i]);
 	product->gl.DeleteTextures( 2, product->hdrTextures );
 	if ( product->smaaToneFramebuffer ) product->gl.DeleteFramebuffers( 1, &product->smaaToneFramebuffer );
 	if ( product->smaaToneTexture ) product->gl.DeleteTextures( 1, &product->smaaToneTexture );
@@ -1814,6 +1835,57 @@ static glName_t wired_gl_fullscreen_program( productDispatch_t *gl, const unsign
 	return program;
 }
 
+static qboolean EncodeAO( ralOpenGlProduct_t *p, wired_gtao_params_t params ) {
+	static const unsigned char prep[] =
+#include "gtao_prepare.inc"
+    ;
+    static const unsigned char raw[] =
+#include "gtao_raw.inc"
+	;
+	static const unsigned char filter[] =
+#include "gtao_filter.inc"
+	;
+	productDispatch_t *gl = &p->gl;
+	if ( !p->aoFramebuffer ) gl->CreateFramebuffers(1,&p->aoFramebuffer);
+	if ( !p->aoBuffer ) {
+		gl->CreateBuffers(1,&p->aoBuffer);
+		gl->NamedBufferStorage(p->aoBuffer,sizeof(params),NULL,GL_DYNAMIC_STORAGE_BIT_VALUE);
+	}
+	if ( !p->aoFramebuffer || !p->aoBuffer ) return qfalse;
+	p->aoPhase = wired_gtao_phase(p->aoValid,p->aoPhase);
+    params.phase = p->aoPhase;
+    gl->NamedBufferSubData(p->aoBuffer,0,sizeof(params),&params);
+	gl->BindBufferBase(GL_UNIFORM_BUFFER_VALUE,3,p->aoBuffer);
+	gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER_VALUE,p->aoFramebuffer);
+	gl->Disable(GL_DEPTH_TEST_VALUE);
+	gl->Disable(GL_BLEND_VALUE);
+	gl->Disable(GL_CULL_FACE_VALUE);
+	gl->BindVertexArray(p->hdrVao);
+	gl->Viewport(0,0,p->hdrWidth,p->hdrHeight);
+	for ( int i=0; i<3; ++i ) {
+		if ( !p->aoPrograms[i] ) p->aoPrograms[i] = wired_gl_fullscreen_program(gl,
+			i==2 ? prep : i ? filter : raw, i==2 ? sizeof(prep)-1 : i ? sizeof(filter)-1 : sizeof(raw)-1);
+		if ( !p->aoPrograms[i] ) return qfalse;
+		const int w=i==1?p->hdrWidth:(p->hdrWidth+1)/2;
+        const int h=i==1?p->hdrHeight:(p->hdrHeight+1)/2;
+		if ( !p->aoTargets[i] ) {
+			gl->CreateTextures(GL_TEXTURE_2D_VALUE,1,&p->aoTargets[i]);
+			gl->TextureStorage2D(p->aoTargets[i],1,i==1 ? GL_RGBA16F_VALUE : 0x822F /* RG16F */,w,h);
+		}
+	}
+    for ( int stage=0; stage<3; ++stage ) {
+        int i=(stage+2)%3;
+        gl->Viewport(0,0,i==1?p->hdrWidth:(p->hdrWidth+1)/2,i==1?p->hdrHeight:(p->hdrHeight+1)/2);
+        gl->BindTextureUnit(2,i==1?p->hdrTextures[1]:p->aoTargets[i==2?1:2]);
+
+        gl->NamedFramebufferTexture(p->aoFramebuffer,GL_COLOR_ATTACHMENT0_VALUE,p->aoTargets[i],0);
+		gl->UseProgram(p->aoPrograms[i]);
+		gl->BindTextureUnit(0,i==1 ? p->aoTargets[0] : p->hdrTextures[1]);
+		gl->DrawArrays(GL_TRIANGLE_STRIP_VALUE,0,4);
+	}
+	return gl->GetError() == GL_NO_ERROR_VALUE;
+}
+
 static qboolean EncodeBloom( ralOpenGlProduct_t *p, const wiredFlashBloom_t *flash, glName_t *scene ) {
 	productDispatch_t *gl = &p->gl;
 	wiredBloomChain_t chain;
@@ -1897,7 +1969,18 @@ static qboolean CompleteHdrScene( void *context ) {
 		frame->receipt->aaDispatchCount = 2u;
 		sceneSource = (glName_t)resolved;
 	}
-	if ( frame->sceneRendered && product->optics.bloom.enabled
+	const wired_gtao_t ao = frame->frontend->gtao;
+	product->aoValid = frame->sceneRendered && wired_gtao_active(ao.radius>0,ao.show,
+		product->aoReader,&product->aoHold) && EncodeAO(product,
+		wired_gtao_params(ao,frame->view->fovX,frame->view->fovY,2,0,
+            &product->aoCamera,frame->view->viewOrigin,frame->view->viewAxis));
+	const qboolean debugAO = ao.show && product->aoValid;
+	if ( debugAO ) {
+        // Keep the resolve for next frame even when the output draw
+        // displays the bilateral result directly.
+        sceneSource = product->aoTargets[0];
+	}
+	if ( !debugAO && frame->sceneRendered && product->optics.bloom.enabled
 			&& !EncodeBloom(product,&frame->frontend->flashBloom,&sceneSource) ) return qfalse;
 	block.exposure_bias = product->displayVisibility.exposureScale;
 	block.key = s->key; block.pctLow = s->pctLow; block.pctHigh = s->pctHigh;
@@ -1947,7 +2030,11 @@ static qboolean CompleteHdrScene( void *context ) {
 		gl->BindFramebuffer( GL_DRAW_FRAMEBUFFER_VALUE, product->smaaToneFramebuffer );
 		gl->Viewport( 0, 0, (glSize_t)product->outputWidth, (glSize_t)product->outputHeight );
 		gl->Disable( GL_FRAMEBUFFER_SRGB_VALUE );
-		gl->UseProgram( product->hdrPrograms[2] );
+		if (debugAO) {
+            gl->BindTextureUnit(2,product->hdrTextures[1]);
+            gl->BindBufferBase(GL_UNIFORM_BUFFER_VALUE,3,product->aoBuffer);
+        }
+        gl->UseProgram( debugAO ? product->aoPrograms[1] : product->hdrPrograms[2] );
 		gl->BindTextureUnit( 0, sceneSource );
 		gl->BindBufferBase( GL_UNIFORM_BUFFER_VALUE, 0, product->hdrBuffers[3] );
 		gl->Disable( GL_BLEND_VALUE ); gl->Disable( GL_DEPTH_TEST_VALUE );
@@ -1969,7 +2056,11 @@ static qboolean CompleteHdrScene( void *context ) {
 		/* Canonical tonemap and UI return linear RGB. Encode once at the sRGB
 		 * attachment, with UI blending performed in linear space by OpenGL. */
 		gl->Enable( GL_FRAMEBUFFER_SRGB_VALUE );
-		gl->UseProgram( product->hdrPrograms[2] );
+		if (debugAO) {
+            gl->BindTextureUnit(2,product->hdrTextures[1]);
+            gl->BindBufferBase(GL_UNIFORM_BUFFER_VALUE,3,product->aoBuffer);
+        }
+        gl->UseProgram( debugAO ? product->aoPrograms[1] : product->hdrPrograms[2] );
 		gl->BindTextureUnit( 0, sceneSource );
 		gl->BindBufferBase( GL_UNIFORM_BUFFER_VALUE, 0, product->hdrBuffers[3] );
 	}
@@ -3771,6 +3862,9 @@ qboolean RalOpenGl_ProductRender( ralOpenGlProduct_t *product, renderSubmissionS
 	lower.outputHeight		   = product->outputHeight;
 	lower.atmosphere		   = receipt.atmosphere;
 	if ( !Ral_DisplayVisibilityPlanBuild( 1.0f, &lower.displayVisibility ) ) return qfalse;
+	product->aoReader = 0;
+	lower.gtaoReader = &product->aoReader;
+	lower.gtaoTexture = product->aoValid && frontend->gtao.radius ? product->aoTargets[1] : 0;
 	lower.aerialHaze = product->aerialHaze;
 	lower.pinnedShaderMs = product->pinnedShaderMs;
 	lower.lightmapBoost = product->lightmapBoost;

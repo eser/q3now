@@ -163,8 +163,10 @@ qboolean RalWebGpu_ProductSetAntiAliasing( ralWebGpuProduct_t *product, ralWebGp
 void RalWebGpu_ProductTaaFrameCounts( const ralWebGpuProduct_t *product, uint32_t *resolved, uint32_t *bootstrap );
 qboolean RalWebGpu_ProductEnableExposure( ralWebGpuProduct_t *product,
     ralWebGpuRuntimeReceipt_t *rr, ralWebGpuBrowserBridge_t *bridge, uint64_t generation );
+uintptr_t wired_webgpu_product_ao(const ralWebGpuProduct_t *product);
 qboolean RalWebGpu_ProductEnableSkyMaterial(ralWebGpuProduct_t *product,
     ralWebGpuRuntimeReceipt_t *rr, ralWebGpuBrowserBridge_t *bridge, uint64_t generation);
+int wired_webgpu_shader_time_ms( const ralWebGpuProduct_t *product, int sceneTimeMs );
 void RalWebGpu_ProductSetShaderTime( ralWebGpuProduct_t *product, float seconds );
 qboolean RalWebGpu_ProductSetPhysicalSky(ralWebGpuProduct_t *product,
     uintptr_t texture, uintptr_t sampler, float blend);

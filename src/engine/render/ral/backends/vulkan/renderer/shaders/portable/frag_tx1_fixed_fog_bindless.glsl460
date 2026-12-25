@@ -5,19 +5,22 @@ layout(constant_id = 26) const int lightmap_slot = 0;
 layout(constant_id = 8) const float identity_color = 1.0;
 layout(constant_id = 9) const float identity_alpha = 1.0;
 layout(constant_id = 6) const int tex_mode = 0;
-const bool _942 = (tex_mode == 1);
-const bool _963 = (tex_mode == 2);
-const bool _1006 = (lightmap_slot != 0);
+const bool _1036 = (tex_mode == 1);
+const bool _1057 = (tex_mode == 2);
+const bool _1100 = (lightmap_slot != 0);
+const bool _1170 = (lightmap_slot != 0);
+const bool _1189 = (lightmap_slot == 1);
+const bool _1197 = (lightmap_slot == 2);
 layout(constant_id = 10) const int acff = 0;
-const bool _1099 = (acff == 1);
-const bool _1114 = (acff == 2);
-const bool _1122 = (acff == 3);
-const bool _1147 = (acff == 1);
-const bool _1163 = (acff == 2);
-const bool _1172 = (acff == 3);
+const bool _1249 = (acff == 1);
+const bool _1264 = (acff == 2);
+const bool _1272 = (acff == 3);
+const bool _1297 = (acff == 1);
+const bool _1313 = (acff == 2);
+const bool _1322 = (acff == 3);
 layout(constant_id = 7) const int discard_mode = 0;
-const bool _1190 = (discard_mode == 1);
-const bool _1200 = (discard_mode == 2);
+const bool _1340 = (discard_mode == 1);
+const bool _1350 = (discard_mode == 2);
 layout(constant_id = 3) const int alpha_to_coverage = 0;
 
 layout(binding = 0, std140) uniform UBO
@@ -43,10 +46,11 @@ layout(binding = 0, std140) uniform UBO
     vec4 emissionRadiance;
     vec4 materialBaseColor;
     vec4 materialFactors;
-} _60;
+} _67;
 
 layout(binding = 0) uniform texture2D wired_bindless_images[64];
 layout(binding = 0) uniform sampler wired_bindless_samplers[32];
+layout(binding = 1) uniform sampler2D gtaoMap;
 
 layout(location = 4) in vec3 fog_tex_coord;
 layout(location = 1) centroid in vec2 frag_tex_coord0;
@@ -87,8 +91,8 @@ vec3 wired_fog_stops(vec3 eye, vec3 ray, vec4 lower, vec4 upper, float extinctio
     vec3 gridLo = max(lo, lamp.xyz - vec3(lamp.w));
     vec3 gridHi = min(hi, lamp.xyz + vec3(lamp.w));
     vec3 gridScale = vec3(8.0, 8.0, 3.0) / max(gridHi - gridLo, vec3(0.001000000047497451305389404296875));
-    float _680;
-    float _696;
+    float _687;
+    float _703;
     for (int i = 0; i < 4; i++)
     {
         vec3 pos = eye + (ray * (enter + ((float(i) + 0.5) * strideT)));
@@ -107,17 +111,17 @@ vec3 wired_fog_stops(vec3 eye, vec3 ray, vec4 lower, vec4 upper, float extinctio
         scatter += ((transmission - nextT) * source);
         vec3 toLamp = lamp.xyz - pos;
         float d2 = dot(toLamp, toLamp);
-        bool _638 = lamp.w > 0.0;
-        bool _648;
-        if (_638)
+        bool _645 = lamp.w > 0.0;
+        bool _655;
+        if (_645)
         {
-            _648 = d2 < (lamp.w * lamp.w);
+            _655 = d2 < (lamp.w * lamp.w);
         }
         else
         {
-            _648 = _638;
+            _655 = _645;
         }
-        if (_648)
+        if (_655)
         {
             vec3 uv = clamp(((pos - gridLo) * gridScale) - vec3(0.5), vec3(0.0), vec3(7.0, 7.0, 2.0));
             vec3 cell = min(floor(uv), vec3(6.0, 6.0, 1.0));
@@ -125,22 +129,22 @@ vec3 wired_fog_stops(vec3 eye, vec3 ray, vec4 lower, vec4 upper, float extinctio
             int x = int(cell.x);
             if (x < 4)
             {
-                _680 = maskA[x & 3];
+                _687 = maskA[x & 3];
             }
             else
             {
-                _680 = maskB[x & 3];
+                _687 = maskB[x & 3];
             }
-            float a0 = _680;
+            float a0 = _687;
             if (x < 3)
             {
-                _696 = maskA[(x + 1) & 3];
+                _703 = maskA[(x + 1) & 3];
             }
             else
             {
-                _696 = maskB[(x + 1) & 3];
+                _703 = maskB[(x + 1) & 3];
             }
-            float a1 = _696;
+            float a1 = _703;
             vec4 packedBits = (vec4(a0, a1, a0, a1) * exp2((-cell.y) - (8.0 * cell.z))) * vec4(1.0, 1.0, 0.00390625, 0.00390625);
             vec4 bits = floor(packedBits);
             vec4 shifted = floor(bits * 0.5);
@@ -169,7 +173,7 @@ vec3 sRGBToLinear(inout vec3 c)
 
 vec3 wired_boost_legacy_lightmap(vec3 rgb)
 {
-    vec3 boosted = rgb * _60.worldLightParams.x;
+    vec3 boosted = rgb * _67.worldLightParams.x;
     float peak = max(boosted.x, max(boosted.y, boosted.z));
     if (peak > 1.0)
     {
@@ -180,32 +184,45 @@ vec3 wired_boost_legacy_lightmap(vec3 rgb)
 
 vec4 wired_bl_sample_domain(uint role, vec2 uv, int slot)
 {
-    uint _222 = _60.packed_indices[role / 4u][role % 4u] & 4095u;
-    uint _240 = (_60.packed_indices[role / 4u][role % 4u] >> uint(12)) & 255u;
-    vec4 c = texture(sampler2D(wired_bindless_images[_222], wired_bindless_samplers[_240]), uv);
+    uint _229 = _67.packed_indices[role / 4u][role % 4u] & 4095u;
+    uint _247 = (_67.packed_indices[role / 4u][role % 4u] >> uint(12)) & 255u;
+    vec4 c = texture(sampler2D(wired_bindless_images[_229], wired_bindless_samplers[_247]), uv);
     if ((tex_domain & (1 << slot)) == 0)
     {
         vec3 param = c.xyz;
-        vec3 _259 = sRGBToLinear(param);
-        c.x = _259.x;
-        c.y = _259.y;
-        c.z = _259.z;
+        vec3 _266 = sRGBToLinear(param);
+        c.x = _266.x;
+        c.y = _266.y;
+        c.z = _266.z;
     }
     if (lightmap_slot == (slot + 1))
     {
         vec3 param_1 = c.xyz;
-        vec3 _275 = wired_boost_legacy_lightmap(param_1);
-        c.x = _275.x;
-        c.y = _275.y;
-        c.z = _275.z;
+        vec3 _282 = wired_boost_legacy_lightmap(param_1);
+        c.x = _282.x;
+        c.y = _282.y;
+        c.z = _282.z;
     }
     return c;
 }
 
+vec3 wiredBounce(vec3 tint, vec3 baked, vec2 hist, float invZ)
+{
+    float confidence = 1.0 - smoothstep(0.02500000037252902984619140625, 0.119999997317790985107421875, abs((hist.y * invZ) - 1.0));
+    float raw = clamp(hist.x, 0.0, 1.0);
+    float v = mix(1.0, raw * (0.3499999940395355224609375 + (0.64999997615814208984375 * raw)), confidence);
+    vec3 c = clamp(tint, vec3(0.0), vec3(1.0));
+    vec3 bounce = ((((((((c * 2.040400028228759765625) - vec3(0.3323999941349029541015625)) * v) - (c * 4.79510021209716796875)) + vec3(0.6417000293731689453125)) * v) + (c * 2.755199909210205078125)) + vec3(0.69029998779296875)) * v;
+    float light = dot(baked, vec3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
+    float weight = 0.5 * mix(0.4000000059604644775390625, 1.0, smoothstep(0.0199999995529651641845703125, 0.2199999988079071044921875, light));
+    float gain = 1.0 - (((0.7200000286102294921875 * weight) * v) * (1.0 - v));
+    return mix(vec3(1.0), clamp(bounce, vec3(v), vec3(1.0)), vec3(weight)) * gain;
+}
+
 bool wired_advanced_fog_enabled()
 {
-    int fogType = int(_60.advancedFogTypeFarEnabled.x + 0.5);
-    return ((_60.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
+    int fogType = int(_67.advancedFogTypeFarEnabled.x + 0.5);
+    return ((_67.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
 }
 
 float wired_advanced_fog_amount()
@@ -215,16 +232,16 @@ float wired_advanced_fog_amount()
         return 0.0;
     }
     float viewDepth = 1.0 / max(gl_FragCoord.w, 9.9999999747524270787835121154785e-07);
-    int fogType = int(_60.advancedFogTypeFarEnabled.x + 0.5);
+    int fogType = int(_67.advancedFogTypeFarEnabled.x + 0.5);
     if (fogType == 1)
     {
-        if (_60.advancedFogTypeFarEnabled.y <= 0.0)
+        if (_67.advancedFogTypeFarEnabled.y <= 0.0)
         {
             return 0.0;
         }
-        return clamp(viewDepth / _60.advancedFogTypeFarEnabled.y, 0.0, 1.0);
+        return clamp(viewDepth / _67.advancedFogTypeFarEnabled.y, 0.0, 1.0);
     }
-    float opticalDepth = max(_60.advancedFogColorDensity.w, 0.0) * viewDepth;
+    float opticalDepth = max(_67.advancedFogColorDensity.w, 0.0) * viewDepth;
     if (fogType == 2)
     {
         return clamp(1.0 - exp(-opticalDepth), 0.0, 1.0);
@@ -235,25 +252,25 @@ float wired_advanced_fog_amount()
 void main()
 {
     vec4 fog;
-    if (_60.fogEyeT.w > 0.0)
+    if (_67.fogEyeT.w > 0.0)
     {
-        vec3 param = _60.fogEyeT.xyz;
-        vec3 param_1 = fog_tex_coord - _60.fogEyeT.xyz;
-        vec4 param_2 = _60.fogDistanceVector;
-        vec4 param_3 = _60.fogDepthVector;
-        float param_4 = _60.fogEyeT.w;
-        vec4 param_5 = _60.fogLamp;
-        vec4 param_6 = _60.fogMaskA;
-        vec4 param_7 = _60.fogMaskB;
+        vec3 param = _67.fogEyeT.xyz;
+        vec3 param_1 = fog_tex_coord - _67.fogEyeT.xyz;
+        vec4 param_2 = _67.fogDistanceVector;
+        vec4 param_3 = _67.fogDepthVector;
+        float param_4 = _67.fogEyeT.w;
+        vec4 param_5 = _67.fogLamp;
+        vec4 param_6 = _67.fogMaskA;
+        vec4 param_7 = _67.fogMaskB;
         vec3 transfer = wired_fog_stops(param, param_1, param_2, param_3, param_4, param_5, param_6, param_7);
         float opacity = 1.0 - transfer.x;
-        fog = vec4(((_60.fogColor.xyz * transfer.y) + (_60.fogRgb.xyz * transfer.z)) / vec3(max(opacity, 9.9999999747524270787835121154785e-07)), opacity * _60.fogColor.w);
+        fog = vec4(((_67.fogColor.xyz * transfer.y) + (_67.fogRgb.xyz * transfer.z)) / vec3(max(opacity, 9.9999999747524270787835121154785e-07)), opacity * _67.fogColor.w);
     }
     else
     {
-        uint _898 = _60.packed_indices[0].w & 4095u;
-        uint _905 = (_60.packed_indices[0].w >> uint(12)) & 255u;
-        fog = texture(sampler2D(wired_bindless_images[_898], wired_bindless_samplers[_905]), fog_tex_coord.xy) * _60.fogColor;
+        uint _992 = _67.packed_indices[0].w & 4095u;
+        uint _999 = (_67.packed_indices[0].w >> uint(12)) & 255u;
+        fog = texture(sampler2D(wired_bindless_images[_992], wired_bindless_samplers[_999]), fog_tex_coord.xy) * _67.fogColor;
     }
     uint param_8 = 0u;
     vec2 param_9 = frag_tex_coord0;
@@ -270,14 +287,14 @@ void main()
     frag_color.w = identity_alpha;
     vec4 color0 = sampledColor0 * frag_color;
     vec4 base;
-    if (_942)
+    if (_1036)
     {
         vec4 color1 = sampledColor1;
         base = vec4(color0.xyz + color1.xyz, color0.w * color1.w);
     }
     else
     {
-        if (_963)
+        if (_1057)
         {
             vec4 color1_1 = sampledColor1 * frag_color;
             base = vec4(color0.xyz + color1_1.xyz, color0.w * color1_1.w);
@@ -285,100 +302,132 @@ void main()
         else
         {
             vec4 color1_2 = sampledColor1 * frag_color;
-            vec3 _993 = color0.xyz * color1_2.xyz;
-            base.x = _993.x;
-            base.y = _993.y;
-            base.z = _993.z;
+            vec3 _1087 = color0.xyz * color1_2.xyz;
+            base.x = _1087.x;
+            base.y = _1087.y;
+            base.z = _1087.z;
             base.w = color0.w * color1_2.w;
         }
     }
-    bool _1014;
-    if (_1006)
+    bool _1108;
+    if (_1100)
     {
-        _1014 = any(greaterThan(_60.worldLightParams.yzw, vec3(0.0)));
+        _1108 = any(greaterThan(_67.worldLightParams.yzw, vec3(0.0)));
     }
     else
     {
-        _1014 = _1006;
+        _1108 = _1100;
     }
-    if (_1014)
+    if (_1108)
     {
-        float wetness = clamp(_60.worldLightParams.y, 0.0, 1.0);
-        float frost = clamp(_60.worldLightParams.z, 0.0, 1.0);
+        float wetness = clamp(_67.worldLightParams.y, 0.0, 1.0);
+        float frost = clamp(_67.worldLightParams.z, 0.0, 1.0);
         float luminance = dot(base.xyz, vec3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
-        vec4 _1036 = base;
-        vec3 _1038 = _1036.xyz * mix(1.0, 0.819999992847442626953125, wetness);
-        base.x = _1038.x;
-        base.y = _1038.y;
-        base.z = _1038.z;
-        vec4 _1045 = base;
-        vec3 _1059 = mix(_1045.xyz, vec3(luminance * 0.87999999523162841796875, luminance * 0.939999997615814208984375, luminance), vec3(frost * 0.550000011920928955078125));
-        base.x = _1059.x;
-        base.y = _1059.y;
-        base.z = _1059.z;
+        vec4 _1126 = base;
+        vec3 _1128 = _1126.xyz * mix(1.0, 0.819999992847442626953125, wetness);
+        base.x = _1128.x;
+        base.y = _1128.y;
+        base.z = _1128.z;
+        vec4 _1135 = base;
+        vec3 _1149 = mix(_1135.xyz, vec3(luminance * 0.87999999523162841796875, luminance * 0.939999997615814208984375, luminance), vec3(frost * 0.550000011920928955078125));
+        base.x = _1149.x;
+        base.y = _1149.y;
+        base.z = _1149.z;
     }
-    if (_60.materialFactors.x >= 0.0)
+    if (_67.materialFactors.x >= 0.0)
     {
-        base *= _60.materialBaseColor;
+        base *= _67.materialBaseColor;
     }
-    vec4 _1084 = base;
-    vec3 _1086 = _1084.xyz + (color0.xyz * _60.emissionRadiance.xyz);
-    base.x = _1086.x;
-    base.y = _1086.y;
-    base.z = _1086.z;
+    bool _1171 = (_67.packed_indices[2].w != 0u) && _1170;
+    bool _1183;
+    if (_1171)
+    {
+        _1183 = textureSize(gtaoMap, 0).x > 8;
+    }
+    else
+    {
+        _1183 = _1171;
+    }
+    if (_1183)
+    {
+        vec3 tint = sampledColor0.xyz;
+        if (_1189)
+        {
+            tint = sampledColor1.xyz;
+        }
+        vec3 baked = sampledColor0.xyz;
+        if (_1197)
+        {
+            baked = sampledColor1.xyz;
+        }
+        vec3 param_14 = tint;
+        vec3 param_15 = baked;
+        vec2 param_16 = texelFetch(gtaoMap, ivec2(gl_FragCoord.xy), 0).xy;
+        float param_17 = gl_FragCoord.w;
+        vec4 _1218 = base;
+        vec3 _1220 = _1218.xyz * wiredBounce(param_14, param_15, param_16, param_17);
+        base.x = _1220.x;
+        base.y = _1220.y;
+        base.z = _1220.z;
+    }
+    vec4 _1234 = base;
+    vec3 _1236 = _1234.xyz + (color0.xyz * _67.emissionRadiance.xyz);
+    base.x = _1236.x;
+    base.y = _1236.y;
+    base.z = _1236.z;
     if (wired_advanced_fog_enabled())
     {
         float fogAmount = wired_advanced_fog_amount();
-        if (_1099)
+        if (_1249)
         {
-            vec4 _1104 = base;
-            vec3 _1106 = _1104.xyz * (1.0 - fogAmount);
-            base.x = _1106.x;
-            base.y = _1106.y;
-            base.z = _1106.z;
+            vec4 _1254 = base;
+            vec3 _1256 = _1254.xyz * (1.0 - fogAmount);
+            base.x = _1256.x;
+            base.y = _1256.y;
+            base.z = _1256.z;
         }
         else
         {
-            if (_1114)
+            if (_1264)
             {
                 base *= (1.0 - fogAmount);
             }
             else
             {
-                if (_1122)
+                if (_1272)
                 {
                     base.w *= (1.0 - fogAmount);
                 }
                 else
                 {
-                    vec4 _1132 = base;
-                    vec3 _1139 = mix(_1132.xyz, _60.advancedFogColorDensity.xyz, vec3(fogAmount));
-                    base.x = _1139.x;
-                    base.y = _1139.y;
-                    base.z = _1139.z;
+                    vec4 _1282 = base;
+                    vec3 _1289 = mix(_1282.xyz, _67.advancedFogColorDensity.xyz, vec3(fogAmount));
+                    base.x = _1289.x;
+                    base.y = _1289.y;
+                    base.z = _1289.z;
                 }
             }
         }
     }
     else
     {
-        if (_1147)
+        if (_1297)
         {
-            vec4 _1150 = base;
-            vec3 _1155 = _1150.xyz * (1.0 - fog.w);
-            base.x = _1155.x;
-            base.y = _1155.y;
-            base.z = _1155.z;
+            vec4 _1300 = base;
+            vec3 _1305 = _1300.xyz * (1.0 - fog.w);
+            base.x = _1305.x;
+            base.y = _1305.y;
+            base.z = _1305.z;
         }
         else
         {
-            if (_1163)
+            if (_1313)
             {
                 base *= (1.0 - fog.w);
             }
             else
             {
-                if (_1172)
+                if (_1322)
                 {
                     base.w *= (1.0 - fog.w);
                 }
@@ -389,7 +438,7 @@ void main()
             }
         }
     }
-    if (_1190)
+    if (_1340)
     {
         if (base.w == 0.0)
         {
@@ -398,7 +447,7 @@ void main()
     }
     else
     {
-        if (_1200)
+        if (_1350)
         {
             if (dot(base.xyz, base.xyz) == 0.0)
             {

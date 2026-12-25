@@ -335,6 +335,7 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
         throw new RalWebGpuBrowserHostError("invalid-argument", "WGSL code is required");
       }
       const module = getDevice().createShaderModule({ ...descriptor });
+      frameProbe?.shader?.(module, descriptor.code);
       if (typeof module.getCompilationInfo === "function") {
         Promise.resolve(module.getCompilationInfo()).then((info) => {
           const failures = [...(info?.messages ?? [])].filter((message) =>
@@ -365,7 +366,9 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
         fragment: { ...descriptor.fragment, module: get(descriptor.fragment.moduleHandle, "shader") } };
       delete converted.layoutHandle; delete converted.vertex.moduleHandle;
       delete converted.fragment.moduleHandle;
-      return put("pipeline", getDevice().createRenderPipeline(converted));
+      const pipeline = getDevice().createRenderPipeline(converted);
+      frameProbe?.pipeline?.(pipeline, converted.fragment.module);
+      return put("pipeline", pipeline);
     },
     createComputePipelineFromHandles(expectedGeneration, descriptor) {
       assertReady(expectedGeneration);
@@ -713,6 +716,7 @@ export function createRalWebGpuBrowserHost({ gpu, canvas = null, devicePixelRati
       // Still resolve every handle above so a released resource fails even on a cache hit.
       const state = entries.get(passHandle).metadata;
       if (state.pipeline !== pipeline) {
+        if (frameProbe?.draw) frameProbe.draw(get(passEncoders.get(passHandle), "encoder"), pipeline);
         pass.setPipeline(pipeline);
         state.pipeline = pipeline;
         state.groups.length = 0;

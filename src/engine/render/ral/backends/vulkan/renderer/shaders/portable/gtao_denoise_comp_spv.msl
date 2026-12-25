@@ -51,7 +51,7 @@ struct DenoisePush
     float zFar;
 };
 
-constant uint3 gl_WorkGroupSize [[maybe_unused]] = uint3(8u, 8u, 1u);
+constant uint3 gl_WorkGroupSize [[maybe_unused]] = uint3(16u, 8u, 1u);
 
 struct spvDescriptorSetBuffer0
 {
@@ -75,64 +75,103 @@ float linearAt(thread const int2& p, constant DenoisePush& pc, texture2d<float> 
     return linearizeDepth(param, pc);
 }
 
-kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], constant DenoisePush& pc [[buffer(1)]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]], uint3 gl_WorkGroupID [[threadgroup_position_in_grid]], uint gl_LocalInvocationIndex [[thread_index_in_threadgroup]], uint3 gl_LocalInvocationID [[thread_position_in_threadgroup]])
+static inline __attribute__((always_inline))
+float4 readAt(thread const int2& q, thread uint3& gl_WorkGroupID, threadgroup spvUnsafeArray<float2, 60>& tile)
 {
-    threadgroup spvUnsafeArray<float2, 144> tile;
-    int2 pix = int2(gl_GlobalInvocationID.xy);
-    int2 dim = int2(pc.viewportSize);
-    int2 origin = (int2(gl_WorkGroupID.xy) * int2(8)) - int2(2);
-    for (uint i = gl_LocalInvocationIndex; i < 144u; i += 64u)
+    int2 local = (q - (int2(gl_WorkGroupID.xy) * int2(8, 4))) + int2(1);
+    return float4(tile[(local.y * 10) + local.x], 0.0, 1.0);
+}
+
+static inline __attribute__((always_inline))
+float resolveAO(thread const int2& pix, thread const float& centerLin, thread uint3& gl_WorkGroupID, threadgroup spvUnsafeArray<float2, 60>& tile)
+{
+    if (centerLin >= 65000.0)
     {
-        int2 q = clamp(origin + int2(int(i % 12u), int(i / 12u)), int2(0), dim - int2(1));
-        int2 param = q;
-        tile[i] = float2(spvDescriptorSet0.aoIn.read(uint2(q)).x, linearAt(param, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler));
+        return 1.0;
     }
-    threadgroup_barrier(mem_flags::mem_threadgroup);
-    bool _156 = pix.x >= dim.x;
-    bool _166;
-    if (!_156)
-    {
-        _166 = pix.y >= dim.y;
-    }
-    else
-    {
-        _166 = _156;
-    }
-    if (_166)
-    {
-        return;
-    }
-    int2 local = int2(gl_LocalInvocationID.xy) + int2(2);
-    int center = (local.y * 12) + local.x;
-    float centerLin = ((threadgroup float*)&tile[center])[1u];
-    float depthScale = 1.0 / fast::max(centerLin * 0.0500000007450580596923828125, 0.001000000047497451305389404296875);
     float sum = 0.0;
     float wsum = 0.0;
-    for (int dy = -2; dy <= 2; dy++)
+    int2 first = (pix & int2(1)) - int2(1);
+    float invRange = 1.0 / fast::max(centerLin * 0.0500000007450580596923828125, 0.001000000047497451305389404296875);
+    int2 beginTap = int2(-1);
+    for (int y = beginTap.y; y <= 1; y++)
     {
-        for (int dx = -2; dx <= 2; dx++)
+        for (int x = beginTap.x; x <= 1; x++)
         {
-            float2 sampleValue = tile[(center + (dy * 12)) + dx];
-            float ao = sampleValue.x;
-            float dl = sampleValue.y;
-            float wd = exp((-float((dx * dx) + (dy * dy))) * 0.5);
-            float ddiff = abs(dl - centerLin) * depthScale;
-            float we = exp((-ddiff) * ddiff);
-            float w = wd * we;
-            sum += (ao * w);
+            int2 q = (pix / int2(2)) + int2(x, y);
+            int2 param = q;
+            float2 value = readAt(param, gl_WorkGroupID, tile).xy;
+            bool _183 = x == 0;
+            bool _190;
+            if (!_183)
+            {
+                _190 = first.x == 0;
+            }
+            else
+            {
+                _190 = _183;
+            }
+            float wx = _190 ? 1.0 : 0.4867522418498992919921875;
+            bool _195 = y == 0;
+            bool _202;
+            if (!_195)
+            {
+                _202 = first.y == 0;
+            }
+            else
+            {
+                _202 = _195;
+            }
+            float wy = _202 ? 1.0 : 0.4867522418498992919921875;
+            float dz = (value.y - centerLin) * invRange;
+            float w = (wx * wy) * exp2(((-1.44269502162933349609375) * dz) * dz);
+            bool _225 = x < first.x;
+            bool _233;
+            if (!_225)
+            {
+                _233 = y < first.y;
+            }
+            else
+            {
+                _233 = _225;
+            }
+            w = _233 ? 0.0 : w;
+            sum += (value.x * w);
             wsum += w;
         }
     }
-    float _276;
-    if (wsum > 9.9999997473787516355514526367188e-06)
+    float cutoff = (9.9999997473787516355514526367188e-06 * ((first.x == 0) ? 1.19721734523773193359375 : 1.0)) * ((first.y == 0) ? 1.19721734523773193359375 : 1.0);
+    float _265;
+    if (wsum > cutoff)
     {
-        _276 = sum / wsum;
+        _265 = sum / wsum;
     }
     else
     {
-        _276 = ((threadgroup float*)&tile[center])[0u];
+        _265 = 1.0;
     }
-    float result = _276;
-    spvDescriptorSet0.aoOut.write(float4(result), uint2(pix));
+    return _265;
+}
+
+kernel void main0(const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], constant DenoisePush& pc [[buffer(1)]], uint3 gl_WorkGroupID [[threadgroup_position_in_grid]], uint gl_LocalInvocationIndex [[thread_index_in_threadgroup]], uint3 gl_GlobalInvocationID [[thread_position_in_grid]])
+{
+    threadgroup spvUnsafeArray<float2, 60> tile;
+    uint i = gl_LocalInvocationIndex;
+    if (i < 60u)
+    {
+        int2 q = ((int2(gl_WorkGroupID.xy) * int2(8, 4)) + int2(int(i % 10u), int(i / 10u))) - int2(1);
+        tile[i] = spvDescriptorSet0.aoIn.read(uint2(clamp(q, int2(0), int2(spvDescriptorSet0.aoIn.get_width(), spvDescriptorSet0.aoIn.get_height()) - int2(1)))).xy;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+    int2 pix = int2(gl_GlobalInvocationID.xy);
+    if (any(pix >= int2(spvDescriptorSet0.aoOut.get_width(), spvDescriptorSet0.aoOut.get_height())))
+    {
+        return;
+    }
+    int2 param = pix;
+    float z = fast::min(linearAt(param, pc, spvDescriptorSet0.depthTex, spvDescriptorSet0.depthSampler), 65000.0);
+    int2 param_1 = pix;
+    float param_2 = z;
+    spvDescriptorSet0.aoOut.write(float4(resolveAO(param_1, param_2, gl_WorkGroupID, tile), z, 0.0, 1.0), uint2(pix));
 }
 

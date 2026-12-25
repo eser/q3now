@@ -48,6 +48,8 @@ typedef struct {
 	uint32_t previousSkyIrradianceTextureName;
 	uint32_t currentSkyRadianceTextureName;
 	uint32_t previousSkyRadianceTextureName;
+	uint32_t gtaoTexture;
+	int *gtaoReader;
 	ralSkyRadianceConsumerReceipt_t skyRadianceConsumer;
 	ralAtmospherePlanReceipt_t atmosphere;
 	uint32_t weatherProgramName;

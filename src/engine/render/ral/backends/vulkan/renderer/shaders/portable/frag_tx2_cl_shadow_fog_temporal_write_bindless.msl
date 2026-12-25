@@ -51,32 +51,36 @@ constant int tex_domain_tmp [[function_constant(4)]];
 constant int tex_domain = is_function_constant_defined(tex_domain_tmp) ? tex_domain_tmp : 0;
 constant int lightmap_slot_tmp [[function_constant(26)]];
 constant int lightmap_slot = is_function_constant_defined(lightmap_slot_tmp) ? lightmap_slot_tmp : 0;
-constant bool _919 = (lightmap_slot == 1);
-constant bool _930 = (lightmap_slot == 2);
-constant bool _940 = (lightmap_slot == 3);
+constant bool _894 = (lightmap_slot == 1);
+constant bool _905 = (lightmap_slot == 2);
+constant bool _915 = (lightmap_slot == 3);
 constant int tex_mode_tmp [[function_constant(6)]];
 constant int tex_mode = is_function_constant_defined(tex_mode_tmp) ? tex_mode_tmp : 0;
-constant bool _1640 = (tex_mode == 1);
-constant bool _1641 = (tex_mode == 2);
-constant bool _1642 = (_1640 || _1641);
-constant bool _1675 = (tex_mode == 3);
-constant bool _1719 = (tex_mode == 4);
-constant bool _1766 = (tex_mode == 5);
-constant bool _1789 = (tex_mode == 6);
-constant bool _1812 = (tex_mode == 7);
-constant bool _1878 = (lightmap_slot != 0);
+constant bool _1701 = (tex_mode == 1);
+constant bool _1702 = (tex_mode == 2);
+constant bool _1703 = (_1701 || _1702);
+constant bool _1736 = (tex_mode == 3);
+constant bool _1780 = (tex_mode == 4);
+constant bool _1827 = (tex_mode == 5);
+constant bool _1850 = (tex_mode == 6);
+constant bool _1873 = (tex_mode == 7);
+constant bool _1939 = (lightmap_slot != 0);
+constant bool _2009 = (lightmap_slot != 0);
+constant bool _2027 = (lightmap_slot == 1);
+constant bool _2035 = (lightmap_slot == 2);
+constant bool _2040 = (lightmap_slot == 3);
 constant int acff_tmp [[function_constant(10)]];
 constant int acff = is_function_constant_defined(acff_tmp) ? acff_tmp : 0;
-constant bool _1970 = (acff == 1);
-constant bool _1985 = (acff == 2);
-constant bool _1993 = (acff == 3);
-constant bool _2018 = (acff == 1);
-constant bool _2034 = (acff == 2);
-constant bool _2043 = (acff == 3);
+constant bool _2092 = (acff == 1);
+constant bool _2107 = (acff == 2);
+constant bool _2115 = (acff == 3);
+constant bool _2140 = (acff == 1);
+constant bool _2156 = (acff == 2);
+constant bool _2165 = (acff == 3);
 constant int discard_mode_tmp [[function_constant(7)]];
 constant int discard_mode = is_function_constant_defined(discard_mode_tmp) ? discard_mode_tmp : 0;
-constant bool _2061 = (discard_mode == 1);
-constant bool _2071 = (discard_mode == 2);
+constant bool _2183 = (discard_mode == 1);
+constant bool _2193 = (discard_mode == 2);
 constant int shadow_pcf_tmp [[function_constant(28)]];
 constant int shadow_pcf = is_function_constant_defined(shadow_pcf_tmp) ? shadow_pcf_tmp : 5;
 constant float shadow_bias_tmp [[function_constant(29)]];
@@ -86,7 +90,7 @@ constant int alpha_to_coverage = is_function_constant_defined(alpha_to_coverage_
 
 struct spvDescriptorSetBuffer0
 {
-    constant UBO* m_265 [[id(0)]];
+    constant UBO* m_269 [[id(0)]];
 };
 
 struct spvDescriptorSetBuffer1
@@ -99,6 +103,8 @@ struct spvDescriptorSetBuffer2
 {
     texture2d_array<float> shadowMap [[id(0)]];
     sampler shadowMapSmplr [[id(1)]];
+    texture2d<float> gtaoMap [[id(2)]];
+    sampler gtaoMapSmplr [[id(3)]];
 };
 
 struct main0_out
@@ -158,8 +164,8 @@ float3 wired_fog_stops(thread const float3& eye, thread const float3& ray, threa
     float3 gridLo = fast::max(lo, lamp.xyz - float3(lamp.w));
     float3 gridHi = fast::min(hi, lamp.xyz + float3(lamp.w));
     float3 gridScale = float3(8.0, 8.0, 3.0) / fast::max(gridHi - gridLo, float3(0.001000000047497451305389404296875));
-    float _1346;
-    float _1362;
+    float _1321;
+    float _1337;
     for (int i = 0; i < 4; i++)
     {
         float3 pos = eye + (ray * (enter + ((float(i) + 0.5) * strideT)));
@@ -178,17 +184,17 @@ float3 wired_fog_stops(thread const float3& eye, thread const float3& ray, threa
         scatter += ((transmission - nextT) * source);
         float3 toLamp = lamp.xyz - pos;
         float d2 = dot(toLamp, toLamp);
-        bool _1305 = lamp.w > 0.0;
-        bool _1315;
-        if (_1305)
+        bool _1280 = lamp.w > 0.0;
+        bool _1290;
+        if (_1280)
         {
-            _1315 = d2 < (lamp.w * lamp.w);
+            _1290 = d2 < (lamp.w * lamp.w);
         }
         else
         {
-            _1315 = _1305;
+            _1290 = _1280;
         }
-        if (_1315)
+        if (_1290)
         {
             float3 uv = fast::clamp(((pos - gridLo) * gridScale) - float3(0.5), float3(0.0), float3(7.0, 7.0, 2.0));
             float3 cell = fast::min(floor(uv), float3(6.0, 6.0, 1.0));
@@ -196,22 +202,22 @@ float3 wired_fog_stops(thread const float3& eye, thread const float3& ray, threa
             int x = int(cell.x);
             if (x < 4)
             {
-                _1346 = maskA[x & 3];
+                _1321 = maskA[x & 3];
             }
             else
             {
-                _1346 = maskB[x & 3];
+                _1321 = maskB[x & 3];
             }
-            float a0 = _1346;
+            float a0 = _1321;
             if (x < 3)
             {
-                _1362 = maskA[(x + 1) & 3];
+                _1337 = maskA[(x + 1) & 3];
             }
             else
             {
-                _1362 = maskB[(x + 1) & 3];
+                _1337 = maskB[(x + 1) & 3];
             }
-            float a1 = _1362;
+            float a1 = _1337;
             float4 packedBits = (float4(a0, a1, a0, a1) * exp2((-cell.y) - (8.0 * cell.z))) * float4(1.0, 1.0, 0.00390625, 0.00390625);
             float4 bits = floor(packedBits);
             float4 shifted = floor(bits * 0.5);
@@ -240,9 +246,9 @@ float3 sRGBToLinear(thread float3& c)
 }
 
 static inline __attribute__((always_inline))
-float3 wired_boost_legacy_lightmap(thread const float3& rgb, constant UBO& _265)
+float3 wired_boost_legacy_lightmap(thread const float3& rgb, constant UBO& _269)
 {
-    float3 boosted = rgb * _265.worldLightParams.x;
+    float3 boosted = rgb * _269.worldLightParams.x;
     float peak = fast::max(boosted.x, fast::max(boosted.y, boosted.z));
     if (peak > 1.0)
     {
@@ -252,26 +258,26 @@ float3 wired_boost_legacy_lightmap(thread const float3& rgb, constant UBO& _265)
 }
 
 static inline __attribute__((always_inline))
-float4 wired_bl_sample_domain(thread const uint& role, thread const float2& uv, thread const int& slot, constant UBO& _265, const spvDescriptorArray<texture2d<float>> wired_bindless_images, const spvDescriptorArray<sampler> wired_bindless_samplers)
+float4 wired_bl_sample_domain(thread const uint& role, thread const float2& uv, thread const int& slot, constant UBO& _269, const spvDescriptorArray<texture2d<float>> wired_bindless_images, const spvDescriptorArray<sampler> wired_bindless_samplers)
 {
-    uint _420 = _265.packed_indices[role / 4u][role % 4u] & 4095u;
-    uint _438 = (_265.packed_indices[role / 4u][role % 4u] >> uint(12)) & 255u;
-    float4 c = wired_bindless_images[_420].sample(wired_bindless_samplers[_438], uv);
+    uint _424 = _269.packed_indices[role / 4u][role % 4u] & 4095u;
+    uint _442 = (_269.packed_indices[role / 4u][role % 4u] >> uint(12)) & 255u;
+    float4 c = wired_bindless_images[_424].sample(wired_bindless_samplers[_442], uv);
     if ((tex_domain & (1 << slot)) == 0)
     {
         float3 param = c.xyz;
-        float3 _457 = sRGBToLinear(param);
-        c.x = _457.x;
-        c.y = _457.y;
-        c.z = _457.z;
+        float3 _461 = sRGBToLinear(param);
+        c.x = _461.x;
+        c.y = _461.y;
+        c.z = _461.z;
     }
     if (lightmap_slot == (slot + 1))
     {
         float3 param_1 = c.xyz;
-        float3 _473 = wired_boost_legacy_lightmap(param_1, _265);
-        c.x = _473.x;
-        c.y = _473.y;
-        c.z = _473.z;
+        float3 _477 = wired_boost_legacy_lightmap(param_1, _269);
+        c.x = _477.x;
+        c.y = _477.y;
+        c.z = _477.z;
     }
     return c;
 }
@@ -286,23 +292,22 @@ static inline __attribute__((always_inline))
 float wired_csm_factor(thread const float& worldDepth, thread const float& modelDepth, thread const float& receiver, thread const float& bias0)
 {
     float z = receiver - bias0;
-    float world = (worldDepth < z) ? 0.87999999523162841796875 : 1.0;
-    bool _499 = modelDepth >= z;
-    bool _510;
-    if (!_499)
+    bool _497 = modelDepth >= z;
+    bool _508;
+    if (!_497)
     {
-        _510 = (worldDepth > modelDepth) && (worldDepth < z);
+        _508 = (worldDepth > modelDepth) && (worldDepth < z);
     }
     else
     {
-        _510 = _499;
+        _508 = _497;
     }
-    if (_510)
+    if (_508)
     {
-        return world;
+        return 1.0;
     }
     float gap = (receiver - modelDepth) * 8192.0;
-    return world * (0.4799999892711639404296875 + (0.519999980926513671875 * smoothstep(80.0, 112.0, gap)));
+    return 0.4799999892711639404296875 + (0.519999980926513671875 * smoothstep(80.0, 112.0, gap));
 }
 
 static inline __attribute__((always_inline))
@@ -311,7 +316,7 @@ float wired_csm_pcf(thread const float& worldDepth, thread const float& d00, thr
     float z = receiver - bias0;
     if (fast::min(fast::min(d00, d10), fast::min(d01, d11)) >= z)
     {
-        return (worldDepth < z) ? 0.87999999523162841796875 : 1.0;
+        return 1.0;
     }
     float param = worldDepth;
     float param_1 = d00;
@@ -347,65 +352,64 @@ float wired_csm_pcf(thread const float& worldDepth, thread const float& d00, thr
 static inline __attribute__((always_inline))
 float wired_csm_tile(thread const int3& q, thread const float2& f, thread const float& world, thread const float& z, thread const float& bias0, texture2d_array<float> shadowMap, sampler shadowMapSmplr)
 {
-    int3 _704 = q + int3(1, 0, 0);
-    int3 _710 = q + int3(0, 1, 0);
-    int3 _716 = q + int3(1, 1, 0);
+    int3 _686 = q + int3(1, 0, 0);
+    int3 _692 = q + int3(0, 1, 0);
+    int3 _698 = q + int3(1, 1, 0);
     float param = world;
     float param_1 = shadowMap.read(uint2(q.xy), uint(q.z), 0).x;
-    float param_2 = shadowMap.read(uint2(_704.xy), uint(_704.z), 0).x;
-    float param_3 = shadowMap.read(uint2(_710.xy), uint(_710.z), 0).x;
-    float param_4 = shadowMap.read(uint2(_716.xy), uint(_716.z), 0).x;
+    float param_2 = shadowMap.read(uint2(_686.xy), uint(_686.z), 0).x;
+    float param_3 = shadowMap.read(uint2(_692.xy), uint(_692.z), 0).x;
+    float param_4 = shadowMap.read(uint2(_698.xy), uint(_698.z), 0).x;
     float param_5 = f.x;
     float param_6 = f.y;
     float param_7 = z;
     float param_8 = bias0;
-    float _739 = wired_csm_pcf(param, param_1, param_2, param_3, param_4, param_5, param_6, param_7, param_8);
-    return _739;
+    float _721 = wired_csm_pcf(param, param_1, param_2, param_3, param_4, param_5, param_6, param_7, param_8);
+    return _721;
 }
 
 static inline __attribute__((always_inline))
-float wired_csm_shell(thread const float& opaque, thread const float& shell, thread const float& worldDepth, thread const float& receiver, thread const float& bias0)
+float wired_csm_shell(thread const float& opaque, thread const float& shell)
 {
-    float world = (worldDepth < (receiver - bias0)) ? 0.87999999523162841796875 : 1.0;
-    float filtered = world + ((shell - world) * 0.3499999940395355224609375);
+    float filtered = 1.0 + ((shell - 1.0) * 0.3499999940395355224609375);
     return (opaque < filtered) ? opaque : filtered;
 }
 
 static inline __attribute__((always_inline))
-float sampleShadow(thread const float3& worldPos, thread const float& viewDepth, thread int& outCascade, constant UBO& _265, texture2d_array<float> shadowMap, sampler shadowMapSmplr)
+float sampleShadow(thread const float3& worldPos, thread const float& viewDepth, thread int& outCascade, constant UBO& _269, texture2d_array<float> shadowMap, sampler shadowMapSmplr)
 {
     outCascade = 0;
     for (int c = 0; c < 3; c++)
     {
-        float3 p = (_265.cascadeMVP[c] * float4(worldPos, 1.0)).xyz;
-        bool _771 = fast::max(abs(p.x), abs(p.y)) >= 0.9900000095367431640625;
-        bool _778;
-        if (!_771)
+        float3 p = (_269.cascadeMVP[c] * float4(worldPos, 1.0)).xyz;
+        bool _753 = fast::max(abs(p.x), abs(p.y)) >= 0.9900000095367431640625;
+        bool _760;
+        if (!_753)
         {
-            _778 = p.z <= 0.0;
+            _760 = p.z <= 0.0;
         }
         else
         {
-            _778 = _771;
+            _760 = _753;
         }
-        bool _785;
-        if (!_778)
+        bool _767;
+        if (!_760)
         {
-            _785 = p.z >= 1.0;
+            _767 = p.z >= 1.0;
         }
         else
         {
-            _785 = _778;
+            _767 = _760;
         }
-        if (_785)
+        if (_767)
         {
             continue;
         }
         outCascade = c;
         int edge = int3(shadowMap.get_width(), shadowMap.get_height(), shadowMap.get_array_size()).y;
         float2 texel = (p.xy + float2(1.0)) * (0.5 * float(edge));
-        int3 _812 = int3(int2(texel), c);
-        float world = shadowMap.read(uint2(_812.xy), uint(_812.z), 0).x;
+        int3 _794 = int3(int2(texel), c);
+        float world = shadowMap.read(uint2(_794.xy), uint(_794.z), 0).x;
         int3 q = int3(int2(texel - float2(0.5)), c) + int3(edge, 0, 0);
         float2 f = fract(texel - float2(0.5));
         float bias0 = (1.5 + (float(c * c) * 2.0)) / 8192.0;
@@ -415,7 +419,7 @@ float sampleShadow(thread const float3& worldPos, thread const float& viewDepth,
         float param_3 = p.z;
         float param_4 = bias0;
         float opaque = wired_csm_tile(param, param_1, param_2, param_3, param_4, shadowMap, shadowMapSmplr);
-        if (_265.cascadeSplits.w <= 0.0)
+        if (_269.cascadeSplits.w <= 0.0)
         {
             return opaque;
         }
@@ -427,79 +431,90 @@ float sampleShadow(thread const float3& worldPos, thread const float& viewDepth,
         float shell = wired_csm_tile(param_5, param_6, param_7, param_8, param_9, shadowMap, shadowMapSmplr);
         float param_10 = opaque;
         float param_11 = shell;
-        float param_12 = world;
-        float param_13 = p.z;
-        float param_14 = bias0;
-        return wired_csm_shell(param_10, param_11, param_12, param_13, param_14);
+        return wired_csm_shell(param_10, param_11);
     }
     return 1.0;
 }
 
 static inline __attribute__((always_inline))
-float3 wired_apply_sun_shadow(thread const float3& rgb, thread const float2& lm_uv, constant UBO& _265, texture2d_array<float> shadowMap, sampler shadowMapSmplr, thread float4& shadowData)
+float3 wired_apply_sun_shadow(thread const float3& rgb, thread const float2& lm_uv, constant UBO& _269, texture2d_array<float> shadowMap, sampler shadowMapSmplr, thread float4& shadowData)
 {
     float3 param = shadowData.xyz;
     float param_1 = shadowData.w;
     int param_2;
-    float _907 = sampleShadow(param, param_1, param_2, _265, shadowMap, shadowMapSmplr);
+    float _882 = sampleShadow(param, param_1, param_2, _269, shadowMap, shadowMapSmplr);
     int ignoredCascade = param_2;
-    return rgb * _907;
+    return rgb * _882;
 }
 
 static inline __attribute__((always_inline))
-float3 wired_apply_sun_shadow_operand(thread const float3& rgb, constant UBO& _265, texture2d_array<float> shadowMap, sampler shadowMapSmplr, thread float4& shadowData, thread float2& frag_tex_coord0, thread float2& frag_tex_coord1, thread float2& frag_tex_coord2)
+float3 wired_apply_sun_shadow_operand(thread const float3& rgb, constant UBO& _269, texture2d_array<float> shadowMap, sampler shadowMapSmplr, thread float4& shadowData, thread float2& frag_tex_coord0, thread float2& frag_tex_coord1, thread float2& frag_tex_coord2)
 {
     int param = lightmap_slot;
     if (!wired_csm_receiver(param))
     {
         return rgb;
     }
-    if (_919)
+    if (_894)
     {
         float3 param_1 = rgb;
         float2 param_2 = frag_tex_coord0;
-        return wired_apply_sun_shadow(param_1, param_2, _265, shadowMap, shadowMapSmplr, shadowData);
+        return wired_apply_sun_shadow(param_1, param_2, _269, shadowMap, shadowMapSmplr, shadowData);
     }
-    if (_930)
+    if (_905)
     {
         float3 param_3 = rgb;
         float2 param_4 = frag_tex_coord1;
-        return wired_apply_sun_shadow(param_3, param_4, _265, shadowMap, shadowMapSmplr, shadowData);
+        return wired_apply_sun_shadow(param_3, param_4, _269, shadowMap, shadowMapSmplr, shadowData);
     }
-    if (_940)
+    if (_915)
     {
         float3 param_5 = rgb;
         float2 param_6 = frag_tex_coord2;
-        return wired_apply_sun_shadow(param_5, param_6, _265, shadowMap, shadowMapSmplr, shadowData);
+        return wired_apply_sun_shadow(param_5, param_6, _269, shadowMap, shadowMapSmplr, shadowData);
     }
     return rgb;
 }
 
 static inline __attribute__((always_inline))
-bool wired_advanced_fog_enabled(constant UBO& _265)
+float3 wiredBounce(thread const float3& tint, thread const float3& baked, thread const float2& hist, thread const float& invZ)
 {
-    int fogType = int(_265.advancedFogTypeFarEnabled.x + 0.5);
-    return ((_265.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
+    float confidence = 1.0 - smoothstep(0.02500000037252902984619140625, 0.119999997317790985107421875, abs((hist.y * invZ) - 1.0));
+    float raw = fast::clamp(hist.x, 0.0, 1.0);
+    float v = mix(1.0, raw * (0.3499999940395355224609375 + (0.64999997615814208984375 * raw)), confidence);
+    float3 c = fast::clamp(tint, float3(0.0), float3(1.0));
+    float3 bounce = ((((((((c * 2.040400028228759765625) - float3(0.3323999941349029541015625)) * v) - (c * 4.79510021209716796875)) + float3(0.6417000293731689453125)) * v) + (c * 2.755199909210205078125)) + float3(0.69029998779296875)) * v;
+    float light = dot(baked, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
+    float weight = 0.5 * mix(0.4000000059604644775390625, 1.0, smoothstep(0.0199999995529651641845703125, 0.2199999988079071044921875, light));
+    float gain = 1.0 - (((0.7200000286102294921875 * weight) * v) * (1.0 - v));
+    return mix(float3(1.0), fast::clamp(bounce, float3(v), float3(1.0)), float3(weight)) * gain;
 }
 
 static inline __attribute__((always_inline))
-float wired_advanced_fog_amount(constant UBO& _265, thread float4& gl_FragCoord)
+bool wired_advanced_fog_enabled(constant UBO& _269)
 {
-    if (!wired_advanced_fog_enabled(_265))
+    int fogType = int(_269.advancedFogTypeFarEnabled.x + 0.5);
+    return ((_269.advancedFogTypeFarEnabled.z > 0.5) && (fogType >= 1)) && (fogType <= 3);
+}
+
+static inline __attribute__((always_inline))
+float wired_advanced_fog_amount(constant UBO& _269, thread float4& gl_FragCoord)
+{
+    if (!wired_advanced_fog_enabled(_269))
     {
         return 0.0;
     }
     float viewDepth = 1.0 / fast::max(gl_FragCoord.w, 9.9999999747524270787835121154785e-07);
-    int fogType = int(_265.advancedFogTypeFarEnabled.x + 0.5);
+    int fogType = int(_269.advancedFogTypeFarEnabled.x + 0.5);
     if (fogType == 1)
     {
-        if (_265.advancedFogTypeFarEnabled.y <= 0.0)
+        if (_269.advancedFogTypeFarEnabled.y <= 0.0)
         {
             return 0.0;
         }
-        return fast::clamp(viewDepth / _265.advancedFogTypeFarEnabled.y, 0.0, 1.0);
+        return fast::clamp(viewDepth / _269.advancedFogTypeFarEnabled.y, 0.0, 1.0);
     }
-    float opticalDepth = fast::max(_265.advancedFogColorDensity.w, 0.0) * viewDepth;
+    float opticalDepth = fast::max(_269.advancedFogColorDensity.w, 0.0) * viewDepth;
     if (fogType == 2)
     {
         return fast::clamp(1.0 - exp(-opticalDepth), 0.0, 1.0);
@@ -510,33 +525,33 @@ float wired_advanced_fog_amount(constant UBO& _265, thread float4& gl_FragCoord)
 static inline __attribute__((always_inline))
 bool wiredTemporalFinite4(thread const float4& value)
 {
-    bool _121 = all(value == value);
-    bool _130;
-    if (_121)
+    bool _125 = all(value == value);
+    bool _134;
+    if (_125)
     {
-        _130 = all(abs(value) <= float4(3.4028234663852885981170418348452e+38));
+        _134 = all(abs(value) <= float4(3.4028234663852885981170418348452e+38));
     }
     else
     {
-        _130 = _121;
+        _134 = _125;
     }
-    return _130;
+    return _134;
 }
 
 static inline __attribute__((always_inline))
 bool wiredTemporalFinite2(thread const float2& value)
 {
-    bool _137 = all(value == value);
-    bool _145;
-    if (_137)
+    bool _141 = all(value == value);
+    bool _149;
+    if (_141)
     {
-        _145 = all(abs(value) <= float2(3.4028234663852885981170418348452e+38));
+        _149 = all(abs(value) <= float2(3.4028234663852885981170418348452e+38));
     }
     else
     {
-        _145 = _137;
+        _149 = _141;
     }
-    return _145;
+    return _149;
 }
 
 static inline __attribute__((always_inline))
@@ -544,64 +559,64 @@ void wiredTemporalWriteAux(thread const float& coverageConfidence, thread const 
 {
     out_temporal_velocity = float2(0.0);
     out_temporal_validity = float4(0.0);
-    bool _159 = temporalOutcome != 1u;
-    bool _169;
-    if (!_159)
+    bool _163 = temporalOutcome != 1u;
+    bool _173;
+    if (!_163)
     {
         float4 param = temporalCurrentClip;
-        _169 = !wiredTemporalFinite4(param);
+        _173 = !wiredTemporalFinite4(param);
     }
     else
     {
-        _169 = _159;
+        _173 = _163;
     }
-    bool _178;
-    if (!_169)
+    bool _182;
+    if (!_173)
     {
         float4 param_1 = temporalPreviousClip;
-        _178 = !wiredTemporalFinite4(param_1);
+        _182 = !wiredTemporalFinite4(param_1);
     }
     else
     {
-        _178 = _169;
+        _182 = _173;
     }
-    bool _188;
-    if (!_178)
+    bool _192;
+    if (!_182)
     {
-        _188 = temporalCurrentClip.w <= 9.9999999747524270787835121154785e-07;
+        _192 = temporalCurrentClip.w <= 9.9999999747524270787835121154785e-07;
     }
     else
     {
-        _188 = _178;
+        _192 = _182;
     }
-    bool _195;
-    if (!_188)
+    bool _199;
+    if (!_192)
     {
-        _195 = temporalPreviousClip.w <= 9.9999999747524270787835121154785e-07;
+        _199 = temporalPreviousClip.w <= 9.9999999747524270787835121154785e-07;
     }
     else
     {
-        _195 = _188;
+        _199 = _192;
     }
-    if (_195)
+    if (_199)
     {
         return;
     }
     float2 currentNdc = temporalCurrentClip.xy / float2(temporalCurrentClip.w);
     float2 previousNdc = temporalPreviousClip.xy / float2(temporalPreviousClip.w);
     float2 param_2 = currentNdc;
-    bool _216 = !wiredTemporalFinite2(param_2);
-    bool _224;
-    if (!_216)
+    bool _220 = !wiredTemporalFinite2(param_2);
+    bool _228;
+    if (!_220)
     {
         float2 param_3 = previousNdc;
-        _224 = !wiredTemporalFinite2(param_3);
+        _228 = !wiredTemporalFinite2(param_3);
     }
     else
     {
-        _224 = _216;
+        _228 = _220;
     }
-    if (_224)
+    if (_228)
     {
         return;
     }
@@ -624,50 +639,50 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
 
     main0_out out = {};
     float4 fog;
-    if ((*spvDescriptorSet0.m_265).fogEyeT.w > 0.0)
+    if ((*spvDescriptorSet0.m_269).fogEyeT.w > 0.0)
     {
-        float3 param = (*spvDescriptorSet0.m_265).fogEyeT.xyz;
-        float3 param_1 = in.fog_tex_coord - (*spvDescriptorSet0.m_265).fogEyeT.xyz;
-        float4 param_2 = (*spvDescriptorSet0.m_265).fogDistanceVector;
-        float4 param_3 = (*spvDescriptorSet0.m_265).fogDepthVector;
-        float param_4 = (*spvDescriptorSet0.m_265).fogEyeT.w;
-        float4 param_5 = (*spvDescriptorSet0.m_265).fogLamp;
-        float4 param_6 = (*spvDescriptorSet0.m_265).fogMaskA;
-        float4 param_7 = (*spvDescriptorSet0.m_265).fogMaskB;
+        float3 param = (*spvDescriptorSet0.m_269).fogEyeT.xyz;
+        float3 param_1 = in.fog_tex_coord - (*spvDescriptorSet0.m_269).fogEyeT.xyz;
+        float4 param_2 = (*spvDescriptorSet0.m_269).fogDistanceVector;
+        float4 param_3 = (*spvDescriptorSet0.m_269).fogDepthVector;
+        float param_4 = (*spvDescriptorSet0.m_269).fogEyeT.w;
+        float4 param_5 = (*spvDescriptorSet0.m_269).fogLamp;
+        float4 param_6 = (*spvDescriptorSet0.m_269).fogMaskA;
+        float4 param_7 = (*spvDescriptorSet0.m_269).fogMaskB;
         float3 transfer = wired_fog_stops(param, param_1, param_2, param_3, param_4, param_5, param_6, param_7);
         float opacity = 1.0 - transfer.x;
-        fog = float4((((*spvDescriptorSet0.m_265).fogColor.xyz * transfer.y) + ((*spvDescriptorSet0.m_265).fogRgb.xyz * transfer.z)) / float3(fast::max(opacity, 9.9999999747524270787835121154785e-07)), opacity * (*spvDescriptorSet0.m_265).fogColor.w);
+        fog = float4((((*spvDescriptorSet0.m_269).fogColor.xyz * transfer.y) + ((*spvDescriptorSet0.m_269).fogRgb.xyz * transfer.z)) / float3(fast::max(opacity, 9.9999999747524270787835121154785e-07)), opacity * (*spvDescriptorSet0.m_269).fogColor.w);
     }
     else
     {
-        uint _1564 = (*spvDescriptorSet0.m_265).packed_indices[0].w & 4095u;
-        uint _1571 = ((*spvDescriptorSet0.m_265).packed_indices[0].w >> uint(12)) & 255u;
-        fog = wired_bindless_images[_1564].sample(wired_bindless_samplers[_1571], in.fog_tex_coord.xy) * (*spvDescriptorSet0.m_265).fogColor;
+        uint _1625 = (*spvDescriptorSet0.m_269).packed_indices[0].w & 4095u;
+        uint _1632 = ((*spvDescriptorSet0.m_269).packed_indices[0].w >> uint(12)) & 255u;
+        fog = wired_bindless_images[_1625].sample(wired_bindless_samplers[_1632], in.fog_tex_coord.xy) * (*spvDescriptorSet0.m_269).fogColor;
     }
     float3 param_8 = in.frag_color0In.xyz;
-    float3 _1586 = sRGBToLinear(param_8);
-    float4 frag_color0 = float4(_1586, in.frag_color0In.w);
+    float3 _1647 = sRGBToLinear(param_8);
+    float4 frag_color0 = float4(_1647, in.frag_color0In.w);
     float3 param_9 = in.frag_color1In.xyz;
-    float3 _1598 = sRGBToLinear(param_9);
-    float4 frag_color1 = float4(_1598, in.frag_color1In.w);
+    float3 _1659 = sRGBToLinear(param_9);
+    float4 frag_color1 = float4(_1659, in.frag_color1In.w);
     float3 param_10 = in.frag_color2In.xyz;
-    float3 _1610 = sRGBToLinear(param_10);
-    float4 frag_color2 = float4(_1610, in.frag_color2In.w);
+    float3 _1671 = sRGBToLinear(param_10);
+    float4 frag_color2 = float4(_1671, in.frag_color2In.w);
     uint param_11 = 0u;
     float2 param_12 = in.frag_tex_coord0;
     int param_13 = 0;
-    float4 sampledColor0 = wired_bl_sample_domain(param_11, param_12, param_13, (*spvDescriptorSet0.m_265), wired_bindless_images, wired_bindless_samplers);
+    float4 sampledColor0 = wired_bl_sample_domain(param_11, param_12, param_13, (*spvDescriptorSet0.m_269), wired_bindless_images, wired_bindless_samplers);
     uint param_14 = 1u;
     float2 param_15 = in.frag_tex_coord1;
     int param_16 = 1;
-    float4 sampledColor1 = wired_bl_sample_domain(param_14, param_15, param_16, (*spvDescriptorSet0.m_265), wired_bindless_images, wired_bindless_samplers);
+    float4 sampledColor1 = wired_bl_sample_domain(param_14, param_15, param_16, (*spvDescriptorSet0.m_269), wired_bindless_images, wired_bindless_samplers);
     uint param_17 = 2u;
     float2 param_18 = in.frag_tex_coord2;
     int param_19 = 2;
-    float4 sampledColor2 = wired_bl_sample_domain(param_17, param_18, param_19, (*spvDescriptorSet0.m_265), wired_bindless_images, wired_bindless_samplers);
+    float4 sampledColor2 = wired_bl_sample_domain(param_17, param_18, param_19, (*spvDescriptorSet0.m_269), wired_bindless_images, wired_bindless_samplers);
     float4 color0 = sampledColor0 * frag_color0;
     float4 base;
-    if (_1642)
+    if (_1703)
     {
         float4 color1 = sampledColor1 * frag_color1;
         float4 color2 = sampledColor2 * frag_color2;
@@ -675,7 +690,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     }
     else
     {
-        if (_1675)
+        if (_1736)
         {
             float4 color1_1 = sampledColor1 * frag_color1;
             float4 color2_1 = sampledColor2 * frag_color2;
@@ -686,7 +701,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         }
         else
         {
-            if (_1719)
+            if (_1780)
             {
                 float4 color1_2 = sampledColor1 * frag_color1;
                 float4 color2_2 = sampledColor2 * frag_color2;
@@ -697,7 +712,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
             }
             else
             {
-                if (_1766)
+                if (_1827)
                 {
                     float4 color1_3 = sampledColor1 * frag_color1;
                     float4 color2_3 = sampledColor2 * frag_color2;
@@ -705,7 +720,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
                 }
                 else
                 {
-                    if (_1789)
+                    if (_1850)
                     {
                         float4 color1_4 = sampledColor1 * frag_color1;
                         float4 color2_4 = sampledColor2 * frag_color2;
@@ -713,7 +728,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
                     }
                     else
                     {
-                        if (_1812)
+                        if (_1873)
                         {
                             float4 color1_5 = sampledColor1 * frag_color1;
                             float4 color2_5 = sampledColor2 * frag_color2;
@@ -723,10 +738,10 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
                         {
                             float4 color1_6 = sampledColor1 * frag_color1;
                             float4 color2_6 = sampledColor2 * frag_color2;
-                            float3 _1852 = (color0.xyz * color1_6.xyz) * color2_6.xyz;
-                            base.x = _1852.x;
-                            base.y = _1852.y;
-                            base.z = _1852.z;
+                            float3 _1913 = (color0.xyz * color1_6.xyz) * color2_6.xyz;
+                            base.x = _1913.x;
+                            base.y = _1913.y;
+                            base.z = _1913.z;
                             base.w = (color0.w * color1_6.w) * color2_6.w;
                         }
                     }
@@ -735,97 +750,133 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         }
     }
     float3 param_20 = base.xyz;
-    float3 _1871 = wired_apply_sun_shadow_operand(param_20, (*spvDescriptorSet0.m_265), spvDescriptorSet2.shadowMap, spvDescriptorSet2.shadowMapSmplr, in.shadowData, in.frag_tex_coord0, in.frag_tex_coord1, in.frag_tex_coord2);
-    base.x = _1871.x;
-    base.y = _1871.y;
-    base.z = _1871.z;
-    bool _1886;
-    if (_1878)
+    float3 _1932 = wired_apply_sun_shadow_operand(param_20, (*spvDescriptorSet0.m_269), spvDescriptorSet2.shadowMap, spvDescriptorSet2.shadowMapSmplr, in.shadowData, in.frag_tex_coord0, in.frag_tex_coord1, in.frag_tex_coord2);
+    base.x = _1932.x;
+    base.y = _1932.y;
+    base.z = _1932.z;
+    bool _1947;
+    if (_1939)
     {
-        _1886 = any((*spvDescriptorSet0.m_265).worldLightParams.yzw > float3(0.0));
+        _1947 = any((*spvDescriptorSet0.m_269).worldLightParams.yzw > float3(0.0));
     }
     else
     {
-        _1886 = _1878;
+        _1947 = _1939;
     }
-    if (_1886)
+    if (_1947)
     {
-        float wetness = fast::clamp((*spvDescriptorSet0.m_265).worldLightParams.y, 0.0, 1.0);
-        float frost = fast::clamp((*spvDescriptorSet0.m_265).worldLightParams.z, 0.0, 1.0);
+        float wetness = fast::clamp((*spvDescriptorSet0.m_269).worldLightParams.y, 0.0, 1.0);
+        float frost = fast::clamp((*spvDescriptorSet0.m_269).worldLightParams.z, 0.0, 1.0);
         float luminance = dot(base.xyz, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
-        float4 _1908 = base;
-        float3 _1910 = _1908.xyz * mix(1.0, 0.819999992847442626953125, wetness);
-        base.x = _1910.x;
-        base.y = _1910.y;
-        base.z = _1910.z;
-        float4 _1917 = base;
-        float3 _1930 = mix(_1917.xyz, float3(luminance * 0.87999999523162841796875, luminance * 0.939999997615814208984375, luminance), float3(frost * 0.550000011920928955078125));
-        base.x = _1930.x;
-        base.y = _1930.y;
-        base.z = _1930.z;
+        float4 _1965 = base;
+        float3 _1967 = _1965.xyz * mix(1.0, 0.819999992847442626953125, wetness);
+        base.x = _1967.x;
+        base.y = _1967.y;
+        base.z = _1967.z;
+        float4 _1974 = base;
+        float3 _1988 = mix(_1974.xyz, float3(luminance * 0.87999999523162841796875, luminance * 0.939999997615814208984375, luminance), float3(frost * 0.550000011920928955078125));
+        base.x = _1988.x;
+        base.y = _1988.y;
+        base.z = _1988.z;
     }
-    if ((*spvDescriptorSet0.m_265).materialFactors.x >= 0.0)
+    if ((*spvDescriptorSet0.m_269).materialFactors.x >= 0.0)
     {
-        base *= (*spvDescriptorSet0.m_265).materialBaseColor;
+        base *= (*spvDescriptorSet0.m_269).materialBaseColor;
     }
-    float4 _1955 = base;
-    float3 _1957 = _1955.xyz + (color0.xyz * (*spvDescriptorSet0.m_265).emissionRadiance.xyz);
-    base.x = _1957.x;
-    base.y = _1957.y;
-    base.z = _1957.z;
-    if (wired_advanced_fog_enabled((*spvDescriptorSet0.m_265)))
+    bool _2010 = ((*spvDescriptorSet0.m_269).packed_indices[2].w != 0u) && _2009;
+    bool _2021;
+    if (_2010)
     {
-        float fogAmount = wired_advanced_fog_amount((*spvDescriptorSet0.m_265), gl_FragCoord);
-        if (_1970)
+        _2021 = int2(spvDescriptorSet2.gtaoMap.get_width(), spvDescriptorSet2.gtaoMap.get_height()).x > 8;
+    }
+    else
+    {
+        _2021 = _2010;
+    }
+    if (_2021)
+    {
+        float3 tint = sampledColor0.xyz;
+        if (_2027)
         {
-            float4 _1975 = base;
-            float3 _1977 = _1975.xyz * (1.0 - fogAmount);
-            base.x = _1977.x;
-            base.y = _1977.y;
-            base.z = _1977.z;
+            tint = sampledColor1.xyz;
+        }
+        float3 baked = sampledColor0.xyz;
+        if (_2035)
+        {
+            baked = sampledColor1.xyz;
+        }
+        if (_2040)
+        {
+            baked = sampledColor2.xyz;
+        }
+        float3 param_21 = tint;
+        float3 param_22 = baked;
+        float2 param_23 = spvDescriptorSet2.gtaoMap.read(uint2(int2(gl_FragCoord.xy)), 0).xy;
+        float param_24 = gl_FragCoord.w;
+        float4 _2061 = base;
+        float3 _2063 = _2061.xyz * wiredBounce(param_21, param_22, param_23, param_24);
+        base.x = _2063.x;
+        base.y = _2063.y;
+        base.z = _2063.z;
+    }
+    float4 _2077 = base;
+    float3 _2079 = _2077.xyz + (color0.xyz * (*spvDescriptorSet0.m_269).emissionRadiance.xyz);
+    base.x = _2079.x;
+    base.y = _2079.y;
+    base.z = _2079.z;
+    if (wired_advanced_fog_enabled((*spvDescriptorSet0.m_269)))
+    {
+        float fogAmount = wired_advanced_fog_amount((*spvDescriptorSet0.m_269), gl_FragCoord);
+        if (_2092)
+        {
+            float4 _2097 = base;
+            float3 _2099 = _2097.xyz * (1.0 - fogAmount);
+            base.x = _2099.x;
+            base.y = _2099.y;
+            base.z = _2099.z;
         }
         else
         {
-            if (_1985)
+            if (_2107)
             {
                 base *= (1.0 - fogAmount);
             }
             else
             {
-                if (_1993)
+                if (_2115)
                 {
                     base.w *= (1.0 - fogAmount);
                 }
                 else
                 {
-                    float4 _2003 = base;
-                    float3 _2010 = mix(_2003.xyz, (*spvDescriptorSet0.m_265).advancedFogColorDensity.xyz, float3(fogAmount));
-                    base.x = _2010.x;
-                    base.y = _2010.y;
-                    base.z = _2010.z;
+                    float4 _2125 = base;
+                    float3 _2132 = mix(_2125.xyz, (*spvDescriptorSet0.m_269).advancedFogColorDensity.xyz, float3(fogAmount));
+                    base.x = _2132.x;
+                    base.y = _2132.y;
+                    base.z = _2132.z;
                 }
             }
         }
     }
     else
     {
-        if (_2018)
+        if (_2140)
         {
-            float4 _2021 = base;
-            float3 _2026 = _2021.xyz * (1.0 - fog.w);
-            base.x = _2026.x;
-            base.y = _2026.y;
-            base.z = _2026.z;
+            float4 _2143 = base;
+            float3 _2148 = _2143.xyz * (1.0 - fog.w);
+            base.x = _2148.x;
+            base.y = _2148.y;
+            base.z = _2148.z;
         }
         else
         {
-            if (_2034)
+            if (_2156)
             {
                 base *= (1.0 - fog.w);
             }
             else
             {
-                if (_2043)
+                if (_2165)
                 {
                     base.w *= (1.0 - fog.w);
                 }
@@ -836,7 +887,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
             }
         }
     }
-    if (_2061)
+    if (_2183)
     {
         if (base.w == 0.0)
         {
@@ -845,7 +896,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     }
     else
     {
-        if (_2071)
+        if (_2193)
         {
             if (dot(base.xyz, base.xyz) == 0.0)
             {
@@ -854,9 +905,9 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         }
     }
     out.out_color = base;
-    float param_21 = 1.0;
-    float4 param_22 = base;
-    wiredTemporalWriteAux(param_21, param_22, out.out_temporal_velocity, out.out_temporal_validity, in.temporalOutcome, in.temporalCurrentClip, in.temporalPreviousClip);
+    float param_25 = 1.0;
+    float4 param_26 = base;
+    wiredTemporalWriteAux(param_25, param_26, out.out_temporal_velocity, out.out_temporal_validity, in.temporalOutcome, in.temporalCurrentClip, in.temporalPreviousClip);
     return out;
 }
 

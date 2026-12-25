@@ -5,6 +5,7 @@
 #include "../../core/ral_ui_policy.h"
 #include "ral_webgpu_renderer_module.h"
 #include "render_pbr_control.h"
+#include "render_gtao_control.h"
 #include "render_dynamic_light_control.h"
 #include "ral_webgpu_browser_emscripten.h"
 #include "ral_webgpu_lighting.h"
@@ -149,6 +150,7 @@ typedef struct {
 	cvar_t *textureMode, *anisotropic, *maxAnisotropy;
 	cvar_t *pbr;
 	cvar_t pbrDefault;
+	wired_gtao_controls_t gtao;
 	cvar_t *dynamicLight;
 	cvar_t dynamicLightDefault;
 	cvar_t								  brightnessFallback;
@@ -598,6 +600,8 @@ static const char s_worldFragmentWgsl[] =
 	"@group(0) @binding(5) var previousSkyRadiance: texture_2d_array<f32>;"
 	"@group(0) @binding(6) var skyRadianceSampler: sampler;"
 	"@group(0) @binding(7) var currentSkyIrradiance: texture_2d_array<f32>;"
+	"@group(0) @binding(9) var gtao: texture_2d<f32>;"
+#include "gtao_bounce.inc"
 	"@group(0) @binding(8) var previousSkyIrradiance: texture_2d_array<f32>;"
 	/* Per-batch material textures (implicit bind group from the draw record). */
 	"@group(2) @binding(0) var baseTexture: texture_2d<f32>;"
@@ -685,7 +689,9 @@ static const char s_worldFragmentWgsl[] =
 	" let coat=textureSampleGrad(layerTexture,baseSampler,uv,layerDx,layerDy);"
 	" let dst=mix(env,coat,coat.a);"
 	" authored=dst.rgb*(lm+vec3<f32>(select(0.0,1.0-dst.a,materialExtra.x>2.5))); }"
-	" var surface=vec4<f32>(authored+authored*emission,color.a*baseColor.a*tex.a);"
+	" var ambient=authored;"
+    " if(lightmapped && textureDimensions(gtao).x>1u){ambient*=wiredBounce(tex.rgb,lm,textureLoad(gtao,vec2<i32>(pixel.xy),0).ra,pixel.w);}"
+    " var surface=vec4<f32>(ambient+authored*emission,color.a*baseColor.a*tex.a);"
 	/* Visible sky preserves the authored stage result.  The radiance cohort is
 	 * sampled by the IBL branch below, where it is complete and exact. */
 	" let coverage=materialFactors.w; let additive=coverage==5.0;"
@@ -728,7 +734,7 @@ static const char s_worldFragmentWgsl[] =
 	" let fresnel=f0+(vec3<f32>(1.0)-f0)*pow(1.0-ndv,5.0);"
 	" let diffuse=mix(previousDiffuse,currentDiffuse,blend)*surface.rgb*(1.0-metallic);"
 	" let specular=mix(previousSpecular,currentSpecular,blend)*fresnel;"
-	" surface=vec4<f32>(surface.rgb+(diffuse+specular)*clamp(materialFactors.z,0.0,1.0),surface.a); }"
+	" surface=vec4<f32>(surface.rgb+(diffuse+specular*select(1.0,textureLoad(gtao,vec2<i32>(pixel.xy),0).r,textureDimensions(gtao).x>1u))*clamp(materialFactors.z,0.0,1.0),surface.a); }"
 	" if (materialExtra.w > 0.0 && skySurface < 0.5) {"
 	" let start=u32(materialExtra.z);" \
 	" let cfg=surfaceData.values[start+1u];" \
@@ -753,7 +759,7 @@ static const char s_worldFragmentWgsl[] =
 	"    if(cfg.w>0.0){" \
 	"     let st=wired_point_taps(first+csmPlane,csmEdge);d00=st.x;d10=st.y;d01=st.z;d11=st.w;fx=f.x;fy=f.y;" \
 	"     var shell=wired_csm_pcf(&worldDepth,&d00,&d10,&d01,&d11,&fx,&fy,&receiver,&bias);" \
-	"     factor=wired_csm_shell(&factor,&shell,&worldDepth,&receiver,&bias);" \
+	"     factor=wired_csm_shell(&factor,&shell);" \
 	"    }" \
 	"   }else{var empty=1.0;factor=wired_csm_factor(&worldDepth,&empty,&receiver,&bias);}" \
 	"   surface=vec4f(surface.rgb*factor,surface.a);" \
@@ -1061,7 +1067,7 @@ static qboolean CreatePipeline( uint32_t index )
 	uint32_t						spirv[2][4] = { { 0x07230203u }, { 0x07230203u } };
 	ralShaderModuleAbi_t			modules[2];
 	ralShaderVertexInputAbi_t		shaderInputs[7];
-	ralShaderBindingAbi_t			atmosphereBindings[14];
+	ralShaderBindingAbi_t			atmosphereBindings[15];
 	ralShaderAbiManifest_t			manifest;
 	ralShaderVariantAbi_t			variant;
 	ralWebGpuWgslModule_t			wgsl[2];
@@ -1184,35 +1190,37 @@ static qboolean CreatePipeline( uint32_t index )
 			atmosphereBindings[bindingIndex].sampleType =
 				RAL_SHADER_SAMPLE_FLOAT;
 		}
-		atmosphereBindings[9].set = 1u;
-		atmosphereBindings[9].binding = 0u;
-		atmosphereBindings[9].bindingClass = RAL_SHADER_BIND_STORAGE_BUFFER_READ;
-		atmosphereBindings[9].arrayCount = 1u;
-		atmosphereBindings[9].stageFlags = RAL_STAGE_VERTEX | RAL_STAGE_FRAGMENT;
-		atmosphereBindings[9].minBufferBindingSize =
+		atmosphereBindings[9] = atmosphereBindings[2];
+		atmosphereBindings[9].binding = 9u;
+		atmosphereBindings[10].set = 1u;
+		atmosphereBindings[10].binding = 0u;
+		atmosphereBindings[10].bindingClass = RAL_SHADER_BIND_STORAGE_BUFFER_READ;
+		atmosphereBindings[10].arrayCount = 1u;
+		atmosphereBindings[10].stageFlags = RAL_STAGE_VERTEX | RAL_STAGE_FRAGMENT;
+		atmosphereBindings[10].minBufferBindingSize =
 			(uint64_t)RENDER_SUBMISSION_MAX_WORLD_BATCHES * 16u * sizeof( float );
 		/* Group 2: per-batch material textures (base, sampler, lightmap). */
-		atmosphereBindings[10].set = 2u;
-		atmosphereBindings[10].binding = 0u;
-		atmosphereBindings[10].bindingClass = RAL_SHADER_BIND_SAMPLED_TEXTURE;
-		atmosphereBindings[10].arrayCount = 1u;
-		atmosphereBindings[10].stageFlags = RAL_STAGE_FRAGMENT;
-		atmosphereBindings[10].viewDimension = RAL_SHADER_VIEW_2D;
-		atmosphereBindings[10].sampleType = RAL_SHADER_SAMPLE_FLOAT;
 		atmosphereBindings[11].set = 2u;
-		atmosphereBindings[11].binding = 1u;
-		atmosphereBindings[11].bindingClass = RAL_SHADER_BIND_FILTERING_SAMPLER;
+		atmosphereBindings[11].binding = 0u;
+		atmosphereBindings[11].bindingClass = RAL_SHADER_BIND_SAMPLED_TEXTURE;
 		atmosphereBindings[11].arrayCount = 1u;
 		atmosphereBindings[11].stageFlags = RAL_STAGE_FRAGMENT;
+		atmosphereBindings[11].viewDimension = RAL_SHADER_VIEW_2D;
+		atmosphereBindings[11].sampleType = RAL_SHADER_SAMPLE_FLOAT;
 		atmosphereBindings[12].set = 2u;
-		atmosphereBindings[12].binding = 2u;
-		atmosphereBindings[12].bindingClass = RAL_SHADER_BIND_SAMPLED_TEXTURE;
+		atmosphereBindings[12].binding = 1u;
+		atmosphereBindings[12].bindingClass = RAL_SHADER_BIND_FILTERING_SAMPLER;
 		atmosphereBindings[12].arrayCount = 1u;
 		atmosphereBindings[12].stageFlags = RAL_STAGE_FRAGMENT;
-		atmosphereBindings[12].viewDimension = RAL_SHADER_VIEW_2D;
-		atmosphereBindings[12].sampleType = RAL_SHADER_SAMPLE_FLOAT;
-		atmosphereBindings[13] = atmosphereBindings[12];
-		atmosphereBindings[13].binding = 3u;
+		atmosphereBindings[13].set = 2u;
+		atmosphereBindings[13].binding = 2u;
+		atmosphereBindings[13].bindingClass = RAL_SHADER_BIND_SAMPLED_TEXTURE;
+		atmosphereBindings[13].arrayCount = 1u;
+		atmosphereBindings[13].stageFlags = RAL_STAGE_FRAGMENT;
+		atmosphereBindings[13].viewDimension = RAL_SHADER_VIEW_2D;
+		atmosphereBindings[13].sampleType = RAL_SHADER_SAMPLE_FLOAT;
+		atmosphereBindings[14] = atmosphereBindings[13];
+		atmosphereBindings[14].binding = 3u;
 	} else if ( entityLike ) {
 		atmosphereBindings[2].set = 1u;
 		atmosphereBindings[2].binding = 0u;
@@ -1288,7 +1296,7 @@ static qboolean CreatePipeline( uint32_t index )
 		manifest.bindingCount = 2u;
 	} else {
 		manifest.bindings	  = atmosphereBindings;
-		manifest.bindingCount = isWorld ? 14u
+		manifest.bindingCount = isWorld ? 15u
 			: ( entityLike ? ( opaqueEntity ? 6u : 5u )
 				: ( isEffectPrimitive ? 5u : 2u ) );
 	}
@@ -1429,7 +1437,7 @@ static qboolean CreateAtmosphereOwners( void )
 {
 	ralWebGpuResourceLayer_t	  *resources;
 	ralWebGpuBufferDesc_t		   desc;
-	ralWebGpuBrowserBindResource_t entries[9];
+	ralWebGpuBrowserBindResource_t entries[10];
 	uintptr_t skyTexture, skySampler, radianceFallback;
 	uint64_t skyGeneration;
 	resources = RalWebGpu_RuntimeResources( s_module.borrow.runtime, &s_module.borrow.runtimeReceipt );
@@ -1475,6 +1483,8 @@ static qboolean CreateAtmosphereOwners( void )
 		entries[binding].kind = RAL_WEBGPU_BROWSER_BIND_RESOURCE_TEXTURE;
 		entries[binding].resourceIdentity = radianceFallback;
 	}
+	entries[9] = entries[2];
+	entries[9].binding = 9u;
 	for ( uint32_t i = 0u; i < 2u + RAL_WEBGPU_EFFECT_PIPELINE_COUNT; ++i ) {
 		if (IsEffectPrimitivePipeline(i)) {
 			memset(&entries[2], 0, sizeof(entries[2]));
@@ -1489,7 +1499,7 @@ static qboolean CreateAtmosphereOwners( void )
 		if ( s_module.pipelineReceipts[i].bindGroupLayoutCount != expectedLayouts ||
 			 !RalWebGpu_BrowserBridgeCreateBindGroup( s_module.borrow.bridge,
 													  s_module.pipelineReceipts[i].bindGroupLayoutIdentities[0],
-											  entries, i == WEBGPU_PIPELINE_WORLD ? 9u : IsEffectPrimitivePipeline(i) ? 3u : 2u,
+											  entries, i == WEBGPU_PIPELINE_WORLD ? 10u : IsEffectPrimitivePipeline(i) ? 3u : 2u,
 											  &s_module.atmosphereBindGroups[i] ) )
 			return qfalse;
 	}
@@ -1499,7 +1509,7 @@ static qboolean CreateAtmosphereOwners( void )
 
 static qboolean RefreshWorldAtmosphereOwner( qboolean forceFallback )
 {
-	ralWebGpuBrowserBindResource_t entries[9];
+	ralWebGpuBrowserBindResource_t entries[10];
 	ralWebGpuSkyRadianceResources_t radiance;
 	uintptr_t candidate = 0u, skyTexture, skySampler, radianceFallback;
 	uint64_t skyGeneration;
@@ -1511,6 +1521,8 @@ static qboolean RefreshWorldAtmosphereOwner( qboolean forceFallback )
 				: !RalWebGpu_SkySampleResources( s_module.sky, &skyTexture,
 					&skySampler, &skyGeneration ) ) ) return qfalse;
 	if ( forceFallback ) skyGeneration = 0u;
+	const uintptr_t ao = (forceFallback || !s_module.frontend.gtao.radius) ? 0 : wired_webgpu_product_ao(s_module.product);
+	skyGeneration ^= ao * UINT64_C(0x517cc1b727220a95);
 	skyGeneration ^= s_module.skyRadianceConsumer.currentProductRevision
 		+ UINT64_C( 0x9e3779b97f4a7c15 );
 	if ( s_module.atmosphereBindGroups[0]
@@ -1559,9 +1571,13 @@ static qboolean RefreshWorldAtmosphereOwner( qboolean forceFallback )
 	entries[8].resourceIdentity = s_module.skyRadianceConsumer.usePreviousProduct
 		&& radiance.targetIrradianceIdentity
 		? radiance.targetIrradianceIdentity : entries[7].resourceIdentity;
+	entries[9] = entries[2];
+	entries[9].binding = 9u;
+	if ( ao ) entries[9].resourceIdentity = ao;
+	else if ( !RalWebGpu_SkyFallbackResources(s_module.sky,&entries[9].resourceIdentity,&skySampler) ) return qfalse;
 	if ( !RalWebGpu_BrowserBridgeCreateBindGroup( s_module.borrow.bridge,
 			s_module.pipelineReceipts[WEBGPU_PIPELINE_WORLD]
-				.bindGroupLayoutIdentities[0], entries, 9u, &candidate ) )
+				.bindGroupLayoutIdentities[0], entries, 10u, &candidate ) )
 		return qfalse;
 	if ( !RalWebGpu_ProductSetAtmosphereBindGroups( s_module.product,
 			&s_module.borrow.runtimeReceipt, candidate,
@@ -2087,13 +2103,7 @@ static qboolean ApplyScriptedMaterial( renderAssetKind_t kind,
 	qhandle_t skyOuterTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	qhandle_t skyInnerTextures[RAL_MATERIAL_SKY_FACE_COUNT] = { 0 };
 	if ( !scripted || !scripted->name[0] ) return handle > 0;
-	renderAlphaMode_t alpha;
-	float cutoff;
-	qboolean writeDepth;
-	wired_script_raster_policy( scripted, &alpha, &cutoff, &writeDepth );
-	if ( !handle
-			|| !RenderSubmission_SetMaterialRasterPolicy( &s_module.frontend,
-				handle, alpha, cutoff, writeDepth )
+	if ( !wired_apply_script_raster_policy( &s_module.frontend, handle, scripted )
 			|| !RenderSubmission_SetMaterialSort( &s_module.frontend, handle,
 				scripted->sort )
 			|| !RenderSubmission_SetMaterialCullMode( &s_module.frontend, handle,
@@ -2622,8 +2632,10 @@ static void BeginRegistration( glconfig_t *config )
 		s_module.anisotropic = ri.Cvar_Get( "r_ext_texture_filter_anisotropic", "1", CVAR_ARCHIVE );
 		s_module.maxAnisotropy = ri.Cvar_Get( "r_ext_max_anisotropy", WIRED_TEXTURE_ANISOTROPY_DEFAULT, CVAR_ARCHIVE );
 	}
-	if ( !s_module.pbr )
+	if ( !s_module.pbr ) {
+		wired_gtao_register( &s_module.gtao, &ri );
 		s_module.pbr = wired_render_pbr_register( &ri, &s_module.pbrDefault );
+	}
 	if ( !s_module.pbr ) { MarkFailed( "pbr-cvar" ); return; }
 	if ( !s_module.dynamicLight )
 		s_module.dynamicLight = wired_render_dynamic_light_register( &ri, &s_module.dynamicLightDefault );
@@ -2792,6 +2804,7 @@ static void BeginFrame( stereoFrame_t stereo )
 	s_module.currentFrameGeneration = generation;
 	s_module.timelineId = ri.FrameStage ? ri.FrameStage( 0, WIRED_FRAME_CURRENT ) : 0;
 	s_module.frameOpen				= qtrue;
+	s_module.frontend.gtao = wired_gtao_read( &s_module.gtao );
 	s_module.frontend.pbrEnabled = s_module.pbr && s_module.pbr->integer != 0 ? qtrue : qfalse;
 	{
 		/* r_aa follows live; one line per 1000 TAA frames is the gameplay evidence (resolved vs bootstrap). */

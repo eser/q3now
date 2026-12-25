@@ -7,6 +7,12 @@ ENDIF()
 FILE(READ "${SOURCE_ROOT}/CMakeLists.txt" _cmake)
 FILE(READ "${SOURCE_ROOT}/src/engine/qcommon/q_feats.h" _features)
 
+FILE(READ "${SOURCE_ROOT}/src/engine/render/frontend/render_gtao_control.h" _controls)
+STRING(FIND "${_controls}" [=[Cvar_Get("r_ao", "1", CVAR_ARCHIVE | CVAR_NODEFAULT)]=] _default)
+IF(_default EQUAL -1 OR _controls MATCHES "CVAR_LATCH")
+    MESSAGE(FATAL_ERROR "Shared GTAO must default to on and retain the archived opt-out")
+ENDIF()
+
 SET(_required_cmake
 	"OPTION(USE_AO \"Compile the XeAO renderer path (current product default ON; OFF is an explicit compiled-out permutation)\" ON)"
 	"IF(USE_AO)"

@@ -3348,6 +3348,7 @@ IF(APPLE)
 			-DOUTPUT=${RAL_METAL_UI_SHADER_HEADER} -DSYMBOL=ral_metal_ui_metallib
 			-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_binary.cmake
 		DEPENDS ${RAL_METAL_UI_SHADER_SOURCE}
+            src/engine/render/ral/backends/metal/shaders/gtao.msl
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/backends/metal/shaders/bloom_output.msl
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core/ral_hybrid_light.glsl
 			${CMAKE_CURRENT_SOURCE_DIR}/src/engine/render/ral/core/ral_lightmap.glsl

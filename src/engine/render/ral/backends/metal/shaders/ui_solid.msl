@@ -5,6 +5,7 @@
 #include "../../../../frontend/render_material_noise.h"
 
 using namespace metal;
+#include "gtao.msl"
 #include "../../../core/ral_ui_msdf.glsl"
 #include "../../../core/ral_sky_cube.glsl"
 #include "../../../core/ral_hybrid_light.glsl"
@@ -1207,6 +1208,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
                                      depth2d_array<float> pointDepth [[texture(20)]],
                                      depth2d_array<float> posedDepth [[texture(21)]],
                                      depth2d_array<float> cascadeDepth [[texture(22)]],
+                                     texture2d<float> gtao [[texture(23)]],
 					 /* x near plane, yz viewport, w 1 = fog at the opaque scene depth
 					  * behind the fragment (translucent entity batches drawn after the
 					  * opaque scene), 0 = fog at the surface itself. */
@@ -1508,6 +1510,8 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
         lighting = mix(float3(1.0), lighting, base.a);
         base.a = 1.0;
     }
+    if ((wired_clear || material.staticLightingMode != 0u) && gtao.get_width()>1)
+        lighting *= wiredBounce(base.rgb, lighting, gtao.read(uint2(in.position.xy)).ra, in.position.w);
     float3 lit = base.rgb * lighting * vertexColor
 		+ base.rgb * material.emissiveRadiance.rgb;
 	if (iqmPbr) {
@@ -1557,7 +1561,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
 		const float3 specularIbl = environment * fresnel;
 		// Lightmap/vertex diffuse was composed above. Do not add the same
 		// diffuse bounce from sky irradiance; environment is specular-only.
-		lit += specularIbl * occlusion;
+		lit += specularIbl * occlusion * (gtao.get_width()>1 ? gtao.read(uint2(in.position.xy)).r : 1.0f);
 	}
     if (!wired_clear && (material.hasLightmap & 64u) != 0u && wired_csm_receiver(int(material.staticLightingMode)) && shadows.config.z > 0) {
         for (uint c=0; c<3; ++c) {
@@ -1578,7 +1582,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
                 if (shadows.config.w > 0) {
                     d = cascadeDepth.gather(lightmapSampler,uv,6+c);
                     float shell = wired_csm_pcf(world,d.w,d.z,d.x,d.y,f.x,f.y,p.z,bias);
-                    opaque = wired_csm_shell(opaque, shell, world, p.z, bias);
+                    opaque = wired_csm_shell(opaque, shell);
                 }
                 lit *= opaque;
             } else {

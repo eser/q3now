@@ -9,14 +9,20 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { HIST, ACCUM, BLOCK, DIMS, DELTA, VERTEX, INDEX, BLOOM_PARAMS, BUFFER_COUNT };
-enum { PIPE_HISTOGRAM, PIPE_REDUCE, PIPE_TONE, PIPE_TONE_LINEAR, PIPE_COPY, PIPE_BLOOM, PIPELINE_COUNT = PIPE_BLOOM + WIRED_BLOOM_PROGRAMS };
+enum { HIST, ACCUM, BLOCK, DIMS, DELTA, VERTEX, INDEX, BLOOM_PARAMS, AO_PARAMS, BUFFER_COUNT };
+enum { PIPE_HISTOGRAM, PIPE_REDUCE, PIPE_TONE, PIPE_TONE_LINEAR, PIPE_COPY, PIPE_RAW, PIPE_FILTER, PIPE_PREP, PIPE_BLOOM, PIPELINE_COUNT = PIPE_BLOOM + WIRED_BLOOM_PROGRAMS };
 struct ralWebGpuExposure_s {
     ralWebGpuRuntime_t *runtime;
     ralWebGpuBrowserBridge_t *bridge;
     uint64_t generation;
     uint64_t nextPipelineGeneration;
     int toneMode;
+    ralWebGpuResource_t *aoTargets[3];
+    ralWebGpuResourceReceipt_t aoReceipt[3];
+    uintptr_t aoGroup[3];
+    wired_gtao_params_t ao;
+    wired_gtao_camera_t aoCamera;
+    int aoPhase, aoHold, aoActive, aoValid, aoDebug;
     float toneExposure;
     ralOptics_t optics;
     wiredBloomChain_t chain;
@@ -129,7 +135,8 @@ static qboolean Pipeline( ralWebGpuExposure_t *e, ralWebGpuRuntimeReceipt_t *rr,
         graphics.raster.polygonMode=RAL_POLYGON_FILL; graphics.raster.lineWidth=1;
         graphics.colorBlends=&blend; graphics.numColorBlends=1;
         /* Tonemapped LDR linear light into the canvas -srgb view; r_aa 2 tone-maps into an RGBA16F target with the same values. */
-        graphics.colorFormats[0]=(index==PIPE_TONE_LINEAR||index>=PIPE_BLOOM)?RAL_FORMAT_R16G16B16A16_SFLOAT:RAL_FORMAT_B8G8R8A8_SRGB;
+        graphics.colorFormats[0]=(index==PIPE_RAW||index==PIPE_PREP) ? RAL_FORMAT_R16G16_SFLOAT :
+            (index==PIPE_TONE_LINEAR||index>=PIPE_RAW)?RAL_FORMAT_R16G16B16A16_SFLOAT:RAL_FORMAT_B8G8R8A8_SRGB;
         graphics.numColorFormats=1; graphics.sampleCount=1;
         graphics.bindGroupLayouts=layouts; graphics.numBindGroupLayouts=tone?3:1;
         if (Ral_GraphicsPipelineSemanticDigest(&graphics,&variant.semanticStateDigest)!=ralSuccess) return qfalse;
@@ -247,6 +254,15 @@ static void BloomGroupsDestroy(ralWebGpuExposure_t *e) {
     }
     e->bloomSource=0;
 }
+static void DestroyAO(ralWebGpuExposure_t *e, ralWebGpuResourceLayer_t *r) {
+    e->aoValid=0;
+    for(int i=0;i<3;i++) {
+        if(e->aoGroup[i]) RalWebGpu_BrowserBridgeDestroyBindGroup(e->bridge,e->aoGroup[i]);
+        if(e->aoTargets[i]) RalWebGpu_DestroyResource(r,e->aoTargets[i],&e->aoReceipt[i]);
+        e->aoGroup[i]=0;
+        e->aoTargets[i]=NULL;
+    }
+}
 static void BloomDestroy(ralWebGpuExposure_t *e,ralWebGpuResourceLayer_t *r) {
     BloomGroupsDestroy(e);
     for(unsigned i=0;i<WIRED_BLOOM_TARGETS;++i) if(e->mips[i]) {
@@ -297,11 +313,11 @@ qboolean RalWebGpu_ExposureCreate( ralWebGpuRuntime_t *runtime,
     if(!Pipelines(e,rr)) goto fail;
     ralWebGpuResourceLayer_t *r=RalWebGpu_RuntimeResources(runtime,rr);
     if(!r) goto fail;
-    const uint32_t sizes[]={1024,4,64,16,16,4,12,48};
+    const uint32_t sizes[]={1024,4,64,16,16,4,12,48,sizeof(wired_gtao_params_t)};
     const uint32_t usage[]={RAL_WEBGPU_BUFFER_STORAGE,RAL_WEBGPU_BUFFER_STORAGE,
         RAL_WEBGPU_BUFFER_STORAGE|RAL_WEBGPU_BUFFER_UNIFORM,
         RAL_WEBGPU_BUFFER_UNIFORM,RAL_WEBGPU_BUFFER_UNIFORM,
-        RAL_WEBGPU_BUFFER_VERTEX,RAL_WEBGPU_BUFFER_INDEX,RAL_WEBGPU_BUFFER_UNIFORM};
+        RAL_WEBGPU_BUFFER_VERTEX,RAL_WEBGPU_BUFFER_INDEX,RAL_WEBGPU_BUFFER_UNIFORM,RAL_WEBGPU_BUFFER_UNIFORM};
     for(unsigned i=0;i<BUFFER_COUNT;++i) {
         ralWebGpuBufferDesc_t d={0}; d.size=sizes[i];
         d.usage=usage[i]|RAL_WEBGPU_BUFFER_COPY_DESTINATION;
@@ -326,6 +342,7 @@ void RalWebGpu_ExposureDestroy( ralWebGpuExposure_t *e,const ralWebGpuRuntimeRec
     ralWebGpuResourceLayer_t *r=RalWebGpu_RuntimeResources(e->runtime,rr);
     if(r) {
         BloomDestroy(e,r);
+        DestroyAO(e,r);
         if(e->linear) RalWebGpu_DestroyResource(r,e->linear,&e->linearReceipt);
         if(e->hdr) RalWebGpu_DestroyResource(r,e->hdr,&e->hdrReceipt);
         if(e->sampler) RalWebGpu_DestroyResource(r,e->sampler,&e->samplerReceipt);
@@ -347,6 +364,7 @@ qboolean RalWebGpu_ExposurePrepare( ralWebGpuExposure_t *e,
     if(width!=e->width||height!=e->height||!e->groups[0]) {
         GroupsDestroy(e);
         BloomDestroy(e,r);
+        DestroyAO(e,r);
         if(e->linear) RalWebGpu_DestroyResource(r,e->linear,&e->linearReceipt);
         e->linear=NULL;
         if(e->hdr) RalWebGpu_DestroyResource(r,e->hdr,&e->hdrReceipt);
@@ -454,6 +472,81 @@ static qboolean RecordFullscreen( ralWebGpuExposure_t *e, ralWebGpuCommand_t *cm
     if(!RalWebGpu_CommandRecordIndexedDraw(cmd,rec,&draw,&next)) return qfalse;
     *rec=next; return qtrue;
 }
+void wired_webgpu_ao_plan(ralWebGpuExposure_t *e, wired_gtao_t ao, int reader, float x, float y,
+        const float origin[3], const float axis[3][3]) {
+    if(!e) return;
+    e->aoActive=wired_gtao_active(ao.radius>0,ao.show,reader,&e->aoHold);
+    e->aoDebug=ao.show;
+    if(e->aoActive) e->ao=wired_gtao_params(ao,x,y,4,4.0f/65536,&e->aoCamera,origin,axis);
+}
+
+uintptr_t wired_webgpu_ao_result(const ralWebGpuExposure_t *e) {
+    return e && e->aoValid ? e->aoReceipt[1].resourceIdentity : 0;
+}
+
+static qboolean RecordAO(ralWebGpuExposure_t *e, ralWebGpuCommand_t *cmd,
+        ralWebGpuCommandReceipt_t *rec, uintptr_t *source) {
+    static const unsigned char prep[] =
+#include "gtao_prepare.inc"
+    ;
+    static const unsigned char raw[] =
+#include "gtao_raw.inc"
+    ;
+    static const unsigned char filter[] =
+#include "gtao_filter.inc"
+    ;
+    e->aoPhase=wired_gtao_phase(e->aoValid,e->aoPhase);
+    e->ao.phase=e->aoPhase;
+    e->aoValid=0;
+    if(!e->aoActive) return qtrue;
+    ralWebGpuRuntimeReceipt_t rr;
+    if(!RalWebGpu_RuntimeGetReceipt(e->runtime,&rr)) return qfalse;
+    ralWebGpuResourceLayer_t *r=RalWebGpu_RuntimeResources(e->runtime,&rr);
+    ralWebGpuWriteReceipt_t wr;
+    if(!r || !RalWebGpu_WriteBuffer(r,e->buffers[AO_PARAMS],&e->receipts[AO_PARAMS],0,&e->ao,sizeof(e->ao),&wr)) return qfalse;
+    for(int i=0;i<3;i++) {
+        const unsigned pipe=PIPE_RAW+i;
+        if(!e->pipelines[pipe]) {
+            ralShaderBindingAbi_t b[]={
+                {0,0,RAL_SHADER_BIND_SAMPLED_TEXTURE,1,RAL_STAGE_FRAGMENT,0,0,0,RAL_FORMAT_UNDEFINED,qfalse},
+                {0,1,RAL_SHADER_BIND_UNIFORM_BUFFER,1,RAL_STAGE_FRAGMENT,sizeof(wired_gtao_params_t),0,0,RAL_FORMAT_UNDEFINED,qfalse},
+                {0,2,RAL_SHADER_BIND_SAMPLED_TEXTURE,1,RAL_STAGE_FRAGMENT,0,0,0,RAL_FORMAT_UNDEFINED,qfalse}};
+            b[2].viewDimension=RAL_SHADER_VIEW_2D;
+            b[2].sampleType=i==1?RAL_SHADER_SAMPLE_DEPTH:RAL_SHADER_SAMPLE_FLOAT;
+            b[0].viewDimension=RAL_SHADER_VIEW_2D;
+            b[0].sampleType=i==1?RAL_SHADER_SAMPLE_FLOAT:RAL_SHADER_SAMPLE_DEPTH;
+            if(!Pipeline(e,&rr,pipe,i==2?prep:i?filter:raw,i==2?sizeof(prep)-1:i?sizeof(filter)-1:sizeof(raw)-1,b,3)) return qfalse;
+        }
+        if(!e->aoTargets[i]) {
+            ralWebGpuTextureDesc_t d={0};
+            d.width=i==1?e->width:(e->width+1)/2; d.height=i==1?e->height:(e->height+1)/2; d.depth=d.mipLevelCount=1;
+            d.bytesPerTexel=i==1?8:4;
+            d.format=i==1?RAL_FORMAT_R16G16B16A16_SFLOAT:RAL_FORMAT_R16G16_SFLOAT;
+            d.usage=RAL_WEBGPU_TEXTURE_SAMPLED|RAL_WEBGPU_TEXTURE_RENDER_ATTACHMENT;
+            if(!RalWebGpu_CreateTexture(r,&d,&e->aoTargets[i],&e->aoReceipt[i])) return qfalse;
+        }
+    }
+    for(int stage=0;stage<3;++stage) {
+        int i=(stage+2)%3;
+        const unsigned pipe=PIPE_RAW+i;
+        if(e->aoGroup[i]) {
+            RalWebGpu_BrowserBridgeDestroyBindGroup(e->bridge,e->aoGroup[i]);
+            e->aoGroup[i]=0;
+        }
+        const ralWebGpuBrowserBindResource_t inputs[]={
+            {0,i==1?RAL_WEBGPU_BROWSER_BIND_RESOURCE_TEXTURE:RAL_WEBGPU_BROWSER_BIND_RESOURCE_SCENE_DEPTH,
+                i==1?e->aoReceipt[0].resourceIdentity:1,0,0},BufferBinding(e,1,AO_PARAMS),
+            {2,i==1?RAL_WEBGPU_BROWSER_BIND_RESOURCE_SCENE_DEPTH:RAL_WEBGPU_BROWSER_BIND_RESOURCE_TEXTURE,
+                i==1?1:e->aoReceipt[i==2?1:2].resourceIdentity,0,0}};
+        if(!e->aoGroup[i] && !RalWebGpu_BrowserBridgeCreateBindGroup(e->bridge,
+                e->pipelineReceipts[pipe].bindGroupLayoutIdentities[0],inputs,3,&e->aoGroup[i])) return qfalse;
+        if(!RecordFullscreen(e,cmd,rec,e->aoReceipt[i].resourceIdentity,pipe,&e->aoGroup[i],1)) return qfalse;
+    }
+    e->aoValid=1;
+    if(e->aoDebug) *source=e->aoReceipt[1].resourceIdentity;
+    return qtrue;
+}
+
 static qboolean RecordBloom(ralWebGpuExposure_t *e, ralWebGpuCommand_t *cmd,
         ralWebGpuCommandReceipt_t *rec, uintptr_t *source) {
     if(!e->chain.count) return qtrue;
@@ -487,6 +580,12 @@ static qboolean RecordBloom(ralWebGpuExposure_t *e, ralWebGpuCommand_t *cmd,
 qboolean RalWebGpu_ExposureRecord( ralWebGpuExposure_t *e,
         ralWebGpuCommand_t *cmd,ralWebGpuCommandReceipt_t *rec,uintptr_t output,uintptr_t source ) {
     if(!e||!e->active||e->recorded||!cmd||!rec||!output) return qfalse;
+    if(!RecordAO(e,cmd,rec,&source)) return qfalse;
+    if(e->aoDebug) {
+        if(!RecordMetering(e,cmd,rec,qfalse)) return qfalse;
+        e->recorded=qtrue;
+        return RalWebGpu_ExposureRecordCopy(e,cmd,rec,output,source);
+    }
     if(!RecordBloom(e,cmd,rec,&source)) return qfalse;
     if(source&&source!=e->hdrReceipt.resourceIdentity&&!SourceGroups(e,source)) return qfalse;
     const qboolean alt=source&&source!=e->hdrReceipt.resourceIdentity;
@@ -525,7 +624,7 @@ qboolean RalWebGpu_ExposurePrepareLinear( ralWebGpuExposure_t *e, const ralWebGp
 qboolean RalWebGpu_ExposureRecordLinear( ralWebGpuExposure_t *e, ralWebGpuCommand_t *cmd, ralWebGpuCommandReceipt_t *rec ) {
     if(!e||!e->active||e->recorded||!cmd||!rec||!e->linear||!e->linearGroups[0]) return qfalse;
     uintptr_t source=0;
-    if(!RecordBloom(e,cmd,rec,&source) || (source && !SourceGroups(e,source))) return qfalse;
+    if(!RecordAO(e,cmd,rec,&source) || !RecordBloom(e,cmd,rec,&source) || (source && !SourceGroups(e,source))) return qfalse;
     if(!RecordMetering(e,cmd,rec,source?qtrue:qfalse)
         ||!RecordFullscreen(e,cmd,rec,e->linearReceipt.resourceIdentity,PIPE_TONE_LINEAR,e->linearGroups,3)) return qfalse;
     e->recorded=qtrue; return qtrue;
@@ -546,6 +645,7 @@ qboolean RalWebGpu_ExposureRecordCopy( ralWebGpuExposure_t *e, ralWebGpuCommand_
 }
 void RalWebGpu_ExposureComplete( ralWebGpuExposure_t *e,qboolean success ) {
     if(!e||!e->active) return;
+    if(!success) e->aoValid=0;
     e->history=success&&e->recorded;
     if(e->history) {e->worldGeneration=e->pendingWorld;e->timeMs=e->pendingTime;e->enabled=e->pendingEnabled;}
     e->active=qfalse; e->recorded=qfalse;

@@ -17,6 +17,7 @@
 #include "../../../core/ral_atmosphere_conformance.h"
 #include "../../../core/ral_display_visibility.h"
 #include "../../../core/ral_optics.h"
+#include "../../../core/ral_gtao.h"
 #include "../../../core/ral_presentation_policy.h"
 #include "vk_generic_specialization_contract.h"
 #include "vk_temporal_pipeline_cohort.h"
@@ -16235,15 +16236,9 @@ void vk_update_post_process_pipelines( void )
 		// Create tonemap variant pipeline if any post-process features are active
 		{
 			int varIdx = 0;
-			// r_showAO overrides the scene-radiance variants: its dedicated module
-			// reads the denoised AO field directly, so final colour cannot stand in
-			// for AO-isolation evidence.
 #if FEAT_AO
-			// Build the diagnostic pipeline from the cvar request alone. AO
-			// resources are adopted later in some startup orders; runtime route
-			// selection is where their complete readiness is required.
-			if ( r_showAO && r_showAO->integer ) varIdx = TONEMAP_VAR_AO;
-			else
+            // Keep both routes ready for live debug toggles.
+            vk_create_post_process_pipeline( 7, 0, 0 );
 #endif
 			{
 #if FEAT_TONEMAP
@@ -18536,9 +18531,6 @@ void vk_hdr_histogram_init( ralBackend_t *backend )
 // Called at the top of vk_gtao_init (re-mints the depth view over the re-adopted
 // depth copy on vid_restart) and from the texture-teardown path so no RAL handle
 // outlives the device. A NULL ral_gtao_main_pipeline disables the dispatch.
-// XeGTAO depth pyramid depth (XE_GTAO_DEPTH_MIP_LEVELS). Must match gtao.comp /
-// gtao_prefilter.comp.
-#define RAL_GTAO_DEPTH_MIP_LEVELS 5u
 
 void vk_gtao_shutdown( void )
 {
@@ -18549,26 +18541,18 @@ void vk_gtao_shutdown( void )
 	vk.gtaoHoldFrames = 0;
 	if ( vk.ral_gtao_main_pipeline )       { Ral_DestroyPipeline( vk.ral_gtao_main_pipeline ); vk.ral_gtao_main_pipeline = NULL; }
 	if ( vk.ral_gtao_denoise_pipeline )    { Ral_DestroyPipeline( vk.ral_gtao_denoise_pipeline ); vk.ral_gtao_denoise_pipeline = NULL; }
+	if ( vk.ral_gtao_prepare_descriptor )     { Ral_DestroyBindGroup( vk.ral_gtao_prepare_descriptor ); vk.ral_gtao_prepare_descriptor = NULL; }
 	if ( vk.ral_gtao_main_descriptor )     { Ral_DestroyBindGroup( vk.ral_gtao_main_descriptor ); vk.ral_gtao_main_descriptor = NULL; }
 	if ( vk.ral_gtao_denoise_descriptor )  { Ral_DestroyBindGroup( vk.ral_gtao_denoise_descriptor ); vk.ral_gtao_denoise_descriptor = NULL; }
 	if ( vk.ral_gtao_composite_descriptor ){ Ral_DestroyBindGroup( vk.ral_gtao_composite_descriptor ); vk.ral_gtao_composite_descriptor = NULL; }
 	if ( vk.ral_gtao_main_bgl )            { Ral_DestroyBindGroupLayout( vk.ral_gtao_main_bgl ); vk.ral_gtao_main_bgl = NULL; }
 	if ( vk.ral_gtao_denoise_bgl )         { Ral_DestroyBindGroupLayout( vk.ral_gtao_denoise_bgl ); vk.ral_gtao_denoise_bgl = NULL; }
 	if ( vk.ral_gtao_sampler )             { Ral_DestroySampler( vk.ral_gtao_sampler ); vk.ral_gtao_sampler = NULL; }
-	if ( vk.ral_gtao_prefilter_pipeline )   { Ral_DestroyPipeline( vk.ral_gtao_prefilter_pipeline ); vk.ral_gtao_prefilter_pipeline = NULL; }
-	if ( vk.ral_gtao_prefilter_descriptor ) { Ral_DestroyBindGroup( vk.ral_gtao_prefilter_descriptor ); vk.ral_gtao_prefilter_descriptor = NULL; }
-	if ( vk.ral_gtao_prefilter_bgl )        { Ral_DestroyBindGroupLayout( vk.ral_gtao_prefilter_bgl ); vk.ral_gtao_prefilter_bgl = NULL; }
 	if ( vk.ral_gtao_point_sampler )        { Ral_DestroySampler( vk.ral_gtao_point_sampler ); vk.ral_gtao_point_sampler = NULL; }
-	{
-		uint32_t mip;
-		for ( mip = 0; mip < RAL_GTAO_DEPTH_MIP_LEVELS; mip++ ) {
-			if ( vk.ral_gtao_depth_mip_views[mip] ) { Ral_DestroyTextureView( vk.ral_gtao_depth_mip_views[mip] ); vk.ral_gtao_depth_mip_views[mip] = NULL; }
-		}
-	}
-	if ( vk.ral_gtao_depth_pyramid_view )   { Ral_DestroyTextureView( vk.ral_gtao_depth_pyramid_view ); vk.ral_gtao_depth_pyramid_view = NULL; }
-	if ( vk.ral_gtao_depth_pyramid )        { Ral_DestroyTexture( vk.ral_gtao_depth_pyramid ); vk.ral_gtao_depth_pyramid = NULL; }
 	if ( vk.ral_gtao_depth_view )          { Ral_DestroyTextureView( vk.ral_gtao_depth_view ); vk.ral_gtao_depth_view = NULL; }
+	if ( vk.ral_gtao_level_view )             { Ral_DestroyTextureView( vk.ral_gtao_level_view ); vk.ral_gtao_level_view = NULL; }
 	if ( vk.ral_gtao_ao_view )             { Ral_DestroyTextureView( vk.ral_gtao_ao_view ); vk.ral_gtao_ao_view = NULL; }
+	if ( vk.ral_gtao_level_image )            { Ral_DestroyTexture( vk.ral_gtao_level_image ); vk.ral_gtao_level_image = NULL; }
 	if ( vk.ral_gtao_ao_image )            { Ral_DestroyTexture( vk.ral_gtao_ao_image ); vk.ral_gtao_ao_image = NULL; }
 	if ( vk.ral_gtao_denoised_view )       { Ral_DestroyTextureView( vk.ral_gtao_denoised_view ); vk.ral_gtao_denoised_view = NULL; }
 	if ( vk.ral_gtao_denoised_image )      { Ral_DestroyTexture( vk.ral_gtao_denoised_image ); vk.ral_gtao_denoised_image = NULL; }
@@ -18580,11 +18564,7 @@ void vk_gtao_shutdown( void )
 // textures, dispatched per frame in the vk_tonemap compute seam. Inputs are the
 // RAL-owned device depth copy reconstructed in-shader to view-space
 // position + normal — no normal G-buffer needed. Gated on the depth copy
-// existing: the copy is allocated only when depthFade is active (r_ao on), and
-// since r_ao is CVAR_LATCH the toggle goes through vid_restart, which re-runs
-// this whole adopt sweep — so when AO turns on, this init sees the depth copy.
-// With AO off, sceneDepth.ral_image is NULL and this no-ops (NULL pipeline ->
-// dispatch skipped), exactly like the histogram's NULL-pipeline-disables guard.
+// existing. The FBO depth copy remains available across live AO toggles.
 // Idempotent: any prior cycle's handles are freed first.
 void vk_gtao_init( ralBackend_t *backend )
 {
@@ -18597,27 +18577,17 @@ void vk_gtao_init( ralBackend_t *backend )
 	ralBindGroupCreateInfo_t    bgci;
 	ralComputePipelineCreateInfo_t cpci;
 	const ralBindGroupLayout_t *layouts[1];
-	uint32_t                    mip;
-	qboolean                    pyramidViewsOk;
 
 	vk_gtao_shutdown();
 
-	// No depth copy -> no source for AO. sceneDepth.ral_image is created only when
-	// depthFade is active (r_ao / r_drawSunRays / r_depthFade). Leave everything NULL
-	// so the dispatch + composite are skipped; a later vid_restart with AO on
-	// re-runs this with a valid depth copy.
 	if ( !backend || !vk.sceneDepth.ral_image )
 		return;
 
-	// Two R16F AO storage textures at render resolution: raw (main pass out) and
-	// denoised (denoise pass out -> tonemap samples). STORAGE for the compute
-	// imageStore, SAMPLED so the denoise + tonemap can read them.
-	memset( &tci, 0, sizeof( tci ) );
+	// Half-resolution horizon search and full-resolution bilateral reconstruction.
+    memset( &tci, 0, sizeof( tci ) );
 	tci.type               = RAL_TEXTURE_2D;
-	// R16_SFLOAT: a mandatory storage-image format (R8_UNORM storage support is
-	// optional in Vulkan and absent on many drivers — imageStore silently no-ops,
-	// leaving the AO at 0 → a black scene). Half-float is ample for [0,1] AO.
-	tci.format             = RAL_FORMAT_R16_SFLOAT;
+	// RG16F stores visibility and the corresponding linear depth.
+    tci.format             = RAL_FORMAT_R16G16_SFLOAT;
 	tci.width              = (uint32_t)glConfig.vidWidth;
 	tci.height             = (uint32_t)glConfig.vidHeight;
 	tci.depthOrArrayLayers = 1;
@@ -18630,11 +18600,17 @@ void vk_gtao_init( ralBackend_t *backend )
 	// denoised one — concurrent sharing avoids per-frame queue-ownership transfer.
 	// No-op (EXCLUSIVE) when the device has no dedicated compute family.
 	tci.concurrentGraphicsCompute = qtrue;
-	tci.debugName          = "wired-gtao-ao";
+	tci.width = (tci.width + 1) / 2;
+	tci.height = (tci.height + 1) / 2;
+	tci.debugName = "wired-gtao-ao";
 	vk.ral_gtao_ao_image = Ral_CreateTexture( backend, &tci );
-	tci.debugName          = "wired-gtao-ao-denoised";
+    tci.debugName = "wired-gtao-depth-history";
+    vk.ral_gtao_level_image = Ral_CreateTexture( backend, &tci );
+	tci.width = glConfig.vidWidth;
+	tci.height = glConfig.vidHeight;
+	tci.debugName = "wired-gtao-ao-denoised";
 	vk.ral_gtao_denoised_image = Ral_CreateTexture( backend, &tci );
-	if ( !vk.ral_gtao_ao_image || !vk.ral_gtao_denoised_image ) {
+	if ( !vk.ral_gtao_level_image || !vk.ral_gtao_ao_image || !vk.ral_gtao_denoised_image ) {
 		R_LOG( rch_ral, SEV_WARN, "gtao: AO texture create failed; AO disabled\n" );
 		vk_gtao_shutdown();
 		return;
@@ -18645,6 +18621,8 @@ void vk_gtao_init( ralBackend_t *backend )
 	vci.viewType = RAL_TEXTURE_2D;
 	vci.format   = RAL_FORMAT_UNDEFINED;
 	vk.ral_gtao_ao_view = Ral_CreateTextureView( backend, &vci );
+    vci.texture = vk.ral_gtao_level_image;
+    vk.ral_gtao_level_view = Ral_CreateTextureView( backend, &vci );
 	vci.texture  = vk.ral_gtao_denoised_image;
 	vk.ral_gtao_denoised_view = Ral_CreateTextureView( backend, &vci );
 
@@ -18667,48 +18645,6 @@ void vk_gtao_init( ralBackend_t *backend )
 	sci.debugName  = "wired-gtao-sampler";
 	vk.ral_gtao_sampler = Ral_CreateSampler( backend, &sci );
 
-	// ── XeGTAO depth prefilter pyramid: view-space linear depth, R32F, 5 mips.
-	// The prefilter writes every mip through per-mip STORAGE views; the main
-	// pass samples the whole chain (SAMPLED view) with a point/clamp sampler and
-	// picks the mip per tap, which keeps the wide horizon reads cache-coherent.
-	memset( &tci, 0, sizeof( tci ) );
-	tci.type               = RAL_TEXTURE_2D;
-	tci.format             = RAL_FORMAT_R32_SFLOAT;
-	tci.width              = (uint32_t)glConfig.vidWidth;
-	tci.height             = (uint32_t)glConfig.vidHeight;
-	tci.depthOrArrayLayers = 1;
-	tci.mipLevels          = RAL_GTAO_DEPTH_MIP_LEVELS;
-	tci.sampleCount        = 1;
-	tci.usage              = RAL_TEXTURE_USAGE_STORAGE | RAL_TEXTURE_USAGE_SAMPLED;
-	tci.memory             = RAL_MEMORY_DEVICE_LOCAL;
-	tci.concurrentGraphicsCompute = qtrue;
-	tci.debugName          = "wired-gtao-depth-pyramid";
-	vk.ral_gtao_depth_pyramid = Ral_CreateTexture( backend, &tci );
-	if ( !vk.ral_gtao_depth_pyramid ) {
-		R_LOG( rch_ral, SEV_WARN, "gtao: depth pyramid create failed; AO disabled\n" );
-		vk_gtao_shutdown();
-		return;
-	}
-	memset( &vci, 0, sizeof( vci ) );
-	vci.texture       = vk.ral_gtao_depth_pyramid;
-	vci.viewType      = RAL_TEXTURE_2D;
-	vci.format        = RAL_FORMAT_UNDEFINED;
-	vci.baseMipLevel  = 0;
-	vci.mipLevelCount = RAL_GTAO_DEPTH_MIP_LEVELS;
-	vk.ral_gtao_depth_pyramid_view = Ral_CreateTextureView( backend, &vci );
-	pyramidViewsOk = ( vk.ral_gtao_depth_pyramid_view != NULL ) ? qtrue : qfalse;
-	for ( mip = 0; mip < RAL_GTAO_DEPTH_MIP_LEVELS; mip++ ) {
-		memset( &vci, 0, sizeof( vci ) );
-		vci.texture       = vk.ral_gtao_depth_pyramid;
-		vci.viewType      = RAL_TEXTURE_2D;
-		vci.format        = RAL_FORMAT_UNDEFINED;
-		vci.baseMipLevel  = mip;
-		vci.mipLevelCount = 1;
-		vk.ral_gtao_depth_mip_views[mip] = Ral_CreateTextureView( backend, &vci );
-		if ( !vk.ral_gtao_depth_mip_views[mip] )
-			pyramidViewsOk = qfalse;
-	}
-
 	memset( &sci, 0, sizeof( sci ) );
 	sci.minFilter  = RAL_FILTER_NEAREST;
 	sci.magFilter  = RAL_FILTER_NEAREST;
@@ -18717,58 +18653,37 @@ void vk_gtao_init( ralBackend_t *backend )
 	sci.addressV   = RAL_ADDRESS_CLAMP_TO_EDGE;
 	sci.addressW   = RAL_ADDRESS_CLAMP_TO_EDGE;
 	sci.maxAnisotropy = 1.0f;
-	sci.maxLod     = (float)RAL_GTAO_DEPTH_MIP_LEVELS;
 	sci.debugName  = "wired-gtao-point-sampler";
 	vk.ral_gtao_point_sampler = Ral_CreateSampler( backend, &sci );
 
-	// ── prefilter set 0: depth tex (0), sampler (1), pyramid mip storage (2..6) ──
-	memset( bgle, 0, sizeof( bgle ) );
-	bgle[0].binding = 0; bgle[0].type = RAL_BIND_SAMPLED_TEXTURE; bgle[0].count = 1; bgle[0].stageFlags = RAL_STAGE_COMPUTE;
-	bgle[1].binding = 1; bgle[1].type = RAL_BIND_SAMPLER;         bgle[1].count = 1; bgle[1].stageFlags = RAL_STAGE_COMPUTE;
-	for ( mip = 0; mip < RAL_GTAO_DEPTH_MIP_LEVELS; mip++ ) {
-		bgle[2 + mip].binding = 2 + mip; bgle[2 + mip].type = RAL_BIND_STORAGE_TEXTURE; bgle[2 + mip].count = 1; bgle[2 + mip].stageFlags = RAL_STAGE_COMPUTE;
-	}
-	memset( &bglci, 0, sizeof( bglci ) );
-	bglci.entries    = bgle;
-	bglci.numEntries = 2 + RAL_GTAO_DEPTH_MIP_LEVELS;
-	bglci.debugName  = "wired-gtao-prefilter-bgl";
-	vk.ral_gtao_prefilter_bgl = Ral_CreateBindGroupLayout( backend, &bglci );
-
-	if ( vk.ral_gtao_depth_view && vk.ral_gtao_point_sampler && pyramidViewsOk && vk.ral_gtao_prefilter_bgl ) {
-		memset( bv, 0, sizeof( bv ) );
-		bv[0].binding = 0; bv[0].type = RAL_BIND_SAMPLED_TEXTURE; bv[0].textureView = vk.ral_gtao_depth_view;
-		bv[1].binding = 1; bv[1].type = RAL_BIND_SAMPLER;         bv[1].sampler     = vk.ral_gtao_point_sampler;
-		for ( mip = 0; mip < RAL_GTAO_DEPTH_MIP_LEVELS; mip++ ) {
-			bv[2 + mip].binding = 2 + mip; bv[2 + mip].type = RAL_BIND_STORAGE_TEXTURE; bv[2 + mip].textureView = vk.ral_gtao_depth_mip_views[mip];
-		}
-		memset( &bgci, 0, sizeof( bgci ) );
-		bgci.layout    = vk.ral_gtao_prefilter_bgl;
-		bgci.values    = bv;
-		bgci.numValues = 2 + RAL_GTAO_DEPTH_MIP_LEVELS;
-		bgci.debugName = "wired-gtao-prefilter-bg";
-		vk.ral_gtao_prefilter_descriptor = Ral_CreateBindGroup( backend, &bgci );
-	}
-
-	// ── main pass set 0: depth pyramid (0), point sampler (1), AO storage (2) ──
+	// ── main pass set 0: scene depth (0), point sampler (1), output (2), input (3) ──
 	memset( bgle, 0, sizeof( bgle ) );
 	bgle[0].binding = 0; bgle[0].type = RAL_BIND_SAMPLED_TEXTURE; bgle[0].count = 1; bgle[0].stageFlags = RAL_STAGE_COMPUTE;
 	bgle[1].binding = 1; bgle[1].type = RAL_BIND_SAMPLER;         bgle[1].count = 1; bgle[1].stageFlags = RAL_STAGE_COMPUTE;
 	bgle[2].binding = 2; bgle[2].type = RAL_BIND_STORAGE_TEXTURE; bgle[2].count = 1; bgle[2].stageFlags = RAL_STAGE_COMPUTE;
-	memset( &bglci, 0, sizeof( bglci ) );
+	bgle[3] = bgle[2]; bgle[3].binding = 3;
+    memset( &bglci, 0, sizeof( bglci ) );
 	bglci.entries    = bgle;
-	bglci.numEntries = 3;
+	bglci.numEntries = 4;
 	bglci.debugName  = "wired-gtao-main-bgl";
 	vk.ral_gtao_main_bgl = Ral_CreateBindGroupLayout( backend, &bglci );
 
-	if ( vk.ral_gtao_depth_pyramid_view && vk.ral_gtao_point_sampler && vk.ral_gtao_ao_view && vk.ral_gtao_main_bgl ) {
+	if ( vk.ral_gtao_level_view && vk.ral_gtao_denoised_view && vk.ral_gtao_depth_view && vk.ral_gtao_point_sampler && vk.ral_gtao_ao_view && vk.ral_gtao_main_bgl ) {
 		memset( bv, 0, sizeof( bv ) );
-		bv[0].binding = 0; bv[0].type = RAL_BIND_SAMPLED_TEXTURE; bv[0].textureView = vk.ral_gtao_depth_pyramid_view;
+		bv[0].binding = 0; bv[0].type = RAL_BIND_SAMPLED_TEXTURE; bv[0].textureView = vk.ral_gtao_depth_view;
 		bv[1].binding = 1; bv[1].type = RAL_BIND_SAMPLER;         bv[1].sampler     = vk.ral_gtao_point_sampler;
 		bv[2].binding = 2; bv[2].type = RAL_BIND_STORAGE_TEXTURE; bv[2].textureView = vk.ral_gtao_ao_view;
 		memset( &bgci, 0, sizeof( bgci ) );
 		bgci.layout    = vk.ral_gtao_main_bgl;
 		bgci.values    = bv;
-		bgci.numValues = 3;
+		bgci.numValues = 4;
+        bv[3] = bv[2]; bv[3].binding = 3;
+        bv[3].textureView = vk.ral_gtao_denoised_view;
+        bv[2].textureView = vk.ral_gtao_level_view;
+        bgci.debugName = "wired-gtao-prepare-bg";
+        vk.ral_gtao_prepare_descriptor = Ral_CreateBindGroup( backend, &bgci );
+        bv[2].textureView = vk.ral_gtao_ao_view;
+        bv[3].textureView = vk.ral_gtao_level_view;
 		bgci.debugName = "wired-gtao-main-bg";
 		vk.ral_gtao_main_descriptor = Ral_CreateBindGroup( backend, &bgci );
 	}
@@ -18818,17 +18733,6 @@ void vk_gtao_init( ralBackend_t *backend )
 		vk.ral_gtao_composite_descriptor = Ral_CreateBindGroup( backend, &bgci );
 	}
 
-	if ( vk.ral_gtao_prefilter_bgl && vk.ral_gtao_prefilter_descriptor ) {
-		layouts[0] = vk.ral_gtao_prefilter_bgl;
-		memset( &cpci, 0, sizeof( cpci ) );
-		cpci.computeSpirv        = (const uint32_t *)gtao_prefilter_comp_spv;
-		cpci.computeSpirvSize    = sizeof( gtao_prefilter_comp_spv );
-		cpci.bindGroupLayouts    = layouts;
-		cpci.numBindGroupLayouts = 1;
-		cpci.pushConstantSize    = 24;   // PrefilterPush (vec2 + 4 floats)
-		cpci.debugName           = "wired-gtao-prefilter-cs";
-		vk.ral_gtao_prefilter_pipeline = Ral_CreateComputePipeline( backend, &cpci );
-	}
 
 	if ( vk.ral_gtao_main_bgl && vk.ral_gtao_main_descriptor ) {
 		layouts[0] = vk.ral_gtao_main_bgl;
@@ -18837,7 +18741,7 @@ void vk_gtao_init( ralBackend_t *backend )
 		cpci.computeSpirvSize    = sizeof( gtao_comp_spv );
 		cpci.bindGroupLayouts    = layouts;
 		cpci.numBindGroupLayouts = 1;
-		cpci.pushConstantSize    = 96;   // GtaoPush incl. SSCS fold (still < 128 B)
+		cpci.pushConstantSize    = 128;  // GtaoPush including reprojection
 		cpci.debugName           = "wired-gtao-main-cs";
 		vk.ral_gtao_main_pipeline = Ral_CreateComputePipeline( backend, &cpci );
 	}
@@ -18854,50 +18758,30 @@ void vk_gtao_init( ralBackend_t *backend )
 		vk.ral_gtao_denoise_pipeline = Ral_CreateComputePipeline( backend, &cpci );
 	}
 
-	if ( vk.ral_gtao_prefilter_pipeline && vk.ral_gtao_main_pipeline && vk.ral_gtao_denoise_pipeline && vk.ral_gtao_composite_descriptor ) {
-		R_LOG( rch_ral, SEV_INFO, "gtao: RAL compute AO ready (%dx%d, R16F, depth pyramid R32F x%u)\n", glConfig.vidWidth, glConfig.vidHeight, (unsigned)RAL_GTAO_DEPTH_MIP_LEVELS );
+	if ( vk.ral_gtao_prepare_descriptor && vk.ral_gtao_main_descriptor && vk.ral_gtao_main_pipeline && vk.ral_gtao_denoise_pipeline && vk.ral_gtao_composite_descriptor ) {
+		R_LOG( rch_ral, SEV_INFO, "gtao: RAL compute AO ready (%dx%d, RG16F, half-resolution horizon)\n", glConfig.vidWidth, glConfig.vidHeight );
 	} else {
 		R_LOG( rch_ral, SEV_WARN, "gtao: compute setup incomplete; AO disabled\n" );
 		vk_gtao_shutdown();
 	}
 }
 
-// Decide once per frame whether the AO passes have to run. The AO texture is
-// read by exactly two things: the r_showAO isolation view (tonemap) and the
-// USE_IBL specular term of world base-pass draws. The second is counted where it
-// actually happens: tr_shade.c bumps vk.iblDrawsFrame each time a base-pass draw
-// is routed to the IBL variant. The previous frame's count decides this frame,
-// because the async kick-off runs at frame start, before any draw of this frame
-// exists; a short hold keeps AO running across a few frames without an IBL draw
-// so a surface at the edge of view does not toggle it. The first IBL draw after
-// a quiet spell therefore reads the previous AO texture (a couple of frames old
-// at worst) instead of a fresh one; the term it modulates is the runtime IBL
-// specular only. The first dispatch always runs to seed the texture: a reader
-// that appears later must find written texels, not an undefined image. The
-// answer is latched here once so the dispatch, the async kick-off and the
-// tonemap sync agree on it.
-#define VK_GTAO_HOLD_FRAMES 8
+// Lightmapped world draws and specular IBL sample the preceding resolve.
+// Latch once so async submission and tone mapping agree.
 static void vk_gtao_decide_frame( void )
 {
 #if FEAT_AO
-	qboolean consumer = qfalse;
-	const int prevIblDraws = vk.iblDrawsFrame;
-
+	const int readers = vk.iblDrawsFrame;
 	vk.iblDrawsFrame = 0;
-	vk_diag_ibl_draws += prevIblDraws;
-	if ( prevIblDraws > 0 )
-		vk.gtaoHoldFrames = VK_GTAO_HOLD_FRAMES;
-	else if ( vk.gtaoHoldFrames > 0 )
-		vk.gtaoHoldFrames--;
-
-	vk.gtaoActive = qfalse;
-	if ( !r_ao || !r_ao->integer )
-		return;
-	if ( r_showAO && r_showAO->integer )
-		consumer = qtrue;
-	if ( vk.gtaoHoldFrames > 0 )
-		consumer = qtrue;
-	vk.gtaoActive = ( consumer || !vk.gtaoSeeded ) ? qtrue : qfalse;
+	vk_diag_ibl_draws += readers;
+	const int enabled = r_ao && r_ao->integer;
+    if (!enabled) {
+        vk.gtaoSeeded = qfalse;
+        vk.gtaoHoldFrames = 0;
+    }
+	const int active = wired_gtao_active(enabled, r_showAO && r_showAO->integer,
+		readers || tr.world != NULL, &vk.gtaoHoldFrames);
+	vk.gtaoActive = (active || (enabled && !vk.gtaoSeeded)) ? qtrue : qfalse;
 #else
 	vk.gtaoActive = qfalse;
 #endif
@@ -18919,35 +18803,25 @@ void vk_gtao_dispatch( struct ralCommandBuffer_s *cb )
 	struct GtaoPush {
 		float viewportSize[2];
 		float ndcToViewMul[2];
-		float ndcToViewAdd[2];
 		float zNear, zFar;
 		float effectRadius;
-		float falloffRange;
 		int   sliceCount;
 		int   stepsPerSlice;
-		float finalPower;
 		float intensity;
-		// SSCS directional contact fold (see gtao.comp). GLSL aligns the vec4 to
-		// 16 bytes: the fields above end at offset 56, so pad 8 bytes to land
-		// sscsSunDirVS at offset 64. Total = 64 + 16 + 16 = 96 B (< 128).
-		float _sscsPad0, _sscsPad1;
+		float phase;
+        int prepare;
 		float sscsSunDirVS[4];   // .xyz = view-space sun dir; [3] unused
 		float sscsRadius;
 		int   sscsSteps;
 		float sscsStrength;
 		int   sscsEnabled;
-	} push;
+        wired_gtao_motion_t motion;
+    } push;
+    _Static_assert(sizeof(push)==128, "GtaoPush ABI");
 	struct DenoisePush {
 		float viewportSize[2];
 		float zNear, zFar;
 	} dpush;
-	struct PrefilterPush {
-		float viewportSize[2];
-		float zNear, zFar;
-		float effectRadius;
-		float falloffRange;
-	} ppush;
-	uint32_t prefilterGroupsX, prefilterGroupsY;
 	const float *p;
 	float tanHalfFovX, tanHalfFovY;
 	uint32_t groupsX, groupsY;
@@ -18956,7 +18830,7 @@ void vk_gtao_dispatch( struct ralCommandBuffer_s *cb )
 #if FEAT_AO
 	if ( !vk.fboActive || !vk.gtaoActive )
 		return;
-	if ( !vk.ral_gtao_prefilter_pipeline || !vk.ral_gtao_main_pipeline || !vk.ral_gtao_denoise_pipeline )
+	if ( !vk.ral_gtao_main_pipeline || !vk.ral_gtao_denoise_pipeline )
 		return;
 	if ( !vk.sceneDepth.ral_image || !vk.sceneDepth.copied )
 		return;   // no valid depth this frame (the tonemap force-copy guarantees it when AO is on)
@@ -18964,34 +18838,34 @@ void vk_gtao_dispatch( struct ralCommandBuffer_s *cb )
 	p = backEnd.viewParms.projectionMatrix;
 	// q3 projection (column-major): proj[0] = 1/tanHalfFovX, proj[5] = 1/tanHalfFovY.
 	tanHalfFovX = ( p[0] != 0.0f ) ? ( 1.0f / p[0] ) : 1.0f;
-	tanHalfFovY = ( p[5] != 0.0f ) ? ( 1.0f / p[5] ) : 1.0f;
+	tanHalfFovY = ( p[5] != 0.0f ) ? fabsf( 1.0f / p[5] ) : 1.0f;
 
 	push.viewportSize[0] = (float)glConfig.vidWidth;
 	push.viewportSize[1] = (float)glConfig.vidHeight;
 	push.ndcToViewMul[0] =  2.0f * tanHalfFovX;
 	push.ndcToViewMul[1] = -2.0f * tanHalfFovY;
-	push.ndcToViewAdd[0] = -tanHalfFovX;
-	push.ndcToViewAdd[1] =  tanHalfFovY;
 	push.zNear        = r_znear->value;
 	push.zFar         = backEnd.viewParms.zFar;
 	push.effectRadius = r_aoRadius->value;
-	push.falloffRange = 0.75f;
 	// Quality tier (r_aoQuality 0..3 -> Low/Med/High/Ultra): more slices/steps.
 	{
 		int q = r_aoQuality->integer;
-		if ( q < 0 ) q = 0; if ( q > 3 ) q = 3;
-		push.sliceCount = ( q <= 0 ) ? 2 : ( q == 1 ? 3 : ( q == 2 ? 4 : 6 ) );
-		steps           = ( q <= 0 ) ? 2 : ( q == 1 ? 3 : ( q == 2 ? 4 : 5 ) );
+		push.sliceCount = wired_gtao_slices(q);
+		steps = wired_gtao_steps(q);
 	}
 	push.stepsPerSlice = steps;
-	push.finalPower    = 1.0f;   // XeGTAO's 2.2 over-darkens our raw visibility; keep linear
 	push.intensity     = r_aoIntensity->value;
 
 	// ── SSCS directional contact fold ──
 	// Gate: a real map sun (tr.sunHasSource — sunless maps have no meaningful
 	// direction, grounding §1) AND r_shadows is enabled AND a non-zero strength/radius.
 	// Off → sscsEnabled 0 → the shader skips the march (zero cost beyond the branch).
-	push._sscsPad0 = push._sscsPad1 = 0.0f;
+	vk.gtaoPhase = wired_gtao_phase(vk.gtaoSeeded, vk.gtaoPhase);
+    push.phase = (float)vk.gtaoPhase;
+    wired_gtao_camera_t priorCamera = vk.gtaoCamera;
+    push.motion = wired_gtao_motion(&vk.gtaoCamera, backEnd.viewParms.or.origin,
+        backEnd.viewParms.or.axis, tanHalfFovX, tanHalfFovY);
+    push.prepare = wired_gtao_prepare_mode(&priorCamera, &vk.gtaoCamera);
 	push.sscsSunDirVS[0] = push.sscsSunDirVS[1] = push.sscsSunDirVS[2] = push.sscsSunDirVS[3] = 0.0f;
 	push.sscsRadius   = ( r_sscsRadius   ? r_sscsRadius->value   : 0.0f );
 	push.sscsSteps    = 8;
@@ -19033,34 +18907,20 @@ void vk_gtao_dispatch( struct ralCommandBuffer_s *cb )
 		RAL_PIPELINE_STAGE_TOP_OF_PIPE_BIT, RAL_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 		VK_IMAGE_LAYOUT_GENERAL );
 
-	// ── XeGTAO depth prefilter: device depth → view-space linear depth pyramid ──
-	// One 8x8 group produces a 16x16 mip-0 tile and reduces it to mips 1..4.
-	ppush.viewportSize[0] = push.viewportSize[0];
-	ppush.viewportSize[1] = push.viewportSize[1];
-	ppush.zNear        = push.zNear;
-	ppush.zFar         = push.zFar;
-	ppush.effectRadius = push.effectRadius;
-	ppush.falloffRange = push.falloffRange;
-	prefilterGroupsX = ( (uint32_t)glConfig.vidWidth  + 15u ) / 16u;
-	prefilterGroupsY = ( (uint32_t)glConfig.vidHeight + 15u ) / 16u;
-	Ral_CmdTransitionTexture( cb, vk.ral_gtao_depth_pyramid,
-		RAL_PIPELINE_STAGE_TOP_OF_PIPE_BIT, RAL_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-		VK_IMAGE_LAYOUT_GENERAL );
-	Ral_CmdBindPipeline( cb, vk.ral_gtao_prefilter_pipeline );
-	Ral_CmdBindBindGroup( cb, 0, vk.ral_gtao_prefilter_descriptor );
-	Ral_CmdPushConstants( cb, RAL_STAGE_COMPUTE, 0, sizeof( ppush ), &ppush );
-	Ral_CmdDispatch( cb, prefilterGroupsX, prefilterGroupsY, 1 );
-	// Pyramid storage writes must be visible to the main pass's sampled reads.
-	Ral_CmdPipelineBarrier( cb, RAL_BARRIER_ALL );
-	Ral_CmdTransitionTexture( cb, vk.ral_gtao_depth_pyramid,
-		RAL_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RAL_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-		VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL );
-
-	// ── main horizon-search pass ──
-	Ral_CmdBindPipeline( cb, vk.ral_gtao_main_pipeline );
+	// Reduce current depth and validate the previous resolve before reusing it.
+    Ral_CmdTransitionTexture( cb, vk.ral_gtao_level_image,
+        RAL_PIPELINE_STAGE_TOP_OF_PIPE_BIT, RAL_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_IMAGE_LAYOUT_GENERAL );
+    Ral_CmdBindPipeline( cb, vk.ral_gtao_main_pipeline );
+    Ral_CmdBindBindGroup( cb, 0, vk.ral_gtao_prepare_descriptor );
+    Ral_CmdPushConstants( cb, RAL_STAGE_COMPUTE, 0, sizeof( push ), &push );
+    Ral_CmdDispatch( cb, (groupsX+1)/2, (groupsY+1)/2, 1 );
+    Ral_CmdPipelineBarrier( cb, RAL_BARRIER_ALL );
+    if ( cb == vk.cmd->ral_cmd ) vk_gpu_ts_write( "gtao_prepare" );
+    push.prepare = 0;
 	Ral_CmdBindBindGroup( cb, 0, vk.ral_gtao_main_descriptor );
 	Ral_CmdPushConstants( cb, RAL_STAGE_COMPUTE, 0, sizeof( push ), &push );
-	Ral_CmdDispatch( cb, groupsX, groupsY, 1 );
+	Ral_CmdDispatch( cb, (groupsX+1)/2, (groupsY+1)/2, 1 );
 
 	// The main pass's AO writes (storage) must be visible to the denoise read
 	// (storage). A full compute barrier covers the compute->compute image dep.
@@ -19075,7 +18935,7 @@ void vk_gtao_dispatch( struct ralCommandBuffer_s *cb )
 	Ral_CmdBindPipeline( cb, vk.ral_gtao_denoise_pipeline );
 	Ral_CmdBindBindGroup( cb, 0, vk.ral_gtao_denoise_descriptor );
 	Ral_CmdPushConstants( cb, RAL_STAGE_COMPUTE, 0, sizeof( dpush ), &dpush );
-	Ral_CmdDispatch( cb, groupsX, groupsY, 1 );
+	Ral_CmdDispatch( cb, (groupsX+1)/2, groupsY, 1 );
 
 	// Land the denoised AO in SHADER_READ_ONLY so the tonemap fragment samples it.
 	// (On the async path the caller adds the compute->graphics queue-ownership
@@ -26250,6 +26110,7 @@ static qboolean vk_is_full_window_pipeline( int program_index )
 {
 	return ( program_index == 0    /* gamma */
 	      || program_index == 5    /* tonemap variant */
+          || program_index == 7    /* AO diagnostic */
 	      || program_index == 6 )  /* tonemap default */
 		? qtrue : qfalse;
 }
@@ -26424,12 +26285,13 @@ void vk_create_post_process_pipeline( int program_index, uint32_t width, uint32_
 			ralLayout = vk.ral_pipeline_layout_post_process;
 			optionalBindGroupMask = 1u << 2;
 			break;
+		case 7:
 		case 5: { // tonemap variant (AO-isolation or tonemap/colorgrade/sunrays combo)
 			int varIdx = 0;
 			// AO isolation is a dedicated override, never combined with final-colour
 			// grading/tonemap/sunrays variants.
 #if FEAT_AO
-			if ( r_showAO && r_showAO->integer ) varIdx = TONEMAP_VAR_AO;
+			if ( program_index == 7 ) varIdx = TONEMAP_VAR_AO;
 			else
 #endif
 			{
@@ -30273,6 +30135,12 @@ qboolean vk_push_bindless_indices( void )
 			                     (uint32_t)vk.sceneDepth.bindlessSamplerSlot );
 	}
 
+#if FEAT_AO
+    // The descriptor remains resident across toggles. Never sample a stale
+    // resolve while disabled, or before the first dispatch on re-enable.
+    _Static_assert(WIRED_BINDLESS_INDEX_COUNT <= 11, "AO flag occupies word 11");
+    packed[11] = vk.gtaoActive && vk.gtaoSeeded;
+#endif
 	// Write the packed indices into THIS draw's UBO ring item, which the fragment
 	// shaders read via WIRED_BINDLESS_TEX. Migrated off the FS push block (at the
 	// 128 B ceiling); byte-identical (tex|smp) values, only the carrier changed.
