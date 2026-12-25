@@ -376,6 +376,7 @@ void wired_light_cache_shutdown( renderSubmissionState_t *state );
 void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex );
 qboolean wired_light_cache_set_power( renderSubmissionState_t *state, int worldIndex,
 	unsigned lightIndex, float power );
+int wired_light_model_patches( const renderSubmissionWorldSlot_t *slot, int depth );
 int wired_light_model_samples( const renderSubmissionWorldSlot_t *slot, unsigned entityIndex );
 void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *view );
 qboolean wired_publish_light_page( renderSubmissionState_t *state, int page, const byte *rgb );

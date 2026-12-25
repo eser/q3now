@@ -1240,6 +1240,52 @@ static int TestLightPageCache( void )
 		RenderSubmission_CancelFrame(&state);
 	}
 	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	// Opposing blue panels exchange light across the lamp. A third,
+	// absorbing panel can cut only the inter-model path.
+	world.numGridPoints = 2;
+	world.lightGridData = probes;
+	for ( int limit = 1; limit <= 4; ++limit ) {
+		depth.integer = limit;
+		CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
+		for ( int step = 0; step < 8; ++step ) {
+			CHECK( RenderSubmission_BeginFrame(&state,310+limit*10+step) );
+			view.time += 100;
+			refEntity_t other = blocker;
+			other.origin[0] = step == 2 ? -400 : -8;
+			if ( step == 3 ) other.customShader = absorber;
+			if ( step == 5 ) CHECK( wired_light_cache_set_power(&state,0,0,0) );
+			if ( step == 6 ) CHECK( wired_light_cache_set_power(&state,0,0,800) );
+			if ( step == 7 ) CHECK( RenderSubmission_AddEntity(&state,&other,NULL) );
+			CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
+			if ( step != 1 && step != 7 ) CHECK( RenderSubmission_AddEntity(&state,&other,NULL) );
+			if ( step == 4 ) {
+				other.origin[0] = 2;
+				other.customShader = absorber;
+				other.axis[1][1] = .25f;
+				other.origin[1] = 2.25f;
+				CHECK( RenderSubmission_AddEntity(&state,&other,NULL) );
+			}
+			CHECK( RenderSubmission_AttachLegacyLightGridEntityIrradiance(&state,0,1,1) );
+			int blue = state.entities[0].localIrradiance.diffuseIrradianceQ16[2];
+			int red = state.entities[0].localIrradiance.diffuseIrradianceQ16[0];
+			wired_light_cache_update(&state,&view);
+			qboolean pair = step == 0 || step >= 6;
+			for ( int d = 2; d <= 4; ++d )
+				CHECK( wired_light_model_patches(&state.worlds[0],d) == (pair && d <= limit ? 2 : 0) );
+			const ralIrradianceEntitySampleReceipt_t *lighting = &state.entities[0].localIrradiance;
+			CHECK( Ral_IrradianceEntitySampleReceiptValid(lighting) );
+			CHECK( lighting->diffuseIrradianceQ16[0] == red );
+			CHECK( (lighting->diffuseIrradianceQ16[2] > blue) == (pair && limit > 1) );
+			int applied = lighting->diffuseIrradianceQ16[2];
+			wired_light_cache_update(&state,&view);
+			CHECK( lighting->diffuseIrradianceQ16[2] == applied );
+			RenderSubmission_CancelFrame(&state);
+		}
+		CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	}
+	depth.integer = 1;
+	world.numGridPoints = 0;
+	world.lightGridData = NULL;
 	// A single large triangle needs multiple strata. Another model must
 	// share the scene budget, then release it without a pose change.
 	cvar_t sampleBudget = {.integer=32};
@@ -1247,7 +1293,7 @@ static int TestLightPageCache( void )
 	CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
 	const int expected[] = {1,12,32,16,16,32,0,32,0,6,12,31};
 	for ( int step = 0; step < 12; ++step ) {
-		CHECK( RenderSubmission_BeginFrame(&state,310+step) );
+		CHECK( RenderSubmission_BeginFrame(&state,360+step) );
 		view.time += 100;
 		returns.integer = step != 6;
 		float scale = step == 0 ? 1 : step == 1 ? 8 : (step == 9 || step == 10) ? 4 : 16;

@@ -423,11 +423,34 @@ the reflected colour without rebuilding the mesh hierarchy.
 Static points, surface emitters and moving lights illuminate each side
 separately. The frontend checks visibility to each source. A model skips
 its own emission. These samples count as the first bounce and can continue
-through static world surfaces up to `r_lightCacheBounces`. Receivers still
+through static world surfaces and other moving models up to `r_lightCacheBounces`. Receivers still
 use the shared gather budget. Look for `light-cache: model bounce patches`
 when the first illuminated model contributes. The submission test uses a
 black shelf to hide the direct source and checks red and blue returns,
 an absorbing override, motion, a bone pose change and light removal.
+
+### Light exchange between moving models
+
+Set `r_lightCache 1`, `r_lightCacheOcclusion 1`, `r_lightCacheModelBounce 1`
+and `r_lightCacheBounces 4` before loading the map. Depth one includes
+only the initial model returns. Depths two through four let each lit side
+send light to other models within 256 units. The first model bounce log
+shows the counts of new model patches at those depths in `exchange`.
+A zero means no qualifying transfer at that update.
+
+Each source side ranks receiver samples by projected solid angle and
+distance, retaining up to `r_lightCacheGather` candidates. The sum of
+the outgoing fractions is capped at one before tracing against the world
+and posed meshes. Each depth reads only the preceding depth. A return
+can continue through the world with the remaining depth budget.
+
+The model draw receives the area mean of the exchanged incident light
+through its local irradiance coefficients. The material supplies the
+albedo at draw time. The lightmap receives separate coloured patches.
+The draw approximation preserves the original directional coefficients
+and requires a local irradiance sample or a supported light grid fallback.
+The submission test checks two facing panels, reversed submission order,
+an intervening absorber, light removal and restoration, and depth limits.
 
 ### Indirect light
 

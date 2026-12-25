@@ -53,6 +53,8 @@ static void wired_light_path_direction( const wiredPageWord_t *parent, int depth
 		direction[j] = (256.f/sqrtf(2.f))*(n[j]+x*tangent[j]+y*bitangent[j]);
 }
 
+#include "render_light_model_bounce.inc"
+
 static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterEnd, int cursor, qboolean moving )
 {
 	for ( int depth = 1; depth <= cache->bounces; ++depth ) {
@@ -100,6 +102,8 @@ static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterE
 				cursor += 3;
 			}
 		}
+		if ( moving && depth > 1 && cache->modelPatches[depth-2] && cache->boxCount > 1 )
+			cursor = wired_model_exchange(cache,cursor,depth);
 		if ( !moving ) cache->patchCount[depth-1] = (cursor-end)/3;
 		start = end;
 	}
@@ -109,8 +113,6 @@ static void wired_light_paths( wiredLightCache_t *cache, int start, int emitterE
 		wired_light_propagate( cache );
 	}
 }
-
-#include "render_light_model_bounce.inc"
 
 // Moving lights occupy a separate tail. Six faces approximate an isotropic
 // source without changing the shared area-patch format or point histories.

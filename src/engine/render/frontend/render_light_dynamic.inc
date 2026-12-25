@@ -379,15 +379,16 @@ static void wired_light_dynamic( renderSubmissionState_t *state, renderSubmissio
 		cache->moverCount = count;
 		wired_moving_paths(cache);
 	}
-	if ( state->pageLog && cache->modelPatches && !cache->modelReported ) {
+	if ( state->pageLog && cache->modelPatches[0] && !cache->modelReported ) {
 		int total = 0, peak = 0;
 		for ( int i = 0; i < cache->boxCount; ++i ) {
 			int n = cache->meshes[i].sampleCount;
 			total += n;
 			if ( n > peak ) peak = n;
 		}
-		state->pageLog(SEV_INFO,"light-cache: model bounce patches=%d samples=%d peak=%d budget=%d\n",
-			cache->modelPatches,total,peak,cache->modelBudget);
+		state->pageLog(SEV_INFO,"light-cache: model bounce patches=%d samples=%d peak=%d budget=%d exchange=%d,%d,%d\n",
+			cache->modelPatches[0],total,peak,cache->modelBudget,
+			cache->modelPatches[1],cache->modelPatches[2],cache->modelPatches[3]);
 		cache->modelReported = qtrue;
 	}
 	if ( state->pageLog && ((changed && !cache->animationReported) || (count && !cache->dynamicReported)) ) {

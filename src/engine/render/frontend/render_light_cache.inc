@@ -85,6 +85,8 @@ typedef struct {
 
 typedef struct {
 	float position[3], normal[3], uv[2], area, rho[3];
+	float incident[2][3];
+	int patch[2];
 	unsigned batch;
 	qboolean textured;
 } wiredModelSample_t;
@@ -98,6 +100,7 @@ typedef struct {
 	wiredModelFace_t *faces;
 	wiredModelSample_t *samples;
 	int faceCount, demand, sampleCount;
+	float indirect[3];
 	wiredLightPose_t pose;
 	wiredPageWord_t *tree;
 	int words, triangles;
@@ -107,7 +110,7 @@ typedef struct {
 typedef struct wiredLightCache_s {
 	wiredLightMesh_t meshes[WIRED_LIGHT_OCCLUDERS];
 	wiredModelSample_t *modelSamples;
-	int modelBudget, meshWords, modelPatches;
+	int modelBudget, meshWords, modelPatches[WIRED_LIGHT_MAX_BOUNCES];
 	qboolean modelReported;
 	uint64_t materialGeneration[RENDER_SUBMISSION_MAX_MATERIALS];
 	wiredLightBox_t boxes[WIRED_LIGHT_OCCLUDERS];
@@ -439,8 +442,11 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	int budget = state->lightCacheModelSamples ? state->lightCacheModelSamples->integer : WIRED_LIGHT_SAMPLE_BUDGET;
 	cache->modelBudget = budget < WIRED_LIGHT_OCCLUDERS ? WIRED_LIGHT_OCCLUDERS :
 		budget > WIRED_LIGHT_SAMPLE_LIMIT ? WIRED_LIGHT_SAMPLE_LIMIT : budget;
-	int modelSeeds = 2*cache->modelBudget;
-	int capacity = cache->bounceStart + 3*(emitters+(seeds+modelSeeds)*(1+WIRED_LIGHT_PATHS*(cache->bounces-1)));
+	// At most two new model patches per sample per depth. Each
+	// can also seed the remaining world-space continuation rays.
+	int modelSeeds = 2*cache->modelBudget*(cache->bounces +
+		WIRED_LIGHT_PATHS*cache->bounces*(cache->bounces-1)/2);
+	int capacity = cache->bounceStart + 3*(emitters+modelSeeds+seeds*(1+WIRED_LIGHT_PATHS*(cache->bounces-1)));
 	wiredPageWord_t *words = realloc( cache->words, capacity*sizeof(*words) );
 	if ( !words ) { free( cache->links ); free( cache->words ); free( cache ); return; }
 	cache->modelSamples = calloc(cache->modelBudget,sizeof(*cache->modelSamples));
@@ -539,6 +545,7 @@ void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *v
 	if ( !cache->hasLighting && !cache->moverCount && !cache->target && !cache->pending && !cache->inFlight ) return;
 	float mix = fminf(1, fmaxf(0, state->lightCacheMix->value));
 	if ( !cache->hasLighting && !cache->moverCount ) mix = 0;
+	if ( mix > 0 && cache->modelPatches[1] ) wired_model_lighting(state,cache,mix);
 	int pages = slot->map->numLightmapPages;
 	if ( cache->target != mix ) {
 		cache->target = mix;

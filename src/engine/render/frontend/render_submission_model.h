@@ -185,6 +185,7 @@ typedef struct {
 	 * not linear SH: clamp the directional term per vertex, quantize to bytes,
 	 * interpolate, then decode sRGB. Never infer this from probe fallback tags. */
 	qboolean legacyLightGrid;
+	qboolean modelBounceApplied;
 } renderEntityCommand_t;
 
 typedef struct renderSubmissionState_s renderSubmissionState_t;
