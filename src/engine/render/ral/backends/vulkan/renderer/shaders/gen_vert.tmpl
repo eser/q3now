@@ -147,11 +147,18 @@ layout(location = 11) out vec4 temporalPreviousClip;
 layout(location = 12) flat out uint temporalOutcome;
 #endif
 
+#if !defined(USE_TX1) && !defined(USE_TX2) && !defined(USE_CLX_IDENT) && !defined(USE_FIXED_COLOR) && !defined(USE_SHADOWMAP)
+layout(location = 7) out vec3 modelPosition;
+#endif
+
 out gl_PerVertex {
 	vec4 gl_Position;
 };
 
 void main() {
+#if !defined(USE_TX1) && !defined(USE_TX2) && !defined(USE_CLX_IDENT) && !defined(USE_FIXED_COLOR) && !defined(USE_SHADOWMAP)
+	modelPosition = in_position;
+#endif
 	mat4 mvp = ( ENTITY_SSBO != 0 ) ? entMat[gl_InstanceIndex * ENTITY_MATS_PER_SLOT] : ubo.mvp;
 	gl_Position = mvp * vec4(in_position, 1.0);
 

@@ -214,7 +214,7 @@ static void wired_append_lights( float *data, size_t *cursor, float *table, floa
 #define RAL_WEBGPU_ENTITY_LIGHTING_CAPACITY \
 	( RENDER_SUBMISSION_MAX_ENTITIES * RENDER_SUBMISSION_MAX_MODEL_BATCHES )
 #define RAL_WEBGPU_ENTITY_LIGHTING_BYTES \
-	( (uint64_t)RAL_WEBGPU_ENTITY_LIGHTING_CAPACITY * 20u * sizeof( float ) + WIRED_LIGHT_TABLE_BYTES )
+	( (uint64_t)RAL_WEBGPU_ENTITY_LIGHTING_CAPACITY * 24u * sizeof( float ) + RENDER_SUBMISSION_MAX_ENTITIES * sizeof(wiredModelGi_t) + WIRED_LIGHT_TABLE_BYTES )
 /* Per world batch: emission+sky, baseColor, factors, extras (lightmap flag). */
 #define RAL_WEBGPU_WORLD_MATERIAL_FLOATS 16u
 #define RAL_WEBGPU_WORLD_MATERIAL_BYTES \
@@ -696,6 +696,7 @@ typedef struct {
 	uint64_t contentDigest;
 	float localSh[4][4];
 	qboolean modelSurface, paintMask;
+	const wiredModelGi_t *modelGi;
 	qboolean motion;       /* writes its object velocity into the TAA effect mask (its entity has a committed previous pose) */
 	uint32_t motionFirstIndex;   /* the batch's indices into the motion copy of the entity vertices */
 } entityDrawPlan_t;
@@ -1003,6 +1004,7 @@ static qboolean BuildEntityGeometry( const renderSubmissionState_t *frontend,
 					goto fail;
 				draw = &draws[drawCount++]; draw->firstIndex = indexCount;
 				draw->modelSurface = qtrue;
+				if ( entities[i].modelGi.taps[0].anchor[3] > 0 ) draw->modelGi = &entities[i].modelGi;
 				draw->indexCount = batch->indexCount;
 				draw->material = RenderSubmission_EntityBatchMaterial(
 					frontend, &entities[i], batch );
@@ -3344,20 +3346,37 @@ qboolean RalWebGpu_ProductRenderPlan( ralWebGpuProduct_t *product,
 	}
 	if ( entityDrawCount ) {
 		if ( entityDrawCount > RAL_WEBGPU_ENTITY_LIGHTING_CAPACITY ) goto fail;
-		size_t entityFloats = (size_t)entityDrawCount * 16u;
-		entityLightingData = calloc( entityFloats + wired_light_tail_capacity( entityDrawCount, frontend ),
+		// Four SH vectors plus an optional GI packet offset and the camera jitter.
+		// Batches from one entity are consecutive and share their packet.
+		size_t entityFloats = (size_t)entityDrawCount * 20u;
+		size_t giFloats = 0;
+		for ( uint32_t i = 0; i < entityDrawCount; ++i )
+			if ( entityDraws[i].modelGi && (!i || entityDraws[i].modelGi != entityDraws[i-1].modelGi) )
+				giFloats += sizeof(wiredModelGi_t)/sizeof(float);
+		if ( giFloats*sizeof(float) > RENDER_SUBMISSION_MAX_ENTITIES*sizeof(wiredModelGi_t) ) goto fail;
+		entityLightingData = calloc( entityFloats + giFloats + wired_light_tail_capacity( entityDrawCount, frontend ),
 			sizeof( entityLightingData[0] ) );
 		if ( !entityLightingData ) goto fail;
 		size_t entityTable = wired_light_table( entityLightingData, &entityFloats, taaJitterNdc, frontend,
 			product->entityLightingReceipt.byteSize );
 		for ( uint32_t i = 0u; i < entityDrawCount; ++i ) {
-			memcpy( &entityLightingData[i * 16u], entityDraws[i].localSh,
+			float *sh = entityLightingData + i * 20u;
+			const wiredModelGi_t *gi = entityDraws[i].modelGi;
+			if ( gi ) {
+				if ( i && gi == entityDraws[i-1].modelGi ) sh[16] = sh[-4];
+				else {
+					sh[16] = (float)(entityFloats/4u);
+					memcpy(entityLightingData+entityFloats,gi,sizeof(*gi));
+					entityFloats += sizeof(*gi)/sizeof(float);
+				}
+				memcpy(sh+17,taaJitterNdc,2*sizeof(float));
+			}
+			memcpy( sh, entityDraws[i].localSh,
 				16u * sizeof( float ) );
 			if ( entityDraws[i].modelSurface && frontend->lightCount ) {
 				wiredSurfaceSelection_t direct;
 				uint32_t count = wired_model_lights( frontend, entityVertices,
 					entityIndices + entityDraws[i].firstIndex, entityDraws[i].indexCount, &direct );
-				float *sh = entityLightingData + i * 16u;
 				wired_append_lights( entityLightingData, &entityFloats, sh + 7, sh + 11,
 					entityTable, frontend, &direct, count );
 			}

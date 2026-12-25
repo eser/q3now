@@ -41,6 +41,7 @@
 #include "../frontend/tr_public.h"
 #include "../frontend/render_fog_light.h"
 #include "../frontend/render_submission_world.h"
+#include "../ral/core/ral_model_gi.h"
 #include "../frontend/render_submission_effects.h"
 #include "../ral/core/ral_lighting.h"
 #include "../ral/core/ral_material_runtime.h"
@@ -162,6 +163,7 @@ typedef struct {
 	qboolean	hasLocalIrradiance;
 	int32_t		localShQ16[4][3];
 	uint64_t	localIrradianceHash;
+	wiredModelGi_t modelGi;
 #ifdef USE_PMLIGHT
 	vec3_t		shadowLightDir;	// normalized direction towards light
 #endif
@@ -2336,6 +2338,7 @@ void RE_ClearScene( void );
 void RE_AddRefEntityToScene( const refEntity_t *ent, qboolean intShaderTime );
 void RE_AddRefEntityToSceneTemporal( const refEntity_t *ent,
 	const refEntityMotion_t *motion );
+void wired_vk_entity_gi( uint32_t index, const wiredModelGi_t *gi );
 qboolean RE_SetRefEntityLocalIrradiance( uint32_t sceneEntityIndex,
 	const int32_t coefficientsQ16[4][3], uint64_t coefficientHash );
 void RE_AddPolyToScene( qhandle_t hShader , int numVerts, const polyVert_t *verts, int num );

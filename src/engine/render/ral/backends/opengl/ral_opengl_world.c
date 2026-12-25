@@ -234,6 +234,7 @@ typedef struct {
 	float materialFactors[4];
 	productBeamParams_t beam;
 	wiredSurfaceLights_t direct;
+	wiredModelGi_t modelGi;
 } productMaterialUniforms_t;
 
 /* Valid only for consecutive world surfaces in one lowering call. */
@@ -273,7 +274,7 @@ static void wired_gl_world_texture( const worldDispatch_t *gl, unsigned unit, gl
 typedef char productDrawUniformsMustMatchStd140[
 	sizeof( productDrawUniforms_t ) == 256u ? 1 : -1];
 typedef char productMaterialUniformsMustMatchStd140[
-	sizeof( productMaterialUniforms_t ) == 288u ? 1 : -1];
+	sizeof( productMaterialUniforms_t ) == 480u ? 1 : -1];
 
 static qboolean LoadDispatch( const ralOpenGlCore_t *core,
 		worldDispatch_t *gl ) {
@@ -481,7 +482,8 @@ static void ApplyRaster( const worldDispatch_t *gl, glName_t uniformBuffer,
 	uniforms->viewportAlpha[2] = (float)alpha;
 	uniforms->viewportAlpha[3] = alphaCutoff;
 	memset( uniforms->localSh, 0, sizeof( uniforms->localSh ) );
-	if ( entityCommand && entityCommand->hasLocalIrradiance ) {
+	if ( entityCommand ) materialUniforms.modelGi = entityCommand->modelGi;
+	if ( entityCommand && entityCommand->hasLocalIrradiance && !(emissiveRadiance && emissiveRadiance[3] < 0) ) {
 		for ( uint32_t coefficient = 0u; coefficient < 4u; ++coefficient )
 			for ( uint32_t channel = 0u; channel < 3u; ++channel )
 				uniforms->localSh[coefficient][channel] =
@@ -1090,7 +1092,7 @@ static qboolean DrawModelEntity( const worldDispatch_t *gl,
 		ApplyRaster( gl, uniformBuffer, materialUniformBuffer, uniforms,
 			EntityBatchWritesMotion( frontend, material, motion ) ? NULL : &s_coverageParams,
 			raster.alphaMode,
-			raster.alphaCutoff, raster.depthWrite, 0.0f, qfalse, grid ? NULL : command,
+			raster.alphaCutoff, raster.depthWrite, 0.0f, qfalse, command,
 			NULL, NULL, grid ? wired_gl_vertex_srgb : NULL,
 			NULL, 1.0f, entityColor, count ? &direct : NULL );
 		const renderModelBatch_t *batch = &model.batches[i];

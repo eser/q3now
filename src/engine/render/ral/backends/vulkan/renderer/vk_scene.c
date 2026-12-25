@@ -266,12 +266,26 @@ void RE_AddRefEntityToScene( const refEntity_t *ent, qboolean intShaderTime ) {
 		sizeof( backEndData->entities[r_numentities].temporalReceipt ) );
 	backEndData->entities[r_numentities].lightingCalculated = qfalse;
 	backEndData->entities[r_numentities].hasLocalIrradiance = qfalse;
+	backEndData->entities[r_numentities].modelGi = (wiredModelGi_t){0};
 	memset( backEndData->entities[r_numentities].localShQ16, 0,
 		sizeof( backEndData->entities[r_numentities].localShQ16 ) );
 	backEndData->entities[r_numentities].localIrradianceHash = 0u;
 	backEndData->entities[r_numentities].intShaderTime = intShaderTime;
 
 	r_numentities++;
+}
+
+void wired_vk_entity_gi( uint32_t index, const wiredModelGi_t *gi ) {
+	if ( index >= (uint32_t)(r_numentities-r_firstSceneEntity) ) return;
+	trRefEntity_t *ent = &backEndData->entities[r_firstSceneEntity+index];
+	ent->modelGi = *gi;
+	// Both GPU skinning and the generic path evaluate relative to the
+	// entity origin, with the draw basis accounting for scale and pose.
+	for ( int i = 0; i < WIRED_MODEL_GI_TAPS; ++i ) {
+		float *p = ent->modelGi.taps[i].anchor;
+		if ( !p[3] ) break;
+		VectorSubtract(p,ent->e.origin,p);
+	}
 }
 
 qboolean RE_SetRefEntityLocalIrradiance( uint32_t sceneEntityIndex,

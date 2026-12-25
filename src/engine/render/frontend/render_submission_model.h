@@ -6,6 +6,7 @@
 
 #include <math.h>
 #include "../ral/core/ral_brush_depth.h"
+#include "../ral/core/ral_model_gi.h"
 #include <string.h>
 #include "q_shared.h"
 #include "tr_types.h"
@@ -186,6 +187,7 @@ typedef struct {
 	 * interpolate, then decode sRGB. Never infer this from probe fallback tags. */
 	qboolean legacyLightGrid;
 	qboolean modelBounceApplied;
+	wiredModelGi_t modelGi;
 } renderEntityCommand_t;
 
 typedef struct renderSubmissionState_s renderSubmissionState_t;

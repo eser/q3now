@@ -16,21 +16,23 @@ struct gl_PerVertex {
 }
 
 struct VertexOutput {
+    @location(7) member: vec3<f32>,
     @builtin(position) gl_Position: vec4<f32>,
-    @location(0) member: vec4<f32>,
-    @location(1) member_1: vec2<f32>,
+    @location(0) member_1: vec4<f32>,
+    @location(1) member_2: vec2<f32>,
 }
 
 @id(16) override ENTITY_SSBO: i32 = 0i;
-override override_type_5_: bool = (ENTITY_SSBO != 0i);
+override override_type_7_: bool = (ENTITY_SSBO != 0i);
 
+var<private> modelPosition: vec3<f32>;
+var<private> in_position_1: vec3<f32>;
 @group(3) @binding(0)
 var<storage> unnamed: EntityMatrices;
 var<private> gl_InstanceIndex_1: i32;
 @group(0) @binding(0)
 var<uniform> ubo: UBO;
 var<private> unnamed_1: gl_PerVertex = gl_PerVertex(vec4<f32>(0f, 0f, 0f, 1f));
-var<private> in_position_1: vec3<f32>;
 var<private> frag_color0_: vec4<f32>;
 var<private> in_color0_1: vec4<f32>;
 var<private> frag_tex_coord0_: vec2<f32>;
@@ -40,37 +42,40 @@ fn main_1() {
     var mvp: mat4x4<f32>;
     var local: mat4x4<f32>;
 
-    if override_type_5_ {
-        let _e18 = gl_InstanceIndex_1;
-        let _e22 = unnamed.entMat[(_e18 * 2i)];
-        local = _e22;
-    } else {
-        let _e24 = ubo.mvp;
+    let _e19 = in_position_1;
+    modelPosition = _e19;
+    if override_type_7_ {
+        let _e20 = gl_InstanceIndex_1;
+        let _e24 = unnamed.entMat[(_e20 * 2i)];
         local = _e24;
+    } else {
+        let _e26 = ubo.mvp;
+        local = _e26;
     }
-    let _e25 = local;
-    mvp = _e25;
-    let _e26 = mvp;
-    let _e27 = in_position_1;
-    unnamed_1.gl_Position = (_e26 * vec4<f32>(_e27.x, _e27.y, _e27.z, 1f));
-    let _e34 = in_color0_1;
-    frag_color0_ = _e34;
-    let _e35 = in_tex_coord0_1;
-    frag_tex_coord0_ = _e35;
+    let _e27 = local;
+    mvp = _e27;
+    let _e28 = mvp;
+    let _e29 = in_position_1;
+    unnamed_1.gl_Position = (_e28 * vec4<f32>(_e29.x, _e29.y, _e29.z, 1f));
+    let _e36 = in_color0_1;
+    frag_color0_ = _e36;
+    let _e37 = in_tex_coord0_1;
+    frag_tex_coord0_ = _e37;
     return;
 }
 
 @vertex
-fn main(@builtin(instance_index) gl_InstanceIndex: u32, @location(0) in_position: vec3<f32>, @location(1) in_color0_: vec4<f32>, @location(2) in_tex_coord0_: vec2<f32>) -> VertexOutput {
-    gl_InstanceIndex_1 = i32(gl_InstanceIndex);
+fn main(@location(0) in_position: vec3<f32>, @builtin(instance_index) gl_InstanceIndex: u32, @location(1) in_color0_: vec4<f32>, @location(2) in_tex_coord0_: vec2<f32>) -> VertexOutput {
     in_position_1 = in_position;
+    gl_InstanceIndex_1 = i32(gl_InstanceIndex);
     in_color0_1 = in_color0_;
     in_tex_coord0_1 = in_tex_coord0_;
     main_1();
-    let _e14 = unnamed_1.gl_Position.y;
-    unnamed_1.gl_Position.y = -(_e14);
-    let _e16 = unnamed_1.gl_Position;
-    let _e17 = frag_color0_;
-    let _e18 = frag_tex_coord0_;
-    return VertexOutput(_e16, _e17, _e18);
+    let _e15 = unnamed_1.gl_Position.y;
+    unnamed_1.gl_Position.y = -(_e15);
+    let _e17 = modelPosition;
+    let _e18 = unnamed_1.gl_Position;
+    let _e19 = frag_color0_;
+    let _e20 = frag_tex_coord0_;
+    return VertexOutput(_e17, _e18, _e19, _e20);
 }

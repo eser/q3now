@@ -20,6 +20,7 @@ layout(set = 2, binding = 1, std140) uniform ProductMaterialFactors {
 	vec4 beamScaleOffset;
 	uvec4 beamFlags; // x: beam draw, y: MSDF text (the base texture is a multi-channel distance atlas), z: TAA coverage
 	vec4 directLights[12];
+	vec4 modelGi[12];
 } productMaterial;
 
 layout(set = 1, binding = 0) uniform texture2D baseTexture;
@@ -339,6 +340,16 @@ void main() {
 			}
 			break;
 		}
+	}
+	if (productMaterial.modelGi[0].w > 0.0) {
+		vec4 gi = vec4(0.0);
+		for (int i = 0; i < 12; i += 3) {
+			vec4 anchor = productMaterial.modelGi[i];
+			if (anchor.w <= 0.0) break;
+			gi += wired_model_gi(anchor, productMaterial.modelGi[i+1].xyz,
+				productMaterial.modelGi[i+2].xyz, worldPosition, surfaceNormal);
+		}
+		lit += base.rgb * gi.rgb / max(1.0, gi.w) * (orm.x < 0.0 ? 1.0 : orm.r*(1.0-orm.b));
 	}
 	if (productMaterial.directLights[0].w > 0.0) {
 		vec3 viewDir = normalize(productDraw.viewOriginDrawSpace.xyz - worldPosition);

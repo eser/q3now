@@ -711,6 +711,7 @@ typedef struct {
 	qboolean surfaceDecal;
 	qboolean hasLocalIrradiance;
 	qboolean legacyLightGrid;
+	const wiredModelGi_t *modelGi;
 	float localSh[4][3];
 	qboolean receivesDirectLight;
 	qboolean paintMask;
@@ -2239,9 +2240,13 @@ static qboolean EntityBatchMaterial( const renderSubmissionState_t *frontend,
 	return qtrue;
 }
 
+static const wiredModelGi_t wired_dark_model_gi = {};
+
 static void EntityBatchLighting( const renderEntityCommand_t *command,
 		ralMetalEntityBatch_t *batch ) {
-	if ( !command || !batch || !command->hasLocalIrradiance ) return;
+	if ( !command || !batch ) return;
+	batch->modelGi = &command->modelGi;
+	if ( !command->hasLocalIrradiance ) return;
 	batch->hasLocalIrradiance = qtrue;
 	batch->legacyLightGrid = command->legacyLightGrid;
 	for ( uint32_t coefficient = 0u; coefficient < 4u; ++coefficient )
@@ -3190,6 +3195,10 @@ static qboolean DrawEntityBatches( id<MTLRenderCommandEncoder> encoder,
 			[encoder setFragmentTextures:entityTextures withRange:NSMakeRange( 0u, 17u )];
 		if ( fragmentBindings.wired_samplers_changed( entitySamplers ) )
 			[encoder setFragmentSamplerStates:entitySamplers withRange:NSMakeRange( 0u, 17u )];
+		if ( batch->modelGi && batch->modelGi->taps[0].anchor[3] > 0 ) {
+			params.hasLocalIrradiance |= 32u;
+			[encoder setFragmentBytes:batch->modelGi length:sizeof(wiredModelGi_t) atIndex:5u];
+		}
 		// Trust replays the same material. Scene depth and fog are encoder
 		// bindings, independent of the immutable scene uniform packet.
 		if ( trustPipelines ) {
@@ -4191,7 +4200,8 @@ static qboolean EncodeAuthoredSkyFace( ralMetalPresent_t *present,
 	[encoder setFragmentBytes:&atmosphere length:sizeof( atmosphere ) atIndex:1u];
 	[encoder setFragmentBuffer:present->atmosphereFallback offset:0u atIndex:2u];
 	present->shadowDepth.bind(encoder);
-	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
+	[encoder setFragmentBytes:&wired_dark_model_gi length:sizeof(wired_dark_model_gi) atIndex:5u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof( present->shadowParams ) atIndex:4u];
 	[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 	[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
 	[encoder setFragmentTexture:base atIndex:0u];
@@ -7533,7 +7543,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
 			present->shadowDepth.bind(encoder);
-	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
+	[encoder setFragmentBytes:&wired_dark_model_gi length:sizeof(wired_dark_model_gi) atIndex:5u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof( present->shadowParams ) atIndex:4u];
 			[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 			[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
 		}
@@ -7627,7 +7638,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 					!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 					: present->atmosphereFallback offset:0u atIndex:2u];
 			present->shadowDepth.bind(encoder);
-	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
+	[encoder setFragmentBytes:&wired_dark_model_gi length:sizeof(wired_dark_model_gi) atIndex:5u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof( present->shadowParams ) atIndex:4u];
 				[encoder setFragmentBytes:s_sceneFogOff length:sizeof( s_sceneFogOff ) atIndex:3u];
 				[encoder setFragmentTexture:SceneDepthOrFallback( present ) atIndex:19u];
 				/* Immutable for this world cohort. Rebind after an encoder restart,
@@ -8071,7 +8083,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
 			present->shadowDepth.bind(encoder);
-	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
+	[encoder setFragmentBytes:&wired_dark_model_gi length:sizeof(wired_dark_model_gi) atIndex:5u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof( present->shadowParams ) atIndex:4u];
 			[encoder setFragmentTexture:present->skyRadianceConsumer.ready
 				? present->skyIrradiance[0]
 				: present->worldLightingFallbackTexture atIndex:17u];
@@ -8116,7 +8129,8 @@ static qboolean RenderAndSubmit( ralMetalPresent_t *present,
 				!= 0u ? RalMetal_AtmosphereArena( present->atmosphereGpu )
 				: present->atmosphereFallback offset:0u atIndex:2u];
 			present->shadowDepth.bind(encoder);
-	[encoder setFragmentBytes:&present->shadowParams length:sizeof(present->shadowParams) atIndex:4u];
+	[encoder setFragmentBytes:&wired_dark_model_gi length:sizeof(wired_dark_model_gi) atIndex:5u];
+	[encoder setFragmentBytes:&present->shadowParams length:sizeof( present->shadowParams ) atIndex:4u];
 			const float weatherFogParams[4] = { worldViewParams.projection[2],
 				(float)receipt.width, (float)receipt.height, 0.0f };
 			[encoder setFragmentBytes:weatherFogParams

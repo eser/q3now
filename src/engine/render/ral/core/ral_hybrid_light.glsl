@@ -97,6 +97,16 @@ WIRED_F3 wired_iqm_brdf(WIRED_F3 n, WIRED_F3 v, WIRED_F3 l, WIRED_F3 base, WIRED
 	return (1.0-F)*(1.0-orm.b)*base + F*a2/(4.0*d*d*mix(nv,1.0,k)*mix(nl,1.0,k));
 }
 
+// A posed irradiance sample represents one side of a diffuse surface.
+// The fourth component lets the caller normalize overlapping footprints.
+WIRED_F4 wired_model_gi(WIRED_F4 anchor, WIRED_F3 axis, WIRED_F3 irradiance,
+        WIRED_F3 position, WIRED_F3 normal) {
+    WIRED_F3 delta = position - anchor.xyz;
+    float facing = max(dot(axis, normal), 0.0);
+    float w = facing / (1.0 + dot(delta, delta) * anchor.w);
+    return WIRED_F4(irradiance, 1.0) * (w*w);
+}
+
 // Negative occlusion marks a classic material without an ORM map.
 WIRED_F3 wired_surface_light(WIRED_F4 source, WIRED_F4 radiance, WIRED_F4 endpoint,
         WIRED_F3 position, WIRED_F3 normal, WIRED_F3 viewDir, WIRED_F3 albedo, WIRED_F3 orm) {

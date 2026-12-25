@@ -1244,12 +1244,15 @@ static int TestLightPageCache( void )
 	// absorbing panel can cut only the inter-model path.
 	world.numGridPoints = 2;
 	world.lightGridData = probes;
+	cvar_t pixelGi = {0};
+	state.lightCacheModelPixelGI = &pixelGi;
 	for ( int limit = 1; limit <= 4; ++limit ) {
 		depth.integer = limit;
 		CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
 		for ( int step = 0; step < 8; ++step ) {
 			CHECK( RenderSubmission_BeginFrame(&state,310+limit*10+step) );
 			view.time += 100;
+			pixelGi.integer = step != 0;
 			refEntity_t other = blocker;
 			other.origin[0] = step == 2 ? -400 : -8;
 			if ( step == 3 ) other.customShader = absorber;
@@ -1275,17 +1278,49 @@ static int TestLightPageCache( void )
 			const ralIrradianceEntitySampleReceipt_t *lighting = &state.entities[0].localIrradiance;
 			CHECK( Ral_IrradianceEntitySampleReceiptValid(lighting) );
 			CHECK( lighting->diffuseIrradianceQ16[0] == red );
-			CHECK( (lighting->diffuseIrradianceQ16[2] > blue) == (pair && limit > 1) );
+			CHECK( (lighting->diffuseIrradianceQ16[2] > blue) == (pair && limit > 1 && !pixelGi.integer) );
+			const wiredModelGi_t *gi = &state.entities[0].modelGi;
+			const wiredModelGiTap_t *tap = gi->taps;
+			CHECK( (tap->anchor[3] > 0) == (pair && limit > 1 && pixelGi.integer) );
+			if ( tap->anchor[3] > 0 ) {
+				CHECK( tap->anchor[0] == state.entities[0].entity.origin[0] );
+				CHECK( tap->normal[0] == (step == 7 ? 1 : -1) );
+				CHECK( tap->irradiance[2] > 0 && tap->irradiance[0] == 0 && tap->irradiance[1] == 0 );
+				CHECK( gi->taps[1].anchor[3] == 0 );
+				CHECK( state.entities[1].modelGi.taps[0].normal[0] == -tap->normal[0] );
+			}
+			wiredModelGi_t previousGi = *gi;
 			int applied = lighting->diffuseIrradianceQ16[2];
 			wired_light_cache_update(&state,&view);
 			CHECK( lighting->diffuseIrradianceQ16[2] == applied );
+			CHECK( !memcmp(&previousGi,gi,sizeof(previousGi)) );
 			RenderSubmission_CancelFrame(&state);
 		}
 		CHECK( RenderSubmission_UnloadWorld(&state,0) );
 	}
-	depth.integer = 1;
+	// A wider sheet receives distinct points even without a baked probe.
 	world.numGridPoints = 0;
 	world.lightGridData = NULL;
+	CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
+	CHECK( RenderSubmission_BeginFrame(&state,358) );
+	view.time += 100;
+	refEntity_t sheet = blocker;
+	sheet.axis[1][1] = sheet.axis[2][2] = 6;
+	CHECK( RenderSubmission_AddEntity(&state,&sheet,NULL) );
+	sheet.origin[0] = -8;
+	CHECK( RenderSubmission_AddEntity(&state,&sheet,NULL) );
+	wired_light_cache_update(&state,&view);
+	const wiredModelGiTap_t *taps = state.entities[0].modelGi.taps;
+	CHECK( !state.entities[0].hasLocalIrradiance );
+	for ( int k = 0; k < WIRED_MODEL_GI_TAPS; ++k ) {
+		CHECK( taps[k].anchor[3] > 0 && taps[k].irradiance[2] > 0 );
+		for ( int j = 0; j < k; ++j )
+			CHECK( memcmp(taps[k].anchor,taps[j].anchor,3*sizeof(float)) );
+	}
+	RenderSubmission_CancelFrame(&state);
+	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	state.lightCacheModelPixelGI = NULL;
+	depth.integer = 1;
 	// A single large triangle needs multiple strata. Another model must
 	// share the scene budget, then release it without a pose change.
 	cvar_t sampleBudget = {.integer=32};

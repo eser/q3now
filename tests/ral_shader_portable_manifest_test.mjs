@@ -23,11 +23,15 @@ assert.equal(decisions.entries.filter((entry) => entry.inlineUniform).length, 26
 // Twelve world IBL variants no longer sample current/previous diffuse cubes;
 // atmospheric_frag gained the semantic-emitter class texture array (TASK-239).
 assert.equal(decisions.entries.reduce((sum, entry) => sum + (entry.combinedSamplers?.length ?? 0), 0), 159);
+const product = resolved.entries.find(entry => entry.symbol === 'ral_opengl_product_frag_spv');
+assert.equal(product.reflection.bindings.find(b => b.set === 2 && b.binding === 1).minBufferBindingSize, 288 + 4*48);
 // The optical composite samples both reconstructed glow and the coarsest mip.
 const composite = decisions.entries.find(entry => entry.symbol === 'bloom_composite_frag_spv');
 assert.deepEqual(composite.combinedSamplers.map(pair => pair.set), [0, 1]);
 for (const symbol of ['iqm_skinning_frag_spv', 'iqm_skinning_temporal_invalidate_frag_spv']) {
 	const shader = decisions.entries.find(entry => entry.symbol === symbol);
+	const iqm = resolved.entries.find(entry => entry.symbol === symbol);
+	assert.equal(iqm.reflection.bindings.find(b => b.set === 0 && b.binding === 0).minBufferBindingSize, 6512 + 4*48);
 	assert.deepEqual(shader.combinedSamplers.map(pair => pair.set), [1, 2, 3]);
 }
 const iblCrossfadeDecisions = decisions.entries.filter((entry) =>

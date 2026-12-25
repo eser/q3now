@@ -56,6 +56,8 @@ layout(set = 0, binding = 0, std140) uniform CharacterLights {
 	mat4 transform;
 	vec4 eye, direction, ambient, directed;
 	vec4 sources[12];
+	vec4 axis[3];
+	vec4 modelGi[12];
 };
 
 void main() {
@@ -83,6 +85,17 @@ void main() {
 	vec3 v = normalize(viewVector);
 	vec3 lit = wired_iqm_light(base,flags,n,v,orm,ambientGrid,
 		directedGrid*light.x,directedGrid*light.y,directedGrid*light.z);
+	if (modelGi[0].w > 0.0) {
+		mat3 basis = mat3(axis[0].xyz,axis[1].xyz,axis[2].xyz);
+		vec3 position = basis * (eye.xyz-viewVector);
+		vec3 normal = normalize(basis*n);
+		vec4 gi = vec4(0.0);
+		for (int i=0; i<12; i+=3) {
+			if (modelGi[i].w <= 0.0) break;
+			gi += wired_model_gi(modelGi[i],modelGi[i+1].xyz,modelGi[i+2].xyz,position,normal);
+		}
+		lit += base*gi.rgb/max(1.0,gi.w)*(orm.x < 0.0 ? 1.0 : orm.r*(1.0-orm.b));
+	}
 	for (int i=0; i<12; i+=3) {
 		if (sources[i].w <= 0.0) break;
 		lit += wired_surface_light(sources[i],sources[i+1],sources[i+2],

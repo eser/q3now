@@ -30,25 +30,27 @@ struct TemporalPayloads {
 }
 
 struct VertexOutput {
+    @location(7) member: vec3<f32>,
     @builtin(position) gl_Position: vec4<f32>,
-    @location(10) member: vec4<f32>,
-    @location(11) member_1: vec4<f32>,
-    @location(12) @interpolate(flat) member_2: u32,
-    @location(0) member_3: vec4<f32>,
-    @location(1) member_4: vec2<f32>,
-    @location(4) member_5: vec3<f32>,
+    @location(10) member_1: vec4<f32>,
+    @location(11) member_2: vec4<f32>,
+    @location(12) @interpolate(flat) member_3: u32,
+    @location(0) member_4: vec4<f32>,
+    @location(1) member_5: vec2<f32>,
+    @location(4) member_6: vec3<f32>,
 }
 
 @id(16) override ENTITY_SSBO: i32 = 0i;
-override override_type_5_: bool = (ENTITY_SSBO != 0i);
+override override_type_7_: bool = (ENTITY_SSBO != 0i);
 
+var<private> modelPosition: vec3<f32>;
+var<private> in_position_1: vec3<f32>;
 @group(3) @binding(0)
 var<storage> unnamed: EntityMatrices;
 var<private> gl_InstanceIndex_1: i32;
 @group(0) @binding(0)
 var<uniform> ubo: UBO;
 var<private> unnamed_1: gl_PerVertex = gl_PerVertex(vec4<f32>(0f, 0f, 0f, 1f));
-var<private> in_position_1: vec3<f32>;
 @group(3) @binding(1)
 var<storage> temporalPayloads: TemporalPayloads;
 var<private> temporalCurrentClip: vec4<f32>;
@@ -72,106 +74,109 @@ fn main_1() {
     var t: f32;
     var local_1: vec3<f32>;
 
-    if override_type_5_ {
-        let _e44 = gl_InstanceIndex_1;
-        let _e48 = unnamed.entMat[(_e44 * 2i)];
-        local = _e48;
-    } else {
-        let _e50 = ubo.mvp;
+    let _e45 = in_position_1;
+    modelPosition = _e45;
+    if override_type_7_ {
+        let _e46 = gl_InstanceIndex_1;
+        let _e50 = unnamed.entMat[(_e46 * 2i)];
         local = _e50;
+    } else {
+        let _e52 = ubo.mvp;
+        local = _e52;
     }
-    let _e51 = local;
-    mvp = _e51;
-    let _e52 = mvp;
-    let _e53 = in_position_1;
-    unnamed_1.gl_Position = (_e52 * vec4<f32>(_e53.x, _e53.y, _e53.z, 1f));
-    let _e60 = gl_InstanceIndex_1;
-    let _e63 = temporalPayloads.temporalPayload[_e60];
-    temporal.currentMvp = _e63.currentMvp;
-    temporal.previousMvp = _e63.previousMvp;
-    temporal.outcomeReserved = _e63.outcomeReserved;
-    let _e70 = in_position_1;
-    temporalLocalPosition = vec4<f32>(_e70.x, _e70.y, _e70.z, 1f);
-    let _e76 = temporal.currentMvp;
-    let _e77 = temporalLocalPosition;
-    temporalCurrentClip = (_e76 * _e77);
-    let _e80 = temporal.previousMvp;
-    let _e81 = temporalLocalPosition;
-    temporalPreviousClip = (_e80 * _e81);
-    let _e85 = temporal.outcomeReserved[0u];
-    temporalOutcome = _e85;
-    let _e86 = in_color0_1;
-    frag_color0_ = _e86;
-    let _e88 = ubo.eyePos;
-    let _e90 = in_position_1;
-    viewer = normalize((_e88.xyz - _e90));
-    let _e93 = in_normal_1;
-    let _e94 = viewer;
-    d = dot(_e93, _e94);
-    let _e96 = in_normal_1;
-    let _e99 = d;
-    let _e101 = viewer;
-    reflected = (((_e96.yz * 2f) * _e99) - _e101.yz);
-    let _e105 = reflected[0u];
-    frag_tex_coord0_[0u] = (0.5f + (_e105 * 0.5f));
-    let _e110 = reflected[1u];
-    frag_tex_coord0_[1u] = (0.5f - (_e110 * 0.5f));
-    let _e114 = in_position_1;
-    let _e116 = ubo.fogDistanceVector;
-    let _e121 = ubo.fogDistanceVector[3u];
-    s = (dot(_e114, _e116.xyz) + _e121);
-    let _e123 = in_position_1;
-    let _e125 = ubo.fogDepthVector;
-    let _e130 = ubo.fogDepthVector[3u];
-    t = (dot(_e123, _e125.xyz) + _e130);
-    let _e134 = ubo.fogEyeT[1u];
-    if (_e134 == 1f) {
-        let _e136 = t;
-        if (_e136 < 0f) {
+    let _e53 = local;
+    mvp = _e53;
+    let _e54 = mvp;
+    let _e55 = in_position_1;
+    unnamed_1.gl_Position = (_e54 * vec4<f32>(_e55.x, _e55.y, _e55.z, 1f));
+    let _e62 = gl_InstanceIndex_1;
+    let _e65 = temporalPayloads.temporalPayload[_e62];
+    temporal.currentMvp = _e65.currentMvp;
+    temporal.previousMvp = _e65.previousMvp;
+    temporal.outcomeReserved = _e65.outcomeReserved;
+    let _e72 = in_position_1;
+    temporalLocalPosition = vec4<f32>(_e72.x, _e72.y, _e72.z, 1f);
+    let _e78 = temporal.currentMvp;
+    let _e79 = temporalLocalPosition;
+    temporalCurrentClip = (_e78 * _e79);
+    let _e82 = temporal.previousMvp;
+    let _e83 = temporalLocalPosition;
+    temporalPreviousClip = (_e82 * _e83);
+    let _e87 = temporal.outcomeReserved[0u];
+    temporalOutcome = _e87;
+    let _e88 = in_color0_1;
+    frag_color0_ = _e88;
+    let _e90 = ubo.eyePos;
+    let _e92 = in_position_1;
+    viewer = normalize((_e90.xyz - _e92));
+    let _e95 = in_normal_1;
+    let _e96 = viewer;
+    d = dot(_e95, _e96);
+    let _e98 = in_normal_1;
+    let _e101 = d;
+    let _e103 = viewer;
+    reflected = (((_e98.yz * 2f) * _e101) - _e103.yz);
+    let _e107 = reflected[0u];
+    frag_tex_coord0_[0u] = (0.5f + (_e107 * 0.5f));
+    let _e112 = reflected[1u];
+    frag_tex_coord0_[1u] = (0.5f - (_e112 * 0.5f));
+    let _e116 = in_position_1;
+    let _e118 = ubo.fogDistanceVector;
+    let _e123 = ubo.fogDistanceVector[3u];
+    s = (dot(_e116, _e118.xyz) + _e123);
+    let _e125 = in_position_1;
+    let _e127 = ubo.fogDepthVector;
+    let _e132 = ubo.fogDepthVector[3u];
+    t = (dot(_e125, _e127.xyz) + _e132);
+    let _e136 = ubo.fogEyeT[1u];
+    if (_e136 == 1f) {
+        let _e138 = t;
+        if (_e138 < 0f) {
             t = 0.03125f;
         } else {
             t = 0.96875f;
         }
     } else {
-        let _e138 = t;
-        if (_e138 < 1f) {
+        let _e140 = t;
+        if (_e140 < 1f) {
             t = 0.03125f;
         } else {
-            let _e140 = t;
             let _e142 = t;
-            let _e145 = ubo.fogEyeT[0u];
-            t = (0.03125f + ((0.9375f * _e140) / (_e142 - _e145)));
+            let _e144 = t;
+            let _e147 = ubo.fogEyeT[0u];
+            t = (0.03125f + ((0.9375f * _e142) / (_e144 - _e147)));
         }
     }
-    let _e151 = ubo.fogEyeT[3u];
-    if (_e151 > 0f) {
-        let _e153 = in_position_1;
-        local_1 = _e153;
+    let _e153 = ubo.fogEyeT[3u];
+    if (_e153 > 0f) {
+        let _e155 = in_position_1;
+        local_1 = _e155;
     } else {
-        let _e154 = s;
-        let _e155 = t;
-        local_1 = vec3<f32>(_e154, _e155, 0f);
+        let _e156 = s;
+        let _e157 = t;
+        local_1 = vec3<f32>(_e156, _e157, 0f);
     }
-    let _e157 = local_1;
-    fog_tex_coord = _e157;
+    let _e159 = local_1;
+    fog_tex_coord = _e159;
     return;
 }
 
 @vertex
-fn main(@builtin(instance_index) gl_InstanceIndex: u32, @location(0) in_position: vec3<f32>, @location(1) in_color0_: vec4<f32>, @location(5) in_normal: vec3<f32>) -> VertexOutput {
-    gl_InstanceIndex_1 = i32(gl_InstanceIndex);
+fn main(@location(0) in_position: vec3<f32>, @builtin(instance_index) gl_InstanceIndex: u32, @location(1) in_color0_: vec4<f32>, @location(5) in_normal: vec3<f32>) -> VertexOutput {
     in_position_1 = in_position;
+    gl_InstanceIndex_1 = i32(gl_InstanceIndex);
     in_color0_1 = in_color0_;
     in_normal_1 = in_normal;
     main_1();
-    let _e18 = unnamed_1.gl_Position.y;
-    unnamed_1.gl_Position.y = -(_e18);
-    let _e20 = unnamed_1.gl_Position;
-    let _e21 = temporalCurrentClip;
-    let _e22 = temporalPreviousClip;
-    let _e23 = temporalOutcome;
-    let _e24 = frag_color0_;
-    let _e25 = frag_tex_coord0_;
-    let _e26 = fog_tex_coord;
-    return VertexOutput(_e20, _e21, _e22, _e23, _e24, _e25, _e26);
+    let _e19 = unnamed_1.gl_Position.y;
+    unnamed_1.gl_Position.y = -(_e19);
+    let _e21 = modelPosition;
+    let _e22 = unnamed_1.gl_Position;
+    let _e23 = temporalCurrentClip;
+    let _e24 = temporalPreviousClip;
+    let _e25 = temporalOutcome;
+    let _e26 = frag_color0_;
+    let _e27 = frag_tex_coord0_;
+    let _e28 = fog_tex_coord;
+    return VertexOutput(_e21, _e22, _e23, _e24, _e25, _e26, _e27, _e28);
 }

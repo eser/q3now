@@ -319,7 +319,7 @@
 "    var face: f32;\n" \
 "    var uv_1: vec2<f32>;\n" \
 "    var receiver: f32;\n" \
-"    var phi_910_: bool;\n" \
+"    var phi_918_: bool;\n" \
 "\n" \
 "    let _e154 = (*delta_1);\n" \
 "    a_1 = abs(_e154);\n" \
@@ -331,13 +331,13 @@
 "    let _e165 = a_1[0u];\n" \
 "    let _e167 = a_1[1u];\n" \
 "    let _e168 = (_e165 >= _e167);\n" \
-"    phi_910_ = _e168;\n" \
+"    phi_918_ = _e168;\n" \
 "    if _e168 {\n" \
 "        let _e170 = a_1[0u];\n" \
 "        let _e172 = a_1[2u];\n" \
-"        phi_910_ = (_e170 >= _e172);\n" \
+"        phi_918_ = (_e170 >= _e172);\n" \
 "    }\n" \
-"    let _e175 = phi_910_;\n" \
+"    let _e175 = phi_918_;\n" \
 "    if _e175 {\n" \
 "        let _e177 = (*delta_1)[0u];\n" \
 "        face = select(0f, 1f, (_e177 < 0f));\n" \
@@ -373,11 +373,32 @@
 "    let _e228 = receiver;\n" \
 "    return vec4<f32>(_e223.x, _e223.y, ((_e224 * 6f) + _e226), _e228);\n" \
 "}\n" \
+"fn wired_model_gi(anchor: ptr<function, vec4<f32>>, axis_1: ptr<function, vec3<f32>>, irradiance: ptr<function, vec3<f32>>, position_1: ptr<function, vec3<f32>>, normal_1: ptr<function, vec3<f32>>) -> vec4<f32> {\n" \
+"    var delta_2: vec3<f32>;\n" \
+"    var facing: f32;\n" \
+"    var w: f32;\n" \
+"\n" \
+"    let _e154 = (*position_1);\n" \
+"    let _e155 = (*anchor);\n" \
+"    delta_2 = (_e154 - _e155.xyz);\n" \
+"    let _e158 = (*axis_1);\n" \
+"    let _e159 = (*normal_1);\n" \
+"    facing = max(dot(_e158, _e159), 0f);\n" \
+"    let _e162 = facing;\n" \
+"    let _e163 = delta_2;\n" \
+"    let _e164 = delta_2;\n" \
+"    let _e167 = (*anchor)[3u];\n" \
+"    w = (_e162 / (1f + (dot(_e163, _e164) * _e167)));\n" \
+"    let _e171 = (*irradiance);\n" \
+"    let _e176 = w;\n" \
+"    let _e177 = w;\n" \
+"    return (vec4<f32>(_e171.x, _e171.y, _e171.z, 1f) * (_e176 * _e177));\n" \
+"}\n" \
 "fn wired_csm_factor(worldDepth: ptr<function, f32>, modelDepth: ptr<function, f32>, receiver_1: ptr<function, f32>, bias: ptr<function, f32>) -> f32 {\n" \
 "    var z_1: f32;\n" \
 "    var world: f32;\n" \
 "    var gap: f32;\n" \
-"    var phi_268_: bool;\n" \
+"    var phi_276_: bool;\n" \
 "\n" \
 "    let _e153 = (*receiver_1);\n" \
 "    let _e154 = (*bias);\n" \
@@ -388,15 +409,15 @@
 "    let _e160 = (*modelDepth);\n" \
 "    let _e161 = z_1;\n" \
 "    let _e162 = (_e160 >= _e161);\n" \
-"    phi_268_ = _e162;\n" \
+"    phi_276_ = _e162;\n" \
 "    if !(_e162) {\n" \
 "        let _e164 = (*worldDepth);\n" \
 "        let _e165 = (*modelDepth);\n" \
 "        let _e167 = (*worldDepth);\n" \
 "        let _e168 = z_1;\n" \
-"        phi_268_ = ((_e164 > _e165) && (_e167 < _e168));\n" \
+"        phi_276_ = ((_e164 > _e165) && (_e167 < _e168));\n" \
 "    }\n" \
-"    let _e172 = phi_268_;\n" \
+"    let _e172 = phi_276_;\n" \
 "    if _e172 {\n" \
 "        let _e173 = world;\n" \
 "        return _e173;\n" \

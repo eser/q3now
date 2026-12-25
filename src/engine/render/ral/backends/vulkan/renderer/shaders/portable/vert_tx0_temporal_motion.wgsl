@@ -26,24 +26,26 @@ struct TemporalPayloads {
 }
 
 struct VertexOutput {
+    @location(7) member: vec3<f32>,
     @builtin(position) gl_Position: vec4<f32>,
-    @location(10) member: vec4<f32>,
-    @location(11) member_1: vec4<f32>,
-    @location(12) @interpolate(flat) member_2: u32,
-    @location(0) member_3: vec4<f32>,
-    @location(1) member_4: vec2<f32>,
+    @location(10) member_1: vec4<f32>,
+    @location(11) member_2: vec4<f32>,
+    @location(12) @interpolate(flat) member_3: u32,
+    @location(0) member_4: vec4<f32>,
+    @location(1) member_5: vec2<f32>,
 }
 
 @id(16) override ENTITY_SSBO: i32 = 0i;
-override override_type_5_: bool = (ENTITY_SSBO != 0i);
+override override_type_7_: bool = (ENTITY_SSBO != 0i);
 
+var<private> modelPosition: vec3<f32>;
+var<private> in_position_1: vec3<f32>;
 @group(3) @binding(0)
 var<storage> unnamed: EntityMatrices;
 var<private> gl_InstanceIndex_1: i32;
 @group(0) @binding(0)
 var<uniform> ubo: UBO;
 var<private> unnamed_1: gl_PerVertex = gl_PerVertex(vec4<f32>(0f, 0f, 0f, 1f));
-var<private> in_position_1: vec3<f32>;
 @group(3) @binding(1)
 var<storage> temporalPayloads: TemporalPayloads;
 var<private> temporalCurrentClip: vec4<f32>;
@@ -60,55 +62,58 @@ fn main_1() {
     var temporal: TemporalPayloadRecord;
     var temporalLocalPosition: vec4<f32>;
 
-    if override_type_5_ {
-        let _e26 = gl_InstanceIndex_1;
-        let _e30 = unnamed.entMat[(_e26 * 2i)];
-        local = _e30;
-    } else {
-        let _e32 = ubo.mvp;
+    let _e27 = in_position_1;
+    modelPosition = _e27;
+    if override_type_7_ {
+        let _e28 = gl_InstanceIndex_1;
+        let _e32 = unnamed.entMat[(_e28 * 2i)];
         local = _e32;
+    } else {
+        let _e34 = ubo.mvp;
+        local = _e34;
     }
-    let _e33 = local;
-    mvp = _e33;
-    let _e34 = mvp;
-    let _e35 = in_position_1;
-    unnamed_1.gl_Position = (_e34 * vec4<f32>(_e35.x, _e35.y, _e35.z, 1f));
-    let _e42 = gl_InstanceIndex_1;
-    let _e45 = temporalPayloads.temporalPayload[_e42];
-    temporal.currentMvp = _e45.currentMvp;
-    temporal.previousMvp = _e45.previousMvp;
-    temporal.outcomeReserved = _e45.outcomeReserved;
-    let _e52 = in_position_1;
-    temporalLocalPosition = vec4<f32>(_e52.x, _e52.y, _e52.z, 1f);
-    let _e58 = temporal.currentMvp;
-    let _e59 = temporalLocalPosition;
-    temporalCurrentClip = (_e58 * _e59);
-    let _e62 = temporal.previousMvp;
-    let _e63 = temporalLocalPosition;
-    temporalPreviousClip = (_e62 * _e63);
-    let _e67 = temporal.outcomeReserved[0u];
-    temporalOutcome = _e67;
-    let _e68 = in_color0_1;
-    frag_color0_ = _e68;
-    let _e69 = in_tex_coord0_1;
-    frag_tex_coord0_ = _e69;
+    let _e35 = local;
+    mvp = _e35;
+    let _e36 = mvp;
+    let _e37 = in_position_1;
+    unnamed_1.gl_Position = (_e36 * vec4<f32>(_e37.x, _e37.y, _e37.z, 1f));
+    let _e44 = gl_InstanceIndex_1;
+    let _e47 = temporalPayloads.temporalPayload[_e44];
+    temporal.currentMvp = _e47.currentMvp;
+    temporal.previousMvp = _e47.previousMvp;
+    temporal.outcomeReserved = _e47.outcomeReserved;
+    let _e54 = in_position_1;
+    temporalLocalPosition = vec4<f32>(_e54.x, _e54.y, _e54.z, 1f);
+    let _e60 = temporal.currentMvp;
+    let _e61 = temporalLocalPosition;
+    temporalCurrentClip = (_e60 * _e61);
+    let _e64 = temporal.previousMvp;
+    let _e65 = temporalLocalPosition;
+    temporalPreviousClip = (_e64 * _e65);
+    let _e69 = temporal.outcomeReserved[0u];
+    temporalOutcome = _e69;
+    let _e70 = in_color0_1;
+    frag_color0_ = _e70;
+    let _e71 = in_tex_coord0_1;
+    frag_tex_coord0_ = _e71;
     return;
 }
 
 @vertex
-fn main(@builtin(instance_index) gl_InstanceIndex: u32, @location(0) in_position: vec3<f32>, @location(1) in_color0_: vec4<f32>, @location(2) in_tex_coord0_: vec2<f32>) -> VertexOutput {
-    gl_InstanceIndex_1 = i32(gl_InstanceIndex);
+fn main(@location(0) in_position: vec3<f32>, @builtin(instance_index) gl_InstanceIndex: u32, @location(1) in_color0_: vec4<f32>, @location(2) in_tex_coord0_: vec2<f32>) -> VertexOutput {
     in_position_1 = in_position;
+    gl_InstanceIndex_1 = i32(gl_InstanceIndex);
     in_color0_1 = in_color0_;
     in_tex_coord0_1 = in_tex_coord0_;
     main_1();
-    let _e17 = unnamed_1.gl_Position.y;
-    unnamed_1.gl_Position.y = -(_e17);
-    let _e19 = unnamed_1.gl_Position;
-    let _e20 = temporalCurrentClip;
-    let _e21 = temporalPreviousClip;
-    let _e22 = temporalOutcome;
-    let _e23 = frag_color0_;
-    let _e24 = frag_tex_coord0_;
-    return VertexOutput(_e19, _e20, _e21, _e22, _e23, _e24);
+    let _e18 = unnamed_1.gl_Position.y;
+    unnamed_1.gl_Position.y = -(_e18);
+    let _e20 = modelPosition;
+    let _e21 = unnamed_1.gl_Position;
+    let _e22 = temporalCurrentClip;
+    let _e23 = temporalPreviousClip;
+    let _e24 = temporalOutcome;
+    let _e25 = frag_color0_;
+    let _e26 = frag_tex_coord0_;
+    return VertexOutput(_e20, _e21, _e22, _e23, _e24, _e25, _e26);
 }

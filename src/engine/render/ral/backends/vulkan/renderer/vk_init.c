@@ -4933,6 +4933,8 @@ static void FrontendRenderScene( const refdef_t *view, int worldIndex )
 	entityCommands = RenderSubmission_EntityCommands( &s_frontendSubmission, &entityCount );
 	if ( entityCommands ) {
 		for ( uint32_t entityIndex = 0u; entityIndex < entityCount; ++entityIndex ) {
+			if ( entityCommands[entityIndex].modelGi.taps[0].anchor[3] )
+				wired_vk_entity_gi(entityIndex,&entityCommands[entityIndex].modelGi);
 			if ( !entityCommands[entityIndex].hasLocalIrradiance ) continue;
 			FrontendDecline( RE_SetRefEntityLocalIrradiance( entityIndex,
 				entityCommands[entityIndex].localIrradiance.blendedCoefficientsQ16,

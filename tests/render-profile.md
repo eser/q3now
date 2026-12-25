@@ -444,13 +444,31 @@ the outgoing fractions is capped at one before tracing against the world
 and posed meshes. Each depth reads only the preceding depth. A return
 can continue through the world with the remaining depth budget.
 
-The model draw receives the area mean of the exchanged incident light
-through its local irradiance coefficients. The material supplies the
-albedo at draw time. The lightmap receives separate coloured patches.
-The draw approximation preserves the original directional coefficients
-and requires a local irradiance sample or a supported light grid fallback.
-The submission test checks two facing panels, reversed submission order,
-an intervening absorber, light removal and restoration, and depth limits.
+### Per-pixel model GI
+
+With light exchange active, `r_lightCacheModelPixelGI 1` (default)
+keeps received radiance separate from the light grid and local SH.
+The frontend sums incident light by sample and side over depths two
+through four. Each draw gets up to four representative points, selected
+by brightness and distance from previously selected points with similar
+normals. This limit applies to fragment shading only. The adaptive
+solver still uses the entire scene sample budget.
+
+At each fragment the shader weights each point by the squared positive
+normal alignment and a distance falloff based on its sampled area.
+It normalizes overlapping contributions and applies linear albedo.
+Normal-mapped IQM surfaces use the perturbed normal and ORM factors.
+Generic Vulkan single-texture diffuse draws use a geometric normal
+derived from the posed triangle. Special material passes that bypass
+these shaders do not receive the additional term. No per-pixel rays are
+traced. Visibility comes from the sampled inter-model paths.
+
+Set `r_lightCacheModelPixelGI 0` to compare the previous area mean
+through local irradiance on models with a valid probe or grid fallback.
+Neither mode changes the patches sent to the world lightmap. The
+submission test checks opposite normals, multiple locations on one
+triangle, receiver order, an intervening absorber, light removal,
+restoration and depth limits.
 
 ### Indirect light
 

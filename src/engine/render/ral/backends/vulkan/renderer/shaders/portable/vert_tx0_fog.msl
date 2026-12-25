@@ -5,7 +5,7 @@ using namespace metal;
 
 constant int ENTITY_SSBO_tmp [[function_constant(16)]];
 constant int ENTITY_SSBO = is_function_constant_defined(ENTITY_SSBO_tmp) ? ENTITY_SSBO_tmp : 0;
-constant bool _15 = (ENTITY_SSBO != 0);
+constant bool _21 = (ENTITY_SSBO != 0);
 
 struct EntityMatrices
 {
@@ -33,7 +33,7 @@ struct spvDescriptorSetBuffer0
 
 struct spvDescriptorSetBuffer3
 {
-    const device EntityMatrices* m_22 [[id(0)]];
+    const device EntityMatrices* m_28 [[id(0)]];
 };
 
 struct main0_out
@@ -41,6 +41,7 @@ struct main0_out
     float4 frag_color0 [[user(locn0)]];
     float2 frag_tex_coord0 [[user(locn1)]];
     float3 fog_tex_coord [[user(locn4)]];
+    float3 modelPosition [[user(locn7)]];
     float4 gl_Position [[position]];
 };
 
@@ -54,16 +55,17 @@ struct main0_in
 vertex main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], const device spvDescriptorSetBuffer3& spvDescriptorSet3 [[buffer(3)]], uint gl_InstanceIndex [[instance_id]])
 {
     main0_out out = {};
-    float4x4 _16;
-    if (_15)
+    out.modelPosition = in.in_position;
+    float4x4 _22;
+    if (_21)
     {
-        _16 = (*spvDescriptorSet3.m_22).entMat[int(gl_InstanceIndex) * 2];
+        _22 = (*spvDescriptorSet3.m_28).entMat[int(gl_InstanceIndex) * 2];
     }
     else
     {
-        _16 = (*spvDescriptorSet0.ubo).mvp;
+        _22 = (*spvDescriptorSet0.ubo).mvp;
     }
-    float4x4 mvp = _16;
+    float4x4 mvp = _22;
     out.gl_Position = mvp * float4(in.in_position, 1.0);
     out.frag_color0 = in.in_color0;
     out.frag_tex_coord0 = in.in_tex_coord0;
@@ -91,16 +93,16 @@ vertex main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSetBu
             t = 0.03125 + ((0.9375 * t) / (t - (*spvDescriptorSet0.ubo).fogEyeT.x));
         }
     }
-    float3 _129;
+    float3 _131;
     if ((*spvDescriptorSet0.ubo).fogEyeT.w > 0.0)
     {
-        _129 = in.in_position;
+        _131 = in.in_position;
     }
     else
     {
-        _129 = float3(s, t, 0.0);
+        _131 = float3(s, t, 0.0);
     }
-    out.fog_tex_coord = _129;
+    out.fog_tex_coord = _131;
     return out;
 }
 

@@ -11385,11 +11385,16 @@ void vk_draw_iqm_gpu( ralBuffer_t *vertBuffer, ralBuffer_t *idxBuffer,
 		struct {
 			vec4_t grid[4];
 			wiredSurfaceLights_t direct;
+			vec4_t axis[3];
+			wiredModelGi_t modelGi;
 		} lighting = {0};
 		_Static_assert( sizeof(lighting) + IQM_MVP_UBO_OFFSET + 64 == IQM_UBO_TOTAL_SIZE,
 			"IQM light payload must match CharacterLights" );
 		vec4_t *light = lighting.grid;
 		wired_iqm_direct_lights( bounds, &lighting.direct );
+		lighting.modelGi = backEnd.currentEntity->modelGi;
+		for ( int i = 0; i < 3; ++i )
+			VectorCopy( backEnd.or.axis[i], lighting.axis[i] );
 		VectorCopy(backEnd.or.viewOrigin,light[0]);
 		light[0][3] = normalGroup && ormGroup && r_pbr->integer ? 1.0f : 0.0f;
 		VectorCopy(backEnd.currentEntity->lightDir,light[1]);

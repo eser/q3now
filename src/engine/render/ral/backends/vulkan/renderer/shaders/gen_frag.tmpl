@@ -12,6 +12,12 @@
 #error USE_TEMPORAL_MOTION is limited to the admitted depth-authoritative generic cohort
 #endif
 
+#if !defined(USE_TX1) && !defined(USE_TX2) && !defined(USE_CLX_IDENT) && !defined(USE_FIXED_COLOR) && !defined(USE_ENT_COLOR) && !defined(USE_SHADOWMAP)
+#define WIRED_MODEL_GI
+#include "../../../../core/ral_hybrid_light.glsl"
+layout(location = 7) in vec3 modelPosition;
+#endif
+
 // The set-0 UBO is unconditional: even with no light/fog/shadow consumer it
 // still carries packed_indices (the per-draw bindless table) at offset 544.
 // The light/env + fog prefix is a fixed 128 B (eyePos + 3-vec4 union + 4 fog),
@@ -536,6 +542,25 @@ frag_color.w = identity_alpha;
 #endif
 	vec4 base;
 
+	#ifdef WIRED_MODEL_GI
+	// Non-lightmapped diffuse models reuse the inactive cascade span.
+	// The ordinary MD3 stream has no normal attribute. Orient its posed
+	// geometric normal towards the eye, including for two-sided sheets.
+	if (emissionRadiance.w == 1.0) {
+		mat3 basis = mat3(_pad_to_fog_light[13].xyz,_pad_to_fog_light[14].xyz,_pad_to_fog_light[15].xyz);
+		vec3 position = basis * modelPosition;
+		vec3 n = cross(dFdx(position),dFdy(position));
+		n *= inversesqrt(max(dot(n,n),1e-20));
+		if (dot(n,_pad_to_fog_light[16].xyz-position)<0.0) n = -n;
+		vec4 gi = vec4(0.0);
+		for (int i=1; i<13; i+=3) {
+			if (_pad_to_fog_light[i].w <= 0.0) break;
+			gi += wired_model_gi(_pad_to_fog_light[i],_pad_to_fog_light[i+1].xyz,
+				_pad_to_fog_light[i+2].xyz,position,n);
+		}
+		color0.rgb += sampledColor0.rgb * gi.rgb / max(1.0,gi.w);
+	}
+#endif
 	// triple-texture with non-identity colors in color1 and color2
 #if defined (USE_TX2)
 #ifdef USE_CL2

@@ -1,7 +1,7 @@
 #version 460
 
 layout(constant_id = 16) const int ENTITY_SSBO = 0;
-const bool _15 = (ENTITY_SSBO != 0);
+const bool _21 = (ENTITY_SSBO != 0);
 
 struct TemporalPayloadRecord
 {
@@ -13,7 +13,7 @@ struct TemporalPayloadRecord
 layout(binding = 0, std430) readonly buffer EntityMatrices
 {
     mat4 entMat[];
-} _22;
+} _28;
 
 layout(binding = 0, std140) uniform UBO
 {
@@ -34,6 +34,7 @@ layout(binding = 1, std430) readonly buffer TemporalPayloads
     TemporalPayloadRecord temporalPayload[];
 } temporalPayloads;
 
+layout(location = 7) out vec3 modelPosition;
 layout(location = 0) in vec3 in_position;
 layout(location = 10) out vec4 temporalCurrentClip;
 layout(location = 11) out vec4 temporalPreviousClip;
@@ -46,16 +47,17 @@ layout(location = 4) out vec3 fog_tex_coord;
 
 void main()
 {
-    mat4 _16;
-    if (_15)
+    modelPosition = in_position;
+    mat4 _22;
+    if (_21)
     {
-        _16 = _22.entMat[(gl_InstanceID + gl_BaseInstance) * 2];
+        _22 = _28.entMat[(gl_InstanceID + gl_BaseInstance) * 2];
     }
     else
     {
-        _16 = ubo.mvp;
+        _22 = ubo.mvp;
     }
-    mat4 mvp = _16;
+    mat4 mvp = _22;
     gl_Position = mvp * vec4(in_position, 1.0);
     TemporalPayloadRecord temporal;
     temporal.currentMvp = temporalPayloads.temporalPayload[(gl_InstanceID + gl_BaseInstance)].currentMvp;
@@ -95,15 +97,15 @@ void main()
             t = 0.03125 + ((0.9375 * t) / (t - ubo.fogEyeT.x));
         }
     }
-    vec3 _204;
+    vec3 _206;
     if (ubo.fogEyeT.w > 0.0)
     {
-        _204 = in_position;
+        _206 = in_position;
     }
     else
     {
-        _204 = vec3(s, t, 0.0);
+        _206 = vec3(s, t, 0.0);
     }
-    fog_tex_coord = _204;
+    fog_tex_coord = _206;
 }
 

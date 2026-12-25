@@ -1203,6 +1203,7 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
                                      constant WorldAtmosphereParams &atmosphere [[buffer(1)]],
                                      device const float4 *atmosphereArena [[buffer(2)]],
                                      constant WiredShadowParams &shadows [[buffer(4)]],
+                                     constant float4 *modelGi [[buffer(5)]],
                                      depth2d_array<float> pointDepth [[texture(20)]],
                                      depth2d_array<float> posedDepth [[texture(21)]],
                                      depth2d_array<float> cascadeDepth [[texture(22)]],
@@ -1585,6 +1586,14 @@ fragment float4 wired_world_fragment(WorldVertexOut in [[stage_in]],
             }
             break;
         }
+    }
+    if ((localFlags & 32u) != 0u) {
+        float4 gi = float4(0.0);
+        for (uint i=0; i<12; i+=3) {
+            if (modelGi[i].w <= 0.0) break;
+            gi += wired_model_gi(modelGi[i],modelGi[i+1].xyz,modelGi[i+2].xyz,in.worldPosition,surfaceNormal);
+        }
+        lit += base.rgb*gi.rgb/max(1.0f,gi.w)*orm.r*(1.0f-orm.b);
     }
     lit += directLighting;
     if (wired_clear) return wired_world_out(float4(lit, base.a * in.color.a));

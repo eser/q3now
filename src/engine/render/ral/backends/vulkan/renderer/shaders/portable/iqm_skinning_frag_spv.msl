@@ -14,11 +14,13 @@ struct CharacterLights
     float4 ambient;
     float4 directed;
     float4 sources[12];
+    float4 axis[3];
+    float4 modelGi[12];
 };
 
 struct spvDescriptorSetBuffer0
 {
-    constant CharacterLights* m_832 [[id(0)]];
+    constant CharacterLights* m_861 [[id(0)]];
 };
 
 struct spvDescriptorSetBuffer1
@@ -94,11 +96,11 @@ float3 wired_iqm_light(thread const float3& base, thread const uint& flags, thre
         if ((flags & 4u) != 0u)
         {
             float3 param = fast::clamp(ambient + direct, float3(0.0), float3(1.0));
-            float3 _581 = sRGBToLinear(param);
-            direct = _581;
+            float3 _620 = sRGBToLinear(param);
+            direct = _620;
             float3 param_1 = fast::clamp(ambient, float3(0.0), float3(1.0));
-            float3 _587 = sRGBToLinear(param_1);
-            ambient = _587;
+            float3 _626 = sRGBToLinear(param_1);
+            ambient = _626;
             direct -= ambient;
         }
     }
@@ -124,6 +126,15 @@ float3 wired_iqm_light(thread const float3& base, thread const uint& flags, thre
 }
 
 static inline __attribute__((always_inline))
+float4 wired_model_gi(thread const float4& anchor, thread const float3& axis, thread const float3& irradiance, thread const float3& position, thread const float3& normal)
+{
+    float3 delta = position - anchor.xyz;
+    float facing = fast::max(dot(axis, normal), 0.0);
+    float w = facing / (1.0 + (dot(delta, delta) * anchor.w));
+    return float4(irradiance, 1.0) * (w * w);
+}
+
+static inline __attribute__((always_inline))
 float2 wired_hybrid_light(thread const float& tag, thread const float3& axis, thread const float3& toLight, thread const float& distance2)
 {
     uint bits = uint(-tag) - 1u;
@@ -140,47 +151,47 @@ float2 wired_hybrid_light(thread const float& tag, thread const float3& axis, th
         float3 up = select(float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0), bool3(abs(axis.z) < 0.9900000095367431640625));
         float3 right = fast::normalize(cross(up, axis));
         float2 uv = float2(dot(toLight, right), dot(toLight, cross(axis, right))) / float2(fast::max(cosine, 0.0500000007450580596923828125));
-        float _195;
+        float _203;
         if (cookie == 1u)
         {
-            _195 = fast::min(abs(uv.x), abs(uv.y));
+            _203 = fast::min(abs(uv.x), abs(uv.y));
         }
         else
         {
-            float _208;
+            float _216;
             if (cookie == 2u)
             {
-                _208 = abs(dot(uv, uv) - 0.23999999463558197021484375);
+                _216 = abs(dot(uv, uv) - 0.23999999463558197021484375);
             }
             else
             {
-                _208 = abs(abs(uv.x) - 0.319999992847442626953125);
+                _216 = abs(abs(uv.x) - 0.319999992847442626953125);
             }
-            _195 = _208;
+            _203 = _216;
         }
-        float pattern = _195;
+        float pattern = _203;
         cone *= (1.0 - (0.3499999940395355224609375 * smoothstep(0.02999999932944774627685546875, 0.319999992847442626953125, pattern)));
     }
     float edge = fast::max(1.0 - distance2, 0.0);
-    float _241;
+    float _249;
     if (curve == 0u)
     {
-        _241 = edge;
+        _249 = edge;
     }
     else
     {
-        float _248;
+        float _256;
         if (curve == 1u)
         {
-            _248 = edge * edge;
+            _256 = edge * edge;
         }
         else
         {
-            _248 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
+            _256 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
         }
-        _241 = _248;
+        _249 = _256;
     }
-    float radial = _241;
+    float radial = _249;
     return float2(radial * mix(fill, 1.0, cone), (bounce * edge) * edge);
 }
 
@@ -233,13 +244,13 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     main0_out out = {};
     float4 tex = spvDescriptorSet1.texture0.sample(spvDescriptorSet1.texture0Smplr, in.frag_tex_coord);
     float3 param = tex.xyz;
-    float3 _684 = sRGBToLinear(param);
-    float3 base = _684;
+    float3 _723 = sRGBToLinear(param);
+    float3 base = _723;
     if (in.paintTint.x >= 0.0)
     {
         float3 param_1 = in.paintTint;
-        float3 _695 = sRGBToLinear(param_1);
-        base *= mix(float3(1.0), _695, float3(tex.w));
+        float3 _734 = sRGBToLinear(param_1);
+        base *= mix(float3(1.0), _734, float3(tex.w));
         tex.w = 1.0;
     }
     float3 n = fast::normalize(in.frag_normal);
@@ -266,21 +277,51 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     float3 param_9 = in.directedGrid * light.y;
     float3 param_10 = in.directedGrid * light.z;
     float3 lit = wired_iqm_light(param_2, param_3, param_4, param_5, param_6, param_7, param_8, param_9, param_10);
-    for (int i = 0; i < 12; i += 3)
+    if ((*spvDescriptorSet0.m_861).modelGi[0].w > 0.0)
     {
-        if ((*spvDescriptorSet0.m_832).sources[i].w <= 0.0)
+        float3x3 basis = float3x3(float3((*spvDescriptorSet0.m_861).axis[0].xyz), float3((*spvDescriptorSet0.m_861).axis[1].xyz), float3((*spvDescriptorSet0.m_861).axis[2].xyz));
+        float3 position = basis * ((*spvDescriptorSet0.m_861).eye.xyz - in.viewVector);
+        float3 normal = fast::normalize(basis * n);
+        float4 gi = float4(0.0);
+        for (int i = 0; i < 12; i += 3)
+        {
+            if ((*spvDescriptorSet0.m_861).modelGi[i].w <= 0.0)
+            {
+                break;
+            }
+            float4 param_11 = (*spvDescriptorSet0.m_861).modelGi[i];
+            float3 param_12 = (*spvDescriptorSet0.m_861).modelGi[i + 1].xyz;
+            float3 param_13 = (*spvDescriptorSet0.m_861).modelGi[i + 2].xyz;
+            float3 param_14 = position;
+            float3 param_15 = normal;
+            gi += wired_model_gi(param_11, param_12, param_13, param_14, param_15);
+        }
+        float _969;
+        if (orm.x < 0.0)
+        {
+            _969 = 1.0;
+        }
+        else
+        {
+            _969 = orm.x * (1.0 - orm.z);
+        }
+        lit += (((base * gi.xyz) / float3(fast::max(1.0, gi.w))) * _969);
+    }
+    for (int i_1 = 0; i_1 < 12; i_1 += 3)
+    {
+        if ((*spvDescriptorSet0.m_861).sources[i_1].w <= 0.0)
         {
             break;
         }
-        float4 param_11 = (*spvDescriptorSet0.m_832).sources[i];
-        float4 param_12 = (*spvDescriptorSet0.m_832).sources[i + 1];
-        float4 param_13 = (*spvDescriptorSet0.m_832).sources[i + 2];
-        float3 param_14 = (*spvDescriptorSet0.m_832).eye.xyz - in.viewVector;
-        float3 param_15 = n;
-        float3 param_16 = v;
-        float3 param_17 = base;
-        float3 param_18 = orm;
-        lit += wired_surface_light(param_11, param_12, param_13, param_14, param_15, param_16, param_17, param_18);
+        float4 param_16 = (*spvDescriptorSet0.m_861).sources[i_1];
+        float4 param_17 = (*spvDescriptorSet0.m_861).sources[i_1 + 1];
+        float4 param_18 = (*spvDescriptorSet0.m_861).sources[i_1 + 2];
+        float3 param_19 = (*spvDescriptorSet0.m_861).eye.xyz - in.viewVector;
+        float3 param_20 = n;
+        float3 param_21 = v;
+        float3 param_22 = base;
+        float3 param_23 = orm;
+        lit += wired_surface_light(param_16, param_17, param_18, param_19, param_20, param_21, param_22, param_23);
     }
     out.out_color = float4(lit, tex.w);
     return out;

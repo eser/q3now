@@ -85,7 +85,7 @@ typedef struct {
 
 typedef struct {
 	float position[3], normal[3], uv[2], area, rho[3];
-	float incident[2][3];
+	float incident[2][3], indirect[2][3];
 	int patch[2];
 	unsigned batch;
 	qboolean textured;
@@ -193,6 +193,7 @@ void wired_light_cache_configure( renderSubmissionState_t *state,
 {
 	if ( !get || state->lightCacheMix ) return;
 	state->lightCacheMix = get( "r_lightCache", "0", CVAR_TEMP );
+	state->lightCacheModelPixelGI = get( "r_lightCacheModelPixelGI", "1", CVAR_TEMP );
 	state->lightCacheModelSamples = get( "r_lightCacheModelSamples", "512", CVAR_TEMP );
 	state->lightCacheModelBounce = get( "r_lightCacheModelBounce", "1", CVAR_TEMP );
 	state->lightCacheOcclusion = get( "r_lightCacheOcclusion", "1", CVAR_TEMP );

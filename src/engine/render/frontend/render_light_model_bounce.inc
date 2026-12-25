@@ -51,6 +51,9 @@ static int wired_model_publish( wiredLightCache_t *cache, int cursor, int depth 
 				// applies the model albedo, so retain incident light here.
 				if ( depth > 1 ) {
 					VectorMA(mesh->indirect,1.f/mesh->sampleCount,s->incident[side],mesh->indirect);
+					VectorAdd(s->indirect[side],s->incident[side],s->indirect[side]);
+				} else {
+					VectorClear(s->indirect[side]);
 				}
 				float flux[3];
 				float area = fminf(s->area,4096.f);
@@ -102,6 +105,48 @@ static int wired_model_returns( wiredLightCache_t *cache, int cursor )
 	return wired_model_publish(cache,cursor,1);
 }
 
+// Pick the brightest uncovered footprint first. Nearby samples with
+// similar normals compete, while opposite sides can occupy separate taps.
+static void wired_model_gi_packet( const wiredLightMesh_t *mesh, const refEntity_t *entity,
+		float mix, wiredModelGi_t *out )
+{
+	*out = (wiredModelGi_t){0};
+	float shift[3];
+	VectorSubtract(entity->origin,mesh->pose.origin,shift);
+	for ( int k = 0; k < WIRED_MODEL_GI_TAPS; ++k ) {
+		float best = 0;
+		wiredModelGiTap_t *tap = out->taps+k;
+		for ( int i = 0; i < mesh->sampleCount; ++i ) {
+			const wiredModelSample_t *s = mesh->samples+i;
+			float position[3];
+			VectorAdd(s->position,shift,position);
+			for ( int side = 0; side < 2; ++side ) {
+				const float *rgb = s->indirect[side];
+				float score = rgb[0]+rgb[1]+rgb[2], normal[3];
+				if ( !(score > best) ) continue;
+				VectorScale(s->normal,side ? -1.f : 1.f,normal);
+				float coverage = 0;
+				for ( int j = 0; j < k; ++j ) {
+					const wiredModelGiTap_t *prev = out->taps+j;
+					float delta[3];
+					VectorSubtract(position,prev->anchor,delta);
+					float facing = DotProduct(normal,prev->normal);
+					float overlap = facing/(1+DotProduct(delta,delta)*prev->anchor[3]);
+					coverage = fmaxf(coverage,overlap);
+				}
+				score *= 1-coverage;
+				if ( coverage > .9999f || !(score > best) ) continue;
+				best = score;
+				VectorCopy(position,tap->anchor);
+				tap->anchor[3] = 1.f/fmaxf(16.f,s->area);
+				VectorCopy(normal,tap->normal);
+				VectorScale(rgb,mix,tap->irradiance);
+			}
+		}
+		if ( !best ) break;
+	}
+}
+
 // Apply the exchanged light once to each submitted model, including
 // frames between GI ticks. Baked probes and their directional terms stay intact.
 static void wired_model_lighting( renderSubmissionState_t *state, const wiredLightCache_t *cache, float mix )
@@ -113,6 +158,16 @@ static void wired_model_lighting( renderSubmissionState_t *state, const wiredLig
 		renderEntityCommand_t *cmd = state->entities+index;
 		if ( cmd->modelBounceApplied || cmd->entity.reType != RT_MODEL ||
 			cmd->entity.hModel != mesh->pose.handle ) continue;
+		if ( !state->lightCacheModelPixelGI || state->lightCacheModelPixelGI->integer ) {
+			wired_model_gi_packet(mesh,&cmd->entity,mix,&cmd->modelGi);
+			for ( size_t at = 0; at < sizeof(cmd->modelGi); at += sizeof(uint64_t) ) {
+				uint64_t word;
+				memcpy(&word,(const byte *)&cmd->modelGi+at,sizeof(word));
+				state->sceneDigest = HashU64(state->sceneDigest,word);
+			}
+			cmd->modelBounceApplied = qtrue;
+			continue;
+		}
 		if ( !cmd->hasLocalIrradiance ) wired_sample_model_lighting(state,index,1,1);
 		if ( !cmd->hasLocalIrradiance ) continue;
 		ralIrradianceEntitySampleReceipt_t *r = &cmd->localIrradiance;

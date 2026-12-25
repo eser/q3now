@@ -991,7 +991,7 @@ qboolean vk_cull_host_derive_visible( const cplane_t frustum[4], const vec3_t vi
 #define IQM_GPU_MAX_JOINTS 128
 #define IQM_BONE_UBO_SIZE (IQM_GPU_MAX_JOINTS * 3 * sizeof(vec4_t))
 #define IQM_MVP_UBO_OFFSET IQM_BONE_UBO_SIZE
-#define IQM_UBO_TOTAL_SIZE (IQM_BONE_UBO_SIZE + 64 + (4 + 12) * sizeof(vec4_t))
+#define IQM_UBO_TOTAL_SIZE (IQM_BONE_UBO_SIZE + 64 + (4 + 12 + 3 + 12) * sizeof(vec4_t))
 struct drawSurf_s;
 void vk_init_iqm_gpu_skinning( void );
 void vk_shutdown_iqm_gpu_skinning( void );

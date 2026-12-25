@@ -6,8 +6,8 @@
     "generation": 1,
     "byteCount": 1182758,
     "digest": {
-      "lane0": "1ff7e71c9ed37d1f",
-      "lane1": "06f4c360b4894ba3"
+      "lane0": "f2d926633340dd74",
+      "lane1": "959bb0804ef58fce"
     }
   },
   "requiredTargets": [
@@ -1515,19 +1515,19 @@
       "symbol": "vert_tx0",
       "stage": "RAL_STAGE_VERTEX",
       "spirv": {
-        "byteCount": 2272,
+        "byteCount": 2376,
         "digest": {
-          "lane0": "670b2477d5d9b528",
-          "lane1": "789352541d87e6f2"
+          "lane0": "cb4ed29b46f5e664",
+          "lane1": "d2cb040e765a28c2"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 877,
+          "byteCount": 955,
           "digest": {
-            "lane0": "31de1844d91aa0dd",
-            "lane1": "bc343c8ea477b4c1"
+            "lane0": "1a0fe9324d5a5bf6",
+            "lane1": "427b787749d88e2a"
           }
         }
       ]
@@ -1537,19 +1537,19 @@
       "symbol": "vert_tx0_fog",
       "stage": "RAL_STAGE_VERTEX",
       "spirv": {
-        "byteCount": 3984,
+        "byteCount": 4072,
         "digest": {
-          "lane0": "b56f6cd0ab4dc930",
-          "lane1": "df809810e34661e9"
+          "lane0": "b299bdfab874ceb6",
+          "lane1": "b84ef33ffc4a9ff3"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 1689,
+          "byteCount": 1767,
           "digest": {
-            "lane0": "a871830664e61027",
-            "lane1": "dd0b5a65af49d0db"
+            "lane0": "15a9feb1b61e2208",
+            "lane1": "711ff81a621681d8"
           }
         }
       ]
@@ -1559,19 +1559,19 @@
       "symbol": "vert_tx0_env",
       "stage": "RAL_STAGE_VERTEX",
       "spirv": {
-        "byteCount": 3060,
+        "byteCount": 3164,
         "digest": {
-          "lane0": "e40e7efaf08675fb",
-          "lane1": "1bbf6b756394d55e"
+          "lane0": "6e454ab5f0137a55",
+          "lane1": "2f3146b1dfc44778"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 1096,
+          "byteCount": 1174,
           "digest": {
-            "lane0": "d0544635d3104f96",
-            "lane1": "696b04f35c65ca47"
+            "lane0": "e9e7e3397c4a4703",
+            "lane1": "f0a1f5bcc45dd548"
           }
         }
       ]
@@ -1581,19 +1581,19 @@
       "symbol": "vert_tx0_env_fog",
       "stage": "RAL_STAGE_VERTEX",
       "spirv": {
-        "byteCount": 4692,
+        "byteCount": 4780,
         "digest": {
-          "lane0": "744de7cdb371af7b",
-          "lane1": "fc8c72ce2f514934"
+          "lane0": "6caff1b478dd7543",
+          "lane1": "f0ccaafacf1cd217"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 1908,
+          "byteCount": 1986,
           "digest": {
-            "lane0": "35b4af5723273e18",
-            "lane1": "39472f6f52cafced"
+            "lane0": "188a55b5826a069b",
+            "lane1": "846e0ccb4946a95d"
           }
         }
       ]
@@ -3033,19 +3033,19 @@
       "symbol": "iqm_skinning_frag_spv",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 20996,
+        "byteCount": 24640,
         "digest": {
-          "lane0": "04da8bf84f6656ce",
-          "lane1": "7c63decca07b0fa2"
+          "lane0": "685f9572beaa4ec5",
+          "lane1": "9b4ac99c39d76a7a"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 8733,
+          "byteCount": 10046,
           "digest": {
-            "lane0": "cf33580efd8d9be5",
-            "lane1": "ac727d53be29de86"
+            "lane0": "81ea501862ba200c",
+            "lane1": "2dc2408925c42cd1"
           }
         }
       ]
@@ -3055,19 +3055,19 @@
       "symbol": "iqm_skinning_temporal_invalidate_frag_spv",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 21208,
+        "byteCount": 24852,
         "digest": {
-          "lane0": "ea66026c6b31c285",
-          "lane1": "23d49c84ff6cef85"
+          "lane0": "85c8d2c405a45b41",
+          "lane1": "7912362ddcd672cf"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 8912,
+          "byteCount": 10225,
           "digest": {
-            "lane0": "c7abae46e789cd02",
-            "lane1": "72f7b869a4a7114a"
+            "lane0": "e8da0465f646c26b",
+            "lane1": "4bc39d1099a1dde2"
           }
         }
       ]
@@ -3209,19 +3209,19 @@
       "symbol": "frag_tx0_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 11968,
+        "byteCount": 15796,
         "digest": {
-          "lane0": "0a26293e2f83f0d2",
-          "lane1": "53f1c843753bf654"
+          "lane0": "ad6bf6dd685f7974",
+          "lane1": "73636f66a48b9ae4"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 6176,
+          "byteCount": 7697,
           "digest": {
-            "lane0": "7205eea25f78ec2f",
-            "lane1": "3a96e8ec2364d5e9"
+            "lane0": "c921e78aece3d079",
+            "lane1": "e96f04763096f06f"
           }
         }
       ]
@@ -3231,19 +3231,19 @@
       "symbol": "frag_tx0_fog_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 28244,
+        "byteCount": 32056,
         "digest": {
-          "lane0": "b6090c8f9ce87be3",
-          "lane1": "9532c0c7ecf91cde"
+          "lane0": "8ec1640945704504",
+          "lane1": "e1a139a7ca441679"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 13635,
+          "byteCount": 15226,
           "digest": {
-            "lane0": "7a35844a2bc8fd1b",
-            "lane1": "c53e9ef65e4dda9a"
+            "lane0": "f68d58bad6186925",
+            "lane1": "cc25852ad9e98645"
           }
         }
       ]
@@ -3429,19 +3429,19 @@
       "symbol": "vert_tx0_temporal_motion",
       "stage": "RAL_STAGE_VERTEX",
       "spirv": {
-        "byteCount": 3888,
+        "byteCount": 3992,
         "digest": {
-          "lane0": "3ef21db8906b3e2a",
-          "lane1": "f0cc7f37c358ccf3"
+          "lane0": "051c8b3ea92a5b2c",
+          "lane1": "80c9d7127ce2054a"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 1886,
+          "byteCount": 1964,
           "digest": {
-            "lane0": "e88d5658a2bc1c2b",
-            "lane1": "05756b0c2f84aa6c"
+            "lane0": "3f63809a2f9f2bb8",
+            "lane1": "2c65d6351ee9d88a"
           }
         }
       ]
@@ -3451,19 +3451,19 @@
       "symbol": "frag_tx0_temporal_write_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 16512,
+        "byteCount": 20312,
         "digest": {
-          "lane0": "984af449c7794669",
-          "lane1": "5382beb1c038eb5b"
+          "lane0": "5f0dc48fde678ecb",
+          "lane1": "69b26425c6139983"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 9776,
+          "byteCount": 11327,
           "digest": {
-            "lane0": "6d0a791ac0b881e2",
-            "lane1": "756167ef6f11dab5"
+            "lane0": "be6fb0f4e7d311e4",
+            "lane1": "05993f79f628569e"
           }
         }
       ]
@@ -3473,19 +3473,19 @@
       "symbol": "frag_tx0_temporal_invalidate_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 14000,
+        "byteCount": 17800,
         "digest": {
-          "lane0": "cc41faf5550c0c8b",
-          "lane1": "5ed2e50db96877a6"
+          "lane0": "7e33fd48186ddc15",
+          "lane1": "18f9c9cfbffac22e"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 7804,
+          "byteCount": 9346,
           "digest": {
-            "lane0": "912697709955961d",
-            "lane1": "a10356bb82cacc77"
+            "lane0": "cb06b4f732d1c5aa",
+            "lane1": "c57ee0cace8b51f0"
           }
         }
       ]
@@ -3495,19 +3495,19 @@
       "symbol": "vert_tx0_fog_temporal_motion",
       "stage": "RAL_STAGE_VERTEX",
       "spirv": {
-        "byteCount": 5584,
+        "byteCount": 5672,
         "digest": {
-          "lane0": "2cee46ed4b78749a",
-          "lane1": "168b2db3ffc7b00f"
+          "lane0": "8a29af172c657c51",
+          "lane1": "e749fea2ebb9b7ff"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 2698,
+          "byteCount": 2776,
           "digest": {
-            "lane0": "4fe22fcde7639129",
-            "lane1": "9f12552168e5341d"
+            "lane0": "c42b1437f1c5d4c0",
+            "lane1": "218194abac1deb45"
           }
         }
       ]
@@ -3517,19 +3517,19 @@
       "symbol": "frag_tx0_fog_temporal_write_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 32788,
+        "byteCount": 36572,
         "digest": {
-          "lane0": "7292dcbe5538b253",
-          "lane1": "bd7cd9554e05fb7e"
+          "lane0": "7c059be8a1118ad3",
+          "lane1": "4b685291de5364f1"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 17278,
+          "byteCount": 18838,
           "digest": {
-            "lane0": "240e5547d847f825",
-            "lane1": "fee339489cd2ec3e"
+            "lane0": "2fc41ba8d44a35d1",
+            "lane1": "a8a985a84d0ac84c"
           }
         }
       ]
@@ -3539,19 +3539,19 @@
       "symbol": "frag_tx0_fog_temporal_invalidate_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 30276,
+        "byteCount": 34060,
         "digest": {
-          "lane0": "131b308636e1a1eb",
-          "lane1": "ac70861fac923101"
+          "lane0": "93015a3187a9536e",
+          "lane1": "ae36cff8cc7f157d"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 15301,
+          "byteCount": 16857,
           "digest": {
-            "lane0": "e4403da26de0f371",
-            "lane1": "f766b0a14b6f0a4f"
+            "lane0": "6f8e3bc72adaba5a",
+            "lane1": "ea81714804f5c1ec"
           }
         }
       ]
@@ -3561,19 +3561,19 @@
       "symbol": "vert_tx0_env_temporal_motion",
       "stage": "RAL_STAGE_VERTEX",
       "spirv": {
-        "byteCount": 4660,
+        "byteCount": 4764,
         "digest": {
-          "lane0": "da955a8d39930aad",
-          "lane1": "fc3e67eb89ff19c7"
+          "lane0": "29fab607042a23b8",
+          "lane1": "5ef9ee532307fb19"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 2105,
+          "byteCount": 2183,
           "digest": {
-            "lane0": "c675dc3b36d7c05a",
-            "lane1": "d8a8f04d757d72c6"
+            "lane0": "662233df9e00fec7",
+            "lane1": "89db276290792103"
           }
         }
       ]
@@ -3583,19 +3583,19 @@
       "symbol": "vert_tx0_env_fog_temporal_motion",
       "stage": "RAL_STAGE_VERTEX",
       "spirv": {
-        "byteCount": 6292,
+        "byteCount": 6380,
         "digest": {
-          "lane0": "ea771a244f8e60b6",
-          "lane1": "d074c14de92f9c10"
+          "lane0": "c66d80bccd2a2fd0",
+          "lane1": "d3f61b2cd6d9b168"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 2917,
+          "byteCount": 2995,
           "digest": {
-            "lane0": "2640bfcfff3fc318",
-            "lane1": "d7d569768f71c22f"
+            "lane0": "efa43dd073c64613",
+            "lane1": "61b34fd3762f9406"
           }
         }
       ]
@@ -5343,19 +5343,19 @@
       "symbol": "frag_tx0_dfade_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 13668,
+        "byteCount": 17496,
         "digest": {
-          "lane0": "8cf2cbdaccd76b77",
-          "lane1": "7c805b2b80d32807"
+          "lane0": "26985261a5d29140",
+          "lane1": "0f1e8ef45fbb70a2"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 7070,
+          "byteCount": 8591,
           "digest": {
-            "lane0": "d77c49aea5b6bda0",
-            "lane1": "e0905d07f4e018ba"
+            "lane0": "dd6d54a005f72b52",
+            "lane1": "0f88ed2b37d8487d"
           }
         }
       ]
@@ -5365,19 +5365,19 @@
       "symbol": "frag_tx0_dfade_fog_bindless",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 29944,
+        "byteCount": 33756,
         "digest": {
-          "lane0": "7a35728303488185",
-          "lane1": "bfaf29d4172c4e95"
+          "lane0": "4495379decabdab3",
+          "lane1": "bbd0a8fcd90402ff"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 14545,
+          "byteCount": 16140,
           "digest": {
-            "lane0": "ddbe9718c7c21e22",
-            "lane1": "3ae4068f6f87dcdf"
+            "lane0": "7f8584415daa4225",
+            "lane1": "02f418c0a4bfa490"
           }
         }
       ]
@@ -6465,19 +6465,19 @@
       "symbol": "ral_opengl_product_frag_spv",
       "stage": "RAL_STAGE_FRAGMENT",
       "spirv": {
-        "byteCount": 73948,
+        "byteCount": 76664,
         "digest": {
-          "lane0": "6b1b0c01cc414dfa",
-          "lane1": "92c1ad8d0323a62a"
+          "lane0": "93a2d17cbed79345",
+          "lane1": "4ffed1529284a265"
         }
       },
       "artifacts": [
         {
           "target": "glsl460",
-          "byteCount": 38590,
+          "byteCount": 39770,
           "digest": {
-            "lane0": "78aed8743ecdf155",
-            "lane1": "ce4b0025c891c821"
+            "lane0": "e45a83b243f1d59e",
+            "lane1": "6a35bbc3a27a8d2d"
           }
         }
       ]

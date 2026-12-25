@@ -36,6 +36,7 @@ struct ProductMaterialFactors
     float4 beamScaleOffset;
     uint4 beamFlags;
     float4 directLights[12];
+    float4 modelGi[12];
 };
 
 struct PointDepth
@@ -91,19 +92,19 @@ static inline __attribute__((always_inline))
 float3 wired_sky_cube_uv_layer(thread const float3& dir)
 {
     float3 a = abs(dir);
-    bool _458 = a.x >= a.y;
-    bool _466;
-    if (_458)
+    bool _466 = a.x >= a.y;
+    bool _474;
+    if (_466)
     {
-        _466 = a.x >= a.z;
+        _474 = a.x >= a.z;
     }
     else
     {
-        _466 = _458;
+        _474 = _466;
     }
     uint face;
     float2 uv;
-    if (_466)
+    if (_474)
     {
         if (dir.x >= 0.0)
         {
@@ -152,8 +153,8 @@ static inline __attribute__((always_inline))
 float3 wired_sample_sky_radiance(texture2d_array<float> skyTexture, sampler skySampler, thread const float3& direction, thread const float& lod)
 {
     float3 param = direction;
-    float3 _1277 = wired_sky_cube_uv_layer(param);
-    return skyTexture.sample(skySampler, _1277.xy, uint(rint(_1277.z)), level(lod)).xyz;
+    float3 _1316 = wired_sky_cube_uv_layer(param);
+    return skyTexture.sample(skySampler, _1316.xy, uint(rint(_1316.z)), level(lod)).xyz;
 }
 
 static inline __attribute__((always_inline))
@@ -236,26 +237,26 @@ float3 wired_display_visibility(thread const float3& sceneColor, constant Produc
 {
     float3 exposed = fast::max(sceneColor, float3(0.0)) * productDraw.viewForward.w;
     float luminance = dot(exposed, float3(0.2125999927520751953125, 0.715200006961822509765625, 0.072200000286102294921875));
-    bool _595 = luminance > 0.0;
-    bool _603;
-    if (_595)
-    {
-        _603 = luminance < productDraw.viewUp.w;
-    }
-    else
-    {
-        _603 = _595;
-    }
-    bool _610;
+    bool _603 = luminance > 0.0;
+    bool _611;
     if (_603)
     {
-        _610 = productDraw.viewLeft.w != 1.0;
+        _611 = luminance < productDraw.viewUp.w;
     }
     else
     {
-        _610 = _603;
+        _611 = _603;
     }
-    if (_610)
+    bool _618;
+    if (_611)
+    {
+        _618 = productDraw.viewLeft.w != 1.0;
+    }
+    else
+    {
+        _618 = _611;
+    }
+    if (_618)
     {
         float curved = powr(luminance / productDraw.viewUp.w, productDraw.viewLeft.w) * productDraw.viewUp.w;
         exposed *= (curved / luminance);
@@ -302,16 +303,16 @@ float3 wired_compose_authored_physical_sky(thread const float3& authored, thread
         return mix(authored, physical, float3(blend));
     }
     float scale = fast::clamp(physicalEnergy / fast::max(authoredEnergy, 0.180000007152557373046875), 0.64999997615814208984375, 1.75);
-    float3 _662;
+    float3 _670;
     if (physicalEnergy > 9.9999997473787516355514526367188e-06)
     {
-        _662 = physical / float3(physicalEnergy);
+        _670 = physical / float3(physicalEnergy);
     }
     else
     {
-        _662 = float3(1.0);
+        _670 = float3(1.0);
     }
-    float3 physicalTint = _662;
+    float3 physicalTint = _670;
     float3 relit = ((authored * scale) * mix(float3(1.0), fast::clamp(physicalTint, float3(0.5), float3(2.0)), float3(0.119999997317790985107421875))) + (physical * 0.07999999821186065673828125);
     return mix(authored, relit, float3(blend));
 }
@@ -433,17 +434,17 @@ float wired_csm_factor(thread const float& worldDepth, thread const float& model
 {
     float z = receiver - bias0;
     float world = (worldDepth < z) ? 0.87999999523162841796875 : 1.0;
-    bool _257 = modelDepth >= z;
-    bool _268;
-    if (!_257)
+    bool _265 = modelDepth >= z;
+    bool _276;
+    if (!_265)
     {
-        _268 = (worldDepth > modelDepth) && (worldDepth < z);
+        _276 = (worldDepth > modelDepth) && (worldDepth < z);
     }
     else
     {
-        _268 = _257;
+        _276 = _265;
     }
-    if (_268)
+    if (_276)
     {
         return world;
     }
@@ -499,23 +500,32 @@ float wired_csm_shell(thread const float& opaque, thread const float& shell, thr
 }
 
 static inline __attribute__((always_inline))
+float4 wired_model_gi(thread const float4& anchor, thread const float3& axis, thread const float3& irradiance, thread const float3& position, thread const float3& normal)
+{
+    float3 delta = position - anchor.xyz;
+    float facing = fast::max(dot(axis, normal), 0.0);
+    float w = facing / (1.0 + (dot(delta, delta) * anchor.w));
+    return float4(irradiance, 1.0) * (w * w);
+}
+
+static inline __attribute__((always_inline))
 float4 wired_shadow_texel(thread const float3& delta, thread const float& slot, thread const float& edge)
 {
     float3 a = abs(delta);
     float depth = fast::max(fast::max(a.x, a.y), a.z);
     float face = 0.0;
-    bool _902 = a.x >= a.y;
-    bool _910;
-    if (_902)
+    bool _910 = a.x >= a.y;
+    bool _918;
+    if (_910)
     {
-        _910 = a.x >= a.z;
+        _918 = a.x >= a.z;
     }
     else
     {
-        _910 = _902;
+        _918 = _910;
     }
     float2 uv;
-    if (_910)
+    if (_918)
     {
         face = float(delta.x < 0.0);
         uv = delta.yz;
@@ -575,47 +585,47 @@ float2 wired_hybrid_light(thread const float& tag, thread const float3& axis, th
         float3 up = select(float3(0.0, 1.0, 0.0), float3(0.0, 0.0, 1.0), bool3(abs(axis.z) < 0.9900000095367431640625));
         float3 right = fast::normalize(cross(up, axis));
         float2 uv = float2(dot(toLight, right), dot(toLight, cross(axis, right))) / float2(fast::max(cosine, 0.0500000007450580596923828125));
-        float _799;
+        float _807;
         if (cookie == 1u)
         {
-            _799 = fast::min(abs(uv.x), abs(uv.y));
+            _807 = fast::min(abs(uv.x), abs(uv.y));
         }
         else
         {
-            float _812;
+            float _820;
             if (cookie == 2u)
             {
-                _812 = abs(dot(uv, uv) - 0.23999999463558197021484375);
+                _820 = abs(dot(uv, uv) - 0.23999999463558197021484375);
             }
             else
             {
-                _812 = abs(abs(uv.x) - 0.319999992847442626953125);
+                _820 = abs(abs(uv.x) - 0.319999992847442626953125);
             }
-            _799 = _812;
+            _807 = _820;
         }
-        float pattern = _799;
+        float pattern = _807;
         cone *= (1.0 - (0.3499999940395355224609375 * smoothstep(0.02999999932944774627685546875, 0.319999992847442626953125, pattern)));
     }
     float edge = fast::max(1.0 - distance2, 0.0);
-    float _844;
+    float _852;
     if (curve == 0u)
     {
-        _844 = edge;
+        _852 = edge;
     }
     else
     {
-        float _851;
+        float _859;
         if (curve == 1u)
         {
-            _851 = edge * edge;
+            _859 = edge * edge;
         }
         else
         {
-            _851 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
+            _859 = (edge * edge) / (1.0 + (((curve == 2u) ? 4.0 : 12.0) * distance2));
         }
-        _844 = _851;
+        _852 = _859;
     }
-    float radial = _844;
+    float radial = _852;
     return float2(radial * mix(fill, 1.0, cone), (bounce * edge) * edge);
 }
 
@@ -689,17 +699,17 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         wiredWriteTrust(param_3, (*spvDescriptorSet2.productMaterial), out.outCoverage);
         return out;
     }
-    bool _2027 = productDraw.atmosphereHeightSky.w > 0.5;
-    bool _2033;
-    if (_2027)
+    bool _2067 = productDraw.atmosphereHeightSky.w > 0.5;
+    bool _2073;
+    if (_2067)
     {
-        _2033 = productDraw.emissiveRadiance.w >= 0.0;
+        _2073 = productDraw.emissiveRadiance.w >= 0.0;
     }
     else
     {
-        _2033 = _2027;
+        _2073 = _2067;
     }
-    if (_2033)
+    if (_2073)
     {
         float3 direction = fast::normalize(in.worldPosition - productDraw.atmosphereEyeDensity.xyz);
         float3 param_4 = direction;
@@ -710,17 +720,17 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         float3 previous = wired_sample_sky_radiance(spvDescriptorSet1.previousSkyRadianceTexture, spvDescriptorSet1.previousSkyRadianceSampler, param_6, param_7);
         base = float4(mix(previous, current, float3(fast::clamp(productDraw.emissiveRadiance.w, 0.0, 1.0))), 1.0);
     }
-    bool _2068 = productDraw.atmosphereHeightSky.w > 0.5;
-    bool _2074;
-    if (_2068)
+    bool _2108 = productDraw.atmosphereHeightSky.w > 0.5;
+    bool _2114;
+    if (_2108)
     {
-        _2074 = productDraw.atmosphereHeightSky.z > 0.0;
+        _2114 = productDraw.atmosphereHeightSky.z > 0.0;
     }
     else
     {
-        _2074 = _2068;
+        _2114 = _2108;
     }
-    if (_2074)
+    if (_2114)
     {
         float3 direction_1 = fast::normalize(in.worldPosition - productDraw.atmosphereEyeDensity.xyz);
         float2 physicalUv = float2((precise::atan2(direction_1.y, direction_1.x) / 6.283185482025146484375) + 0.5, (asin(fast::clamp(direction_1.z, -1.0, 1.0)) / 3.1415927410125732421875) + 0.5);
@@ -734,17 +744,17 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         wiredWriteTrust(param_12, (*spvDescriptorSet2.productMaterial), out.outCoverage);
         return out;
     }
-    bool _2128 = productDraw.atmosphereHeightSky.w > 0.5;
-    bool _2134;
-    if (_2128)
+    bool _2168 = productDraw.atmosphereHeightSky.w > 0.5;
+    bool _2174;
+    if (_2168)
     {
-        _2134 = productDraw.emissiveRadiance.w >= 0.0;
+        _2174 = productDraw.emissiveRadiance.w >= 0.0;
     }
     else
     {
-        _2134 = _2128;
+        _2174 = _2168;
     }
-    if (_2134)
+    if (_2174)
     {
         float3 param_13 = base.xyz;
         out.outColor = float4(wired_display_visibility(param_13, productDraw), 1.0);
@@ -765,17 +775,17 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     {
         base *= (*spvDescriptorSet2.productMaterial).baseColor;
     }
-    bool _2188 = alphaMode == 1;
-    bool _2196;
-    if (_2188)
+    bool _2228 = alphaMode == 1;
+    bool _2236;
+    if (_2228)
     {
-        _2196 = base.w < productDraw.viewportAlpha.w;
+        _2236 = base.w < productDraw.viewportAlpha.w;
     }
     else
     {
-        _2196 = _2188;
+        _2236 = _2228;
     }
-    if (_2196)
+    if (_2236)
     {
         discard_fragment();
     }
@@ -801,31 +811,31 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     }
     else
     {
-        bool _2295 = productDraw.staticLighting.x == 1u;
-        bool _2303;
-        if (!_2295)
+        bool _2335 = productDraw.staticLighting.x == 1u;
+        bool _2343;
+        if (!_2335)
         {
-            _2303 = productDraw.projectionLightmap.w >= 0.5;
+            _2343 = productDraw.projectionLightmap.w >= 0.5;
         }
         else
         {
-            _2303 = _2295;
+            _2343 = _2335;
         }
-        if (_2303)
+        if (_2343)
         {
             float3 param_20 = spvDescriptorSet1.lightmapTexture.sample(spvDescriptorSet1.lightmapSampler, in.lightmapCoord).xyz;
             float3 boosted = wired_iqm_linear(param_20) * fast::max(productDraw.projectionLightmap.w, 1.0);
             float peak = fast::max(boosted.x, fast::max(boosted.y, boosted.z));
-            float3 _2332;
+            float3 _2372;
             if (peak > 1.0)
             {
-                _2332 = boosted / float3(peak);
+                _2372 = boosted / float3(peak);
             }
             else
             {
-                _2332 = boosted;
+                _2372 = boosted;
             }
-            lighting = _2332;
+            lighting = _2372;
         }
         else
         {
@@ -835,27 +845,27 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     float3 modulation = in.color.xyz;
     if (productDraw.emissiveRadiance.w < 0.0)
     {
-        bool _2359 = productDraw.staticLighting.x == 0u;
-        bool _2365;
-        if (_2359)
+        bool _2399 = productDraw.staticLighting.x == 0u;
+        bool _2405;
+        if (_2399)
         {
-            _2365 = productDraw.projectionLightmap.w < 0.5;
+            _2405 = productDraw.projectionLightmap.w < 0.5;
         }
         else
         {
-            _2365 = _2359;
+            _2405 = _2399;
         }
-        float3 _2366;
-        if (_2365)
+        float3 _2406;
+        if (_2405)
         {
             float3 param_21 = in.color.xyz;
-            _2366 = wired_iqm_linear(param_21);
+            _2406 = wired_iqm_linear(param_21);
         }
         else
         {
-            _2366 = float3(1.0);
+            _2406 = float3(1.0);
         }
-        modulation = _2366;
+        modulation = _2406;
     }
     float3 lit = ((base.xyz * lighting) * modulation) + (base.xyz * productDraw.emissiveRadiance.xyz);
     float3 surfaceNormal = fast::normalize(in.worldNormal);
@@ -910,51 +920,51 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         float3 specularIbl = mix(previousSpecular, currentSpecular, float3(environmentBlend)) * fresnel;
         lit += (specularIbl * occlusion);
     }
-    bool _2596 = productDraw.viewOriginDrawSpace.w < 0.5;
-    bool _2604;
-    if (_2596)
+    bool _2636 = productDraw.viewOriginDrawSpace.w < 0.5;
+    bool _2644;
+    if (_2636)
     {
         int param_41 = int(productDraw.staticLighting.x);
-        _2604 = wired_csm_receiver(param_41);
+        _2644 = wired_csm_receiver(param_41);
     }
     else
     {
-        _2604 = _2596;
+        _2644 = _2636;
     }
-    bool _2610;
-    if (_2604)
+    bool _2650;
+    if (_2644)
     {
-        _2610 = ((device float*)&(*spvDescriptorSet2.pointDepth).config)[2u] > 0.0;
+        _2650 = ((device float*)&(*spvDescriptorSet2.pointDepth).config)[2u] > 0.0;
     }
     else
     {
-        _2610 = _2604;
+        _2650 = _2644;
     }
-    if (_2610)
+    if (_2650)
     {
         for (int c = 0; c < 3; c++)
         {
             float3 p = ((*spvDescriptorSet2.pointDepth).cascade[c] * float4(in.worldPosition, 1.0)).xyz;
-            bool _2640 = fast::max(abs(p.x), abs(p.y)) >= 0.9900000095367431640625;
-            bool _2647;
-            if (!_2640)
+            bool _2680 = fast::max(abs(p.x), abs(p.y)) >= 0.9900000095367431640625;
+            bool _2687;
+            if (!_2680)
             {
-                _2647 = p.z <= 0.0;
+                _2687 = p.z <= 0.0;
             }
             else
             {
-                _2647 = _2640;
+                _2687 = _2680;
             }
-            bool _2654;
-            if (!_2647)
+            bool _2694;
+            if (!_2687)
             {
-                _2654 = p.z >= 1.0;
+                _2694 = p.z >= 1.0;
             }
             else
             {
-                _2654 = _2647;
+                _2694 = _2687;
             }
-            if (_2654)
+            if (_2694)
             {
                 continue;
             }
@@ -977,8 +987,8 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
                 float param_48 = f.y;
                 float param_49 = p.z;
                 float param_50 = bias0;
-                float _2760 = wired_csm_pcf(param_42, param_43, param_44, param_45, param_46, param_47, param_48, param_49, param_50);
-                float opaque = _2760;
+                float _2800 = wired_csm_pcf(param_42, param_43, param_44, param_45, param_46, param_47, param_48, param_49, param_50);
+                float opaque = _2800;
                 if (((device float*)&(*spvDescriptorSet2.pointDepth).config)[3u] > 0.0)
                 {
                     i += 786432u;
@@ -991,8 +1001,8 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
                     float param_57 = f.y;
                     float param_58 = p.z;
                     float param_59 = bias0;
-                    float _2802 = wired_csm_pcf(param_51, param_52, param_53, param_54, param_55, param_56, param_57, param_58, param_59);
-                    float shell = _2802;
+                    float _2842 = wired_csm_pcf(param_51, param_52, param_53, param_54, param_55, param_56, param_57, param_58, param_59);
+                    float shell = _2842;
                     float param_60 = opaque;
                     float param_61 = shell;
                     float param_62 = world;
@@ -1013,108 +1023,136 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
             break;
         }
     }
+    if ((*spvDescriptorSet2.productMaterial).modelGi[0].w > 0.0)
+    {
+        float4 gi = float4(0.0);
+        for (int i_1 = 0; i_1 < 12; i_1 += 3)
+        {
+            float4 anchor = (*spvDescriptorSet2.productMaterial).modelGi[i_1];
+            if (anchor.w <= 0.0)
+            {
+                break;
+            }
+            float4 param_69 = anchor;
+            float3 param_70 = (*spvDescriptorSet2.productMaterial).modelGi[i_1 + 1].xyz;
+            float3 param_71 = (*spvDescriptorSet2.productMaterial).modelGi[i_1 + 2].xyz;
+            float3 param_72 = in.worldPosition;
+            float3 param_73 = surfaceNormal;
+            gi += wired_model_gi(param_69, param_70, param_71, param_72, param_73);
+        }
+        float _2933;
+        if (orm.x < 0.0)
+        {
+            _2933 = 1.0;
+        }
+        else
+        {
+            _2933 = orm.x * (1.0 - orm.z);
+        }
+        lit += (((base.xyz * gi.xyz) / float3(fast::max(1.0, gi.w))) * _2933);
+    }
     if ((*spvDescriptorSet2.productMaterial).directLights[0].w > 0.0)
     {
         float3 viewDir = fast::normalize(productDraw.viewOriginDrawSpace.xyz - in.worldPosition);
         float3 n = surfaceNormal;
-        for (int i_1 = 0; i_1 < 12; i_1 += 3)
+        for (int i_2 = 0; i_2 < 12; i_2 += 3)
         {
-            float4 source = (*spvDescriptorSet2.productMaterial).directLights[i_1];
+            float4 source = (*spvDescriptorSet2.productMaterial).directLights[i_2];
             if (source.w <= 0.0)
             {
                 break;
             }
             float transmission = 1.0;
-            float4 endpoint = (*spvDescriptorSet2.productMaterial).directLights[i_1 + 2];
-            bool _2873 = endpoint.w == 0.0;
-            bool _2879;
-            if (_2873)
+            float4 endpoint = (*spvDescriptorSet2.productMaterial).directLights[i_2 + 2];
+            bool _2987 = endpoint.w == 0.0;
+            bool _2993;
+            if (_2987)
             {
-                _2879 = endpoint.x > 0.0;
+                _2993 = endpoint.x > 0.0;
             }
             else
             {
-                _2879 = _2873;
+                _2993 = _2987;
             }
-            if (_2879)
+            if (_2993)
             {
                 float edge = ((device float*)&(*spvDescriptorSet2.pointDepth).config)[0u];
-                float3 param_69 = in.worldPosition - source.xyz;
-                float param_70 = endpoint.x - 1.0;
-                float param_71 = edge;
-                float4 q_1 = wired_shadow_texel(param_69, param_70, param_71);
+                float3 param_74 = in.worldPosition - source.xyz;
+                float param_75 = endpoint.x - 1.0;
+                float param_76 = edge;
+                float4 q_1 = wired_shadow_texel(param_74, param_75, param_76);
                 float2 base_1 = fast::min(floor(q_1.xy - float2(0.5)), float2(edge - 2.0));
                 float2 weight = (q_1.xy - float2(0.5)) - base_1;
                 uint bit = 1u << uint(q_1.z);
                 uint i0 = (uint(q_1.z) * 16384u) + uint((base_1.y * edge) + base_1.x);
                 uint posed = (i0 + 393216u) + (uint(q_1.z) * 16384u);
                 uint stride = uint(edge);
-                uint param_72 = i0;
-                uint param_73 = stride;
-                float4 depths = pointTaps(param_72, param_73, (*spvDescriptorSet2.pointDepth));
+                uint param_77 = i0;
+                uint param_78 = stride;
+                float4 depths = pointTaps(param_77, param_78, (*spvDescriptorSet2.pointDepth));
                 if ((uint(fast::max(((device float*)&(*spvDescriptorSet2.pointDepth).config)[1u] - 1.0, 0.0)) & bit) != 0u)
                 {
-                    uint param_74 = posed;
-                    uint param_75 = stride;
-                    depths = fast::min(depths, pointTaps(param_74, param_75, (*spvDescriptorSet2.pointDepth)));
+                    uint param_79 = posed;
+                    uint param_80 = stride;
+                    depths = fast::min(depths, pointTaps(param_79, param_80, (*spvDescriptorSet2.pointDepth)));
                 }
-                float4 param_76 = depths;
-                float2 param_77 = weight;
-                float param_78 = q_1.w;
-                float solid = wired_point_pcf(param_76, param_77, param_78);
+                float4 param_81 = depths;
+                float2 param_82 = weight;
+                float param_83 = q_1.w;
+                float solid = wired_point_pcf(param_81, param_82, param_83);
                 float shell_1 = 1.0;
                 if ((uint(fast::max(((device float*)&(*spvDescriptorSet2.pointDepth).config)[3u] - 1.0, 0.0)) & bit) != 0u)
                 {
-                    uint param_79 = posed + (stride * stride);
-                    uint param_80 = stride;
-                    float4 param_81 = pointTaps(param_79, param_80, (*spvDescriptorSet2.pointDepth));
-                    float2 param_82 = weight;
-                    float param_83 = q_1.w;
-                    shell_1 = wired_point_pcf(param_81, param_82, param_83);
+                    uint param_84 = posed + (stride * stride);
+                    uint param_85 = stride;
+                    float4 param_86 = pointTaps(param_84, param_85, (*spvDescriptorSet2.pointDepth));
+                    float2 param_87 = weight;
+                    float param_88 = q_1.w;
+                    shell_1 = wired_point_pcf(param_86, param_87, param_88);
                 }
-                float param_84 = solid;
-                float param_85 = shell_1;
-                transmission = wired_point_transmission(param_84, param_85);
+                float param_89 = solid;
+                float param_90 = shell_1;
+                transmission = wired_point_transmission(param_89, param_90);
             }
-            float4 param_86 = source;
-            float4 param_87 = (*spvDescriptorSet2.productMaterial).directLights[i_1 + 1];
-            float4 param_88 = (*spvDescriptorSet2.productMaterial).directLights[i_1 + 2];
-            float3 param_89 = in.worldPosition;
-            float3 param_90 = n;
-            float3 param_91 = viewDir;
-            float3 param_92 = base.xyz;
-            float3 param_93 = orm;
-            lit += (wired_surface_light(param_86, param_87, param_88, param_89, param_90, param_91, param_92, param_93) * transmission);
+            float4 param_91 = source;
+            float4 param_92 = (*spvDescriptorSet2.productMaterial).directLights[i_2 + 1];
+            float4 param_93 = (*spvDescriptorSet2.productMaterial).directLights[i_2 + 2];
+            float3 param_94 = in.worldPosition;
+            float3 param_95 = n;
+            float3 param_96 = viewDir;
+            float3 param_97 = base.xyz;
+            float3 param_98 = orm;
+            lit += (wired_surface_light(param_91, param_92, param_93, param_94, param_95, param_96, param_97, param_98) * transmission);
         }
     }
     float4 media = wired_atmosphere_sample(productDraw, spvDescriptorSet1.physicalSkyTexture, spvDescriptorSet1.physicalSkySampler, spvDescriptorSet1.currentSkyRadianceTexture, spvDescriptorSet1.currentSkyRadianceSampler, gl_FragCoord, in.worldPosition, (*spvDescriptorSet2.atmosphereFroxels));
-    float3 _3052;
+    float3 _3166;
     if ((alphaMode == 3) || (alphaMode == 4))
     {
-        _3052 = float3(0.0);
+        _3166 = float3(0.0);
     }
     else
     {
-        _3052 = media.xyz;
+        _3166 = media.xyz;
     }
-    lit = (lit * media.w) + _3052;
+    lit = (lit * media.w) + _3166;
     if (productDraw.viewOriginDrawSpace.w < 0.5)
     {
-        float3 param_94 = lit;
-        lit = wired_display_visibility(param_94, productDraw);
+        float3 param_99 = lit;
+        lit = wired_display_visibility(param_99, productDraw);
     }
-    float _3072;
+    float _3186;
     if ((iqmFlags & 65536u) != 0u)
     {
-        _3072 = 1.0;
+        _3186 = 1.0;
     }
     else
     {
-        _3072 = base.w * in.color.w;
+        _3186 = base.w * in.color.w;
     }
-    out.outColor = float4(lit, _3072);
-    float4 param_95 = out.outColor;
-    wiredWriteTrust(param_95, (*spvDescriptorSet2.productMaterial), out.outCoverage);
+    out.outColor = float4(lit, _3186);
+    float4 param_100 = out.outColor;
+    wiredWriteTrust(param_100, (*spvDescriptorSet2.productMaterial), out.outCoverage);
     return out;
 }
 

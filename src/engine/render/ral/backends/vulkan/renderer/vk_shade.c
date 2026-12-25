@@ -908,7 +908,23 @@ static void RB_IterateStagesGeneric( const shaderCommands_t *input )
 		// push itself is unconditional.)
 		(void)pushUniform;
 		pushUniform = qfalse;
-		VectorClear( uniform.emissionRadiance );
+		Vector4Set( uniform.emissionRadiance, 0, 0, 0, 0 );
+#if FEAT_SHADOW_MAPPING
+		// Diffuse model draws do not sample world lightmap cascades.
+		// Use their 256-byte span only for this stage, before the ring copy.
+		const trRefEntity_t *receiver = backEnd.currentEntity;
+		if ( stage == 0 && !backEnd.projection2D && receiver && receiver != &tr.worldEntity &&
+			receiver->modelGi.taps[0].anchor[3] && pStage->bundle[0].rgbGen == CGEN_LIGHTING_DIFFUSE &&
+			pStage->bundle[0].lightmap == LIGHTMAP_INDEX_NONE && pStage->bundle[1].lightmap == LIGHTMAP_INDEX_NONE ) {
+			memcpy(uniform.cascadeMVP,&receiver->modelGi,sizeof(receiver->modelGi));
+			float *basis = uniform.cascadeMVP[3];
+			for ( int a = 0; a < 3; ++a ) {
+				VectorCopy(backEnd.or.axis[a],basis+4*a);
+			}
+			VectorSubtract(backEnd.viewParms.or.origin,backEnd.or.origin,basis+12);
+			uniform.emissionRadiance[3] = 1;
+		}
+#endif
 		Vector4Set( uniform.materialBaseColor, 1.0f, 1.0f, 1.0f, 1.0f );
 		Vector4Set( uniform.materialFactors, -1.0f, 1.0f, 1.0f, 1.0f );
 		// The typed material is stamped only onto retained world/BSP shaders.
