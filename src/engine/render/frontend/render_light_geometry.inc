@@ -28,7 +28,7 @@ static unsigned wired_page_material( const renderSubmissionState_t *state,
 
 // Same vec4 stream for CPU validation and all compute targets. Internal nodes
 // contain two bounds and an absolute escape index. Leaves store v0,e1,e2.
-typedef struct { const float *v[3]; float center[3]; unsigned material, first; } wiredPageTri_t;
+typedef struct { const float *v[3]; float center[3]; unsigned material, first; wiredModelFace_t *face; } wiredPageTri_t;
 
 static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t *tris, int n )
 {
@@ -55,6 +55,7 @@ static void wired_page_tree( wiredPageWord_t *words, int *cursor, wiredPageTri_t
 		for ( int i = 0; i < n; ++i ) {
 			const float *a = tris[i].v[0];
 			wiredPageWord_t *leaf = words + *cursor;
+			if ( tris[i].face ) tris[i].face->leaf = *cursor;
 			memcpy( leaf->v, a, 3*sizeof(float) );
 			for ( int j = 1; j < 3; ++j )
 				VectorSubtract( tris[i].v[j], a, leaf[j].v );
@@ -99,6 +100,7 @@ static qboolean wired_page_geometry( const renderSubmissionState_t *state, wired
 		unsigned material = wired_page_material( state, cache, b->baseMaterial );
 		for ( unsigned j = 0; j+2 < b->indexCount; j+=3 ) {
 			wiredPageTri_t *tri = &tris[n++];
+			tri->face = NULL;
 			tri->material = material;
 			tri->first = b->firstIndex+j;
 			for ( int k = 0; k < 3; ++k )

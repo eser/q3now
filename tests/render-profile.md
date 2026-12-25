@@ -402,8 +402,20 @@ lets the same opaque triangles return diffuse light to the lightmap.
 Set it to 0 to keep moving shadows while disabling model colour bleeding.
 Bounds-only fallbacks have no surface material and cast shadows only.
 
-The frontend samples up to eight points per posed model, weighted by
-triangle area. Each point uses authored diffuse reflectance or the linear
+The frontend shares `r_lightCacheModelSamples` across the scene (default
+512, clamped to 32–4096 at world load). A flat sheet requests one sample
+per 384 square world units, rounded up. Variation in posed face normals
+raises the density up to twofold. Each additional nondegenerate opaque
+batch adds one request. Under pressure each eligible mesh keeps one
+sample and shares the rest in proportion to its remaining demand.
+
+Samples follow equal-area strata in source triangle order. A large face
+can receive multiple distinct points. Each point represents its share of
+the model area. The first model bounce log reports total samples, the
+peak on one model and the scene budget. The sampling test scales a panel,
+adds a second instance, then removes it to check budget redistribution.
+
+Each point uses authored diffuse reflectance or the linear
 base texture sampled at its interpolated UV. Missing UVs use the image
 mean. Unresolved materials use neutral grey. Changing a skin can update
 the reflected colour without rebuilding the mesh hierarchy.

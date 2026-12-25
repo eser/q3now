@@ -1240,6 +1240,50 @@ static int TestLightPageCache( void )
 		RenderSubmission_CancelFrame(&state);
 	}
 	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	// A single large triangle needs multiple strata. Another model must
+	// share the scene budget, then release it without a pose change.
+	cvar_t sampleBudget = {.integer=32};
+	state.lightCacheModelSamples = &sampleBudget;
+	CHECK( RenderSubmission_LoadWorld(&state,&world,0) );
+	const int expected[] = {1,12,32,16,16,32,0,32,0,6,12,31};
+	for ( int step = 0; step < 12; ++step ) {
+		CHECK( RenderSubmission_BeginFrame(&state,310+step) );
+		view.time += 100;
+		returns.integer = step != 6;
+		float scale = step == 0 ? 1 : step == 1 ? 8 : (step == 9 || step == 10) ? 4 : 16;
+		blocker.axis[1][1] = blocker.axis[2][2] = scale;
+		if ( step == 8 ) {
+			panelIndices[8] = 7;
+			++boxModel->snapshot.generation;
+		} else if ( step == 9 || step == 10 ) {
+			// Same two panels and area, but reverse one normal.
+			panel.firstIndex = 3;
+			panel.indexCount = 6;
+			panelIndices[8] = 8;
+			for ( int j = 0; j < 3; ++j ) {
+				VectorCopy(positions+3*(6+j),positions+3*(3+j));
+				positions[3*(3+j)] += 2;
+			}
+			if ( step == 10 ) { panelIndices[4] = 5; panelIndices[5] = 4; }
+			++boxModel->snapshot.generation;
+		}
+		CHECK( RenderSubmission_AddEntity(&state,&blocker,NULL) );
+		qboolean pair = step == 3 || step == 4 || step == 11;
+		if ( pair ) {
+			refEntity_t other = blocker;
+			other.origin[0] = -8;
+			if ( step == 11 ) other.axis[1][1] = other.axis[2][2] = 1;
+			CHECK( RenderSubmission_AddEntity(&state,&other,NULL) );
+		}
+		unsigned before = state.lightPagesPublished;
+		wired_light_cache_update(&state,&view);
+		CHECK( wired_light_model_samples(&state.worlds[0],0) == expected[step] );
+		CHECK( wired_light_model_samples(&state.worlds[0],1) == (step == 11 ? 1 : pair ? 16 : 0) );
+		if ( step == 4 ) CHECK( state.lightPagesPublished == before );
+		RenderSubmission_CancelFrame(&state);
+	}
+	CHECK( RenderSubmission_UnloadWorld(&state,0) );
+	state.lightCacheModelSamples = NULL;
 	state.lightCacheModelBounce = NULL;
 	--state.modelCount;
 	world.lightmapStyles = 4;

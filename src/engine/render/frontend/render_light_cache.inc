@@ -15,7 +15,8 @@ typedef struct {
 #define WIRED_LIGHT_MOVERS 16
 #define WIRED_LIGHT_OCCLUDERS 32
 #define WIRED_LIGHT_TRIANGLES 131072
-#define WIRED_LIGHT_MODEL_SAMPLES 8
+#define WIRED_LIGHT_SAMPLE_BUDGET 512
+#define WIRED_LIGHT_SAMPLE_LIMIT 4096
 #define WIRED_LIGHT_PATHS 2
 #define WIRED_LIGHT_EDGE 128
 #define WIRED_LIGHT_PIXELS (WIRED_LIGHT_EDGE * WIRED_LIGHT_EDGE)
@@ -89,8 +90,14 @@ typedef struct {
 } wiredModelSample_t;
 
 typedef struct {
-	wiredModelSample_t samples[WIRED_LIGHT_MODEL_SAMPLES];
-	int sampleCount;
+	double cumulative;
+	unsigned leaf, first;
+} wiredModelFace_t;
+
+typedef struct {
+	wiredModelFace_t *faces;
+	wiredModelSample_t *samples;
+	int faceCount, demand, sampleCount;
 	wiredLightPose_t pose;
 	wiredPageWord_t *tree;
 	int words, triangles;
@@ -99,8 +106,9 @@ typedef struct {
 
 typedef struct wiredLightCache_s {
 	wiredLightMesh_t meshes[WIRED_LIGHT_OCCLUDERS];
-	int meshWords, modelPatches;
-	qboolean modelReported, reflectModels;
+	wiredModelSample_t *modelSamples;
+	int modelBudget, meshWords, modelPatches;
+	qboolean modelReported;
 	uint64_t materialGeneration[RENDER_SUBMISSION_MAX_MATERIALS];
 	wiredLightBox_t boxes[WIRED_LIGHT_OCCLUDERS];
 	int boxCount;
@@ -158,7 +166,11 @@ void wired_light_cache_destroy( renderSubmissionWorldSlot_t *slot )
 	if ( !cache ) return;
 	for ( int i = 0; i < 4; ++i )
 		if ( cache->flights[i].job ) cache->compute( cache->owner, &cache->flights[i].job, NULL, 0, NULL );
-	for ( int i = 0; i < cache->boxCount; ++i ) free( cache->meshes[i].tree );
+	for ( int i = 0; i < cache->boxCount; ++i ) {
+		free( cache->meshes[i].tree );
+		free( cache->meshes[i].faces );
+	}
+	free( cache->modelSamples );
 	free( cache->links );
 	free( cache->history );
 	free( cache->sidecar );
@@ -178,6 +190,7 @@ void wired_light_cache_configure( renderSubmissionState_t *state,
 {
 	if ( !get || state->lightCacheMix ) return;
 	state->lightCacheMix = get( "r_lightCache", "0", CVAR_TEMP );
+	state->lightCacheModelSamples = get( "r_lightCacheModelSamples", "512", CVAR_TEMP );
 	state->lightCacheModelBounce = get( "r_lightCacheModelBounce", "1", CVAR_TEMP );
 	state->lightCacheOcclusion = get( "r_lightCacheOcclusion", "1", CVAR_TEMP );
 	state->lightCacheEmissive = get( "r_lightCacheEmissive", "1", CVAR_TEMP );
@@ -423,10 +436,15 @@ void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex )
 	}
 	// Each posed surface can return flux on either side. Its descendants
 	// use the same branching limit, but never allocate temporal links.
-	int modelSeeds = 2*WIRED_LIGHT_MODEL_SAMPLES*WIRED_LIGHT_OCCLUDERS;
+	int budget = state->lightCacheModelSamples ? state->lightCacheModelSamples->integer : WIRED_LIGHT_SAMPLE_BUDGET;
+	cache->modelBudget = budget < WIRED_LIGHT_OCCLUDERS ? WIRED_LIGHT_OCCLUDERS :
+		budget > WIRED_LIGHT_SAMPLE_LIMIT ? WIRED_LIGHT_SAMPLE_LIMIT : budget;
+	int modelSeeds = 2*cache->modelBudget;
 	int capacity = cache->bounceStart + 3*(emitters+(seeds+modelSeeds)*(1+WIRED_LIGHT_PATHS*(cache->bounces-1)));
 	wiredPageWord_t *words = realloc( cache->words, capacity*sizeof(*words) );
 	if ( !words ) { free( cache->links ); free( cache->words ); free( cache ); return; }
+	cache->modelSamples = calloc(cache->modelBudget,sizeof(*cache->modelSamples));
+	if ( !cache->modelSamples ) cache->modelBudget = 0;
 	cache->capacity = capacity;
 	cache->words = words;
 	cache->trackEmission = !state->lightCacheEmissive || state->lightCacheEmissive->integer;

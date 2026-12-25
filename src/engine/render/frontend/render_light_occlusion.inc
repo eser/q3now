@@ -44,55 +44,35 @@ static qboolean wired_box_opaque( const renderSubmissionState_t *state, qhandle_
 	return !m || (!m->noDraw && !m->sky && m->alphaMode == RENDER_ALPHA_OPAQUE);
 }
 
-// Select triangles by posed area before the BVH reorders them. A small
-// mesh gets one sample per triangle. A large one divides its total area
-// among a fixed number of strata, including repeated hits on large faces.
-static float wired_model_triangle_area( const wiredPageTri_t *tri, float normal[3] )
+// Preserve source order across BVH splits so a small pose change cannot
+// shuffle the sampling pattern. The tree builder fills in each leaf offset.
+static void wired_model_distribution( wiredLightMesh_t *mesh, wiredPageTri_t *tris, int count )
 {
-	float a[3], b[3];
-	VectorSubtract(tri->v[1],tri->v[0],a);
-	VectorSubtract(tri->v[2],tri->v[0],b);
-	CrossProduct(a,b,normal);
-	float length = sqrtf(DotProduct(normal,normal));
-	if ( !(length > 1e-6f) || !isfinite(length) ) return 0;
-	VectorScale(normal,1.f/length,normal);
-	return .5f*length;
-}
-
-static void wired_model_surface_samples( wiredLightMesh_t *mesh, const renderModelSnapshot_t *model,
-		const wiredPageTri_t *tris, int count )
-{
-	float normal[3], total = 0, cumulative = 0;
-	for ( int i = 0; i < count; ++i ) total += wired_model_triangle_area(tris+i,normal);
-	if ( !(total > 0) || !isfinite(total) ) return;
-	float share = total/WIRED_LIGHT_MODEL_SAMPLES;
-	qboolean small = count <= WIRED_LIGHT_MODEL_SAMPLES;
-	for ( int i = 0; i < count && mesh->sampleCount < WIRED_LIGHT_MODEL_SAMPLES; ++i ) {
-		const wiredPageTri_t *tri = tris+i;
-		float area = wired_model_triangle_area(tri,normal);
-		if ( !area ) continue;
-		cumulative += area;
-		while ( mesh->sampleCount < WIRED_LIGHT_MODEL_SAMPLES &&
-			(small || (mesh->sampleCount+.5f)*share <= cumulative) ) {
-			int id = mesh->sampleCount++;
-			wiredModelSample_t *s = mesh->samples+id;
-			s->batch = tri->material;
-			s->area = small ? area : share;
-			VectorCopy(normal,s->normal);
-			float u = small ? 2.f/3.f : sqrtf(fmaxf(0,((id+.5f)*share-(cumulative-area))/area));
-			float v = small ? .5f : fmodf(.25f+id*.618034f,1.f);
-			float w[3] = {1-u,u*(1-v),u*v};
-			for ( int j = 0; j < 3; ++j ) {
-				VectorMA(s->position,w[j],tri->v[j],s->position);
-				if ( model->texCoords ) {
-					const float *uv = model->texCoords+2*model->indices[tri->first+j];
-					for ( int a = 0; a < 2; ++a ) s->uv[a] += w[j]*uv[a];
-				}
-			}
-			s->textured = model->texCoords && isfinite(s->uv[0]) && isfinite(s->uv[1]);
-			if ( small ) break;
-		}
+	mesh->faces = malloc(count*sizeof(*mesh->faces));
+	if ( !mesh->faces ) return;
+	double total = 0, sum[3] = {0};
+	int batches = 0, previous = -1;
+	for ( int i = 0; i < count; ++i ) {
+		wiredPageTri_t *tri = tris+i;
+		float a[3], b[3], normal[3];
+		VectorSubtract(tri->v[1],tri->v[0],a);
+		VectorSubtract(tri->v[2],tri->v[0],b);
+		CrossProduct(a,b,normal);
+		float length = sqrtf(DotProduct(normal,normal));
+		if ( !(length > 1e-6f) || !isfinite(length) ) continue;
+		total += .5*length;
+		for ( int j = 0; j < 3; ++j ) sum[j] += .5*normal[j];
+		if ( previous != (int)tri->material ) ++batches;
+		previous = tri->material;
+		tri->face = mesh->faces+mesh->faceCount++;
+		tri->face->cumulative = total;
+		tri->face->first = tri->first;
 	}
+	if ( !mesh->faceCount ) return;
+	// Opposing normals cancel. A closed mesh requests twice the density
+	// of a flat sheet of equal area, independent of tessellation.
+	double spread = 1.0-fmin(1.0,sqrt(DotProduct(sum,sum))/total);
+	mesh->demand = (int)fmin(WIRED_LIGHT_SAMPLE_LIMIT,ceil(total*(1+spread)/384.0)+batches-1);
 }
 
 // Build only from referenced vertices of selected opaque surfaces. The root
@@ -133,7 +113,7 @@ static qboolean wired_light_mesh_build( wiredLightMesh_t *mesh, const renderMode
 		}
 	}
 	if ( n != triangles ) goto done;
-	wired_model_surface_samples(mesh,model,tris,n);
+	wired_model_distribution(mesh,tris,n);
 	wired_page_tree(tree,&cursor,tris,n);
 	mesh->tree = tree;
 	mesh->words = cursor;
@@ -203,6 +183,7 @@ static qboolean wired_box_model( const renderSubmissionState_t *state, const ren
 			wiredLightMesh_t replacement = {0};
 			if ( wired_light_mesh_build(&replacement,&model,&key,triangles) ) {
 				free(mesh->tree);
+				free(mesh->faces);
 				*mesh = replacement;
 				wired_light_mesh_bounds(mesh,box);
 				return qtrue;
@@ -228,6 +209,7 @@ static qboolean wired_box_model( const renderSubmissionState_t *state, const ren
 	for ( int j = 0; j < 3; ++j ) if ( !isfinite(box->center.v[j]) ) return qfalse;
 	box->center.v[3] = radius2;
 	free(mesh->tree);
+	free(mesh->faces);
 	*mesh = (wiredLightMesh_t){0};
 	return qtrue;
 }

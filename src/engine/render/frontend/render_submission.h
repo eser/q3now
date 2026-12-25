@@ -275,7 +275,7 @@ typedef struct renderSubmissionState_s {
 	// Backends with placeholder pixels provide the original diffuse data.
 	qboolean (*lightModelSnapshot)( qhandle_t handle, renderModelSnapshot_t *model );
 	void (*lightModelBounds)( qhandle_t handle, vec3_t mins, vec3_t maxs );
-	cvar_t *lightCacheOcclusion, *lightCacheModelBounce;
+	cvar_t *lightCacheOcclusion, *lightCacheModelBounce, *lightCacheModelSamples;
 	qboolean (*lightDiffuse)( const char *name, float mean[3], struct wiredDiffuseMap_s *map );
 	qboolean retainPageLayers;
 	void *pageOwner;
@@ -376,6 +376,7 @@ void wired_light_cache_shutdown( renderSubmissionState_t *state );
 void wired_light_cache_prepare( renderSubmissionState_t *state, int worldIndex );
 qboolean wired_light_cache_set_power( renderSubmissionState_t *state, int worldIndex,
 	unsigned lightIndex, float power );
+int wired_light_model_samples( const renderSubmissionWorldSlot_t *slot, unsigned entityIndex );
 void wired_light_cache_update( renderSubmissionState_t *state, const refdef_t *view );
 qboolean wired_publish_light_page( renderSubmissionState_t *state, int page, const byte *rgb );
 
